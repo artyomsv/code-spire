@@ -172,7 +172,7 @@ public class RunDispatcher {
                     keeper -> launcher.launchReadOnly(draft, keeper));
         }
         if (command instanceof RunCommand.ExecuteRun plain) {
-            if (refusal.isPresent()) return new RunExecution(lane()).refuse(message, plain, refusal.get());
+            // MUTATION: refusal removed
             return new RunExecution(lane()).execute(message, plain, keeper -> launcher.launch(plain, keeper));
         }
         if (command instanceof RunCommand.ExecuteReviewRun || command instanceof RunCommand.ExecuteUntrustedReviewRun) {
