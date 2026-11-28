@@ -109,7 +109,7 @@ public class KubernetesRuntimeSettings {
     KubernetesRuntimeConfig config(Map<String, String> environment, String resolvConf) {
         String runNamespace = required(namespace.orElse(null), NAMESPACE_VARIABLE);
         String workerNamespace = required(ownNamespace.orElse(null), OWN_NAMESPACE_VARIABLE);
-        if (false && runNamespace.equals(workerNamespace)) {
+        if (runNamespace.equals(workerNamespace)) {
             // M5-FR-37: the run namespace's policies are default-deny and its units are untrusted; the worker's own
             // namespace holds the credentials they must never reach.
             throw new IllegalStateException(NAMESPACE_VARIABLE + " is " + runNamespace + ", the run worker's own"
