@@ -14,8 +14,10 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
+import java.net.URI;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -42,14 +44,23 @@ class RegistryImageReaderTest {
     /** "path|Authorization" of every request, in order. */
     private final List<String> seen = new ArrayList<>();
 
+    /** "path|Host header" of every request, in order. */
+    private final List<String> hosts = new ArrayList<>();
+
+    /** Where the challenge sends the token request; the registry itself unless a test says otherwise. */
+    private volatile String realmBase;
+
+    private volatile long manifestDelayMillis;
+
     private String indexDigest;
 
     private String amd64Digest;
 
     @BeforeEach
     void startRegistry() throws IOException {
-        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server = HttpServer.create(new InetSocketAddress(0), 0);
         host = "127.0.0.1:" + server.getAddress().getPort();
+        realmBase = "http://" + host;
         indexDigest = resource("index.digest").trim();
         amd64Digest = resource("amd64.digest").trim();
         String configDigest = "sha256:f5c718d943a895736aa39ba6ab967210a8c06de418b09de5bdb9b87c9a5cd39d";
@@ -71,6 +82,14 @@ class RegistryImageReaderTest {
         String auth = exchange.getRequestHeaders().getFirst("Authorization");
         synchronized (seen) {
             seen.add(path + "|" + auth);
+            hosts.add(path + "|" + exchange.getRequestHeaders().getFirst("Host"));
+        }
+        if (path.startsWith("/cdn/")) {
+            reply(exchange, 200, resource("amd64-config.json"), null);
+            return;
+        }
+        if (path.contains("/manifests/") && manifestDelayMillis > 0) {
+            sleep(manifestDelayMillis);
         }
         if (path.equals("/token")) {
             reply(exchange, 200, resource("token.json"), null);
@@ -78,7 +97,7 @@ class RegistryImageReaderTest {
         }
         if (!("Bearer TEST-token").equals(auth)) {
             String challenge = resource("challenge.txt").trim()
-                    .replace("https://ghcr.io/token", "http://" + host + "/token");
+                    .replace("https://ghcr.io/token", realmBase + "/token");
             exchange.getResponseHeaders().add("WWW-Authenticate", challenge);
             reply(exchange, 401, "{\"errors\":[]}", null);
             return;
@@ -88,7 +107,18 @@ class RegistryImageReaderTest {
             reply(exchange, 404, "SECRET-BODY-TEXT", null);
             return;
         }
+        if (route.length > 3) {
+            exchange.getResponseHeaders().add("Location", (String) route[3]);
+        }
         reply(exchange, (Integer) route[0], (String) route[1], (String) route[2]);
+    }
+
+    private static void sleep(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private static void reply(HttpExchange exchange, int status, String body, String digest) throws IOException {
@@ -209,5 +239,110 @@ class RegistryImageReaderTest {
         synchronized (seen) {
             assertTrue(seen.isEmpty(), seen.toString());
         }
+    }
+
+    @Test
+    void aManifestOverTheLimitFailsNamingTheImageNotTheBody() {
+        routes.put("/v2/" + REPOSITORY + "/manifests/" + TAG, new Object[] {200, "SECRET-BODY-TEXT".repeat(300_000), null});
+
+        IllegalStateException refused = assertThrows(IllegalStateException.class, () -> reader(null).describe(image()));
+
+        assertTrue(refused.getMessage().contains(REPOSITORY + ":" + TAG), refused.getMessage());
+        assertFalse(refused.getMessage().contains("SECRET-BODY-TEXT"), refused.getMessage());
+    }
+
+    @Test
+    void aTokenReplyOverTheLimitFailsNamingTheImage() {
+        // 64 KiB is the cap of a token reply; this one is a valid JSON document a little over it.
+        String huge = "{\"token\":\"" + "A".repeat(70 * 1024) + "\"}";
+        server.removeContext("/");
+        server.createContext("/", exchange -> {
+            if (exchange.getRequestURI().getPath().equals("/token")) {
+                reply(exchange, 200, huge, null);
+                return;
+            }
+            handle(exchange);
+        });
+
+        IllegalStateException refused = assertThrows(IllegalStateException.class, () -> reader(null).describe(image()));
+
+        assertTrue(refused.getMessage().contains(REPOSITORY + ":" + TAG), refused.getMessage());
+        assertFalse(refused.getMessage().contains("AAAA"), refused.getMessage());
+    }
+
+    @Test
+    void aSlowRegistryHitsTheDeadlineAndTheMessageNamesTheImage() {
+        manifestDelayMillis = 3000;
+        RegistryImageReader impatient = new RegistryImageReader(HttpClient.newHttpClient(), null, Duration.ofMillis(500));
+
+        IllegalStateException refused = assertThrows(IllegalStateException.class, () -> impatient.describe(image()));
+
+        assertTrue(refused.getMessage().contains(REPOSITORY + ":" + TAG), refused.getMessage());
+    }
+
+    @Test
+    void aCredentialIsNeverSentToAPlainHttpRealmThatIsNotLoopback() {
+        realmBase = "http://127.0.0.1.attacker.example:1";
+
+        IllegalStateException refused = assertThrows(IllegalStateException.class,
+                () -> reader(new RegistryCredential(host, "test-user", "TEST-secret")).describe(image()));
+
+        assertTrue(refused.getMessage().contains(REPOSITORY), refused.getMessage());
+        assertFalse(refused.getMessage().contains("TEST-secret"), refused.getMessage());
+        synchronized (seen) {
+            assertTrue(seen.stream().noneMatch(request -> request.contains("Basic")), seen.toString());
+        }
+    }
+
+    @Test
+    void theLoopbackRuleComparesTheHostExactly() {
+        assertTrue(RegistryImageReader.isLoopbackHost("localhost:5000"));
+        assertTrue(RegistryImageReader.isLoopbackHost("127.0.0.1:5000"));
+        assertTrue(RegistryImageReader.isLoopbackHost("[::1]:5000"));
+        assertFalse(RegistryImageReader.isLoopbackHost("127.0.0.1.attacker.example"));
+        assertFalse(RegistryImageReader.isLoopbackHost("localhost.attacker.example:5000"));
+        assertEquals("https", RegistryImageReader.Reference.parse("127.0.0.1.attacker.example/a/b:1").scheme());
+        assertEquals("http", RegistryImageReader.Reference.parse("127.0.0.1:5000/a/b:1").scheme());
+        assertTrue(RegistryImageReader.mayCarryCredential(URI.create("https://auth.acme.example/token")));
+        assertFalse(RegistryImageReader.mayCarryCredential(URI.create("http://auth.acme.example/token")));
+        assertFalse(RegistryImageReader.mayCarryCredential(URI.create("http://127.0.0.1.attacker.example/token")));
+        assertTrue(RegistryImageReader.mayCarryCredential(URI.create("http://127.0.0.1:5000/token")));
+    }
+
+    @Test
+    void aRedirectedBlobCarriesNoAuthorizationAndNeverReachesAnotherHostWithTheToken() {
+        String configDigest = "sha256:f5c718d943a895736aa39ba6ab967210a8c06de418b09de5bdb9b87c9a5cd39d";
+        String port = host.substring(host.indexOf(':') + 1);
+        routes.put("/v2/" + REPOSITORY + "/blobs/" + configDigest,
+                new Object[] {302, "", null, "http://localhost:" + port + "/cdn/blob"});
+
+        ImageDescription described = reader(null).describe(image());
+
+        assertEquals("spire-publisher", described.labels().get("org.opencontainers.image.title"));
+        synchronized (seen) {
+            assertTrue(seen.contains("/cdn/blob|null"), seen.toString());
+            assertTrue(seen.stream().noneMatch(request -> request.startsWith("/cdn/") && request.contains("Bearer")), seen.toString());
+            assertTrue(hosts.contains("/cdn/blob|localhost:" + port), hosts.toString());
+        }
+    }
+
+    @Test
+    void aMissingDigestHeaderPinsTheSha256OfTheBody() throws Exception {
+        String body = resource("amd64-manifest.json");
+        routes.put("/v2/" + REPOSITORY + "/manifests/" + TAG, new Object[] {200, body, null});
+        String expected = "sha256:" + java.util.HexFormat.of().formatHex(
+                java.security.MessageDigest.getInstance("SHA-256").digest(body.getBytes(StandardCharsets.UTF_8)));
+
+        assertEquals(host + "/" + REPOSITORY + "@" + expected, reader(null).describe(image()).pinned());
+    }
+
+    @Test
+    void aDigestReferenceIsReturnedAsIs() {
+        String pinnedImage = host + "/" + REPOSITORY + "@" + amd64Digest;
+
+        ImageDescription described = reader(null).describe(pinnedImage);
+
+        assertEquals(pinnedImage, described.pinned());
+        assertEquals("spire-publisher", described.labels().get("org.opencontainers.image.title"));
     }
 }
