@@ -174,7 +174,7 @@ class KubernetesRuntimeSettingsTest {
 
     @Test
     void anAllowedBlockOfEveryAddressRefusesStartup() {
-        for (String every : new String[] {"0.0.0.0/0", "::/0"}) {
+        for (String every : new String[] {"0.0.0.0/0", "10.20.30.40/0"}) {
             KubernetesRuntimeSettings settings = settings();
             settings.extraCidrs = Optional.of(List.of(every));
             assertTrue(refusal(settings).contains("SPIRE_RUN_K8S_EGRESS_EXTRA_CIDRS"), every);
@@ -198,5 +198,26 @@ class KubernetesRuntimeSettingsTest {
         settings.extraCidrs = Optional.of(List.of("TEST-forge.example"));
 
         assertTrue(refusal(settings).contains("SPIRE_RUN_K8S_EGRESS_EXTRA_CIDRS"));
+    }
+
+    @Test
+    void aMalformedPrefixOrAddressRefusesStartup() {
+        for (String malformed : new String[] {"10.20.30.40/33", "10.20.30/24", "10.20.30.400/32", "10.20.30.40/x"}) {
+            KubernetesRuntimeSettings settings = settings();
+            settings.extraCidrs = Optional.of(List.of(malformed));
+            assertTrue(refusal(settings).contains("SPIRE_RUN_K8S_EGRESS_EXTRA_CIDRS"), malformed);
+        }
+    }
+
+    /** The unit policies carry IPv4 blocks only, so an IPv6 block would be silently meaningless. */
+    @Test
+    void anIpv6AllowedBlockRefusesStartup() {
+        for (String ipv6 : new String[] {"fd00::1/128", "::/0"}) {
+            KubernetesRuntimeSettings settings = settings();
+            settings.extraCidrs = Optional.of(List.of(ipv6));
+            String message = refusal(settings);
+            assertTrue(message.contains("SPIRE_RUN_K8S_EGRESS_EXTRA_CIDRS"), message);
+            assertTrue(message.contains("IPv6"), message);
+        }
     }
 }

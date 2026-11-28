@@ -15,17 +15,23 @@ final class AllowedCidrs {
     }
 
     /**
-     * Refuses the first block that is malformed, covers every address, or contains one of {@code privateRanges}.
+     * Refuses the first block that is malformed, is IPv6 (the unit policies carry IPv4 blocks only), covers every
+     * address, or contains one of {@code privateRanges}.
      *
      * @param variable the setting the blocks come from, named in every refusal
      */
     static void requireNarrow(List<String> blocks, List<String> privateRanges, String variable) {
         for (String block : blocks) {
-            if (prefixOf(block, variable) == 0) {
-                throw refusal(variable, block, "allows every address");
-            }
             if (block.contains(":")) {
-                continue;
+                throw refusal(variable, block, "is an IPv6 block, and the unit policies allow IPv4 blocks only");
+            }
+            int prefix = prefixOf(block, variable);
+            if (prefix < 0 || prefix > IPV4_BITS) {
+                throw refusal(variable, block, "has a prefix length outside 0 to 32");
+            }
+            address(block, variable);
+            if (prefix == 0) {
+                throw refusal(variable, block, "allows every address");
             }
             for (String range : privateRanges) {
                 if (contains(block, range, variable)) {
