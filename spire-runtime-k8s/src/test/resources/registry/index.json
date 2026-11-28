@@ -4,8 +4,8 @@
   "manifests": [
     {
       "mediaType": "application/vnd.oci.image.manifest.v1+json",
-      "digest": "sha256:4ea8c503c1e8649d83ba8091d0796807097db5089e8df060ca8d70b661816599",
-      "size": 2575,
+      "digest": "sha256:90207c9c29e5016e3f7b8b730b9a059545f558054359c767b56a41841d57b42b",
+      "size": 2943,
       "platform": {
         "architecture": "amd64",
         "os": "linux"
@@ -13,8 +13,8 @@
     },
     {
       "mediaType": "application/vnd.oci.image.manifest.v1+json",
-      "digest": "sha256:d71e7923fdfbf95329470bc903d84457219d3f9c5f2ec16b5b6c364cc32ffec7",
-      "size": 2575,
+      "digest": "sha256:15b4378d3d1213adaddc98c2ea6578bd5620eea2fa8b4462435deda93efcbb8b",
+      "size": 2943,
       "platform": {
         "architecture": "arm64",
         "os": "linux"
@@ -22,10 +22,10 @@
     },
     {
       "mediaType": "application/vnd.oci.image.manifest.v1+json",
-      "digest": "sha256:b4229e32b6061dbab7e3c2c9b22499bb5d4d348908e5d4b10bd31cc039e7ed3a",
-      "size": 1112,
+      "digest": "sha256:33700ecb4af766da64109db48bb8b29aaea1918f9aafbd8cebefbed4c629a0cb",
+      "size": 1111,
       "annotations": {
-        "vnd.docker.reference.digest": "sha256:4ea8c503c1e8649d83ba8091d0796807097db5089e8df060ca8d70b661816599",
+        "vnd.docker.reference.digest": "sha256:90207c9c29e5016e3f7b8b730b9a059545f558054359c767b56a41841d57b42b",
         "vnd.docker.reference.type": "attestation-manifest"
       },
       "platform": {
@@ -35,10 +35,10 @@
     },
     {
       "mediaType": "application/vnd.oci.image.manifest.v1+json",
-      "digest": "sha256:04d9af94f3fa2b2b7e4309ed7efd26da46783074110b9f547a80babe33bc360b",
-      "size": 1112,
+      "digest": "sha256:b7b061eb3af48a952f49fff9b96cbad45c46e06b9316090ca94c6ab3d9cc4eb1",
+      "size": 1111,
       "annotations": {
-        "vnd.docker.reference.digest": "sha256:d71e7923fdfbf95329470bc903d84457219d3f9c5f2ec16b5b6c364cc32ffec7",
+        "vnd.docker.reference.digest": "sha256:15b4378d3d1213adaddc98c2ea6578bd5620eea2fa8b4462435deda93efcbb8b",
         "vnd.docker.reference.type": "attestation-manifest"
       },
       "platform": {

@@ -28,7 +28,7 @@ import org.junit.jupiter.api.Test;
 /** Replays answers recorded from ghcr.io (see src/test/resources/registry/README.md). */
 class RegistryImageReaderTest {
 
-    private static final String REPOSITORY = "artyomsv/spire-agent-codex";
+    private static final String REPOSITORY = "artyomsv/spire-publisher";
 
     private static final String TAG = "0.1.8";
 
@@ -52,7 +52,7 @@ class RegistryImageReaderTest {
         host = "127.0.0.1:" + server.getAddress().getPort();
         indexDigest = resource("index.digest").trim();
         amd64Digest = resource("amd64.digest").trim();
-        String configDigest = "sha256:402582bcf86d0bfce9d8201a2adf24f239e993cd649c01522de3b306fae18334";
+        String configDigest = "sha256:f5c718d943a895736aa39ba6ab967210a8c06de418b09de5bdb9b87c9a5cd39d";
         String base = "/v2/" + REPOSITORY;
         routes.put(base + "/manifests/" + TAG, new Object[] {200, resource("index.json"), indexDigest});
         routes.put(base + "/manifests/" + amd64Digest, new Object[] {200, resource("amd64-manifest.json"), amd64Digest});
@@ -122,7 +122,7 @@ class RegistryImageReaderTest {
     void labelsAndPinComeFromTheRecordedIndex() {
         ImageDescription described = reader(null).describe(image());
 
-        assertEquals("codex", described.labels().get("dev.codespire.agent.harness"));
+        assertEquals("spire-publisher", described.labels().get("org.opencontainers.image.title"));
         assertEquals(host + "/" + REPOSITORY + "@" + indexDigest, described.pinned());
     }
 
@@ -142,7 +142,7 @@ class RegistryImageReaderTest {
         ImageDescription described = reader(null).describe(image());
 
         assertEquals(host + "/" + REPOSITORY + "@" + amd64Digest, described.pinned());
-        assertEquals("codex", described.labels().get("dev.codespire.agent.harness"));
+        assertEquals("spire-publisher", described.labels().get("org.opencontainers.image.title"));
     }
 
     @Test
@@ -193,13 +193,13 @@ class RegistryImageReaderTest {
 
     @Test
     void anImageWithNoLabelsAnswersAnEmptyMap() {
-        String configDigest = "sha256:402582bcf86d0bfce9d8201a2adf24f239e993cd649c01522de3b306fae18334";
+        String configDigest = "sha256:f5c718d943a895736aa39ba6ab967210a8c06de418b09de5bdb9b87c9a5cd39d";
         routes.put("/v2/" + REPOSITORY + "/blobs/" + configDigest, new Object[] {200, "{\"config\":{}}", null});
 
         ImageDescription described = reader(null).describe(image());
 
         assertTrue(described.labels().isEmpty());
-        assertNull(described.labels().get("dev.codespire.agent.harness"));
+        assertNull(described.labels().get("org.opencontainers.image.title"));
     }
 
     @Test
