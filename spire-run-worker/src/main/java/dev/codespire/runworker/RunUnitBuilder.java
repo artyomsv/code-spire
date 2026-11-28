@@ -157,11 +157,26 @@ public class RunUnitBuilder {
         RunUnitSpec unit = build(review.execution(), adapter, Topology.REVIEW);
         String cap = Integer.toString(dev.codespire.contract.event.RunReviewArtifact.MAX_TEXT_BYTES);
         // The dispatch refuses a review with no target branch; a blank one would reach CloneMain, which ignores it.
-        return ReviewUnitInputs.withInputs(unit
+        RunUnitSpec reviewed = ReviewUnitInputs.withInputs(unit
                 .withInit(withVariable(unit.init(), FETCH_BRANCH, review.execution().protectedBranch()))
                 .withAgent(withVariable(unit.agent(), PublisherEnvironments.ARTIFACT_MAX_BYTES, cap))
                 .withPublisher(PublisherEnvironments.readOnly(unit.publisher(),
                         dev.codespire.contract.event.RunReviewArtifact.MAX_TEXT_BYTES)), review.inputs());
+        return withForgeAsFetchHost(reviewed, review.execution().remoteUri());
+    }
+
+    /**
+     * The forge's host, the one host init may reach through a fetch proxy (M5). An arm with no fetch proxy ignores it.
+     * A remote whose host is not a bare name keeps no fetch host: the arm that needs one refuses the unit by name, and
+     * the arm that does not runs it as before.
+     */
+    static RunUnitSpec withForgeAsFetchHost(RunUnitSpec unit, String remoteUri) {
+        try {
+            String host = java.net.URI.create(remoteUri).getHost();
+            return host == null ? unit : unit.withFetchHosts(java.util.Set.of(host));
+        } catch (IllegalArgumentException notABareHost) {
+            return unit;
+        }
     }
 
     /**

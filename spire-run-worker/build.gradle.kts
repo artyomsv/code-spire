@@ -32,6 +32,10 @@ dependencies {
     implementation(project(":spire-harness-claude-code"))
     implementation(project(":spire-runtime"))
     implementation(project(":spire-runtime-docker"))
+    // The Kubernetes arm (M5) and its client; the extension supplies the KubernetesClient bean, asked for only when
+    // spire.run.runtime is kubernetes.
+    implementation(project(":spire-runtime-k8s"))
+    implementation("io.quarkus:quarkus-kubernetes-client")
     // SecretScrub: one credential scrubber, shared with the publisher. A module of its own and
     // not spire-workspace, which is where it first landed -- that module exposes JGit as api, so
     // depending on it put org.eclipse.jgit on this worker's classpath, and this worker runs no git

@@ -53,6 +53,20 @@ final class RunExecution {
     }
 
     /**
+     * A command this lane's runtime will not run ({@code RunRuntime.buildLaneRefusal}). Claimed like any other, so a
+     * redelivery runs nothing either, then refused BAD_COMMAND before any lease, credential or unit: the same command
+     * is refused the same way on this runtime, so a retry would only loop.
+     */
+    CompletionStage<Void> refuse(Message<RunCommand> message, RunCommand.ExecuteRun execute, String refusal) {
+        boolean claimed = lane.claims().claim(execute.runId(), RunDispatcher.EXECUTE_SLOT);
+        ack(message);
+        if (claimed) {
+            results.emit(lane.failures().of(execute, RunFailureCause.BAD_COMMAND.name(), refusal));
+        }
+        return DONE;
+    }
+
+    /**
      * Before ANY of it — the unit, the lease, the credentials, the money — a cancel that arrived while this record was
      * still on the topic, recorded in the claim table because no replica had the run in memory to stop.
      *

@@ -32,6 +32,20 @@ public record KubernetesRuntimeConfig(String namespace, String publisherImage, S
         extraDeniedCidrs = extraDeniedCidrs == null ? List.of() : List.copyOf(extraDeniedCidrs);
     }
 
+    /** The ranges the proxy pod may not reach, unless a deployment allows a narrower block inside one. */
+    public static List<String> privateRanges() {
+        return UnitPolicies.PRIVATE_RANGES;
+    }
+
+    /**
+     * How long one run may hold the worker beyond its wall clock and the drain window: create waits for the proxy pod
+     * (the start timeout), then for the unit pod (the start timeout, the seal deadline and the init timeout), and
+     * salvage waits for a pod deadline that adds the init timeout to the wall clock.
+     */
+    public Duration unitHoldWindow() {
+        return unitStartTimeout.multipliedBy(2).plus(sealDeadline).plus(initTimeout.multipliedBy(2));
+    }
+
     private static void requireText(String value, String name) {
         if (value == null || value.isBlank()) {
             throw new IllegalArgumentException("the Kubernetes arm needs a " + name);

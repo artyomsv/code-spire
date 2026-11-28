@@ -1,0 +1,202 @@
+package dev.codespire.runworker;
+
+import dev.codespire.runtime.k8s.KubernetesRuntimeConfig;
+import org.junit.jupiter.api.Test;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** The cluster arm's settings, from configuration and the worker's own pod, and every startup refusal they make. */
+class KubernetesRuntimeSettingsTest {
+
+    private static final Map<String, String> POD_ENVIRONMENT =
+            Map.of("KUBERNETES_SERVICE_HOST", "10.96.0.1", "KUBERNETES_SERVICE_PORT", "443");
+
+    private static final String RESOLV_CONF = "search TEST-app.svc.cluster.local\nnameserver 10.96.0.10\n"
+            + "nameserver 10.96.0.11\noptions ndots:5\n";
+
+    private static KubernetesRuntimeSettings settings() {
+        KubernetesRuntimeSettings settings = new KubernetesRuntimeSettings();
+        settings.namespace = Optional.of("TEST-runs");
+        settings.ownNamespace = Optional.of("TEST-app");
+        settings.podIp = Optional.of("10.0.0.7");
+        settings.canaryPort = 34084;
+        settings.extraCanaries = Optional.empty();
+        settings.sealRounds = 5;
+        settings.sealTimeout = Duration.ofMillis(500);
+        settings.sealDeadline = Duration.ofSeconds(60);
+        settings.extraCidrs = Optional.empty();
+        settings.deniedCidrs = Optional.empty();
+        settings.dnsNamespace = "kube-system";
+        settings.dnsLabels = Optional.of("k8s-app=kube-dns");
+        settings.unitStartTimeout = Duration.ofSeconds(300);
+        settings.initTimeout = Duration.ofSeconds(300);
+        settings.requestCpu = "250m";
+        settings.requestMemory = "1Gi";
+        settings.publisherImage = "TEST-registry.example/TEST-publisher:1";
+        settings.egressImage = "TEST-registry.example/TEST-egress:1";
+        settings.credentialProxyMode = CredentialProxyMode.REVIEWS;
+        settings.modelProxyImage = "TEST-registry.example/TEST-model-proxy:1";
+        return settings;
+    }
+
+    private static KubernetesRuntimeConfig config(KubernetesRuntimeSettings settings) {
+        return settings.config(POD_ENVIRONMENT, RESOLV_CONF);
+    }
+
+    private static String refusal(KubernetesRuntimeSettings settings) {
+        return assertThrows(IllegalStateException.class, () -> config(settings)).getMessage();
+    }
+
+    /** M5-FR-37: the units' namespace never holds the worker's own credentials. */
+    @Test
+    void theRunNamespaceMayNotBeTheWorkersOwn() {
+        KubernetesRuntimeSettings settings = settings();
+        settings.namespace = Optional.of("TEST-app");
+
+        String message = refusal(settings);
+
+        assertTrue(message.contains("SPIRE_RUN_K8S_NAMESPACE"), message);
+    }
+
+    @Test
+    void theWorkerCanaryIsItsPodIpAndCanaryPort() {
+        assertEquals(List.of("10.0.0.7:34084"), config(settings()).sealCanaries());
+    }
+
+    @Test
+    void theDeploymentsExtraCanariesFollowTheWorkersOwn() {
+        KubernetesRuntimeSettings settings = settings();
+        settings.extraCanaries = Optional.of(List.of("10.0.0.8:80"));
+
+        assertEquals(List.of("10.0.0.7:34084", "10.0.0.8:80"), config(settings).sealCanaries());
+    }
+
+    @Test
+    void theApiCanaryComesFromTheServiceVariables() {
+        assertEquals("10.96.0.1:443", config(settings()).apiCanary());
+    }
+
+    @Test
+    void aWorkerOutsideAPodRefusesStartupNamingTheServiceVariable() {
+        String message = assertThrows(IllegalStateException.class,
+                () -> settings().config(Map.of(), RESOLV_CONF)).getMessage();
+
+        assertTrue(message.contains("KUBERNETES_SERVICE_HOST"), message);
+    }
+
+    @Test
+    void theDnsAddressIsTheFirstNameserverOfResolvConf() {
+        assertEquals("10.96.0.10:53", config(settings()).dnsAddress());
+    }
+
+    @Test
+    void theDnsLabelsAreKeyValuePairs() {
+        assertEquals(Map.of("k8s-app", "kube-dns"), config(settings()).dnsLabels());
+
+        KubernetesRuntimeSettings settings = settings();
+        settings.dnsLabels = Optional.of("TEST-no-value");
+        assertTrue(refusal(settings).contains("SPIRE_RUN_K8S_DNS_LABELS"));
+    }
+
+    @Test
+    void aMissingPodIpRefusesStartup() {
+        KubernetesRuntimeSettings settings = settings();
+        settings.podIp = Optional.empty();
+
+        String message = refusal(settings);
+
+        assertTrue(message.contains("SPIRE_RUN_POD_IP"), message);
+    }
+
+    @Test
+    void theUnitImagesComeFromTheExistingKeys() {
+        KubernetesRuntimeConfig config = config(settings());
+
+        assertEquals("TEST-registry.example/TEST-publisher:1", config.publisherImage());
+        assertEquals("TEST-registry.example/TEST-egress:1", config.egressImage());
+        assertEquals("TEST-runs", config.namespace());
+        assertEquals(Duration.ofSeconds(300), config.initTimeout());
+    }
+
+    /** describeImage refuses latest and untagged images when a run starts; here they refuse startup instead. */
+    @Test
+    void aFloatingUnitImageRefusesStartupNamingItsVariable() {
+        for (String floating : new String[] {"TEST-registry.example/TEST-publisher", "TEST-publisher:latest",
+                "localhost:5000/TEST-publisher"}) {
+            KubernetesRuntimeSettings settings = settings();
+            settings.publisherImage = floating;
+            assertTrue(refusal(settings).contains("SPIRE_PUBLISHER_IMAGE"), floating);
+        }
+        KubernetesRuntimeSettings egress = settings();
+        egress.egressImage = "TEST-egress:latest";
+        assertTrue(refusal(egress).contains("SPIRE_RUN_EGRESS_IMAGE"));
+
+        KubernetesRuntimeSettings modelProxy = settings();
+        modelProxy.modelProxyImage = "TEST-model-proxy";
+        assertTrue(refusal(modelProxy).contains("SPIRE_RUN_CREDENTIAL_PROXY_IMAGE"));
+    }
+
+    @Test
+    void aVersionedOrDigestPinnedImageIsAccepted() {
+        KubernetesRuntimeSettings settings = settings();
+        settings.publisherImage = "localhost:5000/TEST-publisher@sha256:" + "a".repeat(64);
+        settings.egressImage = "localhost:5000/TEST-egress:1.2.3";
+
+        assertDoesNotThrow(() -> config(settings));
+    }
+
+    /** With the credential proxy off no unit runs the model proxy, so its image is not read. */
+    @Test
+    void theModelProxyImageIsNotCheckedWhenTheProxyIsOff() {
+        KubernetesRuntimeSettings settings = settings();
+        settings.credentialProxyMode = CredentialProxyMode.OFF;
+        settings.modelProxyImage = "TEST-model-proxy:latest";
+
+        assertDoesNotThrow(() -> config(settings));
+    }
+
+    /** A forge on a private address is what the setting is for: a narrow block inside a private range is allowed. */
+    @Test
+    void aNarrowPrivateBlockMayBeAllowed() {
+        KubernetesRuntimeSettings settings = settings();
+        settings.extraCidrs = Optional.of(List.of("10.20.30.40/32", "192.168.6.0/24"));
+
+        assertEquals(List.of("10.20.30.40/32", "192.168.6.0/24"), config(settings).extraAllowedCidrs());
+    }
+
+    @Test
+    void anAllowedBlockOfEveryAddressRefusesStartup() {
+        for (String every : new String[] {"0.0.0.0/0", "::/0"}) {
+            KubernetesRuntimeSettings settings = settings();
+            settings.extraCidrs = Optional.of(List.of(every));
+            assertTrue(refusal(settings).contains("SPIRE_RUN_K8S_EGRESS_EXTRA_CIDRS"), every);
+        }
+    }
+
+    @Test
+    void anAllowedBlockHoldingAWholePrivateRangeRefusesStartup() {
+        for (String wide : new String[] {"10.0.0.0/8", "172.16.0.0/12", "0.0.0.0/1", "169.254.0.0/16"}) {
+            KubernetesRuntimeSettings settings = settings();
+            settings.extraCidrs = Optional.of(List.of(wide));
+            String message = refusal(settings);
+            assertTrue(message.contains("SPIRE_RUN_K8S_EGRESS_EXTRA_CIDRS"), message);
+            assertTrue(message.contains("private range"), message);
+        }
+    }
+
+    @Test
+    void aMalformedAllowedBlockRefusesStartup() {
+        KubernetesRuntimeSettings settings = settings();
+        settings.extraCidrs = Optional.of(List.of("TEST-forge.example"));
+
+        assertTrue(refusal(settings).contains("SPIRE_RUN_K8S_EGRESS_EXTRA_CIDRS"));
+    }
+}

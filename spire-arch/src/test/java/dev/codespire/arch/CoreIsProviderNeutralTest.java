@@ -138,6 +138,12 @@ class CoreIsProviderNeutralTest {
         allowed.put("spire-run-worker/src/main/java/dev/codespire/runworker/WorkerRuntimes.java",
                 "Composition root: produces the RunRuntime arm as a CDI bean. spire-runtime-docker is "
                         + "framework-free, so something in the worker must name it.");
+        allowed.put("spire-run-worker/src/main/java/dev/codespire/runworker/KubernetesRuntimeSettings.java",
+                "Composition root beside WorkerRuntimes: builds the Kubernetes arm's config from the worker's "
+                        + "settings and its own pod (M5). Read only when that arm is selected.");
+        allowed.put("spire-run-worker/src/main/java/dev/codespire/runworker/SealCanaryListener.java",
+                "The Kubernetes arm's seal canary (M5): a listener only that arm's unit pods probe, so it opens "
+                        + "only when that arm is selected. It names the arm to decide whether to listen, nothing else.");
         allowed.put("spire-run-worker/src/main/java/dev/codespire/runworker/WorkerSignInRuntime.java",
                 "Composition root: produces the SignInRuntime arm as a CDI bean, exactly as WorkerRuntimes "
                         + "does for RunRuntime. WHICH CLI a sign-in runs is NOT here -- that moved onto "

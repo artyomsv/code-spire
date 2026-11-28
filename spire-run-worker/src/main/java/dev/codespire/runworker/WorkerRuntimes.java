@@ -1,12 +1,23 @@
 package dev.codespire.runworker;
 
 import dev.codespire.runtime.RunRuntime;
+import dev.codespire.runtime.RuntimeType;
 import dev.codespire.runtime.docker.DockerRunRuntime;
-import jakarta.inject.Inject;
+import dev.codespire.runtime.k8s.KubernetesRunRuntime;
+import dev.codespire.runtime.k8s.KubernetesRuntimeConfig;
+import dev.codespire.runtime.k8s.RegistryImageReader;
+import io.fabric8.kubernetes.client.KubernetesClient;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.inject.Instance;
 import jakarta.enterprise.inject.Produces;
+import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
+
+import java.net.http.HttpClient;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.function.Supplier;
 
 /**
  * Where run units are placed.
@@ -16,11 +27,14 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
  * change rather than an edit to the dispatch path — the same shape {@code ProviderClients} uses for
  * SCM adapters, and the reason the neutrality scan can allowlist composition roots by name.
  *
- * <p>M0 has one arm. Selecting between them by configuration is M5's job, and doing it now would be
- * a switch with one case in it.
+ * <p>{@code spire.run.runtime} picks the arm, with no default: an unset or unknown value refuses
+ * startup. The cluster client and the cluster settings are asked for only when the Kubernetes arm is
+ * picked, so a Docker worker never builds either.
  */
 @ApplicationScoped
 public class WorkerRuntimes {
+
+    static final String RUNTIME_VARIABLE = "SPIRE_RUN_RUNTIME";
 
     /**
      * The private-registry credential is handed to the RUNTIME, never to a unit spec.
@@ -28,7 +42,8 @@ public class WorkerRuntimes {
      * <p>It authenticates an image pull and nothing else. Everything on a unit spec ends up on
      * a container, where {@code docker inspect} prints it and the agent process can read its
      * own environment -- so a registry password routed through the spec would be readable by
-     * the untrusted half of the very unit it was needed to start (FR-F14).
+     * the untrusted half of the very unit it was needed to start (FR-F14). The Kubernetes arm
+     * uses it only to read an image's manifest from its registry.
      */
     @Inject
     EnterpriseEnvironmentConfig enterprise;
@@ -37,9 +52,43 @@ public class WorkerRuntimes {
     @ConfigProperty(name = "spire.run.egress.image")
     String egressImage;
 
+    @ConfigProperty(name = "spire.run.runtime")
+    Optional<String> runtimeName;
+
+    @Inject
+    Instance<KubernetesClient> kubernetesClients;
+
+    @Inject
+    Instance<KubernetesRuntimeSettings> kubernetesSettings;
+
     @Produces
     @Singleton
-    public RunRuntime dockerRuntime() {
-        return new DockerRunRuntime(enterprise.registryCredential().orElse(null), egressImage);
+    public RunRuntime runtime() {
+        return select(runtimeName.orElse(null), kubernetesClients::get,
+                () -> kubernetesSettings.get().config());
+    }
+
+    /** The arm named by {@code name}; each supplier is called only when the Kubernetes arm is picked. */
+    RunRuntime select(String name, Supplier<KubernetesClient> client, Supplier<KubernetesRuntimeConfig> config) {
+        return switch (selected(name)) {
+            case DOCKER -> new DockerRunRuntime(enterprise.registryCredential().orElse(null), egressImage);
+            case KUBERNETES -> new KubernetesRunRuntime(client.get(), config.get(),
+                    new RegistryImageReader(HttpClient.newHttpClient(), enterprise.registryCredential().orElse(null)));
+        };
+    }
+
+    /**
+     * {@code docker} or {@code kubernetes}, refused otherwise. Shared with the sign-in arm and the seal's canary, so
+     * the three cannot disagree about which runtime this worker is.
+     */
+    static RuntimeType selected(String name) {
+        String normalised = name == null ? "" : name.strip().toLowerCase(Locale.ROOT);
+        return switch (normalised) {
+            case "docker" -> RuntimeType.DOCKER;
+            case "kubernetes" -> RuntimeType.KUBERNETES;
+            default -> throw new IllegalStateException(RUNTIME_VARIABLE + " (spire.run.runtime) is "
+                    + (normalised.isEmpty() ? "not set" : "\"" + name + "\"")
+                    + "; set it to docker or kubernetes, the arm that places this worker's run units.");
+        };
     }
 }

@@ -166,4 +166,25 @@ class RunAckBudgetTest {
         // The half that keeps the guard from being unconditional.
         RunAckBudget.verifyControl(Duration.ofMinutes(15), 1, 1);
     }
+
+    /**
+     * The cluster arm holds a run beyond its wall clock while it starts both pods and while salvage waits out a pod
+     * deadline that includes the init timeout. A threshold that covers the wall clock, the drain and the ack only is
+     * short by exactly that, so the hold is refused; with the hold added the same lane starts.
+     */
+    @Test
+    void theArmsHoldWindowIsPartOfTheBudget() {
+        RunAckBudget budget = budgetWithValidBuildAndControlLanes();
+        budget.reviewMaxAgeMs = Duration.ofMinutes(41).toMillis();
+        budget.reviewPollRecords = 1;
+        budget.reviewQueueSizeFactor = 1;
+        ((RunLauncherTest.FakeRuntime) budget.runtime).holdWindow = Duration.ofMinutes(7);
+
+        IllegalStateException refusal = assertThrows(IllegalStateException.class, () -> budget.check(null));
+        assertTrue(refusal.getMessage().contains("420s for the runtime to start and salvage"), refusal.getMessage());
+
+        budget.maxAgeMs = Duration.ofMinutes(48).toMillis();
+        budget.reviewMaxAgeMs = Duration.ofMinutes(48).toMillis();
+        assertDoesNotThrow(() -> budget.check(null));
+    }
 }

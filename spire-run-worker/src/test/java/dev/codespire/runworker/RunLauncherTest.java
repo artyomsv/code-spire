@@ -139,6 +139,13 @@ class RunLauncherTest {
         final List<String> lifecycle = new ArrayList<>();
         /** What this arm claims salvage may hold the handler for; the ack budget reads it. */
         Duration drainWindow = Duration.ZERO;
+        /** What this arm adds to a run beyond its wall clock and drain; the ack budget reads it. */
+        Duration holdWindow = Duration.ZERO;
+
+        @Override
+        public Duration unitHoldWindow() {
+            return holdWindow;
+        }
 
         @Override
         public RuntimeType type() {
@@ -794,6 +801,37 @@ class RunLauncherTest {
         assertTrue(failed.retryable(), "a daemon comes back");
     }
 
+    /** M5: an arm that refuses the spec created nothing, and the same command is refused again. */
+    @Test
+    void aUnitTheArmRefusesIsBadCommandWithItsDetail() {
+        runtime.createFails = new dev.codespire.runtime.k8s.UnitRefused(COMMAND.runId(), "TEST-detail");
+
+        RunResult.RunFailed failed = assertInstanceOf(RunResult.RunFailed.class, launcher.launch(COMMAND, RunObserver.IGNORING));
+
+        assertEquals("BAD_COMMAND", failed.cause());
+        assertEquals("TEST-detail", failed.detail());
+        assertFalse(failed.retryable());
+    }
+
+    @Test
+    void aUnitThatDidNotStartIsRuntimeUnavailableWithItsDetail() {
+        runtime.createFails = new dev.codespire.runtime.k8s.UnitNotStarted("TEST-not-started", false);
+
+        RunResult.RunFailed failed = assertInstanceOf(RunResult.RunFailed.class, launcher.launch(COMMAND, RunObserver.IGNORING));
+
+        assertEquals("RUNTIME_UNAVAILABLE", failed.cause());
+        assertEquals("TEST-not-started", failed.detail());
+    }
+
+    @Test
+    void aUnitWhoseImageCouldNotBePulledIsImageUnavailable() {
+        runtime.createFails = new dev.codespire.runtime.k8s.UnitNotStarted("TEST-image-missing", true);
+
+        RunResult.RunFailed failed = assertInstanceOf(RunResult.RunFailed.class, launcher.launch(COMMAND, RunObserver.IGNORING));
+
+        assertEquals("IMAGE_UNAVAILABLE", failed.cause());
+        assertEquals("TEST-image-missing", failed.detail());
+    }
     @Test
     void aBadCommandFailsBeforeAnythingIsCreatedAndIsNotRetried() {
         launcher.harnesses = new HarnessRegistry() {

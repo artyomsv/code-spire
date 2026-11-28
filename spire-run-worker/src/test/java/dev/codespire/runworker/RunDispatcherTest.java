@@ -265,6 +265,14 @@ class RunDispatcherTest {
     static final class FakeRuntime implements RunRuntime {
         final List<RunHandle> cancelled = new ArrayList<>();
 
+        /** What the arm says about the build lane; empty, as on Docker, unless a test says otherwise. */
+        java.util.Optional<String> buildLaneRefusal = java.util.Optional.empty();
+
+        @Override
+        public java.util.Optional<String> buildLaneRefusal() {
+            return buildLaneRefusal;
+        }
+
         @Override
         public void cancel(RunHandle handle) {
             cancelled.add(handle);
@@ -396,6 +404,31 @@ class RunDispatcherTest {
         return d;
     }
 
+    /**
+     * M5: a runtime that serves review runs only refuses a build before any lease or unit, as BAD_COMMAND with its own
+     * detail. The claim is still written, so a redelivery of the same command runs nothing either.
+     */
+    @Test
+    void aBuildLaneCommandOnAnArmThatRefusesItFailsBadCommandBeforeAnyUnit() {
+        runtime.buildLaneRefusal = java.util.Optional.of("TEST-refusal");
+
+        Delivery delivery = new Delivery(order);
+        dispatcher.onCommand(delivery.of(EXECUTE)).toCompletableFuture().join();
+
+        assertTrue(delivery.acked);
+        assertEquals(List.of("claim", "ack"), order, "no cancel read, no lease, no launch");
+        assertEquals(0, launcher.launches);
+        RunResult.RunFailed failed = assertInstanceOf(RunResult.RunFailed.class, results.sent.getFirst());
+        assertEquals(1, results.sent.size());
+        assertEquals("BAD_COMMAND", failed.cause());
+        assertEquals("TEST-refusal", failed.detail());
+        assertFalse(failed.retryable());
+        assertTrue(claims.taken.contains(EXECUTE.runId() + "/" + RunDispatcher.EXECUTE_SLOT));
+
+        dispatcher.onCommand(new Delivery(order).of(EXECUTE)).toCompletableFuture().join();
+        assertEquals(1, results.sent.size(), "a redelivery is dropped by the claim");
+        assertEquals(0, launcher.launches);
+    }
     @Test
     void claimsThenAcksThenRuns() {
         Delivery delivery = new Delivery(order);

@@ -256,6 +256,16 @@ public final class KubernetesRunRuntime implements RunRuntime {
     }
 
     @Override
+    public Duration unitHoldWindow() {
+        return config.unitHoldWindow();
+    }
+
+    /** The configuration this arm was built with, so the worker's composition root can be tested. */
+    public KubernetesRuntimeConfig config() {
+        return config;
+    }
+
+    @Override
     public ImageDescription describeImage(String image) {
         return images.describe(image);
     }

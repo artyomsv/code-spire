@@ -218,6 +218,8 @@ services:
       SPIRE_ENCRYPTION_KEYSET: ${SPIRE_ENCRYPTION_KEYSET:?set in .env}
       SPIRE_OIDC_CLIENT_ID: spire-run-worker
       SPIRE_OIDC_CLIENT_SECRET: ${SPIRE_OIDC_RUN_WORKER_SECRET:?set in .env}
+      # The arm that places run units: compose runs them on this host's Docker daemon (kubernetes needs a cluster).
+      SPIRE_RUN_RUNTIME: ${SPIRE_RUN_RUNTIME:-docker}
       # The run unit's three companion images, by the names CLAUDE.md's local builds give them; this
       # file builds the services and pulls nothing. compose.ghcr.yml defaults the same three to GHCR.
       #

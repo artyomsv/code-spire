@@ -78,6 +78,15 @@ public interface RunRuntime {
     }
 
     /**
+     * How much longer than the wall clock and {@link #drainWindow()} this arm may hold its caller for one run: the
+     * bound on {@link #create} and any time the unit's own deadline adds before salvage gives up. The worker's ack
+     * budget adds it. Zero for an arm whose wall clock already covers it.
+     */
+    default Duration unitHoldWindow() {
+        return Duration.ZERO;
+    }
+
+    /**
      * Every run unit this runtime currently holds, alive or exited, identified by its run id.
      *
      * <p><b>Named for what it returns, not for a judgement it cannot make.</b> It was

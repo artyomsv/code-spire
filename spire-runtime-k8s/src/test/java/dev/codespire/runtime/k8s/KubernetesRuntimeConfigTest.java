@@ -1,5 +1,6 @@
 package dev.codespire.runtime.k8s;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.time.Duration;
@@ -52,5 +53,16 @@ class KubernetesRuntimeConfigTest {
     void aBlankDnsAddressIsRefused() {
         assertThrows(IllegalArgumentException.class,
                 () -> build("test-ns", "TEST-publisher:TEST", "TEST-egress:TEST", CANARIES, "  "));
+    }
+
+    /** Both start waits, the seal, and the init timeout twice: once in create, once in the pod deadline salvage reads. */
+    @Test
+    void theHoldWindowCoversCreateAndTheSalvageDeadline() {
+        KubernetesRuntimeConfig config = new KubernetesRuntimeConfig("test-ns", "TEST-publisher:TEST",
+                "TEST-egress:TEST", CANARIES, "TEST-api-canary", "10.0.0.10", "kube-system", Map.of(), List.of(),
+                List.of(), 3, Duration.ofSeconds(5), Duration.ofSeconds(30), Duration.ofSeconds(60),
+                Duration.ofSeconds(100), "100m", "128Mi");
+
+        assertEquals(Duration.ofSeconds(60 * 2 + 30 + 100 * 2), config.unitHoldWindow());
     }
 }

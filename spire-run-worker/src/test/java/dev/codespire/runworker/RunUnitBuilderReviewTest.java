@@ -53,10 +53,14 @@ class RunUnitBuilderReviewTest {
     }
 
     private RunCommand.ExecuteRun execution(String runId, String branch) throws Exception {
+        return execution(runId, branch, "https://forge.example.test/TEST-work/app.git");
+    }
+
+    private RunCommand.ExecuteRun execution(String runId, String branch, String remote) throws Exception {
         String scm = encryption.encryptString(mapper.writeValueAsString(
                 new MachineAccountCredential("TEST-bot", "TEST-reviewer-secret")), RunCommand.scmCredentialAad(runId));
         return new RunCommand.ExecuteRun(runId, new RepoRef("TEST-work", "app"),
-                "https://forge.example.test/TEST-work/app.git", branch, "a".repeat(40), branch,
+                remote, branch, "a".repeat(40), branch,
                 "TEST-review the pull request", "codex", "TEST-model", "TEST-image", List.of(), 60, scm, null);
     }
 
@@ -217,5 +221,13 @@ class RunUnitBuilderReviewTest {
 
         assertNotEquals("262144", draftCap, "32768 or no cap at all, which the publisher reads as 32768");
         assertEquals("262144", reviewUnit().publisher().environment().get("SPIRE_ARTIFACT_MAX_BYTES"));
+    }
+
+    /** M5: the forge's host is the one host a cluster unit's fetch proxy lets init reach, kept lower case. */
+    @Test
+    void aReviewUnitNamesItsForgeHostAsTheFetchHost() throws Exception {
+        RunUnitSpec unit = reviewUnit(execution(RUN_ID, "TEST-source", "https://TEST-forge.example/TEST-owner/TEST-repo.git"));
+
+        assertEquals(java.util.Set.of("test-forge.example"), unit.fetchHosts());
     }
 }

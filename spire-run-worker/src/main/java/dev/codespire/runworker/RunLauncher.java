@@ -159,7 +159,8 @@ public class RunLauncher {
             // RUNTIME_UNAVAILABLE, not SANDBOX_LOST: nothing has started yet, so nothing was lost.
             // The daemon is down or refusing, which is a different person looking in a different
             // place from an eviction mid-run — and that discrimination is the whole point of FR-F9.
-            return failure(launch.command(), "RUNTIME_UNAVAILABLE", e.getClass().getSimpleName() + ": " + e.getMessage());
+            // An arm that refused the spec, or whose unit never started, names its own cause (RunFailures).
+            return failures.ofCreateFailure(launch.command(), e);
         }
         // Built before the unit is announced, because the announcement hands it over: it is this
         // run's numbering authority for its transcript, and anything adding a line to that run --

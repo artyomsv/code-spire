@@ -201,6 +201,8 @@ services:
       SPIRE_ENCRYPTION_KEYSET: ${SPIRE_ENCRYPTION_KEYSET:?set in .env}
       SPIRE_OIDC_CLIENT_ID: spire-run-worker
       SPIRE_OIDC_CLIENT_SECRET: ${SPIRE_OIDC_RUN_WORKER_SECRET:?set in .env}
+      # The arm that places run units: compose runs them on this host's Docker daemon (kubernetes needs a cluster).
+      SPIRE_RUN_RUNTIME: ${SPIRE_RUN_RUNTIME:-docker}
       # The run unit's three companion images, published beside the services and defaulting to the SAME
       # tag as this worker, so a unit is never a newer worker driving an older publisher. The worker
       # requires the publisher image (a run unit with no publisher is a run whose work can never leave the

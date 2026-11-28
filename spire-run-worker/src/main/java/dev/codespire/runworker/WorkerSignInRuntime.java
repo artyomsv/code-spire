@@ -1,10 +1,14 @@
 package dev.codespire.runworker;
 
+import dev.codespire.runtime.RuntimeType;
 import dev.codespire.runtime.SignInRuntime;
 import dev.codespire.runtime.docker.DockerSignInRuntime;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Produces;
 import jakarta.inject.Singleton;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
+
+import java.util.Optional;
 
 /**
  * Where a trusted sign-in unit is placed (M3.5 part F).
@@ -13,15 +17,24 @@ import jakarta.inject.Singleton;
  * and separate on purpose: the run arm is the path that spends money and holds the push credential, and
  * a screen's mechanism has no business being wired into it.
  *
- * <p>Docker is the only arm. A Kubernetes deployment needs its own and does not have one, so
- * subscription sign-in is unavailable there — stated in the design rather than discovered at runtime.
+ * <p>The arm follows {@code spire.run.runtime}, read the same way as the run arm. Kubernetes has no
+ * sign-in arm yet (M5 slice 1 places review units only), so there every sign-in is refused with the
+ * reason rather than started on a Docker daemon the deployment may not have.
  */
 @ApplicationScoped
 public class WorkerSignInRuntime {
 
+    static final String KUBERNETES_REFUSAL = "subscription sign-in is not available on Kubernetes yet";
+
+    @ConfigProperty(name = "spire.run.runtime")
+    Optional<String> runtimeName;
+
     @Produces
     @Singleton
-    public SignInRuntime dockerSignInRuntime() {
-        return new DockerSignInRuntime();
+    public SignInRuntime signInRuntime() {
+        return switch (WorkerRuntimes.selected(runtimeName.orElse(null))) {
+            case DOCKER -> new DockerSignInRuntime();
+            case KUBERNETES -> new RefusingSignInRuntime(RuntimeType.KUBERNETES, KUBERNETES_REFUSAL);
+        };
     }
 }

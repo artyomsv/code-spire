@@ -1,4 +1,8 @@
 quarkus:
+  # The cluster arm talks to its own API server; no test or dev mode starts a cluster of its own (M5).
+  kubernetes-client:
+    devservices:
+      enabled: false
   # Both are separate dev services and BOTH must be off, or either starts a Keycloak container of
   # its own that then times out (~60s) on every build.
   keycloak:
@@ -93,6 +97,41 @@ spire:
     # where the value a command actually carries is set, and the two must agree or the guard is
     # checking a number nothing uses.
     max-wall-clock-seconds: ${SPIRE_RUN_MAX_WALL_CLOCK_SECONDS:1800}
+    # The arm that places run units (M5): docker or kubernetes. No default, and unset refuses startup, so
+    # no install changes arm by accident; the compose files and the dev and test profiles say docker.
+    runtime: ${SPIRE_RUN_RUNTIME:}
+    # The Kubernetes arm, read only when runtime is kubernetes (KubernetesRuntimeSettings). It runs review
+    # units only; a build is refused kubernetes_reviews_only before any unit. Each unit image above must
+    # name a version or a digest there, never latest.
+    k8s:
+      # Where units run. Required, and never the worker's own namespace (SPIRE_RUN_POD_NAMESPACE).
+      namespace: ${SPIRE_RUN_K8S_NAMESPACE:}
+      # The worker's own namespace and pod IP, from the downward API.
+      own-namespace: ${SPIRE_RUN_POD_NAMESPACE:}
+      pod-ip: ${SPIRE_RUN_POD_IP:}
+      seal:
+        # The worker listens here as the seal's canary: every unit pod must fail to reach it.
+        canary-port: ${SPIRE_RUN_K8S_SEAL_CANARY_PORT:34084}
+        # Extra host:port targets that must be blocked, comma separated.
+        canaries: ${SPIRE_RUN_K8S_SEAL_CANARIES:}
+        rounds: ${SPIRE_RUN_K8S_SEAL_ROUNDS:5}
+        timeout: ${SPIRE_RUN_K8S_SEAL_TIMEOUT:500ms}
+        deadline: ${SPIRE_RUN_K8S_SEAL_DEADLINE:60s}
+      egress:
+        # Private blocks the proxy pod may reach (a self-hosted forge). A block holding a whole private
+        # range, or every address, refuses startup.
+        extra-cidrs: ${SPIRE_RUN_K8S_EGRESS_EXTRA_CIDRS:}
+        # Extra blocks the proxy pod may never reach (pods or nodes on public addresses).
+        denied-cidrs: ${SPIRE_RUN_K8S_EGRESS_DENIED_CIDRS:}
+      dns:
+        namespace: ${SPIRE_RUN_K8S_DNS_NAMESPACE:kube-system}
+        labels: ${SPIRE_RUN_K8S_DNS_LABELS:k8s-app=kube-dns}
+      # Image pull and scheduling of each pod, before IMAGE_UNAVAILABLE or RUNTIME_UNAVAILABLE.
+      unit-start-timeout: ${SPIRE_RUN_K8S_UNIT_START_TIMEOUT:300s}
+      # The fetch of the reviewed commit. RunAckBudget adds these windows to the review lane's budget.
+      init-timeout: ${SPIRE_RUN_K8S_INIT_TIMEOUT:300s}
+      request-cpu: ${SPIRE_RUN_K8S_REQUEST_CPU:250m}
+      request-memory: ${SPIRE_RUN_K8S_REQUEST_MEMORY:1Gi}
     # The other half of the run unit. Required: a registry prefix and a digest are the deployment's,
     # and a latest tag cannot say which publisher gated a run. Dev and test use the locally built tag.
     publisher-image: ${SPIRE_PUBLISHER_IMAGE}
@@ -392,6 +431,7 @@ mp:
     security:
       auth-enabled: false
     run:
+      runtime: docker
       publisher-image: spire-publisher:latest
 
 # Test: Dev Services boot Postgres and a broker automatically, so no URL is set here — supplying
@@ -416,6 +456,7 @@ mp:
         json: false
   spire:
     run:
+      runtime: docker
       publisher-image: spire-publisher:latest
       # Quoted: a bare OFF is YAML's boolean false, which no enum converts from.
       # Off: no CI runner holds the locally built model proxy image, and the proxied lane would fail every review suite.
