@@ -76,6 +76,7 @@ public final class RegistryImageReader {
             if (top.has("manifests")) {
                 String child = platformManifestDigest(top, image);
                 manifest = parse(session.get("manifests/" + child, ACCEPT_MANIFESTS), image);
+                pinned = reference.repositoryAsWritten() + "@" + child;
             }
             String configDigest = manifest.path("config").path("digest").asText("");
             if (configDigest.isEmpty()) {
