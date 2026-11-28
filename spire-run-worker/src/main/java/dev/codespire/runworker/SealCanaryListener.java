@@ -43,6 +43,8 @@ public class SealCanaryListener {
             return;
         }
         try {
+            // A reachability canary: it accepts and closes, and no byte crosses it, so TLS has nothing to protect.
+            // nosemgrep: java.lang.security.audit.crypto.unencrypted-socket.unencrypted-socket
             ServerSocket socket = new ServerSocket();
             socket.bind(new InetSocketAddress("0.0.0.0", port));
             listener = socket;
