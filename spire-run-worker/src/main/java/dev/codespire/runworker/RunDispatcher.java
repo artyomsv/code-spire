@@ -167,12 +167,12 @@ public class RunDispatcher {
         // A runtime that serves review runs only refuses a build here, before any lease or unit (M5).
         java.util.Optional<String> refusal = runtime.buildLaneRefusal();
         if (command instanceof RunCommand.ExecuteWorkDraftRun draft) {
-            if (refusal.isPresent()) return new RunExecution(lane()).refuse(message, draft.execution(), refusal.get());
+            if (refusal.isPresent()) return new RunExecution(lane()).refuse(message, draft.execution(), refusal.orElseThrow());
             return new RunExecution(lane()).execute(message, draft.execution(),
                     keeper -> launcher.launchReadOnly(draft, keeper));
         }
         if (command instanceof RunCommand.ExecuteRun plain) {
-            if (refusal.isPresent()) return new RunExecution(lane()).refuse(message, plain, refusal.get());
+            if (refusal.isPresent()) return new RunExecution(lane()).refuse(message, plain, refusal.orElseThrow());
             return new RunExecution(lane()).execute(message, plain, keeper -> launcher.launch(plain, keeper));
         }
         if (command instanceof RunCommand.ExecuteReviewRun || command instanceof RunCommand.ExecuteUntrustedReviewRun) {

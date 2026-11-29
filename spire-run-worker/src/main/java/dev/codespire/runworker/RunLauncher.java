@@ -156,10 +156,9 @@ public class RunLauncher {
                     : ((dev.codespire.runtime.PublicationRuntime) runtime).createHeld(unit,
                             new dev.codespire.runtime.PublicationKey(launch.work().work().publicationKey()));
         } catch (RuntimeException e) {
-            // RUNTIME_UNAVAILABLE, not SANDBOX_LOST: nothing has started yet, so nothing was lost.
-            // The daemon is down or refusing, which is a different person looking in a different
+            // RUNTIME_UNAVAILABLE or the arm's own named cause (RunFailures), not SANDBOX_LOST: nothing has started,
+            // so nothing was lost. The daemon is down or refusing, which is a different person looking in a different
             // place from an eviction mid-run — and that discrimination is the whole point of FR-F9.
-            // An arm that refused the spec, or whose unit never started, names its own cause (RunFailures).
             return failures.ofCreateFailure(launch.command(), e);
         }
         // Built before the unit is announced, because the announcement hands it over: it is this

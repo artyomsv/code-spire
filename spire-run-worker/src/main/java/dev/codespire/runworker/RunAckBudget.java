@@ -93,12 +93,15 @@ public class RunAckBudget {
         // What the arm adds to a run beyond its wall clock: on the cluster arm, the waits for both pods and the init
         // timeout salvage adds to the pod deadline. Zero on Docker, so its budget is unchanged.
         Duration hold = runtime.unitHoldWindow();
-        verifyLane(wallClock, hold, drain, new LaneSettings(WORK_CHANNEL, Duration.ofMillis(maxAgeMs), pollRecords,
-                queueSizeFactor));
+        // An arm that refuses the build lane refuses each of its commands before any unit exists, so no record there
+        // waits out a unit's start or salvage: its budget is the Docker one.
+        Duration workHold = runtime.buildLaneRefusal().isPresent() ? Duration.ZERO : hold;
+        verifyLane(new Budget(wallClock, workHold, drain), new LaneSettings(WORK_CHANNEL, Duration.ofMillis(maxAgeMs),
+                pollRecords, queueSizeFactor));
         // The review lane (harness reviews, step 4) under the same rule: a review run holds its pool thread for the
         // run's wall clock, and a record polled while every thread is busy ages behind them.
-        verifyLane(wallClock, hold, drain, new LaneSettings(REVIEW_CHANNEL, Duration.ofMillis(reviewMaxAgeMs),
-                reviewPollRecords, reviewQueueSizeFactor));
+        verifyLane(new Budget(wallClock, hold, drain), new LaneSettings(REVIEW_CHANNEL,
+                Duration.ofMillis(reviewMaxAgeMs), reviewPollRecords, reviewQueueSizeFactor));
         verifyControl(Duration.ofMillis(controlMaxAgeMs), controlPollRecords, controlQueueSizeFactor);
     }
 
@@ -108,6 +111,13 @@ public class RunAckBudget {
 
     /** One run-holding lane's three settings, named by its channel so a refusal says which lane it is. */
     record LaneSettings(String channel, Duration maxAge, int pollRecords, int queueSizeFactor) {
+    }
+
+    /**
+     * How long a run may hold its lane: the wall clock, the arm's {@code hold} ({@link RunRuntime#unitHoldWindow()},
+     * the time its create and its salvage may take beyond the wall clock) and the publisher's drain.
+     */
+    record Budget(Duration wallClock, Duration hold, Duration drain) {
     }
 
     /**
@@ -150,15 +160,15 @@ public class RunAckBudget {
 
     /** The rule for any lane whose handler holds its record's turn for a run's wall clock and drain. */
     static void verifyLane(Duration wallClock, Duration drain, LaneSettings lane) {
-        verifyLane(wallClock, Duration.ZERO, drain, lane);
+        verifyLane(new Budget(wallClock, Duration.ZERO, drain), lane);
     }
 
-    /**
-     * The same rule on an arm that adds {@code hold} to every run: {@link RunRuntime#unitHoldWindow()}, the time its
-     * create and its salvage may take beyond the wall clock and the drain.
-     */
-    static void verifyLane(Duration wallClock, Duration hold, Duration drain, LaneSettings lane) {
+    /** The same rule on an arm that adds a hold to every run. */
+    static void verifyLane(Budget budget, LaneSettings lane) {
         Duration maxAge = lane.maxAge();
+        Duration wallClock = budget.wallClock();
+        Duration hold = budget.hold();
+        Duration drain = budget.drain();
         if (lane.pollRecords() != 1 || lane.queueSizeFactor() != 1) {
             throw new IllegalStateException(lane.channel() + " must poll one record with no prefetch "
                     + "(max.poll.records=1, max-queue-size-factor=1); found " + lane.pollRecords() + " and "

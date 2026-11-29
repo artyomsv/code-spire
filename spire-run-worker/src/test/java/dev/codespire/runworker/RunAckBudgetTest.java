@@ -187,4 +187,25 @@ class RunAckBudgetTest {
         budget.reviewMaxAgeMs = Duration.ofMinutes(48).toMillis();
         assertDoesNotThrow(() -> budget.check(null));
     }
+
+    /**
+     * An arm that refuses every build-lane command before any unit exists never holds that lane for a unit's start or
+     * salvage, so its hold is not added there: the work lane keeps the Docker budget, and only the review lane grows.
+     */
+    @Test
+    void anArmThatRefusesTheBuildLaneAddsNoHoldToIt() {
+        RunAckBudget budget = budgetWithValidBuildAndControlLanes();
+        budget.reviewMaxAgeMs = Duration.ofMinutes(48).toMillis();
+        budget.reviewPollRecords = 1;
+        budget.reviewQueueSizeFactor = 1;
+        RunLauncherTest.FakeRuntime arm = (RunLauncherTest.FakeRuntime) budget.runtime;
+        arm.holdWindow = Duration.ofMinutes(7);
+        arm.buildLaneRefusal = java.util.Optional.of("TEST-reviews-only");
+
+        assertDoesNotThrow(() -> budget.check(null), "the 41-minute work lane was refused for a hold it never has");
+
+        budget.reviewMaxAgeMs = Duration.ofMinutes(41).toMillis();
+        IllegalStateException refusal = assertThrows(IllegalStateException.class, () -> budget.check(null));
+        assertTrue(refusal.getMessage().contains("review-runs-in"), refusal.getMessage());
+    }
 }

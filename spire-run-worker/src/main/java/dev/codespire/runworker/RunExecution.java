@@ -6,6 +6,7 @@ import dev.codespire.contract.event.RunResult;
 import org.eclipse.microprofile.reactive.messaging.Message;
 import org.jboss.logging.Logger;
 
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.function.Function;
@@ -162,8 +163,8 @@ final class RunExecution {
         try {
             return lane.claims().taken(runId, RunDispatcher.CANCEL_SLOT);
         } catch (RuntimeException e) {
-            LOG.warnf("run %s: its cancel claim could not be read (%s); its failure keeps its own cause",
-                    runId, e.getClass().getSimpleName());
+            FieldedLog.warn(LOG, "the run's cancel claim could not be read; its failure keeps its own cause",
+                    Map.of(RunDispatcher.RUN_ID_MDC, runId, FieldedLog.EXCEPTION_CLASS, e.getClass().getSimpleName()));
             return false;
         }
     }

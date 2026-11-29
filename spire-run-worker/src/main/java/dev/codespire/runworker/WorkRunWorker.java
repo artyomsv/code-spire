@@ -4,7 +4,6 @@ import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunEventRecord;
 import dev.codespire.contract.event.RunFailureCause;
 import dev.codespire.contract.event.RunResult;
-import dev.codespire.contract.event.RunWorkArtifact;
 import dev.codespire.runtime.*;
 import io.quarkus.scheduler.Scheduled;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -48,16 +47,9 @@ public class WorkRunWorker {
         active.add(id);
         try {
             RunResult result;
-            if(claims.taken(id,RunDispatcher.CANCEL_SLOT) || store.revoked(command)) {
-                result=failures.of(command.execution(),"CANCELLED","Cancelled before the held build started");
-            } else if(runtime.buildLaneRefusal().isPresent()) {
-                // A runtime that serves review runs only (M5): refused with its detail before any lease or unit.
-                result=failures.of(command.execution(),RunFailureCause.BAD_COMMAND.name(),runtime.buildLaneRefusal().get());
-            } else if(startGone(command)) {
-                // A plan step never falls back to the base (M4 slice 3, A2): nothing is launched and nothing is bought.
-                result=failures.of(command.execution(),RunFailureCause.CHECKPOINT_MISSING.name(),"The checkpoint this plan step starts from is gone");
-            } else if(!leases.take(id)) {
-                result=failures.of(command.execution(),"WORKER_FAILED","No lease was taken; the held build was not started");
+            Optional<RunResult> refused=refusal(command);
+            if(refused.isPresent()) {
+                result=refused.orElseThrow();
             } else {
                 // Held until the retained workspace is released: a held unit's publisher runs later. Not
                 // before the refusals above, which create nothing and would leave the entry held for ever.
@@ -223,6 +215,22 @@ public class WorkRunWorker {
     static final String BASE_FALLBACK_NOTE="\n\nNote: the previous build's commits are not available, so this build starts again from the base,"
             +" not from its last commit. Make the whole change, then fix what the checks found.";
 
+    /** A held build that starts nothing: cancelled, refused by the runtime, its checkpoint gone, or no lease taken. */
+    private Optional<RunResult> refusal(RunCommand.ExecuteWorkRun command) {
+        String id=command.runId();
+        if(claims.taken(id,RunDispatcher.CANCEL_SLOT) || store.revoked(command))
+            return Optional.of(failures.of(command.execution(),"CANCELLED","Cancelled before the held build started"));
+        // A runtime that serves review runs only (M5): refused with its detail before any lease or unit.
+        Optional<String> laneRefusal=runtime.buildLaneRefusal();
+        if(laneRefusal.isPresent())
+            return Optional.of(failures.of(command.execution(),RunFailureCause.BAD_COMMAND.name(),laneRefusal.orElseThrow()));
+        // A plan step never falls back to the base (M4 slice 3, A2): nothing is launched and nothing is bought.
+        if(startGone(command))
+            return Optional.of(failures.of(command.execution(),RunFailureCause.CHECKPOINT_MISSING.name(),"The checkpoint this plan step starts from is gone"));
+        if(!leases.take(id))return Optional.of(failures.of(command.execution(),"WORKER_FAILED","No lease was taken; the held build was not started"));
+        return Optional.empty();
+    }
+
     /** A plan step's required start whose held unit is no longer on this daemon (M4 slice 3, A2, decision 11). */
     private boolean startGone(RunCommand.ExecuteWorkRun command) {
         return command.checkpointRequired() && localUnit(command.execution().startFromRunId()).isEmpty();
@@ -288,19 +296,7 @@ public class WorkRunWorker {
     }
 
     private RunResult cancelledResult(RunCommand.ExecuteWorkRun command,RunResult result) {
-        // A push that already happened stays reported. Cancellation cannot undo a forge write.
-        if(result instanceof RunResult.RunFinished finished && finished.pushedRef()!=null)return result;
-        var usage=switch(result) {
-            case RunResult.RunWorkReady ready -> ready.tokenUsage();
-            // Never stored here: a draft run is launched read-only by the dispatcher, outside this worker.
-            case RunWorkArtifact artifact -> artifact.tokenUsage();
-            // Never stored here either: a review run is launched on the review lane, outside this worker.
-            case dev.codespire.contract.event.RunReviewArtifact review -> review.tokenUsage();
-            case RunResult.RunFinished finished -> finished.tokenUsage();
-            case RunResult.RunFailed failed -> failed.tokenUsage();
-            case RunResult.RunStarted ignored -> null;
-        };
-        return failures.of(command.execution(),"CANCELLED","The held run was cancelled; its unpublished workspace is retained").withUsage(usage);
+        return HeldCancellation.resultOf(failures,command,result);
     }
 
     private final class HeldObserver implements RunObserver {

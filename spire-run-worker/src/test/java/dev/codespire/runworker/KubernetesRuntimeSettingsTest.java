@@ -22,7 +22,8 @@ class KubernetesRuntimeSettingsTest {
     private static final String RESOLV_CONF = "search TEST-app.svc.cluster.local\nnameserver 10.96.0.10\n"
             + "nameserver 10.96.0.11\noptions ndots:5\n";
 
-    private static KubernetesRuntimeSettings settings() {
+    /** Shared with {@link KubernetesSealSettingsTest}. */
+    static KubernetesRuntimeSettings settings() {
         KubernetesRuntimeSettings settings = new KubernetesRuntimeSettings();
         settings.namespace = Optional.of("TEST-runs");
         settings.ownNamespace = Optional.of("TEST-app");
@@ -47,11 +48,11 @@ class KubernetesRuntimeSettingsTest {
         return settings;
     }
 
-    private static KubernetesRuntimeConfig config(KubernetesRuntimeSettings settings) {
+    static KubernetesRuntimeConfig config(KubernetesRuntimeSettings settings) {
         return settings.config(POD_ENVIRONMENT, RESOLV_CONF);
     }
 
-    private static String refusal(KubernetesRuntimeSettings settings) {
+    static String refusal(KubernetesRuntimeSettings settings) {
         return assertThrows(IllegalStateException.class, () -> config(settings)).getMessage();
     }
 

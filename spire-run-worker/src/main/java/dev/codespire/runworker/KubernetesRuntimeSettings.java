@@ -39,10 +39,16 @@ public class KubernetesRuntimeSettings {
     static final String API_PORT_VARIABLE = "KUBERNETES_SERVICE_PORT";
     static final String PUBLISHER_IMAGE_VARIABLE = "SPIRE_PUBLISHER_IMAGE";
     static final String EGRESS_IMAGE_VARIABLE = "SPIRE_RUN_EGRESS_IMAGE";
+    static final String SEAL_ROUNDS_VARIABLE = "SPIRE_RUN_K8S_SEAL_ROUNDS";
+    static final String SEAL_TIMEOUT_VARIABLE = "SPIRE_RUN_K8S_SEAL_TIMEOUT";
+    static final String SEAL_DEADLINE_VARIABLE = "SPIRE_RUN_K8S_SEAL_DEADLINE";
+    static final String CANARY_PORT_VARIABLE = "SPIRE_RUN_K8S_SEAL_CANARY_PORT";
 
     private static final Path RESOLV_CONF = Path.of("/etc/resolv.conf");
     private static final int DNS_PORT = 53;
     private static final String LATEST = "latest";
+    private static final int MAX_PORT = 65_535;
+    private static final long NANOS_PER_MILLI = 1_000_000L;
 
     @ConfigProperty(name = "spire.run.k8s.namespace")
     Optional<String> namespace;
@@ -119,6 +125,7 @@ public class KubernetesRuntimeSettings {
                     + " namespace (" + OWN_NAMESPACE_VARIABLE + "). Run units need a namespace of their own.");
         }
         requirePinnedImages();
+        requireSealBounds();
         List<String> allowed = extraCidrs.orElse(List.of());
         AllowedCidrs.requireNarrow(allowed, KubernetesRuntimeConfig.privateRanges(), EXTRA_CIDRS_VARIABLE);
         List<String> denied = deniedCidrs.orElse(List.of());
@@ -127,6 +134,30 @@ public class KubernetesRuntimeSettings {
                 apiCanary(environment), dnsAddress(resolvConf), dnsNamespace, labels(), allowed,
                 denied, sealRounds, sealTimeout, sealDeadline, unitStartTimeout, initTimeout,
                 requestCpu, requestMemory);
+    }
+
+    /**
+     * {@code spire-seal} refuses these with exit 2, which a unit reads as a runtime fault after its anchor, Secrets
+     * and pods exist. Refused here instead, at startup, naming the variable. The pod renders the timeout in whole
+     * milliseconds and the deadline in whole seconds, so a value it would cut is refused too.
+     */
+    private void requireSealBounds() {
+        if (sealRounds < 1) {
+            throw new IllegalStateException(SEAL_ROUNDS_VARIABLE + " is " + sealRounds + "; it must be at least 1.");
+        }
+        long timeoutMillis = sealTimeout.toMillis();
+        if (timeoutMillis < 1 || timeoutMillis > Integer.MAX_VALUE || sealTimeout.getNano() % NANOS_PER_MILLI != 0) {
+            throw new IllegalStateException(SEAL_TIMEOUT_VARIABLE + " is " + sealTimeout + "; it must be a whole"
+                    + " number of milliseconds between 1 ms and " + Integer.MAX_VALUE + " ms.");
+        }
+        if (sealDeadline.toSeconds() < 1 || sealDeadline.getNano() != 0) {
+            throw new IllegalStateException(SEAL_DEADLINE_VARIABLE + " is " + sealDeadline + "; it must be a whole"
+                    + " number of seconds, at least 1 s.");
+        }
+        if (canaryPort < 1 || canaryPort > MAX_PORT) {
+            throw new IllegalStateException(CANARY_PORT_VARIABLE + " is " + canaryPort + "; it must be a port"
+                    + " between 1 and " + MAX_PORT + ".");
+        }
     }
 
     /** The worker's own listener first, then the deployment's extra targets. */

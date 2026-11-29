@@ -65,7 +65,7 @@ public class SealCanaryListener {
                 // Accepted and closed: the connect is the whole answer.
             } catch (IOException e) {
                 if (!socket.isClosed()) {
-                    LOG.warnf("the seal's canary dropped a connection (%s)", e.getClass().getSimpleName());
+                    FieldedLog.warn(LOG, "the seal's canary dropped a connection", FieldedLog.exception(e));
                     // A failure that repeats (out of file handles) must not become a loop that spins and floods the log.
                     pauseAfterFailedAccept();
                 }
@@ -96,7 +96,7 @@ public class SealCanaryListener {
         try {
             socket.close();
         } catch (IOException e) {
-            LOG.warnf("the seal's canary did not close cleanly (%s)", e.getClass().getSimpleName());
+            FieldedLog.warn(LOG, "the seal's canary did not close cleanly", FieldedLog.exception(e));
         }
     }
 }
