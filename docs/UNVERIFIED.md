@@ -40,8 +40,11 @@ separate namespace. The agent holds only placeholders and reaches one host, its 
 code or a credential starts before the pod's seal has passed; the closing fetch proxy is dead before the agent starts;
 a cluster that does not enforce `NetworkPolicy` fails every run and never runs one open. The chart can deploy the run
 worker with a namespaced Role (docs/factory/RUN-TOPOLOGY.md §6B.3; deploy/README.md, "The run worker on Kubernetes").
-**Not live-proven:** Task 14, the check in a homelab scratch namespace, has not run, and nothing has run on
-`spired.dev`.
+**Live-proven on a local kind cluster only** (2026-11-29, docs/factory/M5-SLICE1-ACCEPTANCE.md): the dev stack on
+the operator's machine, the run worker outside the cluster with `SPIRE_RUN_RUNTIME=kubernetes`, units in a kind cluster
+with Calico. Two real reviews of `spire-test` #115 ran as two-pod units; the one on a Codex seat posted an approved
+review; a close of #116 during its review removed both pods in 11 s. Nothing has run on the homelab cluster, on DOKS, or
+on `spired.dev`, and the chart has not deployed a run worker anywhere.
 
 **What CI read.** In CI run 46210267972 (commit `cf6ce337`, every job green: "fast tests", "dashboard", "kubernetes arm", "kubernetes arm, no policy", "service tests + packaging") the job "kubernetes arm" ran the
 `spire-runtime-k8s` tests on a kind cluster (v0.33.0, node image v1.37.0) with Calico v3.31.0: 157 tests passed. They
@@ -62,9 +65,11 @@ One earlier run failed a job on a Maven Central 429 while resolving `io.fabric8:
   kube-router) and DOKS (Cilium) were measured by the spike only (2026-11-28), not by this code; Whether kind shows the
   one-second open window was not read, so the seal's reason to exist rests on the spike, not on CI. Every
   other cluster, and arm64, is unproven.
-- **A real review.** No unit has run a harness against a real repository on this arm: no live clone through the fetch
-  proxy with JGit, no fork's pull ref, no large repository within the fetch limits (`SPIRE_RUN_K8S_INIT_TIMEOUT`, 300 s),
-  no model call through the model proxy to a vendor, and no run on a seat (the sign-in runtime is slice 5).
+- **More than one small review.** The live check cloned a small public repository through the fetch proxy (JGit),
+  called the vendor through the model proxy on a Codex seat (`chatgpt.com` only) and on an API key (refused by the
+  vendor with 401), on one local kind cluster. No fork's pull ref, no large repository within the fetch limits
+  (`SPIRE_RUN_K8S_INIT_TIMEOUT`, 300 s), no Claude Code run, no re-review or reply (slice 4), and no seat sign-in
+  (slice 5; the seat used was already signed in on the dev stack).
 - **Log rotation during a long run.** A log is the only way out of a pod. `attach` follows from the start and
   reattaches after a restart; whether the kubelet's rotation drops a line of a long review, or an eviction loses a paid
   answer, was not measured. A volume past its `sizeLimit` evicts the pod and its logs.
@@ -73,7 +78,8 @@ One earlier run failed a job on a Maven Central 429 while resolving `io.fabric8:
   that would measure a pod's reach to its own node, are slice 2 and do not exist.
 - **`egressOf` and `modelProxyOf` return nothing yet.** A run's egress record and a vendor 401 (`CREDENTIAL_REJECTED`)
   cannot reach the orchestrator from this arm, so a rejected key looks like any other failed run, and `BLOCKED_EGRESS`
-  has no producer here.
+  has no producer here. Seen live: a key the vendor refused (401) ended the run `MODEL_UNAVAILABLE`, "exit 1, no
+  output", and the key was not marked.
 - **Salvage after a long API outage.** Reads are retried, but a transient error right after the agent started, with no
   successful read, can fault a healthy run early; a permanent 401 or 403 is retried until the limit (reviewed, deferred).
 - **Seal and policy timing under load.** Five rounds with a 500 ms timeout were chosen from one second on one cluster;
