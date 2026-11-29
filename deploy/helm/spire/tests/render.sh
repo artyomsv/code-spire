@@ -918,7 +918,7 @@ self_test() {
         's/^  podSelector: {}$/  podSelector: {matchLabels: {role: unit}}/' || broken=1
     breaks "a default-deny that allows egress" check_run_namespace 'default-deny allows something' "$ns" \
         's/^  podSelector: {}$/  podSelector: {}\n  egress:\n    - {}/' || broken=1
-    breaks "a run namespace without the restricted label" check_run_namespace 'restricted Pod Security' "$ns" \
+    breaks "a run namespace without the restricted label" check_run_namespace 'does not carry pod-security' "$ns" \
         '/pod-security.kubernetes.io\/enforce/d' || broken=1
     breaks "a unit image that ignores the chart's version" check_run_images_edge 'appVersion' templates/_helpers.tpl \
         '/define "spire.runImage"/,/^{{- end -}}/s/(\.root\.Values\.image\.tag | default \.root\.Chart\.AppVersion)/"TEST-wrong"/' || broken=1
