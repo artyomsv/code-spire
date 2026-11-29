@@ -104,6 +104,26 @@ class ReadOnlyPublisherStayTest {
     }
 
     @Test
+    void aFailureInStayModeStillWaitsForTerm() throws Exception {
+        // A native sidecar that exits is restarted, and the restarted publisher would print a second outcome.
+        Path handoff = handoff();
+        CountDownLatch term = new CountDownLatch(1);
+        AtomicInteger exit = new AtomicInteger(-1);
+        Thread thread = new Thread(() -> exit.set(ReadOnlyPublisherMain.run(Map.of(
+                "SPIRE_HANDOFF_DIR", handoff.toString(),
+                HandoffFiles.ARTIFACT_MAX_BYTES_ENV, "TEST-not-a-number"), out, term)));
+        thread.start();
+        thread.join(1_500);
+
+        assertTrue(thread.isAlive(), "stay mode must not exit on a failure before TERM");
+        assertEquals(1, count(lines(), "\"event\":\"failed\""), lines());
+        term.countDown();
+        thread.join(5_000);
+        assertFalse(thread.isAlive());
+        assertEquals(1, exit.get());
+    }
+
+    @Test
     void withoutTheFlagItReturnsAtDoneAsBefore() throws Exception {
         Path handoff = handoff();
         done(handoff);

@@ -83,11 +83,28 @@ public final class ReadOnlyPublisherMain {
             return publisher.run();
         } catch (IOException | RuntimeException e) {
             outcome.failed("PUBLISHER_FAILED", e.getClass().getSimpleName() + ": " + e.getMessage());
-            return 1;
+            return failedAfterTerm(term);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             outcome.failed("PUBLISHER_FAILED", "interrupted while waiting for DONE");
             return 1;
         }
+    }
+
+    /**
+     * In stay mode a failure still waits for TERM. The pod restarts a native sidecar that exits, and a restarted
+     * publisher would print a second outcome for the same run. The failure line is already printed; the exit code
+     * is the one the Docker mode returns.
+     */
+    private static int failedAfterTerm(CountDownLatch term) {
+        if (term == null) {
+            return 1;
+        }
+        try {
+            term.await();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        return 1;
     }
 }
