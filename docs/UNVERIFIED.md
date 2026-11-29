@@ -77,6 +77,10 @@ One earlier run failed a job on a Maven Central 429 while resolving `io.fabric8:
 - **Ingress timing on the proxy pod.** The seal measures egress. Whether the proxy pod's ingress rule bites in its
   first instant on kube-router is not measured, and the startup self-check that would measure it, and the node canary
   that would measure a pod's reach to its own node, are slice 2 and do not exist.
+- **The unit pod on its proxy pod's node.** U's required pod affinity to its own P (so the plain-HTTP model hop stays
+  on one node) is checked in the pod manifest and, for a U the scheduler cannot place, against the mock API server
+  only. Every CI cluster and the local proof had one node, so no multi-node cluster has shown both pods on one node,
+  or a full node leaving U `Unschedulable` until the start wait fails it.
 - **The proxy pod's seal depends on the worker.** Pod U has a second canary, the API service address; pod P has only
   the worker's own listener (plus any `SPIRE_RUN_K8S_SEAL_CANARIES`). When that listener is not there (the worker pod
   restarting during a create, a rolling update whose unit carries the old pod IP, or after `@PreDestroy`), every probe

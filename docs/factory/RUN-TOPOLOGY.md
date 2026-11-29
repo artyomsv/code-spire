@@ -571,10 +571,17 @@ Pod U  "unit"    unit-<d>-unit         role=unit
   container  agent         placeholders only; calls http://spire-model:8080
   volumes    workspace, handoff: emptyDir on node disk; agent /tmp: emptyDir in memory; inputs: Secret, agent only
   hostAliases spire-model, spire-fetch -> Pod P's IP
+  affinity    required podAffinity to unit=<d>, role=proxy on kubernetes.io/hostname: U runs on P's node
 ```
 
 `<d>` is the digest of the run id (`UnitNames.digest`), the same idea as the Docker arm's names. A run id is not a
 legal object name or label value.
+
+**One node.** The agent's calls to `spire-model:8080` are plain HTTP and carry the prompts and the answers, so U
+is created with a required pod affinity to its own P, keyed on the node's hostname: the hop never leaves the node.
+An affinity, not a `nodeName`, so the scheduler still checks the node's resources. A node with no room leaves U
+`Unschedulable`, and the agent wait (start timeout + seal deadline + init timeout) fails the unit
+`RUNTIME_UNAVAILABLE` with the scheduler's reason in the detail.
 
 **Policies.** The chart ships `default-deny` (every pod in the run namespace); the `sign-in` policy comes with the sign-in runtime (slice 5). The worker creates two
 per unit before either pod, each owned by the anchor: `unit-<d>-unit-policy` (U may open TCP 8080, 8889 and 8890 to

@@ -3,6 +3,8 @@ package dev.codespire.runtime.k8s;
 import dev.codespire.runtime.ContainerSpec;
 import dev.codespire.runtime.Mount;
 import dev.codespire.runtime.RunUnitSpec;
+import io.fabric8.kubernetes.api.model.Affinity;
+import io.fabric8.kubernetes.api.model.AffinityBuilder;
 import io.fabric8.kubernetes.api.model.Container;
 import io.fabric8.kubernetes.api.model.ContainerBuilder;
 import io.fabric8.kubernetes.api.model.Pod;
@@ -34,6 +36,7 @@ final class UnitPod {
     static final String STAY_UNTIL_TERM = "--stay-until-term";
     static final String AGENT_TMP_VOLUME = "agent-tmp";
     static final String INIT_INPUTS_SUFFIX = "-init";
+    static final String HOSTNAME_TOPOLOGY = "kubernetes.io/hostname";
 
     private static final int INPUTS_FILE_MODE = 0444;
     private static final int FETCH_CLOSED_REFUSALS = 3;
@@ -57,6 +60,7 @@ final class UnitPod {
                 .withSecurityContext(PodSupport.podSecurity())
                 .withActiveDeadlineSeconds(deadline)
                 .withTerminationGracePeriodSeconds(TERMINATION_GRACE_SECONDS)
+                .withAffinity(onTheProxyPodsNode(spec.runId()))
                 .withHostAliases(PodSupport.alias(proxyPodIp, RunUnitSpec.MODEL_PROXY_ALIAS,
                         RunUnitSpec.FETCH_PROXY_ALIAS))
                 .withInitContainers(seal(config), fetch(spec), fetchClosed(config), publisher(spec))
@@ -71,6 +75,23 @@ final class UnitPod {
      * clock: the image pulls (as long as create waits for a start), the seal and the fetch (the init timeout). A slow
      * pull then never takes time from the agent.
      */
+    /**
+     * The agent speaks plain HTTP to the model proxy (the prompts quote the reviewed source and diff) and to the fetch
+     * proxy, so the unit pod is required on its own proxy pod's node: that traffic never crosses the cluster network.
+     * An affinity, not a nodeName, so the scheduler still checks the node's resources; a node with no room leaves the
+     * pod Unschedulable, and the bounded start wait fails the unit naming that condition.
+     */
+    static Affinity onTheProxyPodsNode(String runId) {
+        return new AffinityBuilder()
+                .withNewPodAffinity()
+                .addNewRequiredDuringSchedulingIgnoredDuringExecution()
+                .withNewLabelSelector().withMatchLabels(UnitNames.labels(runId, UnitPolicies.PROXY_ROLE)).endLabelSelector()
+                .withTopologyKey(HOSTNAME_TOPOLOGY)
+                .endRequiredDuringSchedulingIgnoredDuringExecution()
+                .endPodAffinity()
+                .build();
+    }
+
     static long deadlineSeconds(RunUnitSpec spec, KubernetesRuntimeConfig config) {
         return spec.wallClock().toSeconds() + config.initTimeout().toSeconds()
                 + config.unitStartTimeout().toSeconds() + config.sealDeadline().toSeconds();

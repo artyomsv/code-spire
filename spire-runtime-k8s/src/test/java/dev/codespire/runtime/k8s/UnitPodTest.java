@@ -10,11 +10,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.codespire.runtime.ContainerSpec;
 import dev.codespire.runtime.Mount;
 import dev.codespire.runtime.RunUnitSpec;
+import io.fabric8.kubernetes.api.model.Affinity;
 import io.fabric8.kubernetes.api.model.Container;
+import io.fabric8.kubernetes.api.model.PodAffinityTerm;
+import io.fabric8.kubernetes.api.model.PodAffinityTermBuilder;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.Volume;
 import io.fabric8.kubernetes.api.model.VolumeMount;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class UnitPodTest {
@@ -24,6 +28,24 @@ class UnitPodTest {
     private Volume volume(String name) {
         return pod.getSpec().getVolumes().stream().filter(candidate -> candidate.getName().equals(name))
                 .findFirst().orElseThrow();
+    }
+
+    /** Plain HTTP to the model and fetch proxies stays on one node: U is required where its own P runs. */
+    @Test
+    void theUnitPodIsRequiredOnItsOwnProxyPodsNode() {
+        PodAffinityTerm onProxyNode = new PodAffinityTermBuilder()
+                .withNewLabelSelector()
+                .withMatchLabels(Map.of(UnitNames.UNIT_LABEL, UnitNames.digest(RUN), UnitNames.ROLE_LABEL, "proxy"))
+                .endLabelSelector()
+                .withTopologyKey("kubernetes.io/hostname")
+                .build();
+
+        Affinity affinity = pod.getSpec().getAffinity();
+
+        assertEquals(List.of(onProxyNode), affinity.getPodAffinity().getRequiredDuringSchedulingIgnoredDuringExecution());
+        assertNull(affinity.getPodAntiAffinity());
+        assertNull(affinity.getNodeAffinity());
+        assertNull(pod.getSpec().getNodeName(), "a nodeName would skip the scheduler's resource check");
     }
 
     @Test

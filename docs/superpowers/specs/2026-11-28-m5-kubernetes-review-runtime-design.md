@@ -106,7 +106,13 @@ Pod U  "unit"    unit-<d>-unit         role=unit
   volumes    workspace, handoff: emptyDir on node disk with sizeLimit; agent /tmp: emptyDir medium Memory;
              inputs: Secret, agent only, read-only
   hostAliases spire-model, spire-fetch -> Pod P's IP
+  affinity    required podAffinity to unit=<d>, role=proxy, topologyKey kubernetes.io/hostname
 ```
+
+U runs on P's node (added 2026-11-29 after review, security/M-4): the agent's hop to `spire-model:8080` is plain
+HTTP and carries the prompts (the reviewed source and diff) and the answers, so it must not cross the cluster
+network. A required pod affinity rather than a `nodeName` keeps the scheduler's resource check; a U that cannot be
+placed stays `Unschedulable` and fails through the bounded agent wait, naming the scheduler's reason.
 
 `<d>` is a digest of the run id, as the Docker arm already uses for names (`DockerRunRuntime.digestOf`). A run
 id such as `run::github:<owner>/<repo>:review-…:1` is not a legal label value or object name.

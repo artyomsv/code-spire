@@ -474,6 +474,13 @@ policy that exists before the pod. The pod's own seal measures that, and the age
   first (measured 2026-11-28; Cilium did not). That is why the seal exists: no container but the seal runs until the
   pod has measured five closed rounds in a row. A seal that cannot be sure (a canary that is not an IP, a control
   that does not answer) fails the run; it never reads as sealed.
+- **The agent's hop to the model proxy is plain HTTP.** The agent calls `http://spire-model:8080`, and its requests
+  carry the prompts (the reviewed source and diff) and the model's answers. The hop to the fetch proxy is plain HTTP
+  too, with a TLS tunnel inside. Unit pod U is created with a required pod affinity to its own proxy pod P
+  (`topologyKey: kubernetes.io/hostname`), so both pods share one node and this traffic never crosses the cluster
+  network; it stays on the node, where the node itself can read it, as it can read every pod. A unit pod that cannot be
+  placed there is not started (`RUNTIME_UNAVAILABLE`, naming the scheduler's reason). Measured on single-node kind
+  only (docs/UNVERIFIED.md).
 - **No per-unit pid limit.** Kubernetes has no pod field for it; the Docker arm's 512 has no equal.
 - **A volume past its size limit evicts the pod.** The run ends `SANDBOX_LOST` and its logs are gone.
 - **The proxy pod may reach every public address on 80 and 443,** not only the vendor, in the policy; the egress
