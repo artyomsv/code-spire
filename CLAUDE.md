@@ -35,7 +35,7 @@ The design is fully specified in `docs/` — **treat those files as the source o
 | `docs/SECURITY.md` | Trust boundaries, OIDC/RBAC, Tink encryption, LLM threat model, cost gaps |
 | `docs/TLS.md` | The five requirements a TLS terminator must satisfy, the identity-provider leg included, three worked topologies, and a symptom table. Code Spire terminates no TLS by design |
 | `docs/REPO-RULES.md` | The `.codespire` file: format, the target-branch rule and why, writing effective rules |
-| `docs/DECISIONS.md` | Architecture decisions and their rationale. ADR-029..040, ADR-042..049 cover the software factory; `docs/factory/` explains them in context |
+| `docs/DECISIONS.md` | Architecture decisions and their rationale. ADR-029..040, ADR-042..049 cover the software factory, ADR-050..052 harness reviews, the model catalog and the Kubernetes unit; `docs/factory/` explains them in context |
 | `docs/UNVERIFIED.md` | **Read before claiming something works.** The register of claims the code or the docs make that no test establishes — known-broken-and-guarded, fixed-but-never-run-live, paths no test reaches, and claims needing a corpus or spend. Three milestones in a row shipped a feature that was green, documented, and did not work |
 | `docs/RESEARCH.md` | Market landscape + the PR-Agent code evaluation that justified greenfield |
 | `docs/ROADMAP.md` | Phases P0–P4 with exit criteria |
@@ -46,7 +46,7 @@ The design is fully specified in `docs/` — **treat those files as the source o
 
 ## Status (a snapshot — rewrite it, never append to it)
 
-Measured on **2026-11-29**. Delivery history is in docs/HISTORY.md; the
+Measured on **2026-10-27**; the M5 bullet below was added 2026-11-29 and not re-measured. Delivery history is in docs/HISTORY.md; the
 [M3 acceptance record](docs/factory/M3-ACCEPTANCE.md) maps M3's seven verified criteria to their
 proving slices and reviews, the [M3.5 acceptance record](docs/factory/M35-ACCEPTANCE.md) holds
 the live proof of "one ticket to a build", the [M4 verify acceptance record](docs/factory/M4-VERIFY-ACCEPTANCE.md)
@@ -56,7 +56,7 @@ the live proof of land, and the [specification, plan and steps acceptance record
 the live proof of M4's exit criterion. **M3, M3.5, M4 and GitHub reviews are on master.** On GitHub a
 one-line ticket now becomes a specification and a plan, builds step by step with each step verified,
 delivers one PR, gets a review with a verdict, and on an approved land is merged, its branch deleted and
-its ticket told. Harness reviews (Codex and Claude Code, API key or seat) are on master and live-proven on the dev stack on Docker. M5 puts that review lane on Kubernetes so production can run it; slice 1 is built, not live-proven.
+its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key) are on master and live-proven on the dev stack on Docker. M5 puts that review lane on Kubernetes so production can run it; slice 1 is built, not live-proven.
 
 - **The reviewer (P0–P4) is delivered.** Gateway, orchestrator and review worker communicate over
   Kafka, with the React dashboard. Bitbucket Cloud, GitHub and GitLab have measured live reviewer

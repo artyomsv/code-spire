@@ -609,7 +609,7 @@ while the agent still runs. `spire-publish-none --stay-until-term` prints the ar
 then blocks until `TERM`. A `TERM` before `DONE` exits 75. The Docker mode is unchanged.
 
 **What this arm refuses.** It runs proxied review units only. Any other unit is refused `BAD_COMMAND` before an
-object exists: `kubernetes_reviews_only`, `kubernetes_requires_credential_proxy`, `kubernetes_has_no_host_mounts`,
+object exists: `kubernetes_reviews_only`, `kubernetes_requires_credential_proxy`, `kubernetes_has_no_host_mounts`, `kubernetes_requires_fetch_host`,
 `inputs_too_large_for_kubernetes` (768 KiB) and `environment_too_large_for_kubernetes`. The run namespace is never
 the worker's own. There is no per-unit pid limit; the Docker arm's 512 has no equal here.
 

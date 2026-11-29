@@ -46,7 +46,7 @@ starts, though the policy existed first. DOKS with Cilium blocked from the first
 canary, the startup self-check with its canary pods, the Kubernetes sign-in runtime for Codex seats, the deploy to
 `spired.dev`, a second cluster and the lane's `RECONCILE`, `FOLLOWUP` and fork cases on this arm.
 
-**Consequences.** A per-unit cost of two pods, five Secrets and two policies. The seal adds about 4 s to a start.
+**Consequences.** A per-unit cost of two pods, seven Secrets (six environment Secrets and the inputs) and two policies. The seal adds about 4 s to a start.
 Native sidecars need Kubernetes 1.29 or later. A node or host can reach a pod whatever a policy says, and the model
 proxy trusts what reaches its port; both are recorded in docs/SECURITY.md. The Docker arm and the Kubernetes arm
 now differ in places (no per-unit pid limit, volumes on node disk), listed in docs/factory/RUN-TOPOLOGY.md §6B.3.

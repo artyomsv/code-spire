@@ -258,8 +258,7 @@ remote or rootless one and drop the socket mount.
 ### The run worker on Kubernetes (harness reviews only)
 
 Since M5 slice 1 the chart can deploy the run worker with a Kubernetes runtime, **off by default**
-(`runWorker.enabled: false`; the off render equals the render without the feature). It runs harness reviews
-(`REVIEW`, `RECONCILE`, `FOLLOWUP`) as units of two pods in a separate run namespace. It does not run builds,
+(`runWorker.enabled: false`; the off render equals the render without the feature). It runs harness reviews as units of two pods in a separate run namespace. Slice 1 exercises first reviews of same-repository pull requests only; re-reviews, replies and fork pull requests on this arm are slice 4. It does not run builds,
 `/fix`, verify or land: those are refused `kubernetes_reviews_only`, and a repository that needs them stays on a
 Docker run worker. There is no Docker socket anywhere in the chart. Topology and reasons:
 docs/factory/RUN-TOPOLOGY.md §6B.3 and ADR-052.
