@@ -26,8 +26,8 @@ final class ProxyPod {
     static final String EGRESS_ALIAS = EgressPolicy.PROXY_ALIAS;
     static final String FETCH_PROXY_COMMAND = "spire-fetch-proxy";
 
-    /** Slack after the init timeout and the wall clock: the pod is a backstop, the worker deletes it first. */
-    private static final long BACKSTOP_SECONDS = 60 + 300;
+    /** The unit pod's drain window plus a slack. The deadline is a backstop: the worker deletes the pod first. */
+    private static final long MARGIN_SECONDS = 60 + 60;
     private static final long TERMINATION_GRACE_SECONDS = 30;
     private static final Quantity TMP_SIZE = new Quantity("16Mi");
 
@@ -42,7 +42,7 @@ final class ProxyPod {
     static Pod of(RunUnitSpec spec, KubernetesRuntimeConfig config, OwnerReference anchor) {
         Objects.requireNonNull(spec.modelProxy(), "a unit pod pair needs a model proxy");
         String runId = spec.runId();
-        long deadline = spec.wallClock().toSeconds() + config.initTimeout().toSeconds() + BACKSTOP_SECONDS;
+        long deadline = deadlineSeconds(spec, config);
         return new PodBuilder()
                 .withMetadata(PodSupport.metadata(UnitNames.proxyPod(runId), runId, UnitPolicies.PROXY_ROLE,
                         config, anchor))
@@ -60,6 +60,15 @@ final class ProxyPod {
                 .withVolumes(tmpVolumes())
                 .endSpec()
                 .build();
+    }
+
+    /**
+     * The proxy pod must outlive the unit pod. The unit pod is created up to the start timeout after this one, its
+     * seal may take the seal deadline, and it then lives for the init timeout plus the wall clock.
+     */
+    static long deadlineSeconds(RunUnitSpec spec, KubernetesRuntimeConfig config) {
+        return spec.wallClock().toSeconds() + config.initTimeout().toSeconds()
+                + config.unitStartTimeout().toSeconds() + config.sealDeadline().toSeconds() + MARGIN_SECONDS;
     }
 
     private static Container seal(KubernetesRuntimeConfig config) {
@@ -104,6 +113,9 @@ final class ProxyPod {
                 .withCommand(command)
                 .withResources(ContainerResources.smallProxy())
                 .withSecurityContext(PodSupport.restricted(true))
+                // Init clones through it as soon as the unit pod starts, so create waits until it listens.
+                .withStartupProbe(PodSupport.tcpStartup(RunUnitSpec.FETCH_PROXY_PORT,
+                        EGRESS_STARTUP_PERIOD_SECONDS, EGRESS_STARTUP_FAILURES))
                 .addToVolumeMounts(PodSupport.mount("tmp-fetch", PodSupport.TMP_PATH, false));
         PodSupport.withEnvironmentSecret(builder, UnitNames.environmentSecret(spec.runId(), "fetchproxy"));
         return PodSupport.listening(builder, RunUnitSpec.FETCH_PROXY_PORT).build();

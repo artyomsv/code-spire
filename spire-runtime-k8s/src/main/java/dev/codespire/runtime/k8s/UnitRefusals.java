@@ -13,12 +13,20 @@ final class UnitRefusals {
     /** A Secret holds at most 1 MiB; the rest is headroom for names and encoding. */
     static final long MAX_SECRET_BYTES = 768 * 1024;
 
+    static final String IMAGE_NOT_PINNED = "image_not_pinned";
+
     private UnitRefusals() {
     }
 
     static Optional<String> of(RunUnitSpec spec) {
         if (spec.modelProxy() == null || !spec.egress().proxiesTheAgent()) {
             return Optional.of("kubernetes_requires_credential_proxy");
+        }
+        for (ContainerSpec container : containers(spec)) {
+            if (container != null && !PodSupport.isPinned(container.image())) {
+                // Refused before any object: found while the pods are built, it would leave an anchor behind.
+                return Optional.of(IMAGE_NOT_PINNED);
+            }
         }
         if (!spec.hostMounts().isEmpty()) {
             return Optional.of("kubernetes_has_no_host_mounts");

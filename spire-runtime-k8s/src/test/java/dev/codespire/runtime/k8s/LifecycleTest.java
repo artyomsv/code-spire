@@ -1,5 +1,6 @@
 package dev.codespire.runtime.k8s;
 
+import dev.codespire.runtime.UnitNotStartedException;
 import dev.codespire.runtime.Finalization;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunUnitSpec;
@@ -164,7 +165,8 @@ class LifecycleTest {
 
     private void markProxiesStarted(String runId) {
         setStatus(UnitNames.proxyPod(runId), "Running", null, List.of(ended(ProxyPod.SEAL, 0)),
-                List.of(started(ProxyPod.MODEL_PROXY), started(ProxyPod.EGRESS_PROXY)));
+                List.of(started(ProxyPod.MODEL_PROXY), started(ProxyPod.EGRESS_PROXY),
+                        started(ProxyPod.FETCH_PROXY)));
     }
 
     /** The unit pod after its agent and publisher ended, with the publisher's and the agent's exit codes. */
@@ -300,7 +302,7 @@ class LifecycleTest {
         markAnchorCancelled(runId);
         markProxiesStarted(runId);
 
-        UnitNotStarted stopped = assertInstanceOf(UnitNotStarted.class, failureOf(creating));
+        UnitNotStartedException stopped = assertInstanceOf(UnitNotStartedException.class, failureOf(creating));
 
         assertEquals(KubernetesRunRuntime.CANCELLED_BEFORE_START, stopped.detail());
         assertNull(client.pods().inNamespace(NAMESPACE).withName(UnitNames.proxyPod(runId)).get(),
@@ -321,7 +323,7 @@ class LifecycleTest {
                         started(UnitPod.PUBLISHER)),
                 List.of(started(UnitPod.AGENT)));
 
-        UnitNotStarted stopped = assertInstanceOf(UnitNotStarted.class, failureOf(creating));
+        UnitNotStartedException stopped = assertInstanceOf(UnitNotStartedException.class, failureOf(creating));
 
         assertEquals(KubernetesRunRuntime.CANCELLED_BEFORE_START, stopped.detail());
         assertEquals(List.of(), client.pods().inNamespace(NAMESPACE)
@@ -380,7 +382,7 @@ class LifecycleTest {
     @Test
     void everyUnitObjectBlocksItsAnchorsDeletion() {
         String runId = "TEST-run-owner";
-        assertThrows(UnitNotStarted.class, () -> runtime().create(TestUnits.proxiedReview(runId)));
+        assertThrows(UnitNotStartedException.class, () -> runtime().create(TestUnits.proxiedReview(runId)));
 
         List<HasMetadata> owned = new ArrayList<>(secretsOf(runId));
         owned.addAll(client.network().v1().networkPolicies().inNamespace(NAMESPACE)

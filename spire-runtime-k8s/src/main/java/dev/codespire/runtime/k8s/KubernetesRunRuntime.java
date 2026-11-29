@@ -1,5 +1,7 @@
 package dev.codespire.runtime.k8s;
 
+import dev.codespire.runtime.UnitNotStartedException;
+import dev.codespire.runtime.UnitRefusedException;
 import dev.codespire.runtime.Finalization;
 import dev.codespire.runtime.ImageDescription;
 import dev.codespire.runtime.LogChannel;
@@ -98,9 +100,25 @@ public final class KubernetesRunRuntime implements RunRuntime {
         String runId = spec.runId();
         Optional<String> refusal = UnitRefusals.of(spec);
         if (refusal.isPresent()) {
-            throw new UnitRefused(runId, refusal.get());
+            throw new UnitRefusedException(runId, refusal.get());
         }
         OwnerReference anchor = createAnchor(spec);
+        try {
+            createObjects(spec, anchor);
+            startUnit(spec, anchor);
+        } catch (RuntimeException failed) {
+            // Whatever failed, a pod left behind may still start a paid agent, or hold the model credential, with
+            // nobody attached to stop it, and a Secret left behind holds a credential. The anchor stays, so the unit
+            // is discoverable.
+            teardown.stopPods(runId, failed);
+            throw failed;
+        }
+        dropFetchSecret(runId);
+        return new RunHandle(runId, UnitNames.anchor(runId));
+    }
+
+    private void createObjects(RunUnitSpec spec, OwnerReference anchor) {
+        String runId = spec.runId();
         for (Secret secret : UnitSecrets.of(spec, config, anchor)) {
             client.secrets().inNamespace(config.namespace()).resource(secret).create();
         }
@@ -109,25 +127,20 @@ public final class KubernetesRunRuntime implements RunRuntime {
         client.network().v1().networkPolicies().inNamespace(config.namespace())
                 .resource(UnitPolicies.proxy(runId, config, anchor)).create();
         client.pods().inNamespace(config.namespace()).resource(ProxyPod.of(spec, config, anchor)).create();
-        try {
-            String proxyIp = start.awaitProxies(runId);
-            if (teardown.isCancelled(runId)) {
-                throw new UnitNotStarted(CANCELLED_BEFORE_START, false);
-            }
-            client.pods().inNamespace(config.namespace()).resource(UnitPod.of(spec, config, anchor, proxyIp)).create();
-            start.awaitAgent(runId);
-            // A cancel that marked the anchor while the agent started finds no unit pod to stop if this returned.
-            if (teardown.isCancelled(runId)) {
-                throw new UnitNotStarted(CANCELLED_BEFORE_START, false);
-            }
-        } catch (RuntimeException failed) {
-            // Whatever failed, a pod left behind may still start a paid agent, or hold the model credential, with
-            // nobody attached to stop it. The anchor and the Secrets stay, so the unit is discoverable.
-            teardown.stopPods(runId, failed);
-            throw failed;
+    }
+
+    private void startUnit(RunUnitSpec spec, OwnerReference anchor) {
+        String runId = spec.runId();
+        String proxyIp = start.awaitProxies(runId);
+        if (teardown.isCancelled(runId)) {
+            throw new UnitNotStartedException(CANCELLED_BEFORE_START, false);
         }
-        dropFetchSecret(runId);
-        return new RunHandle(runId, UnitNames.anchor(runId));
+        client.pods().inNamespace(config.namespace()).resource(UnitPod.of(spec, config, anchor, proxyIp)).create();
+        start.awaitAgent(runId);
+        // A cancel that marked the anchor while the agent started finds no unit pod to stop if this returned.
+        if (teardown.isCancelled(runId)) {
+            throw new UnitNotStartedException(CANCELLED_BEFORE_START, false);
+        }
     }
 
     /**

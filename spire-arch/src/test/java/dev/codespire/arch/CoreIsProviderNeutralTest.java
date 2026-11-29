@@ -79,7 +79,7 @@ class CoreIsProviderNeutralTest {
      * leak class that motivated a text scan includes string literals, which no import graph sees.
      */
     static final Pattern HARNESS_NAME = Pattern.compile(
-            "(?i)(codex|opencode|claude[-_]?code|kubernetes|docker"        // long, distinctive: substring
+            "(?i)(codex|opencode|claude[-_]?code|kubernetes|docker|\\bk8s\\b" // long, or k8s as a word
                     + "|harness\\.pi\\b|HarnessType\\.PI\\b|\"pi\""         // short: qualified forms only
                     + "|(?-i:\\bPi[A-Z]\\w*))");
 
@@ -319,6 +319,9 @@ class CoreIsProviderNeutralTest {
         assertTrue(HARNESS_NAME.matcher("HarnessType.CLAUDE_CODE").find());
         assertTrue(HARNESS_NAME.matcher("new DockerRunRuntime()").find());
         assertTrue(HARNESS_NAME.matcher("KubernetesRunRuntime").find());
+        // The arm's package is runtime.k8s: an import of one of its types names no "kubernetes" at all.
+        assertTrue(HARNESS_NAME.matcher("import dev.codespire.runtime.k8s.UnitRefused;").find());
+        assertFalse(HARNESS_NAME.matcher("String k8sless = \"x\";").find());
     }
 
     private static String report(List<String> violations) {

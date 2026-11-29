@@ -9,6 +9,7 @@ import io.fabric8.kubernetes.api.model.PodStatus;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -54,6 +55,25 @@ final class UnitStartFailure {
             }
         }
         return false;
+    }
+
+    /**
+     * The waiting reasons that never pass by waiting: the kubelet cannot build the container from its spec (a missing
+     * Secret, a non-numeric image USER under runAsNonRoot). Not an image problem, so the cause is the runtime.
+     */
+    static final Set<String> CONFIG_REASONS = Set.of("CreateContainerConfigError", "CreateContainerError");
+
+    /** {@code container: reason: message} of the first container that cannot be created, if one cannot. */
+    static Optional<String> configError(Pod pod) {
+        for (ContainerStatus status : statuses(pod)) {
+            ContainerState state = status.getState();
+            if (state != null && state.getWaiting() != null
+                    && CONFIG_REASONS.contains(state.getWaiting().getReason())) {
+                return Optional.of(status.getName() + ": " + state.getWaiting().getReason() + ": "
+                        + orUnknown(state.getWaiting().getMessage()));
+            }
+        }
+        return Optional.empty();
     }
 
     /** Init containers first, in their order, then the others. */

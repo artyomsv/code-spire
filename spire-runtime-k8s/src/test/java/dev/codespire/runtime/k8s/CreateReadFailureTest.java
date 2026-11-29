@@ -1,5 +1,6 @@
 package dev.codespire.runtime.k8s;
 
+import dev.codespire.runtime.UnitNotStartedException;
 import io.fabric8.kubernetes.api.model.ConfigMapBuilder;
 import io.fabric8.kubernetes.api.model.PodBuilder;
 import io.fabric8.kubernetes.api.model.SecretBuilder;
@@ -55,7 +56,7 @@ class CreateReadFailureTest {
         KubernetesRunRuntime runtime = new KubernetesRunRuntime(client, PodFixtures.CONFIG,
                 new RegistryImageReader(HttpClient.newHttpClient(), null));
 
-        UnitNotStarted failed = assertThrows(UnitNotStarted.class, () -> runtime.create(TestUnits.proxiedReview(RUN)));
+        UnitNotStartedException failed = assertThrows(UnitNotStartedException.class, () -> runtime.create(TestUnits.proxiedReview(RUN)));
 
         assertTrue(failed.detail().startsWith("could not read the pod " + UnitNames.proxyPod(RUN)), failed.detail());
     }

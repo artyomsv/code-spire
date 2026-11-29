@@ -1,5 +1,6 @@
 package dev.codespire.runtime.k8s;
 
+import dev.codespire.runtime.UnitNotStartedException;
 import io.fabric8.kubernetes.api.model.ContainerState;
 import io.fabric8.kubernetes.api.model.ContainerStatus;
 import io.fabric8.kubernetes.api.model.Pod;
@@ -41,7 +42,7 @@ final class UnitStart {
         this.config = config;
     }
 
-    /** Waits until the proxy pod's model proxy and egress proxy passed their startup probes; returns its IP. */
+    /** Waits until the proxy pod's model, egress and fetch proxies passed their startup probes; returns its IP. */
     String awaitProxies(String runId) {
         String name = UnitNames.proxyPod(runId);
         Duration limit = config.unitStartTimeout();
@@ -50,11 +51,12 @@ final class UnitStart {
             Pod pod = present(name);
             failIfSealFailed(pod, ProxyPod.SEAL);
             failIfAnyInitFailed(pod, "an init container of the proxy pod failed");
+            failIfUncreatable(pod);
             if (hasEnded(pod)) {
                 throw failure(pod, "the proxy pod ended before its proxies started");
             }
             if (isStarted(pod, ProxyPod.MODEL_PROXY) && isStarted(pod, ProxyPod.EGRESS_PROXY)
-                    && pod.getStatus().getPodIP() != null) {
+                    && isStarted(pod, ProxyPod.FETCH_PROXY) && pod.getStatus().getPodIP() != null) {
                 return pod.getStatus().getPodIP();
             }
             if (System.nanoTime() > deadline) {
@@ -79,6 +81,7 @@ final class UnitStart {
                 return;
             }
             failIfAnyInitFailed(pod, "an init container of the unit pod failed");
+            failIfUncreatable(pod);
             if (hasEnded(pod)) {
                 throw failure(pod, "the unit pod ended before its agent started");
             }
@@ -95,11 +98,11 @@ final class UnitStart {
         try {
             pod = client.pods().inNamespace(config.namespace()).withName(name).get();
         } catch (KubernetesClientException unreadable) {
-            throw new UnitNotStarted("could not read the pod " + name + " while it started: "
+            throw new UnitNotStartedException("could not read the pod " + name + " while it started: "
                     + unreadable.getMessage(), false);
         }
         if (pod == null) {
-            throw new UnitNotStarted("the pod " + name + " is gone before it started", false);
+            throw new UnitNotStartedException("the pod " + name + " is gone before it started", false);
         }
         return pod;
     }
@@ -108,7 +111,7 @@ final class UnitStart {
         Integer exit = exitOf(pod, seal);
         if (exit != null && exit == SEAL_NOT_SEALED) {
             String line = lastReportLine(logOf(pod, seal, false));
-            throw new UnitNotStarted(POLICY_NOT_ENFORCED + FetchFailureReport.oneLine(line), false);
+            throw new UnitNotStartedException(POLICY_NOT_ENFORCED + FetchFailureReport.oneLine(line), false);
         }
     }
 
@@ -125,7 +128,7 @@ final class UnitStart {
         Integer exit = exitOf(pod, UnitPod.FETCH_CLOSED);
         if (exit != null && exit == FETCH_NOT_CLOSED) {
             String line = lastReportLine(logOf(pod, UnitPod.FETCH_CLOSED, false));
-            throw new UnitNotStarted(FETCH_PROXY_NOT_CLOSED + FetchFailureReport.oneLine(line), false);
+            throw new UnitNotStartedException(FETCH_PROXY_NOT_CLOSED + FetchFailureReport.oneLine(line), false);
         }
     }
 
@@ -142,10 +145,20 @@ final class UnitStart {
         }
     }
 
+    /** A container the kubelet cannot build never starts by waiting, so create fails now with the kubelet's message. */
+    private void failIfUncreatable(Pod pod) {
+        Optional<String> uncreatable = UnitStartFailure.configError(pod);
+        if (uncreatable.isPresent()) {
+            throw new UnitNotStartedException(UnitStartFailure.detail("a container of "
+                    + pod.getMetadata().getName() + " cannot be created: " + uncreatable.get(), pod, List.of()), false);
+        }
+    }
+
     /** The detail of a start that failed for no named cause: the pod's state and the failed container's tail. */
-    private UnitNotStarted failure(Pod pod, String headline) {
+    private UnitNotStartedException failure(Pod pod, String headline) {
         List<String> tail = firstFailed(pod).map(name -> logOf(pod, name, true)).orElse(List.of());
-        return new UnitNotStarted(UnitStartFailure.detail(headline, pod, tail), UnitStartFailure.isImageProblem(pod));
+        return new UnitNotStartedException(UnitStartFailure.detail(headline, pod, tail),
+                UnitStartFailure.isImageProblem(pod));
     }
 
     private static Optional<String> firstFailed(Pod pod) {
@@ -220,7 +233,7 @@ final class UnitStart {
             Thread.sleep(POLL);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new UnitNotStarted("interrupted while waiting for the pod " + name + " to start", false);
+            throw new UnitNotStartedException("interrupted while waiting for the pod " + name + " to start", false);
         }
     }
 }

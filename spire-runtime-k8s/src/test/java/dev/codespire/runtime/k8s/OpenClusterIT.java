@@ -1,5 +1,6 @@
 package dev.codespire.runtime.k8s;
 
+import dev.codespire.runtime.UnitNotStartedException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -28,7 +29,7 @@ class OpenClusterIT {
         KubernetesRunRuntime runtime = ClusterUnits.runtime(ClusterUnits.config(namespace));
         String runId = ClusterUnits.runId();
 
-        UnitNotStarted failed = assertThrows(UnitNotStarted.class,
+        UnitNotStartedException failed = assertThrows(UnitNotStartedException.class,
                 () -> runtime.create(ClusterUnits.unit(runId, "echo TEST-agent-line")));
 
         assertTrue(failed.detail().startsWith(UnitStart.POLICY_NOT_ENFORCED), failed.detail());

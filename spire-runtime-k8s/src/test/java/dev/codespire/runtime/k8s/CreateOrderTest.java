@@ -1,5 +1,7 @@
 package dev.codespire.runtime.k8s;
 
+import dev.codespire.runtime.UnitNotStartedException;
+import dev.codespire.runtime.UnitRefusedException;
 import io.fabric8.kubernetes.api.model.ConfigMap;
 import io.fabric8.kubernetes.api.model.ConfigMapBuilder;
 import io.fabric8.kubernetes.api.model.SecretBuilder;
@@ -14,6 +16,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -62,13 +65,27 @@ class CreateOrderTest {
         assertEquals(409, refused.getCode(), refused.getMessage());
         assertNotNull(client.configMaps().inNamespace(NAMESPACE).withName(UnitNames.anchor(runId)).get(),
                 "the anchor must exist before the first Secret is attempted, so a unit that fails there is found");
-        assertEquals(List.of(firstSecret), client.secrets().inNamespace(NAMESPACE).list().getItems().stream()
-                .map(secret -> secret.getMetadata().getName()).toList(), "no Secret after the failed one");
+        assertEquals(0, client.network().v1().networkPolicies().inNamespace(NAMESPACE).list().getItems().size(),
+                "create stops at the failed Secret");
+    }
+
+    @Test
+    void aFailedCreateDeletesEverySecretButKeepsTheAnchor() {
+        // A Secret left behind by a unit that never started holds a credential nobody will use.
+        String runId = "TEST-run-secrets-go";
+
+        assertThrows(UnitNotStartedException.class, () -> runtime(SHORT_START).create(TestUnits.proxiedReview(runId)));
+
+        for (String name : UnitNames.secretNames(runId)) {
+            assertNull(client.secrets().inNamespace(NAMESPACE).withName(name).get(), name + " outlived the create");
+        }
+        assertNotNull(client.configMaps().inNamespace(NAMESPACE).withName(UnitNames.anchor(runId)).get(),
+                "the anchor keeps the unit discoverable");
     }
 
     @Test
     void aRefusedUnitCreatesNothing() {
-        UnitRefused refused = assertThrows(UnitRefused.class,
+        UnitRefusedException refused = assertThrows(UnitRefusedException.class,
                 () -> runtime(SHORT_START).create(TestUnits.withoutModelProxy("TEST-run-refused")));
 
         assertEquals("kubernetes_requires_credential_proxy", refused.detail());
@@ -96,7 +113,7 @@ class CreateOrderTest {
         String runId = "TEST-run-never-starts";
         long started = System.nanoTime();
 
-        UnitNotStarted notStarted = assertThrows(UnitNotStarted.class,
+        UnitNotStartedException notStarted = assertThrows(UnitNotStartedException.class,
                 () -> runtime(SHORT_START).create(TestUnits.proxiedReview(runId)));
 
         Duration took = Duration.ofNanos(System.nanoTime() - started);

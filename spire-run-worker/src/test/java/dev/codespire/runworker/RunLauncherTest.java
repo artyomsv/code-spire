@@ -811,7 +811,7 @@ class RunLauncherTest {
     /** M5: an arm that refuses the spec created nothing, and the same command is refused again. */
     @Test
     void aUnitTheArmRefusesIsBadCommandWithItsDetail() {
-        runtime.createFails = new dev.codespire.runtime.k8s.UnitRefused(COMMAND.runId(), "TEST-detail");
+        runtime.createFails = new dev.codespire.runtime.UnitRefusedException(COMMAND.runId(), "TEST-detail");
 
         RunResult.RunFailed failed = assertInstanceOf(RunResult.RunFailed.class, launcher.launch(COMMAND, RunObserver.IGNORING));
 
@@ -822,7 +822,7 @@ class RunLauncherTest {
 
     @Test
     void aUnitThatDidNotStartIsRuntimeUnavailableWithItsDetail() {
-        runtime.createFails = new dev.codespire.runtime.k8s.UnitNotStarted("TEST-not-started", false);
+        runtime.createFails = new dev.codespire.runtime.UnitNotStartedException("TEST-not-started", false);
 
         RunResult.RunFailed failed = assertInstanceOf(RunResult.RunFailed.class, launcher.launch(COMMAND, RunObserver.IGNORING));
 
@@ -832,7 +832,7 @@ class RunLauncherTest {
 
     @Test
     void aUnitWhoseImageCouldNotBePulledIsImageUnavailable() {
-        runtime.createFails = new dev.codespire.runtime.k8s.UnitNotStarted("TEST-image-missing", true);
+        runtime.createFails = new dev.codespire.runtime.UnitNotStartedException("TEST-image-missing", true);
 
         RunResult.RunFailed failed = assertInstanceOf(RunResult.RunFailed.class, launcher.launch(COMMAND, RunObserver.IGNORING));
 

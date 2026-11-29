@@ -1,5 +1,6 @@
 package dev.codespire.runtime.k8s;
 
+import dev.codespire.runtime.UnitNotStartedException;
 import dev.codespire.runtime.LogChannel;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunUnitSpec;
@@ -134,7 +135,7 @@ class KubernetesCreateIT {
                 List.of(KindCluster.canaryTarget()), ClusterUnits.apiAddress());
         String runId = ClusterUnits.runId();
 
-        UnitNotStarted failed = assertThrows(UnitNotStarted.class,
+        UnitNotStartedException failed = assertThrows(UnitNotStartedException.class,
                 () -> ClusterUnits.runtime(config).create(ClusterUnits.unit(runId, "echo TEST-agent-line")));
 
         assertTrue(failed.detail().startsWith(UnitStart.FETCH_PROXY_NOT_CLOSED), failed.detail());

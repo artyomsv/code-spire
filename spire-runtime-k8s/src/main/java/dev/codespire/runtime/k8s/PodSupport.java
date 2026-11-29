@@ -50,14 +50,28 @@ final class PodSupport {
 
     /** An image with no tag runs whatever is newest; a unit runs one exact build, by tag or by digest. */
     static String pinned(String image) {
-        boolean hasDigest = image.contains("@sha256:");
-        String lastSegment = image.substring(image.lastIndexOf('/') + 1);
-        boolean hasTag = lastSegment.contains(":");
-        if (!hasDigest && (!hasTag || lastSegment.endsWith(":latest"))) {
+        if (!isPinned(image)) {
             throw new IllegalArgumentException("image " + image
                     + " is not pinned: name a tag other than latest, or a digest");
         }
         return image;
+    }
+
+    /** A digest, or a tag that is neither empty nor latest. */
+    static boolean isPinned(String image) {
+        if (image == null || image.isBlank()) {
+            return false;
+        }
+        if (image.contains("@sha256:")) {
+            return true;
+        }
+        String lastSegment = image.substring(image.lastIndexOf('/') + 1);
+        int colon = lastSegment.lastIndexOf(':');
+        if (colon < 0) {
+            return false;
+        }
+        String tag = lastSegment.substring(colon + 1);
+        return !tag.isEmpty() && !"latest".equals(tag);
     }
 
     static PodSecurityContext podSecurity() {

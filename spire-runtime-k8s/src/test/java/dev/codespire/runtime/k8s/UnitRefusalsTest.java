@@ -1,7 +1,11 @@
 package dev.codespire.runtime.k8s;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.codespire.runtime.ContainerSpec;
+import dev.codespire.runtime.RunUnitSpec;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
@@ -73,5 +77,21 @@ class UnitRefusalsTest {
     void aUnitWithNoFetchHostIsRefused() {
         assertEquals(Optional.of("kubernetes_requires_fetch_host"),
                 UnitRefusals.of(TestUnits.withoutFetchHost(RUN)));
+    }
+
+    @Test
+    void anAgentImageWithNoPinIsRefusedBeforeAnyObject() {
+        RunUnitSpec spec = TestUnits.proxiedReview(RUN);
+        for (String image : List.of("TEST-agent", "TEST-agent:latest", "TEST-agent:", "registry.test:5000/TEST-agent")) {
+            RunUnitSpec unpinned = spec.withAgent(new ContainerSpec(image, spec.agent().argv(),
+                    spec.agent().environment(), spec.agent().mounts(), spec.agent().entrypoint()));
+            assertEquals(Optional.of(UnitRefusals.IMAGE_NOT_PINNED), UnitRefusals.of(unpinned), image);
+        }
+    }
+
+    @Test
+    void aTagOrADigestIsPinned() {
+        assertTrue(PodSupport.isPinned("registry.test:5000/TEST-agent:TEST"));
+        assertTrue(PodSupport.isPinned("TEST-agent@sha256:" + "0".repeat(64)));
     }
 }

@@ -10,6 +10,7 @@ import io.fabric8.kubernetes.api.model.Container;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.Probe;
 import io.fabric8.kubernetes.api.model.Volume;
+import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -78,7 +79,29 @@ class ProxyPodTest {
 
     @Test
     void itsDeadlineIsABackstop() {
-        // wall clock 600 s + init timeout 90 s + 60 s + 300 s
-        assertEquals(1050L, pod.getSpec().getActiveDeadlineSeconds());
+        // wall clock 600 s + init timeout 90 s + start timeout 60 s + seal deadline 60 s + drain 60 s + slack 60 s
+        assertEquals(930L, pod.getSpec().getActiveDeadlineSeconds());
+    }
+
+    @Test
+    void itsDeadlineGrowsWithTheStartTimeout() {
+        // The unit pod may be created a whole start timeout after this one and still live its own deadline.
+        KubernetesRuntimeConfig base = PodFixtures.CONFIG;
+        KubernetesRuntimeConfig slowStart = new KubernetesRuntimeConfig(base.namespace(), base.publisherImage(),
+                base.egressImage(), base.sealCanaries(), base.apiCanary(), base.dnsAddress(), base.dnsNamespace(),
+                base.dnsLabels(), base.extraAllowedCidrs(), base.extraDeniedCidrs(), base.sealRounds(),
+                base.sealTimeout(), base.sealDeadline(), Duration.ofSeconds(600), base.initTimeout(),
+                base.agentRequestCpu(), base.agentRequestMemory());
+
+        Pod slow = ProxyPod.of(PodFixtures.spec(), slowStart, PodFixtures.ANCHOR);
+
+        assertEquals(930L + 540L, slow.getSpec().getActiveDeadlineSeconds());
+    }
+
+    @Test
+    void theFetchProxyHasATcpStartupProbeOnItsPort() {
+        Probe fetch = container(pod, "fetch-proxy").getStartupProbe();
+        assertEquals(8889, fetch.getTcpSocket().getPort().getIntVal());
+        assertEquals(20, fetch.getPeriodSeconds() * fetch.getFailureThreshold());
     }
 }

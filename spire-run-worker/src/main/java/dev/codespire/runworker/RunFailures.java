@@ -3,8 +3,8 @@ package dev.codespire.runworker;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunFailureCause;
 import dev.codespire.contract.event.RunResult;
-import dev.codespire.runtime.k8s.UnitNotStarted;
-import dev.codespire.runtime.k8s.UnitRefused;
+import dev.codespire.runtime.UnitNotStartedException;
+import dev.codespire.runtime.UnitRefusedException;
 import dev.codespire.secrets.SecretScrub;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -69,10 +69,10 @@ public class RunFailures {
      * could not be pulled is IMAGE_UNAVAILABLE. Both carry the arm's own detail.
      */
     public RunResult.RunFailed ofCreateFailure(RunCommand.ExecuteRun command, RuntimeException failure) {
-        if (failure instanceof UnitRefused refused) {
+        if (failure instanceof UnitRefusedException refused) {
             return of(command, RunFailureCause.BAD_COMMAND.name(), refused.detail());
         }
-        if (failure instanceof UnitNotStarted notStarted) {
+        if (failure instanceof UnitNotStartedException notStarted) {
             RunFailureCause cause = notStarted.imageProblem() ? RunFailureCause.IMAGE_UNAVAILABLE
                     : RunFailureCause.RUNTIME_UNAVAILABLE;
             return of(command, cause.name(), notStarted.detail());

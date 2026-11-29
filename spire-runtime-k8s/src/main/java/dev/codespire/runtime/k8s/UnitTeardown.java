@@ -38,13 +38,24 @@ final class UnitTeardown {
         this.namespace = namespace;
     }
 
-    /** The proxy pod first: it holds the model credential. Each failure is kept on {@code failure}, none stops it. */
+    /**
+     * After a failed create: the pods, the proxy pod first since it holds the model credential, then every Secret by
+     * name, so no credential outlives a unit that never started. The anchor and the policies stay, so the unit is
+     * still discoverable. Each failure is kept on {@code failure}, none stops the rest.
+     */
     void stopPods(String runId, RuntimeException failure) {
         for (String pod : List.of(UnitNames.proxyPod(runId), UnitNames.unitPod(runId))) {
             try {
                 deletePod(pod);
             } catch (KubernetesClientException unstopped) {
                 failure.addSuppressed(unstopped);
+            }
+        }
+        for (String secret : UnitNames.secretNames(runId)) {
+            try {
+                deleteSecret(secret);
+            } catch (KubernetesClientException kept) {
+                failure.addSuppressed(kept);
             }
         }
     }

@@ -1,5 +1,6 @@
 package dev.codespire.runtime.k8s;
 
+import dev.codespire.runtime.UnitNotStartedException;
 import dev.codespire.runtime.RunHandle;
 import io.fabric8.kubernetes.api.model.ConfigMap;
 import io.fabric8.kubernetes.api.model.ContainerStatus;
@@ -18,6 +19,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -52,9 +54,9 @@ class UnitStartMappingTest {
         return CompletableFuture.supplyAsync(() -> runtime.create(TestUnits.proxiedReview(runId)));
     }
 
-    private UnitNotStarted notStarted(CompletableFuture<RunHandle> creating) {
+    private UnitNotStartedException notStarted(CompletableFuture<RunHandle> creating) {
         ExecutionException failed = assertThrows(ExecutionException.class, () -> creating.get(30, TimeUnit.SECONDS));
-        return assertInstanceOf(UnitNotStarted.class, failed.getCause());
+        return assertInstanceOf(UnitNotStartedException.class, failed.getCause());
     }
 
     private void awaitPod(String name) {
@@ -86,7 +88,8 @@ class UnitStartMappingTest {
 
     private void markProxiesStarted(String runId) {
         setStatus(UnitNames.proxyPod(runId), "Running", List.of(ended(ProxyPod.SEAL, 0)),
-                List.of(started(ProxyPod.MODEL_PROXY), started(ProxyPod.EGRESS_PROXY)));
+                List.of(started(ProxyPod.MODEL_PROXY), started(ProxyPod.EGRESS_PROXY),
+                        started(ProxyPod.FETCH_PROXY)));
     }
 
     private static ContainerStatus started(String name) {
@@ -117,7 +120,7 @@ class UnitStartMappingTest {
         setStatus(UnitNames.unitPod(runId), "Failed", List.of(ended(UnitPod.SEAL, UnitStart.SEAL_NOT_SEALED)),
                 List.of(initializing(UnitPod.AGENT)));
 
-        UnitNotStarted failed = notStarted(creating);
+        UnitNotStartedException failed = notStarted(creating);
 
         assertTrue(failed.detail().startsWith(UnitStart.POLICY_NOT_ENFORCED), failed.detail());
     }
@@ -130,7 +133,7 @@ class UnitStartMappingTest {
         setStatus(UnitNames.unitPod(runId), "Failed", List.of(ended(UnitPod.SEAL, 0), ended(UnitPod.FETCH, 0),
                 ended(UnitPod.FETCH_CLOSED, UnitStart.FETCH_NOT_CLOSED)), List.of(initializing(UnitPod.AGENT)));
 
-        UnitNotStarted failed = notStarted(creating);
+        UnitNotStartedException failed = notStarted(creating);
 
         assertTrue(failed.detail().startsWith(UnitStart.FETCH_PROXY_NOT_CLOSED), failed.detail());
     }
@@ -142,14 +145,45 @@ class UnitStartMappingTest {
         markProxiesStarted(runId);
         awaitPod(UnitNames.unitPod(runId));
 
-        UnitNotStarted failed = notStarted(creating);
+        UnitNotStartedException failed = notStarted(creating);
 
         assertTrue(failed.detail().contains("did not start within"), failed.detail());
         assertEquals(List.of(), unitPods(runId), "a pod that could still start its agent was left behind");
         List<ConfigMap> anchors = client.configMaps().inNamespace(NAMESPACE)
                 .withLabel(UnitNames.UNIT_LABEL, UnitNames.digest(runId)).list().getItems();
         assertEquals(1, anchors.size(), "the anchor keeps the unit discoverable");
-        assertEquals(UnitNames.secretNames(runId).size(),
-                client.secrets().inNamespace(NAMESPACE).list().getItems().size(), "the Secrets stay for destroy");
+    }
+
+    @Test
+    void noUnitPodStartsBeforeTheFetchProxyListens() {
+        // Init clones through the fetch proxy the moment the unit pod starts; one not yet listening fails the clone.
+        String runId = "TEST-run-fetch-late";
+        CompletableFuture<RunHandle> creating = createInBackground(runId);
+        setStatus(UnitNames.proxyPod(runId), "Running", List.of(ended(ProxyPod.SEAL, 0)),
+                List.of(started(ProxyPod.MODEL_PROXY), started(ProxyPod.EGRESS_PROXY), initializing(ProxyPod.FETCH_PROXY)));
+
+        UnitNotStartedException failed = notStarted(creating);
+
+        assertTrue(failed.detail().contains("did not start within"), failed.detail());
+        assertEquals(List.of(), unitPods(runId), "the unit pod was created before the fetch proxy listened");
+    }
+
+    @Test
+    void aContainerTheKubeletCannotBuildFailsAtOnceAsARuntimeFault() {
+        String runId = "TEST-run-config-error";
+        CompletableFuture<RunHandle> creating = createInBackground(runId);
+        markProxiesStarted(runId);
+        setStatus(UnitNames.unitPod(runId), "Pending", List.of(ended(UnitPod.SEAL, 0), ended(UnitPod.FETCH, 0),
+                ended(UnitPod.FETCH_CLOSED, 0), new ContainerStatusBuilder().withName(UnitPod.PUBLISHER)
+                        .withNewState().withNewWaiting().withReason("CreateContainerConfigError")
+                        .withMessage("TEST-message").endWaiting().endState().build()),
+                List.of(initializing(UnitPod.AGENT)));
+
+        UnitNotStartedException failed = notStarted(creating);
+
+        // A timeout would name the reason too, in the pod state, but not the kubelet's message.
+        assertFalse(failed.detail().contains("did not start within"), failed.detail());
+        assertTrue(failed.detail().contains("CreateContainerConfigError: TEST-message"), failed.detail());
+        assertEquals(false, failed.imageProblem());
     }
 }
