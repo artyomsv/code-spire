@@ -30,7 +30,7 @@ record ImageReference(String registryHost, String repository, String repositoryA
         }
         int at = image.indexOf(DIGEST_MARK);
         if (at > 0) {
-            return located(withoutTag(image.substring(0, at)), image.substring(at + 1), true);
+            return byDigest(withoutTag(image.substring(0, at)), image.substring(at + 1));
         }
         int slash = image.lastIndexOf('/');
         int colon = image.lastIndexOf(':');
@@ -42,7 +42,7 @@ record ImageReference(String registryHost, String repository, String repositoryA
         if (tag.isEmpty() || tag.equals(LATEST)) {
             throw new IllegalArgumentException("The image " + image + " uses a floating tag: name a version or a digest");
         }
-        return located(image.substring(0, colon), tag, false);
+        return byTag(image.substring(0, colon), tag);
     }
 
     /** {@code name:tag@sha256:...} pulls by the digest; the tag is dropped. */
@@ -52,19 +52,33 @@ record ImageReference(String registryHost, String repository, String repositoryA
         return colon > slash ? name.substring(0, colon) : name;
     }
 
-    private static ImageReference located(String name, String reference, boolean digestPinned) {
-        int slash = name.indexOf('/');
-        String first = slash < 0 ? "" : name.substring(0, slash);
-        boolean hasHost = slash > 0 && (first.contains(".") || first.contains(":") || first.equals("localhost"));
-        String host = hasHost ? first : DOCKER_HUB;
-        String path = hasHost ? name.substring(slash + 1) : name;
-        if (DOCKER_HUB_ALIASES.contains(host.toLowerCase(Locale.ROOT))) {
-            host = DOCKER_HUB;
+    private static ImageReference byDigest(String name, String digest) {
+        Location location = Location.of(name);
+        return new ImageReference(location.host(), location.path(), name, digest, true);
+    }
+
+    private static ImageReference byTag(String name, String tag) {
+        Location location = Location.of(name);
+        return new ImageReference(location.host(), location.path(), name, tag, false);
+    }
+
+    /** Where a repository name says the image is: its registry host (Docker Hub when it names none) and path. */
+    private record Location(String host, String path) {
+
+        static Location of(String name) {
+            int slash = name.indexOf('/');
+            String first = slash < 0 ? "" : name.substring(0, slash);
+            boolean hasHost = slash > 0 && (first.contains(".") || first.contains(":") || first.equals("localhost"));
+            String host = hasHost ? first : DOCKER_HUB;
+            String path = hasHost ? name.substring(slash + 1) : name;
+            if (DOCKER_HUB_ALIASES.contains(host.toLowerCase(Locale.ROOT))) {
+                host = DOCKER_HUB;
+            }
+            if (host.equals(DOCKER_HUB) && !path.contains("/")) {
+                path = "library/" + path;
+            }
+            return new Location(host, path);
         }
-        if (host.equals(DOCKER_HUB) && !path.contains("/")) {
-            path = "library/" + path;
-        }
-        return new ImageReference(host, path, name, reference, digestPinned);
     }
 
     String apiHost() {
