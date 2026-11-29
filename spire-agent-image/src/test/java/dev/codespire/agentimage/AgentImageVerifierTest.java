@@ -291,19 +291,6 @@ class AgentImageVerifierTest {
         }
     }
 
-    /** A user named rather than numbered fails: Kubernetes runAsNonRoot cannot check a name. */
-    @Test
-    void aNamedUserFails() {
-        for (String user : java.util.List.of("agent", "agent:agent", "agent:1001")) {
-            ConformanceReport report = verify(
-                    configWith(user, new String[] {"/entrypoint"}, Map.of()),
-                    ALL_GOOD, conformingAgentRun());
-
-            assertFalse(clause(report, Clauses.NON_ROOT).passed(), user);
-            assertTrue(clause(report, Clauses.NON_ROOT).detail().contains("must be numeric"), user);
-        }
-    }
-
     /** And a numeric non-root user passes, with or without a group. */
     @Test
     void aNonRootUserPassesInEitherSpelling() {

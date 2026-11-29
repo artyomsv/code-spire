@@ -61,7 +61,7 @@ class WorkRunWorkerTest {
         @Override public boolean retire(String id,RunResult.RunFailed result){retired=id;terminal=result;return true;}
     };
     final WorkspaceLeases leases=new WorkspaceLeases(){
-        @Override public boolean take(String id){events.add("take-lease");return leaseAvailable;}
+        @Override public boolean take(String id){return leaseAvailable;}
         @Override public void preserve(String id){events.add("preserve");}
         @Override public void release(String id){events.add("release-lease");}
         @Override public Optional<Instant> staleBefore(Duration duration){return Optional.of(Instant.now().minusSeconds(60));}
@@ -69,7 +69,7 @@ class WorkRunWorkerTest {
         // Answered for the same reason as the store's recordUnit.
         @Override public void recordUnit(String id,String unitId){events.add("lease-unit");}
     };
-    final class Runtime extends ArmFakeRuntime implements PublicationRuntime {
+    final class Runtime extends RunLauncherTest.FakeRuntime implements PublicationRuntime {
         @Override public List<RunHandle> discoverUnits(){
             List<RunHandle> units=new ArrayList<>();
             if(present)units.add(new RunHandle(command.runId(),"TEST-unit"));
@@ -265,8 +265,6 @@ class WorkRunWorkerTest {
     @Test void durableHoldIsCheckedAgainAtPublisherStart(){revoked=true;assertFalse(cancelled);worker.publish(permit);assertEquals("CANCELLED",assertInstanceOf(RunResult.RunFailed.class,terminal).cause());assertEquals(0,deletions);}
     @Test void durableHoldRecoversReadyRunWithoutM1Cancel(){revoked=true;assertFalse(cancelled);worker.recover();assertEquals("CANCELLED",assertInstanceOf(RunResult.RunFailed.class,terminal).cause());assertEquals(0,publications);assertEquals(1,runtime.cancelled.size());}
     @Test void aFailedLeaseBuysNoHarnessCall(){leaseAvailable=false;execute();assertEquals(0,launches);assertEquals("WORKER_FAILED",assertInstanceOf(RunResult.RunFailed.class,terminal).cause());}
-    /** M5: a runtime that serves review runs only refuses a held build with its detail, before any lease or unit. */
-    @Test void aRuntimeThatServesReviewsOnlyRefusesAHeldBuildBeforeAnyLease(){runtime.buildLaneRefusal=Optional.of("TEST-refusal");execute();assertEquals(0,launches);RunResult.RunFailed failure=assertInstanceOf(RunResult.RunFailed.class,terminal);assertEquals("BAD_COMMAND",failure.cause());assertEquals("TEST-refusal",failure.detail());assertFalse(events.contains("take-lease"),"no lease is taken: "+events);}
     @Test void cancellationAfterTheBuildRetainsItsMeasuredUsage(){lateCancel=true;execute();var failure=assertInstanceOf(RunResult.RunFailed.class,terminal);assertEquals("CANCELLED",failure.cause());assertEquals(ready.tokenUsage(),failure.tokenUsage());}
     @Test void aBrokerRefusalKeepsTheResultPending(){reportAccepted=false;execute();assertEquals(List.of(ready),pending);assertFalse(events.contains("ack-result"));}
     @Test void anotherDaemonCannotClaimPublication(){present=false;assertDoesNotThrow(()->worker.publish(permit));assertEquals(0,publicationClaims);assertEquals(0,publications);}

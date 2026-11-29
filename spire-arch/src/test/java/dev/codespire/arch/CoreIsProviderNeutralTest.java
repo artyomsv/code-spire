@@ -90,7 +90,7 @@ class CoreIsProviderNeutralTest {
     private static final Map<String, String> ALLOWED = allowlist();
 
     private static Map<String, String> allowlist() {
-        Map<String, String> allowed = new LinkedHashMap<>();
+        Map<String, String> allowed = new LinkedHashMap<>(KubernetesArmNeutralityTest.COMPOSITION_ROOTS);
         allowed.put("spire-contract/src/main/java/dev/codespire/contract/port/ScmType.java",
                 "Declares the provider-type names themselves — the single source of the wire strings.");
         allowed.put("spire-orchestrator/src/main/java/dev/codespire/orchestrator/provider/ProviderClients.java",
@@ -138,12 +138,6 @@ class CoreIsProviderNeutralTest {
         allowed.put("spire-run-worker/src/main/java/dev/codespire/runworker/WorkerRuntimes.java",
                 "Composition root: produces the RunRuntime arm as a CDI bean. spire-runtime-docker is "
                         + "framework-free, so something in the worker must name it.");
-        allowed.put("spire-run-worker/src/main/java/dev/codespire/runworker/KubernetesRuntimeSettings.java",
-                "Composition root beside WorkerRuntimes: builds the Kubernetes arm's config from the worker's "
-                        + "settings and its own pod (M5). Read only when that arm is selected.");
-        allowed.put("spire-run-worker/src/main/java/dev/codespire/runworker/SealCanaryListener.java",
-                "The Kubernetes arm's seal canary (M5): a listener only that arm's unit pods probe, so it opens "
-                        + "only when that arm is selected. It names the arm to decide whether to listen, nothing else.");
         allowed.put("spire-run-worker/src/main/java/dev/codespire/runworker/WorkerSignInRuntime.java",
                 "Composition root: produces the SignInRuntime arm as a CDI bean, exactly as WorkerRuntimes "
                         + "does for RunRuntime. WHICH CLI a sign-in runs is NOT here -- that moved onto "
@@ -246,60 +240,6 @@ class CoreIsProviderNeutralTest {
         return found;
     }
 
-    /**
-     * The names of harnesses and their vendors. Narrower than {@link #HARNESS_NAME}: it leaves out
-     * "kubernetes" and "docker", because the Kubernetes arm and the chart are about Kubernetes.
-     */
-    private static final Pattern HARNESS_OR_VENDOR_NAME =
-            Pattern.compile("(?i)(codex|opencode|claude[-_]?code|anthropic|openai|chatgpt)");
-
-    /**
-     * The Kubernetes arm and the chart place a unit; they must not know what runs in it (M5-FR-40). Unlike
-     * the core scan, comments count here: a vendor name in a comment is the first step to one in code.
-     */
-    @Test
-    void theKubernetesArmAndTheChartNameNoHarnessOrVendor() {
-        List<String> violations = new ArrayList<>();
-        for (Path file : kubernetesArmAndChartFiles()) {
-            String[] lines = read(file).split("\n", -1);
-            for (int i = 0; i < lines.length; i++) {
-                if (HARNESS_OR_VENDOR_NAME.matcher(lines[i]).find()) {
-                    violations.add(relative(file) + ":" + (i + 1) + "\n      " + lines[i].strip());
-                }
-            }
-        }
-        if (!violations.isEmpty()) {
-            fail(violations.size() + " harness or vendor name(s) in spire-runtime-k8s or the chart templates:\n\n  "
-                    + String.join("\n  ", violations)
-                    + "\n\nState the need as a neutral capability instead (M5-FR-40).\n");
-        }
-    }
-
-    /** Guards the guard: a wrong root would scan nothing and pass. */
-    @Test
-    void theKubernetesScanReachesTheModuleAndTheChart() {
-        List<Path> files = kubernetesArmAndChartFiles();
-        assertTrue(files.stream().anyMatch(p -> relative(p).startsWith("spire-runtime-k8s/")),
-                "no spire-runtime-k8s file scanned");
-        assertTrue(files.stream().anyMatch(p -> relative(p).startsWith("deploy/helm/spire/templates/")),
-                "no chart template scanned");
-        assertTrue(HARNESS_OR_VENDOR_NAME.matcher("image: spire-agent-codex").find());
-        assertTrue(HARNESS_OR_VENDOR_NAME.matcher("host: api.openai.com").find());
-        assertFalse(HARNESS_OR_VENDOR_NAME.matcher("name: spire-model-proxy").find());
-    }
-
-    private static List<Path> kubernetesArmAndChartFiles() {
-        List<Path> files = new ArrayList<>();
-        for (String directory : List.of("spire-runtime-k8s/src", "deploy/helm/spire/templates")) {
-            try (Stream<Path> tree = Files.walk(repoRoot().resolve(directory))) {
-                tree.filter(Files::isRegularFile).forEach(files::add);
-            } catch (IOException e) {
-                throw new UncheckedIOException("Cannot walk " + directory, e);
-            }
-        }
-        return files;
-    }
-
     @Test
     void aShortHarnessNameDoesNotMatchTheProjectsOwnName() {
         // "pi" unanchored matches spire, api and pipeline. PROVIDER_NAME is deliberately unanchored,
@@ -319,9 +259,6 @@ class CoreIsProviderNeutralTest {
         assertTrue(HARNESS_NAME.matcher("HarnessType.CLAUDE_CODE").find());
         assertTrue(HARNESS_NAME.matcher("new DockerRunRuntime()").find());
         assertTrue(HARNESS_NAME.matcher("KubernetesRunRuntime").find());
-        // The arm's package is runtime.k8s: an import of one of its types names no "kubernetes" at all.
-        assertTrue(HARNESS_NAME.matcher("import dev.codespire.runtime.k8s.UnitRefused;").find());
-        assertFalse(HARNESS_NAME.matcher("String k8sless = \"x\";").find());
     }
 
     private static String report(List<String> violations) {
@@ -351,7 +288,7 @@ class CoreIsProviderNeutralTest {
         return message.toString();
     }
 
-    private static Path repoRoot() {
+    static Path repoRoot() {
         String root = System.getProperty("spire.repoRoot");
         if (root == null || root.isBlank()) {
             throw new IllegalStateException("spire.repoRoot is unset — the Gradle test task must pass it "
@@ -377,11 +314,11 @@ class CoreIsProviderNeutralTest {
         return sources;
     }
 
-    private static String relative(Path source) {
+    static String relative(Path source) {
         return repoRoot().relativize(source).toString().replace('\\', '/');
     }
 
-    private static String read(Path source) {
+    static String read(Path source) {
         try {
             return Files.readString(source);
         } catch (IOException e) {

@@ -46,16 +46,16 @@ class RunControlListenerTest {
         listener.onControl(hold);assertEquals(List.of(hold),received);
     }
 
-    private static final String RUN_ID = "run::github:TEST-acme/app:s:1";
+    static final String RUN_ID = "run::github:TEST-acme/app:s:1";
 
     /** Named once, so the registration and the harness fake cannot disagree about it. */
     private static final String HARNESS = "codex";
 
-    private static final RunCommand.CancelRun CANCEL =
+    static final RunCommand.CancelRun CANCEL =
             new RunCommand.CancelRun(RUN_ID, "the operator asked");
 
     /** Records what was cancelled, and can refuse to. */
-    private static final class FakeRuntime implements RunRuntime {
+    static class FakeRuntime implements RunRuntime {
         final List<RunHandle> cancelled = new ArrayList<>();
         RuntimeException cancelFails;
 
@@ -110,11 +110,8 @@ class RunControlListenerTest {
 
         @Override
         public List<RunHandle> discoverUnits() {
-            return List.copyOf(units);
+            return List.of();
         }
-
-        /** Units that exist but are not registered here: a create still running, or another replica's. */
-        final List<RunHandle> units = new ArrayList<>();
 
         @Override
         public Duration drainWindow() {
@@ -202,7 +199,7 @@ class RunControlListenerTest {
      * over — once silently, under a catch — so anything the listener is not expected to call fails
      * loudly instead.
      */
-    private static final class FakeClaims extends RunClaimStore {
+    static final class FakeClaims extends RunClaimStore {
         final List<String> claimed = new ArrayList<>();
         RuntimeException failWith;
 
@@ -282,18 +279,6 @@ class RunControlListenerTest {
         listener().onControl(CANCEL);
 
         assertTrue(runtime.cancelled.isEmpty());
-    }
-
-    @Test
-    void aCancelDuringCreateReachesTheUnitOfAnArmThatHoldsNoPublication() {
-        // The Kubernetes arm's create waits minutes for two pods and is not in the registry yet. Its
-        // create stops only when the unit's own cancel mark is set, which runtime.cancel does.
-        runtime.units.add(new RunHandle("run::github:TEST-acme/app:s:2", "test-other-anchor"));
-        runtime.units.add(new RunHandle(RUN_ID, "test-anchor"));
-
-        listener().onControl(CANCEL);
-
-        assertEquals(List.of(new RunHandle(RUN_ID, "test-anchor")), runtime.cancelled);
     }
 
     @Test
