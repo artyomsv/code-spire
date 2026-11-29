@@ -1,6 +1,7 @@
 package dev.codespire.runtime.k8s;
 
 import dev.codespire.runtime.UnitNotStartedException;
+import dev.codespire.runtime.RuntimeCallFailedException;
 import dev.codespire.runtime.UnitRefusedException;
 import io.fabric8.kubernetes.api.model.ConfigMap;
 import io.fabric8.kubernetes.api.model.ConfigMapBuilder;
@@ -144,10 +145,16 @@ class CreateOrderTest {
                 .build();
         client.configMaps().inNamespace(NAMESPACE).resource(existing).create();
 
-        IllegalStateException twice = assertThrows(IllegalStateException.class,
+        RuntimeCallFailedException twice = assertThrows(RuntimeCallFailedException.class,
                 () -> runtime(SHORT_START).create(TestUnits.proxiedReview(runId)));
 
         assertTrue(twice.getMessage().contains("already exists"), twice.getMessage());
+        // fabric8's 409 names the API server's URL, the request and the raw Status ("configmaps ... already
+        // exists"): none of it may leave the arm, as a cause, a suppressed exception or text.
+        assertNull(twice.getCause(), "fabric8's exception is not attached");
+        assertEquals(0, twice.getSuppressed().length);
+        assertFalse(twice.getMessage().contains("http"), twice.getMessage());
+        assertFalse(twice.getMessage().contains("configmaps"), twice.getMessage());
         assertEquals(1, objectCount(), "only the anchor that was there before; nothing was added to it");
     }
 

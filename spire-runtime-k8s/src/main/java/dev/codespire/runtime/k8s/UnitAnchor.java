@@ -2,6 +2,7 @@ package dev.codespire.runtime.k8s;
 
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunUnitSpec;
+import dev.codespire.runtime.RuntimeCallFailedException;
 import io.fabric8.kubernetes.api.model.ConfigMap;
 import io.fabric8.kubernetes.api.model.ConfigMapBuilder;
 import io.fabric8.kubernetes.api.model.OwnerReference;
@@ -44,7 +45,10 @@ final class UnitAnchor {
         this.namespace = namespace;
     }
 
-    /** An existing anchor is an error: a redelivered command is stopped earlier, and nothing here is adopted. */
+    /**
+     * An existing anchor is an error: a redelivered command is stopped earlier, and nothing here is adopted. It is
+     * named with no cause: fabric8's exception carries the API server's URL, the request and the raw Status.
+     */
     OwnerReference create(RunUnitSpec spec) {
         String runId = spec.runId();
         ConfigMap created;
@@ -52,8 +56,8 @@ final class UnitAnchor {
             created = client.configMaps().inNamespace(namespace).resource(anchorOf(spec)).create();
         } catch (KubernetesClientException e) {
             if (e.getCode() == HttpURLConnection.HTTP_CONFLICT) {
-                throw new IllegalStateException("the unit " + UnitNames.anchor(runId) + " of run " + runId
-                        + " already exists in namespace " + namespace + "; a unit is never adopted", e);
+                throw new RuntimeCallFailedException("the unit " + UnitNames.anchor(runId) + " of run " + runId
+                        + " already exists in namespace " + namespace + "; a unit is never adopted");
             }
             throw e;
         }
