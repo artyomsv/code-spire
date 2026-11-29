@@ -402,7 +402,13 @@ public final class RegistryImageReader {
                 throw new IllegalStateException("The token service for " + reference.repositoryAsWritten()
                         + " answered " + response.statusCode());
             }
-            JsonNode reply = JSON.readTree(response.body());
+            JsonNode reply;
+            try {
+                reply = JSON.readTree(response.body());
+            } catch (IOException e) {
+                // As in parse(): the parser's message can quote the reply, and a token reply is a credential.
+                throw new IOException("The token service for " + reference.repositoryAsWritten() + " answered no JSON");
+            }
             String token = reply.path("token").asText(reply.path("access_token").asText(""));
             if (token.isEmpty()) {
                 throw new IllegalStateException("The token service for " + reference.repositoryAsWritten() + " gave no token");

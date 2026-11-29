@@ -271,6 +271,27 @@ class RegistryImageReaderTest {
     }
 
     @Test
+    void aMalformedTokenReplyReachesNoMessageAndNoCause() {
+        // Jackson's message quotes the input ("Unrecognized token ..."), so a cause carrying it leaks the reply.
+        server.removeContext("/");
+        server.createContext("/", exchange -> {
+            if (exchange.getRequestURI().getPath().equals("/token")) {
+                reply(exchange, 200, "SECRETTOKENTEXT not json", null);
+                return;
+            }
+            handle(exchange);
+        });
+
+        IllegalStateException refused = assertThrows(IllegalStateException.class, () -> reader(null).describe(image()));
+
+        assertTrue(refused.getMessage().contains(REPOSITORY), refused.getMessage());
+        for (Throwable link = refused; link != null; link = link.getCause()) {
+            String text = String.valueOf(link.getMessage());
+            assertFalse(text.contains("SECRETTOKENTEXT"), link.getClass().getName() + ": " + text);
+        }
+    }
+
+    @Test
     void aSlowRegistryHitsTheDeadlineAndTheMessageNamesTheImage() {
         manifestDelayMillis = 3000;
         RegistryImageReader impatient = new RegistryImageReader(HttpClient.newHttpClient(), null, Duration.ofMillis(500));
