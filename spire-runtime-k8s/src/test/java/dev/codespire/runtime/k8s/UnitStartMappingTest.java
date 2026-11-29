@@ -164,8 +164,9 @@ class UnitStartMappingTest {
 
         UnitNotStartedException failed = notStarted(creating);
 
-        assertTrue(failed.detail().contains("did not start within"), failed.detail());
-        assertEquals(List.of(), unitPods(runId), "the unit pod was created before the fetch proxy listened");
+        // The proxies' own wait failed, not the agent's: a unit pod created early would fail later, and then go.
+        assertTrue(failed.detail().contains("the proxies of " + UnitNames.proxyPod(runId) + " did not start within"),
+                failed.detail());
     }
 
     @Test

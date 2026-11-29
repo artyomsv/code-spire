@@ -23,7 +23,7 @@ final class UnitRefusals {
             return Optional.of("kubernetes_requires_credential_proxy");
         }
         for (ContainerSpec container : containers(spec)) {
-            if (container == null && !PodSupport.isPinned(container.image())) {
+            if (container != null && !PodSupport.isPinned(container.image())) {
                 // Refused before any object: found while the pods are built, it would leave an anchor behind.
                 return Optional.of(IMAGE_NOT_PINNED);
             }

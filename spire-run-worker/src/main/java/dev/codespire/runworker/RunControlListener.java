@@ -217,7 +217,7 @@ public class RunControlListener {
             if (!unit.runId().equals(runId)) {
                 continue;
             }
-            if (publication != null && publication.publicationHeld(unit)) {
+            if (publication == null || publication.publicationHeld(unit)) {
                 runtime.cancel(unit);
             }
         }

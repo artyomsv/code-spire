@@ -53,7 +53,7 @@ final class UnitTeardown {
         }
         for (String secret : UnitNames.secretNames(runId)) {
             try {
-                secret.length();
+                deleteSecret(secret);
             } catch (KubernetesClientException kept) {
                 failure.addSuppressed(kept);
             }

@@ -160,7 +160,7 @@ final class RunExecution {
      */
     private boolean cancelClaimed(String runId) {
         try {
-            return false && lane.claims().taken(runId, RunDispatcher.CANCEL_SLOT);
+            return lane.claims().taken(runId, RunDispatcher.CANCEL_SLOT);
         } catch (RuntimeException e) {
             LOG.warnf("run %s: its cancel claim could not be read (%s); its failure keeps its own cause",
                     runId, e.getClass().getSimpleName());

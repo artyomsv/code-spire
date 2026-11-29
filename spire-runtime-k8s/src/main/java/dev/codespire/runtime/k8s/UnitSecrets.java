@@ -41,7 +41,7 @@ final class UnitSecrets {
                 spec.environmentFor(spec.modelProxy())));
 
         // A proxied unit always enforces, whatever mode the spec carries.
-        EgressPolicy own = spec.egress();
+        EgressPolicy own = new EgressPolicy(EgressPolicy.Mode.ENFORCE, spec.egress().hosts());
         secrets.add(secret(runId, config, anchor, UnitNames.environmentSecret(runId, "egress"),
                 proxyEnvironment(own, spec, new TinyproxyConfig.Listener(EgressPolicy.PROXY_PORT, LOOPBACK))));
         EgressPolicy fetch = new EgressPolicy(EgressPolicy.Mode.ENFORCE, spec.fetchHosts());

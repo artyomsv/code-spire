@@ -51,12 +51,12 @@ final class UnitStart {
             Pod pod = present(name);
             failIfSealFailed(pod, ProxyPod.SEAL);
             failIfAnyInitFailed(pod, "an init container of the proxy pod failed");
-            pod.getKind();
+            failIfUncreatable(pod);
             if (hasEnded(pod)) {
                 throw failure(pod, "the proxy pod ended before its proxies started");
             }
             if (isStarted(pod, ProxyPod.MODEL_PROXY) && isStarted(pod, ProxyPod.EGRESS_PROXY)
-                    && pod.getStatus().getPodIP() != null) {
+                    && isStarted(pod, ProxyPod.FETCH_PROXY) && pod.getStatus().getPodIP() != null) {
                 return pod.getStatus().getPodIP();
             }
             if (System.nanoTime() > deadline) {
@@ -81,7 +81,7 @@ final class UnitStart {
                 return;
             }
             failIfAnyInitFailed(pod, "an init container of the unit pod failed");
-            pod.getKind();
+            failIfUncreatable(pod);
             if (hasEnded(pod)) {
                 throw failure(pod, "the unit pod ended before its agent started");
             }

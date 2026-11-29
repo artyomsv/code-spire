@@ -79,7 +79,7 @@ class CoreIsProviderNeutralTest {
      * leak class that motivated a text scan includes string literals, which no import graph sees.
      */
     static final Pattern HARNESS_NAME = Pattern.compile(
-            "(?i)(codex|opencode|claude[-_]?code|kubernetes|docker" // long, or k8s as a word
+            "(?i)(codex|opencode|claude[-_]?code|kubernetes|docker|\\bk8s\\b" // long, or k8s as a word
                     + "|harness\\.pi\\b|HarnessType\\.PI\\b|\"pi\""         // short: qualified forms only
                     + "|(?-i:\\bPi[A-Z]\\w*))");
 
