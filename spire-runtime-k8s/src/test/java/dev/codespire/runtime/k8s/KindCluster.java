@@ -5,6 +5,8 @@ import io.fabric8.kubernetes.api.model.Namespace;
 import io.fabric8.kubernetes.api.model.NamespaceBuilder;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.PodBuilder;
+import io.fabric8.kubernetes.api.model.SecurityContext;
+import io.fabric8.kubernetes.api.model.SecurityContextBuilder;
 import io.fabric8.kubernetes.api.model.Service;
 import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicy;
 import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicyBuilder;
@@ -33,6 +35,10 @@ final class KindCluster {
 
     static final int CANARY_PORT = 8080;
 
+    static final String PSA_ENFORCE_LABEL = "pod-security.kubernetes.io/enforce";
+
+    static final String PSA_RESTRICTED = "restricted";
+
     /** Exit code of {@link #tryDropOrReach}: every attempt ran into the timeout, so packets were dropped. */
     static final int EXIT_DROPPED = 1;
 
@@ -56,12 +62,14 @@ final class KindCluster {
 
     /**
      * Creates a namespace named {@code prefix} plus a random suffix, with a default-deny policy for
-     * ingress and egress, and returns its name.
+     * ingress and egress, and returns its name. Pod Security admission enforces the restricted profile there,
+     * as the chart's run namespace does, so a pod the arm builds that breaks it fails here and not in production.
      */
     static String newNamespace(String prefix) {
         String name = (prefix + "-" + UUID.randomUUID().toString().substring(0, 8)).toLowerCase();
         Namespace namespace = new NamespaceBuilder()
-                .withNewMetadata().withName(name).addToLabels("spire-test", "TEST").endMetadata()
+                .withNewMetadata().withName(name).addToLabels("spire-test", "TEST")
+                .addToLabels(PSA_ENFORCE_LABEL, PSA_RESTRICTED).endMetadata()
                 .build();
         client().namespaces().resource(namespace).create();
         NetworkPolicy denyAll = new NetworkPolicyBuilder()
@@ -156,6 +164,7 @@ final class KindCluster {
                 .withImage(UNIT_IMAGE)
                 .withImagePullPolicy("IfNotPresent")
                 .withCommand("/bin/sh", "-c", command)
+                .withSecurityContext(restricted())
                 .endContainer()
                 .endSpec()
                 .build();
@@ -170,6 +179,16 @@ final class KindCluster {
             throw new IllegalStateException("pod " + podName + " finished with no exit code: " + done.getStatus());
         }
         return statuses.get(0).getState().getTerminated().getExitCode();
+    }
+
+    /** What the restricted Pod Security profile asks of a container whose image runs as a numeric non-root user. */
+    static SecurityContext restricted() {
+        return new SecurityContextBuilder()
+                .withRunAsNonRoot(true)
+                .withAllowPrivilegeEscalation(false)
+                .withNewCapabilities().addToDrop("ALL").endCapabilities()
+                .withNewSeccompProfile().withType("RuntimeDefault").endSeccompProfile()
+                .build();
     }
 
     /** The command that tries the canary once, with a two-second connect limit. */

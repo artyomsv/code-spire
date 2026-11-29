@@ -112,6 +112,7 @@ class FetchProxyIT {
                 .addNewEnv().withName("SPIRE_EGRESS_CONF").withValue(conf).endEnv()
                 .addNewEnv().withName("SPIRE_EGRESS_FILTER").withValue(TinyproxyConfig.filterFor(policy)).endEnv()
                 .withNewSecurityContext()
+                .withRunAsNonRoot(true)
                 .withReadOnlyRootFilesystem(true)
                 .withAllowPrivilegeEscalation(false)
                 .withNewCapabilities().addToDrop("ALL").endCapabilities()
