@@ -69,7 +69,7 @@ class WorkRunWorkerTest {
         // Answered for the same reason as the store's recordUnit.
         @Override public void recordUnit(String id,String unitId){events.add("lease-unit");}
     };
-    final class Runtime extends RunLauncherTest.FakeRuntime implements PublicationRuntime {
+    final class Runtime extends ArmFakeRuntime implements PublicationRuntime {
         @Override public List<RunHandle> discoverUnits(){
             List<RunHandle> units=new ArrayList<>();
             if(present)units.add(new RunHandle(command.runId(),"TEST-unit"));
