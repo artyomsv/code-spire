@@ -71,11 +71,6 @@ final class UnitPod {
     }
 
     /**
-     * The pod's deadline counts from its start, so it covers what comes before the agent as well as the agent's wall
-     * clock: the image pulls (as long as create waits for a start), the seal and the fetch (the init timeout). A slow
-     * pull then never takes time from the agent.
-     */
-    /**
      * The agent speaks plain HTTP to the model proxy (the prompts quote the reviewed source and diff) and to the fetch
      * proxy, so the unit pod is required on its own proxy pod's node: that traffic never crosses the cluster network.
      * An affinity, not a nodeName, so the scheduler still checks the node's resources; a node with no room leaves the
@@ -92,6 +87,11 @@ final class UnitPod {
                 .build();
     }
 
+    /**
+     * The pod's deadline counts from its start, so it covers what comes before the agent as well as the agent's wall
+     * clock: the image pulls (as long as create waits for a start), the seal and the fetch (the init timeout). A slow
+     * pull then never takes time from the agent.
+     */
     static long deadlineSeconds(RunUnitSpec spec, KubernetesRuntimeConfig config) {
         return spec.wallClock().toSeconds() + config.initTimeout().toSeconds()
                 + config.unitStartTimeout().toSeconds() + config.sealDeadline().toSeconds();

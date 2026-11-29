@@ -5,9 +5,11 @@ import dev.codespire.runtime.UnitRefusedException;
 import io.fabric8.kubernetes.api.model.ConfigMap;
 import io.fabric8.kubernetes.api.model.ConfigMapBuilder;
 import io.fabric8.kubernetes.api.model.SecretBuilder;
+import io.fabric8.kubernetes.api.model.StatusBuilder;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.KubernetesClientException;
 import io.fabric8.kubernetes.client.server.mock.EnableKubernetesMockClient;
+import io.fabric8.kubernetes.client.server.mock.KubernetesMockServer;
 import org.junit.jupiter.api.Test;
 
 import java.net.http.HttpClient;
@@ -15,6 +17,7 @@ import java.time.Duration;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -32,6 +35,8 @@ class CreateOrderTest {
     private static final Duration SHORT_START = Duration.ofSeconds(2);
 
     KubernetesClient client;
+
+    KubernetesMockServer server;
 
     private KubernetesRunRuntime runtime(Duration unitStartTimeout) {
         KubernetesRuntimeConfig base = PodFixtures.CONFIG;
@@ -59,14 +64,52 @@ class CreateOrderTest {
         client.secrets().inNamespace(NAMESPACE).resource(new SecretBuilder()
                 .withNewMetadata().withName(firstSecret).withNamespace(NAMESPACE).endMetadata().build()).create();
 
-        KubernetesClientException refused = assertThrows(KubernetesClientException.class,
+        UnitNotStartedException failed = assertThrows(UnitNotStartedException.class,
                 () -> runtime(SHORT_START).create(TestUnits.proxiedReview(runId)));
 
-        assertEquals(409, refused.getCode(), refused.getMessage());
+        assertEquals(409, ((KubernetesClientException) failed.getSuppressed()[0]).getCode(), failed.detail());
         assertNotNull(client.configMaps().inNamespace(NAMESPACE).withName(UnitNames.anchor(runId)).get(),
                 "the anchor must exist before the first Secret is attempted, so a unit that fails there is found");
         assertEquals(0, client.network().v1().networkPolicies().inNamespace(NAMESPACE).list().getItems().size(),
                 "create stops at the failed Secret");
+    }
+
+    /**
+     * The detail is stored on the run row. fabric8's message carries the API server's URL, the request and the raw
+     * Status ("secrets ... already exists"); only the code and the Status reason may reach the detail.
+     */
+    @Test
+    void aRefusedObjectCreateNamesTheAnswerNotTheClientsMessage() {
+        String runId = "TEST-run-refused-secret";
+        String firstSecret = UnitNames.secretNames(runId).getFirst();
+        client.secrets().inNamespace(NAMESPACE).resource(new SecretBuilder()
+                .withNewMetadata().withName(firstSecret).withNamespace(NAMESPACE).endMetadata().build()).create();
+
+        UnitNotStartedException failed = assertThrows(UnitNotStartedException.class,
+                () -> runtime(SHORT_START).create(TestUnits.proxiedReview(runId)));
+
+        assertTrue(failed.detail().startsWith("could not create the unit of run " + runId + ": the API server answered 409"),
+                failed.detail());
+        assertFalse(failed.detail().contains("http"), failed.detail());
+        assertFalse(failed.detail().contains("already exists"), failed.detail());
+        assertFalse(failed.detail().contains(firstSecret), failed.detail());
+        assertNull(client.secrets().inNamespace(NAMESPACE).withName(UnitNames.secretNames(runId).get(1)).get(),
+                "the cleanup still ran");
+    }
+
+    @Test
+    void aRefusedAnchorCreateNamesTheAnswerAndCreatesNothing() {
+        server.expect().post().withPath("/api/v1/namespaces/" + NAMESPACE + "/configmaps")
+                .andReturn(403, new StatusBuilder().withCode(403).withReason("Forbidden")
+                        .withMessage("TEST-raw-status-message").build())
+                .once();
+
+        UnitNotStartedException failed = assertThrows(UnitNotStartedException.class,
+                () -> runtime(SHORT_START).create(TestUnits.proxiedReview("TEST-run-anchor-refused")));
+
+        assertEquals("could not create the anchor of run TEST-run-anchor-refused: the API server answered 403 (Forbidden)",
+                failed.detail());
+        assertEquals(0, objectCount(), "a unit whose anchor was refused leaves no object behind");
     }
 
     @Test

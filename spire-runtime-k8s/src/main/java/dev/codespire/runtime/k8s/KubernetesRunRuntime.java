@@ -97,16 +97,35 @@ public final class KubernetesRunRuntime implements RunRuntime {
         UnitRefusals.of(spec).ifPresent(reason -> {
             throw new UnitRefusedException(runId, reason);
         });
-        OwnerReference anchor = anchors.create(spec);
+        OwnerReference anchor;
+        try {
+            anchor = anchors.create(spec);
+        } catch (KubernetesClientException refused) {
+            throw apiFailure("could not create the anchor of run " + runId, refused);
+        }
         try {
             createObjects(spec, anchor);
             startUnit(spec, anchor);
-        } catch (RuntimeException failed) {
+        } catch (RuntimeException thrown) {
+            RuntimeException failed = thrown instanceof KubernetesClientException refused
+                    ? apiFailure("could not create the unit of run " + runId, refused) : thrown;
             stopAfterFailedCreate(runId, failed);
             throw failed;
         }
         dropFetchSecret(runId);
         return new RunHandle(runId, UnitNames.anchor(runId));
+    }
+
+    /**
+     * The run's failure detail is stored and shown on the run row, so an API server refusal reaches it by code and
+     * reason only ({@link ApiServerFault}); fabric8's own exception, with the server's URL and the raw Status, is kept
+     * as a suppressed exception for the worker's log.
+     */
+    private static UnitNotStartedException apiFailure(String headline, KubernetesClientException refused) {
+        UnitNotStartedException failed = UnitNotStartedException.runtime(headline + ": "
+                + ApiServerFault.describe(refused));
+        failed.addSuppressed(refused);
+        return failed;
     }
 
     /**

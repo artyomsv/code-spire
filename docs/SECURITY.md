@@ -222,7 +222,9 @@ and LAND remain unavailable. [M3 acceptance](factory/M3-ACCEPTANCE.md) and the s
 
 ## Transport & data handling
 
-- **TLS everywhere**; mTLS between services optional (service mesh) — opt-in.
+- **TLS everywhere**, except inside a run unit: the agent's plain-HTTP hops to its own model and fetch proxies
+  (an internal network on one host on Docker, one node on Kubernetes; "The Kubernetes arm" below). mTLS between services optional (service
+  mesh) — opt-in.
 - **Never log** secrets, tokens, or full source/diff content — redact at the log call site.
 - LLM calls: only send the minimum diff+context required; provider chosen at config so an operator can
   keep inference in-tenant (Vertex/Ollama) when code must not leave the boundary.
