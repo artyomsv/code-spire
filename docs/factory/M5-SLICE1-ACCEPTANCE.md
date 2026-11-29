@@ -75,6 +75,26 @@ not by this check.
 gone 11 s later, the run ended `cancelled`, and no unit Secret was left. The anchor and the two policies stayed, as the
 cancel path keeps them for `destroy`; the orphan sweep removed them about 4 minutes later.
 
+## Findings checks (second session, same day)
+
+The operator then replaced the refused key: the old `openai-api` was deleted and a new `openai` key was added in
+Settings → Harness credentials (adding a key checks only its HTTPS address, not the key). The dev stack's orchestrator,
+gateway and review worker were rebuilt from the branch at `c69d0f3d`, and the kind cluster and the run worker were set
+up again as above. Two pull requests with deliberate defects were opened, each a first review:
+
+| | 4. Findings on an API key | 5. Findings on a seat |
+|---|---|---|
+| Pull request | [#117](https://github.com/artyomsv/spire-test/pull/117), head `a3681d27`: an order total with a `<=` loop bound, no null check on `items`, a division by a possibly zero count | [#118](https://github.com/artyomsv/spire-test/pull/118), head `bf877f40`: 1-based paging computed as `page * pageSize`, a page count rounded down |
+| Paid with | `API_KEY` (the new key) | `SUBSCRIPTION` (`factory-seat-1`) |
+| Outcome | succeeded, 11:17:54–11:21:08 UTC | succeeded, 11:22:49–11:24:26 UTC |
+| Review posted | `CHANGES_REQUESTED`, 4 inline findings: the loop bound (line 10, MAJOR), the null `items` (line 18, MAJOR), the zero count (line 19, MINOR), and money held in floating point against the target branch's rules (line 4, MAJOR) | `CHANGES_REQUESTED`, 2 inline findings: the skipped first page (line 9, MAJOR) and the lost final page (line 15, MAJOR) |
+| Model proxy log | `POST /v1/responses -> 200` (6) | `POST /backend-api/codex/responses -> 200` (7), `GET /backend-api/wham/* -> 200` (3), three `aborted` reads |
+| Egress proxy log | `CONNECT api.openai.com:443` only; the kubelet's probe refused | `CONNECT chatgpt.com:443` only |
+| After the run | no unit object left | no unit object left |
+
+Every planted defect was found on both payment paths. The rule-based finding on #117 shows the agent read the target
+branch's `.codespire` from inside the unit.
+
 ## What this proof does not cover
 
 - The homelab cluster (k3s, kube-router), DOKS (Cilium) and `spired.dev`: no unit has run there. The seal's reason to
@@ -87,6 +107,6 @@ cancel path keeps them for `destroy`; the orphan sweep removed them about 4 minu
 
 ## Afterwards
 
-Both pull requests were closed and their branches deleted. The kind cluster, the stand-in `resolv.conf` and the local
-images' run worker were removed. The repository's paid-with setting, switched to `API_KEY` for check 1, was set back to
-`SUBSCRIPTION`. Two empty folders made for the stand-in, `C:\etc` and `E:\etc`, remain.
+All four pull requests were closed and their branches deleted. The kind cluster, the stand-in `resolv.conf` and the
+local run worker were removed after each session. The repository's paid-with setting, switched to `API_KEY` for checks
+1 and 4, was set back to `SUBSCRIPTION`. Two empty folders made for the stand-in, `C:\etc` and `E:\etc`, remain.

@@ -42,8 +42,9 @@ a cluster that does not enforce `NetworkPolicy` fails every run and never runs o
 worker with a namespaced Role (docs/factory/RUN-TOPOLOGY.md §6B.3; deploy/README.md, "The run worker on Kubernetes").
 **Live-proven on a local kind cluster only** (2026-11-29, docs/factory/M5-SLICE1-ACCEPTANCE.md): the dev stack on
 the operator's machine, the run worker outside the cluster with `SPIRE_RUN_RUNTIME=kubernetes`, units in a kind cluster
-with Calico. Two real reviews of `spire-test` #115 ran as two-pod units; the one on a Codex seat posted an approved
-review; a close of #116 during its review removed both pods in 11 s. Nothing has run on the homelab cluster, on DOKS, or
+with Calico. First reviews of `spire-test` ran as two-pod units: #115 on a Codex seat posted an approved review; #117
+(API key) and #118 (seat), each with planted defects, posted `CHANGES_REQUESTED` with every planted defect as an inline
+finding; a close of #116 during its review removed both pods in 11 s. Nothing has run on the homelab cluster, on DOKS, or
 on `spired.dev`, and the chart has not deployed a run worker anywhere.
 
 **What CI read.** In CI run 46210267972 (commit `cf6ce337`, every job green: "fast tests", "dashboard", "kubernetes arm", "kubernetes arm, no policy", "service tests + packaging") the job "kubernetes arm" ran the
@@ -65,9 +66,9 @@ One earlier run failed a job on a Maven Central 429 while resolving `io.fabric8:
   kube-router) and DOKS (Cilium) were measured by the spike only (2026-11-28), not by this code; Whether kind shows the
   one-second open window was not read, so the seal's reason to exist rests on the spike, not on CI. Every
   other cluster, and arm64, is unproven.
-- **More than one small review.** The live check cloned a small public repository through the fetch proxy (JGit),
-  called the vendor through the model proxy on a Codex seat (`chatgpt.com` only) and on an API key (refused by the
-  vendor with 401), on one local kind cluster. No fork's pull ref, no large repository within the fetch limits
+- **More than a few small reviews.** The live check cloned a small public repository through the fetch proxy (JGit)
+  and called the vendor through the model proxy on a Codex seat (`chatgpt.com` only) and on an API key
+  (`api.openai.com` only; an earlier key was refused by the vendor with 401), on one local kind cluster. No fork's pull ref, no large repository within the fetch limits
   (`SPIRE_RUN_K8S_INIT_TIMEOUT`, 300 s), no Claude Code run, no re-review or reply (slice 4), and no seat sign-in
   (slice 5; the seat used was already signed in on the dev stack).
 - **Log rotation during a long run.** A log is the only way out of a pod. `attach` follows from the start and
