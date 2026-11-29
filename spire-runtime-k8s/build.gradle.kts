@@ -1,5 +1,5 @@
-// spire-runtime-k8s: the Kubernetes RunRuntime arm. It places a run unit as one pod under
-// default-deny network policy (docs/superpowers/specs/2026-11-28-m5-kubernetes-review-runtime-design.md).
+// spire-runtime-k8s: the Kubernetes RunRuntime arm. It places a run unit as two pods (a proxy pod and a unit pod)
+// under default-deny network policy (docs/superpowers/specs/2026-11-28-m5-kubernetes-review-runtime-design.md).
 // Framework-free like spire-runtime: the fabric8 client is a plain library, not the Quarkus extension.
 // Its tests run against a real cluster (kind) in the kubernetesTestModules tier.
 plugins {
