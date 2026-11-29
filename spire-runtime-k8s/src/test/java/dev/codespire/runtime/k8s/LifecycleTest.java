@@ -461,8 +461,8 @@ class LifecycleTest {
 
         Duration wait = salvage.waitFor(UnitPod.of(spec, PodFixtures.CONFIG, owner(runId), PodFixtures.PROXY_IP));
 
-        assertEquals(PodFixtures.CONFIG.initTimeout().plus(spec.wallClock()).plus(KubernetesRunRuntime.DRAIN_WINDOW),
-                wait);
+        Duration podDeadline = Duration.ofSeconds(UnitPod.deadlineSeconds(spec, PodFixtures.CONFIG));
+        assertEquals(podDeadline.plus(KubernetesRunRuntime.DRAIN_WINDOW), wait);
     }
 
     @Test
