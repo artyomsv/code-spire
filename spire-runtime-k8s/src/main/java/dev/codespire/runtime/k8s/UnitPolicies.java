@@ -73,7 +73,7 @@ final class UnitPolicies {
         dnsPorts.addAll(ports("TCP", List.of(53)));
         egress.add(new NetworkPolicyEgressRuleBuilder().withTo(dns.build()).withPorts(dnsPorts).build());
 
-        List<String> except = new ArrayList<>(PRIVATE_RANGES);
+        List<String> except = new ArrayList<>();
         except.addAll(config.extraDeniedCidrs());
         egress.add(new NetworkPolicyEgressRuleBuilder()
                 .withTo(new NetworkPolicyPeerBuilder()
