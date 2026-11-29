@@ -1,6 +1,6 @@
 # M5: harness reviews on Kubernetes — design
 
-Status: approved 2026-11-28 (operator delegated approval after an independent final review; all 15 findings applied). Slice 0 (the spike) is done. No product code yet.
+Status: approved 2026-11-28 (operator delegated approval after an independent final review; all 15 findings applied). Slice 0 (the spike) is done. Slice 1 is built on branch `feat/m5-k8s-review-runtime` (PR #461), proven in CI on kind and not yet live-proven; the amendments of 2026-11-29 (salvage, policy names, extra CIDR rules, the init timeout) are marked in place.
 
 Sources were read from `origin/master` at `18ce9fc9`. Text marked **builder call** or **proposal** is the
 designer's own; the operator has not ruled on it. Text marked **not verified** was not checked.
@@ -131,8 +131,8 @@ Created by the worker, per unit, **before** either pod:
 
 | Policy | Selects | Allows |
 |---|---|---|
-| `unit-<d>-unit` | `unit=<d>, role=unit` | egress: TCP 8080, 8889, 8890 to pods `unit=<d>, role=proxy`. No DNS. No ingress. |
-| `unit-<d>-proxy` | `unit=<d>, role=proxy` | ingress: TCP 8080, 8889, 8890 from pods `unit=<d>, role=unit`. Egress: DNS; TCP 443 and 80 to `0.0.0.0/0` except the private, link-local and CGNAT ranges, plus configured extra CIDRs. |
+| `unit-<d>-unit-policy` | `unit=<d>, role=unit` | egress: TCP 8080, 8889, 8890 to pods `unit=<d>, role=proxy`. No DNS. No ingress. |
+| `unit-<d>-proxy-policy` | `unit=<d>, role=proxy` | ingress: TCP 8080, 8889, 8890 from pods `unit=<d>, role=unit`. Egress: DNS; TCP 443 and 80 to `0.0.0.0/0` except the private, link-local and CGNAT ranges, plus configured extra CIDRs. |
 
 A standard policy cannot say "the same label value on both sides", so the pairing needs two objects per unit.
 That pairing is the point: unit A's agent must not reach unit B's model proxy and spend B's credential.
@@ -241,6 +241,8 @@ no pod can read the API.
 | `unit-<d>-env-fetch` | `fetch` | the reviewer token, the fetch branch and ref |
 | `unit-<d>-env-agent` | `agent` | placeholder credentials, harness variables, `SPIRE_PROMPT` |
 | `unit-<d>-env-publisher` | `publisher` | its variables (no write credential on a review unit) |
+| `unit-<d>-env-egress` | `egress-proxy` | its own environment (the allowed hosts) |
+| `unit-<d>-env-fetchproxy` | `fetch-proxy` | its own environment (the forge host, the close port) |
 | `unit-<d>-env-model` | `model-proxy` | `SPIRE_MODEL_UPSTREAM`, `_INJECTION`, `_PATHS_*`, `SPIRE_MODEL_SECRET`, `SPIRE_MODEL_ACCOUNT` |
 | `unit-<d>-inputs` | `agent` (volume) | the input files |
 
@@ -300,7 +302,7 @@ Kubernetes has no per-pod pid limit field; the Docker arm's 512 has no equal her
 | `create(spec)` | Refuse what the arm cannot give (below). Then, in order: anchor ConfigMap; Secrets and the two policies, each owned by the anchor; pod P; wait until its model proxy and egress proxy pass their `tcpSocket` startup probes (120 s and 20 s, the Docker arm's waits); read P's IP; pod U. Return when the agent container is running, or fail with the cause in the table below. A second `create` for the same run id meets "already exists" on the anchor and adopts nothing: it fails, as a redelivered command is stopped earlier by `run_claim`. |
 | `attach(handle, channel, lines)` | Follow the log of U's `agent` or `publisher` container from its start, split into lines, cap 64 KiB, as `DockerRunRuntime.MAX_LINE_CHARS`. A restarted worker attaches again from the start. |
 | `cancel(handle)` | Delete both pods (grace 5 s, the Docker arm's stop grace) and every Secret of the unit by name. The anchor stays, so the unit is still discoverable and `cancel` is idempotent (`RunRuntimeContract`: `cancelDoesNotDestroyTheUnit`, `cancelIsIdempotent`). Logs are gone after it; a cancelled review keeps nothing. |
-| `salvage(handle)` | Wait up to the drain window for U to end (the kubelet stops the publisher sidecar after the agent exits). `Finalization.exitCode` stays the **agent's** exit code, as on Docker (`DockerRunRuntime.java:896`); no new SPI field (**design call**). A publisher that got `TERM` before `DONE` gives `faulted` with a detail. A pod that is gone gives `vanished`; pod status `DeadlineExceeded` gives `overran`. Never deletes anything. |
+| `salvage(handle)` | Wait up to the drain window for U to end (the kubelet stops the publisher sidecar after the agent exits). `Finalization.exitCode` stays the **agent's** exit code, as on Docker (`DockerRunRuntime.java:896`); no new SPI field (**design call**). An agent that ended with a non-zero code is `salvaged(code)` with the reason (for example `OOMKilled`, and "publisher stopped before DONE" when the publisher exited 75), even when the publisher also stopped early. This is the Docker arm's answer (an OOM kill is `salvaged(137)`), chosen over "75 is faulted" (amended 2026-11-29). `faulted` is for a run with no agent exit, or an agent exit 0 without `DONE`. A pod that is gone gives `vanished`; pod status `DeadlineExceeded` gives `overran`. Never deletes anything. |
 | `egressOf(handle)` | Read the `egress-proxy` container log of P, bounded, with the existing `ProxyLogParser`. |
 | `modelProxyOf(handle)` | Read the `model-proxy` container log of P, bounded, with the existing `ModelProxyLogParser`. |
 | `destroy(handle)` | Delete every Secret of the unit by name (404 is "gone"); delete the anchor with foreground propagation; then list pods, policies and ConfigMaps by the unit label and delete what is left; return only when none is listed. |
@@ -512,7 +514,8 @@ workflow. A Keycloak client for the run worker in realm `spired`, if OIDC stays 
 | `SPIRE_RUN_K8S_SEAL_CANARIES` | empty | extra `host:port` targets that must be blocked |
 | `SPIRE_RUN_K8S_EGRESS_DENIED_CIDRS` | empty | extra ranges in the proxy pod's `except` list |
 | `SPIRE_RUN_K8S_SEAL_ROUNDS` / `_TIMEOUT` / `_DEADLINE` | 5 / 500 ms / 60 s | the seal |
-| `SPIRE_RUN_K8S_EGRESS_EXTRA_CIDRS` | empty | private addresses the proxy pod may reach (a self-hosted forge) |
+| `SPIRE_RUN_K8S_EGRESS_EXTRA_CIDRS` | empty | private addresses the proxy pod may reach (a self-hosted forge). Startup refuses `/0`, a block holding a whole private range or a supernet of one, link-local (169.254/16, cloud metadata), loopback, IPv6 and a malformed CIDR. A narrow block inside a private range is allowed. |
+| `SPIRE_RUN_K8S_INIT_TIMEOUT` | 300 s | the fetch of the reviewed commit. `RunAckBudget` adds it, and `RunRuntime.unitHoldWindow()`, to the review lane's ack budget |
 | `SPIRE_RUN_K8S_DNS_NAMESPACE` / `_DNS_LABELS` | `kube-system` / `k8s-app=kube-dns` | the DNS allowance |
 | `SPIRE_RUN_K8S_UNIT_START_TIMEOUT` | 300 s | image pull and scheduling, before `IMAGE_UNAVAILABLE` or `RUNTIME_UNAVAILABLE` |
 | `SPIRE_RUN_K8S_NODE_SELECTOR` / `_TOLERATIONS` | empty | where unit pods may be placed |

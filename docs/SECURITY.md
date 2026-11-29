@@ -445,10 +445,47 @@ review's findings; the output is only findings, but a steered review can approve
 (docs/factory/HARNESS-REVIEWS-8-ACCEPTANCE.md); hostile init content, GitLab and lagging, force-pushed or deleted
 heads are proven against fakes only (docs/UNVERIFIED.md, the step 8 entry).
 
+### The Kubernetes arm (M5 slice 1, ADR-052)
+
+The run worker may place review units on Kubernetes instead of Docker (`SPIRE_RUN_RUNTIME=kubernetes`). It runs
+proxied review units only; any other unit is refused `kubernetes_reviews_only`. Topology: docs/factory/RUN-TOPOLOGY.md
+§6B.3.
+
+**What it removes.** The Docker socket. The run worker holds a namespaced Role in the run namespace and nothing
+cluster-wide: no `pods/exec`, no `pods/attach`, no read of Secrets (create and delete only), no `patch` on policies.
+Unit pods have no service account token, no service links and no shared process namespace, and run under the
+`restricted` Pod Security profile. The agent holds placeholders and reaches one host, its model proxy, through a
+policy that exists before the pod. The pod's own seal measures that, and the agent starts only after it passes.
+
+**What it does not remove.**
+
+- **Per-run Secrets are in etcd.** Each unit has Secrets holding the reviewer token, the vendor credential and the
+  prompt. The operator accepted this on 2026-11-28. They are deleted by name when the run ends, and the anchor
+  owns them as a second line. Whether the cluster encrypts Secrets at rest is the cluster's property; the
+  homelab's is unknown.
+- **A node or host can reach a pod, whatever a policy says.** A `NetworkPolicy` does not reliably govern a pod's
+  traffic to its own node, and the node can reach every pod. The node canary that would measure this per run is
+  slice 2 work and does not exist yet.
+- **The model proxy trusts what reaches port 8080.** Only policy keeps another pod from calling it. Whether the
+  ingress rule bites in a pod's first instant is not measured; the startup self-check that would measure it is
+  slice 2. Until then a pod in the cluster that guessed a proxy pod's IP in that moment could spend its credential.
+- **The first second of a pod on kube-router.** On k3s with kube-router a new pod reached the internet, the API
+  server and cluster services for about one second after its first container started, although the policy existed
+  first (measured 2026-11-28; Cilium did not). That is why the seal exists: no container but the seal runs until the
+  pod has measured five closed rounds in a row. A seal that cannot be sure (a canary that is not an IP, a control
+  that does not answer) fails the run; it never reads as sealed.
+- **No per-unit pid limit.** Kubernetes has no pod field for it; the Docker arm's 512 has no equal.
+- **A volume past its size limit evicts the pod.** The run ends `SANDBOX_LOST` and its logs are gone.
+- **The proxy pod may reach every public address on 80 and 443,** not only the vendor, in the policy; the egress
+  proxy inside it enforces the declared hosts. Extra private CIDRs for a self-hosted forge are refused at startup
+  when they are `/0`, hold a whole private range, are link-local or loopback, IPv6 or malformed.
+- **Node-local DNS caches.** A cluster that answers DNS on 169.254.20.10 (NodeLocal DNSCache) would make every
+  seal's DNS control fail, so every run would fail loudly. It is not supported yet.
+
 ### What is NOT mitigated, stated rather than implied
 
 - **Docker socket access is root-equivalent on the host.** The run worker drives the daemon
-  directly, so a compromised worker is a compromised host. The Kubernetes arm removes this; the
+  directly, so a compromised worker is a compromised host. The Kubernetes arm removes this (above); the
   Docker arm cannot.
 - **Egress is only partly restricted on the Docker arm.** The agent is behind its proxy (above), but
   `report` is the default and lets every host through until enforce is switched on. Enforce is global,

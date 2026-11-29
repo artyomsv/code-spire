@@ -420,7 +420,7 @@ credential; the rule is the unit's, not the review's, so it holds just the same 
 `RunUnitSpec` refuses any other wiring, so no arm can grant what Docker
 refuses. The files are never an environment variable, which `docker inspect` prints and Linux caps at 128 KiB. A
 review with no inputs still gets the volume, empty. The runtime bounds the files at 1 MiB in total, above the
-contract's 224 KiB. Only the Docker arm copies them today.
+contract's 224 KiB. The Docker arm copies them in as a tar; the Kubernetes arm (§6B.3) delivers them as a Secret volume.
 
 The run worker only runs a review. The review worker prepares the inputs before the run (`PrepareHarnessReview`, answered
 by `HarnessReviewPrepared`) and parses the answer after it (`FinishHarnessReview`, answered by
@@ -518,7 +518,7 @@ the real credential, as before. Two declare one:
   > https://code.claude.com/docs/en/legal-and-compliance (read 2026-11-08). Claude Code pays with an API key.
 
 Two subnets per proxied unit roughly halve how many proxied units can run at once before Docker's default address
-pool runs out. Only the Docker arm builds this topology; there is no Kubernetes arm yet.
+pool runs out. The Docker arm builds this topology with two networks; the Kubernetes arm builds its own, with two pods (§6B.3).
 
 ### 6B.2 Fork pull requests (harness reviews step 8)
 
@@ -546,6 +546,75 @@ whose head was force-pushed away. The pull ref is not retained in the workspace 
 `refs/spire-head/pull`. The fork path is live-proven on `spire-test` #106 (docs/factory/HARNESS-REVIEWS-8-ACCEPTANCE.md);
 GitLab, the Bitbucket refusal and lagging, force-pushed or deleted heads are proven against fakes only
 (docs/UNVERIFIED.md, the step 8 entry).
+
+### 6B.3 The Kubernetes review unit (M5 slice 1, ADR-052)
+
+On Kubernetes a unit is two pods in the run namespace, plus an anchor. One pod has one network namespace, and a
+`NetworkPolicy` selects pods, not containers, so one pod cannot keep what Docker keeps: an agent that cannot
+reach the egress proxy.
+
+```
+anchor    ConfigMap  unit-<d>          labels and annotations only; owns every object below
+
+Pod P  "proxy"   unit-<d>-proxy        role=proxy
+  init       seal          proves P's own egress is closed to the canaries and open to DNS
+  containers model-proxy   :8080   credential from its own Secret; reaches the vendor through spire-egress:8888
+             egress-proxy  :8888   tinyproxy, the declared hosts, ENFORCE; accepts loopback only
+             fetch-proxy   :8889   tinyproxy, the forge host only; :8890 is "close"; exits on close or deadline
+  hostAliases spire-egress -> 127.0.0.1
+
+Pod U  "unit"    unit-<d>-unit         role=unit
+  init       seal          proves U reaches P and nothing else
+             fetch         the reviewer token; clones through spire-fetch:8889; then closes the fetch proxy
+             fetch-closed  proves :8889 no longer answers
+             publisher     native sidecar (restartPolicy Always); spire-publish-none in Kubernetes mode
+  container  agent         placeholders only; calls http://spire-model:8080
+  volumes    workspace, handoff: emptyDir on node disk; agent /tmp: emptyDir in memory; inputs: Secret, agent only
+  hostAliases spire-model, spire-fetch -> Pod P's IP
+```
+
+`<d>` is the digest of the run id (`UnitNames.digest`), the same idea as the Docker arm's names. A run id is not a
+legal object name or label value.
+
+**Policies.** The chart ships `default-deny` (every pod in the run namespace); the `sign-in` policy comes with the sign-in runtime (slice 5). The worker creates two
+per unit before either pod, each owned by the anchor: `unit-<d>-unit-policy` (U may open TCP 8080, 8889 and 8890 to
+P, nothing else, no DNS) and `unit-<d>-proxy-policy` (P accepts those ports from U only; it may reach DNS and TCP
+443 and 80 on public addresses). A standard policy cannot say "the same label value on both sides", so two objects
+pair the two pods. That pairing stops unit A's agent from spending unit B's credential.
+
+**The seal.** Measured on kube-router (2026-11-28), a new pod's network is open for about one second after its
+first container starts, although the policy existed first. So the first init container of each pod, `spire-seal`
+from the publisher image, probes canaries that must be blocked and one control that must answer. A round connects
+to every target in parallel with a 500 ms timeout; the seal passes after 5 rounds in a row, 250 ms apart, and fails
+after 60 s (`RUNTIME_UNAVAILABLE`, `network_policy_not_enforced`, naming the open target). The canaries are the run
+worker's own pod IP on its canary port and, for U, the API server's service address; they must be IP literals. The
+control is `spire-model:8080` for U and cluster DNS for P. A target the seal cannot measure reports Unproven,
+never sealed. No other container of the pod starts until the seal passes.
+
+**The fetch.** U's policy never changes. `fetch` clones through the fetch proxy in P (`HTTPS_PROXY`), and its last
+act is a connect to port 8890. The fetch proxy's close listener opens before tinyproxy accepts (a close that finds
+no listener would fail the run), the proxy stops and the container exits, and a container of a `Never` pod that has
+exited is not started again. `fetch-closed` then proves that port 8889 refuses three connects in a row, within 30
+s (`fetch_proxy_not_closed` otherwise). The agent starts only after that. The egress proxy stays out of the agent's
+reach, as on Docker: U has no rule for port 8888, and tinyproxy there accepts loopback only. The fetch proxy's log
+is not part of `egressOf`; init's traffic is not recorded on Docker either.
+
+**Secrets.** Each container's whole environment is its own Secret, read with `envFrom` (`unit-<d>-env-fetch`,
+`-agent`, `-publisher`, `-model`, `-egress`, `-fetchproxy`), and the inputs are `unit-<d>-inputs`, mounted at
+`/inputs` read-only in the agent only. The pod specs hold no credential value. The arm names every Secret by rule,
+so `cancel` and `destroy` delete them by name, and the anchor owns them as a second line.
+
+**The publisher's end.** The kubelet sends a sidecar `TERM` when the agent exits, and restarts a sidecar that exits
+while the agent still runs. `spire-publish-none --stay-until-term` prints the artifact once when `DONE` appears,
+then blocks until `TERM`. A `TERM` before `DONE` exits 75. The Docker mode is unchanged.
+
+**What this arm refuses.** It runs proxied review units only. Any other unit is refused `BAD_COMMAND` before an
+object exists: `kubernetes_reviews_only`, `kubernetes_requires_credential_proxy`, `kubernetes_has_no_host_mounts`,
+`inputs_too_large_for_kubernetes` (768 KiB) and `environment_too_large_for_kubernetes`. The run namespace is never
+the worker's own. There is no per-unit pid limit; the Docker arm's 512 has no equal here.
+
+The unit is live-checked in a scratch namespace on the homelab (not live-proven yet; docs/UNVERIFIED.md). Design:
+docs/superpowers/specs/2026-11-28-m5-kubernetes-review-runtime-design.md.
 
 ## 7. What leaves the pod, and how
 
@@ -648,9 +717,12 @@ directories.
    and "unlimited is not a limit" refuses a spec without one. What differs is how much of it an arm
    can spend. A size-bounded **tmpfs** is the only enforcement that travels (a write past `size=`
    gets `ENOSPC`, identically on Docker Desktop for Windows and macOS, native Linux and rootless
-   Docker), and on **Kubernetes** it covers the whole unit: `emptyDir` is a *pod* volume, so it
-   survives an init container exiting, and `medium: Memory` with `sizeLimit` bounds the shared
-   workspace as well as `/tmp`.
+   Docker). On **Kubernetes** (corrected 2026-11-29) the shared `workspace` and `handoff` volumes are
+   `emptyDir` on **node disk** with `sizeLimit` = `diskBytes`, not memory: tmpfs pages are charged to the
+   memory limit, and a large clone could OOM the publisher before it filled the mount. Only the agent's
+   `/tmp` is a memory-backed `emptyDir` (`medium: Memory`, `sizeLimit`), as on Docker. A volume past its
+   `sizeLimit` does not give `ENOSPC`: the kubelet evicts the pod, and the run ends `SANDBOX_LOST` with its
+   logs gone. The agent's real memory headroom is between 2 GiB (a full `/tmp`) and its 4 GiB limit.
 
    On **Docker** it covers `/tmp` only. Two things were measured rather than assumed:
    `--storage-opt size=` needs xfs with `pquota` and so fails at container creation on Docker

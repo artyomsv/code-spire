@@ -33,6 +33,65 @@ evidence would settle it**.
 
 ---
 
+## Harness reviews on Kubernetes, slice 1 (M5, ADR-052, PR #461, 2026-11-29)
+
+**The claim.** The run worker, with `SPIRE_RUN_RUNTIME=kubernetes`, runs a harness review as two pods and an anchor in a
+separate namespace. The agent holds only placeholders and reaches one host, its model proxy; no container that holds
+code or a credential starts before the pod's seal has passed; the closing fetch proxy is dead before the agent starts;
+a cluster that does not enforce `NetworkPolicy` fails every run and never runs one open. The chart can deploy the run
+worker with a namespaced Role (docs/factory/RUN-TOPOLOGY.md §6B.3; deploy/README.md, "The run worker on Kubernetes").
+**Not live-proven:** Task 14, the check in a homelab scratch namespace, has not run, and nothing has run on
+`spired.dev`.
+
+**What CI read.** In CI run 46204784396 (commit `931d890c`, every job green) the job "kubernetes arm" ran the
+`spire-runtime-k8s` tests on a kind cluster (v0.33.0, node image v1.37.0) with Calico v3.31.0: 157 tests passed. They
+include `ClusterEnforcesPolicyIT` (a denied pod cannot reach the canary, an allowed pod can), `FetchProxyIT` (the proxy
+forwards to the allowed host and stops for good on close; it stops by itself at its deadline), `KubernetesCreateIT`
+(a unit starts and its agent line reaches `attach`; the inputs are readable in the agent only; a fetch proxy that
+ignores the close fails the run; the publisher is never restarted and prints the artifact once; no pod spec holds an
+environment value) and `KubernetesRunRuntimeIT` (the `RunRuntime` contract on this arm, including a salvage with the
+agent's exit code, an `overran` past the pod deadline, and `destroy` leaving no object and no resolvable Secret). The
+job "kubernetes arm, no policy" ran `OpenClusterIT` and `ClusterIsOpenIT` on kind with flannel, which does not enforce
+policy: both passed, so a cluster that does not enforce policy is detected and the run is refused. The job
+"service tests + packaging" also passed in that run. Guards were mutation-checked in CI, one named commit each (`MUTATION: …`).
+The same jobs on the last commit before these documents failed once on a Maven Central 429 while resolving
+`io.fabric8:kubernetes-client`; the rerun result is in the PR's checks, not here.
+
+**What no test establishes.**
+
+- **Any cluster but kind.** kind's Calico and flannel are the only network plugins measured in CI. The homelab (k3s,
+  kube-router) and DOKS (Cilium) were measured by the spike only (2026-11-28), not by this code; Whether kind shows the
+  one-second open window was not read, so the seal's reason to exist rests on the spike, not on CI. Every
+  other cluster, and arm64, is unproven.
+- **A real review.** No unit has run a harness against a real repository on this arm: no live clone through the fetch
+  proxy with JGit, no fork's pull ref, no large repository within the fetch limits (`SPIRE_RUN_K8S_INIT_TIMEOUT`, 300 s),
+  no model call through the model proxy to a vendor, and no run on a seat (the sign-in runtime is slice 5).
+- **Log rotation during a long run.** A log is the only way out of a pod. `attach` follows from the start and
+  reattaches after a restart; whether the kubelet's rotation drops a line of a long review, or an eviction loses a paid
+  answer, was not measured. A volume past its `sizeLimit` evicts the pod and its logs.
+- **Ingress timing on the proxy pod.** The seal measures egress. Whether the proxy pod's ingress rule bites in its
+  first instant on kube-router is not measured, and the startup self-check that would measure it, and the node canary
+  that would measure a pod's reach to its own node, are slice 2 and do not exist.
+- **`egressOf` and `modelProxyOf` return nothing yet.** A run's egress record and a vendor 401 (`CREDENTIAL_REJECTED`)
+  cannot reach the orchestrator from this arm, so a rejected key looks like any other failed run, and `BLOCKED_EGRESS`
+  has no producer here.
+- **Salvage after a long API outage.** Reads are retried, but a transient error right after the agent started, with no
+  successful read, can fault a healthy run early; a permanent 401 or 403 is retried until the limit (reviewed, deferred).
+- **Seal and policy timing under load.** Five rounds with a 500 ms timeout were chosen from one second on one cluster;
+  Calico's policy programming on a fresh pod may race the canary test (`ClusterEnforcesPolicyIT` could turn flaky).
+- **NodeLocal DNSCache** (169.254.20.10) would fail every seal's DNS control. Not supported and not tested.
+- **The chart.** Its renders and invariants are checked in CI; no install has deployed the run worker, its Role, the
+  `spire-run-worker` client in a production realm or the run namespace on a real cluster. `helm uninstall` deleting
+  the run namespace and any live units is read from the template, not run.
+- **Secrets at rest.** The operator accepted per-run Secrets in etcd (2026-11-28); whether the homelab encrypts them is
+  unknown.
+
+**What would settle it.** Task 14: install the chart for the run worker in a scratch namespace on the homelab and
+review a test pull request, reading the seal result, the egress of the proxy pod, the model proxy's log and a clone of
+a large repository. Then slice 2's self-check and node canary, and a deploy to `spired.dev`.
+
+---
+
 ## Review input limit: the whole diff up to the model's window (2026-11-26, Part of #391)
 
 Live-proven on the dev stack on 2026-11-26 (`spire-test`, Claude `claude-haiku-5-5` on an API key), for a first review

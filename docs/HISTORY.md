@@ -2868,3 +2868,62 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   is refused at the handshake (`SocketRolesTest`, `WebhookAttentionSocketRolesTest`). `WebSocketsDeclareSecurityTest`
   (`spire-arch`) fails the build for any `@WebSocket` class without `@RolesAllowed`, `@Authenticated`, `@PermitAll`
   or `@DenyAll`. No migration, no UI change: the dashboard's users hold a role.
+
+- **M5 slice 1: the review lane on Kubernetes, one safe review pod (2026-11-29, PR #461, ADR-052, Part of #391).**
+  Built and proven in CI on kind (with an enforcing network plugin and without one, where every run must fail);
+  not live-proven, and not merged. The run worker gets a second runtime arm, `spire-runtime-k8s`
+  (`KubernetesRunRuntime`), chosen by `SPIRE_RUN_RUNTIME`. A unit is two pods and an anchor ConfigMap that owns
+  them: pod P holds the model proxy, the egress proxy and a fetch proxy; pod U holds a seal, `fetch`, `fetch-closed`,
+  the publisher as a native sidecar and the agent. A new pod's network is open for about a second on kube-router, so
+  each pod's first init container (`spire-seal`) must see five closed rounds before anything else runs. `fetch`
+  clones through a tinyproxy that closes on a connect to its close port and exits, and `fetch-closed` proves it is
+  dead before the agent starts, so U's policy never changes. Every container's environment is its own Secret; the
+  inputs are a Secret volume. The arm runs proxied review units only (everything else is refused
+  `kubernetes_reviews_only`), reads image labels from the registry, and the chart can deploy the run worker, off by
+  default, with a namespaced Role. Task 14, the live check in a homelab scratch namespace, has not run.
+
+  **What review found, and the traps.** Each task was reviewed before the next started; the findings worth keeping:
+  - *The seal's third result.* A seal that cannot tell "blocked" from "mistyped" reads a canary typo as sealed
+    and fails open. The seal now reports a third result, Unproven, and its canaries must be IP literals.
+  - *A native sidecar that exits is restarted.* The publisher used to print the artifact and return 0; the kubelet
+    started it again and it printed twice. `--stay-until-term` prints once, then waits for `TERM`; `TERM` before
+    `DONE` exits 75.
+  - *The host's AppArmor profile attaches by path.* The stock tinyproxy at `/usr/bin/tinyproxy` was confined by the
+    host's profile on a pod and failed to read its config. The egress image's CMD now runs a second copy at
+    `/usr/local/bin/spire-tinyproxy`, which Docker confines with its own profile, as before.
+  - *The fetch proxy's close port opened about a second after the proxy accepted.* A fast fetch closed an absent
+    listener and failed the run `fetch_proxy_not_closed`. The script opens the listener before the proxy accepts.
+  - *`LogWatch.close` does not end a blocked read.* `attach` now ends on close without waiting for the read.
+  - *A timed-out create left pods that could start a paid agent with no reader,* and a fetch failure left the proxy
+    pod running with the credential. Any create failure now stops both pods.
+  - *Salvage.* One transient API error faulted a healthy run, and an unreadable anchor gave a wall clock of 0. Reads
+    are retried, and an agent that ended non-zero is `salvaged(code)` with its reason even when the publisher exited
+    75: Docker's answer, chosen over the design's "75 is faulted" (the design is amended).
+  - *The API rejects a pod whose request exceeds its limit,* so the agent's requests are clamped to its limits.
+  - *Registry reads* are bounded in size and time, send a Basic credential over HTTPS only, and send none on a
+    redirect.
+  - *Extra egress CIDRs* are validated at startup: no `/0`, no whole private range or supernet, no link-local
+    (cloud metadata) or loopback, no IPv6, nothing malformed.
+  - *Mutation checks.* Guards were broken on purpose and CI had to name the failing tests; the commits are titled
+    `MUTATION: …`, each followed by its restore.
+
+  **Not in slice 1:** `egressOf` and `modelProxyOf` return nothing yet, the node canary and the startup self-check,
+  the sign-in runtime for a Codex seat, `RECONCILE`, `FOLLOWUP` and fork cases on this arm, `spired.dev`. See
+  docs/UNVERIFIED.md, "Harness reviews on Kubernetes, slice 1".
+
+  **Follow-up, not M5.** `docker.yml` image builds often fail on the Gradle plugin portal download ("Plugin
+  io.quarkus not found"), five or more times on PR #461. A rerun passes. A Gradle cache or mirror in the Dockerfile's
+  build stage would stop it.
+
+  **Upgrading.**
+  1. `SPIRE_RUN_RUNTIME` is now **required** and has no default; an unset value refuses the run worker's startup.
+     The compose files set `docker`, so a compose install changes nothing. A custom deployment of the run worker
+     must set `docker` or `kubernetes`.
+  2. **Rebuild the publisher and egress proxy images and roll the run worker with them.** The publisher image gained
+     `spire-seal`, `spire-fetch-closed` and `--stay-until-term` on `spire-publish-none`, and rejects an unknown
+     argument (exit 2). The egress image's CMD now runs `/usr/local/bin/spire-tinyproxy` and the image holds the fetch
+     proxy's script. The Docker arm uses both unchanged, but an old image has no seal, so a Kubernetes unit cannot
+     start on it.
+  3. No migration. To use the Kubernetes arm see deploy/README.md, "The run worker on Kubernetes": a new
+     `SPIRE_OIDC_RUN_WORKER_SECRET`, a `spire-run-worker` client in the production realm, the run namespace,
+     Kubernetes 1.29 or later, and pinned unit images.

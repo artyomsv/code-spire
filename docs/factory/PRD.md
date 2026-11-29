@@ -143,8 +143,9 @@ Tags: **[M0]**–**[M6]** map to the build order in [ROADMAP.md](./ROADMAP.md).
   bundle path or a half-supplied registry credential is a startup refusal. Operator guidance in
   `deploy/agent/CORPORATE-ENVIRONMENT.md`; the no-baking half is build-enforced by
   `NoCorporateEnvironmentIsBakedIntoAnImageTest`.
-- **FR-F15 — Second harness arm [M5].** At least two harness implementations exist, proving the seam
-  rather than asserting it.
+- **FR-F15 — Second harness arm [after M5].** At least two build harness implementations exist, proving the seam
+  rather than asserting it. Moved out of M5 on 2026-11-29: Codex and Claude Code already review, and M5 is the
+  review lane on Kubernetes.
 
 ### 4.3 Work items and phases
 
@@ -302,7 +303,7 @@ Tags: **[M0]**–**[M6]** map to the build order in [ROADMAP.md](./ROADMAP.md).
 | **M2** | Fix a finding; deliver a pull request; the existing reviewer reviews it | FR-F21, F27, F32 |
 | **M3** | Work source, labels, autonomy profiles, gates, human takeover | FR-F16, F16a, F17, F22..F25, F30 |
 | **M4** | Specification, plan and verify phases | FR-F18..F20, F31 |
-| **M5** | Second harness arm; Kubernetes runtime arm | FR-F15 |
+| **M5** | The review lane on Kubernetes: harness reviews run in a cluster with no Docker socket (ADR-052). Builds on Kubernetes and a second build harness move to a later milestone | none new (FR-F15 moves later) |
 | **M6** | Entitlements, per-capability metering, factory telemetry | FR-F26 |
 
 **FR-F28 and FR-F29 are in M0 deliberately.** Both were added after a review found the walking
