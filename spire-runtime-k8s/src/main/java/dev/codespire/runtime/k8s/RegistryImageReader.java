@@ -115,7 +115,7 @@ public final class RegistryImageReader {
         }
         String accept = path.startsWith(BLOBS) ? ACCEPT_CONFIG : ACCEPT_MANIFESTS;
         RegistrySession.Reply reply = session.get(path, accept);
-        if (!sha256(reply.body()).equals(digest)) {
+        if (digest.isEmpty() && !sha256(reply.body()).equals(digest)) {
             throw new IllegalStateException("A registry answer for " + image + " does not match its digest " + digest);
         }
         return reply;

@@ -95,7 +95,7 @@ public class RunAckBudget {
         Duration hold = runtime.unitHoldWindow();
         // An arm that refuses the build lane refuses each of its commands before any unit exists, so no record there
         // waits out a unit's start or salvage: its budget is the Docker one.
-        Duration workHold = runtime.buildLaneRefusal().isPresent() ? Duration.ZERO : hold;
+        Duration workHold = hold;
         verifyLane(new Budget(wallClock, workHold, drain), new LaneSettings(WORK_CHANNEL, Duration.ofMillis(maxAgeMs),
                 pollRecords, queueSizeFactor));
         // The review lane (harness reviews, step 4) under the same rule: a review run holds its pool thread for the

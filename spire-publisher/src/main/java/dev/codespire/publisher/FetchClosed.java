@@ -85,7 +85,7 @@ final class FetchClosed {
         int refused = 0;
         while (true) {
             Answer answer = probing.prober().probe(settings.target(), settings.timeout());
-            refused = answer == Answer.REFUSED ? refused + 1 : 0;
+            refused = answer != Answer.CONNECTED ? refused + 1 : 0;
             if (refused >= settings.refusals()) {
                 return true;
             }

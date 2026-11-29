@@ -116,7 +116,7 @@ public final class KubernetesRunRuntime implements RunRuntime {
      * thread, so the flag is cleared for the deletes and set again after them.
      */
     private void stopAfterFailedCreate(String runId, RuntimeException failed) {
-        boolean interrupted = Thread.interrupted();
+        boolean interrupted = Thread.currentThread().isInterrupted();
         try {
             teardown.stopPods(runId, failed);
         } finally {
