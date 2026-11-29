@@ -52,7 +52,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class RunLauncherTest {
 
-    private static final RunCommand.ExecuteRun COMMAND = new RunCommand.ExecuteRun(
+    static final RunCommand.ExecuteRun COMMAND = new RunCommand.ExecuteRun(
             "run::github:acme/app:finding-1:1", new RepoRef("acme", "app"),
             "https://github.com/acme/app.git", "main", "abc1234", "spire/finding-1",
             "fix the typo", "codex", "gpt-5.6", "img", List.of(), 60, "enc-scm", "enc-harness");
@@ -139,21 +139,6 @@ class RunLauncherTest {
         final List<String> lifecycle = new ArrayList<>();
         /** What this arm claims salvage may hold the handler for; the ack budget reads it. */
         Duration drainWindow = Duration.ZERO;
-        /** What this arm adds to a run beyond its wall clock and drain; the ack budget reads it. */
-        Duration holdWindow = Duration.ZERO;
-        /** What the arm says about the build lane; empty, as on Docker, unless a test says otherwise. */
-        java.util.Optional<String> buildLaneRefusal = java.util.Optional.empty();
-
-        @Override
-        public java.util.Optional<String> buildLaneRefusal() {
-            return buildLaneRefusal;
-        }
-
-        @Override
-        public Duration unitHoldWindow() {
-            return holdWindow;
-        }
-
         @Override
         public RuntimeType type() {
             return null;
@@ -808,37 +793,6 @@ class RunLauncherTest {
         assertTrue(failed.retryable(), "a daemon comes back");
     }
 
-    /** M5: an arm that refuses the spec created nothing, and the same command is refused again. */
-    @Test
-    void aUnitTheArmRefusesIsBadCommandWithItsDetail() {
-        runtime.createFails = new dev.codespire.runtime.UnitRefusedException(COMMAND.runId(), "TEST-detail");
-
-        RunResult.RunFailed failed = assertInstanceOf(RunResult.RunFailed.class, launcher.launch(COMMAND, RunObserver.IGNORING));
-
-        assertEquals("BAD_COMMAND", failed.cause());
-        assertEquals("TEST-detail", failed.detail());
-        assertFalse(failed.retryable());
-    }
-
-    @Test
-    void aUnitThatDidNotStartIsRuntimeUnavailableWithItsDetail() {
-        runtime.createFails = dev.codespire.runtime.UnitNotStartedException.runtime("TEST-not-started");
-
-        RunResult.RunFailed failed = assertInstanceOf(RunResult.RunFailed.class, launcher.launch(COMMAND, RunObserver.IGNORING));
-
-        assertEquals("RUNTIME_UNAVAILABLE", failed.cause());
-        assertEquals("TEST-not-started", failed.detail());
-    }
-
-    @Test
-    void aUnitWhoseImageCouldNotBePulledIsImageUnavailable() {
-        runtime.createFails = dev.codespire.runtime.UnitNotStartedException.imageProblem("TEST-image-missing");
-
-        RunResult.RunFailed failed = assertInstanceOf(RunResult.RunFailed.class, launcher.launch(COMMAND, RunObserver.IGNORING));
-
-        assertEquals("IMAGE_UNAVAILABLE", failed.cause());
-        assertEquals("TEST-image-missing", failed.detail());
-    }
     @Test
     void aBadCommandFailsBeforeAnythingIsCreatedAndIsNotRetried() {
         launcher.harnesses = new HarnessRegistry() {

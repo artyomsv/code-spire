@@ -44,7 +44,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class RunDispatcherTest {
 
-    private static final RunCommand.ExecuteRun EXECUTE = new RunCommand.ExecuteRun(
+    static final RunCommand.ExecuteRun EXECUTE = new RunCommand.ExecuteRun(
             "run::github:acme/app:finding-1:1", new RepoRef("acme", "app"),
             "https://github.com/acme/app.git", "main", "abc1234", "spire/finding-1",
             "fix the typo", "codex", "gpt-5.6", "img", List.of(), 60, "enc-scm", "enc-harness");
@@ -251,9 +251,10 @@ class RunDispatcherTest {
         }
     }
 
-    private final List<String> order = new ArrayList<>();
-    private final FakeClaims claims = new FakeClaims(order);
-    private final FakeLauncher launcher = new FakeLauncher(order);
+    private final DispatcherFixture fixture = new DispatcherFixture();
+    private final List<String> order = fixture.order;
+    private final FakeClaims claims = fixture.claims;
+    private final FakeLauncher launcher = fixture.launcher;
 
     /**
      * Records the one runtime call the dispatcher is allowed to make, and refuses the rest.
@@ -324,11 +325,11 @@ class RunDispatcherTest {
         }
     }
 
-    private final FakeRuntime runtime = new FakeRuntime();
-    private final FakeEmitter results = new FakeEmitter();
-    private final FakeLeases leases = new FakeLeases(order);
-    private final RunRegistry registry = new RunRegistry();
-    private final RunDispatcher dispatcher = dispatcher();
+    private final FakeRuntime runtime = fixture.runtime;
+    private final FakeEmitter results = fixture.results;
+    private final FakeLeases leases = fixture.leases;
+    private final RunRegistry registry = fixture.registry;
+    private final RunDispatcher dispatcher = fixture.dispatcher;
 
     /**
      * Records the lease calls in the same order list as the claim and the launch, so the
@@ -378,57 +379,6 @@ class RunDispatcherTest {
         }
     }
 
-    private RunDispatcher dispatcher() {
-        RunDispatcher d = new RunDispatcher();
-        d.claims = claims;
-        d.runtime = runtime;
-        d.launcher = launcher;
-        d.results = results;
-        d.leases = leases;
-        d.registry = registry;
-        // The real collaborator with a faked credential source, so the dispatcher's own failures
-        // get the same scrub and the same retry answer the launcher's do. Leaving it unwired is
-        // what the review found: this class built details the launcher's rules never touched.
-        d.failures = RunLauncherTest.failuresWith(new Credentials() {
-            @Override
-            public Scm scm(String runId, String packed) {
-                return new Scm(RunLauncherTest.SCM_USERNAME, RunLauncherTest.READ_SECRET,
-                        RunLauncherTest.SCM_USERNAME, RunLauncherTest.WRITE_SECRET);
-            }
-
-            @Override
-            public java.util.Map<String, String> harnessEnv(String runId, String packed) {
-                return java.util.Map.of("OPENAI_API_KEY", RunLauncherTest.MODEL_KEY);
-            }
-        });
-        return d;
-    }
-
-    /**
-     * M5: a runtime that serves review runs only refuses a build before any lease or unit, as BAD_COMMAND with its own
-     * detail. The claim is still written, so a redelivery of the same command runs nothing either.
-     */
-    @Test
-    void aBuildLaneCommandOnAnArmThatRefusesItFailsBadCommandBeforeAnyUnit() {
-        runtime.buildLaneRefusal = java.util.Optional.of("TEST-refusal");
-
-        Delivery delivery = new Delivery(order);
-        dispatcher.onCommand(delivery.of(EXECUTE)).toCompletableFuture().join();
-
-        assertTrue(delivery.acked);
-        assertEquals(List.of("claim", "ack"), order, "no cancel read, no lease, no launch");
-        assertEquals(0, launcher.launches);
-        RunResult.RunFailed failed = assertInstanceOf(RunResult.RunFailed.class, results.sent.getFirst());
-        assertEquals(1, results.sent.size());
-        assertEquals("BAD_COMMAND", failed.cause());
-        assertEquals("TEST-refusal", failed.detail());
-        assertFalse(failed.retryable());
-        assertTrue(claims.taken.contains(EXECUTE.runId() + "/" + RunDispatcher.EXECUTE_SLOT));
-
-        dispatcher.onCommand(new Delivery(order).of(EXECUTE)).toCompletableFuture().join();
-        assertEquals(1, results.sent.size(), "a redelivery is dropped by the claim");
-        assertEquals(0, launcher.launches);
-    }
     @Test
     void claimsThenAcksThenRuns() {
         Delivery delivery = new Delivery(order);
@@ -853,25 +803,6 @@ class RunDispatcherTest {
                 runtime.cancelled.stream().map(RunHandle::providerRunId).toList(),
                 "the unit must be stopped once the cancel becomes visible, or the agent runs to its"
                         + " wall clock after an operator stopped it");
-    }
-
-    /**
-     * A cancel that stopped a unit while {@code create} still ran (the Kubernetes arm reads its cancel mark between
-     * steps) makes the create fail, so no unit is announced and the registry never hears of the cancel. Only the claim
-     * says why; without reading it the run is RUNTIME_UNAVAILABLE, which is retried.
-     */
-    @Test
-    void aCreateStoppedByACancelIsReportedCancelledNotRetried() {
-        claims.appearAfterFirstRead = EXECUTE.runId() + "/" + RunDispatcher.CANCEL_SLOT;
-        launcher.unitId = null;
-        launcher.result = new RunResult.RunFailed(EXECUTE.runId(), RunFailureCause.RUNTIME_UNAVAILABLE.name(),
-                "the run was cancelled before its unit pod was created", true, null, List.of());
-
-        dispatcher.onCommand(new Delivery(order).of(EXECUTE)).toCompletableFuture().join();
-
-        RunResult.RunFailed reported = (RunResult.RunFailed) results.sent.getLast();
-        assertEquals(RunFailureCause.CANCELLED, RunFailureCause.of(reported.cause()));
-        assertFalse(reported.retryable(), "a run somebody stopped must not be retried on its own");
     }
 
     /**

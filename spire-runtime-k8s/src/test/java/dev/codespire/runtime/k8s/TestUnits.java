@@ -13,57 +13,48 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Run units for tests. Placeholders only: TEST names, :TEST image tags, no real credential. */
+/** Run units for tests. Placeholders only: TEST names, :TEST image tags, .example hosts, no real credential. */
 final class TestUnits {
 
     static final String INPUTS_VOLUME = "inputs";
     static final String INPUTS_PATH = "/inputs";
+    static final String FORGE_HOST = "test-forge.example";
 
     private TestUnits() {
     }
 
     /** A review unit the Kubernetes arm accepts. */
     static RunUnitSpec proxiedReview(String runId) {
-        return build(runId, EnterpriseEnvironment.NONE, EgressPolicy.Mode.ENFORCE, true,
-                defaultInputs(), Map.of(), Set.of("github.com"), null);
+        return new Unit(runId).build();
     }
 
     static RunUnitSpec withoutModelProxy(String runId) {
-        return build(runId, EnterpriseEnvironment.NONE, EgressPolicy.Mode.ENFORCE, false,
-                defaultInputs(), Map.of(), Set.of("github.com"), null);
+        return new Unit(runId).withoutModelProxy().build();
     }
 
     /** Egress off, which a model proxy cannot be built with, so there is none either. */
     static RunUnitSpec egressOff(String runId) {
-        return build(runId, EnterpriseEnvironment.NONE, EgressPolicy.Mode.OFF, false,
-                defaultInputs(), Map.of(), Set.of("github.com"), null);
+        return new Unit(runId).withEgressOff().build();
     }
 
     static RunUnitSpec withHostMount(String runId) {
-        EnterpriseEnvironment enterprise = new EnterpriseEnvironment(
-                List.of(new HostMount("/etc/TEST-ca.pem", "/etc/ssl/TEST-ca.pem")), Map.of());
-        return build(runId, enterprise, EgressPolicy.Mode.ENFORCE, true,
-                defaultInputs(), Map.of(), Set.of("github.com"), null);
+        return new Unit(runId).withEnterprise(new EnterpriseEnvironment(
+                List.of(new HostMount("/etc/TEST-ca.pem", "/etc/ssl/TEST-ca.pem")), Map.of())).build();
     }
 
     static RunUnitSpec withForeignMount(String runId) {
-        return build(runId, EnterpriseEnvironment.NONE, EgressPolicy.Mode.ENFORCE, true,
-                defaultInputs(), Map.of(), Set.of("github.com"),
-                Mount.ofRun("TEST-other-run", "checkpoint", "/checkpoint"));
+        return new Unit(runId).withAgentMount(Mount.ofRun("TEST-other-run", "checkpoint", "/checkpoint")).build();
     }
 
     static RunUnitSpec withoutInputs(String runId) {
-        return build(runId, EnterpriseEnvironment.NONE, EgressPolicy.Mode.ENFORCE, true,
-                null, Map.of(), Set.of("github.com"), null);
+        return new Unit(runId).withoutInputs().build();
     }
 
     /** Inputs of exactly {@code bytes} UTF-8 bytes (key plus value). */
     static RunUnitSpec withInputsOfBytes(String runId, int bytes) {
         String name = "big.md";
-        UnitInputs inputs = new UnitInputs(INPUTS_VOLUME, INPUTS_PATH,
-                Map.of(name, "x".repeat(bytes - name.length())));
-        return build(runId, EnterpriseEnvironment.NONE, EgressPolicy.Mode.ENFORCE, true,
-                inputs, Map.of(), Set.of("github.com"), null);
+        return new Unit(runId).withInputs(new UnitInputs(INPUTS_VOLUME, INPUTS_PATH,
+                Map.of(name, "x".repeat(bytes - name.length())))).build();
     }
 
     static RunUnitSpec largeInputs(String runId) {
@@ -77,8 +68,7 @@ final class TestUnits {
     /** The agent's environment is exactly {@code bytes} UTF-8 bytes (key plus value). */
     static RunUnitSpec withAgentEnvironmentOfBytes(String runId, int bytes) {
         String name = "TEST_BIG";
-        return build(runId, EnterpriseEnvironment.NONE, EgressPolicy.Mode.ENFORCE, true,
-                defaultInputs(), Map.of(name, "x".repeat(bytes - name.length())), Set.of("github.com"), null);
+        return new Unit(runId).withAgentEnvironment(Map.of(name, "x".repeat(bytes - name.length()))).build();
     }
 
     static RunUnitSpec largeEnvironment(String runId) {
@@ -89,39 +79,90 @@ final class TestUnits {
         return proxiedReview(runId).withFetchHosts(Set.of());
     }
 
-    private static UnitInputs defaultInputs() {
-        return new UnitInputs(INPUTS_VOLUME, INPUTS_PATH, Map.of("context.md", "TEST context"));
-    }
+    /** The accepted review unit, with one thing at a time changed by a named method. */
+    private static final class Unit {
 
-    private static RunUnitSpec build(String runId, EnterpriseEnvironment enterprise, EgressPolicy.Mode mode,
-                                     boolean modelProxy, UnitInputs inputs, Map<String, String> agentEnvironment,
-                                     Set<String> fetchHosts, Mount extraAgentMount) {
-        List<Mount> initMounts = new ArrayList<>();
-        initMounts.add(Mount.writable("work", "/work"));
-        List<Mount> agentMounts = new ArrayList<>();
-        agentMounts.add(Mount.readOnly("work", "/work"));
-        if (inputs != null) {
-            initMounts.add(Mount.writable(INPUTS_VOLUME, INPUTS_PATH));
-            agentMounts.add(Mount.readOnly(INPUTS_VOLUME, INPUTS_PATH));
+        private final String runId;
+
+        private EnterpriseEnvironment enterprise = EnterpriseEnvironment.NONE;
+
+        private EgressPolicy egress = new EgressPolicy(EgressPolicy.Mode.ENFORCE, Set.of("api.test-vendor.example"));
+
+        private ContainerSpec modelProxy = new ContainerSpec("TEST-model-proxy:TEST", List.of(), Map.of(), List.of());
+
+        private UnitInputs inputs = new UnitInputs(INPUTS_VOLUME, INPUTS_PATH, Map.of("context.md", "TEST context"));
+
+        private Map<String, String> agentEnvironment = Map.of();
+
+        private final List<Mount> extraAgentMounts = new ArrayList<>();
+
+        Unit(String runId) {
+            this.runId = runId;
         }
-        if (extraAgentMount != null) {
-            agentMounts.add(extraAgentMount);
+
+        Unit withoutModelProxy() {
+            modelProxy = null;
+            return this;
         }
-        ContainerSpec init = new ContainerSpec("TEST-init:TEST", List.of("init"), Map.of(), initMounts);
-        ContainerSpec agent = new ContainerSpec("TEST-agent:TEST", List.of("review"), agentEnvironment, agentMounts);
-        ContainerSpec publisher = new ContainerSpec("TEST-publisher:TEST", List.of("publish"), Map.of(),
-                List.of(Mount.writable("out", "/out")));
-        EgressPolicy egress = mode == EgressPolicy.Mode.OFF
-                ? EgressPolicy.OFF
-                : new EgressPolicy(mode, Set.of("api.test-vendor.example"));
-        RunUnitSpec spec = new RunUnitSpec(runId, init, agent, publisher, enterprise, egress,
-                1L << 30, 1_000_000_000L, 1L << 30, Duration.ofMinutes(10));
-        if (modelProxy) {
-            spec = spec.withModelProxy(new ContainerSpec("TEST-model-proxy:TEST", List.of(), Map.of(), List.of()));
+
+        Unit withEgressOff() {
+            egress = EgressPolicy.OFF;
+            return withoutModelProxy();
         }
-        if (inputs != null) {
-            spec = spec.withInputs(inputs);
+
+        Unit withEnterprise(EnterpriseEnvironment environment) {
+            enterprise = environment;
+            return this;
         }
-        return spec.withFetchHosts(fetchHosts);
+
+        Unit withAgentMount(Mount mount) {
+            extraAgentMounts.add(mount);
+            return this;
+        }
+
+        Unit withoutInputs() {
+            inputs = null;
+            return this;
+        }
+
+        Unit withInputs(UnitInputs files) {
+            inputs = files;
+            return this;
+        }
+
+        Unit withAgentEnvironment(Map<String, String> environment) {
+            agentEnvironment = environment;
+            return this;
+        }
+
+        RunUnitSpec build() {
+            RunUnitSpec spec = new RunUnitSpec(runId, init(), agent(), new ContainerSpec("TEST-publisher:TEST",
+                    List.of("publish"), Map.of(), List.of(Mount.writable("out", "/out"))), enterprise, egress,
+                    1L << 30, 1_000_000_000L, 1L << 30, Duration.ofMinutes(10));
+            if (modelProxy != null) {
+                spec = spec.withModelProxy(modelProxy);
+            }
+            if (inputs != null) {
+                spec = spec.withInputs(inputs);
+            }
+            return spec.withFetchHosts(Set.of(FORGE_HOST));
+        }
+
+        private ContainerSpec init() {
+            List<Mount> mounts = new ArrayList<>(List.of(Mount.writable("work", "/work")));
+            if (inputs != null) {
+                mounts.add(Mount.writable(INPUTS_VOLUME, INPUTS_PATH));
+            }
+            return new ContainerSpec("TEST-init:TEST", List.of("init"), Map.of(), mounts);
+        }
+
+        private ContainerSpec agent() {
+            List<Mount> mounts = new ArrayList<>(List.of(Mount.readOnly("work", "/work")));
+            if (inputs != null) {
+                mounts.add(Mount.readOnly(INPUTS_VOLUME, INPUTS_PATH));
+            }
+            mounts.addAll(extraAgentMounts);
+            return new ContainerSpec("TEST-agent:TEST", List.of("review"), agentEnvironment, mounts);
+        }
     }
 }

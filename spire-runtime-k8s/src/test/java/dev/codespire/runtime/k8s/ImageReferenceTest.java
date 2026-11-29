@@ -15,6 +15,12 @@ import org.junit.jupiter.api.Test;
  */
 class ImageReferenceTest {
 
+    private static final String HOST = "registry.test-forge.example";
+
+    private static final String REPOSITORY = HOST + "/test-org/test-image";
+
+    private static final String UPPER_REPOSITORY = "REGISTRY.TEST-FORGE.EXAMPLE/test-org/test-image";
+
     private static final String DIGEST = "sha256:" + "a".repeat(64);
 
     private static final String CHALLENGE = "Bearer realm=\"https://auth.acme.example/token\",service=\"registry\"";
@@ -31,14 +37,14 @@ class ImageReferenceTest {
 
     @Test
     void aTagAndADigestPullByTheDigestAndDropTheTag() {
-        assertParsed("ghcr.io/test-org/test-image:1.0@" + DIGEST,
-                new ImageReference("ghcr.io", "test-org/test-image", "ghcr.io/test-org/test-image", DIGEST, true));
+        assertParsed(REPOSITORY + ":1.0@" + DIGEST,
+                new ImageReference(HOST, "test-org/test-image", REPOSITORY, DIGEST, true));
     }
 
     @Test
     void aDigestAloneIsPinned() {
-        assertParsed("ghcr.io/test-org/test-image@" + DIGEST,
-                new ImageReference("ghcr.io", "test-org/test-image", "ghcr.io/test-org/test-image", DIGEST, true));
+        assertParsed(REPOSITORY + "@" + DIGEST,
+                new ImageReference(HOST, "test-org/test-image", REPOSITORY, DIGEST, true));
     }
 
     @Test
@@ -83,10 +89,10 @@ class ImageReferenceTest {
 
     @Test
     void aMissingTagALatestTagAnEmptyTagAndABlankReferenceAreRefused() {
-        assertThrows(IllegalArgumentException.class, () -> ImageReference.parse("ghcr.io/test-org/test-image"));
+        assertThrows(IllegalArgumentException.class, () -> ImageReference.parse(REPOSITORY));
         assertThrows(IllegalArgumentException.class, () -> ImageReference.parse("localhost:5000/test-image"));
-        assertThrows(IllegalArgumentException.class, () -> ImageReference.parse("ghcr.io/test-org/test-image:latest"));
-        assertThrows(IllegalArgumentException.class, () -> ImageReference.parse("ghcr.io/test-org/test-image:"));
+        assertThrows(IllegalArgumentException.class, () -> ImageReference.parse(REPOSITORY + ":latest"));
+        assertThrows(IllegalArgumentException.class, () -> ImageReference.parse(REPOSITORY + ":"));
         assertThrows(IllegalArgumentException.class, () -> ImageReference.parse(""));
         assertThrows(IllegalArgumentException.class, () -> ImageReference.parse("   "));
         assertThrows(IllegalArgumentException.class, () -> ImageReference.parse(null));
@@ -99,16 +105,16 @@ class ImageReferenceTest {
 
     @Test
     void theCredentialGoesToItsRegistryWhateverTheCaseOrDockerHubAlias() {
-        assertTrue(authorizationFor("GHCR.IO", "ghcr.io/test-org/test-image:1").isPresent());
-        assertTrue(authorizationFor("ghcr.io", "GHCR.IO/test-org/test-image:1").isPresent());
+        assertTrue(authorizationFor(HOST.toUpperCase(java.util.Locale.ROOT), REPOSITORY + ":1").isPresent());
+        assertTrue(authorizationFor(HOST, UPPER_REPOSITORY + ":1").isPresent());
         assertTrue(authorizationFor("index.docker.io", "test-image:1").isPresent());
         assertTrue(authorizationFor("docker.io", "registry-1.docker.io/test-org/test-image:1").isPresent());
     }
 
     @Test
     void theCredentialOfAnotherRegistryIsNotSent() {
-        assertFalse(authorizationFor("registry.acme.example", "ghcr.io/test-org/test-image:1").isPresent());
-        assertFalse(authorizationFor("ghcr.io", "test-image:1").isPresent());
+        assertFalse(authorizationFor("registry.acme.example", REPOSITORY + ":1").isPresent());
+        assertFalse(authorizationFor(HOST, "test-image:1").isPresent());
         assertFalse(authorizationFor("localhost:5000", "localhost:5001/test-image:1").isPresent());
     }
 }

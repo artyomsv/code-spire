@@ -43,7 +43,7 @@ class RunAckBudgetTest {
      */
     @Test
     void theDrainComesFromTheRuntimeArm() {
-        RunLauncherTest.FakeRuntime arm = new RunLauncherTest.FakeRuntime();
+        ArmFakeRuntime arm = new ArmFakeRuntime();
         arm.drainWindow = Duration.ofMinutes(20);
         RunAckBudget budget = new RunAckBudget();
         budget.runtime = arm;
@@ -147,7 +147,7 @@ class RunAckBudgetTest {
     }
 
     private static RunAckBudget budgetWithValidBuildAndControlLanes() {
-        RunLauncherTest.FakeRuntime arm = new RunLauncherTest.FakeRuntime();
+        ArmFakeRuntime arm = new ArmFakeRuntime();
         arm.drainWindow = DRAIN;
         RunAckBudget budget = new RunAckBudget();
         budget.runtime = arm;
@@ -178,7 +178,7 @@ class RunAckBudgetTest {
         budget.reviewMaxAgeMs = Duration.ofMinutes(41).toMillis();
         budget.reviewPollRecords = 1;
         budget.reviewQueueSizeFactor = 1;
-        ((RunLauncherTest.FakeRuntime) budget.runtime).holdWindow = Duration.ofMinutes(7);
+        ((ArmFakeRuntime) budget.runtime).holdWindow = Duration.ofMinutes(7);
 
         IllegalStateException refusal = assertThrows(IllegalStateException.class, () -> budget.check(null));
         assertTrue(refusal.getMessage().contains("420s for the runtime to start and salvage"), refusal.getMessage());
@@ -198,7 +198,7 @@ class RunAckBudgetTest {
         budget.reviewMaxAgeMs = Duration.ofMinutes(48).toMillis();
         budget.reviewPollRecords = 1;
         budget.reviewQueueSizeFactor = 1;
-        RunLauncherTest.FakeRuntime arm = (RunLauncherTest.FakeRuntime) budget.runtime;
+        ArmFakeRuntime arm = (ArmFakeRuntime) budget.runtime;
         arm.holdWindow = Duration.ofMinutes(7);
         arm.buildLaneRefusal = java.util.Optional.of("TEST-reviews-only");
 
