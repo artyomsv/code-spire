@@ -43,7 +43,7 @@ worker with a namespaced Role (docs/factory/RUN-TOPOLOGY.md §6B.3; deploy/READM
 **Not live-proven:** Task 14, the check in a homelab scratch namespace, has not run, and nothing has run on
 `spired.dev`.
 
-**What CI read.** In CI run 46204784396 (commit `931d890c`, every job green) the job "kubernetes arm" ran the
+**What CI read.** In CI run 46210267972 (commit `cf6ce337`, every job green: "fast tests", "dashboard", "kubernetes arm", "kubernetes arm, no policy", "service tests + packaging") the job "kubernetes arm" ran the
 `spire-runtime-k8s` tests on a kind cluster (v0.33.0, node image v1.37.0) with Calico v3.31.0: 157 tests passed. They
 include `ClusterEnforcesPolicyIT` (a denied pod cannot reach the canary, an allowed pod can), `FetchProxyIT` (the proxy
 forwards to the allowed host and stops for good on close; it stops by itself at its deadline), `KubernetesCreateIT`
@@ -53,9 +53,8 @@ environment value) and `KubernetesRunRuntimeIT` (the `RunRuntime` contract on th
 agent's exit code, an `overran` past the pod deadline, and `destroy` leaving no object and no resolvable Secret). The
 job "kubernetes arm, no policy" ran `OpenClusterIT` and `ClusterIsOpenIT` on kind with flannel, which does not enforce
 policy: both passed, so a cluster that does not enforce policy is detected and the run is refused. The job
-"service tests + packaging" also passed in that run. Guards were mutation-checked in CI, one named commit each (`MUTATION: …`).
-The same jobs on the last commit before these documents failed once on a Maven Central 429 while resolving
-`io.fabric8:kubernetes-client`; the rerun result is in the PR's checks, not here.
+"service tests + packaging" also passed in that run. Run 46204784396 (commit `931d890c`) read the same 157 tests. Guards were mutation-checked in CI, one named commit each (`MUTATION: …`).
+One earlier run failed a job on a Maven Central 429 while resolving `io.fabric8:kubernetes-client`; a new push passed.
 
 **What no test establishes.**
 
