@@ -104,12 +104,15 @@ class ArmBoundaryTest {
         assertNeutral(failed);
     }
 
+    /** The watch fails with its HTTP client's exception, not fabric8's, whose message names the address. */
     @Test
-    void aFailedAttachCarriesNoEndpoint() {
-        try {
-            runtime.attach(MockUnits.handle("TEST-run-attach"), LogChannel.AGENT, line -> { });
-        } catch (RuntimeException failed) {
-            assertNeutral(failed);
-        }
+    void aFailedAttachNamesTheCallNotTheEndpoint() {
+        RuntimeCallFailedException failed = assertThrows(RuntimeCallFailedException.class,
+                () -> runtime.attach(MockUnits.handle("TEST-run-attach"), LogChannel.AGENT, line -> { }));
+
+        assertTrue(failed.getMessage().startsWith("could not follow the agent log of run TEST-run-attach"),
+                failed.getMessage());
+        assertEquals(1, chainOf(failed).size(), "no cause and no suppressed exception: " + chainOf(failed));
+        assertNeutral(failed);
     }
 }

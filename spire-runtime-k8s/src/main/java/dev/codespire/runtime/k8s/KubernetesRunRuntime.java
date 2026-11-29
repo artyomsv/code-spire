@@ -8,6 +8,7 @@ import dev.codespire.runtime.LogChannel;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunRuntime;
 import dev.codespire.runtime.RunUnitSpec;
+import dev.codespire.runtime.RuntimeCallFailedException;
 import dev.codespire.runtime.RuntimeCapabilities;
 import dev.codespire.runtime.RuntimeType;
 import io.fabric8.kubernetes.api.model.ConfigMap;
@@ -195,6 +196,12 @@ public final class KubernetesRunRuntime implements RunRuntime {
                     lines);
         } catch (KubernetesClientException refused) {
             throw ApiServerFault.failed("could not follow the " + container + " log of run " + handle.runId(), refused);
+        } catch (RuntimeException broken) {
+            // A log watch that cannot connect fails with its HTTP client's own exception (measured: a
+            // CompletionException around a connect error that names the address), not a KubernetesClientException;
+            // a read that breaks fails with the transport's. Either is named by its class only.
+            throw new RuntimeCallFailedException("could not follow the " + container + " log of run "
+                    + handle.runId() + " (" + broken.getClass().getSimpleName() + ")");
         }
     }
 
