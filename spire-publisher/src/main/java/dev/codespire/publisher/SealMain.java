@@ -8,7 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * {@code spire-seal --canary host:port... [--control host:port] --rounds 5 --timeout-ms 500 --interval-ms 250
+ * {@code spire-seal --canary host:port... --control host:port --rounds 5 --timeout-ms 500 --interval-ms 250
  * --deadline-s 60}. Exit 0 sealed, 3 not sealed (one JSON line on stdout), 2 bad arguments.
  */
 public final class SealMain {

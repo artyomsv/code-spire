@@ -95,13 +95,26 @@ class SealTest {
                 Duration.ofMillis(500), Duration.ofMillis(250), Duration.ofSeconds(60)));
     }
 
+    /** M5-FR-47: a probe that reaches nothing would read as sealed, so every seal names a control that must answer. */
+    @Test
+    void aSealWithNoControlIsRefused() {
+        assertThrows(IllegalArgumentException.class, () -> new Seal.Settings(List.of(CANARY), null, 5,
+                Duration.ofMillis(500), Duration.ofMillis(250), Duration.ofSeconds(60)));
+
+        int code = SealMain.run(new String[] {"--canary", "192.0.2.1:1"}, new PrintStream(new ByteArrayOutputStream()),
+                new PrintStream(new ByteArrayOutputStream()), (t, d) -> false, time, time);
+
+        assertEquals(2, code, "a seal with no control is a bad argument, never a seal");
+    }
+
     @Test
     void theCommandMapsResultsToExitCodes() {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         PrintStream out = new PrintStream(bytes, true, StandardCharsets.UTF_8);
         PrintStream err = new PrintStream(new ByteArrayOutputStream());
 
-        int open = SealMain.run(new String[] {"--canary", "192.0.2.1:1"}, out, err, (t, d) -> true, time, time);
+        int open = SealMain.run(new String[] {"--canary", "192.0.2.1:1", "--control", "192.0.2.2:2"}, out, err,
+                (t, d) -> true, time, time);
         assertEquals(3, open);
         assertEquals("{\"sealed\":false,\"open\":\"192.0.2.1:1\"}", bytes.toString(StandardCharsets.UTF_8).trim());
 

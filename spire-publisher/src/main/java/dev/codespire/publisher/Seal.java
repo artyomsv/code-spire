@@ -58,6 +58,10 @@ final class Seal {
             if (canaries == null || canaries.isEmpty()) {
                 throw new IllegalArgumentException("a seal needs at least one canary");
             }
+            // M5-FR-47: without a control that must answer, a probe that reaches nothing reads as a seal.
+            if (control == null) {
+                throw new IllegalArgumentException("a seal needs a control target (--control host:port)");
+            }
             if (rounds < 1) {
                 throw new IllegalArgumentException("rounds must be at least 1");
             }
@@ -130,7 +134,7 @@ final class Seal {
         boolean controlAnswered;
         while (true) {
             open = firstOpenCanary();
-            controlAnswered = settings.control() == null || connector.connects(settings.control(), settings.timeout());
+            controlAnswered = connector.connects(settings.control(), settings.timeout());
             if (open == null && controlAnswered) {
                 sealedInARow++;
                 if (sealedInARow >= settings.rounds()) {
