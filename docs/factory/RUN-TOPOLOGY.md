@@ -583,6 +583,14 @@ An affinity, not a `nodeName`, so the scheduler still checks the node's resource
 `Unschedulable`, and the agent wait (start timeout + seal deadline + init timeout) fails the unit
 `RUNTIME_UNAVAILABLE` with the scheduler's reason in the detail.
 
+**A forge on another port.** The fetch proxy and P's policy allow CONNECT to 443 and 80 only, so a unit whose clone
+remote names any other port (`https://forge.example:8443/...`) is refused `kubernetes_forge_port_not_supported`
+before any object exists.
+
+**API errors.** A failed call to the API server reaches the worker (its log and the run row) as the arm's own
+exception, naming the call and the answer's code and reason (`RuntimeCallFailedException`, or `UnitNotStarted` from
+`create`); fabric8's message, with the API server's URL, the request path and the raw Status, is never attached.
+
 **Policies.** The chart ships `default-deny` (every pod in the run namespace); the `sign-in` policy comes with the sign-in runtime (slice 5). The worker creates two
 per unit before either pod, each owned by the anchor: `unit-<d>-unit-policy` (U may open TCP 8080, 8889 and 8890 to
 P, nothing else, no DNS) and `unit-<d>-proxy-policy` (P accepts those ports from U only; it may reach DNS and TCP
@@ -622,7 +630,9 @@ object exists: `kubernetes_reviews_only`, `kubernetes_requires_credential_proxy`
 `latest` or an empty tag, unless a digest pins it). The run namespace is never
 the worker's own. There is no per-unit pid limit; the Docker arm's 512 has no equal here.
 
-The unit is live-checked in a scratch namespace on the homelab (not live-proven yet; docs/UNVERIFIED.md). Design:
+The unit is live-proven on a local kind cluster only, with the run worker on the host (2026-11-29,
+docs/factory/M5-SLICE1-ACCEPTANCE.md); the homelab, DOKS, `spired.dev` and the chart's deployment are unproven
+(docs/UNVERIFIED.md). Design:
 docs/superpowers/specs/2026-11-28-m5-kubernetes-review-runtime-design.md.
 
 ## 7. What leaves the pod, and how

@@ -4,7 +4,7 @@ import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.UnitNotStartedException;
 import io.fabric8.kubernetes.api.model.ConfigMap;
 import io.fabric8.kubernetes.client.KubernetesClient;
-import io.fabric8.kubernetes.client.KubernetesClientException;
+import dev.codespire.runtime.RuntimeCallFailedException;
 import io.fabric8.kubernetes.client.server.mock.EnableKubernetesMockClient;
 import io.fabric8.kubernetes.client.server.mock.KubernetesMockServer;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** {@code cancel} against the fabric8 mock API server ({@link MockUnits}): what it stops, and what it leaves. */
 @EnableKubernetesMockClient(crud = true)
@@ -79,10 +80,11 @@ class CancelTest {
         server.expect().get().withPath("/api/v1/namespaces/" + NAMESPACE + "/configmaps/" + UnitNames.anchor(runId))
                 .andReturn(403, "TEST forbidden").always();
 
-        KubernetesClientException failed = assertThrows(KubernetesClientException.class,
+        RuntimeCallFailedException failed = assertThrows(RuntimeCallFailedException.class,
                 () -> units.runtime().cancel(handle(runId)));
 
-        assertEquals(403, failed.getCode());
+        assertTrue(failed.getMessage().contains("the anchor " + UnitNames.anchor(runId) + ": the API server answered 403"),
+                failed.getMessage());
         assertEquals(List.of(), units.podsOf(runId), "a pod was left running after a failed anchor read");
         assertEquals(List.of(), units.secretsOf(runId), "a Secret was left after a failed anchor read");
     }

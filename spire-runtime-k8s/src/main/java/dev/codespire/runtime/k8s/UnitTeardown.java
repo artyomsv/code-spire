@@ -1,5 +1,6 @@
 package dev.codespire.runtime.k8s;
 
+import dev.codespire.runtime.RuntimeCallFailedException;
 import io.fabric8.kubernetes.api.model.ConfigMap;
 import io.fabric8.kubernetes.api.model.ConfigMapBuilder;
 import io.fabric8.kubernetes.api.model.DeletionPropagation;
@@ -42,46 +43,47 @@ final class UnitTeardown {
     /**
      * After a failed create: the pods, the proxy pod first since it holds the model credential, then every Secret by
      * name, so no credential outlives a unit that never started. The anchor and the policies stay, so the unit is
-     * still discoverable. Each failure is kept on {@code failure}, none stops the rest.
+     * still discoverable. Each failure is kept on {@code failure}, by its code and reason only, and none stops the
+     * rest.
      */
     void stopPods(String runId, RuntimeException failure) {
-        deleteEvery(runId, failure::addSuppressed);
+        deleteEvery(runId, fault -> failure.addSuppressed(new RuntimeCallFailedException("could not delete " + fault)));
     }
 
     /**
      * Marks the anchor, runs {@code afterMark}, then deletes both pods and every Secret. Each step is attempted
      * whatever failed before it: one failed read of the anchor must not leave a paid agent running, or a credential
-     * in its Secret. The first failure is thrown at the end, carrying the others.
+     * in its Secret. One exception at the end names every step that failed, by its code and reason only.
      */
     void cancel(String runId, Runnable afterMark) {
-        List<KubernetesClientException> faults = new ArrayList<>();
+        List<String> faults = new ArrayList<>();
         try {
             markCancelled(runId);
         } catch (KubernetesClientException unmarked) {
-            faults.add(unmarked);
+            faults.add("the anchor " + UnitNames.anchor(runId) + ": " + ApiServerFault.describe(unmarked));
         }
         afterMark.run();
         deleteEvery(runId, faults::add);
         if (!faults.isEmpty()) {
-            KubernetesClientException first = faults.getFirst();
-            faults.subList(1, faults.size()).forEach(first::addSuppressed);
-            throw first;
+            throw new RuntimeCallFailedException("cancel of run " + runId + ": " + faults.size()
+                    + " step(s) failed: " + String.join("; ", faults));
         }
     }
 
-    private void deleteEvery(String runId, Consumer<KubernetesClientException> fault) {
+    /** Each failed delete reaches {@code fault} as {@code <kind> <name>: <code and reason>}; none stops the rest. */
+    private void deleteEvery(String runId, Consumer<String> fault) {
         for (String pod : List.of(UnitNames.proxyPod(runId), UnitNames.unitPod(runId))) {
             try {
                 deletePod(pod);
             } catch (KubernetesClientException unstopped) {
-                fault.accept(unstopped);
+                fault.accept("the pod " + pod + ": " + ApiServerFault.describe(unstopped));
             }
         }
         for (String secret : UnitNames.secretNames(runId)) {
             try {
                 deleteSecret(secret);
             } catch (KubernetesClientException kept) {
-                fault.accept(kept);
+                fault.accept("the Secret " + secret + ": " + ApiServerFault.describe(kept));
             }
         }
     }

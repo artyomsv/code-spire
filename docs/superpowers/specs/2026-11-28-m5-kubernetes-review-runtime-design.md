@@ -1,6 +1,6 @@
 # M5: harness reviews on Kubernetes — design
 
-Status: approved 2026-11-28 (operator delegated approval after an independent final review; all 15 findings applied). Slice 0 (the spike) is done. Slice 1 is built on branch `feat/m5-k8s-review-runtime` (PR #461), proven in CI on kind and not yet live-proven; the amendments of 2026-11-29 (salvage, policy names, extra CIDR rules, the init timeout) are marked in place.
+Status: approved 2026-11-28 (operator delegated approval after an independent final review; all 15 findings applied). Slice 0 (the spike) is done. Slice 1 is built on branch `feat/m5-k8s-review-runtime` (PR #461), proven in CI on kind, and live-proven on 2026-11-29 on a local kind cluster only, with the run worker on the host (docs/factory/M5-SLICE1-ACCEPTANCE.md; the homelab scratch namespace of M5-AC-4 was replaced by the operator's choice, and the homelab, DOKS, spired.dev and the chart's deployment are unproven); the amendments of 2026-11-29 (salvage, policy names, extra CIDR rules, the init timeout) are marked in place.
 
 Sources were read from `origin/master` at `18ce9fc9`. Text marked **builder call** or **proposal** is the
 designer's own; the operator has not ruled on it. Text marked **not verified** was not checked.

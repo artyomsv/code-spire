@@ -117,15 +117,12 @@ public final class KubernetesRunRuntime implements RunRuntime {
     }
 
     /**
-     * The run's failure detail is stored and shown on the run row, so an API server refusal reaches it by code and
-     * reason only ({@link ApiServerFault}); fabric8's own exception, with the server's URL and the raw Status, is kept
-     * as a suppressed exception for the worker's log.
+     * The run's failure detail is stored and shown on the run row, and the worker logs the exception, so an API server
+     * refusal reaches either by code and reason only ({@link ApiServerFault}). fabric8's own exception, with the
+     * server's URL and the raw Status, is not attached.
      */
     private static UnitNotStartedException apiFailure(String headline, KubernetesClientException refused) {
-        UnitNotStartedException failed = UnitNotStartedException.runtime(headline + ": "
-                + ApiServerFault.describe(refused));
-        failed.addSuppressed(refused);
-        return failed;
+        return UnitNotStartedException.runtime(headline + ": " + ApiServerFault.describe(refused));
     }
 
     /**
@@ -196,6 +193,8 @@ public final class KubernetesRunRuntime implements RunRuntime {
             InputStream output = watch.getOutput();
             attachments.follow(handle.runId(), new Attachments.LogStream(output, () -> closeStream(output, watch)),
                     lines);
+        } catch (KubernetesClientException refused) {
+            throw ApiServerFault.failed("could not follow the " + container + " log of run " + handle.runId(), refused);
         }
     }
 
@@ -211,7 +210,7 @@ public final class KubernetesRunRuntime implements RunRuntime {
 
     /**
      * Both pods and every Secret go; the anchor stays, marked first, so the unit is still discoverable. Every delete
-     * is attempted whatever failed before it; one exception at the end carries every failure.
+     * is attempted whatever failed before it; one exception at the end names every failure by code and reason.
      */
     @Override
     public void cancel(RunHandle handle) {
@@ -233,16 +232,26 @@ public final class KubernetesRunRuntime implements RunRuntime {
     @Override
     public void destroy(RunHandle handle) {
         attachments.closeAll(handle.runId());
-        teardown.destroy(handle.runId());
+        try {
+            teardown.destroy(handle.runId());
+        } catch (KubernetesClientException refused) {
+            throw ApiServerFault.failed("destroy of run " + handle.runId(), refused);
+        }
         attachments.forget(handle.runId());
     }
 
     /** Every anchor in the namespace whose name is the one its run id annotation names. */
     @Override
     public List<RunHandle> discoverUnits() {
+        List<ConfigMap> anchors;
+        try {
+            anchors = client.configMaps().inNamespace(config.namespace())
+                    .withLabel(UnitNames.ROLE_LABEL, ANCHOR_ROLE).list().getItems();
+        } catch (KubernetesClientException refused) {
+            throw ApiServerFault.failed("could not list the units in namespace " + config.namespace(), refused);
+        }
         List<RunHandle> units = new ArrayList<>();
-        for (ConfigMap anchor : client.configMaps().inNamespace(config.namespace())
-                .withLabel(UnitNames.ROLE_LABEL, ANCHOR_ROLE).list().getItems()) {
+        for (ConfigMap anchor : anchors) {
             UnitAnchor.unitOf(anchor).ifPresent(units::add);
         }
         return List.copyOf(units);

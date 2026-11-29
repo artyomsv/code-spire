@@ -4,6 +4,7 @@ import dev.codespire.runtime.ContainerSpec;
 import dev.codespire.runtime.Mount;
 import dev.codespire.runtime.RunUnitSpec;
 import dev.codespire.runtime.UnitInputs;
+import java.net.URI;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -29,6 +30,13 @@ final class UnitRefusals {
 
     static final String FETCH_HOST_REQUIRED = "kubernetes_requires_fetch_host";
 
+    static final String FORGE_PORT_NOT_SUPPORTED = "kubernetes_forge_port_not_supported";
+
+    /** The clone's remote, as the publisher image's clone reads it (CloneMain). */
+    static final String REMOTE_URI_VARIABLE = "SPIRE_REMOTE_URI";
+
+    private static final Map<String, Integer> DEFAULT_PORTS = Map.of("https", 443, "http", 80);
+
     /** Each check names its refusal or answers empty; they run in this order, and the first refusal wins. */
     private static final List<Function<RunUnitSpec, Optional<String>>> CHECKS = List.of(
             UnitRefusals::credentialProxyRefusal,
@@ -37,6 +45,7 @@ final class UnitRefusals {
             UnitRefusals::reviewsOnlyRefusal,
             UnitRefusals::inputsRefusal,
             UnitRefusals::environmentRefusal,
+            UnitRefusals::forgePortRefusal,
             UnitRefusals::fetchHostRefusal);
 
     private UnitRefusals() {
@@ -79,6 +88,25 @@ final class UnitRefusals {
 
     private static Optional<String> inputsRefusal(RunUnitSpec spec) {
         return bytesOf(spec.inputs().files()) > MAX_SECRET_BYTES ? Optional.of(INPUTS_TOO_LARGE) : Optional.empty();
+    }
+
+    /**
+     * The fetch proxy and the proxy pod's policy allow CONNECT on 443 and 80 only, so a forge on any other port could
+     * not be cloned; it is refused here, by name, rather than failing later as a generic clone error.
+     */
+    private static Optional<String> forgePortRefusal(RunUnitSpec spec) {
+        String remote = spec.init().environment().get(REMOTE_URI_VARIABLE);
+        if (remote == null) {
+            return Optional.empty();
+        }
+        try {
+            URI uri = URI.create(remote);
+            boolean isDefaultPort = uri.getPort() == -1
+                    || Integer.valueOf(uri.getPort()).equals(DEFAULT_PORTS.get(uri.getScheme()));
+            return isDefaultPort ? Optional.empty() : Optional.of(FORGE_PORT_NOT_SUPPORTED);
+        } catch (IllegalArgumentException notAUri) {
+            return Optional.empty();
+        }
     }
 
     private static Optional<String> fetchHostRefusal(RunUnitSpec spec) {

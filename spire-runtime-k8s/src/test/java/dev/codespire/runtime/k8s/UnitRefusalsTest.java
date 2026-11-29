@@ -32,6 +32,24 @@ class UnitRefusalsTest {
                 UnitRefusals.of(TestUnits.egressOff(RUN)));
     }
 
+    /** The fetch proxy and the proxy pod's policy allow 443 and 80 only: another port is refused by name, up front. */
+    @Test
+    void aForgeOnAPortOtherThanItsSchemesDefaultIsRefused() {
+        assertEquals(Optional.of("kubernetes_forge_port_not_supported"),
+                UnitRefusals.of(TestUnits.withRemote(RUN, "https://test-forge.example:8443/test-org/test-repo.git")));
+        assertEquals(Optional.of("kubernetes_forge_port_not_supported"),
+                UnitRefusals.of(TestUnits.withRemote(RUN, "http://test-forge.example:443/test-org/test-repo.git")));
+    }
+
+    @Test
+    void aForgeOnItsSchemesDefaultPortIsNotRefused() {
+        for (String remote : List.of("https://test-forge.example/test-org/test-repo.git",
+                "https://test-forge.example:443/test-org/test-repo.git",
+                "http://test-forge.example:80/test-org/test-repo.git")) {
+            assertEquals(Optional.empty(), UnitRefusals.of(TestUnits.withRemote(RUN, remote)), remote);
+        }
+    }
+
     @Test
     void aHostMountIsRefused() {
         assertEquals(Optional.of("kubernetes_has_no_host_mounts"), UnitRefusals.of(TestUnits.withHostMount(RUN)));

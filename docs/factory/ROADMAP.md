@@ -507,8 +507,10 @@ docs/superpowers/specs/2026-11-28-m5-kubernetes-review-runtime-design.md. Decisi
 1. **One review pod that is safe.** `spire-runtime-k8s`: a unit of two pods and an anchor, the seal, a fetch proxy
    that closes, per-container Secrets, per-unit `NetworkPolicy` pairs, the registry read for `describeImage`, the
    publisher's Kubernetes mode, the chart's run worker (off by default) with a namespaced Role. Codex on an API key,
-   a same-repository pull request, in a homelab scratch namespace. Built on PR #461; CI-proven on kind, not
-   live-proven.
+   a same-repository pull request. Built on PR #461; CI-proven on kind; live-proven on 2026-11-29 on a local kind
+   cluster with the run worker on the host (factory/M5-SLICE1-ACCEPTANCE.md), which replaced the planned homelab
+   scratch namespace by the operator's choice. The homelab, DOKS, `spired.dev` and the chart's deployment are
+   unproven.
 2. **Hardening, then `spired.dev`.** The startup self-check with canary pods, the node canary, the model and egress
    records, the ResourceQuota, the first deploy.
 3. **Lifecycle under load.** Supersede, the deadline, image failure, the watchdog after a restart, concurrency.

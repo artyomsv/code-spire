@@ -75,6 +75,11 @@ final class TestUnits {
         return withAgentEnvironmentOfBytes(runId, (int) UnitRefusals.MAX_SECRET_BYTES + 1);
     }
 
+    /** Init clones {@code remote}, as the run worker's init environment names it. */
+    static RunUnitSpec withRemote(String runId, String remote) {
+        return new Unit(runId).withInitEnvironment(Map.of(UnitRefusals.REMOTE_URI_VARIABLE, remote)).build();
+    }
+
     static RunUnitSpec withoutFetchHost(String runId) {
         return proxiedReview(runId).withFetchHosts(Set.of());
     }
@@ -93,6 +98,8 @@ final class TestUnits {
         private UnitInputs inputs = new UnitInputs(INPUTS_VOLUME, INPUTS_PATH, Map.of("context.md", "TEST context"));
 
         private Map<String, String> agentEnvironment = Map.of();
+
+        private Map<String, String> initEnvironment = Map.of();
 
         private final List<Mount> extraAgentMounts = new ArrayList<>();
 
@@ -130,6 +137,11 @@ final class TestUnits {
             return this;
         }
 
+        Unit withInitEnvironment(Map<String, String> environment) {
+            initEnvironment = environment;
+            return this;
+        }
+
         Unit withAgentEnvironment(Map<String, String> environment) {
             agentEnvironment = environment;
             return this;
@@ -153,7 +165,7 @@ final class TestUnits {
             if (inputs != null) {
                 mounts.add(Mount.writable(INPUTS_VOLUME, INPUTS_PATH));
             }
-            return new ContainerSpec("TEST-init:TEST", List.of("init"), Map.of(), mounts);
+            return new ContainerSpec("TEST-init:TEST", List.of("init"), initEnvironment, mounts);
         }
 
         private ContainerSpec agent() {

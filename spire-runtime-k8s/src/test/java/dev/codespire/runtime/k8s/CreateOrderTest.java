@@ -7,7 +7,7 @@ import io.fabric8.kubernetes.api.model.ConfigMapBuilder;
 import io.fabric8.kubernetes.api.model.SecretBuilder;
 import io.fabric8.kubernetes.api.model.StatusBuilder;
 import io.fabric8.kubernetes.client.KubernetesClient;
-import io.fabric8.kubernetes.client.KubernetesClientException;
+
 import io.fabric8.kubernetes.client.server.mock.EnableKubernetesMockClient;
 import io.fabric8.kubernetes.client.server.mock.KubernetesMockServer;
 import org.junit.jupiter.api.Test;
@@ -67,7 +67,7 @@ class CreateOrderTest {
         UnitNotStartedException failed = assertThrows(UnitNotStartedException.class,
                 () -> runtime(SHORT_START).create(TestUnits.proxiedReview(runId)));
 
-        assertEquals(409, ((KubernetesClientException) failed.getSuppressed()[0]).getCode(), failed.detail());
+        assertTrue(failed.detail().contains("the API server answered 409"), failed.detail());
         assertNotNull(client.configMaps().inNamespace(NAMESPACE).withName(UnitNames.anchor(runId)).get(),
                 "the anchor must exist before the first Secret is attempted, so a unit that fails there is found");
         assertEquals(0, client.network().v1().networkPolicies().inNamespace(NAMESPACE).list().getItems().size(),

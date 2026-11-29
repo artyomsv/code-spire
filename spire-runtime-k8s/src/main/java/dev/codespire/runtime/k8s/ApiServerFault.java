@@ -1,5 +1,6 @@
 package dev.codespire.runtime.k8s;
 
+import dev.codespire.runtime.RuntimeCallFailedException;
 import io.fabric8.kubernetes.client.KubernetesClientException;
 import java.util.regex.Pattern;
 
@@ -15,6 +16,11 @@ final class ApiServerFault {
     private static final Pattern REASON = Pattern.compile("[A-Za-z]{1,64}");
 
     private ApiServerFault() {
+    }
+
+    /** The exception the arm throws to the worker for a failed call: what failed, and the answer; no cause. */
+    static RuntimeCallFailedException failed(String what, KubernetesClientException fault) {
+        return new RuntimeCallFailedException(what + ": " + describe(fault));
     }
 
     static String describe(KubernetesClientException fault) {
