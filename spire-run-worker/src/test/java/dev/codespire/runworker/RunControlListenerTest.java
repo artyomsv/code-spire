@@ -110,8 +110,11 @@ class RunControlListenerTest {
 
         @Override
         public List<RunHandle> discoverUnits() {
-            return List.of();
+            return List.copyOf(units);
         }
+
+        /** Units that exist but are not registered here: a create still running, or another replica's. */
+        final List<RunHandle> units = new ArrayList<>();
 
         @Override
         public Duration drainWindow() {
@@ -279,6 +282,18 @@ class RunControlListenerTest {
         listener().onControl(CANCEL);
 
         assertTrue(runtime.cancelled.isEmpty());
+    }
+
+    @Test
+    void aCancelDuringCreateReachesTheUnitOfAnArmThatHoldsNoPublication() {
+        // The Kubernetes arm's create waits minutes for two pods and is not in the registry yet. Its
+        // create stops only when the unit's own cancel mark is set, which runtime.cancel does.
+        runtime.units.add(new RunHandle("run::github:TEST-acme/app:s:2", "test-other-anchor"));
+        runtime.units.add(new RunHandle(RUN_ID, "test-anchor"));
+
+        listener().onControl(CANCEL);
+
+        assertEquals(List.of(new RunHandle(RUN_ID, "test-anchor")), runtime.cancelled);
     }
 
     @Test

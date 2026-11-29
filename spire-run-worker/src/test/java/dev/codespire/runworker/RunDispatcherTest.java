@@ -856,6 +856,25 @@ class RunDispatcherTest {
     }
 
     /**
+     * A cancel that stopped a unit while {@code create} still ran (the Kubernetes arm reads its cancel mark between
+     * steps) makes the create fail, so no unit is announced and the registry never hears of the cancel. Only the claim
+     * says why; without reading it the run is RUNTIME_UNAVAILABLE, which is retried.
+     */
+    @Test
+    void aCreateStoppedByACancelIsReportedCancelledNotRetried() {
+        claims.appearAfterFirstRead = EXECUTE.runId() + "/" + RunDispatcher.CANCEL_SLOT;
+        launcher.unitId = null;
+        launcher.result = new RunResult.RunFailed(EXECUTE.runId(), RunFailureCause.RUNTIME_UNAVAILABLE.name(),
+                "the run was cancelled before its unit pod was created", true, null, List.of());
+
+        dispatcher.onCommand(new Delivery(order).of(EXECUTE)).toCompletableFuture().join();
+
+        RunResult.RunFailed reported = (RunResult.RunFailed) results.sent.getLast();
+        assertEquals(RunFailureCause.CANCELLED, RunFailureCause.of(reported.cause()));
+        assertFalse(reported.retryable(), "a run somebody stopped must not be retried on its own");
+    }
+
+    /**
      * An unreadable claim table ends the run terminally instead of silently.
      *
      * <p>The read fails CLOSED by throwing, which is the right direction. But it happens PAST the

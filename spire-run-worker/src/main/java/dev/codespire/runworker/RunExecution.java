@@ -141,12 +141,31 @@ final class RunExecution {
      * successful push did not undo the push, and a review's answer that arrived is still the answer it paid for.
      */
     private RunResult asCancellationIfCancelled(RunCommand.ExecuteRun execute, RunResult result) {
-        if (!lane.registry().wasCancelled(execute.runId()) || !(result instanceof RunResult.RunFailed failed)) {
+        if (!(result instanceof RunResult.RunFailed failed)) {
+            return result;
+        }
+        if (!lane.registry().wasCancelled(execute.runId()) && !cancelClaimed(execute.runId())) {
             return result;
         }
         return lane.failures().of(execute, RunFailureCause.CANCELLED.name(),
                 "cancelled while running; the agent reported " + failed.cause())
                 .withUsage(failed.tokenUsage()).withEgress(failed.egress());
+    }
+
+    /**
+     * A cancel that stopped the unit while {@code create} still ran is never in the registry: the create fails
+     * (the Kubernetes arm reads the unit's cancel mark between its steps) and only the claim says why. Without this
+     * read the run would be reported RUNTIME_UNAVAILABLE, which is retried. An unreadable claim leaves the result
+     * as it was: the run failed either way, and this read decides only its label.
+     */
+    private boolean cancelClaimed(String runId) {
+        try {
+            return lane.claims().taken(runId, RunDispatcher.CANCEL_SLOT);
+        } catch (RuntimeException e) {
+            LOG.warnf("run %s: its cancel claim could not be read (%s); its failure keeps its own cause",
+                    runId, e.getClass().getSimpleName());
+            return false;
+        }
     }
 
     static void ack(Message<RunCommand> message) {

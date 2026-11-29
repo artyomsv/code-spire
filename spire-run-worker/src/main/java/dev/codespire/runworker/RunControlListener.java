@@ -1,6 +1,8 @@
 package dev.codespire.runworker;
 
 import dev.codespire.contract.command.RunCommand;
+import dev.codespire.runtime.PublicationRuntime;
+import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunRuntime;
 import io.smallrye.reactive.messaging.annotations.Blocking;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -184,11 +186,7 @@ public class RunControlListener {
             //
             // Every replica reads every control record, so several will race to write this. The
             // claim is ON CONFLICT DO NOTHING, so one wins and the rest are no-ops.
-            if (runtime instanceof dev.codespire.runtime.PublicationRuntime publication) {
-                for (var unit : runtime.discoverUnits()) {
-                    if (unit.runId().equals(request.runId()) && publication.publicationHeld(unit)) runtime.cancel(unit);
-                }
-            }
+            cancelDiscoveredUnits(request.runId());
             LOG.debugf("cancel for %s: not executing here (%s)", request.runId(), request.reason());
             return;
         }
@@ -201,6 +199,28 @@ public class RunControlListener {
         // relabelled, so without this line nothing anywhere says a human ended it.
         run.notes().note(CANCELLED, "stopped by an operator: " + request.reason(), false);
         stop(run, request.runId());
+    }
+
+    /**
+     * Stops a unit of this run that exists but is not registered here.
+     *
+     * <p>On a {@link PublicationRuntime} (Docker) that is only a held publication: a unit still being
+     * created there is caught by the claim once {@code create} returns. Any other arm (Kubernetes) builds
+     * its unit in steps that take minutes and reads the unit's own cancel mark between them, so every unit
+     * of this run is cancelled: that sets the mark and stops the create. A cancel that arrives before the
+     * unit has any object finds nothing here; the claim recorded above stops it once {@code create}
+     * returns, before anything is attached ({@code RunLeaseKeeper.stopIfCancelledWhileCreating}).
+     */
+    private void cancelDiscoveredUnits(String runId) {
+        PublicationRuntime publication = runtime instanceof PublicationRuntime held ? held : null;
+        for (RunHandle unit : runtime.discoverUnits()) {
+            if (!unit.runId().equals(runId)) {
+                continue;
+            }
+            if (publication == null || publication.publicationHeld(unit)) {
+                runtime.cancel(unit);
+            }
+        }
     }
 
     /**
