@@ -58,7 +58,7 @@ final class UnitTeardown {
         try {
             markCancelled(runId);
         } catch (KubernetesClientException unmarked) {
-            throw unmarked;
+            faults.add(unmarked);
         }
         afterMark.run();
         deleteEvery(runId, faults::add);

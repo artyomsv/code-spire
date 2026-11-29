@@ -125,7 +125,7 @@ public class KubernetesRuntimeSettings {
                     + " namespace (" + OWN_NAMESPACE_VARIABLE + "). Run units need a namespace of their own.");
         }
         requirePinnedImages();
-        // MUTATION requireSealBounds();
+        requireSealBounds();
         List<String> allowed = extraCidrs.orElse(List.of());
         AllowedCidrs.requireNarrow(allowed, KubernetesRuntimeConfig.privateRanges(), EXTRA_CIDRS_VARIABLE);
         List<String> denied = deniedCidrs.orElse(List.of());

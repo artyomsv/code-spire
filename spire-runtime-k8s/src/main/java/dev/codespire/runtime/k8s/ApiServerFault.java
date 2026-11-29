@@ -18,9 +18,6 @@ final class ApiServerFault {
     }
 
     static String describe(KubernetesClientException fault) {
-        if (fault != null) {
-            return String.valueOf(fault.getMessage());
-        }
         int code = fault.getCode();
         if (code <= 0) {
             return "the API server could not be reached";
