@@ -5,7 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.runtime.ContainerSpec;
 import dev.codespire.runtime.RunUnitSpec;
+import dev.codespire.runtime.UnitInputs;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
@@ -87,6 +89,42 @@ class UnitRefusalsTest {
                     spec.agent().environment(), spec.agent().mounts(), spec.agent().entrypoint()));
             assertEquals(Optional.of(UnitRefusals.IMAGE_NOT_PINNED), UnitRefusals.of(unpinned), image);
         }
+    }
+
+    @Test
+    void anInitThatSetsAProxyVariableItselfIsRefusedBeforeAnyObject() {
+        RunUnitSpec spec = TestUnits.proxiedReview(RUN);
+        RunUnitSpec proxying = spec.withInit(new ContainerSpec(spec.init().image(), spec.init().argv(),
+                Map.of("HTTPS_PROXY", "http://TEST-proxy.example:3128"), spec.init().mounts(),
+                spec.init().entrypoint()));
+
+        assertEquals(Optional.of(UnitRefusals.INIT_SETS_A_PROXY_VARIABLE), UnitRefusals.of(proxying));
+    }
+
+    /** Init's Secret holds the fetch proxy variables too, so a bound measured without them is not the Secret's. */
+    @Test
+    void initsEnvironmentIsMeasuredWithTheFetchProxyAdded() {
+        RunUnitSpec spec = TestUnits.proxiedReview(RUN);
+        long added = outsideBytes(withInitValue(spec, "")) - "TEST_BIG".length();
+        RunUnitSpec atTheBound = withInitValue(spec,
+                "x".repeat((int) (UnitRefusals.MAX_SECRET_BYTES - added - "TEST_BIG".length())));
+        assertEquals(UnitRefusals.MAX_SECRET_BYTES, outsideBytes(atTheBound), "the old measure is exactly at the bound");
+
+        assertEquals(Optional.of(UnitRefusals.ENVIRONMENT_TOO_LARGE), UnitRefusals.of(atTheBound));
+    }
+
+    private static RunUnitSpec withInitValue(RunUnitSpec spec, String value) {
+        return spec.withInit(new ContainerSpec(spec.init().image(), spec.init().argv(), Map.of("TEST_BIG", value),
+                spec.init().mounts(), spec.init().entrypoint()));
+    }
+
+    /** Init's environment as the outside placement gives it: the measure the refusal used before. */
+    private static long outsideBytes(RunUnitSpec spec) {
+        long total = 0;
+        for (Map.Entry<String, String> entry : spec.environmentFor(spec.init()).entrySet()) {
+            total += UnitInputs.bytesOf(entry.getKey()) + UnitInputs.bytesOf(entry.getValue());
+        }
+        return total;
     }
 
     @Test
