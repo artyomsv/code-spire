@@ -7,6 +7,7 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
+import java.net.InetAddress;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -31,6 +32,8 @@ public class KubernetesRuntimeSettings {
     static final String OWN_NAMESPACE_VARIABLE = "SPIRE_RUN_POD_NAMESPACE";
     static final String POD_IP_VARIABLE = "SPIRE_RUN_POD_IP";
     static final String EXTRA_CIDRS_VARIABLE = "SPIRE_RUN_K8S_EGRESS_EXTRA_CIDRS";
+    static final String DENIED_CIDRS_VARIABLE = "SPIRE_RUN_K8S_EGRESS_DENIED_CIDRS";
+    static final String CANARIES_VARIABLE = "SPIRE_RUN_K8S_SEAL_CANARIES";
     static final String DNS_LABELS_VARIABLE = "SPIRE_RUN_K8S_DNS_LABELS";
     static final String API_HOST_VARIABLE = "KUBERNETES_SERVICE_HOST";
     static final String API_PORT_VARIABLE = "KUBERNETES_SERVICE_PORT";
@@ -118,9 +121,11 @@ public class KubernetesRuntimeSettings {
         requirePinnedImages();
         List<String> allowed = extraCidrs.orElse(List.of());
         AllowedCidrs.requireNarrow(allowed, KubernetesRuntimeConfig.privateRanges(), EXTRA_CIDRS_VARIABLE);
+        List<String> denied = deniedCidrs.orElse(List.of());
+        AllowedCidrs.requireWellFormed(denied, DENIED_CIDRS_VARIABLE);
         return new KubernetesRuntimeConfig(runNamespace, publisherImage, egressImage, sealCanaries(),
                 apiCanary(environment), dnsAddress(resolvConf), dnsNamespace, labels(), allowed,
-                deniedCidrs.orElse(List.of()), sealRounds, sealTimeout, sealDeadline, unitStartTimeout, initTimeout,
+                denied, sealRounds, sealTimeout, sealDeadline, unitStartTimeout, initTimeout,
                 requestCpu, requestMemory);
     }
 
@@ -128,8 +133,29 @@ public class KubernetesRuntimeSettings {
     private List<String> sealCanaries() {
         List<String> canaries = new ArrayList<>();
         canaries.add(required(podIp.orElse(null), POD_IP_VARIABLE) + ":" + canaryPort);
-        canaries.addAll(extraCanaries.orElse(List.of()));
+        for (String canary : extraCanaries.orElse(List.of())) {
+            canaries.add(requireLiteralCanary(canary.strip()));
+        }
         return canaries;
+    }
+
+    /** {@code spire-seal} takes only {@code ip:port} canaries: a host name could fail to resolve and read as blocked. */
+    private static String requireLiteralCanary(String canary) {
+        int colon = canary.lastIndexOf(':');
+        boolean literal = colon > 0 && colon < canary.length() - 1
+                && canary.substring(colon + 1).chars().allMatch(Character::isDigit);
+        if (literal) {
+            try {
+                InetAddress.ofLiteral(canary.substring(0, colon));
+            } catch (IllegalArgumentException notAnAddress) {
+                literal = false;
+            }
+        }
+        if (!literal) {
+            throw new IllegalStateException(CANARIES_VARIABLE + " holds " + canary + ", which is not ip:port. A seal"
+                    + " canary must be an IP address and a port, such as 192.0.2.10:80.");
+        }
+        return canary;
     }
 
     private static String apiCanary(Map<String, String> environment) {

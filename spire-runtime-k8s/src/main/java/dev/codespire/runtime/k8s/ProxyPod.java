@@ -62,13 +62,9 @@ final class ProxyPod {
                 .build();
     }
 
-    /**
-     * The proxy pod must outlive the unit pod. The unit pod is created up to the start timeout after this one, its
-     * seal may take the seal deadline, and it then lives for the init timeout plus the wall clock.
-     */
+    /** The proxy pod must outlive the unit pod, which is created up to the start timeout after this one. */
     static long deadlineSeconds(RunUnitSpec spec, KubernetesRuntimeConfig config) {
-        return spec.wallClock().toSeconds() + config.initTimeout().toSeconds()
-                + config.unitStartTimeout().toSeconds() + config.sealDeadline().toSeconds() + MARGIN_SECONDS;
+        return config.unitStartTimeout().toSeconds() + UnitPod.deadlineSeconds(spec, config) + MARGIN_SECONDS;
     }
 
     private static Container seal(KubernetesRuntimeConfig config) {

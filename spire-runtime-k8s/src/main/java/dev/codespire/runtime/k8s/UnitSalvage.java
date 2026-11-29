@@ -8,8 +8,8 @@ import java.time.Duration;
 
 /**
  * Waits for a unit pod to end and reads how it ended. The worker calls salvage as soon as the agent runs, so the
- * wait is the pod's own deadline ({@code activeDeadlineSeconds}: init timeout plus wall clock, set by this arm) plus
- * the drain window for its grace. A failed read is retried until that deadline: one blip of the API server must not
+ * wait is the pod's own deadline ({@code activeDeadlineSeconds}: the wall clock plus the init timeout, the start
+ * timeout and the seal deadline, set by this arm) plus the drain window for its grace. A failed read is retried until that deadline: one blip of the API server must not
  * end a paid review that is still running. Deletes nothing.
  */
 final class UnitSalvage {

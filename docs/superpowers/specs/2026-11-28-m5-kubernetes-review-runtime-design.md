@@ -329,9 +329,11 @@ does not change.
 `describeImage` is slice 1 work (**design call**): `ModelProxyResults.imageMissing`, `ModelProxyImageCheck`
 and `HarnessImageWorker` call it at startup and on every run, so no unit can start without it.
 
-**Overrun (design call).** Pod U carries `activeDeadlineSeconds` = init timeout + wall clock. It is the
+**Overrun (design call).** Pod U carries `activeDeadlineSeconds` = wall clock + init timeout + unit start timeout +
+seal deadline: the deadline counts from the pod's start, so the image pulls and the seal never take time from the
+agent's wall clock. It is the
 primary stop: the kubelet kills the containers, and the pod object and its logs stay for `salvage`, which maps
-`DeadlineExceeded` to `overran`. Pod P carries wall clock + init timeout + unit start timeout + seal deadline +
+`DeadlineExceeded` to `overran`. Pod P carries the unit start timeout + pod U's deadline +
 120 s (the drain window and a slack), only as a backstop against a leaked proxy: pod U may be created a whole start
 timeout after pod P and then lives its own deadline.
 
@@ -631,7 +633,7 @@ Ids are stable; a retired id is never reused. Scope: **S1–S5** is the slice; *
 | M5-FR-17 | `destroy` removes every object of the unit and nothing of another unit; `cancel` and `destroy` delete the unit's Secrets by name; `env-fetch` is deleted when `fetch` has ended. | S1 |
 | M5-FR-18 | Every object carries a digest label of the run id; the anchor carries the full run id as an annotation. | S1 |
 | M5-FR-19 | `discoverUnits` lists every unit from the cluster alone; `OrphanWatchdog` reaps one a dead worker left. | S1 |
-| M5-FR-20 | Pod U's `activeDeadlineSeconds` (init timeout + wall clock) ends an overrunning run; the pod and its logs stay, and `salvage` answers `overran`. | S3 |
+| M5-FR-20 | Pod U's `activeDeadlineSeconds` (wall clock + init timeout + unit start timeout + seal deadline) ends an overrunning run; the pod and its logs stay, and `salvage` answers `overran`. | S3 |
 | M5-FR-21 | An image that cannot be pulled fails the run `IMAGE_UNAVAILABLE` within the start timeout. | S3 |
 | M5-FR-22 | `describeImage` answers labels and a digest pin from the registry (OCI manifest, config labels, digest; anonymous for a public image), with no daemon and no pod. | S1 |
 | M5-FR-23 | Every container of every pod has requests and limits; the agent's limits are the unit's; the disk limit is the `sizeLimit` of the workspace, handoff and `/tmp` volumes. | S1 |

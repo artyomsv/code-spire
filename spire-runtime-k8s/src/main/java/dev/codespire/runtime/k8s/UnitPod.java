@@ -46,7 +46,7 @@ final class UnitPod {
 
     static Pod of(RunUnitSpec spec, KubernetesRuntimeConfig config, OwnerReference anchor, String proxyPodIp) {
         String runId = spec.runId();
-        long deadline = config.initTimeout().toSeconds() + spec.wallClock().toSeconds();
+        long deadline = deadlineSeconds(spec, config);
         return new PodBuilder()
                 .withMetadata(PodSupport.metadata(UnitNames.unitPod(runId), runId, UnitPolicies.UNIT_ROLE,
                         config, anchor))
@@ -67,11 +67,20 @@ final class UnitPod {
                 .build();
     }
 
+    /**
+     * The pod's deadline counts from its start, so it covers what comes before the agent as well as the agent's wall
+     * clock: the image pulls (as long as create waits for a start), the seal and the fetch (the init timeout). A slow
+     * pull then never takes time from the agent.
+     */
+    static long deadlineSeconds(RunUnitSpec spec, KubernetesRuntimeConfig config) {
+        return spec.wallClock().toSeconds() + config.initTimeout().toSeconds()
+                + config.unitStartTimeout().toSeconds() + config.sealDeadline().toSeconds();
+    }
+
     private static Container seal(KubernetesRuntimeConfig config) {
         List<String> canaries = new ArrayList<>(config.sealCanaries());
-        if (config.apiCanary() != null && !config.apiCanary().isBlank()) {
-            canaries.add(config.apiCanary());
-        }
+        // Required by the config (M5-FR-47), so it is always here.
+        canaries.add(config.apiCanary());
         String control = RunUnitSpec.MODEL_PROXY_ALIAS + ":" + RunUnitSpec.MODEL_PROXY_PORT;
         return PodSupport.armOwned(SEAL, config.publisherImage(), PodSupport.SEAL_COMMAND,
                 PodSupport.sealArguments(canaries, control, config), ContainerResources.seal()).build();

@@ -27,8 +27,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * the lifecycle rules only a real kubelet can show: cancel stops the pods, destroy leaves nothing, attach ends.
  *
  * <p>The quiet unit's agent sleeps far past its wall clock, so it stays alive for every test that needs a unit that
- * still exists, and a salvage of it ends at the pod's deadline. The init timeout is shorter than the other kind tests'
- * so that deadline (init timeout plus wall clock) comes in about 80 s.
+ * still exists, and a salvage of it ends at the pod's deadline. The init timeout, the seal deadline and the start
+ * timeout are shorter than the other kind tests' so that deadline (all three plus the wall clock) comes in about 160 s.
  */
 @Tag("kind")
 class KubernetesRunRuntimeIT extends RunRuntimeContract {
@@ -36,6 +36,10 @@ class KubernetesRunRuntimeIT extends RunRuntimeContract {
     private static final Duration QUIET_WALL_CLOCK = Duration.ofSeconds(20);
 
     private static final Duration INIT_TIMEOUT = Duration.ofSeconds(60);
+
+    private static final Duration SEAL_DEADLINE = Duration.ofSeconds(20);
+
+    private static final Duration UNIT_START_TIMEOUT = Duration.ofSeconds(60);
 
     private static final String SLEEPING_AGENT = "sleep 600";
 
@@ -53,7 +57,7 @@ class KubernetesRunRuntimeIT extends RunRuntimeContract {
         KubernetesRuntimeConfig config = new KubernetesRuntimeConfig(base.namespace(), base.publisherImage(),
                 base.egressImage(), base.sealCanaries(), base.apiCanary(), base.dnsAddress(), base.dnsNamespace(),
                 base.dnsLabels(), base.extraAllowedCidrs(), base.extraDeniedCidrs(), base.sealRounds(),
-                base.sealTimeout(), base.sealDeadline(), base.unitStartTimeout(), INIT_TIMEOUT,
+                base.sealTimeout(), SEAL_DEADLINE, UNIT_START_TIMEOUT, INIT_TIMEOUT,
                 base.agentRequestCpu(), base.agentRequestMemory());
         runtime = ClusterUnits.runtime(config);
     }

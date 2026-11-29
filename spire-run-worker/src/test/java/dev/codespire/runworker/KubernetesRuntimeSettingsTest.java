@@ -232,4 +232,38 @@ class KubernetesRuntimeSettingsTest {
             assertTrue(message.contains("may never reach"), message);
         }
     }
+
+    /** The denied blocks go into the proxy policy's except list; the API server rejects a malformed one on every unit. */
+    @Test
+    void aMalformedDeniedBlockIsRefusedAtStartup() {
+        for (String block : List.of("203.0.113.0", "203.0.113.0/40", "2001:db8::/32", "TEST-block/24")) {
+            KubernetesRuntimeSettings settings = settings();
+            settings.deniedCidrs = Optional.of(List.of(block));
+
+            String message = refusal(settings);
+
+            assertTrue(message.contains("SPIRE_RUN_K8S_EGRESS_DENIED_CIDRS"), message);
+        }
+    }
+
+    @Test
+    void aWellFormedDeniedBlockReachesTheConfig() {
+        KubernetesRuntimeSettings settings = settings();
+        settings.deniedCidrs = Optional.of(List.of("203.0.113.0/24"));
+
+        assertEquals(List.of("203.0.113.0/24"), config(settings).extraDeniedCidrs());
+    }
+
+    /** spire-seal refuses a host-name canary with exit 2, which would fail every run at its seal. */
+    @Test
+    void anExtraCanaryThatIsNotIpAndPortIsRefusedAtStartup() {
+        for (String canary : List.of("TEST-canary.example:80", "10.0.0.8", "10.0.0.8:http")) {
+            KubernetesRuntimeSettings settings = settings();
+            settings.extraCanaries = Optional.of(List.of(canary));
+
+            String message = refusal(settings);
+
+            assertTrue(message.contains("SPIRE_RUN_K8S_SEAL_CANARIES"), message);
+        }
+    }
 }

@@ -126,8 +126,9 @@ class UnitPodTest {
     }
 
     @Test
-    void thePodStopsAtInitTimeoutPlusWallClock() {
-        assertEquals(690L, pod.getSpec().getActiveDeadlineSeconds());
+    void thePodStopsAtWallClockPlusWhatComesBeforeTheAgent() {
+        // wall clock 600 s + init timeout 90 s + start timeout 60 s (the pulls) + seal deadline 60 s
+        assertEquals(810L, pod.getSpec().getActiveDeadlineSeconds());
         assertEquals(30L, pod.getSpec().getTerminationGracePeriodSeconds());
     }
 

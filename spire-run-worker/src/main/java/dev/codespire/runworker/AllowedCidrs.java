@@ -24,16 +24,9 @@ final class AllowedCidrs {
      * @param variable the setting the blocks come from, named in every refusal
      */
     static void requireNarrow(List<String> blocks, List<String> privateRanges, String variable) {
+        requireWellFormed(blocks, variable);
         for (String block : blocks) {
-            if (block.contains(":")) {
-                throw refusal(variable, block, "is an IPv6 block, and the unit policies allow IPv4 blocks only");
-            }
-            int prefix = prefixOf(block, variable);
-            if (prefix < 0 || prefix > IPV4_BITS) {
-                throw refusal(variable, block, "has a prefix length outside 0 to 32");
-            }
-            address(block, variable);
-            if (prefix == 0) {
+            if (prefixOf(block, variable) == 0) {
                 throw refusal(variable, block, "allows every address");
             }
             for (String range : NEVER_ALLOWED) {
@@ -46,6 +39,26 @@ final class AllowedCidrs {
                     throw refusal(variable, block, "contains the whole private range " + range);
                 }
             }
+        }
+    }
+
+    /**
+     * Refuses the first block that is not a well-formed IPv4 CIDR. The denied blocks go into the {@code except} list
+     * of the proxy policy's {@code 0.0.0.0/0} block, and the API server rejects that policy, on every unit, for a
+     * malformed or IPv6 entry; so a typo is refused at startup instead.
+     *
+     * @param variable the setting the blocks come from, named in every refusal
+     */
+    static void requireWellFormed(List<String> blocks, String variable) {
+        for (String block : blocks) {
+            if (block.contains(":")) {
+                throw refusal(variable, block, "is an IPv6 block, and the unit policies allow IPv4 blocks only");
+            }
+            int prefix = prefixOf(block, variable);
+            if (prefix < 0 || prefix > IPV4_BITS) {
+                throw refusal(variable, block, "has a prefix length outside 0 to 32");
+            }
+            address(block, variable);
         }
     }
 
@@ -93,6 +106,6 @@ final class AllowedCidrs {
 
     private static IllegalStateException refusal(String variable, String block, String problem) {
         return new IllegalStateException(variable + " holds " + block + ", which " + problem
-                + ". Name only the narrow block of the forge the units fetch from, such as its /32.");
+                + ". Name IPv4 blocks as address/prefix, such as 192.0.2.10/32.");
     }
 }

@@ -1,5 +1,6 @@
 package dev.codespire.runtime.k8s;
 
+import java.net.InetAddress;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -17,6 +18,8 @@ public record KubernetesRuntimeConfig(String namespace, String publisherImage, S
                                       Duration unitStartTimeout, Duration initTimeout,
                                       String agentRequestCpu, String agentRequestMemory) {
 
+    private static final int MAX_PORT = 65_535;
+
     public KubernetesRuntimeConfig {
         requireText(namespace, "namespace");
         requireText(publisherImage, "publisherImage");
@@ -26,7 +29,13 @@ public record KubernetesRuntimeConfig(String namespace, String publisherImage, S
             throw new IllegalArgumentException("the Kubernetes arm needs at least one seal canary");
         }
         sealCanaries = List.copyOf(sealCanaries);
-        requireText(dnsAddress, "dnsAddress");
+        for (String canary : sealCanaries) {
+            requireLiteralAddress(canary, "seal canary");
+        }
+        // M5-FR-47: the unit pod's seal always probes the API server too.
+        requireLiteralAddress(apiCanary, "apiCanary");
+        requireAddress(dnsAddress, "dnsAddress");
+        requireText(dnsNamespace, "dnsNamespace");
         dnsLabels = dnsLabels == null ? Map.of() : Map.copyOf(dnsLabels);
         extraAllowedCidrs = extraAllowedCidrs == null ? List.of() : List.copyOf(extraAllowedCidrs);
         extraDeniedCidrs = extraDeniedCidrs == null ? List.of() : List.copyOf(extraDeniedCidrs);
@@ -40,10 +49,47 @@ public record KubernetesRuntimeConfig(String namespace, String publisherImage, S
     /**
      * How long one run may hold the worker beyond its wall clock and the drain window: create waits for the proxy pod
      * (the start timeout), then for the unit pod (the start timeout, the seal deadline and the init timeout), and
-     * salvage waits for a pod deadline that adds the init timeout to the wall clock.
+     * salvage waits for a pod deadline that adds the start timeout, the seal deadline and the init timeout to the wall
+     * clock.
      */
     public Duration unitHoldWindow() {
-        return unitStartTimeout.multipliedBy(2).plus(sealDeadline).plus(initTimeout.multipliedBy(2));
+        return unitStartTimeout.multipliedBy(3).plus(sealDeadline.multipliedBy(2)).plus(initTimeout.multipliedBy(2));
+    }
+
+    /**
+     * {@code host:port}, as {@code spire-seal} parses a target. A bare address passes {@code requireText} and makes every
+     * seal exit 2 (bad arguments), so it is refused here, before any unit.
+     */
+    private static void requireAddress(String value, String name) {
+        requireText(value, name);
+        int colon = value.lastIndexOf(':');
+        if (colon <= 0 || colon == value.length() - 1) {
+            throw new IllegalArgumentException("the Kubernetes arm's " + name + " is " + value
+                    + ", which is not host:port");
+        }
+        int port;
+        try {
+            port = Integer.parseInt(value.substring(colon + 1));
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("the Kubernetes arm's " + name + " is " + value
+                    + ", whose port is not a number");
+        }
+        if (port < 1 || port > MAX_PORT) {
+            throw new IllegalArgumentException("the Kubernetes arm's " + name + " is " + value
+                    + ", whose port is outside 1 to " + MAX_PORT);
+        }
+    }
+
+    /** A canary must be an IP literal: {@code spire-seal} refuses a host name, which could fail to resolve and pass. */
+    private static void requireLiteralAddress(String value, String name) {
+        requireAddress(value, name);
+        String host = value.substring(0, value.lastIndexOf(':'));
+        try {
+            InetAddress.ofLiteral(host);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("the Kubernetes arm's " + name + " is " + value
+                    + ", whose host is not an IP address; a seal canary must be one", e);
+        }
     }
 
     private static void requireText(String value, String name) {

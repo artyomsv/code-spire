@@ -24,7 +24,7 @@ class ProxyPodTest {
         Container seal = pod.getSpec().getInitContainers().get(0);
         assertEquals("seal", seal.getName());
         assertEquals(List.of("spire-seal"), seal.getCommand());
-        assertEquals(List.of("--canary", "192.0.2.10:9999", "--control", "192.0.2.53", "--rounds", "5",
+        assertEquals(List.of("--canary", "192.0.2.10:9999", "--control", "192.0.2.53:53", "--rounds", "5",
                 "--timeout-ms", "500", "--interval-ms", "250", "--deadline-s", "60"), seal.getArgs());
         assertFalse(seal.getArgs().contains(CONFIG.apiCanary()));
         assertEquals("TEST-publisher:TEST", seal.getImage());
@@ -79,8 +79,8 @@ class ProxyPodTest {
 
     @Test
     void itsDeadlineIsABackstop() {
-        // wall clock 600 s + init timeout 90 s + start timeout 60 s + seal deadline 60 s + drain 60 s + slack 60 s
-        assertEquals(930L, pod.getSpec().getActiveDeadlineSeconds());
+        // start timeout 60 s + the unit pod's 810 s + drain 60 s + slack 60 s
+        assertEquals(990L, pod.getSpec().getActiveDeadlineSeconds());
     }
 
     @Test
@@ -95,7 +95,8 @@ class ProxyPodTest {
 
         Pod slow = ProxyPod.of(PodFixtures.spec(), slowStart, PodFixtures.ANCHOR);
 
-        assertEquals(930L + 540L, slow.getSpec().getActiveDeadlineSeconds());
+        // The start timeout counts twice: before the unit pod exists, and in its own deadline.
+        assertEquals(990L + 2 * 540L, slow.getSpec().getActiveDeadlineSeconds());
     }
 
     @Test

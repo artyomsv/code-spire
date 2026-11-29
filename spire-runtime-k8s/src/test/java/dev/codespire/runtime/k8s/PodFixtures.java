@@ -18,7 +18,7 @@ final class PodFixtures {
     static final String PROXY_IP = "198.51.100.7";
 
     static final KubernetesRuntimeConfig CONFIG = new KubernetesRuntimeConfig("test-ns",
-            "TEST-publisher:TEST", "TEST-egress:TEST", List.of("192.0.2.10:9999"), "192.0.2.20:443", "192.0.2.53",
+            "TEST-publisher:TEST", "TEST-egress:TEST", List.of("192.0.2.10:9999"), "192.0.2.20:443", "192.0.2.53:53",
             "kube-system", Map.of("k8s-app", "kube-dns"), List.of(), List.of(), 5, Duration.ofMillis(500),
             Duration.ofSeconds(60), Duration.ofSeconds(60), Duration.ofSeconds(90), "250m", "1Gi");
 
