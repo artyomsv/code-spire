@@ -101,14 +101,13 @@ public final class KubernetesRunRuntime implements RunRuntime {
         try {
             anchor = anchors.create(spec);
         } catch (KubernetesClientException refused) {
-            throw apiFailure("could not create the anchor of run " + runId, refused);
+            throw refused;
         }
         try {
             createObjects(spec, anchor);
             startUnit(spec, anchor);
         } catch (RuntimeException thrown) {
-            RuntimeException failed = thrown instanceof KubernetesClientException refused
-                    ? apiFailure("could not create the unit of run " + runId, refused) : thrown;
+            RuntimeException failed = thrown;
             stopAfterFailedCreate(runId, failed);
             throw failed;
         }
