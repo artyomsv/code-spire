@@ -172,7 +172,10 @@ over the registry's HTTPS API: bounded bodies, a credential sent only over HTTPS
 
 **Capabilities.** Network policy yes, resource limits yes, native sidecar yes (Kubernetes 1.29 or later), steering
 no, archival no, garbage collection no. `egressOf` and `modelProxyOf` return nothing yet (slice 2). `drainWindow()`
-is 60 s and `unitHoldWindow()` covers create and the init deadline; `RunAckBudget` adds both.
+is 60 s and `unitHoldWindow()` covers create and the init deadline; `RunAckBudget` adds both to the review lane and
+only the drain to the build lane, which this arm refuses before any unit exists. The fetch proxy closes itself the
+start timeout plus the seal deadline plus the init timeout after its pod starts, so the clone keeps the whole init
+timeout.
 
 ---
 

@@ -2871,7 +2871,8 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
 
 - **M5 slice 1: the review lane on Kubernetes, one safe review pod (2026-11-29, PR #461, ADR-052, Part of #391).**
   Built and proven in CI on kind (with an enforcing network plugin and without one, where every run must fail);
-  not live-proven, and not merged. The run worker gets a second runtime arm, `spire-runtime-k8s`
+  live-proven on a local kind cluster with the run worker on the host (docs/factory/M5-SLICE1-ACCEPTANCE.md), not on
+  the homelab, DOKS or `spired.dev`, and not merged. The run worker gets a second runtime arm, `spire-runtime-k8s`
   (`KubernetesRunRuntime`), chosen by `SPIRE_RUN_RUNTIME`. A unit is two pods and an anchor ConfigMap that owns
   them: pod P holds the model proxy, the egress proxy and a fetch proxy; pod U holds a seal, `fetch`, `fetch-closed`,
   the publisher as a native sidecar and the agent. A new pod's network is open for about a second on kube-router, so
@@ -2880,7 +2881,8 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   dead before the agent starts, so U's policy never changes. Every container's environment is its own Secret; the
   inputs are a Secret volume. The arm runs proxied review units only (everything else is refused
   `kubernetes_reviews_only`), reads image labels from the registry, and the chart can deploy the run worker, off by
-  default, with a namespaced Role. Task 14, the live check in a homelab scratch namespace, has not run.
+  default, with a namespaced Role. Task 14's homelab check was replaced, by the operator's choice, with a local kind
+  cluster (docs/factory/M5-SLICE1-ACCEPTANCE.md); the homelab check has not run.
 
   **What review found, and the traps.** Each task was reviewed before the next started; the findings worth keeping:
   - *The seal's third result.* A seal that cannot tell "blocked" from "mistyped" reads a canary typo as sealed

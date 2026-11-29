@@ -585,7 +585,8 @@ pair the two pods. That pairing stops unit A's agent from spending unit B's cred
 **The seal.** Measured on kube-router (2026-11-28), a new pod's network is open for about one second after its
 first container starts, although the policy existed first. So the first init container of each pod, `spire-seal`
 from the publisher image, probes canaries that must be blocked and one control that must answer. A round connects
-to every target in parallel with a 500 ms timeout; the seal passes after 5 rounds in a row, 250 ms apart, and fails
+to each target in turn, the control last, with a 500 ms timeout (on a CNI that drops packets, each blocked canary
+costs the whole timeout: about 6 s for U); the seal passes after 5 rounds in a row, 250 ms apart, and fails
 after 60 s (`RUNTIME_UNAVAILABLE`, `network_policy_not_enforced`, naming the open target). The canaries are the run
 worker's own pod IP on its canary port and, for U, the API server's service address; they must be IP literals. The
 control is `spire-model:8080` for U and cluster DNS for P. A target the seal cannot measure reports Unproven,

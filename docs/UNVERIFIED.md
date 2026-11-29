@@ -77,6 +77,13 @@ One earlier run failed a job on a Maven Central 429 while resolving `io.fabric8:
 - **Ingress timing on the proxy pod.** The seal measures egress. Whether the proxy pod's ingress rule bites in its
   first instant on kube-router is not measured, and the startup self-check that would measure it, and the node canary
   that would measure a pod's reach to its own node, are slice 2 and do not exist.
+- **The proxy pod's seal depends on the worker.** Pod U has a second canary, the API service address; pod P has only
+  the worker's own listener (plus any `SPIRE_RUN_K8S_SEAL_CANARIES`). When that listener is not there (the worker pod
+  restarting during a create, a rolling update whose unit carries the old pod IP, or after `@PreDestroy`), every probe
+  of P's canary is refused, P reads as sealed even on a cluster that enforces no policy, and the model proxy that holds
+  the vendor credential starts reachable from any pod until its deadline. Closing it needs a canary that is always
+  listening and that P's policy denies (a dedicated canary Service, or the slice-2 startup self-check). Until then an
+  operator who wants it can name such a target in `SPIRE_RUN_K8S_SEAL_CANARIES`.
 - **`egressOf` and `modelProxyOf` return nothing yet.** A run's egress record and a vendor 401 (`CREDENTIAL_REJECTED`)
   cannot reach the orchestrator from this arm, so a rejected key looks like any other failed run, and `BLOCKED_EGRESS`
   has no producer here. Seen live: a key the vendor refused (401) ended the run `MODEL_UNAVAILABLE`, "exit 1, no

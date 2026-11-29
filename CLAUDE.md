@@ -40,7 +40,7 @@ The design is fully specified in `docs/` — **treat those files as the source o
 | `docs/RESEARCH.md` | Market landscape + the PR-Agent code evaluation that justified greenfield |
 | `docs/ROADMAP.md` | Phases P0–P4 with exit criteria |
 | `docs/HISTORY.md` | The per-milestone delivery log: what shipped, what each review round found, the traps each one paid for. **Append new milestones there**, then rewrite the Status snapshot below |
-| `docs/factory/` | **M0–M3.5 implemented (PRs #95/#96/#119, M3 on master 2026-09-16, M3.5 accepted 2026-10-07 in `M35-ACCEPTANCE.md`, M4 slice 1 verify accepted 2026-10-08 in `M4-VERIFY-ACCEPTANCE.md`, GitHub reviews accepted 2026-10-18 in `GITHUB-REVIEWS-ACCEPTANCE.md`, M4 slice 2 land accepted 2026-10-25 in `LAND-ACCEPTANCE.md`, M4 slice 3 specification, plan and steps accepted 2026-10-27 in `M4-SPEC-PLAN-ACCEPTANCE.md`, which meets M4's exit criterion); M5 slice 1 built on PR #461 (design `docs/superpowers/specs/2026-11-28-m5-kubernetes-review-runtime-design.md`, ADR-052, CI-proven on kind, not live-proven); M6 designed.** The software factory: work item → spec → plan → sandboxed agent runs → branch → PR reviewed by the existing reviewer. PRD (FR-F1..F32), architecture, module reference, execution layer (harness terms quoted with retrieval dates), run topology, autonomy model, product packaging, prior art, M0–M6 build order, and `AGENT-IMAGE-CONTRACT.md` — the published contract any agent image may satisfy, checked by `spire-agent-image verify`. Decisions are ADR-029..040 and ADR-042..052. ROADMAP's M0 section records what the build taught that the design had wrong |
+| `docs/factory/` | **M0–M3.5 implemented (PRs #95/#96/#119, M3 on master 2026-09-16, M3.5 accepted 2026-10-07 in `M35-ACCEPTANCE.md`, M4 slice 1 verify accepted 2026-10-08 in `M4-VERIFY-ACCEPTANCE.md`, GitHub reviews accepted 2026-10-18 in `GITHUB-REVIEWS-ACCEPTANCE.md`, M4 slice 2 land accepted 2026-10-25 in `LAND-ACCEPTANCE.md`, M4 slice 3 specification, plan and steps accepted 2026-10-27 in `M4-SPEC-PLAN-ACCEPTANCE.md`, which meets M4's exit criterion); M5 slice 1 built on PR #461 (design `docs/superpowers/specs/2026-11-28-m5-kubernetes-review-runtime-design.md`, ADR-052, CI-proven on kind, live-proven 2026-11-29 on a local kind cluster with a host-run worker in `M5-SLICE1-ACCEPTANCE.md`, not on the homelab, DOKS or `spired.dev`); M6 designed.** The software factory: work item → spec → plan → sandboxed agent runs → branch → PR reviewed by the existing reviewer. PRD (FR-F1..F32), architecture, module reference, execution layer (harness terms quoted with retrieval dates), run topology, autonomy model, product packaging, prior art, M0–M6 build order, and `AGENT-IMAGE-CONTRACT.md` — the published contract any agent image may satisfy, checked by `spire-agent-image verify`. Decisions are ADR-029..040 and ADR-042..052. ROADMAP's M0 section records what the build taught that the design had wrong |
 | `docs/CICD-AND-PACKAGING.md` | **Parked plan.** No CI exists today; analysis of GitHub Actions + GHCR images + Helm/kustomize/ArgoCD, why Terraform is declined, and why it waits for D10 |
 | `docs/D10-AUTH-PLAN.md` | **Planned, not started.** The auth gate: hybrid OIDC, per-service URL prefixes so cookie scoping is real, the spike that must precede code, and the two designs review falsified |
 
@@ -56,7 +56,7 @@ the live proof of land, and the [specification, plan and steps acceptance record
 the live proof of M4's exit criterion. **M3, M3.5, M4 and GitHub reviews are on master.** On GitHub a
 one-line ticket now becomes a specification and a plan, builds step by step with each step verified,
 delivers one PR, gets a review with a verdict, and on an approved land is merged, its branch deleted and
-its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key) are on master and live-proven on the dev stack on Docker. M5 puts that review lane on Kubernetes so production can run it; slice 1 is built, not live-proven.
+its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key) are on master and live-proven on the dev stack on Docker. M5 puts that review lane on Kubernetes so production can run it; slice 1 is built and live-proven on a local kind cluster only.
 
 - **The reviewer (P0–P4) is delivered.** Gateway, orchestrator and review worker communicate over
   Kafka, with the React dashboard. Bitbucket Cloud, GitHub and GitLab have measured live reviewer
@@ -280,8 +280,10 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   are not charged (docs/UNVERIFIED.md).
 
 - **M5 slice 1: harness reviews on Kubernetes** (PR #461, branch `feat/m5-k8s-review-runtime`, ADR-052; built and
-  proven in CI on kind with and without an enforcing network plugin; Task 14, the homelab scratch-namespace check, has not
-  run; not merged). `SPIRE_RUN_RUNTIME` (`docker` or `kubernetes`, no default) picks the run worker's arm. The module
+  proven in CI on kind with and without an enforcing network plugin; live-proven 2026-11-29 on a local kind cluster with the
+  run worker on the host, in docs/factory/M5-SLICE1-ACCEPTANCE.md: a review on an API key, one on a seat, and a close during a
+  review. The operator replaced Task 14's homelab check with that local cluster, so the homelab or k3s, DOKS, `spired.dev`, the
+  chart's deployment and an in-cluster worker remain unproven; not merged). `SPIRE_RUN_RUNTIME` (`docker` or `kubernetes`, no default) picks the run worker's arm. The module
   `spire-runtime-k8s` runs **proxied review units only** (`kubernetes_reviews_only` for anything else) as **two pods and an anchor
   ConfigMap** in a separate run namespace: pod P (model proxy, egress proxy, a fetch proxy that closes) and pod U (init: seal,
   fetch, fetch-closed; the publisher as a native sidecar; the agent). Each pod's first init container, `spire-seal`, must see five

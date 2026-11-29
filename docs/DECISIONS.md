@@ -7,7 +7,9 @@ Architecture decision records for Code Spire. Newest first.
 ## ADR-052 — The Kubernetes run unit is two pods
 
 **Status:** built on branch `feat/m5-k8s-review-runtime` (PR #461, slice 1, 2026-11-29); proven in CI on kind with
-and without an enforcing network plugin, not live-proven. Design:
+and without an enforcing network plugin; live-proven 2026-11-29 on a local kind cluster with a host-run worker
+([acceptance record](factory/M5-SLICE1-ACCEPTANCE.md)), not on the homelab or k3s, DOKS or `spired.dev`, nor through the
+chart with an in-cluster worker. Design:
 [the M5 design](superpowers/specs/2026-11-28-m5-kubernetes-review-runtime-design.md). Extends ADR-050 (reviews on a
 harness) to a second runtime arm. The Docker arm is unchanged.
 

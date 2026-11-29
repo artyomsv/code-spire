@@ -165,9 +165,11 @@ of both pods. The worker passes its targets in, because the pod has no service l
   network is up and its allowance is in force. Without it, "everything fails" would read as "sealed" on a pod
   whose network is not ready yet.
 
-A round probes every target in parallel with a 500 ms connect timeout. A canary is open only when the connect
-succeeds. The seal passes after **5 rounds in a row** with every canary blocked and the control answered, 250 ms
-apart (about 4 s). It fails after a **60 s** deadline, exit code non-zero, one line saying which target was
+A round probes the targets one after another, the canaries first and the control last, each with a 500 ms connect
+timeout. A canary is open only when the connect succeeds. The seal passes after **5 rounds in a row** with every
+canary blocked and the control answered, 250 ms apart. A refused canary costs almost nothing; on a CNI that drops
+packets each blocked canary costs the whole 500 ms, so U's seal (two canaries) takes about 6 s and each extra canary
+adds 2.5 s over the five rounds. It fails after a **60 s** deadline, exit code non-zero, one line saying which target was
 open. The numbers are config keys (**builder call** on the defaults; k3s needed about 1 s).
 
 A failed seal fails the run `RUNTIME_UNAVAILABLE`, detail `network_policy_not_enforced`, naming the open
