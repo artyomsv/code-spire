@@ -93,6 +93,10 @@ below happens — the run produces nothing and reports success.
 output at full shell access; root in the container is a materially larger blast radius against the
 kernel, and the reference image uses uid 1001.
 
+USER must be numeric (uid), e.g. 1001, optionally with a group (`1001:1001`). A name such as `agent` is
+refused: Kubernetes checks `runAsNonRoot` against the image's uid and cannot check a name, so the container would
+never start there.
+
 *Verified by:* reading the image config.
 
 ### `mount-points` — `/workspace` and `/handoff` exist and belong to the run user

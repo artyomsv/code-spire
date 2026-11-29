@@ -331,8 +331,9 @@ and `HarnessImageWorker` call it at startup and on every run, so no unit can sta
 
 **Overrun (design call).** Pod U carries `activeDeadlineSeconds` = init timeout + wall clock. It is the
 primary stop: the kubelet kills the containers, and the pod object and its logs stay for `salvage`, which maps
-`DeadlineExceeded` to `overran`. Pod P carries wall clock + init timeout + drain window + 300 s, only as a
-backstop against a leaked proxy.
+`DeadlineExceeded` to `overran`. Pod P carries wall clock + init timeout + unit start timeout + seal deadline +
+120 s (the drain window and a slack), only as a backstop against a leaked proxy: pod U may be created a whole start
+timeout after pod P and then lives its own deadline.
 
 **Refused before any object exists** (`BAD_COMMAND`, a named detail, an attention row where the lane has one):
 
@@ -535,7 +536,9 @@ Only existing `RunFailureCause` values are used (`spire-contract/.../RunFailureC
 | the fetch proxy did not close | `RUNTIME_UNAVAILABLE` | `fetch_proxy_not_closed` |
 | `ErrImagePull`, `ImagePullBackOff`, `InvalidImageName` past the start timeout | `IMAGE_UNAVAILABLE` | the image name, the container's role |
 | unschedulable, quota refused, API error, a proxy that never listened | `RUNTIME_UNAVAILABLE` | the pod phase, the container state, exit code, OOM flag, a bounded log tail (as `SidecarStartFailure`) |
-| `fetch` exited non-zero | `CLONE_FAILED` | init's own line, as today |
+| `fetch` exited non-zero | `RUNTIME_UNAVAILABLE` | init's exit code and its own line. The same cause as the Docker arm: both throw the init failure from `create`, and `RunFailures.ofCreateFailure` maps it. `CLONE_FAILED` is not produced by either arm |
+| a container the kubelet cannot build (`CreateContainerConfigError`, `CreateContainerError`), such as a missing Secret or a non-numeric image `USER` | `RUNTIME_UNAVAILABLE` | at once, not at the start timeout: the container, the reason and the kubelet's message |
+| an image not pinned (no tag, `latest`, an empty tag) | `BAD_COMMAND` | `image_not_pinned`, before any object |
 | the pod vanished mid-run (eviction, node loss) | `SANDBOX_LOST` | the pod's last known reason |
 | the agent was OOM-killed | `AGENT_FAILED` | `OOMKilled` |
 | the wall clock passed | `AGENT_TIMEOUT` | as today |
