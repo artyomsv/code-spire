@@ -470,7 +470,8 @@ namespace**. Nothing cluster-wide.
 |---|---|---|
 | `pods` | create, get, list, watch, delete | units and sign-ins |
 | `pods/log` | get | events, results, proxy records |
-| `configmaps` | create, get, list, delete | anchors |
+| `configmaps` | create, get, list, patch, delete | anchors; patch writes the cancel annotation |
+| `configmaps/finalizers` | update | `blockOwnerDeletion` on owner references, where `OwnerReferencesPermissionEnforcement` is on |
 | `secrets` | create, delete | per-unit environment and inputs; **no get, list or watch** |
 | `networkpolicies` | create, list, delete | per-unit pairing; **no patch** |
 

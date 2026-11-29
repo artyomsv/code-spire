@@ -1,0 +1,139 @@
+{{/*
+The run worker: places run units as pods in the run namespace. Holds the master keyset, because it opens
+each command's machine-account and harness credentials (ADR-015). Its ServiceAccount token is the one
+credential in the cluster that may create pods; the Role is in run-worker-rbac.yaml.
+*/}}
+{{- define "spire.runWorker.env" -}}
+{{ include "spire.commonEnv" . }}
+- name: QUARKUS_DATASOURCE_USERNAME
+  valueFrom:
+    configMapKeyRef:
+      name: spire-config
+      key: POSTGRES_USER
+- name: QUARKUS_DATASOURCE_PASSWORD
+  valueFrom:
+    {{- include "spire.dbPasswordRef" . | nindent 4 }}
+- name: SPIRE_ENCRYPTION_KEYSET
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "spire.secretName" . }}
+      key: SPIRE_ENCRYPTION_KEYSET
+- name: SPIRE_OIDC_CLIENT_ID
+  value: spire-run-worker
+- name: SPIRE_OIDC_CLIENT_SECRET
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "spire.secretName" . }}
+      key: SPIRE_OIDC_RUN_WORKER_SECRET
+- name: SPIRE_RUN_WORKER_HTTP_PORT
+  value: "8080"
+- name: SPIRE_RUN_RUNTIME
+  value: kubernetes
+- name: SPIRE_RUN_K8S_NAMESPACE
+  value: {{ include "spire.runNamespace" . | quote }}
+- name: SPIRE_RUN_POD_IP
+  valueFrom:
+    fieldRef:
+      fieldPath: status.podIP
+- name: SPIRE_RUN_POD_NAMESPACE
+  valueFrom:
+    fieldRef:
+      fieldPath: metadata.namespace
+- name: SPIRE_RUN_K8S_SEAL_CANARY_PORT
+  value: {{ .Values.runWorker.sealCanaryPort | quote }}
+- name: SPIRE_RUN_K8S_DNS_NAMESPACE
+  value: {{ .Values.runWorker.runs.dns.namespace | quote }}
+{{- $dnsLabels := list }}
+{{- range $key, $value := .Values.runWorker.runs.dns.labels }}
+{{- $dnsLabels = append $dnsLabels (printf "%s=%s" $key $value) }}
+{{- end }}
+- name: SPIRE_RUN_K8S_DNS_LABELS
+  value: {{ join "," $dnsLabels | quote }}
+{{- with .Values.runWorker.runs.egress.extraCidrs }}
+- name: SPIRE_RUN_K8S_EGRESS_EXTRA_CIDRS
+  value: {{ join "," . | quote }}
+{{- end }}
+{{- with .Values.runWorker.runs.egress.deniedCidrs }}
+- name: SPIRE_RUN_K8S_EGRESS_DENIED_CIDRS
+  value: {{ join "," . | quote }}
+{{- end }}
+- name: SPIRE_RUN_K8S_REQUEST_CPU
+  value: {{ .Values.runWorker.runs.requests.cpu | quote }}
+- name: SPIRE_RUN_K8S_REQUEST_MEMORY
+  value: {{ .Values.runWorker.runs.requests.memory | quote }}
+- name: SPIRE_RUN_REVIEW_CONCURRENCY
+  value: {{ .Values.runWorker.reviewConcurrency | quote }}
+- name: SPIRE_PUBLISHER_IMAGE
+  value: {{ include "spire.runImage" (dict "root" . "name" "spire-publisher" "value" .Values.runWorker.images.publisher "key" "publisher") | quote }}
+- name: SPIRE_RUN_CREDENTIAL_PROXY_IMAGE
+  value: {{ include "spire.runImage" (dict "root" . "name" "spire-model-proxy" "value" .Values.runWorker.images.modelProxy "key" "modelProxy") | quote }}
+- name: SPIRE_RUN_EGRESS_IMAGE
+  value: {{ include "spire.runImage" (dict "root" . "name" "spire-egress-proxy" "value" .Values.runWorker.images.egressProxy "key" "egressProxy") | quote }}
+{{- end -}}
+{{- if .Values.runWorker.enabled }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: spire-run-worker
+  labels:
+    {{- include "spire.labels" . | nindent 4 }}
+    app.kubernetes.io/component: run-worker
+automountServiceAccountToken: true
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: spire-run-worker
+  labels:
+    {{- include "spire.labels" . | nindent 4 }}
+    app.kubernetes.io/component: run-worker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: spire
+      app.kubernetes.io/component: run-worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: spire
+        app.kubernetes.io/component: run-worker
+    spec:
+      serviceAccountName: spire-run-worker
+      automountServiceAccountToken: true
+      containers:
+        - name: run-worker
+          image: {{ include "spire.image" (dict "root" . "name" "spire-run-worker") }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: seal-canary
+              containerPort: {{ .Values.runWorker.sealCanaryPort }}
+          env:
+            {{- include "spire.env" (dict "root" . "service" "runWorker" "own" (include "spire.runWorker.env" .)) | nindent 12 }}
+          {{- with .Values.runWorker.extraEnvFrom }}
+          envFrom:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- include "spire.probes" . | nindent 10 }}
+          {{- include "spire.securityContext" . | nindent 10 }}
+          resources:
+            {{- toYaml .Values.resources.services | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: spire-run-worker
+  labels:
+    {{- include "spire.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: spire
+    app.kubernetes.io/component: run-worker
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+{{- end }}

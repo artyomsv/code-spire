@@ -193,3 +193,52 @@ securityContext:
   capabilities:
     drop: ["ALL"]
 {{- end -}}
+
+{{/*
+The run worker's pieces. All of them are reached only through templates guarded by runWorker.enabled.
+*/}}
+
+{{/* The namespace units run in: required, and never the release namespace (M5-AC-35). */}}
+{{- define "spire.runNamespace" -}}
+{{- $ns := .Values.runWorker.runs.namespace | default "" -}}
+{{- if not $ns -}}
+{{- fail "runWorker.runs.namespace is required when runWorker.enabled is true: name the namespace run units run in. It must not be the release namespace." -}}
+{{- end -}}
+{{- if eq $ns .Release.Namespace -}}
+{{- fail (printf "runWorker.runs.namespace is %q, the release namespace. Run units are untrusted and the release namespace holds the credentials they must never reach: name a namespace of its own." $ns) -}}
+{{- end -}}
+{{ $ns }}
+{{- end -}}
+
+{{/*
+One unit image. Empty means the registry, the name and the chart's tag; a set value is used as given.
+Either way it needs a digest or a version tag that is not `latest` (M5-AC-34): a floating tag cannot say
+which build gated a run, and the run worker refuses it at startup too.
+
+  include "spire.runImage" (dict "root" . "name" "spire-publisher" "value" .Values.runWorker.images.publisher "key" "publisher")
+*/}}
+{{- define "spire.runImage" -}}
+{{- $img := .value | default "" -}}
+{{- if not $img -}}
+{{- $img = printf "%s/%s:%s" .root.Values.image.registry .name (.root.Values.image.tag | default .root.Chart.AppVersion) -}}
+{{- end -}}
+{{- if not (contains "@sha256:" $img) -}}
+{{- $last := regexFind "[^/]*$" $img -}}
+{{- $tag := "" -}}
+{{- if contains ":" $last -}}
+{{- $tag = regexFind "[^:]*$" $last -}}
+{{- end -}}
+{{- if or (eq $tag "") (eq $tag "latest") -}}
+{{- fail (printf "runWorker.images.%s resolves to %q, which has no version. A run unit image needs a version tag or a digest, never latest or no tag." .key $img) -}}
+{{- end -}}
+{{- end -}}
+{{ $img }}
+{{- end -}}
+
+{{/* The orchestrator's variable for one harness's agent image. */}}
+{{- define "spire.agentImageKey" -}}
+{{- if not (regexMatch "^[A-Za-z][A-Za-z0-9_-]*$" .) -}}
+{{- fail (printf "factory.agentImages has the key %q, which is not a harness name (letters, digits, dash and underscore)." .) -}}
+{{- end -}}
+SPIRE_FACTORY_AGENT_IMAGE_{{ . | upper | replace "-" "_" }}
+{{- end -}}
