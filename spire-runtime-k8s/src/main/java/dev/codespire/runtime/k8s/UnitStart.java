@@ -56,7 +56,7 @@ final class UnitStart {
                 throw failure(pod, "the proxy pod ended before its proxies started");
             }
             if (isStarted(pod, ProxyPod.MODEL_PROXY) && isStarted(pod, ProxyPod.EGRESS_PROXY)
-                    && pod.getStatus().getPodIP() != null) {
+                    && isStarted(pod, ProxyPod.FETCH_PROXY) && pod.getStatus().getPodIP() != null) {
                 return pod.getStatus().getPodIP();
             }
             if (System.nanoTime() > deadline) {

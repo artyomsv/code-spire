@@ -83,7 +83,7 @@ public final class ReadOnlyPublisherMain {
             return publisher.run();
         } catch (IOException | RuntimeException e) {
             outcome.failed("PUBLISHER_FAILED", e.getClass().getSimpleName() + ": " + e.getMessage());
-            return 1;
+            return failedAfterTerm(term);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             outcome.failed("PUBLISHER_FAILED", "interrupted while waiting for DONE");
