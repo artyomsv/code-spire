@@ -60,6 +60,7 @@ final class UnitPod {
                 .withSecurityContext(PodSupport.podSecurity())
                 .withActiveDeadlineSeconds(deadline)
                 .withTerminationGracePeriodSeconds(TERMINATION_GRACE_SECONDS)
+                .withAffinity(onTheProxyPodsNode(spec.runId()))
                 .withHostAliases(PodSupport.alias(proxyPodIp, RunUnitSpec.MODEL_PROXY_ALIAS,
                         RunUnitSpec.FETCH_PROXY_ALIAS))
                 .withInitContainers(seal(config), fetch(spec), fetchClosed(config), publisher(spec))
