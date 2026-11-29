@@ -21,24 +21,24 @@ public final class SealMain {
     }
 
     public static void main(String[] args) {
-        int exitCode = run(args, System.out, System.err, new Seal.SocketConnector(), Clock.systemUTC(),
-                d -> Thread.sleep(d.toMillis()));
+        int exitCode = run(args, Streams.system(), new Seal.Probing(new Seal.SocketConnector(), Clock.systemUTC(),
+                d -> Thread.sleep(d.toMillis())));
         if (exitCode != 0) {
             System.exit(exitCode);
         }
     }
 
-    static int run(String[] args, PrintStream out, PrintStream err, Seal.Connector connector, Clock clock,
-            Seal.Sleeper sleeper) {
+    static int run(String[] args, Streams streams, Seal.Probing probing) {
         Seal.Settings settings;
         try {
             settings = parse(args);
         } catch (IllegalArgumentException e) {
-            err.println("spire-seal: " + e.getMessage());
+            streams.err().println("spire-seal: " + e.getMessage());
             return BAD_ARGUMENTS;
         }
         try {
-            Seal.Result result = new Seal(settings, connector, clock, sleeper).run();
+            Seal.Result result = new Seal(settings, probing).run();
+            PrintStream out = streams.out();
             if (result instanceof Seal.Result.Open open) {
                 out.println("{\"sealed\":false,\"open\":\"" + Json.escape(open.target().toString()) + "\"}");
                 return NOT_SEALED;
@@ -54,7 +54,7 @@ public final class SealMain {
             return 0;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            err.println("spire-seal: interrupted");
+            streams.err().println("spire-seal: interrupted");
             return NOT_SEALED;
         }
     }

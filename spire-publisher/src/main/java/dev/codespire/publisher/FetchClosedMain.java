@@ -1,12 +1,12 @@
 package dev.codespire.publisher;
 
-import java.io.PrintStream;
+import java.net.UnknownHostException;
 import java.time.Clock;
 import java.time.Duration;
 
 /**
  * {@code spire-fetch-closed --close host:port --target host:port --refusals 3 --deadline-s 30}. Exit 0 closed, 4 not
- * closed (one JSON line on stdout), 2 bad arguments.
+ * closed (one JSON line on stdout), 2 bad arguments, a name that does not resolve among them.
  */
 public final class FetchClosedMain {
 
@@ -18,31 +18,33 @@ public final class FetchClosedMain {
     }
 
     public static void main(String[] args) {
-        int exitCode = run(args, System.out, System.err, new Seal.SocketConnector(), Clock.systemUTC(),
-                d -> Thread.sleep(d.toMillis()));
+        int exitCode = run(args, Streams.system(), new FetchClosed.Probing(new FetchClosed.SocketProber(),
+                Clock.systemUTC(), d -> Thread.sleep(d.toMillis())));
         if (exitCode != 0) {
             System.exit(exitCode);
         }
     }
 
-    static int run(String[] args, PrintStream out, PrintStream err, Seal.Connector connector, Clock clock,
-            Seal.Sleeper sleeper) {
+    static int run(String[] args, Streams streams, FetchClosed.Probing probing) {
         FetchClosed.Settings settings;
         try {
             settings = parse(args);
         } catch (IllegalArgumentException e) {
-            err.println("spire-fetch-closed: " + e.getMessage());
+            streams.err().println("spire-fetch-closed: " + e.getMessage());
             return BAD_ARGUMENTS;
         }
         try {
-            if (new FetchClosed(settings, connector, clock, sleeper).run()) {
+            if (new FetchClosed(settings, probing).run()) {
                 return 0;
             }
-            out.println("{\"fetchClosed\":false}");
+            streams.out().println("{\"fetchClosed\":false}");
             return NOT_CLOSED;
+        } catch (UnknownHostException e) {
+            streams.err().println("spire-fetch-closed: a name does not resolve: " + e.getMessage());
+            return BAD_ARGUMENTS;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            err.println("spire-fetch-closed: interrupted");
+            streams.err().println("spire-fetch-closed: interrupted");
             return NOT_CLOSED;
         }
     }

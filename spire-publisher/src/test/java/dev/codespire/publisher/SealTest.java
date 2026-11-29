@@ -42,7 +42,7 @@ class SealTest {
     private Seal.Result run(Seal.Connector connector) throws InterruptedException {
         Seal.Settings settings = new Seal.Settings(List.of(CANARY), CONTROL, 5, Duration.ofMillis(500),
                 Duration.ofMillis(250), Duration.ofSeconds(60));
-        return new Seal(settings, connector, time, time).run();
+        return new Seal(settings, new Seal.Probing(connector, time, time)).run();
     }
 
     @Test
@@ -101,8 +101,9 @@ class SealTest {
         assertThrows(IllegalArgumentException.class, () -> new Seal.Settings(List.of(CANARY), null, 5,
                 Duration.ofMillis(500), Duration.ofMillis(250), Duration.ofSeconds(60)));
 
-        int code = SealMain.run(new String[] {"--canary", "192.0.2.1:1"}, new PrintStream(new ByteArrayOutputStream()),
-                new PrintStream(new ByteArrayOutputStream()), (t, d) -> false, time, time);
+        int code = SealMain.run(new String[] {"--canary", "192.0.2.1:1"},
+                new Streams(new PrintStream(new ByteArrayOutputStream()), new PrintStream(new ByteArrayOutputStream())),
+                new Seal.Probing((t, d) -> false, time, time));
 
         assertEquals(2, code, "a seal with no control is a bad argument, never a seal");
     }
@@ -113,12 +114,13 @@ class SealTest {
         PrintStream out = new PrintStream(bytes, true, StandardCharsets.UTF_8);
         PrintStream err = new PrintStream(new ByteArrayOutputStream());
 
-        int open = SealMain.run(new String[] {"--canary", "192.0.2.1:1", "--control", "192.0.2.2:2"}, out, err,
-                (t, d) -> true, time, time);
+        int open = SealMain.run(new String[] {"--canary", "192.0.2.1:1", "--control", "192.0.2.2:2"},
+                new Streams(out, err), new Seal.Probing((t, d) -> true, time, time));
         assertEquals(3, open);
         assertEquals("{\"sealed\":false,\"open\":\"192.0.2.1:1\"}", bytes.toString(StandardCharsets.UTF_8).trim());
 
-        int bad = SealMain.run(new String[] {"--bogus", "x"}, out, err, (t, d) -> true, time, time);
+        int bad = SealMain.run(new String[] {"--bogus", "x"}, new Streams(out, err),
+                new Seal.Probing((t, d) -> true, time, time));
         assertEquals(2, bad);
     }
 
@@ -129,12 +131,13 @@ class SealTest {
         Seal.Connector blockedAndAnswering = (target, timeout) -> target.equals(CONTROL);
         FakeTime fresh = new FakeTime();
 
-        assertEquals(new Seal.Result.Unproven(3), new Seal(settings, blockedAndAnswering, fresh, fresh).run());
+        assertEquals(new Seal.Result.Unproven(3), new Seal(settings, new Seal.Probing(blockedAndAnswering, fresh, fresh)).run());
 
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         int code = SealMain.run(new String[] {"--canary", "192.0.2.1:1", "--control", "TEST-control:2",
-                "--interval-ms", "500", "--deadline-s", "1"}, new PrintStream(bytes, true, StandardCharsets.UTF_8),
-                new PrintStream(new ByteArrayOutputStream()), blockedAndAnswering, fresh, fresh);
+                "--interval-ms", "500", "--deadline-s", "1"},
+                new Streams(new PrintStream(bytes, true, StandardCharsets.UTF_8), new PrintStream(new ByteArrayOutputStream())),
+                new Seal.Probing(blockedAndAnswering, fresh, fresh));
         assertEquals(3, code);
         assertEquals("{\"sealed\":false,\"rounds\":3}", bytes.toString(StandardCharsets.UTF_8).trim());
     }
@@ -143,8 +146,8 @@ class SealTest {
     void aCanaryThatIsAHostNameIsRefusedWithExitTwo() {
         ByteArrayOutputStream err = new ByteArrayOutputStream();
         int code = SealMain.run(new String[] {"--canary", "TEST-canary:1"},
-                new PrintStream(new ByteArrayOutputStream()), new PrintStream(err, true, StandardCharsets.UTF_8),
-                (t, d) -> false, time, time);
+                new Streams(new PrintStream(new ByteArrayOutputStream()), new PrintStream(err, true, StandardCharsets.UTF_8)),
+                new Seal.Probing((t, d) -> false, time, time));
 
         assertEquals(2, code);
         assertTrue(err.toString(StandardCharsets.UTF_8).contains("IP address"), err.toString());

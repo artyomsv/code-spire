@@ -96,6 +96,10 @@ final class Seal {
         void sleep(Duration duration) throws InterruptedException;
     }
 
+    /** How a seal reaches its targets and waits between rounds. */
+    record Probing(Connector connector, Clock clock, Sleeper sleeper) {
+    }
+
     /** The real connector: a plain TCP connect with a timeout. */
     static final class SocketConnector implements Connector {
 
@@ -120,11 +124,11 @@ final class Seal {
 
     private final Sleeper sleeper;
 
-    Seal(Settings settings, Connector connector, Clock clock, Sleeper sleeper) {
+    Seal(Settings settings, Probing probing) {
         this.settings = settings;
-        this.connector = connector;
-        this.clock = clock;
-        this.sleeper = sleeper;
+        this.connector = probing.connector();
+        this.clock = probing.clock();
+        this.sleeper = probing.sleeper();
     }
 
     Result run() throws InterruptedException {
