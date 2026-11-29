@@ -28,54 +28,71 @@ final class PodLogs {
 
     static void follow(InputStream log, Consumer<String> lines) {
         Reader reader = new InputStreamReader(log, StandardCharsets.UTF_8);
-        StringBuilder carry = new StringBuilder();
-        boolean dropping = false;
+        LineCutter cutter = new LineCutter(lines);
         char[] buffer = new char[READ_CHARS];
         try {
             int read;
             while ((read = reader.read(buffer)) >= 0) {
                 for (int index = 0; index < read; index++) {
-                    dropping = take(buffer[index], carry, dropping, lines);
+                    cutter.take(buffer[index]);
                 }
             }
         } catch (IOException e) {
             throw new UncheckedIOException("reading a container's log stream", e);
         }
-        if (!dropping) {
-            emit(carry, lines);
-        }
+        cutter.finish();
     }
 
-    /** @return whether the rest of the current line is being dropped */
-    private static boolean take(char next, StringBuilder carry, boolean dropping, Consumer<String> lines) {
-        if (next == '\n') {
-            if (!dropping) {
-                emit(carry, lines);
+    /** The line being read, and whether the rest of it is being dropped because it passed the limit. */
+    private static final class LineCutter {
+
+        private final StringBuilder carry = new StringBuilder();
+
+        private final Consumer<String> lines;
+
+        private boolean isDropping;
+
+        LineCutter(Consumer<String> lines) {
+            this.lines = lines;
+        }
+
+        void take(char next) {
+            if (next == '\n') {
+                if (!isDropping) {
+                    emit();
+                }
+                carry.setLength(0);
+                isDropping = false;
+                return;
+            }
+            if (isDropping) {
+                return;
+            }
+            carry.append(next);
+            if (carry.length() > MAX_LINE_CHARS) {
+                lines.accept(carry.substring(0, MAX_LINE_CHARS));
+                lines.accept(CUT_MARKER);
+                carry.setLength(0);
+                isDropping = true;
+            }
+        }
+
+        /** The stream ended: a last line with no newline is still a line, unless it was being dropped. */
+        void finish() {
+            if (!isDropping) {
+                emit();
+            }
+        }
+
+        private void emit() {
+            int end = carry.length();
+            if (end > 0 && carry.charAt(end - 1) == '\r') {
+                end--;
+            }
+            if (end > 0) {
+                lines.accept(carry.substring(0, end));
             }
             carry.setLength(0);
-            return false;
         }
-        if (dropping) {
-            return true;
-        }
-        carry.append(next);
-        if (carry.length() <= MAX_LINE_CHARS) {
-            return false;
-        }
-        lines.accept(carry.substring(0, MAX_LINE_CHARS));
-        lines.accept(CUT_MARKER);
-        carry.setLength(0);
-        return true;
-    }
-
-    private static void emit(StringBuilder carry, Consumer<String> lines) {
-        int end = carry.length();
-        if (end > 0 && carry.charAt(end - 1) == '\r') {
-            end--;
-        }
-        if (end > 0) {
-            lines.accept(carry.substring(0, end));
-        }
-        carry.setLength(0);
     }
 }

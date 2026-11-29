@@ -30,26 +30,27 @@ final class UnitSecrets {
 
     static List<Secret> of(RunUnitSpec spec, KubernetesRuntimeConfig config, OwnerReference anchor) {
         String runId = spec.runId();
+        UnitContext unit = new UnitContext(spec, config, anchor);
         List<Secret> secrets = new ArrayList<>();
-        secrets.add(secret(runId, config, anchor, UnitNames.environmentSecret(runId, "fetch"),
+        secrets.add(secret(unit, UnitNames.environmentSecret(runId, "fetch"),
                 spec.environmentBehindFetch(spec.init())));
-        secrets.add(secret(runId, config, anchor, UnitNames.environmentSecret(runId, "agent"),
+        secrets.add(secret(unit, UnitNames.environmentSecret(runId, "agent"),
                 spec.environmentFor(spec.agent())));
-        secrets.add(secret(runId, config, anchor, UnitNames.environmentSecret(runId, "publisher"),
+        secrets.add(secret(unit, UnitNames.environmentSecret(runId, "publisher"),
                 spec.environmentFor(spec.publisher())));
-        secrets.add(secret(runId, config, anchor, UnitNames.environmentSecret(runId, "model"),
+        secrets.add(secret(unit, UnitNames.environmentSecret(runId, "model"),
                 spec.environmentFor(spec.modelProxy())));
 
         // A proxied unit always enforces, whatever mode the spec carries.
         EgressPolicy own = new EgressPolicy(EgressPolicy.Mode.ENFORCE, spec.egress().hosts());
-        secrets.add(secret(runId, config, anchor, UnitNames.environmentSecret(runId, "egress"),
+        secrets.add(secret(unit, UnitNames.environmentSecret(runId, "egress"),
                 proxyEnvironment(own, spec, new TinyproxyConfig.Listener(EgressPolicy.PROXY_PORT, LOOPBACK))));
         EgressPolicy fetch = new EgressPolicy(EgressPolicy.Mode.ENFORCE, spec.fetchHosts());
-        secrets.add(secret(runId, config, anchor, UnitNames.environmentSecret(runId, "fetchproxy"),
+        secrets.add(secret(unit, UnitNames.environmentSecret(runId, "fetchproxy"),
                 proxyEnvironment(fetch, spec, new TinyproxyConfig.Listener(RunUnitSpec.FETCH_PROXY_PORT, null))));
 
         Map<String, String> files = spec.inputs() == null ? Map.of() : spec.inputs().files();
-        secrets.add(secret(runId, config, anchor, UnitNames.inputsSecret(runId), files));
+        secrets.add(secret(unit, UnitNames.inputsSecret(runId), files));
         return List.copyOf(secrets);
     }
 
@@ -61,8 +62,7 @@ final class UnitSecrets {
         return environment;
     }
 
-    private static Secret secret(String runId, KubernetesRuntimeConfig config, OwnerReference anchor, String name,
-                                 Map<String, String> entries) {
+    private static Secret secret(UnitContext unit, String name, Map<String, String> entries) {
         Map<String, String> data = new LinkedHashMap<>();
         for (Map.Entry<String, String> entry : entries.entrySet()) {
             data.put(entry.getKey(),
@@ -71,9 +71,9 @@ final class UnitSecrets {
         return new SecretBuilder()
                 .withNewMetadata()
                 .withName(name)
-                .withNamespace(config.namespace())
-                .withLabels(UnitNames.labels(runId, SECRET_ROLE))
-                .withOwnerReferences(anchor)
+                .withNamespace(unit.namespace())
+                .withLabels(UnitNames.labels(unit.runId(), SECRET_ROLE))
+                .withOwnerReferences(unit.anchor())
                 .endMetadata()
                 .withType("Opaque")
                 .withImmutable(true)

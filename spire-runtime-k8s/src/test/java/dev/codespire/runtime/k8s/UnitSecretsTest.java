@@ -52,6 +52,10 @@ class UnitSecretsTest {
                 .orElseThrow(() -> new AssertionError("no Secret " + name));
     }
 
+    private static List<String> names(List<Secret> secrets) {
+        return secrets.stream().map(secret -> secret.getMetadata().getName()).toList();
+    }
+
     private static String value(Secret secret, String key) {
         String encoded = secret.getData().get(key);
         return encoded == null ? null : new String(Base64.getDecoder().decode(encoded), StandardCharsets.UTF_8);
@@ -67,6 +71,10 @@ class UnitSecretsTest {
     @Test
     void everyContainerGetsItsOwnSecretAndNoValueAppearsTwice() {
         List<Secret> secrets = UnitSecrets.of(spec(), CONFIG, ANCHOR);
+        // Each credential is where it belongs, so the loop below is not over an empty or partial list.
+        assertEquals(UnitNames.secretNames(RUN), names(secrets));
+        assertEquals(FETCH_TOKEN, value(named(secrets, UnitNames.environmentSecret(RUN, "fetch")), "TEST_TOKEN"));
+        assertEquals(MODEL_SECRET, value(named(secrets, UnitNames.environmentSecret(RUN, "model")), "TEST_REAL_KEY"));
         for (Secret secret : secrets) {
             String name = secret.getMetadata().getName();
             assertEquals(name.equals(UnitNames.environmentSecret(RUN, "fetch")),
@@ -135,7 +143,9 @@ class UnitSecretsTest {
 
     @Test
     void everySecretIsOwnedByTheAnchorAndCarriesTheUnitLabel() {
-        for (Secret secret : UnitSecrets.of(spec(), CONFIG, ANCHOR)) {
+        List<Secret> secrets = UnitSecrets.of(spec(), CONFIG, ANCHOR);
+        assertEquals(UnitNames.secretNames(RUN), names(secrets));
+        for (Secret secret : secrets) {
             assertEquals(List.of(ANCHOR), secret.getMetadata().getOwnerReferences());
             assertEquals(UnitNames.digest(RUN), secret.getMetadata().getLabels().get(UnitNames.UNIT_LABEL));
             assertEquals("Opaque", secret.getType());

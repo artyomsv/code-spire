@@ -20,22 +20,37 @@ import java.util.function.Consumer;
  */
 final class Attachments {
 
+    /** A followed log and how to close it; {@code close} runs at most once, on its own thread. */
+    record LogStream(InputStream log, Runnable close) {
+    }
+
     private final ConcurrentHashMap<String, Set<Attachment>> open = new ConcurrentHashMap<>();
 
     /**
-     * Delivers the lines of {@code log} until it ends, it is closed through {@link #closeAll}, or the calling thread
-     * is interrupted. {@code close} closes the stream; it runs at most once, on its own thread, so neither a cancel
-     * nor an interrupted caller waits for it.
+     * Runs whose attachments were closed. A follow that registers after {@link #closeAll} (the stream was opened
+     * before the close and registered after it) finds the run here and ends at once.
      */
-    void follow(String runId, InputStream log, Runnable close, Consumer<String> lines) {
-        Attachment attachment = new Attachment(close);
+    private final Set<String> closedRuns = ConcurrentHashMap.newKeySet();
+
+    /**
+     * Delivers the lines of the stream until it ends, it is closed through {@link #closeAll}, or the calling thread
+     * is interrupted. Its close runs at most once, on its own thread, so neither a cancel nor an interrupted caller
+     * waits for it.
+     */
+    void follow(String runId, LogStream stream, Consumer<String> lines) {
+        Attachment attachment = new Attachment(stream.close());
         open.compute(runId, (id, held) -> {
             Set<Attachment> set = held == null ? ConcurrentHashMap.newKeySet() : held;
             set.add(attachment);
             return set;
         });
         try {
-            read(log, lines, attachment);
+            // Checked after registering, and closeAll marks before it removes: one of the two always sees the other.
+            if (closedRuns.contains(runId)) {
+                attachment.close();
+                return;
+            }
+            read(stream.log(), lines, attachment);
         } finally {
             open.computeIfPresent(runId, (id, held) -> {
                 held.remove(attachment);
@@ -44,8 +59,9 @@ final class Attachments {
         }
     }
 
-    /** Ends every open {@link #follow} of the run. */
+    /** Ends every open {@link #follow} of the run, and every one that registers later, until {@link #forget}. */
     void closeAll(String runId) {
+        closedRuns.add(runId);
         Set<Attachment> held = open.remove(runId);
         if (held == null) {
             return;
@@ -53,6 +69,11 @@ final class Attachments {
         for (Attachment attachment : held) {
             attachment.close();
         }
+    }
+
+    /** The run's unit is gone: its closed mark is no longer needed. */
+    void forget(String runId) {
+        closedRuns.remove(runId);
     }
 
     int openCount(String runId) {

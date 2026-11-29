@@ -77,7 +77,7 @@ class AttachmentsTest {
         Follower(Attachments attachments, BlockingLog log) {
             thread = Thread.ofPlatform().start(() -> {
                 try {
-                    attachments.follow(RUN, log, log::close, line -> { });
+                    attachments.follow(RUN, new Attachments.LogStream(log, log::close), line -> { });
                 } catch (RuntimeException e) {
                     thrown.set(e);
                 }
@@ -105,7 +105,7 @@ class AttachmentsTest {
         List<String> lines = new CopyOnWriteArrayList<>();
         InputStream log = new ByteArrayInputStream("TEST-one\nTEST-two\n".getBytes(StandardCharsets.UTF_8));
 
-        new Attachments().follow(RUN, log, () -> { }, lines::add);
+        new Attachments().follow(RUN, new Attachments.LogStream(log, () -> { }), lines::add);
 
         assertEquals(List.of("TEST-one", "TEST-two"), lines);
     }
@@ -195,7 +195,8 @@ class AttachmentsTest {
             }
         };
         List<String> lines = new CopyOnWriteArrayList<>();
-        Thread follower = Thread.ofPlatform().start(() -> attachments.follow(RUN, late, () -> { }, lines::add));
+        Thread follower = Thread.ofPlatform().start(
+                () -> attachments.follow(RUN, new Attachments.LogStream(late, () -> { }), lines::add));
         awaitOpen(attachments);
 
         attachments.closeAll(RUN);
@@ -204,6 +205,33 @@ class AttachmentsTest {
 
         assertTrue(readerDone.await(PROMPTLY.toSeconds(), TimeUnit.SECONDS), "the reader never read the late line");
         assertEquals(List.of(), lines, "a line reached the consumer after follow returned");
+    }
+
+    @Test
+    void aFollowThatRegistersAfterCloseAllEndsAtOnceAndClosesItsStream() throws InterruptedException {
+        // attach opens the log before follow registers it: a cancel between the two must still end the follow.
+        Attachments attachments = new Attachments();
+        attachments.closeAll(RUN);
+        BlockingLog log = new BlockingLog();
+        Follower follower = new Follower(attachments, log);
+
+        assertTrue(follower.endsPromptly(), "a follow that registered after the close read on");
+        assertTrue(log.closed.await(PROMPTLY.toSeconds(), TimeUnit.SECONDS), "its stream was left open");
+        assertNull(follower.thrown.get());
+        assertEquals(0, attachments.openCount(RUN));
+    }
+
+    @Test
+    void aForgottenRunIsFollowedAgain() {
+        Attachments attachments = new Attachments();
+        attachments.closeAll(RUN);
+        attachments.forget(RUN);
+        List<String> lines = new CopyOnWriteArrayList<>();
+        InputStream log = new ByteArrayInputStream("TEST-again\n".getBytes(StandardCharsets.UTF_8));
+
+        attachments.follow(RUN, new Attachments.LogStream(log, () -> { }), lines::add);
+
+        assertEquals(List.of("TEST-again"), lines);
     }
 
     @Test
@@ -217,7 +245,7 @@ class AttachmentsTest {
         AtomicReference<RuntimeException> thrown = new AtomicReference<>();
 
         try {
-            new Attachments().follow(RUN, broken, () -> { }, line -> { });
+            new Attachments().follow(RUN, new Attachments.LogStream(broken, () -> { }), line -> { });
         } catch (RuntimeException e) {
             thrown.set(e);
         }

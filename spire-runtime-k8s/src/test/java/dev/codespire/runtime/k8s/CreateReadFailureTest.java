@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 
 import java.net.http.HttpClient;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -51,7 +52,7 @@ class CreateReadFailureTest {
                 .andReturn(201, new PodBuilder().withNewMetadata().withName("TEST").endMetadata().build())
                 .always();
         server.expect().get().withPath(path("pods") + "/" + UnitNames.proxyPod(RUN))
-                .andReturn(403, new StatusBuilder().withCode(403).withMessage("TEST forbidden").build())
+                .andReturn(403, new StatusBuilder().withCode(403).withReason("Forbidden").withMessage("TEST forbidden").build())
                 .always();
         KubernetesRunRuntime runtime = new KubernetesRunRuntime(client, PodFixtures.CONFIG,
                 new RegistryImageReader(HttpClient.newHttpClient(), null));
@@ -59,5 +60,9 @@ class CreateReadFailureTest {
         UnitNotStartedException failed = assertThrows(UnitNotStartedException.class, () -> runtime.create(TestUnits.proxiedReview(RUN)));
 
         assertTrue(failed.detail().startsWith("could not read the pod " + UnitNames.proxyPod(RUN)), failed.detail());
+        // The client's own message carries the API server's URL, the request and the Status: none of it is stored.
+        assertTrue(failed.detail().endsWith("the API server answered 403 (Forbidden)"), failed.detail());
+        assertFalse(failed.detail().contains("TEST forbidden"), failed.detail());
+        assertFalse(failed.detail().contains("http"), failed.detail());
     }
 }

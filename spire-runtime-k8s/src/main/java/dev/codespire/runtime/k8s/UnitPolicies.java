@@ -36,6 +36,12 @@ final class UnitPolicies {
 
     private static final String NAMESPACE_NAME_LABEL = "kubernetes.io/metadata.name";
 
+    private static final int DNS_PORT = 53;
+
+    private static final List<Integer> WEB_PORTS = List.of(443, 80);
+
+    private static final String ANY_ADDRESS = "0.0.0.0/0";
+
     private UnitPolicies() {
     }
 
@@ -61,35 +67,12 @@ final class UnitPolicies {
 
     static NetworkPolicy proxy(String runId, KubernetesRuntimeConfig config, OwnerReference anchor) {
         List<NetworkPolicyEgressRule> egress = new ArrayList<>();
-
-        NetworkPolicyPeerBuilder dns = new NetworkPolicyPeerBuilder()
-                .withNamespaceSelector(new LabelSelectorBuilder()
-                        .withMatchLabels(Map.of(NAMESPACE_NAME_LABEL, config.dnsNamespace())).build());
-        if (!config.dnsLabels().isEmpty()) {
-            dns.withPodSelector(new LabelSelectorBuilder().withMatchLabels(config.dnsLabels()).build());
-        }
-        List<NetworkPolicyPort> dnsPorts = new ArrayList<>();
-        dnsPorts.addAll(ports("UDP", List.of(53)));
-        dnsPorts.addAll(ports("TCP", List.of(53)));
-        egress.add(new NetworkPolicyEgressRuleBuilder().withTo(dns.build()).withPorts(dnsPorts).build());
-
-        List<String> except = new ArrayList<>(PRIVATE_RANGES);
-        except.addAll(config.extraDeniedCidrs());
-        egress.add(new NetworkPolicyEgressRuleBuilder()
-                .withTo(new NetworkPolicyPeerBuilder()
-                        .withIpBlock(new IPBlockBuilder().withCidr("0.0.0.0/0").withExcept(except).build())
-                        .build())
-                .withPorts(ports("TCP", List.of(443, 80)))
-                .build());
-
+        egress.add(toDns(config));
+        egress.add(toPublicAddresses(config));
         for (String cidr : config.extraAllowedCidrs()) {
-            egress.add(new NetworkPolicyEgressRuleBuilder()
-                    .withTo(new NetworkPolicyPeerBuilder()
-                            .withIpBlock(new IPBlockBuilder().withCidr(cidr).build()).build())
-                    .withPorts(ports("TCP", List.of(443, 80)))
-                    .build());
+            egress.add(toWeb(new NetworkPolicyPeerBuilder().withIpBlock(new IPBlockBuilder().withCidr(cidr).build())
+                    .build()));
         }
-
         return new NetworkPolicyBuilder()
                 .withNewMetadata()
                 .withName(UnitNames.proxyPolicy(runId))
@@ -107,6 +90,33 @@ final class UnitPolicies {
                 .withEgress(egress)
                 .endSpec()
                 .build();
+    }
+
+    /** The cluster's DNS, over UDP and TCP, in its namespace and, when configured, its pods alone. */
+    private static NetworkPolicyEgressRule toDns(KubernetesRuntimeConfig config) {
+        NetworkPolicyPeerBuilder dns = new NetworkPolicyPeerBuilder()
+                .withNamespaceSelector(new LabelSelectorBuilder()
+                        .withMatchLabels(Map.of(NAMESPACE_NAME_LABEL, config.dnsNamespace())).build());
+        if (!config.dnsLabels().isEmpty()) {
+            dns.withPodSelector(new LabelSelectorBuilder().withMatchLabels(config.dnsLabels()).build());
+        }
+        List<NetworkPolicyPort> dnsPorts = new ArrayList<>();
+        dnsPorts.addAll(ports("UDP", List.of(DNS_PORT)));
+        dnsPorts.addAll(ports("TCP", List.of(DNS_PORT)));
+        return new NetworkPolicyEgressRuleBuilder().withTo(dns.build()).withPorts(dnsPorts).build();
+    }
+
+    /** Every address but the private ranges and the deployment's denied ones. */
+    private static NetworkPolicyEgressRule toPublicAddresses(KubernetesRuntimeConfig config) {
+        List<String> except = new ArrayList<>(PRIVATE_RANGES);
+        except.addAll(config.extraDeniedCidrs());
+        return toWeb(new NetworkPolicyPeerBuilder()
+                .withIpBlock(new IPBlockBuilder().withCidr(ANY_ADDRESS).withExcept(except).build())
+                .build());
+    }
+
+    private static NetworkPolicyEgressRule toWeb(NetworkPolicyPeer peer) {
+        return new NetworkPolicyEgressRuleBuilder().withTo(peer).withPorts(ports("TCP", WEB_PORTS)).build();
     }
 
     private static LabelSelector selector(String runId, String role) {

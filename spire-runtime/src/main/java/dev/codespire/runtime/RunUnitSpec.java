@@ -43,13 +43,15 @@ import java.util.Set;
  * <p><b>How much of it an arm can actually spend differs, and that is why the number lives here.</b>
  * A size-bounded tmpfs is the only enforcement that travels — a write past {@code size=} gets
  * {@code ENOSPC}, identically on Docker Desktop for Windows and macOS (both run a real Linux VM),
- * on native Linux, under rootless Docker and on Kubernetes. {@code --storage-opt size=} is not an
+ * on native Linux and under rootless Docker. {@code --storage-opt size=} is not an
  * option: it needs xfs with pquota, and Docker Desktop is overlay2 on ext4, so it fails at
  * container creation on the machines most developers use.
  *
- * <p>On <b>Kubernetes</b> that covers the whole unit: {@code emptyDir} is a POD volume, so it
- * survives an init container exiting, and {@code medium: Memory} with {@code sizeLimit} bounds the
- * shared workspace as well as {@code /tmp}.
+ * <p>On <b>Kubernetes</b> every volume is a POD {@code emptyDir} (it survives an init container exiting) with
+ * {@code sizeLimit} = {@code diskBytes}. Only the agent's {@code /tmp} is in memory: the workspace and the handoff
+ * are on node disk, as tmpfs pages are charged to the memory limit and a large clone could OOM the publisher. Past
+ * its limit an {@code emptyDir} gives no {@code ENOSPC}: the kubelet evicts the pod, the run ends
+ * {@code SANDBOX_LOST} and its logs are lost (SECURITY.md, RUN-TOPOLOGY.md §9).
  *
  * <p>On <b>Docker</b> it covers {@code /tmp} only, and the reason is measured rather than assumed:
  * a tmpfs-backed local volume is dropped when the last container using it stops. Two containers

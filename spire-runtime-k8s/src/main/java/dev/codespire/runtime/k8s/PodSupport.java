@@ -8,7 +8,6 @@ import io.fabric8.kubernetes.api.model.HostAliasBuilder;
 import io.fabric8.kubernetes.api.model.IntOrString;
 import io.fabric8.kubernetes.api.model.ObjectMeta;
 import io.fabric8.kubernetes.api.model.ObjectMetaBuilder;
-import io.fabric8.kubernetes.api.model.OwnerReference;
 import io.fabric8.kubernetes.api.model.PodSecurityContext;
 import io.fabric8.kubernetes.api.model.PodSecurityContextBuilder;
 import io.fabric8.kubernetes.api.model.Probe;
@@ -33,18 +32,22 @@ final class PodSupport {
     static final String TMP_PATH = "/tmp";
     static final String RESTRICTED_SECCOMP = "RuntimeDefault";
     static final int SEAL_INTERVAL_MILLIS = 250;
+    static final String MEMORY_MEDIUM = "Memory";
 
     private PodSupport() {
     }
 
-    static ObjectMeta metadata(String name, String runId, String role, KubernetesRuntimeConfig config,
-                               OwnerReference anchor) {
+    /** An arm-owned container's image, command and arguments. */
+    record ArmCommand(String image, String command, List<String> arguments) {
+    }
+
+    static ObjectMeta metadata(String name, String role, UnitContext unit) {
         return new ObjectMetaBuilder()
                 .withName(name)
-                .withNamespace(config.namespace())
-                .withLabels(UnitNames.labels(runId, role))
-                .withAnnotations(Map.of(UnitNames.RUN_ID_ANNOTATION, runId))
-                .withOwnerReferences(anchor)
+                .withNamespace(unit.namespace())
+                .withLabels(UnitNames.labels(unit.runId(), role))
+                .withAnnotations(Map.of(UnitNames.RUN_ID_ANNOTATION, unit.runId()))
+                .withOwnerReferences(unit.anchor())
                 .build();
     }
 
@@ -81,14 +84,21 @@ final class PodSupport {
                 .build();
     }
 
+    /** {@link #restrictedWritable()} on a read-only root filesystem. */
+    static SecurityContext restrictedReadOnly() {
+        return restrictedBase().withReadOnlyRootFilesystem(true).build();
+    }
+
     /** No privilege escalation, every capability dropped, the runtime's default seccomp profile. */
-    static SecurityContext restricted(boolean readOnlyRoot) {
+    static SecurityContext restrictedWritable() {
+        return restrictedBase().withReadOnlyRootFilesystem(false).build();
+    }
+
+    private static SecurityContextBuilder restrictedBase() {
         return new SecurityContextBuilder()
                 .withAllowPrivilegeEscalation(false)
-                .withReadOnlyRootFilesystem(readOnlyRoot)
                 .withNewCapabilities().withDrop("ALL").endCapabilities()
-                .withSeccompProfile(new SeccompProfileBuilder().withType(RESTRICTED_SECCOMP).build())
-                .build();
+                .withSeccompProfile(new SeccompProfileBuilder().withType(RESTRICTED_SECCOMP).build());
     }
 
     static List<String> sealArguments(List<String> canaries, String control, KubernetesRuntimeConfig config) {
@@ -111,15 +121,14 @@ final class PodSupport {
     }
 
     /** An arm-owned container: the arm's own image and command, no environment, no mounts. */
-    static ContainerBuilder armOwned(String name, String image, String command, List<String> arguments,
-                                     ResourceRequirements resources) {
+    static ContainerBuilder armOwned(String name, ArmCommand command, ResourceRequirements resources) {
         return new ContainerBuilder()
                 .withName(name)
-                .withImage(pinned(image))
-                .withCommand(command)
-                .withArgs(arguments)
+                .withImage(pinned(command.image()))
+                .withCommand(command.command())
+                .withArgs(command.arguments())
                 .withResources(resources)
-                .withSecurityContext(restricted(false));
+                .withSecurityContext(restrictedWritable());
     }
 
     /** A container from the spec: its argv is the args, its entrypoint (if any) the command. */
@@ -152,18 +161,23 @@ final class PodSupport {
         return builder.withPorts(new ContainerPortBuilder().withContainerPort(port).withProtocol("TCP").build());
     }
 
-    static VolumeMount mount(String volume, String path, boolean readOnly) {
-        return new VolumeMountBuilder().withName(volume).withMountPath(path).withReadOnly(readOnly).build();
+    static VolumeMount readOnlyMount(String volume, String path) {
+        return new VolumeMountBuilder().withName(volume).withMountPath(path).withReadOnly(true).build();
     }
 
-    static Volume emptyDir(String name, boolean inMemory, Quantity sizeLimit) {
-        VolumeBuilder builder = new VolumeBuilder().withName(name);
-        if (inMemory) {
-            builder.withNewEmptyDir().withMedium("Memory").withSizeLimit(sizeLimit).endEmptyDir();
-        } else {
-            builder.withNewEmptyDir().withSizeLimit(sizeLimit).endEmptyDir();
-        }
-        return builder.build();
+    static VolumeMount writableMount(String volume, String path) {
+        return new VolumeMountBuilder().withName(volume).withMountPath(path).withReadOnly(false).build();
+    }
+
+    /** An emptyDir in the node's memory: its size counts against the pod's memory. */
+    static Volume memoryEmptyDir(String name, Quantity sizeLimit) {
+        return new VolumeBuilder().withName(name)
+                .withNewEmptyDir().withMedium(MEMORY_MEDIUM).withSizeLimit(sizeLimit).endEmptyDir().build();
+    }
+
+    /** An emptyDir on the node's disk: past its size limit the kubelet evicts the pod. */
+    static Volume diskEmptyDir(String name, Quantity sizeLimit) {
+        return new VolumeBuilder().withName(name).withNewEmptyDir().withSizeLimit(sizeLimit).endEmptyDir().build();
     }
 
     static HostAlias alias(String address, String... names) {

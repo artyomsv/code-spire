@@ -29,6 +29,9 @@ dependencies {
     implementation("io.fabric8:kubernetes-client")
     // FetchFailureReport reads the clone's JSON failure line; the version comes from the platform.
     implementation("com.fasterxml.jackson.core:jackson-databind")
+    // A warning's context goes into the MDC as fields (observability-and-logging.md). A facade, not a framework: the
+    // fabric8 client logs through it already, and in the run worker it is bound to the JSON log.
+    implementation("org.slf4j:slf4j-api")
 
     // RunRuntimeContract: the rules every arm must obey. Test scope only.
     testImplementation(testFixtures(project(":spire-runtime")))

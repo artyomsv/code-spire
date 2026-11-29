@@ -41,11 +41,10 @@ final class ProxyPod {
 
     static Pod of(RunUnitSpec spec, KubernetesRuntimeConfig config, OwnerReference anchor) {
         Objects.requireNonNull(spec.modelProxy(), "a unit pod pair needs a model proxy");
-        String runId = spec.runId();
+        UnitContext unit = new UnitContext(spec, config, anchor);
         long deadline = deadlineSeconds(spec, config);
         return new PodBuilder()
-                .withMetadata(PodSupport.metadata(UnitNames.proxyPod(runId), runId, UnitPolicies.PROXY_ROLE,
-                        config, anchor))
+                .withMetadata(PodSupport.metadata(UnitNames.proxyPod(spec.runId()), UnitPolicies.PROXY_ROLE, unit))
                 .withNewSpec()
                 .withRestartPolicy("Never")
                 .withAutomountServiceAccountToken(false)
@@ -67,11 +66,21 @@ final class ProxyPod {
         return config.unitStartTimeout().toSeconds() + UnitPod.deadlineSeconds(spec, config) + MARGIN_SECONDS;
     }
 
+    /**
+     * The fetch proxy closes itself this long after the proxy pod starts. The clone starts later: after the unit pod
+     * is created, scheduled, has pulled its images and passed its seal, which create allows the start timeout and
+     * the seal deadline for. So the clone keeps the whole init timeout, the window create waits for it.
+     */
+    static long fetchProxySeconds(KubernetesRuntimeConfig config) {
+        return config.initTimeout().toSeconds() + config.unitStartTimeout().toSeconds()
+                + config.sealDeadline().toSeconds();
+    }
+
     private static Container seal(KubernetesRuntimeConfig config) {
         // The proxy pod's control is cluster DNS; the API service address is allowed to it, so it is no canary here.
         List<String> arguments = PodSupport.sealArguments(config.sealCanaries(), config.dnsAddress(), config);
-        return PodSupport.armOwned(SEAL, config.publisherImage(), PodSupport.SEAL_COMMAND, arguments,
-                ContainerResources.seal()).build();
+        return PodSupport.armOwned(SEAL, new PodSupport.ArmCommand(config.publisherImage(), PodSupport.SEAL_COMMAND,
+                arguments), ContainerResources.seal()).build();
     }
 
     private static Container modelProxy(RunUnitSpec spec) {
@@ -79,10 +88,10 @@ final class ProxyPod {
                 ContainerResources.modelProxy());
         PodSupport.withEnvironmentSecret(builder, UnitNames.environmentSecret(spec.runId(), "model"));
         PodSupport.listening(builder, RunUnitSpec.MODEL_PROXY_PORT)
-                .withSecurityContext(PodSupport.restricted(true))
+                .withSecurityContext(PodSupport.restrictedReadOnly())
                 .withStartupProbe(PodSupport.tcpStartup(RunUnitSpec.MODEL_PROXY_PORT,
                         MODEL_STARTUP_PERIOD_SECONDS, MODEL_STARTUP_FAILURES))
-                .addToVolumeMounts(PodSupport.mount("tmp-model", PodSupport.TMP_PATH, false));
+                .addToVolumeMounts(PodSupport.writableMount("tmp-model", PodSupport.TMP_PATH));
         return builder.build();
     }
 
@@ -92,34 +101,34 @@ final class ProxyPod {
                 .withName(EGRESS_PROXY)
                 .withImage(PodSupport.pinned(config.egressImage()))
                 .withResources(ContainerResources.smallProxy())
-                .withSecurityContext(PodSupport.restricted(true))
+                .withSecurityContext(PodSupport.restrictedReadOnly())
                 .withStartupProbe(PodSupport.tcpStartup(EgressPolicy.PROXY_PORT,
                         EGRESS_STARTUP_PERIOD_SECONDS, EGRESS_STARTUP_FAILURES))
-                .addToVolumeMounts(PodSupport.mount("tmp-egress", PodSupport.TMP_PATH, false));
+                .addToVolumeMounts(PodSupport.writableMount("tmp-egress", PodSupport.TMP_PATH));
         PodSupport.withEnvironmentSecret(builder, UnitNames.environmentSecret(spec.runId(), "egress"));
         return PodSupport.listening(builder, EgressPolicy.PROXY_PORT).build();
     }
 
     private static Container fetchProxy(RunUnitSpec spec, KubernetesRuntimeConfig config) {
         List<String> command = List.of(FETCH_PROXY_COMMAND, String.valueOf(RunUnitSpec.FETCH_CLOSE_PORT),
-                String.valueOf(config.initTimeout().toSeconds()));
+                String.valueOf(fetchProxySeconds(config)));
         ContainerBuilder builder = new ContainerBuilder()
                 .withName(FETCH_PROXY)
                 .withImage(PodSupport.pinned(config.egressImage()))
                 .withCommand(command)
                 .withResources(ContainerResources.smallProxy())
-                .withSecurityContext(PodSupport.restricted(true))
+                .withSecurityContext(PodSupport.restrictedReadOnly())
                 // Init clones through it as soon as the unit pod starts, so create waits until it listens.
                 .withStartupProbe(PodSupport.tcpStartup(RunUnitSpec.FETCH_PROXY_PORT,
                         EGRESS_STARTUP_PERIOD_SECONDS, EGRESS_STARTUP_FAILURES))
-                .addToVolumeMounts(PodSupport.mount("tmp-fetch", PodSupport.TMP_PATH, false));
+                .addToVolumeMounts(PodSupport.writableMount("tmp-fetch", PodSupport.TMP_PATH));
         PodSupport.withEnvironmentSecret(builder, UnitNames.environmentSecret(spec.runId(), "fetchproxy"));
         return PodSupport.listening(builder, RunUnitSpec.FETCH_PROXY_PORT).build();
     }
 
     private static List<Volume> tmpVolumes() {
-        return List.of(PodSupport.emptyDir("tmp-model", true, TMP_SIZE),
-                PodSupport.emptyDir("tmp-egress", true, TMP_SIZE),
-                PodSupport.emptyDir("tmp-fetch", true, TMP_SIZE));
+        return List.of(PodSupport.memoryEmptyDir("tmp-model", TMP_SIZE),
+                PodSupport.memoryEmptyDir("tmp-egress", TMP_SIZE),
+                PodSupport.memoryEmptyDir("tmp-fetch", TMP_SIZE));
     }
 }

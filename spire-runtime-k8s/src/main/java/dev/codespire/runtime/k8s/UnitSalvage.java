@@ -55,17 +55,23 @@ final class UnitSalvage {
                 lastError = unreadable;
             }
             if (System.nanoTime() - started > limit.toNanos()) {
-                return lastError != null
-                        ? Finalization.faulted("the unit pod " + name + " could not be read until " + limit
-                                + " had passed: " + lastError.getMessage())
-                        : Finalization.faulted("the unit pod " + name + " did not end within " + limit
-                                + "; it is left running for inspection");
+                return timedOut(name, limit, lastError);
             }
             if (!pause()) {
                 return Finalization.faulted("interrupted while waiting for the unit pod " + name
                         + " to end; it is left running for inspection");
             }
         }
+    }
+
+    /** Names the API server's answer by code and reason only: its raw message carries the server's URL and path. */
+    private static Finalization timedOut(String name, Duration limit, KubernetesClientException lastErrorOrNull) {
+        if (lastErrorOrNull != null) {
+            return Finalization.faulted("the unit pod " + name + " could not be read until " + limit
+                    + " had passed: " + ApiServerFault.describe(lastErrorOrNull));
+        }
+        return Finalization.faulted("the unit pod " + name + " did not end within " + limit
+                + "; it is left running for inspection");
     }
 
     /** Best effort: the proxy pod only adds a note to the outcome. */

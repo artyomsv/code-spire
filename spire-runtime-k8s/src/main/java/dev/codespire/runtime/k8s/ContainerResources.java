@@ -18,15 +18,15 @@ final class ContainerResources {
 
     /** The seal and the fetch-closed check, each a JVM start. */
     static ResourceRequirements seal() {
-        return of("50m", "64Mi", "500m", "256Mi");
+        return of(new Sizes("50m", "64Mi"), new Sizes("500m", "256Mi"));
     }
 
     static ResourceRequirements fetch() {
-        return of("250m", "256Mi", "2", "1Gi");
+        return of(new Sizes("250m", "256Mi"), new Sizes("2", "1Gi"));
     }
 
     static ResourceRequirements publisher() {
-        return of("50m", "128Mi", "500m", "512Mi");
+        return of(new Sizes("50m", "128Mi"), new Sizes("500m", "512Mi"));
     }
 
     /**
@@ -39,7 +39,8 @@ final class ContainerResources {
         Quantity memoryLimit = new Quantity(String.valueOf(spec.memoryBytes()));
         Quantity cpuRequest = smaller(new Quantity(config.agentRequestCpu()), cpuLimit);
         Quantity memoryRequest = smaller(new Quantity(config.agentRequestMemory()), memoryLimit);
-        return of(cpuRequest.toString(), memoryRequest.toString(), cpuLimit.toString(), memoryLimit.toString());
+        return of(new Sizes(cpuRequest.toString(), memoryRequest.toString()),
+                new Sizes(cpuLimit.toString(), memoryLimit.toString()));
     }
 
     private static Quantity smaller(Quantity request, Quantity limit) {
@@ -48,21 +49,24 @@ final class ContainerResources {
     }
 
     static ResourceRequirements modelProxy() {
-        return of("50m", "128Mi", "500m", "192Mi");
+        return of(new Sizes("50m", "128Mi"), new Sizes("500m", "192Mi"));
     }
 
     /** The egress proxy and the fetch proxy. */
     static ResourceRequirements smallProxy() {
-        return of("25m", "16Mi", "500m", "64Mi");
+        return of(new Sizes("25m", "16Mi"), new Sizes("500m", "64Mi"));
     }
 
-    private static ResourceRequirements of(String requestCpu, String requestMemory,
-                                           String limitCpu, String limitMemory) {
+    /** A CPU and a memory quantity, as Kubernetes writes them ("250m", "256Mi"). */
+    private record Sizes(String cpu, String memory) {
+    }
+
+    private static ResourceRequirements of(Sizes request, Sizes limit) {
         return new ResourceRequirementsBuilder()
-                .addToRequests("cpu", new Quantity(requestCpu))
-                .addToRequests("memory", new Quantity(requestMemory))
-                .addToLimits("cpu", new Quantity(limitCpu))
-                .addToLimits("memory", new Quantity(limitMemory))
+                .addToRequests("cpu", new Quantity(request.cpu()))
+                .addToRequests("memory", new Quantity(request.memory()))
+                .addToLimits("cpu", new Quantity(limit.cpu()))
+                .addToLimits("memory", new Quantity(limit.memory()))
                 .build();
     }
 }

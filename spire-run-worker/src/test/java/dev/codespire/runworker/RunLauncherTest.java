@@ -822,7 +822,7 @@ class RunLauncherTest {
 
     @Test
     void aUnitThatDidNotStartIsRuntimeUnavailableWithItsDetail() {
-        runtime.createFails = new dev.codespire.runtime.UnitNotStartedException("TEST-not-started", false);
+        runtime.createFails = dev.codespire.runtime.UnitNotStartedException.runtime("TEST-not-started");
 
         RunResult.RunFailed failed = assertInstanceOf(RunResult.RunFailed.class, launcher.launch(COMMAND, RunObserver.IGNORING));
 
@@ -832,7 +832,7 @@ class RunLauncherTest {
 
     @Test
     void aUnitWhoseImageCouldNotBePulledIsImageUnavailable() {
-        runtime.createFails = new dev.codespire.runtime.UnitNotStartedException("TEST-image-missing", true);
+        runtime.createFails = dev.codespire.runtime.UnitNotStartedException.imageProblem("TEST-image-missing");
 
         RunResult.RunFailed failed = assertInstanceOf(RunResult.RunFailed.class, launcher.launch(COMMAND, RunObserver.IGNORING));
 

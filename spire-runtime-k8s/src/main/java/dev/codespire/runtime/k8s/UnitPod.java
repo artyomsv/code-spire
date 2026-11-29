@@ -5,7 +5,6 @@ import dev.codespire.runtime.Mount;
 import dev.codespire.runtime.RunUnitSpec;
 import io.fabric8.kubernetes.api.model.Container;
 import io.fabric8.kubernetes.api.model.ContainerBuilder;
-import io.fabric8.kubernetes.api.model.OwnerReference;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.PodBuilder;
 import io.fabric8.kubernetes.api.model.Quantity;
@@ -44,12 +43,12 @@ final class UnitPod {
     private UnitPod() {
     }
 
-    static Pod of(RunUnitSpec spec, KubernetesRuntimeConfig config, OwnerReference anchor, String proxyPodIp) {
-        String runId = spec.runId();
+    static Pod of(UnitContext unit, String proxyPodIp) {
+        RunUnitSpec spec = unit.spec();
+        KubernetesRuntimeConfig config = unit.config();
         long deadline = deadlineSeconds(spec, config);
         return new PodBuilder()
-                .withMetadata(PodSupport.metadata(UnitNames.unitPod(runId), runId, UnitPolicies.UNIT_ROLE,
-                        config, anchor))
+                .withMetadata(PodSupport.metadata(UnitNames.unitPod(spec.runId()), UnitPolicies.UNIT_ROLE, unit))
                 .withNewSpec()
                 .withRestartPolicy("Never")
                 .withAutomountServiceAccountToken(false)
@@ -82,14 +81,14 @@ final class UnitPod {
         // Required by the config (M5-FR-47), so it is always here.
         canaries.add(config.apiCanary());
         String control = RunUnitSpec.MODEL_PROXY_ALIAS + ":" + RunUnitSpec.MODEL_PROXY_PORT;
-        return PodSupport.armOwned(SEAL, config.publisherImage(), PodSupport.SEAL_COMMAND,
-                PodSupport.sealArguments(canaries, control, config), ContainerResources.seal()).build();
+        return PodSupport.armOwned(SEAL, new PodSupport.ArmCommand(config.publisherImage(), PodSupport.SEAL_COMMAND,
+                PodSupport.sealArguments(canaries, control, config)), ContainerResources.seal()).build();
     }
 
     private static Container fetch(RunUnitSpec spec) {
         ContainerBuilder builder = PodSupport.fromSpec(FETCH, spec.init(), ContainerResources.fetch())
-                .withSecurityContext(PodSupport.restricted(false))
-                .withVolumeMounts(mountsOf(spec, spec.init(), true));
+                .withSecurityContext(PodSupport.restrictedWritable())
+                .withVolumeMounts(initMountsOf(spec));
         return PodSupport.withEnvironmentSecret(builder, UnitNames.environmentSecret(spec.runId(), "fetch")).build();
     }
 
@@ -100,8 +99,8 @@ final class UnitPod {
                 "--target", proxy + ":" + RunUnitSpec.FETCH_PROXY_PORT,
                 "--refusals", String.valueOf(FETCH_CLOSED_REFUSALS),
                 "--deadline-s", String.valueOf(FETCH_CLOSED_DEADLINE_SECONDS));
-        return PodSupport.armOwned(FETCH_CLOSED, config.publisherImage(), FETCH_CLOSED_COMMAND, arguments,
-                ContainerResources.seal()).build();
+        return PodSupport.armOwned(FETCH_CLOSED, new PodSupport.ArmCommand(config.publisherImage(),
+                FETCH_CLOSED_COMMAND, arguments), ContainerResources.seal()).build();
     }
 
     /** A native sidecar: an init container that restarts always and so runs beside the agent until the pod ends. */
@@ -112,17 +111,17 @@ final class UnitPod {
         ContainerBuilder builder = PodSupport.fromSpec(PUBLISHER, publisher, ContainerResources.publisher())
                 .withArgs(arguments)
                 .withRestartPolicy("Always")
-                .withSecurityContext(PodSupport.restricted(false))
-                .withVolumeMounts(mountsOf(spec, publisher, false));
+                .withSecurityContext(PodSupport.restrictedWritable())
+                .withVolumeMounts(mountsOf(publisher));
         return PodSupport.withEnvironmentSecret(builder,
                 UnitNames.environmentSecret(spec.runId(), "publisher")).build();
     }
 
     private static Container agent(RunUnitSpec spec, KubernetesRuntimeConfig config) {
-        List<VolumeMount> mounts = new ArrayList<>(mountsOf(spec, spec.agent(), false));
-        mounts.add(PodSupport.mount(AGENT_TMP_VOLUME, PodSupport.TMP_PATH, false));
+        List<VolumeMount> mounts = new ArrayList<>(mountsOf(spec.agent()));
+        mounts.add(PodSupport.writableMount(AGENT_TMP_VOLUME, PodSupport.TMP_PATH));
         ContainerBuilder builder = PodSupport.fromSpec(AGENT, spec.agent(), ContainerResources.agent(spec, config))
-                .withSecurityContext(PodSupport.restricted(false))
+                .withSecurityContext(PodSupport.restrictedWritable())
                 .withVolumeMounts(mounts);
         return PodSupport.withEnvironmentSecret(builder, UnitNames.environmentSecret(spec.runId(), "agent")).build();
     }
@@ -131,16 +130,27 @@ final class UnitPod {
      * Init's inputs mount is an empty directory: the clone never reads inputs, and the arm delivers the files as a
      * Secret the agent alone mounts.
      */
-    private static List<VolumeMount> mountsOf(RunUnitSpec spec, ContainerSpec container, boolean isInit) {
+    private static List<VolumeMount> initMountsOf(RunUnitSpec spec) {
         List<VolumeMount> mounts = new ArrayList<>();
-        for (Mount mount : container.mounts()) {
-            String volume = mount.volume();
-            if (isInputs(spec, volume) && isInit) {
-                volume = volume + INIT_INPUTS_SUFFIX;
-            }
-            mounts.add(PodSupport.mount(volume, mount.path(), mount.readOnly()));
+        for (Mount mount : spec.init().mounts()) {
+            String volume = isInputs(spec, mount.volume()) ? mount.volume() + INIT_INPUTS_SUFFIX : mount.volume();
+            mounts.add(volumeMount(volume, mount));
         }
         return mounts;
+    }
+
+    private static List<VolumeMount> mountsOf(ContainerSpec container) {
+        List<VolumeMount> mounts = new ArrayList<>();
+        for (Mount mount : container.mounts()) {
+            mounts.add(volumeMount(mount.volume(), mount));
+        }
+        return mounts;
+    }
+
+    private static VolumeMount volumeMount(String volume, Mount mount) {
+        return mount.readOnly()
+                ? PodSupport.readOnlyMount(volume, mount.path())
+                : PodSupport.writableMount(volume, mount.path());
     }
 
     private static boolean isInputs(RunUnitSpec spec, String volume) {
@@ -151,13 +161,13 @@ final class UnitPod {
         Quantity size = new Quantity(String.valueOf(spec.diskBytes()));
         List<Volume> volumes = new ArrayList<>();
         for (String name : sharedVolumeNames(spec)) {
-            volumes.add(PodSupport.emptyDir(name, false, size));
+            volumes.add(PodSupport.diskEmptyDir(name, size));
         }
         if (spec.inputs() != null) {
-            volumes.add(PodSupport.emptyDir(spec.inputs().volume() + INIT_INPUTS_SUFFIX, false, size));
+            volumes.add(PodSupport.diskEmptyDir(spec.inputs().volume() + INIT_INPUTS_SUFFIX, size));
             volumes.add(inputsSecretVolume(spec));
         }
-        volumes.add(PodSupport.emptyDir(AGENT_TMP_VOLUME, true, size));
+        volumes.add(PodSupport.memoryEmptyDir(AGENT_TMP_VOLUME, size));
         return volumes;
     }
 

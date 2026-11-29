@@ -11,21 +11,16 @@ import dev.codespire.runtime.RunUnitSpec;
 import dev.codespire.runtime.RuntimeCapabilities;
 import dev.codespire.runtime.RuntimeType;
 import io.fabric8.kubernetes.api.model.ConfigMap;
-import io.fabric8.kubernetes.api.model.ConfigMapBuilder;
 import io.fabric8.kubernetes.api.model.OwnerReference;
-import io.fabric8.kubernetes.api.model.OwnerReferenceBuilder;
 import io.fabric8.kubernetes.api.model.Secret;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.KubernetesClientException;
 import io.fabric8.kubernetes.client.dsl.LogWatch;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.HttpURLConnection;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Consumer;
@@ -33,20 +28,18 @@ import java.util.function.Consumer;
 /**
  * The Kubernetes arm of {@link RunRuntime}: a review unit as two pods under default-deny network policy
  * (docs/superpowers/specs/2026-11-28-m5-kubernetes-review-runtime-design.md). Every object is created in the one
- * configured namespace and owned by the unit's anchor ConfigMap.
+ * configured namespace and owned by the unit's anchor ConfigMap ({@link UnitAnchor}).
  */
 public final class KubernetesRunRuntime implements RunRuntime {
 
-    static final String ANCHOR_ROLE = "anchor";
+    static final String ANCHOR_ROLE = UnitAnchor.ROLE;
 
-    static final String WALL_CLOCK_ANNOTATION = "dev.codespire/wall-clock-seconds";
+    static final String WALL_CLOCK_ANNOTATION = UnitAnchor.WALL_CLOCK_ANNOTATION;
 
     /** The unit pod's termination grace plus a margin for the last log read. */
     static final Duration DRAIN_WINDOW = Duration.ofSeconds(60);
 
     static final String REVIEWS_ONLY = "kubernetes_reviews_only";
-
-    private static final System.Logger LOG = System.getLogger(KubernetesRunRuntime.class.getName());
 
     /** The Docker arm's stop grace. */
     static final Duration STOP_GRACE = Duration.ofSeconds(5);
@@ -58,6 +51,8 @@ public final class KubernetesRunRuntime implements RunRuntime {
     private final KubernetesRuntimeConfig config;
 
     private final RegistryImageReader images;
+
+    private final UnitAnchor anchors;
 
     private final UnitStart start;
 
@@ -71,6 +66,7 @@ public final class KubernetesRunRuntime implements RunRuntime {
         this.client = Objects.requireNonNull(client, "client");
         this.config = Objects.requireNonNull(config, "config");
         this.images = Objects.requireNonNull(images, "images");
+        this.anchors = new UnitAnchor(client, config.namespace());
         this.start = new UnitStart(client, config);
         this.teardown = new UnitTeardown(client, config.namespace());
         this.unitSalvage = new UnitSalvage(client, config, DRAIN_WINDOW);
@@ -98,23 +94,36 @@ public final class KubernetesRunRuntime implements RunRuntime {
     @Override
     public RunHandle create(RunUnitSpec spec) {
         String runId = spec.runId();
-        Optional<String> refusal = UnitRefusals.of(spec);
-        if (refusal.isPresent()) {
-            throw new UnitRefusedException(runId, refusal.get());
-        }
-        OwnerReference anchor = createAnchor(spec);
+        UnitRefusals.of(spec).ifPresent(reason -> {
+            throw new UnitRefusedException(runId, reason);
+        });
+        OwnerReference anchor = anchors.create(spec);
         try {
             createObjects(spec, anchor);
             startUnit(spec, anchor);
         } catch (RuntimeException failed) {
-            // Whatever failed, a pod left behind may still start a paid agent, or hold the model credential, with
-            // nobody attached to stop it, and a Secret left behind holds a credential. The anchor stays, so the unit
-            // is discoverable.
-            teardown.stopPods(runId, failed);
+            stopAfterFailedCreate(runId, failed);
             throw failed;
         }
         dropFetchSecret(runId);
         return new RunHandle(runId, UnitNames.anchor(runId));
+    }
+
+    /**
+     * Whatever failed, a pod left behind may still start a paid agent, or hold the model credential, with nobody
+     * attached to stop it, and a Secret left behind holds a credential. The anchor stays, so the unit is
+     * discoverable. An interrupted create still deletes: fabric8's blocking calls fail at once on an interrupted
+     * thread, so the flag is cleared for the deletes and set again after them.
+     */
+    private void stopAfterFailedCreate(String runId, RuntimeException failed) {
+        boolean interrupted = Thread.interrupted();
+        try {
+            teardown.stopPods(runId, failed);
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
     }
 
     private void createObjects(RunUnitSpec spec, OwnerReference anchor) {
@@ -133,13 +142,14 @@ public final class KubernetesRunRuntime implements RunRuntime {
         String runId = spec.runId();
         String proxyIp = start.awaitProxies(runId);
         if (teardown.isCancelled(runId)) {
-            throw new UnitNotStartedException(CANCELLED_BEFORE_START, false);
+            throw UnitNotStartedException.runtime(CANCELLED_BEFORE_START);
         }
-        client.pods().inNamespace(config.namespace()).resource(UnitPod.of(spec, config, anchor, proxyIp)).create();
+        client.pods().inNamespace(config.namespace())
+                .resource(UnitPod.of(new UnitContext(spec, config, anchor), proxyIp)).create();
         start.awaitAgent(runId);
         // A cancel that marked the anchor while the agent started finds no unit pod to stop if this returned.
         if (teardown.isCancelled(runId)) {
-            throw new UnitNotStartedException(CANCELLED_BEFORE_START, false);
+            throw UnitNotStartedException.runtime(CANCELLED_BEFORE_START);
         }
     }
 
@@ -155,40 +165,6 @@ public final class KubernetesRunRuntime implements RunRuntime {
         }
     }
 
-    /** An existing anchor is an error: a redelivered command is stopped earlier, and nothing here is adopted. */
-    private OwnerReference createAnchor(RunUnitSpec spec) {
-        String runId = spec.runId();
-        Map<String, String> annotations = new LinkedHashMap<>();
-        annotations.put(UnitNames.RUN_ID_ANNOTATION, runId);
-        annotations.put(WALL_CLOCK_ANNOTATION, String.valueOf(spec.wallClock().toSeconds()));
-        ConfigMap anchor = new ConfigMapBuilder()
-                .withNewMetadata()
-                .withName(UnitNames.anchor(runId))
-                .withNamespace(config.namespace())
-                .withLabels(UnitNames.labels(runId, ANCHOR_ROLE))
-                .withAnnotations(annotations)
-                .endMetadata()
-                .build();
-        ConfigMap created;
-        try {
-            created = client.configMaps().inNamespace(config.namespace()).resource(anchor).create();
-        } catch (KubernetesClientException e) {
-            if (e.getCode() == HttpURLConnection.HTTP_CONFLICT) {
-                throw new IllegalStateException("the unit " + UnitNames.anchor(runId) + " of run " + runId
-                        + " already exists in namespace " + config.namespace() + "; a unit is never adopted", e);
-            }
-            throw e;
-        }
-        return new OwnerReferenceBuilder()
-                .withApiVersion("v1")
-                .withKind("ConfigMap")
-                .withName(created.getMetadata().getName())
-                .withUid(created.getMetadata().getUid())
-                .withController(true)
-                .withBlockOwnerDeletion(true)
-                .build();
-    }
-
     /**
      * Follows the container's log from its start and returns when the stream ends, as the Docker arm does. It also
      * returns when the unit is cancelled or destroyed, and when the calling thread is interrupted.
@@ -199,7 +175,8 @@ public final class KubernetesRunRuntime implements RunRuntime {
         try (LogWatch watch = client.pods().inNamespace(config.namespace())
                 .withName(UnitNames.unitPod(handle.runId())).inContainer(container).watchLog()) {
             InputStream output = watch.getOutput();
-            attachments.follow(handle.runId(), output, () -> closeStream(output, watch), lines);
+            attachments.follow(handle.runId(), new Attachments.LogStream(output, () -> closeStream(output, watch)),
+                    lines);
         }
     }
 
@@ -213,14 +190,14 @@ public final class KubernetesRunRuntime implements RunRuntime {
         watch.close();
     }
 
-    /** Both pods and every Secret go; the anchor stays, marked first, so the unit is still discoverable. */
+    /**
+     * Both pods and every Secret go; the anchor stays, marked first, so the unit is still discoverable. Every delete
+     * is attempted whatever failed before it; one exception at the end carries every failure.
+     */
     @Override
     public void cancel(RunHandle handle) {
         String runId = handle.runId();
-        teardown.markCancelled(runId);
-        attachments.closeAll(runId);
-        teardown.deletePods(runId);
-        teardown.deleteSecrets(runId);
+        teardown.cancel(runId, () -> attachments.closeAll(runId));
     }
 
     @Override
@@ -238,27 +215,16 @@ public final class KubernetesRunRuntime implements RunRuntime {
     public void destroy(RunHandle handle) {
         attachments.closeAll(handle.runId());
         teardown.destroy(handle.runId());
+        attachments.forget(handle.runId());
     }
 
-    /** Every anchor in the namespace; the run id is its annotation. */
+    /** Every anchor in the namespace whose name is the one its run id annotation names. */
     @Override
     public List<RunHandle> discoverUnits() {
         List<RunHandle> units = new ArrayList<>();
         for (ConfigMap anchor : client.configMaps().inNamespace(config.namespace())
                 .withLabel(UnitNames.ROLE_LABEL, ANCHOR_ROLE).list().getItems()) {
-            Map<String, String> annotations = anchor.getMetadata().getAnnotations();
-            String runId = annotations == null ? null : annotations.get(UnitNames.RUN_ID_ANNOTATION);
-            if (runId == null) {
-                continue;
-            }
-            String name = anchor.getMetadata().getName();
-            if (!UnitNames.anchor(runId).equals(name)) {
-                // Not a unit this arm made for that run id: acting on it could destroy another unit's objects.
-                LOG.log(System.Logger.Level.WARNING, "skipping the anchor {0}: its run id {1} names the anchor {2}",
-                        name, runId, UnitNames.anchor(runId));
-                continue;
-            }
-            units.add(new RunHandle(runId, name));
+            UnitAnchor.unitOf(anchor).ifPresent(units::add);
         }
         return List.copyOf(units);
     }

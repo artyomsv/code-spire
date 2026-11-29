@@ -47,7 +47,7 @@ final class PodFixtures {
     }
 
     static Pod unitPod() {
-        return UnitPod.of(spec(), CONFIG, ANCHOR, PROXY_IP);
+        return UnitPod.of(new UnitContext(spec(), CONFIG, ANCHOR), PROXY_IP);
     }
 
     static List<Container> allContainers(Pod pod) {

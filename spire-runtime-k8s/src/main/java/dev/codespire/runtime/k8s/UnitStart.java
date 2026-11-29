@@ -98,11 +98,11 @@ final class UnitStart {
         try {
             pod = client.pods().inNamespace(config.namespace()).withName(name).get();
         } catch (KubernetesClientException unreadable) {
-            throw new UnitNotStartedException("could not read the pod " + name + " while it started: "
-                    + unreadable.getMessage(), false);
+            throw UnitNotStartedException.runtime("could not read the pod " + name + " while it started: "
+                    + ApiServerFault.describe(unreadable));
         }
         if (pod == null) {
-            throw new UnitNotStartedException("the pod " + name + " is gone before it started", false);
+            throw UnitNotStartedException.runtime("the pod " + name + " is gone before it started");
         }
         return pod;
     }
@@ -110,8 +110,8 @@ final class UnitStart {
     private void failIfSealFailed(Pod pod, String seal) {
         Integer exit = exitOf(pod, seal);
         if (exit != null && exit == SEAL_NOT_SEALED) {
-            String line = lastReportLine(logOf(pod, seal, false));
-            throw new UnitNotStartedException(POLICY_NOT_ENFORCED + FetchFailureReport.oneLine(line), false);
+            String line = lastReportLine(fullLog(pod, seal));
+            throw UnitNotStartedException.runtime(POLICY_NOT_ENFORCED + FetchFailureReport.oneLine(line));
         }
     }
 
@@ -120,15 +120,15 @@ final class UnitStart {
         Integer exit = exitOf(pod, UnitPod.FETCH);
         if (exit != null && exit != 0) {
             throw new IllegalStateException("init container failed with exit " + exit + " for run " + runId
-                    + FetchFailureReport.of(logOf(pod, UnitPod.FETCH, false)));
+                    + FetchFailureReport.of(fullLog(pod, UnitPod.FETCH)));
         }
     }
 
     private void failIfFetchProxyOpen(Pod pod) {
         Integer exit = exitOf(pod, UnitPod.FETCH_CLOSED);
         if (exit != null && exit == FETCH_NOT_CLOSED) {
-            String line = lastReportLine(logOf(pod, UnitPod.FETCH_CLOSED, false));
-            throw new UnitNotStartedException(FETCH_PROXY_NOT_CLOSED + FetchFailureReport.oneLine(line), false);
+            String line = lastReportLine(fullLog(pod, UnitPod.FETCH_CLOSED));
+            throw UnitNotStartedException.runtime(FETCH_PROXY_NOT_CLOSED + FetchFailureReport.oneLine(line));
         }
     }
 
@@ -147,18 +147,19 @@ final class UnitStart {
 
     /** A container the kubelet cannot build never starts by waiting, so create fails now with the kubelet's message. */
     private void failIfUncreatable(Pod pod) {
-        Optional<String> uncreatable = UnitStartFailure.configError(pod);
-        if (uncreatable.isPresent()) {
-            throw new UnitNotStartedException(UnitStartFailure.detail("a container of "
-                    + pod.getMetadata().getName() + " cannot be created: " + uncreatable.get(), pod, List.of()), false);
-        }
+        UnitStartFailure.configError(pod).ifPresent(uncreatable -> {
+            throw UnitNotStartedException.runtime(UnitStartFailure.detail("a container of "
+                    + pod.getMetadata().getName() + " cannot be created: " + uncreatable, pod, List.of()));
+        });
     }
 
     /** The detail of a start that failed for no named cause: the pod's state and the failed container's tail. */
     private UnitNotStartedException failure(Pod pod, String headline) {
-        List<String> tail = firstFailed(pod).map(name -> logOf(pod, name, true)).orElse(List.of());
-        return new UnitNotStartedException(UnitStartFailure.detail(headline, pod, tail),
-                UnitStartFailure.isImageProblem(pod));
+        List<String> tail = firstFailed(pod).map(name -> tailLog(pod, name)).orElse(List.of());
+        String detail = UnitStartFailure.detail(headline, pod, tail);
+        return UnitStartFailure.isImageProblem(pod)
+                ? UnitNotStartedException.imageProblem(detail)
+                : UnitNotStartedException.runtime(detail);
     }
 
     private static Optional<String> firstFailed(Pod pod) {
@@ -171,16 +172,30 @@ final class UnitStart {
         return Optional.empty();
     }
 
-    /** A container's log, best effort: a log that cannot be read must not replace the real failure. */
-    private List<String> logOf(Pod pod, String container, boolean tailOnly) {
+    /** A container's whole log, best effort: a log that cannot be read must not replace the real failure. */
+    private List<String> fullLog(Pod pod, String container) {
         try {
-            ContainerResource resource = client.pods().inNamespace(config.namespace())
-                    .withName(pod.getMetadata().getName()).inContainer(container);
-            String log = tailOnly ? resource.tailingLines(UnitStartFailure.TAIL_LINES).getLog() : resource.getLog();
-            return log == null ? List.of() : log.lines().toList();
+            return linesOf(containerOf(pod, container).getLog());
         } catch (KubernetesClientException unreadable) {
             return List.of();
         }
+    }
+
+    /** The last lines of a container's log, best effort, as {@link #fullLog}. */
+    private List<String> tailLog(Pod pod, String container) {
+        try {
+            return linesOf(containerOf(pod, container).tailingLines(UnitStartFailure.TAIL_LINES).getLog());
+        } catch (KubernetesClientException unreadable) {
+            return List.of();
+        }
+    }
+
+    private ContainerResource containerOf(Pod pod, String container) {
+        return client.pods().inNamespace(config.namespace()).withName(pod.getMetadata().getName()).inContainer(container);
+    }
+
+    private static List<String> linesOf(String log) {
+        return log == null ? List.of() : log.lines().toList();
     }
 
     /** The seal and fetch-closed print one JSON line before they fail; anything else the JVM said comes before it. */
@@ -233,7 +248,7 @@ final class UnitStart {
             Thread.sleep(POLL);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new UnitNotStartedException("interrupted while waiting for the pod " + name + " to start", false);
+            throw UnitNotStartedException.runtime("interrupted while waiting for the pod " + name + " to start");
         }
     }
 }

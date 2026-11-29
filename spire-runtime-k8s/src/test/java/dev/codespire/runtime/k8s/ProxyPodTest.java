@@ -31,8 +31,9 @@ class ProxyPodTest {
     }
 
     @Test
-    void theFetchProxyClosesOnPortEightEightNineZeroAndAtTheInitTimeout() {
-        assertEquals(List.of("spire-fetch-proxy", "8890", "90"), container(pod, "fetch-proxy").getCommand());
+    void theFetchProxyClosesOnPortEightEightNineZeroAndAfterTheStartTheSealAndTheInitTimeout() {
+        // 60 s to start the unit pod, 60 s for its seal, then the whole 90 s init timeout for the clone.
+        assertEquals(List.of("spire-fetch-proxy", "8890", "210"), container(pod, "fetch-proxy").getCommand());
         assertEquals(List.of("model-proxy", "egress-proxy", "fetch-proxy"),
                 pod.getSpec().getContainers().stream().map(Container::getName).toList());
     }

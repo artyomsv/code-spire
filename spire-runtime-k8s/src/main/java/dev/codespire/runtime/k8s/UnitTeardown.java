@@ -12,6 +12,7 @@ import java.net.HttpURLConnection;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * Stops and removes a unit's objects. Every delete is by name or by the unit's own label, never by role alone, so a
@@ -44,25 +45,45 @@ final class UnitTeardown {
      * still discoverable. Each failure is kept on {@code failure}, none stops the rest.
      */
     void stopPods(String runId, RuntimeException failure) {
+        deleteEvery(runId, failure::addSuppressed);
+    }
+
+    /**
+     * Marks the anchor, runs {@code afterMark}, then deletes both pods and every Secret. Each step is attempted
+     * whatever failed before it: one failed read of the anchor must not leave a paid agent running, or a credential
+     * in its Secret. The first failure is thrown at the end, carrying the others.
+     */
+    void cancel(String runId, Runnable afterMark) {
+        List<KubernetesClientException> faults = new ArrayList<>();
+        try {
+            markCancelled(runId);
+        } catch (KubernetesClientException unmarked) {
+            faults.add(unmarked);
+        }
+        afterMark.run();
+        deleteEvery(runId, faults::add);
+        if (!faults.isEmpty()) {
+            KubernetesClientException first = faults.getFirst();
+            faults.subList(1, faults.size()).forEach(first::addSuppressed);
+            throw first;
+        }
+    }
+
+    private void deleteEvery(String runId, Consumer<KubernetesClientException> fault) {
         for (String pod : List.of(UnitNames.proxyPod(runId), UnitNames.unitPod(runId))) {
             try {
                 deletePod(pod);
             } catch (KubernetesClientException unstopped) {
-                failure.addSuppressed(unstopped);
+                fault.accept(unstopped);
             }
         }
         for (String secret : UnitNames.secretNames(runId)) {
             try {
                 deleteSecret(secret);
             } catch (KubernetesClientException kept) {
-                failure.addSuppressed(kept);
+                fault.accept(kept);
             }
         }
-    }
-
-    void deletePods(String runId) {
-        deletePod(UnitNames.proxyPod(runId));
-        deletePod(UnitNames.unitPod(runId));
     }
 
     void deleteSecrets(String runId) {

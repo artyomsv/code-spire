@@ -119,7 +119,7 @@ class UnitPodTest {
         ContainerSpec publisher = spec.publisher();
         ContainerSpec readOnlyHandoff = new ContainerSpec(publisher.image(), publisher.argv(),
                 publisher.environment(), List.of(Mount.readOnly("out", "/handoff")));
-        Pod changed = UnitPod.of(spec.withPublisher(readOnlyHandoff), CONFIG, PodFixtures.ANCHOR,
+        Pod changed = UnitPod.of(new UnitContext(spec.withPublisher(readOnlyHandoff), CONFIG, PodFixtures.ANCHOR),
                 PodFixtures.PROXY_IP);
         assertEquals(true, container(changed, "publisher").getVolumeMounts().get(0).getReadOnly());
         assertEquals(false, container(pod, "fetch").getVolumeMounts().get(0).getReadOnly());
@@ -141,7 +141,7 @@ class UnitPodTest {
         assertTrue(agent.getCommand() == null || agent.getCommand().isEmpty());
         ContainerSpec withEntrypoint = new ContainerSpec(spec.agent().image(), spec.agent().argv(),
                 spec.agent().environment(), spec.agent().mounts(), List.of("TEST-entry"));
-        Pod changed = UnitPod.of(spec.withAgent(withEntrypoint), CONFIG, PodFixtures.ANCHOR, PodFixtures.PROXY_IP);
+        Pod changed = UnitPod.of(new UnitContext(spec.withAgent(withEntrypoint), CONFIG, PodFixtures.ANCHOR), PodFixtures.PROXY_IP);
         assertEquals(List.of("TEST-entry"), container(changed, "agent").getCommand());
     }
 }

@@ -96,7 +96,7 @@ class PodManifestRulesTest {
         }
         RunUnitSpec latest = PodFixtures.spec().withAgent(new ContainerSpec("TEST-agent:latest", List.of(),
                 Map.of(), PodFixtures.spec().agent().mounts()));
-        assertThrows(IllegalArgumentException.class, () -> UnitPod.of(latest, CONFIG, ANCHOR, PodFixtures.PROXY_IP));
+        assertThrows(IllegalArgumentException.class, () -> UnitPod.of(new UnitContext(latest, CONFIG, ANCHOR), PodFixtures.PROXY_IP));
         RunUnitSpec untagged = PodFixtures.spec().withModelProxy(new ContainerSpec("registry.test:5000/TEST-model",
                 List.of(), Map.of(), List.of()));
         assertThrows(IllegalArgumentException.class, () -> ProxyPod.of(untagged, CONFIG, ANCHOR));
