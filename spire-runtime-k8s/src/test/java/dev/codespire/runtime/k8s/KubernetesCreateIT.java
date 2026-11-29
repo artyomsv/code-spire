@@ -79,7 +79,7 @@ class KubernetesCreateIT {
         String big = "x".repeat(BIG_INPUT_BYTES);
         inputs.put("big.md", big);
         String script = "cat /inputs/context.md; echo; sha256sum /inputs/big.md";
-        RunHandle handle = runtime.create(ClusterUnits.unit(runId, script, ClusterUnits.CLOSING_FETCH, inputs));
+        RunHandle handle = runtime.create(ClusterUnits.unitWithInputs(runId, script, inputs));
 
         List<String> lines = ClusterUnits.attach(runtime, handle, LogChannel.AGENT);
 
@@ -131,8 +131,7 @@ class KubernetesCreateIT {
     @Test
     void aFetchProxyThatIgnoresTheCloseFailsTheRun() {
         namespace = KindCluster.newNamespace("test-stubborn");
-        KubernetesRuntimeConfig config = ClusterUnits.config(namespace, ClusterUnits.STUBBORN_EGRESS_IMAGE,
-                List.of(KindCluster.canaryTarget()), ClusterUnits.apiAddress());
+        KubernetesRuntimeConfig config = ClusterUnits.config(namespace, ClusterUnits.STUBBORN_EGRESS_IMAGE);
         String runId = ClusterUnits.runId();
 
         UnitNotStartedException failed = assertThrows(UnitNotStartedException.class,
@@ -150,7 +149,7 @@ class KubernetesCreateIT {
         String fetch = "echo '{\"event\":\"failed\",\"cause\":\"CLONE_FAILED\",\"detail\":\"TEST-detail\"}'; exit 1";
 
         IllegalStateException failed = assertThrows(IllegalStateException.class, () -> runtime.create(
-                ClusterUnits.unit(runId, "echo TEST-agent-line", fetch, Map.of("context.md", "TEST context"))));
+                ClusterUnits.unitWithFetch(runId, "echo TEST-agent-line", fetch)));
 
         assertEquals("init container failed with exit 1 for run " + runId + ": CLONE_FAILED: TEST-detail",
                 failed.getMessage());

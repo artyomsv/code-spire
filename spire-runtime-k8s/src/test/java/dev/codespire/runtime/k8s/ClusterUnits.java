@@ -59,12 +59,13 @@ final class ClusterUnits {
     }
 
     static KubernetesRuntimeConfig config(String namespace) {
-        return config(namespace, EGRESS_IMAGE, List.of(KindCluster.canaryTarget()), apiAddress());
+        return config(namespace, EGRESS_IMAGE);
     }
 
-    static KubernetesRuntimeConfig config(String namespace, String egressImage, List<String> canaries,
-                                          String apiCanary) {
-        return new KubernetesRuntimeConfig(namespace, PUBLISHER_IMAGE, egressImage, canaries, apiCanary,
+    /** The cluster's config with another egress proxy image; the canaries are the worker's and the API's. */
+    static KubernetesRuntimeConfig config(String namespace, String egressImage) {
+        return new KubernetesRuntimeConfig(namespace, PUBLISHER_IMAGE, egressImage,
+                List.of(KindCluster.canaryTarget()), apiAddress(),
                 KindCluster.dnsAddress(), "kube-system", Map.of("k8s-app", "kube-dns"), List.of(), List.of(), 5,
                 Duration.ofMillis(500), Duration.ofSeconds(60), Duration.ofSeconds(180), Duration.ofSeconds(120),
                 "50m", "64Mi");
@@ -75,21 +76,39 @@ final class ClusterUnits {
                 new RegistryImageReader(HttpClient.newHttpClient(), null));
     }
 
-    static RunUnitSpec unit(String runId, String agentScript) {
-        return unit(runId, agentScript, CLOSING_FETCH, Map.of("context.md", "TEST context"));
+    /** What a test unit runs: the agent's and the fetch's shell scripts, its input files and its wall clock. */
+    private record Shape(String agentScript, String fetchScript, Map<String, String> inputs, Duration wallClock) {
+
+        static Shape of(String agentScript) {
+            return new Shape(agentScript, CLOSING_FETCH, Map.of("context.md", "TEST context"), Duration.ofMinutes(5));
+        }
     }
 
-    static RunUnitSpec unit(String runId, String agentScript, String fetchScript, Map<String, String> inputs) {
-        return unit(runId, agentScript, fetchScript, inputs, Duration.ofMinutes(5));
+    static RunUnitSpec unit(String runId, String agentScript) {
+        return unit(runId, Shape.of(agentScript));
+    }
+
+    static RunUnitSpec unitWithInputs(String runId, String agentScript, Map<String, String> inputs) {
+        Shape shape = Shape.of(agentScript);
+        return unit(runId, new Shape(agentScript, shape.fetchScript(), inputs, shape.wallClock()));
+    }
+
+    static RunUnitSpec unitWithFetch(String runId, String agentScript, String fetchScript) {
+        Shape shape = Shape.of(agentScript);
+        return unit(runId, new Shape(agentScript, fetchScript, shape.inputs(), shape.wallClock()));
     }
 
     /** A unit with its own wall clock: the unit pod's deadline is the init timeout plus this. */
     static RunUnitSpec unit(String runId, String agentScript, Duration wallClock) {
-        return unit(runId, agentScript, CLOSING_FETCH, Map.of("context.md", "TEST context"), wallClock);
+        Shape shape = Shape.of(agentScript);
+        return unit(runId, new Shape(agentScript, shape.fetchScript(), shape.inputs(), wallClock));
     }
 
-    private static RunUnitSpec unit(String runId, String agentScript, String fetchScript, Map<String, String> inputs,
-                                    Duration wallClock) {
+    private static RunUnitSpec unit(String runId, Shape shape) {
+        String agentScript = shape.agentScript();
+        String fetchScript = shape.fetchScript();
+        Map<String, String> inputs = shape.inputs();
+        Duration wallClock = shape.wallClock();
         List<Mount> initMounts = List.of(Mount.writable("work", "/work"),
                 Mount.writable(TestUnits.INPUTS_VOLUME, TestUnits.INPUTS_PATH));
         List<Mount> agentMounts = List.of(Mount.readOnly("work", "/work"),

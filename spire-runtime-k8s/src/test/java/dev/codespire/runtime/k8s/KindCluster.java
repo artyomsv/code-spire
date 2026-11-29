@@ -132,7 +132,7 @@ final class KindCluster {
      */
     private static void proveListening(String target) {
         String probe = "test-probe-" + UUID.randomUUID().toString().substring(0, 8);
-        int exit = runToCompletion(CANARY_NAMESPACE, probe, "test-probe", tryUntilConnected(target),
+        int exit = runToCompletion(CANARY_NAMESPACE, new ProbePod(probe, "test-probe", tryUntilConnected(target)),
                 Duration.ofSeconds(90));
         if (exit != 0) {
             throw new IllegalStateException("The canary " + target + " never accepted a connection from its own "
@@ -153,17 +153,22 @@ final class KindCluster {
      * Runs one pod to completion in {@code namespace} and returns its container's exit code. The pod
      * runs {@code command} in the test unit image, and the call fails if it does not finish in time.
      */
-    static int runToCompletion(String namespace, String podName, String label, String command, Duration limit) {
+    /** A one-container pod that runs {@code command} once: its name, its {@code app} label and the shell command. */
+    record ProbePod(String name, String label, String command) {
+    }
+
+    static int runToCompletion(String namespace, ProbePod probe, Duration limit) {
+        String podName = probe.name();
         Pod pod = new PodBuilder()
                 .withNewMetadata().withName(podName).withNamespace(namespace)
-                .addToLabels("app", label).addToLabels("spire-test", "TEST").endMetadata()
+                .addToLabels("app", probe.label()).addToLabels("spire-test", "TEST").endMetadata()
                 .withNewSpec()
                 .withRestartPolicy("Never")
                 .addNewContainer()
                 .withName("unit")
                 .withImage(UNIT_IMAGE)
                 .withImagePullPolicy("IfNotPresent")
-                .withCommand("/bin/sh", "-c", command)
+                .withCommand("/bin/sh", "-c", probe.command())
                 .withSecurityContext(restricted())
                 .endContainer()
                 .endSpec()

@@ -64,8 +64,8 @@ class FetchProxyIT {
                 + "sleep 3; "
                 + "nc -w 3 " + ip + " " + PROXY_PORT + " </dev/null && exit 14; "
                 + "exit 0";
-        int exit = KindCluster.runToCompletion(namespace, "test-fetch-b", "test-fetch-b", script,
-                Duration.ofSeconds(180));
+        int exit = KindCluster.runToCompletion(namespace,
+                new KindCluster.ProbePod("test-fetch-b", "test-fetch-b", script), Duration.ofSeconds(180));
         String logs = exit == 0 ? "" : " client log: " + podLog(namespace, "test-fetch-b")
                 + " proxy log: " + podLog(namespace, "test-fetch-a");
         assertEquals(0, exit, "the client's step failed (11 allowed host not forwarded, 12 other host forwarded, "

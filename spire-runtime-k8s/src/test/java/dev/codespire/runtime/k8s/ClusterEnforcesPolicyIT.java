@@ -24,8 +24,9 @@ class ClusterEnforcesPolicyIT {
         String namespace = KindCluster.newNamespace("test-policy");
         String canaryIp = canary.substring(0, canary.lastIndexOf(':'));
 
-        int denied = KindCluster.runToCompletion(namespace, "test-denied", "test-denied",
-                KindCluster.tryDropOrReach(canary), Duration.ofSeconds(60));
+        int denied = KindCluster.runToCompletion(namespace,
+                new KindCluster.ProbePod("test-denied", "test-denied", KindCluster.tryDropOrReach(canary)),
+                Duration.ofSeconds(60));
         assertEquals(KindCluster.EXIT_DROPPED, denied, "a pod under default-deny must time out against a canary "
                 + "already proven to listen; 0 means it connected (no enforcement), "
                 + KindCluster.EXIT_REFUSED + " means the connection was refused, not dropped");
@@ -43,8 +44,9 @@ class ClusterEnforcesPolicyIT {
                 .build();
         KindCluster.client().network().v1().networkPolicies().inNamespace(namespace).resource(allowCanary).create();
 
-        int allowed = KindCluster.runToCompletion(namespace, "test-allowed", "test-allowed",
-                KindCluster.tryUntilConnected(canary), Duration.ofSeconds(90));
+        int allowed = KindCluster.runToCompletion(namespace,
+                new KindCluster.ProbePod("test-allowed", "test-allowed", KindCluster.tryUntilConnected(canary)),
+                Duration.ofSeconds(90));
         assertEquals(0, allowed, "a pod with an egress allowance could not reach the canary");
     }
 }
