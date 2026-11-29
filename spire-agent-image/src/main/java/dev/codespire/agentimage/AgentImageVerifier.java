@@ -146,6 +146,11 @@ public final class AgentImageVerifier {
                             ? "<unset>" : bounded(user))
                             + "); this container runs untrusted model output at full shell access");
         }
+        if (!uid.chars().allMatch(Character::isDigit)) {
+            // Kubernetes runAsNonRoot checks the image's uid and cannot check a name, so it refuses the container.
+            return ConformanceReport.Verification.failed(Clauses.NON_ROOT, "USER=" + bounded(user)
+                    + " names a user; USER must be numeric (uid), e.g. 1001");
+        }
         return ConformanceReport.Verification.passed(Clauses.NON_ROOT, "USER=" + bounded(user));
     }
 
