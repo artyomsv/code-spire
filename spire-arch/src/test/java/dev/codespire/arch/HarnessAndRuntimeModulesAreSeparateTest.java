@@ -41,6 +41,8 @@ class HarnessAndRuntimeModulesAreSeparateTest {
 
     private static final String HARNESS_IMPORT = "import dev.codespire.harness.";
 
+    private static final String HARNESS_STATIC_IMPORT = "import static dev.codespire.harness.";
+
     private static final Pattern PROJECT_DEPENDENCY = Pattern.compile("project\\(\"(:[^\"]+)\"\\)");
 
     @Test
@@ -95,6 +97,8 @@ class HarnessAndRuntimeModulesAreSeparateTest {
 
         String importInRuntime = "import dev.codespire.harness.HarnessAdapter;";
         assertEquals(1, runtimeProblems("spire-runtime-k8s", "", List.of(importInRuntime)).size());
+        String staticImportInRuntime = "import static dev.codespire.harness.HarnessType.CODEX;";
+        assertEquals(1, runtimeProblems("spire-runtime-k8s", "", List.of(staticImportInRuntime)).size());
 
         String harnessInHarness = "implementation(project(\":spire-harness-claude-code\"))";
         assertEquals(1, harnessProblems("spire-harness-codex", harnessInHarness).size());
@@ -128,7 +132,8 @@ class HarnessAndRuntimeModulesAreSeparateTest {
             }
         }
         for (String line : sourceImports) {
-            if (line.strip().startsWith(HARNESS_IMPORT)) {
+            String stripped = line.strip();
+            if (stripped.startsWith(HARNESS_IMPORT) || stripped.startsWith(HARNESS_STATIC_IMPORT)) {
                 problems.add(module + " imports " + line.strip());
             }
         }

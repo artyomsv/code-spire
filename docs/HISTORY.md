@@ -2927,3 +2927,7 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   3. No migration. To use the Kubernetes arm see deploy/README.md, "The run worker on Kubernetes": a new
      `SPIRE_OIDC_RUN_WORKER_SECRET`, a `spire-run-worker` client in the production realm, the run namespace,
      Kubernetes 1.29 or later, and pinned unit images.
+  4. `spire-agent-image verify` now refuses a named (non-numeric) USER on every arm, Docker included: name the uid,
+     such as `USER 1001`. Kubernetes checks `runAsNonRoot` against a uid and cannot check a name.
+  5. The run worker on Kubernetes now refuses to start on a seal canary in `SPIRE_RUN_K8S_SEAL_CANARIES` that is not
+     `ip:port`, or a block in `SPIRE_RUN_K8S_EGRESS_DENIED_CIDRS` that is not a well-formed IPv4 CIDR.

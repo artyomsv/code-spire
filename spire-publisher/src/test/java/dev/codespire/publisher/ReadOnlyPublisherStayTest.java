@@ -80,9 +80,12 @@ class ReadOnlyPublisherStayTest {
         AtomicInteger exit = new AtomicInteger(-1);
 
         Thread thread = start(handoff, term, exit);
-        while (thread.getState() != Thread.State.TIMED_WAITING) {
+        // Bounded, and ends if the thread dies: a publisher that returned early must fail below, not hang the job.
+        long waitUntil = System.nanoTime() + 5_000_000_000L;
+        while (thread.isAlive() && thread.getState() != Thread.State.TIMED_WAITING && System.nanoTime() < waitUntil) {
             Thread.sleep(10);
         }
+        assertTrue(thread.isAlive(), "the publisher ended before it waited for DONE: " + lines());
         done(handoff);
         term.countDown();
         thread.join(5_000);
