@@ -29,14 +29,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * in docs/superpowers/specs/2026-11-15-k8s-any-cluster-design.md, section 6.
  *
  * <p>The client and role lists are compared with the dev realm rather than written here, so a client
- * the dev realm gains (and the services then need) fails this check until the template has it too. The
- * one exception is {@link #RUN_WORKER}: the template is for a reviewer-only install, and M5 adds the
- * run worker to Kubernetes.
+ * the dev realm gains (and the services then need) fails this check until the template has it too. The run
+ * worker's client is in the template since M5, because the chart can deploy the run worker.
  */
 class ProductionRealmTemplateIsSafeTest {
 
     private static final ObjectMapper JSON = new ObjectMapper();
-    private static final String RUN_WORKER = "spire-run-worker";
     private static final String HOST = "SPIRE_HOST";
     private static final String REALM = "SPIRE_REALM";
     private static final String POST_LOGOUT = "post.logout.redirect.uris";
@@ -45,20 +43,15 @@ class ProductionRealmTemplateIsSafeTest {
     private static final Map<String, String> CALLBACK_PREFIX = Map.of(
             "spire-orchestrator", "api",
             "spire-gateway", "gw",
-            "spire-review-worker", "wk");
+            "spire-review-worker", "wk",
+            "spire-run-worker", "rw");
 
     @Test
-    void clientsAndRolesAreTheDevRealmsWithoutTheRunWorker() throws IOException {
+    void clientsAndRolesAreTheDevRealms() throws IOException {
         JsonNode dev = realm("realm-spire.json");
         JsonNode production = realm("realm-spire-production.json");
 
-        Set<String> devClients = clientIds(dev);
-        assertTrue(devClients.contains(RUN_WORKER),
-                "the dev realm no longer has " + RUN_WORKER + "; drop the exception in this test");
-        devClients.remove(RUN_WORKER);
-
-        assertEquals(devClients, clientIds(production),
-                "the template's clients must be the dev realm's minus " + RUN_WORKER);
+        assertEquals(clientIds(dev), clientIds(production), "the template's clients must be the dev realm's");
         assertEquals(CALLBACK_PREFIX.keySet(), clientIds(production),
                 "every template client needs a callback prefix in this test, and only those");
         assertEquals(roleNames(dev), roleNames(production), "the template's realm roles must be the dev realm's");

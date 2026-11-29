@@ -12,7 +12,7 @@ app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 {{- end -}}
 
 {{- define "spire.secretName" -}}
-{{ required "secrets.existingSecret is required. Create a Secret holding POSTGRES_PASSWORD, SPIRE_ENCRYPTION_KEYSET, SPIRE_OIDC_ORCHESTRATOR_SECRET, SPIRE_OIDC_GATEWAY_SECRET and SPIRE_OIDC_WORKER_SECRET, then set secrets.existingSecret to its name. This chart never generates one: the keyset decrypts data already at rest, so a generated value would rotate on upgrade and make every encrypted row unreadable." .Values.secrets.existingSecret }}
+{{ required "secrets.existingSecret is required. Create a Secret holding POSTGRES_PASSWORD, SPIRE_ENCRYPTION_KEYSET, SPIRE_OIDC_ORCHESTRATOR_SECRET, SPIRE_OIDC_GATEWAY_SECRET and SPIRE_OIDC_WORKER_SECRET (and SPIRE_OIDC_RUN_WORKER_SECRET when runWorker.enabled is true), then set secrets.existingSecret to its name. This chart never generates one: the keyset decrypts data already at rest, so a generated value would rotate on upgrade and make every encrypted row unreadable." .Values.secrets.existingSecret }}
 {{- end -}}
 
 {{- define "spire.gatewaySecretName" -}}
