@@ -29,6 +29,10 @@ record ImageReference(String registryHost, String repository, String repositoryA
             throw new IllegalArgumentException("An image reference is required");
         }
         int at = image.indexOf(DIGEST_MARK);
+        if (at == 0) {
+            // Otherwise "@sha256:..." would read as the tag of a repository named "@sha256".
+            throw new IllegalArgumentException("The image " + image + " names a digest but no repository");
+        }
         if (at > 0) {
             return byDigest(withoutTag(image.substring(0, at)), image.substring(at + 1));
         }
