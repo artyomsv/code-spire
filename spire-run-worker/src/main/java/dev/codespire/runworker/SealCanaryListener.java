@@ -13,6 +13,7 @@ import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.time.Duration;
 import java.util.Optional;
 
 /**
@@ -29,6 +30,8 @@ public class SealCanaryListener {
     private static final Logger LOG = Logger.getLogger(SealCanaryListener.class);
 
     static final String PORT_VARIABLE = "SPIRE_RUN_K8S_SEAL_CANARY_PORT";
+
+    private static final Duration ACCEPT_BACKOFF = Duration.ofMillis(100);
 
     @ConfigProperty(name = "spire.run.runtime")
     Optional<String> runtimeName;
@@ -63,8 +66,18 @@ public class SealCanaryListener {
             } catch (IOException e) {
                 if (!socket.isClosed()) {
                     LOG.warnf("the seal's canary dropped a connection (%s)", e.getClass().getSimpleName());
+                    // A failure that repeats (out of file handles) must not become a loop that spins and floods the log.
+                    pauseAfterFailedAccept();
                 }
             }
+        }
+    }
+
+    private static void pauseAfterFailedAccept() {
+        try {
+            Thread.sleep(ACCEPT_BACKOFF);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
         }
     }
 

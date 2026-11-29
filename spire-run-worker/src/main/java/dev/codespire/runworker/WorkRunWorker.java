@@ -50,6 +50,9 @@ public class WorkRunWorker {
             RunResult result;
             if(claims.taken(id,RunDispatcher.CANCEL_SLOT) || store.revoked(command)) {
                 result=failures.of(command.execution(),"CANCELLED","Cancelled before the held build started");
+            } else if(runtime.buildLaneRefusal().isPresent()) {
+                // A runtime that serves review runs only (M5): refused with its detail before any lease or unit.
+                result=failures.of(command.execution(),RunFailureCause.BAD_COMMAND.name(),runtime.buildLaneRefusal().get());
             } else if(startGone(command)) {
                 // A plan step never falls back to the base (M4 slice 3, A2): nothing is launched and nothing is bought.
                 result=failures.of(command.execution(),RunFailureCause.CHECKPOINT_MISSING.name(),"The checkpoint this plan step starts from is gone");

@@ -72,6 +72,10 @@ public interface RunRuntime {
     /**
      * Why this runtime cannot run the build lane (build, verify, land), or empty when it can. A runtime that serves
      * review runs only says so here, so a build is refused at the door and not after a unit fails to start.
+     *
+     * <p>The run worker refuses with this detail, as BAD_COMMAND and before any lease or unit: a build and a
+     * specification or plan run on the build lane, and a held build. A verify is not refused with it: it checks a held
+     * checkpoint, none exists where no held build can run, and it reports {@code verify_could_not_run}.
      */
     default Optional<String> buildLaneRefusal() {
         return Optional.empty();

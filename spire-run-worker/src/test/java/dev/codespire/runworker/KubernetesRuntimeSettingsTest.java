@@ -183,7 +183,7 @@ class KubernetesRuntimeSettingsTest {
 
     @Test
     void anAllowedBlockHoldingAWholePrivateRangeRefusesStartup() {
-        for (String wide : new String[] {"10.0.0.0/8", "172.16.0.0/12", "0.0.0.0/1", "169.254.0.0/16"}) {
+        for (String wide : new String[] {"10.0.0.0/8", "172.16.0.0/12", "0.0.0.0/1", "192.168.0.0/16"}) {
             KubernetesRuntimeSettings settings = settings();
             settings.extraCidrs = Optional.of(List.of(wide));
             String message = refusal(settings);
@@ -218,6 +218,18 @@ class KubernetesRuntimeSettingsTest {
             String message = refusal(settings);
             assertTrue(message.contains("SPIRE_RUN_K8S_EGRESS_EXTRA_CIDRS"), message);
             assertTrue(message.contains("IPv6"), message);
+        }
+    }
+
+    /** Cloud metadata answers on 169.254.169.254, and loopback is the node's own: no forge lives in either. */
+    @Test
+    void anAllowedBlockInsideLinkLocalOrLoopbackRefusesStartup() {
+        for (String never : new String[] {"169.254.169.254/32", "169.254.0.0/16", "127.0.0.1/32", "127.0.0.0/8"}) {
+            KubernetesRuntimeSettings settings = settings();
+            settings.extraCidrs = Optional.of(List.of(never));
+            String message = refusal(settings);
+            assertTrue(message.contains("SPIRE_RUN_K8S_EGRESS_EXTRA_CIDRS"), message);
+            assertTrue(message.contains("may never reach"), message);
         }
     }
 }

@@ -11,12 +11,15 @@ final class AllowedCidrs {
 
     private static final int IPV4_BITS = 32;
 
+    /** Link-local (cloud metadata answers on 169.254.169.254) and loopback: no forge lives there. */
+    private static final List<String> NEVER_ALLOWED = List.of("169.254.0.0/16", "127.0.0.0/8");
+
     private AllowedCidrs() {
     }
 
     /**
      * Refuses the first block that is malformed, is IPv6 (the unit policies carry IPv4 blocks only), covers every
-     * address, or contains one of {@code privateRanges}.
+     * address, lies inside link-local or loopback, or contains one of {@code privateRanges}.
      *
      * @param variable the setting the blocks come from, named in every refusal
      */
@@ -32,6 +35,11 @@ final class AllowedCidrs {
             address(block, variable);
             if (prefix == 0) {
                 throw refusal(variable, block, "allows every address");
+            }
+            for (String range : NEVER_ALLOWED) {
+                if (contains(range, block, variable)) {
+                    throw refusal(variable, block, "lies inside " + range + ", which a unit may never reach");
+                }
             }
             for (String range : privateRanges) {
                 if (contains(block, range, variable)) {
