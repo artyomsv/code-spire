@@ -380,14 +380,24 @@ class LifecycleTest {
     }
 
     @Test
-    void everyUnitObjectBlocksItsAnchorsDeletion() {
+    void everyUnitObjectBlocksItsAnchorsDeletion() throws Exception {
+        // A started unit: a failed create deletes its pods and Secrets, which would leave little to inspect.
         String runId = "TEST-run-owner";
-        assertThrows(UnitNotStartedException.class, () -> runtime().create(TestUnits.proxiedReview(runId)));
+        CompletableFuture<RunHandle> creating = createInBackground(runId);
+        markProxiesStarted(runId);
+        setStatus(UnitNames.unitPod(runId), "Running", null,
+                List.of(ended(UnitPod.SEAL, 0), ended(UnitPod.FETCH, 0), ended(UnitPod.FETCH_CLOSED, 0),
+                        started(UnitPod.PUBLISHER)),
+                List.of(started(UnitPod.AGENT)));
+        assertEquals(handle(runId), creating.get(30, TimeUnit.SECONDS));
 
         List<HasMetadata> owned = new ArrayList<>(secretsOf(runId));
         owned.addAll(client.network().v1().networkPolicies().inNamespace(NAMESPACE)
                 .withLabel(UnitNames.UNIT_LABEL, UnitNames.digest(runId)).list().getItems());
-        assertEquals(UnitNames.secretNames(runId).size() + 2, owned.size());
+        owned.addAll(client.pods().inNamespace(NAMESPACE)
+                .withLabel(UnitNames.UNIT_LABEL, UnitNames.digest(runId)).list().getItems());
+        // Every Secret but the fetch one, which create drops once the agent runs; two policies; two pods.
+        assertEquals(UnitNames.secretNames(runId).size() - 1 + 2 + 2, owned.size());
         for (HasMetadata object : owned) {
             OwnerReference reference = object.getMetadata().getOwnerReferences().getFirst();
             assertEquals(Boolean.TRUE, reference.getBlockOwnerDeletion(), object.getMetadata().getName());
