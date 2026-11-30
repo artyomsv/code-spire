@@ -38,9 +38,5 @@ public record CredentialRoute(String upstreamOrigin, Injection injection, Set<St
             throw new IllegalArgumentException("a route names at least one model call path, or a refused credential"
                     + " could never be seen");
         }
-        if (!exactPaths.containsAll(modelCallPaths)) {
-            throw new IllegalArgumentException("model call paths " + modelCallPaths + " must each be one of the exact"
-                    + " paths " + exactPaths + ": the model proxy logs only an exact path by name");
-        }
     }
 }
