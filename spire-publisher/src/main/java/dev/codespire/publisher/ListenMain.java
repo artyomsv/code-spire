@@ -30,7 +30,7 @@ public final class ListenMain {
     public static void main(String[] args) {
         int exitCode = run(args, Streams.system(), port -> {
             // A reachability target: it completes the TCP handshake and exchanges no byte, so TLS has nothing to protect.
-            // nosemgrep: java.lang.security.audit.crypto.unencrypted-socket.unencrypted-server-socket
+            // nosemgrep: java.lang.security.audit.crypto.unencrypted-socket.unencrypted-socket
             try (ServerSocket socket = new ServerSocket(port)) {
                 serve(socket);
             }
