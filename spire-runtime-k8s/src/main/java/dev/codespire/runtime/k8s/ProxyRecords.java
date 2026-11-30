@@ -54,7 +54,7 @@ final class ProxyRecords {
     private Optional<List<String>> logOf(String runId, String container) {
         String what = "could not read the " + container + " log of run " + runId;
         try (InputStream log = client.pods().inNamespace(namespace).withName(UnitNames.proxyPod(runId))
-                .inContainer(container).limitBytes(MAX_LOG_CHARS).getLogInputStream()) {
+                .inContainer(container).getLogInputStream()) {
             return Optional.of(linesOf(log));
         } catch (KubernetesClientException refused) {
             if (refused.getCode() == -1 && HttpURLConnection.HTTP_NOT_FOUND > 0) {
