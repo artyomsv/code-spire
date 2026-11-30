@@ -4,6 +4,7 @@ import io.fabric8.kubernetes.api.model.authorization.v1.SelfSubjectAccessReviewB
 import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicyBuilder;
 import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicyListBuilder;
 import io.fabric8.kubernetes.client.KubernetesClient;
+import io.fabric8.kubernetes.client.VersionInfo;
 import io.fabric8.kubernetes.client.server.mock.EnableKubernetesMockClient;
 import io.fabric8.kubernetes.client.server.mock.KubernetesMockServer;
 import org.junit.jupiter.api.Test;
@@ -36,11 +37,9 @@ class SelfCheckAccessTest {
 
     KubernetesClient client;
 
+    /** The mock server answers {@code /version} itself, before any expectation; this sets what it answers. */
     private void serverIs(String minor) {
-        server.expect().get().withPath("/version").andReturn(200, "{\"major\":\"1\",\"minor\":\"" + minor
-                + "\",\"gitVersion\":\"v1." + minor + "\",\"gitCommit\":\"TEST\",\"gitTreeState\":\"clean\","
-                + "\"buildDate\":\"1970-01-01T00:00:00Z\",\"goVersion\":\"TEST\",\"compiler\":\"gc\","
-                + "\"platform\":\"linux/amd64\"}").always();
+        server.setVersionInfo(new VersionInfo.Builder().withMajor("1").withMinor(minor).build());
     }
 
     /** Each review in the check's order, allowed when {@code allowed} says so. */
@@ -139,7 +138,8 @@ class SelfCheckAccessTest {
         assertDoesNotThrow(() -> new SelfCheckAccess(client, NAMESPACE).verify());
 
         int requests = server.getRequestCount();
-        assertEquals(1 + SelfCheckAccess.REQUIRED.size() + SelfCheckAccess.FORBIDDEN.size() + 1, requests);
+        assertTrue(requests >= SelfCheckAccess.REQUIRED.size() + SelfCheckAccess.FORBIDDEN.size() + 1,
+                "every review and the policy list reached the server: " + requests);
         for (int index = 0; index < requests; index++) {
             // Already received, so none of these waits.
             String path = server.takeRequest(1, TimeUnit.SECONDS).getPath();

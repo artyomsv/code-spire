@@ -14,7 +14,10 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
@@ -23,14 +26,13 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * The self-check's removals on the mock API server (CRUD mode). No kubelet runs there, so a probe pod never starts and
- * the check fails on its own deadline: the short config gives it three seconds.
+ * the check fails on its own deadline: the short config gives it three seconds. The mock server stamps every object's
+ * creation time itself, so an old check is one created in an earlier second, seen through a clock ten minutes later.
  */
 @EnableKubernetesMockClient(crud = true)
 class SelfCheckCleanupTest {
 
     private static final String NAMESPACE = MockUnits.NAMESPACE;
-
-    private static final String OLD = "1970-01-01T00:00:00Z";
 
     KubernetesMockServer server;
 
@@ -40,20 +42,28 @@ class SelfCheckCleanupTest {
         return new ClusterSelfCheck(client, MockUnits.shortConfig(), Clock.systemUTC());
     }
 
-    private static ObjectMeta meta(String name, Map<String, String> labels, String created) {
-        return new ObjectMetaBuilder().withName(name).withNamespace(NAMESPACE).withLabels(labels)
-                .withCreationTimestamp(created).build();
+    private static ObjectMeta meta(String name, Map<String, String> labels) {
+        return new ObjectMetaBuilder().withName(name).withNamespace(NAMESPACE).withLabels(labels).build();
     }
 
-    /** A pod, a policy and an anchor of one check, created at {@code created}. */
-    private void seedCheck(String id, String created) {
+    /** A pod, a policy and an anchor of one check; returns the creation times the server stamped on them. */
+    private List<Instant> seedCheck(String id) {
         Map<String, String> labels = SelfCheckManifests.labels(id);
-        client.configMaps().inNamespace(NAMESPACE).resource(new ConfigMapBuilder()
-                .withMetadata(meta(SelfCheckManifests.anchorName(id), labels, created)).build()).create();
-        client.pods().inNamespace(NAMESPACE).resource(new PodBuilder()
-                .withMetadata(meta(SelfCheckManifests.podName(id, "peer"), labels, created)).build()).create();
-        client.network().v1().networkPolicies().inNamespace(NAMESPACE).resource(new NetworkPolicyBuilder()
-                .withMetadata(meta(SelfCheckManifests.podName(id, "peer"), labels, created)).build()).create();
+        List<HasMetadata> created = List.of(
+                client.configMaps().inNamespace(NAMESPACE).resource(new ConfigMapBuilder()
+                        .withMetadata(meta(SelfCheckManifests.anchorName(id), labels)).build()).create(),
+                client.pods().inNamespace(NAMESPACE).resource(new PodBuilder()
+                        .withMetadata(meta(SelfCheckManifests.podName(id, "peer"), labels)).build()).create(),
+                client.network().v1().networkPolicies().inNamespace(NAMESPACE).resource(new NetworkPolicyBuilder()
+                        .withMetadata(meta(SelfCheckManifests.podName(id, "peer"), labels)).build()).create());
+        return created.stream().map(object -> Instant.parse(object.getMetadata().getCreationTimestamp())).toList();
+    }
+
+    /** Waits until the wall clock is in a later second than {@code instant}, the precision of a creation time. */
+    private static void waitPast(Instant instant) throws InterruptedException {
+        while (!Instant.now().truncatedTo(ChronoUnit.SECONDS).isAfter(instant)) {
+            Thread.sleep(100);
+        }
     }
 
     /** The names of every object of the namespace that carries the self-check's role. */
@@ -69,15 +79,17 @@ class SelfCheckCleanupTest {
     }
 
     @Test
-    void leftoversOlderThanTenMinutesAreRemovedAndYoungerOnesAreKept() {
-        seedCheck("0000aaaa", OLD);
-        seedCheck("0000bbbb", Instant.now().toString());
+    void leftoversOlderThanTenMinutesAreRemovedAndYoungerOnesAreKept() throws InterruptedException {
         String unitAnchor = UnitNames.anchor("TEST-run-not-a-check");
         client.configMaps().inNamespace(NAMESPACE).resource(new ConfigMapBuilder()
-                .withMetadata(meta(unitAnchor, UnitNames.labels("TEST-run-not-a-check", "anchor"), OLD)).build())
+                .withMetadata(meta(unitAnchor, UnitNames.labels("TEST-run-not-a-check", "anchor"))).build())
                 .create();
+        Instant lastOld = Collections.max(seedCheck("0000aaaa"));
+        waitPast(lastOld);
+        Instant firstYoung = Collections.min(seedCheck("0000bbbb"));
+        Clock tenMinutesLater = Clock.fixed(firstYoung.plus(ClusterSelfCheck.LEFTOVER_AGE), ZoneOffset.UTC);
 
-        check().removeLeftovers();
+        new ClusterSelfCheck(client, MockUnits.shortConfig(), tenMinutesLater).removeLeftovers();
 
         String young = SelfCheckManifests.anchorName("0000bbbb");
         assertEquals(List.of("ConfigMap/" + young, "NetworkPolicy/" + young + "-peer", "Pod/" + young + "-peer"),
@@ -88,7 +100,7 @@ class SelfCheckCleanupTest {
 
     @Test
     void theChecksOwnObjectsAreRemovedWhenAProbeFails() {
-        seedCheck("0000bbbb", Instant.now().toString());
+        seedCheck("0000bbbb");
 
         ClusterNotFitException failed = assertThrows(ClusterNotFitException.class,
                 () -> check().probeOnce(SelfCheckManifestsTest.WORKER));
