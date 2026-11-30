@@ -19,7 +19,7 @@ import java.util.Objects;
  */
 final class ProxyPod {
 
-    static final String SEAL = "seal";
+    static final String SEAL = PodSupport.SEAL;
     static final String MODEL_PROXY = "model-proxy";
     static final String EGRESS_PROXY = "egress-proxy";
     static final String FETCH_PROXY = "fetch-proxy";
@@ -85,7 +85,7 @@ final class ProxyPod {
     private static Container seal(KubernetesRuntimeConfig config) {
         List<String> canaries = new ArrayList<>(config.sealCanaries());
         canaries.addAll(NodePlacement.nodeCanaries(config));
-        return PodSupport.seal(SEAL, canaries, config.dnsAddress(), config);
+        return PodSupport.seal(canaries, config.dnsAddress(), config);
     }
 
     private static Container modelProxy(RunUnitSpec spec) {

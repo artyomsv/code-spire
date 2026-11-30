@@ -14,7 +14,9 @@ deployment: the plan's homelab scratch namespace was replaced, by the operator's
 - **Run worker:** in dev mode on the host, outside the cluster, with `SPIRE_RUN_RUNTIME=kubernetes`, a kubeconfig for the
   kind cluster, `SPIRE_RUN_POD_IP` set to the host's address as seen from the node, and the API canary
   `10.96.0.1:443`. The worker reads the cluster DNS from `/etc/resolv.conf`; on Windows a one-line stand-in file
-  (`nameserver 10.96.0.10`) was placed and removed after the proof.
+  (`nameserver 10.96.0.10`) was placed and removed after the proof. To repeat this setup on slice 2 or later, also set
+  `SPIRE_RUN_K8S_SELF_CHECK=skip`: the startup self-check needs the worker's own pod, namespace and pod labels, which
+  a host-run worker does not have, so without it the worker refuses to start.
 - **Images:** `spire-publisher` and `spire-egress-proxy` built locally from the branch and loaded into kind;
   `ghcr.io/artyomsv/spire-model-proxy:0.1.8` and `ghcr.io/artyomsv/spire-agent-codex:0.1.4` pulled by the node.
 - **Rest of the stack:** the dev stack's orchestrator, gateway, review worker and UI containers, unchanged by this branch.

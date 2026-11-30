@@ -166,6 +166,7 @@ class SelfCheckManifestsTest {
             assertEquals(Boolean.TRUE, pod.getSpec().getSecurityContext().getRunAsNonRoot(), name);
             assertEquals("Never", pod.getSpec().getRestartPolicy(), name);
             assertNotNull(pod.getSpec().getActiveDeadlineSeconds(), name);
+            assertEquals(NodePlacement.awayFromControlPlane(), pod.getSpec().getAffinity().getNodeAffinity(), name);
             assertEquals(1, pod.getSpec().getContainers().size(), name);
             Container container = pod.getSpec().getContainers().getFirst();
             assertEquals(PodFixtures.CONFIG.publisherImage(), container.getImage(), name);

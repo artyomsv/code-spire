@@ -137,11 +137,15 @@ resources:
 #     a chart-owned setting, and server-side apply rejects duplicate names anyway);
 #   - gateway.extraEnv sets SPIRE_ENCRYPTION_KEYSET by any means;
 #   - gateway.extraEnv has a secretKeyRef, or gateway.extraEnvFrom a secretRef, naming
-#     secrets.existingSecret (the main Secret, which holds the master keyset).
+#     secrets.existingSecret (the main Secret, which holds the master keyset);
+#   - runWorker.extraEnv sets SPIRE_RUN_K8S_SELF_CHECK (the chart never skips the cluster self-check).
 #
 # Not policed, and your responsibility: an extraEnvFrom on the gateway that loads ANOTHER Secret which
 # also holds the master keyset. An envFrom entry never overrides a chart entry (env wins in
-# Kubernetes), but it adds every key of that Secret to the container.
+# Kubernetes), but it adds every key of that Secret to the container. Likewise a runWorker.extraEnvFrom
+# Secret or ConfigMap that holds SPIRE_RUN_K8S_SELF_CHECK, SPIRE_RUN_K8S_UNIT_START_TIMEOUT or
+# SPIRE_RUN_K8S_SEAL_DEADLINE: its keys cannot be read at render time, so neither the refusal nor the
+# startup-time check below sees them.
 # ---------------------------------------------------------------------------
 orchestrator:
   # The model catalog needs no setting: the orchestrator reads ai-catalog/v1/catalog.yaml from this
@@ -207,7 +211,8 @@ runWorker:
   # self-check returns, so a startup probe of this length holds the liveness probe off meanwhile. The rule:
   #   startupSeconds >= JVM start (120) + SPIRE_RUN_K8S_UNIT_START_TIMEOUT (300) + SPIRE_RUN_K8S_SEAL_DEADLINE (60)
   # because the self-check's probe pods are bounded by the start timeout plus the seal deadline. Raise it
-  # when either of those two is raised through extraEnv.
+  # when either of those two is raised through extraEnv; tests/render.sh reads both from the rendered
+  # extraEnv (not from extraEnvFrom, which it cannot see) and checks the rendered probe against them.
   startupSeconds: 480
   extraEnv: []
   extraEnvFrom: []

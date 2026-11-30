@@ -13,6 +13,7 @@ import io.fabric8.kubernetes.client.server.mock.KubernetesMockServer;
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
@@ -87,7 +88,8 @@ class SelfCheckCleanupTest {
         Instant lastOld = Collections.max(seedCheck("0000aaaa"));
         waitPast(lastOld);
         Instant firstYoung = Collections.min(seedCheck("0000bbbb"));
-        Clock tenMinutesLater = Clock.fixed(firstYoung.plus(ClusterSelfCheck.LEFTOVER_AGE), ZoneOffset.UTC);
+        Clock tenMinutesLater = Clock.fixed(firstYoung.plus(ClusterSelfCheck.leftoverAge(MockUnits.shortConfig())),
+                ZoneOffset.UTC);
 
         new ClusterSelfCheck(client, MockUnits.shortConfig(), tenMinutesLater).removeLeftovers();
 
@@ -96,6 +98,25 @@ class SelfCheckCleanupTest {
                 selfCheckObjects());
         assertEquals(unitAnchor, client.configMaps().inNamespace(NAMESPACE).withName(unitAnchor).get()
                 .getMetadata().getName(), "a unit's anchor is never a self-check leftover");
+    }
+
+    /** The fixtures' timeouts: a 60 s start timeout and a 60 s seal deadline bound a check at two minutes. */
+    @Test
+    void shortTimeoutsKeepTheTenMinuteFloor() {
+        assertEquals(Duration.ofMinutes(10), ClusterSelfCheck.leftoverAge(PodFixtures.CONFIG));
+    }
+
+    /** The chart's 300 s start timeout and 60 s seal deadline: twice 360 s plus 60 s is 13 minutes, over the floor. */
+    @Test
+    void longTimeoutsDeriveTheAgeFromTheCheckBound() {
+        KubernetesRuntimeConfig base = PodFixtures.CONFIG;
+        KubernetesRuntimeConfig slow = new KubernetesRuntimeConfig(base.namespace(), base.publisherImage(),
+                base.egressImage(), base.sealCanaries(), base.apiCanary(), base.dnsAddress(), base.dnsNamespace(),
+                base.dnsLabels(), base.extraAllowedCidrs(), base.extraDeniedCidrs(), base.sealRounds(),
+                base.sealTimeout(), Duration.ofSeconds(60), Duration.ofSeconds(300), base.initTimeout(),
+                base.agentRequestCpu(), base.agentRequestMemory(), base.nodeCanary());
+
+        assertEquals(Duration.ofSeconds(780), ClusterSelfCheck.leftoverAge(slow));
     }
 
     @Test

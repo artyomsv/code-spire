@@ -521,7 +521,7 @@ targets.
 #### The startup self-check (slice 2)
 
 The run worker refuses to start on a cluster whose Kubernetes is older than 1.29, whose service account holds
-fewer verbs than the chart's Role or more (it must be refused `get secrets` and `create pods/exec`), whose run
+fewer verbs than the chart's Role or more (it must be refused `get`, `list` or `watch` on Secrets, `create` on `pods/exec`, `pods/attach` or `pods/portforward`, `patch` on `pods/ephemeralcontainers` or `patch` on NetworkPolicies), whose run
 namespace has no `default-deny`, or that does not enforce egress or ingress policy. `SPIRE_RUN_K8S_SELF_CHECK=skip`
 turns the whole check off, for a worker that runs outside the cluster in development; the chart never sets it, and an
 install that does has no start-up proof of enforcement. The per-unit seal stays the gate for every run either way.

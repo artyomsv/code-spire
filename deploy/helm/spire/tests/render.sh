@@ -638,6 +638,35 @@ run_worker_default_seconds() {   # run_worker_default_seconds <variable>
     sed -n "s/.*\${$1:\([0-9][0-9]*\)s}.*/\1/p" "$REPO/spire-run-worker/src/main/resources/application.yml" | head -1
 }
 
+# A duration as the run worker reads one, in seconds: 300, 300s, 5m, 1h, PT300S or PT5M. Empty when it is
+# any other shape, so the caller reports it unread rather than guessing.
+duration_seconds() {   # duration_seconds <value>
+    local value number unit
+    value="$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')"
+    value="${value#PT}"
+    number="${value%[SMH]}"
+    unit="${value#"$number"}"
+    case "$number" in ''|*[!0-9]*) return ;; esac
+    case "$unit" in
+        ''|S) echo "$number" ;;
+        M) echo $(( number * 60 )) ;;
+        H) echo $(( number * 3600 )) ;;
+    esac
+}
+
+# A run worker timeout in seconds as the rendered pod sets it: its extraEnv value when the render names the
+# variable, else the worker's own default. A name with no plain value (a valueFrom) is unread: empty. An
+# extraEnvFrom Secret or ConfigMap is not in the render, so a value there is not seen.
+run_worker_seconds() {   # run_worker_seconds <rendered> <variable>
+    local value
+    if ! deployment "$1" spire-run-worker | matches -E "^ *- name: $2$"; then
+        run_worker_default_seconds "$2"
+        return
+    fi
+    value="$(env_value "$1" spire-run-worker "$2")"
+    [ -n "$value" ] && duration_seconds "$value"
+}
+
 # What the run worker's pod must hold for the Kubernetes arm's startup: the seal's node canary as the value
 # says, no self-check switch (the chart never skips it), the self-check's worker labels equal to the pod's own,
 # and a startup probe long enough for the self-check to finish before the liveness probe may kill the pod.
@@ -664,23 +693,19 @@ check_run_worker_pod() {   # check_run_worker_pod <rendered with the run worker 
         fail "SPIRE_RUN_K8S_SELF_CHECK_WORKER_LABELS ($(printf '%s' "$got" | tr '\n' ' ')) differs from the run worker pod's labels ($(printf '%s' "$want" | tr '\n' ' '))"
     fi
 
-    local period threshold delay budget seconds start deadline needed
+    # The budget is the rendered probe's (periodSeconds x failureThreshold), so a --set of startupSeconds is
+    # measured too; the two timeouts are the rendered extraEnv's when it sets them.
+    local period threshold delay budget start deadline needed
     period="$(startup_probe_field "$dep" periodSeconds)"
     threshold="$(startup_probe_field "$dep" failureThreshold)"
     delay="$(startup_probe_field "$dep" initialDelaySeconds)"
-    seconds="$(sed -n 's/^  startupSeconds: \([0-9][0-9]*\).*/\1/p' "${RENDER_CHART:-$CHART}/values.yaml")"
-    start="$(run_worker_default_seconds SPIRE_RUN_K8S_UNIT_START_TIMEOUT)"
-    deadline="$(run_worker_default_seconds SPIRE_RUN_K8S_SEAL_DEADLINE)"
-    if [ -z "$period" ] || [ -z "$threshold" ] || [ -z "$seconds" ] || [ -z "$start" ] || [ -z "$deadline" ]; then
-        fail "the startup probe budget could not be read (period '$period', threshold '$threshold', startupSeconds '$seconds', start timeout '$start', seal deadline '$deadline')"
+    start="$(run_worker_seconds "$out" SPIRE_RUN_K8S_UNIT_START_TIMEOUT)"
+    deadline="$(run_worker_seconds "$out" SPIRE_RUN_K8S_SEAL_DEADLINE)"
+    if [ -z "$period" ] || [ -z "$threshold" ] || [ -z "$start" ] || [ -z "$deadline" ]; then
+        fail "the startup probe budget could not be read (period '$period', threshold '$threshold', start timeout '$start', seal deadline '$deadline')"
         return
     fi
     budget=$(( ${delay:-0} + period * threshold ))
-    if [ "$budget" -ge "$seconds" ]; then
-        pass "the run worker's startup probe allows $budget s, at least runWorker.startupSeconds ($seconds)"
-    else
-        fail "the run worker's startup probe allows $budget s, less than runWorker.startupSeconds ($seconds)"
-    fi
     needed=$(( RUN_WORKER_JVM_START + start + deadline ))
     if [ "$budget" -ge "$needed" ]; then
         pass "the startup probe covers the JVM start, the unit start timeout and the seal deadline ($needed s)"
@@ -749,6 +774,9 @@ check_run_worker() {
     check_run_rbac "$out"
     check_run_namespace "$out"
     check_run_worker_pod "$out"
+    # A raised timeout with a startupSeconds raised to match passes: the check reads both from the render.
+    check_run_worker_pod "$(run_on --set runWorker.extraEnv[0].name=SPIRE_RUN_K8S_UNIT_START_TIMEOUT \
+        --set-string runWorker.extraEnv[0].value=10m --set runWorker.startupSeconds=780)"
     present "$out" spire-run-worker 'name: SPIRE_RUN_POD_IP'
     present "$out" spire-run-worker 'fieldPath: status.podIP'
     present "$out" spire-run-worker 'fieldPath: metadata.namespace'
@@ -1023,6 +1051,10 @@ self_test() {
         'runWorker.startupSeconds is 0' \
         --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
         --set runWorker.startupSeconds=0 || broken=1
+    refuses "a self-check switch in the run worker's extraEnv" \
+        'runWorker.extraEnv[0] sets SPIRE_RUN_K8S_SELF_CHECK. The chart never skips' \
+        --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
+        --set runWorker.extraEnv[0].name=SPIRE_RUN_K8S_SELF_CHECK --set runWorker.extraEnv[0].value=skip || broken=1
 
     # The run worker's assertions each catch their own break. A mutated copy of the chart is rendered
     # and the check must fail with ITS message: a render that failed for another reason proves nothing.
@@ -1068,10 +1100,21 @@ self_test() {
         's/value: {{ include "spire\.runWorker\.podLabelList" \. | quote }}/value: "app.kubernetes.io\/name=spire"/' || broken=1
     breaks "pod labels that differ from the worker labels" check_run_worker_pod 'differs from the run worker pod' "$rw" \
         's/{{- include "spire\.runWorker\.podLabels" \. | nindent 8 }}/app.kubernetes.io\/name: spire/' || broken=1
-    breaks "a startup probe shorter than startupSeconds" check_run_worker_pod 'less than runWorker\.startupSeconds' "$rw" \
+    breaks "a startup probe shorter than startupSeconds" check_run_worker_pod 'less than the self-check needs' "$rw" \
         's/failureThreshold: {{ div .*/failureThreshold: 5/' || broken=1
     breaks "a startupSeconds below what the self-check needs" check_run_worker_pod 'less than the self-check needs' values.yaml \
         's/^  startupSeconds: 480$/  startupSeconds: 300/' || broken=1
+    # The budget and the timeouts come from the render: inputs the old values.yaml read could not see.
+    catches "a startupSeconds lowered by --set" check_run_worker_pod 'less than the self-check needs' \
+        --set runWorker.startupSeconds=300 || broken=1
+    catches "a unit start timeout raised through extraEnv" check_run_worker_pod 'less than the self-check needs' \
+        --set runWorker.extraEnv[0].name=SPIRE_RUN_K8S_UNIT_START_TIMEOUT --set-string runWorker.extraEnv[0].value=600s || broken=1
+    catches "a seal deadline raised through extraEnv" check_run_worker_pod 'less than the self-check needs' \
+        --set runWorker.extraEnv[0].name=SPIRE_RUN_K8S_SEAL_DEADLINE --set-string runWorker.extraEnv[0].value=PT10M || broken=1
+    catches "a timeout set from a reference" check_run_worker_pod 'budget could not be read' \
+        --set runWorker.extraEnv[0].name=SPIRE_RUN_K8S_SEAL_DEADLINE \
+        --set runWorker.extraEnv[0].valueFrom.configMapKeyRef.name=test-config \
+        --set runWorker.extraEnv[0].valueFrom.configMapKeyRef.key=TEST || broken=1
 
     FAILED=0
     return "$broken"
@@ -1088,6 +1131,20 @@ refuses() {   # refuses <description> <message fragment> <helm args...>
         return 0
     fi
     fail "self-test: the chart did NOT refuse $what (exit $rc): $(printf '%s' "$out" | grep Error | head -1)"
+    return 1
+}
+
+# A render of the unchanged chart with these values must trip the named check, with that check's own message.
+catches() {   # catches <what> <check function> <message fragment> [helm args...]
+    local what="$1" check="$2" frag="$3" out res
+    shift 3
+    out="$(run_on "$@")"
+    res="$("$check" "$out")"
+    if printf '%s\n' "$res" | matches -E "FAIL.*($frag)"; then
+        pass "self-test: $check catches $what"
+        return 0
+    fi
+    fail "self-test: $check did NOT catch $what: $(printf '%s\n' "$res" | grep -E 'FAIL|Error' | head -2)"
     return 1
 }
 

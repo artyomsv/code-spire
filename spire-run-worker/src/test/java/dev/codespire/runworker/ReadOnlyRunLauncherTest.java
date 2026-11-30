@@ -84,8 +84,7 @@ class ReadOnlyRunLauncherTest {
 
             @Override
             BuiltUnit builtReadOnly(RunCommand.ExecuteWorkDraftRun draft, HarnessAdapter harness) {
-                // the fake runtime never reads it; the real topology is ReadOnlyRunUnitBuilderTest's
-                return BuiltUnit.direct(null);
+                return BuiltUnit.direct(null); // the fake runtime never reads it; see ReadOnlyRunUnitBuilderTest
             }
 
             @Override

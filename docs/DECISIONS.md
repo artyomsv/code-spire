@@ -73,7 +73,8 @@ slice's live proof (a scratch install on the homelab, then `spired.dev`) is not 
 - **The startup self-check.** The run worker checks its cluster once at start, before it takes a run
   (`SPIRE_RUN_K8S_SELF_CHECK`: `enforce`, the default, or `skip` for a worker outside the cluster; the chart never
   sets `skip`). In order: the server is 1.29 or later; one `SelfSubjectAccessReview` per verb of the chart Role passes,
-  and `get secrets` and `create pods/exec` are denied (too much is refused too); `default-deny` exists; then three
+  and get, list and watch on Secrets, create on pods/exec, pods/attach and pods/portforward, patch on
+  pods/ephemeralcontainers and patch on NetworkPolicies are denied (too much is refused too); `default-deny` exists; then three
   probe pods that the arm creates and removes (policies select pod labels, never `ipBlock`): `peer`, which a policy
   shuts, must not reach the worker's canary (`egress_not_enforced`); `open`, which a policy lets through, must reach
   it (`canary_unreachable`: the canary is a true one); `stranger` must not reach a listener that only the peer may

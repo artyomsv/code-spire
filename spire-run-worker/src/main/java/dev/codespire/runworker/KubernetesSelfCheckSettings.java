@@ -74,7 +74,8 @@ public class KubernetesSelfCheckSettings {
         String present = value == null ? "" : value.strip();
         if (present.isEmpty()) {
             throw new IllegalStateException(variable + " is not set; the cluster self-check needs it when"
-                    + " SPIRE_RUN_RUNTIME is kubernetes.");
+                    + " SPIRE_RUN_RUNTIME is kubernetes. A worker outside the cluster, in development only, sets "
+                    + MODE_VARIABLE + "=skip instead.");
         }
         return present;
     }

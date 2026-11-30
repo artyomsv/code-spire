@@ -29,6 +29,9 @@ import java.util.Map;
 /** What the proxy pod and the unit pod share: restricted hardening, metadata, probes, volumes and the seal. */
 final class PodSupport {
 
+    /** The seal container's name in every pod the arm creates. */
+    static final String SEAL = "seal";
+
     static final String SEAL_COMMAND = "spire-seal";
     static final String TMP_PATH = "/tmp";
     static final String RESTRICTED_SECCOMP = "RuntimeDefault";
@@ -125,8 +128,8 @@ final class PodSupport {
      * A pod's seal: {@code spire-seal} from the publisher image. With the node canary on, it carries the node's IP as
      * its one environment entry, which the caller's canary list names as {@link NodePlacement#nodeCanaryArgument()}.
      */
-    static Container seal(String name, List<String> canaries, String control, KubernetesRuntimeConfig config) {
-        ContainerBuilder builder = armOwned(name, new ArmCommand(config.publisherImage(), SEAL_COMMAND,
+    static Container seal(List<String> canaries, String control, KubernetesRuntimeConfig config) {
+        ContainerBuilder builder = armOwned(SEAL, new ArmCommand(config.publisherImage(), SEAL_COMMAND,
                 sealArguments(canaries, control, config)), ContainerResources.seal());
         if (config.nodeCanary() == KubernetesRuntimeConfig.NodeCanary.KUBELET) {
             builder.withEnv(NodePlacement.nodeIp());

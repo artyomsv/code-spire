@@ -10,7 +10,7 @@ import java.util.List;
 
 /**
  * The cluster self-check's first three steps: the server is recent enough, the worker holds exactly the chart Role's
- * verbs in the run namespace (none of the two it must never have), and the namespace has its default-deny policy.
+ * verbs in the run namespace (none of the ones it must never have), and the namespace has its default-deny policy.
  * Every request is the server version, a SelfSubjectAccessReview or a read in the run namespace: a worker bound to a
  * namespaced Role may make each of them, so this check needs no verb the chart does not grant.
  */
@@ -48,10 +48,20 @@ final class SelfCheckAccess {
             new Permission("delete", "networking.k8s.io", "networkpolicies", ""),
             new Permission("list", "networking.k8s.io", "networkpolicies", ""));
 
-    /** A worker that may read Secrets reads every unit's credentials; one that may exec enters every agent. */
+    /**
+     * Verbs the chart Role never grants. A worker that may read, list or watch Secrets reads every unit's credentials;
+     * one that may exec, attach, port-forward or add an ephemeral container enters every agent or reaches its ports;
+     * one that may patch a NetworkPolicy may open a unit's network after its seal passed.
+     */
     static final List<Permission> FORBIDDEN = List.of(
             Permission.core("get", "secrets"),
-            new Permission("create", "", "pods", "exec"));
+            Permission.core("list", "secrets"),
+            Permission.core("watch", "secrets"),
+            new Permission("create", "", "pods", "exec"),
+            new Permission("create", "", "pods", "attach"),
+            new Permission("create", "", "pods", "portforward"),
+            new Permission("patch", "", "pods", "ephemeralcontainers"),
+            new Permission("patch", "networking.k8s.io", "networkpolicies", ""));
 
     private final KubernetesClient client;
 

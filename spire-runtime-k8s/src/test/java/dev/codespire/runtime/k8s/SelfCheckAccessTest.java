@@ -8,6 +8,8 @@ import io.fabric8.kubernetes.client.VersionInfo;
 import io.fabric8.kubernetes.client.server.mock.EnableKubernetesMockClient;
 import io.fabric8.kubernetes.client.server.mock.KubernetesMockServer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -22,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * The self-check's server version, permission and default-deny steps against the mock API server. A review's answer
  * cannot be chosen by its body here, so the reviews are answered in the order the check asks them: the chart Role's
- * verbs, then the two it must not hold.
+ * verbs, then the ones it must not hold.
  */
 @EnableKubernetesMockClient
 class SelfCheckAccessTest {
@@ -115,6 +117,31 @@ class SelfCheckAccessTest {
 
         assertEquals(ClusterNotFitException.PERMISSION_EXCESS, refused.reason());
         assertTrue(refused.detail().startsWith("create pods/exec"), refused.detail());
+    }
+
+    /**
+     * Each other verb the Role must never hold, named here rather than read from {@link SelfCheckAccess#FORBIDDEN}:
+     * a verb dropped from that list must fail its own case.
+     */
+    @ParameterizedTest(name = "{4}")
+    @CsvSource({
+            "list,   '',                secrets,         '',                  list secrets",
+            "watch,  '',                secrets,         '',                  watch secrets",
+            "create, '',                pods,            attach,              create pods/attach",
+            "create, '',                pods,            portforward,         create pods/portforward",
+            "patch,  '',                pods,            ephemeralcontainers, patch pods/ephemeralcontainers",
+            "patch,  networking.k8s.io, networkpolicies, '',                  patch networkpolicies"})
+    void aRoleThatHoldsAnotherForbiddenVerbIsRefused(String verb, String group, String resource, String subresource,
+            String named) {
+        SelfCheckAccess.Permission excess = new SelfCheckAccess.Permission(verb, group, resource, subresource);
+        serverIs("31");
+        reviewsAnswer(permission -> onlyTheChartRole(permission) || permission.equals(excess));
+        policiesAre(SelfCheckAccess.DEFAULT_DENY);
+
+        ClusterNotFitException refused = refusal();
+
+        assertEquals(ClusterNotFitException.PERMISSION_EXCESS, refused.reason());
+        assertTrue(refused.detail().startsWith(named + " in namespace"), refused.detail());
     }
 
     @Test

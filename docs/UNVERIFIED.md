@@ -136,7 +136,7 @@ mutation-checked in CI; the failing tests are in the PR description. The kind CI
 
 - **Any network plugin but Calico and flannel in CI.** kube-router and Cilium were measured by the node-canary probe
   only. No run, no self-check and no seal has been read on either through this code.
-- **The self-check on a cluster with a policy on the app namespace.** The peer and open probes reach the worker's
+- **The self-check on a cluster with a policy on the app namespace.** The open and stranger probes reach the worker's
   canary; a policy on the worker's namespace that does not admit the run namespace on the canary port makes it fail
   `canary_unreachable`. Kind has no such policy.
 - **Cancelled units have no records.** On Kubernetes a cancel deletes the proxy pod before the worker reads its
@@ -148,8 +148,8 @@ mutation-checked in CI; the failing tests are in the PR description. The kind CI
 - **Quota exhaustion under load.** The quota is checked by the render tests only. No run has hit it. Whether a unit
   that the quota refuses fails as `RUNTIME_UNAVAILABLE` with a readable reason, and whether the self-check's four
   small pods fit beside two running units, was not run.
-- **A worker killed in the middle of its self-check** is proven by a unit test of the cleanup (objects older than 10
-  minutes are removed), not by killing a process.
+- **A worker killed in the middle of its self-check** is proven by a unit test of the cleanup (objects older than
+  twice the start timeout plus the seal deadline plus 60 s, and at least 10 minutes, are removed), not by killing a process.
 - **An IPv6 node address** (the seal refuses it, so runs fail closed) and the `none` warning are not covered by a test.
 - **The startup time.** `startupSeconds` 480 is arithmetic from three timeouts. No worker has been timed from JVM start
   to an open port with a real self-check; raising a timeout through `extraEnv` without raising `startupSeconds` makes

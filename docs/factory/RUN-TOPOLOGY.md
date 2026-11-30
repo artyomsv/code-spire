@@ -626,8 +626,10 @@ after it, so the chart's startup probe (`runWorker.startupSeconds`, 480) must co
 `SPIRE_RUN_K8S_UNIT_START_TIMEOUT` (300 s) plus `SPIRE_RUN_K8S_SEAL_DEADLINE` (60 s); raise it with either of them.
 The steps, in order, and the reason each refuses with: the server version is 1.29 or later (`kubernetes_too_old`); a
 `SelfSubjectAccessReview` passes for every verb of the chart Role (`permission_missing`) and fails for `get secrets`
-and `create pods/exec` (`permission_excess`); the run namespace exists (`run_namespace_missing`); `default-deny` is
-in it (`default_deny_missing`). Then it removes self-check objects older than 10 minutes (a worker killed mid-check),
+and `list`/`watch secrets`, `create` on `pods/exec`, `pods/attach` and `pods/portforward`, `patch pods/ephemeralcontainers` and
+`patch networkpolicies` (`permission_excess`); the run namespace exists (`run_namespace_missing`); `default-deny` is
+in it (`default_deny_missing`). Then it removes self-check objects older than twice the start timeout plus the seal
+deadline plus 60 s, and never younger than 10 minutes (a worker killed mid-check),
 and runs three probes, each a pod running only `spire-seal`, all owned by a `selfcheck-<id>` ConfigMap and selected by
 pod labels (never `ipBlock`): `peer` (a policy shuts it) must not reach the worker's canary
 (`egress_not_enforced`); `open` (a policy lets it through) must reach it (`canary_unreachable`); `stranger` must not

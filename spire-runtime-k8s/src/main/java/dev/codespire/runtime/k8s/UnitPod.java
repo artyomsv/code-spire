@@ -26,7 +26,7 @@ import java.util.Set;
  */
 final class UnitPod {
 
-    static final String SEAL = "seal";
+    static final String SEAL = PodSupport.SEAL;
     static final String FETCH = "fetch";
     static final String FETCH_CLOSED = "fetch-closed";
     static final String PUBLISHER = "publisher";
@@ -105,7 +105,7 @@ final class UnitPod {
         canaries.add(config.apiCanary());
         canaries.addAll(NodePlacement.nodeCanaries(config));
         String control = RunUnitSpec.MODEL_PROXY_ALIAS + ":" + RunUnitSpec.MODEL_PROXY_PORT;
-        return PodSupport.seal(SEAL, canaries, control, config);
+        return PodSupport.seal(canaries, control, config);
     }
 
     private static Container fetch(RunUnitSpec spec) {

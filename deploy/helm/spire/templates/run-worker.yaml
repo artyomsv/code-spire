@@ -32,6 +32,17 @@ long.
 {{- $seconds -}}
 {{- end -}}
 {{- define "spire.runWorker.env" -}}
+{{- /*
+The self-check switch is refused in extraEnv: a worker in the cluster that skips the check takes runs on a
+cluster nobody proved enforces policy, and its only use (a worker outside the cluster, in development) never
+renders this chart. An extraEnvFrom Secret or ConfigMap cannot be read at render time, so that path is the
+operator's responsibility (values.yaml says so).
+*/ -}}
+{{- range $i, $e := .Values.runWorker.extraEnv -}}
+{{- if eq (toString $e.name) "SPIRE_RUN_K8S_SELF_CHECK" -}}
+{{- fail (printf "runWorker.extraEnv[%d] sets SPIRE_RUN_K8S_SELF_CHECK. The chart never skips the cluster self-check: a worker in the cluster that skips it takes runs on a cluster nobody proved enforces network policy. skip is only for a worker outside the cluster, in development." $i) -}}
+{{- end -}}
+{{- end -}}
 {{ include "spire.commonEnv" . }}
 - name: QUARKUS_DATASOURCE_USERNAME
   valueFrom:

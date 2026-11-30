@@ -91,5 +91,6 @@ class KubernetesSelfCheckSettingsTest {
 
         assertTrue(refusal(noIp).startsWith("SPIRE_RUN_POD_IP is not set"));
         assertTrue(refusal(noNamespace).startsWith("SPIRE_RUN_POD_NAMESPACE is not set"));
+        assertTrue(refusal(noIp).endsWith("sets SPIRE_RUN_K8S_SELF_CHECK=skip instead."), refusal(noIp));
     }
 }

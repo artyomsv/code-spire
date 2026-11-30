@@ -26,13 +26,16 @@ import org.slf4j.MDC;
  * this check's own objects, whatever happened. The per-unit seal stays the gate for every run; this check refuses a
  * cluster that would fail every one of them, or that holds too much power, before any is taken.
  *
- * <p>Two workers that start together each remove only objects older than {@link #LEFTOVER_AGE}, longer than a check
+ * <p>Two workers that start together each remove only objects older than {@link #leftoverAge}, longer than a check
  * can run, so neither removes the other's probes.
  */
 public final class ClusterSelfCheck {
 
-    /** Older than any check can be: one check is bounded by the start timeout plus the seal deadline. */
-    static final Duration LEFTOVER_AGE = Duration.ofMinutes(10);
+    /** The least age at which an earlier check's object is a leftover, whatever the timeouts are. */
+    static final Duration MIN_LEFTOVER_AGE = Duration.ofMinutes(10);
+
+    /** Added to twice a check's bound, for clock skew between the worker and the API server's creation stamps. */
+    static final Duration LEFTOVER_MARGIN = Duration.ofSeconds(60);
 
     static final String CHECK_ID_FIELD = "selfCheckId";
     static final String OBJECT_FIELD = "selfCheckObject";
@@ -117,9 +120,20 @@ public final class ClusterSelfCheck {
         return bytes;
     }
 
-    /** Objects an earlier check left behind (a worker killed mid-check): those older than {@link #LEFTOVER_AGE}. */
+    /**
+     * Older than any live check can be. One check's probes are bounded by the start timeout plus the seal deadline
+     * ({@code SelfCheckProbes}); twice that plus {@link #LEFTOVER_MARGIN} leaves room for the pods' creation before the
+     * probes' clock starts, and never less than {@link #MIN_LEFTOVER_AGE}. A fixed age would remove a sibling's live
+     * probes once an operator raised either timeout past it.
+     */
+    static Duration leftoverAge(KubernetesRuntimeConfig config) {
+        Duration derived = config.unitStartTimeout().plus(config.sealDeadline()).multipliedBy(2).plus(LEFTOVER_MARGIN);
+        return derived.compareTo(MIN_LEFTOVER_AGE) > 0 ? derived : MIN_LEFTOVER_AGE;
+    }
+
+    /** Objects an earlier check left behind (a worker killed mid-check): those older than {@link #leftoverAge}. */
     void removeLeftovers() {
-        Instant cutoff = clock.instant().minus(LEFTOVER_AGE);
+        Instant cutoff = clock.instant().minus(leftoverAge(config));
         remove(Map.of(UnitNames.ROLE_LABEL, SelfCheckManifests.ROLE), object -> isOlderThan(object, cutoff));
     }
 

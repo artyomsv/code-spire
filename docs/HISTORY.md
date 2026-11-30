@@ -2945,8 +2945,8 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   - *Both pods prefer a node that is not the control plane,* as a preference. A required term made every pod
     unschedulable on kind's one node, which the mutation check showed.
   - *The startup self-check* (`ClusterSelfCheck`, `KubernetesStartupCheck`; `SPIRE_RUN_K8S_SELF_CHECK` is `enforce` or
-    `skip`): server version, one access review per verb of the chart Role (and `get secrets` and `create pods/exec`
-    must be denied), `default-deny`, then three probe pods for egress, the canary itself and ingress. The publisher
+    `skip`): server version, one access review per verb of the chart Role (and reading Secrets, exec, attach,
+    port-forward, ephemeral containers and patching policies must be denied), `default-deny`, then three probe pods for egress, the canary itself and ingress. The publisher
     image gained `spire-listen` for the ingress probe. A refusal stops startup with one sentence per reason.
   - *Records.* `egressOf` and `modelProxyOf` read the proxy pod's logs. The proxy log parsers moved from the Docker
     arm to `spire-runtime`.

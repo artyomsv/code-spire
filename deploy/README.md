@@ -330,9 +330,9 @@ A cluster must have:
 | `runWorker.sealNodeCanary` | `SPIRE_RUN_K8S_SEAL_NODE_CANARY` | `kubelet` | `kubelet` or `none`. Anything else fails the render. |
 | `runWorker.startupSeconds` | (the startup probe) | 480 | must be at least 120 + `SPIRE_RUN_K8S_UNIT_START_TIMEOUT` + `SPIRE_RUN_K8S_SEAL_DEADLINE` |
 | `runWorker.runs.quota.*` | | five keys | see the quota above |
-| not a chart value | `SPIRE_RUN_K8S_SELF_CHECK` | `enforce` | `skip` turns the start-up check off, for a worker outside the cluster. The chart never sets it. Any other value refuses startup. |
+| not a chart value | `SPIRE_RUN_K8S_SELF_CHECK` | `enforce` | `skip` turns the start-up check off, for a worker outside the cluster. The chart never sets it, and the render fails if `runWorker.extraEnv` names it (an `extraEnvFrom` Secret or ConfigMap cannot be read at render time; keep it out of those). Any other value refuses startup. |
 | (the chart's pod labels) | `SPIRE_RUN_K8S_SELF_CHECK_WORKER_LABELS` | the chart's labels | how the self-check's probe policy finds the run worker pod |
-| `runWorker.extraEnv` | `SPIRE_RUN_K8S_UNIT_START_TIMEOUT`, `SPIRE_RUN_K8S_SEAL_DEADLINE` | 300 s, 60 s | raising either needs a matching `startupSeconds` |
+| `runWorker.extraEnv` | `SPIRE_RUN_K8S_UNIT_START_TIMEOUT`, `SPIRE_RUN_K8S_SEAL_DEADLINE` | 300 s, 60 s | raising either needs a matching `startupSeconds`; `tests/render.sh` checks the rendered probe against the values set here (not against `extraEnvFrom`) |
 
 **The run worker refuses to start: reasons and fixes.** Before it takes a run, the run worker checks the cluster. A
 refusal is one line in its log and the pod's last log, `The cluster self-check refused this cluster (<reason>:
@@ -343,7 +343,7 @@ namespace> logs <run worker pod>`. A pod that restarts in a loop is this, not a 
 |---|---|---|
 | `kubernetes_too_old` | the API server is older than 1.29 | upgrade the cluster |
 | `permission_missing` | the worker's service account lacks a verb of the chart's Role, or the run namespace does not exist (the access review fails first) | install the Role and RoleBinding in the run namespace (`runWorker.enabled`) |
-| `permission_excess` | the account may also `get secrets` or `create pods/exec` | remove the extra binding: a unit that escaped would inherit it |
+| `permission_excess` | the account may also `get`, `list` or `watch` secrets, `create` pods/exec, pods/attach or pods/portforward, `patch` pods/ephemeralcontainers or `patch` networkpolicies (the reason names the verb) | remove the extra binding: a unit that escaped would inherit it |
 | `run_namespace_missing` | the run namespace does not exist | `runWorker.runs.createNamespace: true`, or create it |
 | `default_deny_missing` | no `default-deny` NetworkPolicy in the run namespace | the chart's run namespace policies |
 | `egress_not_enforced` | a probe pod that a policy shut reached the worker | the network plugin does not enforce egress `NetworkPolicy`: use one that does |
@@ -353,8 +353,12 @@ namespace> logs <run worker pod>`. A pod that restarts in a loop is this, not a 
 | `SPIRE_RUN_K8S_SELF_CHECK is ...` or `SPIRE_RUN_K8S_SEAL_NODE_CANARY is ...` | a value other than `enforce`/`skip`, `kubelet`/`none` | correct it |
 | the pod is killed with no log line | the startup probe ran out | raise `runWorker.startupSeconds` |
 
-**A seal failure naming `:10250` on every run** (`network_policy_not_enforced`, the open target ends `:10250`) means
-the network plugin always lets a pod reach its own node, so the node canary can never pass. Set
+**A seal failure naming `:10250` on every run** (`network_policy_not_enforced`, the open target ends `:10250`): first
+read which pod's seal names it. The unit pod's policy blocks its node in every case, so a failure on both pods means
+the network plugin always lets a pod reach its own node, and the node canary can never pass. If **only the proxy
+pod's** seal (`unit-<id>-proxy`) names `:10250`, the likely cause is node addresses outside the private ranges, which
+the proxy pod's egress policy allows: add the nodes' public blocks to `runWorker.runs.egress.deniedCidrs`, and do not
+choose `none` for it. For the first case only, set
 `runWorker.sealNodeCanary: none` (`SPIRE_RUN_K8S_SEAL_NODE_CANARY=none`). It has a cost: the proxy pod's seal then
 depends on the run worker's listener again. Read docs/SECURITY.md, "The node canary", first. A seal failure naming
 another target is a policy that does not hold; do not use `none` for it. Also unsupported: NodeLocal DNS cache

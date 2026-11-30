@@ -38,7 +38,7 @@ final class SelfCheckManifests {
     static final String CHECK_LABEL = "dev.codespire/selfcheck";
     static final String PROBE_LABEL = "dev.codespire/probe";
     static final String LISTENER = "listener";
-    static final String SEAL = "seal";
+    static final String SEAL = PodSupport.SEAL;
     static final String LISTEN_COMMAND = "spire-listen";
     static final int LISTENER_PORT = 8080;
 
@@ -194,9 +194,13 @@ final class SelfCheckManifests {
     private static Pod seal(Scope scope, Probe probe, SealTargets targets) {
         KubernetesRuntimeConfig config = scope.config().withNodeCanary(KubernetesRuntimeConfig.NodeCanary.NONE);
         return pod(scope, probe.probeName(),
-                PodSupport.seal(SEAL, List.of(targets.canary()), targets.control(), config));
+                PodSupport.seal(List.of(targets.canary()), targets.control(), config));
     }
 
+    /**
+     * Every probe pod prefers a node that is not the control plane, as units do, so the check measures the network
+     * plugin's agent on the nodes where units run rather than on the control-plane node.
+     */
     private static Pod pod(Scope scope, String probe, Container container) {
         KubernetesRuntimeConfig config = scope.config();
         long deadline = config.unitStartTimeout().plus(config.sealDeadline()).toSeconds() + DEADLINE_MARGIN_SECONDS;
@@ -208,6 +212,7 @@ final class SelfCheckManifests {
                 .withEnableServiceLinks(false)
                 .withSecurityContext(PodSupport.podSecurity())
                 .withActiveDeadlineSeconds(deadline)
+                .withNewAffinity().withNodeAffinity(NodePlacement.awayFromControlPlane()).endAffinity()
                 .withContainers(container)
                 .endSpec()
                 .build();
