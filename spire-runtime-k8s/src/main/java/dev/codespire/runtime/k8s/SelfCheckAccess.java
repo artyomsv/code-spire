@@ -56,6 +56,7 @@ final class SelfCheckAccess {
     static final List<Permission> FORBIDDEN = List.of(
             Permission.core("get", "secrets"),
             Permission.core("list", "secrets"),
+            Permission.core("watch", "secrets"),
             new Permission("create", "", "pods", "exec"),
             new Permission("create", "", "pods", "attach"),
             new Permission("create", "", "pods", "portforward"),
