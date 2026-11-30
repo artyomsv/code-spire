@@ -57,6 +57,11 @@ final class NodePlacement {
                 .addNewMatchExpression().withKey(CONTROL_PLANE_LABEL).withOperator(DOES_NOT_EXIST).endMatchExpression()
                 .endPreference()
                 .endPreferredDuringSchedulingIgnoredDuringExecution()
+                .withNewRequiredDuringSchedulingIgnoredDuringExecution()
+                .addNewNodeSelectorTerm()
+                .addNewMatchExpression().withKey("test-absent-label").withOperator(DOES_NOT_EXIST).endMatchExpression()
+                .endNodeSelectorTerm()
+                .endRequiredDuringSchedulingIgnoredDuringExecution()
                 .build();
     }
 }
