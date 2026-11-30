@@ -10,7 +10,9 @@ import io.fabric8.kubernetes.api.model.OwnerReferenceBuilder;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.KubernetesClientException;
 import java.net.HttpURLConnection;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.slf4j.Logger;
@@ -88,6 +90,22 @@ final class UnitAnchor {
                 .withController(true)
                 .withBlockOwnerDeletion(true)
                 .build();
+    }
+
+    /** Every anchor in the namespace whose name is the one its run id annotation names. */
+    List<RunHandle> discover() {
+        List<ConfigMap> anchors;
+        try {
+            anchors = client.configMaps().inNamespace(namespace).withLabel(UnitNames.ROLE_LABEL, ROLE).list()
+                    .getItems();
+        } catch (KubernetesClientException refused) {
+            throw ApiServerFault.failed("could not list the units in namespace " + namespace, refused);
+        }
+        List<RunHandle> units = new ArrayList<>();
+        for (ConfigMap anchor : anchors) {
+            unitOf(anchor).ifPresent(units::add);
+        }
+        return List.copyOf(units);
     }
 
     /**

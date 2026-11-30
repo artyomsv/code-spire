@@ -104,6 +104,26 @@ class ArmBoundaryTest {
         assertNeutral(failed);
     }
 
+    @Test
+    void aFailedEgressReadNamesTheCallNotTheEndpoint() {
+        assertNamedRead("egress-proxy", () -> runtime.egressOf(MockUnits.handle("TEST-run-egress")));
+    }
+
+    @Test
+    void aFailedModelProxyReadNamesTheCallNotTheEndpoint() {
+        assertNamedRead("model-proxy", () -> runtime.modelProxyOf(MockUnits.handle("TEST-run-model")));
+    }
+
+    /** A log read fails as fabric8's exception or as its HTTP client's; either way the worker sees only the call. */
+    private static void assertNamedRead(String container, Executable read) {
+        RuntimeCallFailedException failed = assertThrows(RuntimeCallFailedException.class, read);
+
+        assertTrue(failed.getMessage().startsWith("could not read the " + container + " log of run TEST-run-"),
+                failed.getMessage());
+        assertEquals(1, chainOf(failed).size(), "no cause and no suppressed exception: " + chainOf(failed));
+        assertNeutral(failed);
+    }
+
     /** The watch fails with its HTTP client's exception, not fabric8's, whose message names the address. */
     @Test
     void aFailedAttachNamesTheCallNotTheEndpoint() {
