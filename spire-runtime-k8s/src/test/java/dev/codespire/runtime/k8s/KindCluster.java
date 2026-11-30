@@ -1,5 +1,7 @@
 package dev.codespire.runtime.k8s;
 
+import io.fabric8.kubernetes.api.model.EnvVar;
+import io.fabric8.kubernetes.api.model.EnvVarBuilder;
 import io.fabric8.kubernetes.api.model.ContainerStatus;
 import io.fabric8.kubernetes.api.model.Namespace;
 import io.fabric8.kubernetes.api.model.NamespaceBuilder;
@@ -34,6 +36,10 @@ final class KindCluster {
     private static final String CANARY_POD = "test-canary";
 
     static final int CANARY_PORT = 8080;
+
+    static final String NODE_IP_VARIABLE = "SPIRE_NODE_IP";
+
+    static final int KUBELET_PORT = 10250;
 
     static final String PSA_ENFORCE_LABEL = "pod-security.kubernetes.io/enforce";
 
@@ -154,7 +160,16 @@ final class KindCluster {
      * runs {@code command} in the test unit image, and the call fails if it does not finish in time.
      */
     /** A one-container pod that runs {@code command} once: its name, its {@code app} label and the shell command. */
-    record ProbePod(String name, String label, String command) {
+    record ProbePod(String name, String label, String command, String nodeIpVariable) {
+
+        ProbePod(String name, String label, String command) {
+            this(name, label, command, null);
+        }
+
+        /** The same pod, with {@code SPIRE_NODE_IP} set to the IP of the node it runs on ({@code status.hostIP}). */
+        ProbePod withNodeIp() {
+            return new ProbePod(name, label, command, NODE_IP_VARIABLE);
+        }
     }
 
     static int runToCompletion(String namespace, ProbePod probe, Duration limit) {
@@ -169,6 +184,7 @@ final class KindCluster {
                 .withImage(UNIT_IMAGE)
                 .withImagePullPolicy("IfNotPresent")
                 .withCommand("/bin/sh", "-c", probe.command())
+                .withEnv(probeEnvironment(probe))
                 .withSecurityContext(restricted())
                 .endContainer()
                 .endSpec()
@@ -184,6 +200,16 @@ final class KindCluster {
             throw new IllegalStateException("pod " + podName + " finished with no exit code: " + done.getStatus());
         }
         return statuses.get(0).getState().getTerminated().getExitCode();
+    }
+
+    private static List<EnvVar> probeEnvironment(ProbePod probe) {
+        if (probe.nodeIpVariable() == null) {
+            return List.of();
+        }
+        return List.of(new EnvVarBuilder()
+                .withName(probe.nodeIpVariable())
+                .withNewValueFrom().withNewFieldRef().withFieldPath("status.hostIP").endFieldRef().endValueFrom()
+                .build());
     }
 
     /** What the restricted Pod Security profile asks of a container whose image runs as a numeric non-root user. */
