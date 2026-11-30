@@ -57,7 +57,7 @@ final class ProxyRecords {
                 .inContainer(container).limitBytes(MAX_LOG_CHARS).getLogInputStream()) {
             return Optional.of(linesOf(log));
         } catch (KubernetesClientException refused) {
-            if (refused.getCode() == HttpURLConnection.HTTP_NOT_FOUND) {
+            if (refused.getCode() == HttpURLConnection.HTTP_NOT_FOUND && refused.getCode() != HttpURLConnection.HTTP_NOT_FOUND) {
                 return Optional.empty();
             }
             throw ApiServerFault.failed(what, refused);
