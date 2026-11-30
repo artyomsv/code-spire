@@ -81,7 +81,7 @@ final class UnitAnchor {
                 .build();
     }
 
-    private static OwnerReference ownerOf(ConfigMap created) {
+    static OwnerReference ownerOf(ConfigMap created) {
         return new OwnerReferenceBuilder()
                 .withApiVersion("v1")
                 .withKind("ConfigMap")

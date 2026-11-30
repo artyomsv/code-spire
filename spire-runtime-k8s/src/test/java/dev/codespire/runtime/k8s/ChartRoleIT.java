@@ -53,9 +53,7 @@ class ChartRoleIT {
     @Test
     void createAttachAndDestroyNeedNoVerbTheChartDoesNotGrant() {
         namespace = KindCluster.newNamespace("test-rbac");
-        bindTheChartRole();
-        impersonating = new KubernetesClientBuilder().withConfig(new ConfigBuilder(Config.autoConfigure(null))
-                .withImpersonateUsername("system:serviceaccount:" + namespace + ":" + ACCOUNT).build()).build();
+        impersonating = impersonatingTheChartRole(namespace);
         // Proves the impersonation took: the admin may list Secrets, the run worker may not.
         KubernetesClientException forbidden = assertThrows(KubernetesClientException.class,
                 () -> impersonating.secrets().inNamespace(namespace).list());
@@ -74,7 +72,17 @@ class ChartRoleIT {
         assertEquals(List.of(), runtime.discoverUnits());
     }
 
-    private void bindTheChartRole() {
+    /**
+     * A client that acts as a ServiceAccount of {@code namespace} bound to the chart's Role there, and holds no other
+     * grant. The caller closes it.
+     */
+    static KubernetesClient impersonatingTheChartRole(String namespace) {
+        bindTheChartRole(namespace);
+        return new KubernetesClientBuilder().withConfig(new ConfigBuilder(Config.autoConfigure(null))
+                .withImpersonateUsername("system:serviceaccount:" + namespace + ":" + ACCOUNT).build()).build();
+    }
+
+    private static void bindTheChartRole(String namespace) {
         KubernetesClient admin = KindCluster.client();
         admin.serviceAccounts().inNamespace(namespace).resource(new ServiceAccountBuilder()
                 .withNewMetadata().withName(ACCOUNT).withNamespace(namespace).endMetadata().build()).create();

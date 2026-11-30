@@ -17,6 +17,7 @@ import io.fabric8.kubernetes.client.KubernetesClientBuilder;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -31,11 +32,14 @@ final class KindCluster {
 
     static final String UNIT_IMAGE = "spire-test-unit:TEST";
 
-    private static final String CANARY_NAMESPACE = "test-canary";
+    static final String CANARY_NAMESPACE = "test-canary";
 
     private static final String CANARY_POD = "test-canary";
 
     static final int CANARY_PORT = 8080;
+
+    /** The canary pod's labels: the self-check's probes select the worker's canary by them, as they do the worker. */
+    static final Map<String, String> CANARY_LABELS = Map.of("app", "test-canary");
 
     static final String NODE_IP_VARIABLE = "SPIRE_NODE_IP";
 
@@ -106,7 +110,8 @@ final class KindCluster {
         Pod existing = client().pods().inNamespace(CANARY_NAMESPACE).withName(CANARY_POD).get();
         if (existing == null) {
             Pod canary = new PodBuilder()
-                    .withNewMetadata().withName(CANARY_POD).withNamespace(CANARY_NAMESPACE).endMetadata()
+                    .withNewMetadata().withName(CANARY_POD).withNamespace(CANARY_NAMESPACE).withLabels(CANARY_LABELS)
+                    .endMetadata()
                     .withNewSpec()
                     .withRestartPolicy("Always")
                     .addNewContainer()

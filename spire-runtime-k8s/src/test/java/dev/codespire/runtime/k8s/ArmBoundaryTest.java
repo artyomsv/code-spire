@@ -124,6 +124,17 @@ class ArmBoundaryTest {
         assertNeutral(failed);
     }
 
+    /** The cluster self-check's refusal is the worker's startup error: a reason and a detail, never fabric8's text. */
+    @Test
+    void aFailedSelfCheckNamesTheStepNotTheEndpoint() {
+        ClusterNotFitException failed = assertThrows(ClusterNotFitException.class,
+                () -> new ClusterSelfCheck(client, PodFixtures.CONFIG).verify(SelfCheckManifestsTest.WORKER));
+
+        assertEquals(ClusterNotFitException.SELF_CHECK_UNFINISHED, failed.reason());
+        assertEquals(1, chainOf(failed).size(), "no cause and no suppressed exception: " + chainOf(failed));
+        assertNeutral(failed);
+    }
+
     /** The watch fails with its HTTP client's exception, not fabric8's, whose message names the address. */
     @Test
     void aFailedAttachNamesTheCallNotTheEndpoint() {
