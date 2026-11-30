@@ -5,12 +5,8 @@ import dev.codespire.contract.event.RunEventRecord;
 import dev.codespire.contract.event.RunFailureCause;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.harness.HarnessAdapter;
-import dev.codespire.harness.RunEventSummary;
-import dev.codespire.harness.TerminalOutcome;
-import dev.codespire.harness.UsageReport;
 import dev.codespire.runtime.Finalization;
 import dev.codespire.runtime.LogChannel;
-import dev.codespire.runtime.ModelProxyReport;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunRuntime;
 import dev.codespire.runtime.RunUnitSpec;
@@ -20,9 +16,7 @@ import jakarta.inject.Inject;
 import org.jboss.logging.Logger;
 
 import java.time.Duration;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -64,14 +58,6 @@ public class RunLauncher {
 
     @Inject
     RunFailures failures;
-
-    /**
-     * Everything a run left behind for {@link #interpret}: the events, the publisher's report, the exit, and what the
-     * unit's egress proxy and model proxy saw.
-     */
-    private record Observed(RunEventFold seen, PublisherOutcome outcome, Finalization finalization,
-                            List<RunResult.EgressAttempt> egress, ModelProxyReport modelProxy) {
-    }
 
     /**
      * Run a command to a terminal result.
@@ -220,8 +206,8 @@ public class RunLauncher {
      * The run being launched: its command, which unit it is ({@code wrapper}, as launch says), its harness, and the
      * routes whose 401 is that harness's credential refused (empty when the agent holds the credential).
      */
-    private record Launch(RunCommand.ExecuteRun command, RunCommand wrapper, HarnessAdapter adapter,
-                          RunObserver observer, java.util.Set<String> modelCallPaths) {
+    record Launch(RunCommand.ExecuteRun command, RunCommand wrapper, HarnessAdapter adapter,
+                  RunObserver observer, java.util.Set<String> modelCallPaths) {
         /** The held build, or null for every other unit. */
         RunCommand.ExecuteWorkRun work() {
             return wrapper instanceof RunCommand.ExecuteWorkRun held ? held : null;
@@ -257,8 +243,9 @@ public class RunLauncher {
         awaitReaders(live.command(), readers);
         // After salvage, when the proxy has seen everything the agent asked for, and before destroy removes it.
         SidecarRecords sidecars = SidecarRecords.read(runtime, live.handle(), failures.scrubFor(live.command()));
-        RunResult result = EgressResults.attach(decide(live, new Observed(readers.seen(), readers.outcome(),
-                finalization, sidecars.egress(), sidecars.modelProxy())), sidecars.egress());
+        RunOutcomes.Observed observed = new RunOutcomes.Observed(readers.seen(), readers.outcome(), finalization,
+                sidecars.egress(), sidecars.modelProxy());
+        RunResult result = EgressResults.attach(decide(live, observed), sidecars.egress());
         // destroy ONLY after salvage succeeded. A failed salvage preserves the unit so an operator
         // can read what the agent was doing — throwing that away is the loss salvage prevents.
         UnitRelease release = new UnitRelease(runtime, live.command().runId());
@@ -319,9 +306,10 @@ public class RunLauncher {
         // bare failure that carried the ref in its detail TEXT only, so the run's record had no
         // pushed_ref and an operator was sent hunting for a branch that exists. Ranking it here
         // also gives a gate refusal and a forge rejection their own outcomes on this path.
-        return EgressResults.attach(unobserved(live.launch(), new Observed(readers.seen(),
-                readers.outcome(), Finalization.faulted(e.getClass().getSimpleName() + ": " + e.getMessage()),
-                sidecars.egress(), sidecars.modelProxy())), sidecars.egress());
+        RunOutcomes.Observed observed = new RunOutcomes.Observed(readers.seen(), readers.outcome(),
+                Finalization.faulted(e.getClass().getSimpleName() + ": " + e.getMessage()),
+                sidecars.egress(), sidecars.modelProxy());
+        return EgressResults.attach(new RunOutcomes(failures).unobserved(live.launch(), observed), sidecars.egress());
     }
 
     /**
@@ -341,8 +329,8 @@ public class RunLauncher {
     }
 
     /** The result of a salvaged or unobserved unit: interpreted, then shaped for a held build or a read-only unit. */
-    private RunResult decide(Live live, Observed observed) {
-        RunResult result = interpret(live.launch(), observed);
+    private RunResult decide(Live live, RunOutcomes.Observed observed) {
+        RunResult result = new RunOutcomes(failures).interpret(live.launch(), observed);
         if (live.launch().work() != null && result instanceof RunResult.RunFinished finished && !finished.refused()
                 && !finished.agentUnobserved()) {
             result = new HeldResults(failures, live.launch().work())
@@ -361,123 +349,9 @@ public class RunLauncher {
         return result;
     }
 
-    /**
-     * A run the AGENT failed: when the model proxy saw a refused credential or an undeclared path, or the egress proxy
-     * refused a host, that is the likely reason and the cause says so ({@link ModelProxyResults}). Only here: a
-     * publisher failure, a gate refusal or a push keeps its own outcome, with the refused hosts beside it on the result.
-     */
-    private RunResult.RunFailed agentFailure(Launch launch, String cause, String detail, Observed observed) {
-        RunCommand.ExecuteRun command = launch.command();
-        // The model proxy first: a refused credential or an undeclared model path explains the failure more exactly
-        // than a refused host, and a refused credential is what marks the pool member (harness reviews step 3).
-        java.util.Optional<ModelProxyResults.Explained> explained = ModelProxyResults.explain(observed.modelProxy(),
-                launch.modelCallPaths(), detail);
-        if (explained.isPresent()) {
-            return failure(command, explained.orElseThrow().cause().name(), explained.orElseThrow().detail());
-        }
-        List<String> refused = EgressResults.refusedHosts(observed.egress());
-        if (refused.isEmpty()) {
-            return failure(command, cause, detail);
-        }
-        return failure(command, RunFailureCause.BLOCKED_EGRESS.name(), EgressResults.blockedDetail(refused, detail));
-    }
-
     /** Delegated so the dispatcher's failures get the same scrub and the same retry answer. */
     private RunResult.RunFailed failure(RunCommand.ExecuteRun command, String cause, String detail) {
         return failures.of(command, cause, detail);
-    }
-
-    /**
-     * A run whose exit nobody observed — it overran, or the runtime could not look.
-     *
-     * <p>The outcomes are ranked exactly as {@link #interpret} ranks them for a salvaged run, which
-     * the first version of this branch did not do: it looked only for a push, so a gate refusal fell
-     * through to a timeout with its blocked paths discarded and the refusal's attention row never
-     * fired, and a forge rejecting the final checkpoint — the case FR-F7 uses as its example — was
-     * reported as the clock running out around it.
-     */
-    private RunResult unobserved(Launch launch, Observed observed) {
-        RunCommand.ExecuteRun command = launch.command();
-        HarnessAdapter adapter = launch.adapter();
-        PublisherOutcome outcome = observed.outcome();
-        Finalization finalization = observed.finalization();
-        warnOmittedPaths(command, outcome);
-        if (outcome.refused()) {
-            // The gate's refusal is the run's outcome whether or not the agent exited. Buried under
-            // the overrun it hid the one row RUN_PUSH_GATE_REFUSED exists to raise.
-            return new RunResult.RunFinished(command.runId(), null,
-                    outcome.changedPaths(), outcome.blocked(), usageOf(adapter, observed.seen().summary()),
-                    true, List.of());
-        }
-        if (outcome.pushedRef().isPresent()) {
-            // The work is on the branch, so this is finished — but NOT complete, and the result says
-            // both. Usage is carried: the fold measured it, and a run that spent its entire wall
-            // clock is the most expensive one the system produces, so reporting "unknown" here would
-            // lose the largest charge there is.
-            return new RunResult.RunFinished(command.runId(), outcome.pushedRef().orElseThrow(),
-                    outcome.changedPaths(), outcome.blocked(), usageOf(adapter, observed.seen().summary()),
-                    true, List.of());
-        }
-        Map<String, Long> spent = usageOf(adapter, observed.seen().summary());
-        if (outcome.failureCause().isPresent()) {
-            // A forge that rejected the final checkpoint is the fact worth classifying, not the
-            // clock that ran out around it.
-            return failure(command, outcome.failureCause().orElseThrow(),
-                    outcome.failureDetail() + "; " + finalization.detail()).withUsage(spent);
-        }
-        if (finalization.vanished()) {
-            // The unit was gone when salvage looked: no container, no volume. Nothing exited where anybody saw it, so
-            // no exit and no agent failure is claimed (and no refused host is blamed); the sandbox was lost.
-            return failure(command, RunFailureCause.SANDBOX_LOST.name(), finalization.detail()).withUsage(spent);
-        }
-        RunFailureCause cause = finalization.overran()
-                ? RunFailureCause.AGENT_TIMEOUT
-                : RunFailureCause.SALVAGE_FAILED;
-        // A run that spent its whole wall clock and then failed is the most expensive outcome
-        // the system produces. Reporting it without its usage leaves the spend cap blind to
-        // exactly the runs most likely to be run again.
-        return agentFailure(launch, cause.name(), finalization.detail(), observed).withUsage(spent);
-    }
-
-    private static void warnOmittedPaths(RunCommand.ExecuteRun command, PublisherOutcome outcome) {
-        if (outcome.omittedPaths() > 0) {
-            LOG.warnf("run %s: %d changed or blocked paths beyond the result's cap are not listed",
-                    command.runId(), outcome.omittedPaths());
-        }
-    }
-
-    private RunResult interpret(Launch launch, Observed observed) {
-        RunCommand.ExecuteRun command = launch.command();
-        HarnessAdapter adapter = launch.adapter();
-        PublisherOutcome outcome = observed.outcome();
-        Finalization finalization = observed.finalization();
-        if (!finalization.salvaged()) {
-            return unobserved(launch, observed);
-        }
-        if (outcome.failureCause().isPresent() && outcome.pushedRef().isEmpty() && !outcome.refused()
-                && (launch.work() == null || outcome.checkpointHead().isEmpty())) {
-            // The publisher failed, but the AGENT ran to completion first and bought its tokens.
-            return failure(command, outcome.failureCause().orElseThrow(), outcome.failureDetail())
-                    .withUsage(usageOf(adapter, observed.seen().summary()));
-        }
-        if (observed.seen().dropped() > 0) {
-            LOG.debugf("run %s: %d agent events folded away", command.runId(), observed.seen().dropped());
-        }
-        warnOmittedPaths(command, outcome);
-        RunEventSummary summary = observed.seen().summary();
-        TerminalOutcome terminal = adapter.classify(finalization.exitCode(), summary);
-        if (!terminal.succeeded() && outcome.pushedRef().isEmpty() && !outcome.refused()) {
-            // The agent failed and nothing reached the remote. A run that DID push before failing
-            // is reported as finished, because the work is on the branch either way.
-            //
-            // Its usage rides along regardless: an agent that ran and then failed spent exactly
-            // as much as one that ran and succeeded, and this failure is the only record of it
-            // the orchestrator will ever see.
-            return agentFailure(launch, terminal.cause().orElseThrow().name(), terminal.detail(), observed)
-                    .withUsage(usageOf(adapter, summary));
-        }
-        return new RunResult.RunFinished(command.runId(), outcome.pushedRef().orElse(null),
-                outcome.changedPaths(), outcome.blocked(), usageOf(adapter, summary), false, List.of());
     }
 
     private static void awaitBriefly(Future<?> agentStream, Future<?> publisherStream) {
@@ -493,24 +367,5 @@ public class RunLauncher {
         }
         agentStream.cancel(true);
         publisherStream.cancel(true);
-    }
-
-
-    /**
-     * Token usage as a plain map, or null.
-     *
-     * <p>Null IS unknown, and that is the only way this method reports it. Returning an empty map
-     * would make "the harness said nothing" indistinguishable from "the harness measured zero" —
-     * the fabricated zero ADR-023 exists to prevent, and the reason {@code UsageReport} refuses to
-     * answer a count it never measured.
-     */
-    private static Map<String, Long> usageOf(HarnessAdapter adapter, RunEventSummary summary) {
-        UsageReport report = adapter.usage(summary);
-        if (report.isUnknown()) {
-            return null;
-        }
-        Map<String, Long> usage = new LinkedHashMap<>();
-        report.asMap().orElseThrow().forEach((bucket, count) -> usage.put(bucket.name(), count));
-        return usage.isEmpty() ? null : usage;
     }
 }
