@@ -42,6 +42,9 @@ class KubernetesArmNeutralityTest {
         roots.put("spire-run-worker/src/main/java/dev/codespire/runworker/KubernetesRuntimeSettings.java",
                 "Composition root beside WorkerRuntimes: builds the Kubernetes arm's config from the worker's "
                         + "settings and its own pod (M5). Read only when that arm is selected.");
+        roots.put("spire-run-worker/src/main/java/dev/codespire/runworker/KubernetesSealSettings.java",
+                "The Kubernetes arm's seal settings (M5), split out of KubernetesRuntimeSettings and read only "
+                        + "through it. It names the arm, its config type and its config keys, nothing else.");
         roots.put("spire-run-worker/src/main/java/dev/codespire/runworker/SealCanaryListener.java",
                 "The Kubernetes arm's seal canary (M5): a listener only that arm's unit pods probe, so it opens "
                         + "only when that arm is selected. It names the arm to decide whether to listen, nothing else.");
