@@ -11,6 +11,8 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 
 import java.time.Duration;
 import java.util.List;
@@ -29,8 +31,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * <p>The quiet unit's agent sleeps far past its wall clock, so it stays alive for every test that needs a unit that
  * still exists, and a salvage of it ends at the pod's deadline. The init timeout, the seal deadline and the start
  * timeout are shorter than the other kind tests' so that deadline (all three plus the wall clock) comes in about 160 s.
+ *
+ * <p>Its methods run concurrently (the build allows four threads): most of their time is waiting for pods. That is
+ * safe because each test places its own unit under its own run id, every assertion reads only that unit, and the arm
+ * holds no per-run state. The contract's {@code placed} list is per instance, and JUnit makes one instance per method.
  */
 @Tag("kind")
+@Execution(ExecutionMode.CONCURRENT)
 class KubernetesRunRuntimeIT extends RunRuntimeContract {
 
     private static final Duration QUIET_WALL_CLOCK = Duration.ofSeconds(20);

@@ -56,6 +56,14 @@ tasks.test {
     // works in its own random namespace; the one shared object, the canary in test-canary, is created idempotently
     // across processes and never deleted by a test.
     maxParallelForks = 3
+    // One class, KubernetesRunRuntimeIT, holds about 15 minutes of waiting on its own, more than all the others
+    // together, so forks alone leave it as the long pole. JUnit may run a class's methods on four threads, but only a
+    // class that asks with @Execution(CONCURRENT) does; every other class keeps the default, one method at a time.
+    systemProperty("junit.jupiter.execution.parallel.enabled", "true")
+    systemProperty("junit.jupiter.execution.parallel.mode.default", "same_thread")
+    systemProperty("junit.jupiter.execution.parallel.mode.classes.default", "same_thread")
+    systemProperty("junit.jupiter.execution.parallel.config.strategy", "fixed")
+    systemProperty("junit.jupiter.execution.parallel.config.fixed.parallelism", "4")
     testLogging {
         events("passed", "failed", "skipped")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
