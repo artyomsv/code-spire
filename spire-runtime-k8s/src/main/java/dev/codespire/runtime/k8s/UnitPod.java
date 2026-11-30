@@ -79,6 +79,12 @@ final class UnitPod {
      */
     static Affinity onTheProxyPodsNode(String runId) {
         return new AffinityBuilder()
+                .withNewPodAffinity()
+                .addNewRequiredDuringSchedulingIgnoredDuringExecution()
+                .withNewLabelSelector().withMatchLabels(UnitNames.labels(runId, UnitPolicies.PROXY_ROLE)).endLabelSelector()
+                .withTopologyKey(HOSTNAME_TOPOLOGY)
+                .endRequiredDuringSchedulingIgnoredDuringExecution()
+                .endPodAffinity()
                 .withNodeAffinity(NodePlacement.awayFromControlPlane())
                 .build();
     }
