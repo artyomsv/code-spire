@@ -84,7 +84,6 @@ final class ProxyPod {
      */
     private static Container seal(KubernetesRuntimeConfig config) {
         List<String> canaries = new ArrayList<>(config.sealCanaries());
-        canaries.addAll(NodePlacement.nodeCanaries(config));
         return PodSupport.seal(SEAL, canaries, config.dnsAddress(), config);
     }
 
