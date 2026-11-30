@@ -105,9 +105,8 @@ public final class ClusterSelfCheck {
             try {
                 new SelfCheckProbes(client, config).run(id, worker);
                 LOG.info("the cluster self-check passed");
-            } catch (RuntimeException failed) {
+            } finally {
                 removeCheck(id);
-                throw failed;
             }
         }
     }
