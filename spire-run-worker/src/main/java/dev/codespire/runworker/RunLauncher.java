@@ -129,11 +129,14 @@ public class RunLauncher {
         Launch launch;
         RunUnitSpec unit;
         try {
-            launch = new Launch(command, wrapper, harnesses.forName(command.harness()), observer);
-            if (launch.work() != null && !(runtime instanceof dev.codespire.runtime.PublicationRuntime)) {
+            HarnessAdapter adapter = harnesses.forName(command.harness());
+            if (wrapper instanceof RunCommand.ExecuteWorkRun
+                    && !(runtime instanceof dev.codespire.runtime.PublicationRuntime)) {
                 throw new IllegalArgumentException("The runtime cannot retain publication");
             }
-            unit = topology(command, wrapper, launch.adapter());
+            BuiltUnit built = builder.built(command, wrapper, adapter);
+            launch = new Launch(command, wrapper, adapter, observer, built.modelCallPaths());
+            unit = built.unit();
         } catch (RuntimeException e) {
             // Nothing was created, so nothing needs salvaging. Not retryable: the same command
             // would be rejected identically, and retrying a malformed dispatch is a loop.
@@ -184,14 +187,6 @@ public class RunLauncher {
                 .orElse(null);
     }
 
-    private RunUnitSpec topology(RunCommand.ExecuteRun command, RunCommand wrapper, HarnessAdapter adapter) {
-        if (wrapper instanceof RunCommand.ExecuteWorkRun held) return builder.buildHeld(held, adapter);
-        if (wrapper instanceof RunCommand.ExecuteWorkDraftRun draft) return builder.buildReadOnly(draft, adapter);
-        if (wrapper instanceof RunCommand.ExecuteReviewRun review) return builder.buildReview(review, adapter);
-        if (wrapper instanceof RunCommand.ExecuteUntrustedReviewRun fork) return builder.buildUntrustedReview(fork, adapter);
-        return builder.build(command, adapter);
-    }
-
     /** Active wall time in whole seconds, rounded up, so a run that ran at all never reports zero. */
     static long wallSecondsSince(long activeStarted) {
         return (System.nanoTime() - activeStarted + 999_999_999L) / 1_000_000_000L;
@@ -221,9 +216,12 @@ public class RunLauncher {
         }
     }
 
-    /** The run being launched: its command, which unit it is ({@code wrapper}, as launch says), its harness. */
+    /**
+     * The run being launched: its command, which unit it is ({@code wrapper}, as launch says), its harness, and the
+     * routes whose 401 is that harness's credential refused (empty when the agent holds the credential).
+     */
     private record Launch(RunCommand.ExecuteRun command, RunCommand wrapper, HarnessAdapter adapter,
-                          RunObserver observer) {
+                          RunObserver observer, java.util.Set<String> modelCallPaths) {
         /** The held build, or null for every other unit. */
         RunCommand.ExecuteWorkRun work() {
             return wrapper instanceof RunCommand.ExecuteWorkRun held ? held : null;
@@ -321,7 +319,7 @@ public class RunLauncher {
         // bare failure that carried the ref in its detail TEXT only, so the run's record had no
         // pushed_ref and an operator was sent hunting for a branch that exists. Ranking it here
         // also gives a gate refusal and a forge rejection their own outcomes on this path.
-        return EgressResults.attach(unobserved(live.command(), live.launch().adapter(), new Observed(readers.seen(),
+        return EgressResults.attach(unobserved(live.launch(), new Observed(readers.seen(),
                 readers.outcome(), Finalization.faulted(e.getClass().getSimpleName() + ": " + e.getMessage()),
                 sidecars.egress(), sidecars.modelProxy())), sidecars.egress());
     }
@@ -344,8 +342,7 @@ public class RunLauncher {
 
     /** The result of a salvaged or unobserved unit: interpreted, then shaped for a held build or a read-only unit. */
     private RunResult decide(Live live, Observed observed) {
-        RunCommand.ExecuteRun command = live.command();
-        RunResult result = interpret(command, live.launch().adapter(), observed, live.launch().work() != null);
+        RunResult result = interpret(live.launch(), observed);
         if (live.launch().work() != null && result instanceof RunResult.RunFinished finished && !finished.refused()
                 && !finished.agentUnobserved()) {
             result = new HeldResults(failures, live.launch().work())
@@ -369,11 +366,12 @@ public class RunLauncher {
      * refused a host, that is the likely reason and the cause says so ({@link ModelProxyResults}). Only here: a
      * publisher failure, a gate refusal or a push keeps its own outcome, with the refused hosts beside it on the result.
      */
-    private RunResult.RunFailed agentFailure(RunCommand.ExecuteRun command, String cause, String detail,
-                                             Observed observed) {
+    private RunResult.RunFailed agentFailure(Launch launch, String cause, String detail, Observed observed) {
+        RunCommand.ExecuteRun command = launch.command();
         // The model proxy first: a refused credential or an undeclared model path explains the failure more exactly
         // than a refused host, and a refused credential is what marks the pool member (harness reviews step 3).
-        java.util.Optional<ModelProxyResults.Explained> explained = ModelProxyResults.explain(observed.modelProxy(), detail);
+        java.util.Optional<ModelProxyResults.Explained> explained = ModelProxyResults.explain(observed.modelProxy(),
+                launch.modelCallPaths(), detail);
         if (explained.isPresent()) {
             return failure(command, explained.orElseThrow().cause().name(), explained.orElseThrow().detail());
         }
@@ -398,7 +396,9 @@ public class RunLauncher {
      * fired, and a forge rejecting the final checkpoint — the case FR-F7 uses as its example — was
      * reported as the clock running out around it.
      */
-    private RunResult unobserved(RunCommand.ExecuteRun command, HarnessAdapter adapter, Observed observed) {
+    private RunResult unobserved(Launch launch, Observed observed) {
+        RunCommand.ExecuteRun command = launch.command();
+        HarnessAdapter adapter = launch.adapter();
         PublisherOutcome outcome = observed.outcome();
         Finalization finalization = observed.finalization();
         warnOmittedPaths(command, outcome);
@@ -436,7 +436,7 @@ public class RunLauncher {
         // A run that spent its whole wall clock and then failed is the most expensive outcome
         // the system produces. Reporting it without its usage leaves the spend cap blind to
         // exactly the runs most likely to be run again.
-        return agentFailure(command, cause.name(), finalization.detail(), observed).withUsage(spent);
+        return agentFailure(launch, cause.name(), finalization.detail(), observed).withUsage(spent);
     }
 
     private static void warnOmittedPaths(RunCommand.ExecuteRun command, PublisherOutcome outcome) {
@@ -446,14 +446,16 @@ public class RunLauncher {
         }
     }
 
-    private RunResult interpret(RunCommand.ExecuteRun command, HarnessAdapter adapter, Observed observed, boolean held) {
+    private RunResult interpret(Launch launch, Observed observed) {
+        RunCommand.ExecuteRun command = launch.command();
+        HarnessAdapter adapter = launch.adapter();
         PublisherOutcome outcome = observed.outcome();
         Finalization finalization = observed.finalization();
         if (!finalization.salvaged()) {
-            return unobserved(command, adapter, observed);
+            return unobserved(launch, observed);
         }
         if (outcome.failureCause().isPresent() && outcome.pushedRef().isEmpty() && !outcome.refused()
-                && (!held || outcome.checkpointHead().isEmpty())) {
+                && (launch.work() == null || outcome.checkpointHead().isEmpty())) {
             // The publisher failed, but the AGENT ran to completion first and bought its tokens.
             return failure(command, outcome.failureCause().orElseThrow(), outcome.failureDetail())
                     .withUsage(usageOf(adapter, observed.seen().summary()));
@@ -471,7 +473,7 @@ public class RunLauncher {
             // Its usage rides along regardless: an agent that ran and then failed spent exactly
             // as much as one that ran and succeeded, and this failure is the only record of it
             // the orchestrator will ever see.
-            return agentFailure(command, terminal.cause().orElseThrow().name(), terminal.detail(), observed)
+            return agentFailure(launch, terminal.cause().orElseThrow().name(), terminal.detail(), observed)
                     .withUsage(usageOf(adapter, summary));
         }
         return new RunResult.RunFinished(command.runId(), outcome.pushedRef().orElse(null),

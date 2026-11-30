@@ -58,6 +58,6 @@ final class ClaudeCodeModelProxy {
             return Optional.empty();
         }
         return Optional.of(new CredentialRoute("https://api.anthropic.com", CredentialRoute.Injection.X_API_KEY,
-                Set.of(MESSAGES), List.of()));
+                Set.of(MESSAGES), List.of(), Set.of(MESSAGES)));
     }
 }

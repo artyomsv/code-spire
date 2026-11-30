@@ -8,6 +8,7 @@ import org.jboss.logging.Logger;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * What a unit's model proxy saw, and what it says about a run whose agent failed (harness reviews step 3).
@@ -61,11 +62,15 @@ final class ModelProxyResults {
         }
     }
 
-    /** The cause and detail of a failed run the model proxy explains, or empty when it explains nothing. */
-    static Optional<Explained> explain(ModelProxyReport report, String agentDetail) {
-        if (report.rejected() > 0) {
+    /**
+     * The cause and detail of a failed run the model proxy explains, or empty when it explains nothing. Only a 401 on
+     * {@code modelCallPaths}, the routes the run's harness named as its model calls, is a refused credential.
+     */
+    static Optional<Explained> explain(ModelProxyReport report, Set<String> modelCallPaths, String agentDetail) {
+        int rejected = report.rejectedOn(modelCallPaths);
+        if (rejected > 0) {
             return Optional.of(new Explained(RunFailureCause.CREDENTIAL_REJECTED,
-                    "the model vendor refused the run's credential (" + report.rejected()
+                    "the model vendor refused the run's credential (" + rejected
                             + " model call(s) answered 401); then: " + agentDetail));
         }
         List<String> refused = report.refusedPaths();

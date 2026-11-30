@@ -134,7 +134,23 @@ public class RunUnitBuilder {
     @Inject
     EnterpriseEnvironmentConfig enterprise;
 
+    /**
+     * The unit {@code wrapper} names (null for an ordinary run), with its harness's model call paths: what the launcher
+     * runs. Each kind is its own method so a test can fake one.
+     */
+    BuiltUnit built(RunCommand.ExecuteRun command, RunCommand wrapper, HarnessAdapter adapter) {
+        if (wrapper instanceof RunCommand.ExecuteWorkRun held) return builtHeld(held, adapter);
+        if (wrapper instanceof RunCommand.ExecuteWorkDraftRun draft) return builtReadOnly(draft, adapter);
+        if (wrapper instanceof RunCommand.ExecuteReviewRun review) return builtReview(review, adapter);
+        if (wrapper instanceof RunCommand.ExecuteUntrustedReviewRun fork) return builtUntrustedReview(fork, adapter);
+        return builtRun(command, adapter);
+    }
+
     public RunUnitSpec build(RunCommand.ExecuteRun command, HarnessAdapter adapter) {
+        return builtRun(command, adapter).unit();
+    }
+
+    BuiltUnit builtRun(RunCommand.ExecuteRun command, HarnessAdapter adapter) {
         return build(command, adapter, Topology.CONTINUOUS);
     }
 
@@ -143,8 +159,20 @@ public class RunUnitBuilder {
      * {@code spire-publish-none} with the handoff and no write credential, so it cannot push even if its code were wrong.
      */
     public RunUnitSpec buildReadOnly(RunCommand.ExecuteWorkDraftRun draft, HarnessAdapter adapter) {
-        RunUnitSpec unit = build(draft.execution(), adapter, Topology.READ_ONLY);
-        return unit.withPublisher(PublisherEnvironments.readOnly(unit.publisher()));
+        return builtReadOnly(draft, adapter).unit();
+    }
+
+    BuiltUnit builtReadOnly(RunCommand.ExecuteWorkDraftRun draft, HarnessAdapter adapter) {
+        return build(draft.execution(), adapter, Topology.READ_ONLY)
+                .shaped(unit -> unit.withPublisher(PublisherEnvironments.readOnly(unit.publisher())));
+    }
+
+    public RunUnitSpec buildReview(RunCommand.ExecuteReviewRun review, HarnessAdapter adapter) {
+        return builtReview(review, adapter).unit();
+    }
+
+    BuiltUnit builtReview(RunCommand.ExecuteReviewRun review, HarnessAdapter adapter) {
+        return build(review.execution(), adapter, Topology.REVIEW).shaped(unit -> reviewUnit(unit, review));
     }
 
     /**
@@ -152,8 +180,7 @@ public class RunUnitBuilder {
      * publisher and for the agent's entrypoint, which would otherwise cut the answer at 32 KiB (step 5); the target
      * branch under refs/spire-base for the agent's diff, the agent having no remote; {@link ReviewUnitInputs}.
      */
-    public RunUnitSpec buildReview(RunCommand.ExecuteReviewRun review, HarnessAdapter adapter) {
-        RunUnitSpec unit = build(review.execution(), adapter, Topology.REVIEW);
+    private static RunUnitSpec reviewUnit(RunUnitSpec unit, RunCommand.ExecuteReviewRun review) {
         String cap = Integer.toString(dev.codespire.contract.event.RunReviewArtifact.MAX_TEXT_BYTES);
         // The dispatch refuses a review with no target branch; a blank one would reach CloneMain, which ignores it.
         return ForgeFetchHost.added(ReviewUnitInputs.withInputs(unit
@@ -169,12 +196,17 @@ public class RunUnitBuilder {
      * ({@link UntrustedReviewUnits}). Init is given the pull ref to fetch the head from.
      */
     public RunUnitSpec buildUntrustedReview(RunCommand.ExecuteUntrustedReviewRun review, HarnessAdapter adapter) {
+        return builtUntrustedReview(review, adapter).unit();
+    }
+
+    BuiltUnit builtUntrustedReview(RunCommand.ExecuteUntrustedReviewRun review, HarnessAdapter adapter) {
         // Decided before the adapter is asked: Claude Code refuses an unproxied run with its own detail, and a fork's
         // refusal must say what it is whatever the harness.
         if (!proxies(Topology.REVIEW)) {
             throw new IllegalStateException(FORK_PROXY_REQUIRED);
         }
-        return UntrustedReviewUnits.sealed(buildReview(review.asReview(), adapter), review.pullRef());
+        return builtReview(review.asReview(), adapter)
+                .shaped(unit -> UntrustedReviewUnits.sealed(unit, review.pullRef()));
     }
 
     /** The variable a trusted init reads the branch to keep under refs/spire-base from (spire-publisher's CloneMain). */
@@ -235,7 +267,14 @@ public class RunUnitBuilder {
     }
 
     public RunUnitSpec buildHeld(RunCommand.ExecuteWorkRun command, HarnessAdapter adapter) {
-        RunUnitSpec unit = build(command.execution(), adapter, Topology.HELD);
+        return builtHeld(command, adapter).unit();
+    }
+
+    BuiltUnit builtHeld(RunCommand.ExecuteWorkRun command, HarnessAdapter adapter) {
+        return build(command.execution(), adapter, Topology.HELD).shaped(unit -> heldUnit(unit, command));
+    }
+
+    private static RunUnitSpec heldUnit(RunUnitSpec unit, RunCommand.ExecuteWorkRun command) {
         ContainerSpec publisher = PublisherEnvironments.held(unit.publisher(), command);
         if (!command.execution().pushesToAnExistingBranch())
             return unit.withPublisher(publisher);
@@ -271,7 +310,7 @@ public class RunUnitBuilder {
         }
     }
 
-    private RunUnitSpec build(RunCommand.ExecuteRun command, HarnessAdapter adapter, Topology topology) {
+    private BuiltUnit build(RunCommand.ExecuteRun command, HarnessAdapter adapter, Topology topology) {
         if (command.maxWallClockSeconds() > maxWallClockSeconds) {
             throw new IllegalArgumentException("the command asks for a wall clock of " + command.maxWallClockSeconds()
                     + "s, over this worker's spire.run.max-wall-clock-seconds (" + maxWallClockSeconds
@@ -293,7 +332,7 @@ public class RunUnitBuilder {
         RunUnitSpec unit = new RunUnitSpec(command.runId(), RunUnitContainers.init(command, scm, publisherImage),
                 RunUnitContainers.agent(command, adapter, invocation), publisher, enterprise.environment(), egress,
                 MEMORY_BYTES, NANO_CPUS, DISK_BYTES, Duration.ofSeconds(command.maxWallClockSeconds()));
-        return credential.attachModelProxy(unit, modelProxyImage);
+        return new BuiltUnit(credential.attachModelProxy(unit, modelProxyImage), credential.modelCallPaths());
     }
 
     /**

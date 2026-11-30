@@ -32,6 +32,9 @@ final class CodexModelProxy {
     /** A seat's model call, named exactly in its route as well as under its prefix. */
     private static final String SEAT_MODEL_CALL = "/backend-api/codex/responses";
 
+    /** A key's model call: a 401 here is the vendor refusing the key. */
+    private static final String KEY_MODEL_CALL = "/v1/responses";
+
     private CodexModelProxy() {
     }
 
@@ -99,10 +102,11 @@ final class CodexModelProxy {
         }
         if (CodexLogin.isSeat(invocation)) {
             return Optional.of(new CredentialRoute("https://chatgpt.com", CredentialRoute.Injection.CHATGPT_SEAT,
-                    Set.of(SEAT_MODEL_CALL), List.of("/backend-api/codex/", "/backend-api/wham/")));
+                    Set.of(SEAT_MODEL_CALL), List.of("/backend-api/codex/", "/backend-api/wham/"),
+                    Set.of(SEAT_MODEL_CALL)));
         }
         return Optional.of(new CredentialRoute("https://api.openai.com", CredentialRoute.Injection.BEARER,
-                Set.of("/v1/responses", "/v1/models"), List.of()));
+                Set.of(KEY_MODEL_CALL, "/v1/models"), List.of(), Set.of(KEY_MODEL_CALL)));
     }
 
     /** One {@code -c key="value"} override, quoted for the shell line. */

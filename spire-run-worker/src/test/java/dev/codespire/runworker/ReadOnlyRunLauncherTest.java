@@ -73,29 +73,30 @@ class ReadOnlyRunLauncherTest {
         adapter.usage = UsageReport.of(Map.of(TokenBucket.INPUT, 7L));
         launcher.builder = new RunUnitBuilder() {
             @Override
-            public RunUnitSpec build(RunCommand.ExecuteRun command, HarnessAdapter harness) {
+            BuiltUnit builtRun(RunCommand.ExecuteRun command, HarnessAdapter harness) {
                 throw new AssertionError("a draft run must not use the pushing topology");
             }
 
             @Override
-            public RunUnitSpec buildHeld(RunCommand.ExecuteWorkRun command, HarnessAdapter harness) {
+            BuiltUnit builtHeld(RunCommand.ExecuteWorkRun command, HarnessAdapter harness) {
                 throw new AssertionError("a draft run must not use the held topology");
             }
 
             @Override
-            public RunUnitSpec buildReadOnly(RunCommand.ExecuteWorkDraftRun draft, HarnessAdapter harness) {
-                return null; // the fake runtime never reads it; the real topology is ReadOnlyRunUnitBuilderTest's
+            BuiltUnit builtReadOnly(RunCommand.ExecuteWorkDraftRun draft, HarnessAdapter harness) {
+                // the fake runtime never reads it; the real topology is ReadOnlyRunUnitBuilderTest's
+                return BuiltUnit.direct(null);
             }
 
             @Override
-            public RunUnitSpec buildReview(RunCommand.ExecuteReviewRun review, HarnessAdapter harness) {
-                return null; // the real topology is RunUnitBuilderReviewTest's
+            BuiltUnit builtReview(RunCommand.ExecuteReviewRun review, HarnessAdapter harness) {
+                return BuiltUnit.direct(null); // the real topology is RunUnitBuilderReviewTest's
             }
 
             @Override
-            public RunUnitSpec buildUntrustedReview(RunCommand.ExecuteUntrustedReviewRun review, HarnessAdapter harness) {
+            BuiltUnit builtUntrustedReview(RunCommand.ExecuteUntrustedReviewRun review, HarnessAdapter harness) {
                 // a fork's proxy requirement is RunLauncherModelProxyTest's; the result path is under test here
-                return null;
+                return BuiltUnit.direct(null);
             }
         };
     }
