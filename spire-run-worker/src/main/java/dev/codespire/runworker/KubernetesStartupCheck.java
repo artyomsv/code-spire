@@ -80,7 +80,7 @@ public class KubernetesStartupCheck {
             FieldedLog.warn(LOG, "The cluster self-check is skipped: this worker does not prove the cluster enforces"
                     + " NetworkPolicy before it takes runs; the per-unit seal stays the only gate",
                     Map.of("variable", KubernetesSelfCheckSettings.MODE_VARIABLE, "value", "skip"));
-            return;
+            // MUTATION: the check runs under skip
         }
         int port = canary.listeningPort();
         if (port < 0) {
