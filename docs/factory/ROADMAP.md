@@ -492,20 +492,36 @@ branches.
 
 ---
 
-## M5 — The seams become real
+## M5 — The review lane on Kubernetes
 
-**Goal:** two implementations of each seam, because a seam with one arm is a claim.
+**Goal:** harness reviews (ADR-050) run on a cluster with no Docker socket, so production (`spired.dev`) gets the
+better review. One runtime seam gets its second arm; the harness seam waits.
 
-**Delivers.** `spire-harness-pi` — MIT, provider-agnostic through the existing LLM registry, and the
-first arm that can carry **steer** via its bidirectional session mode. `spire-runtime-k8s` — one Pod
-per run, no Docker socket, real `NetworkPolicy`, TTL cleanup, landing into the Helm and kustomize
-artefacts that already exist.
+**Rewritten 2026-11-29.** M5 used to be "the same work item runs to a pull request under both harnesses and both
+runtimes". The operator chose the review lane first (2026-11-28): builds, `PublicationRuntime` on Kubernetes and a
+second build harness (`spire-harness-pi`, `spire-harness-opencode`) move to a later milestone, with their price of
+admission unchanged: a user who needs builds on a cluster, or a second build harness. Design:
+docs/superpowers/specs/2026-11-28-m5-kubernetes-review-runtime-design.md. Decision: ADR-052.
 
-**Exit criterion.** The same work item runs to a pull request under both harnesses and both runtimes,
-with no change to domain code and no new entry in the `spire-arch` allowlist that is not a
-composition root.
+**Delivers, in slices.**
+1. **One review pod that is safe.** `spire-runtime-k8s`: a unit of two pods and an anchor, the seal, a fetch proxy
+   that closes, per-container Secrets, per-unit `NetworkPolicy` pairs, the registry read for `describeImage`, the
+   publisher's Kubernetes mode, the chart's run worker (off by default) with a namespaced Role. Codex on an API key,
+   a same-repository pull request. Built on PR #461; CI-proven on kind; live-proven on 2026-11-29 on a local kind
+   cluster with the run worker on the host (factory/M5-SLICE1-ACCEPTANCE.md), which replaced the planned homelab
+   scratch namespace by the operator's choice. The homelab, DOKS, `spired.dev` and the chart's deployment are
+   unproven.
+2. **Hardening, then `spired.dev`.** The startup self-check with canary pods, the node canary, the model and egress
+   records, the ResourceQuota, the first deploy.
+3. **Lifecycle under load.** Supersede, the deadline, image failure, the watchdog after a restart, concurrency.
+4. **The whole lane.** `RECONCILE`, `FOLLOWUP`, fork pull requests, Claude Code, a second cluster.
+5. **A Kubernetes sign-in runtime,** so a Codex seat pays for a review.
 
-**FRs:** FR-F15.
+**Exit criterion.** The harness review lane is live on `spired.dev`: `REVIEW`, `RECONCILE`, `FOLLOWUP` and fork pull
+requests; Codex on a key and on a seat; Claude Code on a key. No harness name in the Kubernetes arm, the chart or a
+policy, and no new entry in the `spire-arch` allowlist that is not a composition root.
+
+**FRs:** none new; FR-F15 (a second harness arm) moves to the milestone after M5.
 
 ---
 

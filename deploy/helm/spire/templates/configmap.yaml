@@ -13,3 +13,6 @@ data:
   POSTGRES_USER: {{ .Values.postgres.user | quote }}
   GATEWAY_POSTGRES_USER: {{ .Values.postgres.gatewayUser | quote }}
   POSTGRES_DB: {{ .Values.postgres.database | quote }}
+  {{- range $name, $image := .Values.factory.agentImages }}
+  {{ include "spire.agentImageKey" $name }}: {{ $image | quote }}
+  {{- end }}

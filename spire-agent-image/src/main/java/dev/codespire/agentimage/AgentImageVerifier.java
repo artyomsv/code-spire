@@ -128,25 +128,9 @@ public final class AgentImageVerifier {
                 bounded(String.join(" ", entrypoint)));
     }
 
-    /**
-     * Root is uid 0, however the image spells it.
-     *
-     * <p>Decided on the UID FIELD alone. An earlier version tested the whole string against
-     * {@code "root"}, {@code "0"} and a {@code "0:"} prefix — so {@code USER root:root}, a
-     * documented and common Dockerfile form, matched none of them and an image running as uid 0 was
-     * reported as conforming. That is the one clause whose whole purpose is that this container runs
-     * untrusted model output at full shell access.
-     */
+    /** The image's USER, judged by {@link NonRootClause}. */
     private static ConformanceReport.Verification nonRoot(InspectImageResponse inspected) {
-        String user = config(inspected) == null ? null : config(inspected).getUser();
-        String uid = user == null ? "" : user.split(":", 2)[0].trim();
-        if (uid.isEmpty() || uid.equals("root") || uid.equals("0")) {
-            return ConformanceReport.Verification.failed(Clauses.NON_ROOT,
-                    "runs as root (USER=" + (user == null || user.isBlank()
-                            ? "<unset>" : bounded(user))
-                            + "); this container runs untrusted model output at full shell access");
-        }
-        return ConformanceReport.Verification.passed(Clauses.NON_ROOT, "USER=" + bounded(user));
+        return NonRootClause.of(config(inspected) == null ? null : config(inspected).getUser());
     }
 
     private static ContainerConfig config(InspectImageResponse inspected) {
@@ -401,7 +385,7 @@ public final class AgentImageVerifier {
      * removed separately, in {@link ConformanceReport}'s own constructors, so nothing can reach
      * {@code render()} carrying them whatever path it took.
      */
-    private static String bounded(String value) {
+    static String bounded(String value) {
         if (value == null || value.length() <= MAX_QUOTED_CHARS) {
             return value;
         }

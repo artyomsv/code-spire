@@ -90,11 +90,18 @@ public class RunAckBudget {
     void check(@Observes StartupEvent event) {
         Duration wallClock = Duration.ofSeconds(maxWallClockSeconds);
         Duration drain = runtime.drainWindow();
-        verify(wallClock, drain, Duration.ofMillis(maxAgeMs), pollRecords, queueSizeFactor);
+        // What the arm adds to a run beyond its wall clock: on the cluster arm, the waits for both pods and the init
+        // timeout salvage adds to the pod deadline. Zero on Docker, so its budget is unchanged.
+        Duration hold = runtime.unitHoldWindow();
+        // An arm that refuses the build lane refuses each of its commands before any unit exists, so no record there
+        // waits out a unit's start or salvage: its budget is the Docker one.
+        Duration workHold = runtime.buildLaneRefusal().isPresent() ? Duration.ZERO : hold;
+        verifyLane(new Budget(wallClock, workHold, drain), new LaneSettings(WORK_CHANNEL, Duration.ofMillis(maxAgeMs),
+                pollRecords, queueSizeFactor));
         // The review lane (harness reviews, step 4) under the same rule: a review run holds its pool thread for the
         // run's wall clock, and a record polled while every thread is busy ages behind them.
-        verifyLane(wallClock, drain, new LaneSettings(REVIEW_CHANNEL, Duration.ofMillis(reviewMaxAgeMs),
-                reviewPollRecords, reviewQueueSizeFactor));
+        verifyLane(new Budget(wallClock, hold, drain), new LaneSettings(REVIEW_CHANNEL,
+                Duration.ofMillis(reviewMaxAgeMs), reviewPollRecords, reviewQueueSizeFactor));
         verifyControl(Duration.ofMillis(controlMaxAgeMs), controlPollRecords, controlQueueSizeFactor);
     }
 
@@ -104,6 +111,13 @@ public class RunAckBudget {
 
     /** One run-holding lane's three settings, named by its channel so a refusal says which lane it is. */
     record LaneSettings(String channel, Duration maxAge, int pollRecords, int queueSizeFactor) {
+    }
+
+    /**
+     * How long a run may hold its lane: the wall clock, the arm's {@code hold} ({@link RunRuntime#unitHoldWindow()},
+     * the time its create and its salvage may take beyond the wall clock) and the publisher's drain.
+     */
+    record Budget(Duration wallClock, Duration hold, Duration drain) {
     }
 
     /**
@@ -146,7 +160,15 @@ public class RunAckBudget {
 
     /** The rule for any lane whose handler holds its record's turn for a run's wall clock and drain. */
     static void verifyLane(Duration wallClock, Duration drain, LaneSettings lane) {
+        verifyLane(new Budget(wallClock, Duration.ZERO, drain), lane);
+    }
+
+    /** The same rule on an arm that adds a hold to every run. */
+    static void verifyLane(Budget budget, LaneSettings lane) {
         Duration maxAge = lane.maxAge();
+        Duration wallClock = budget.wallClock();
+        Duration hold = budget.hold();
+        Duration drain = budget.drain();
         if (lane.pollRecords() != 1 || lane.queueSizeFactor() != 1) {
             throw new IllegalStateException(lane.channel() + " must poll one record with no prefetch "
                     + "(max.poll.records=1, max-queue-size-factor=1); found " + lane.pollRecords() + " and "
@@ -156,10 +178,11 @@ public class RunAckBudget {
         // The handler holds the ordered channel for the wall clock, then the publisher's drain
         // window, then the allowance for the ack to land. The drain is part of the budget: it went
         // from 30s to 300s once and the guard did not notice.
-        Duration needed = wallClock.plus(drain).plus(ACK_ALLOWANCE);
+        Duration needed = wallClock.plus(hold).plus(drain).plus(ACK_ALLOWANCE);
         if (maxAge.compareTo(needed) < 0) {
             throw new IllegalStateException(lane.channel() + " throttled.unprocessed-record-max-age.ms is "
-                    + maxAge.toMillis() + " but a run may take " + wallClock.toSeconds() + "s plus the "
+                    + maxAge.toMillis() + " but a run may take " + wallClock.toSeconds() + "s plus "
+                    + hold.toSeconds() + "s for the runtime to start and salvage its unit plus the "
                     + "publisher's " + drain.toSeconds() + "s drain plus " + ACK_ALLOWANCE.toSeconds()
                     + "s for the ack to land; the consumer would die on the first run that outlives it "
                     + "and be redelivered to die again on every restart.");

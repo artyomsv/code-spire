@@ -1,0 +1,32 @@
+{{- if .Values.runWorker.enabled }}
+{{/*
+The namespace run units run in, and the policy that closes it. Units are untrusted (an agent that runs a
+reviewed repository's code): the restricted Pod Security level refuses a privileged pod, and default-deny
+leaves every pod with no traffic until the run worker adds the per-unit policies that pair a unit with its
+own proxy.
+*/}}
+{{- if .Values.runWorker.runs.createNamespace }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ include "spire.runNamespace" . }}
+  labels:
+    {{- include "spire.labels" . | nindent 4 }}
+    app.kubernetes.io/component: run-units
+    pod-security.kubernetes.io/enforce: restricted
+---
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: {{ include "spire.runNamespace" . }}
+  labels:
+    {{- include "spire.labels" . | nindent 4 }}
+    app.kubernetes.io/component: run-units
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+{{- end }}

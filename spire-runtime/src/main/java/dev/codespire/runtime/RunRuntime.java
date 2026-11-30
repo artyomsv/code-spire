@@ -2,6 +2,7 @@ package dev.codespire.runtime;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Consumer;
 
 /**
@@ -66,6 +67,27 @@ public interface RunRuntime {
      */
     default ModelProxyReport modelProxyOf(RunHandle handle) {
         return ModelProxyReport.NONE;
+    }
+
+    /**
+     * Why this runtime cannot run the build lane (build, verify, land), or empty when it can. A runtime that serves
+     * review runs only says so here, so a build is refused at the door and not after a unit fails to start.
+     *
+     * <p>The run worker refuses with this detail, as BAD_COMMAND and before any lease or unit: a build and a
+     * specification or plan run on the build lane, and a held build. A verify is not refused with it: it checks a held
+     * checkpoint, none exists where no held build can run, and it reports {@code verify_could_not_run}.
+     */
+    default Optional<String> buildLaneRefusal() {
+        return Optional.empty();
+    }
+
+    /**
+     * How much longer than the wall clock and {@link #drainWindow()} this arm may hold its caller for one run: the
+     * bound on {@link #create} and any time the unit's own deadline adds before salvage gives up. The worker's ack
+     * budget adds it. Zero for an arm whose wall clock already covers it.
+     */
+    default Duration unitHoldWindow() {
+        return Duration.ZERO;
     }
 
     /**

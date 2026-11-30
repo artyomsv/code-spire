@@ -1,14 +1,27 @@
 package dev.codespire.runworker;
 
 import dev.codespire.runtime.RegistryCredential;
+import dev.codespire.runtime.RunRuntime;
 import dev.codespire.runtime.RuntimeType;
+import dev.codespire.runtime.SignInRuntime;
 import dev.codespire.runtime.docker.DockerRunRuntime;
+import dev.codespire.runtime.k8s.KubernetesRunRuntime;
+import dev.codespire.runtime.k8s.KubernetesRuntimeConfig;
+import io.fabric8.kubernetes.client.KubernetesClient;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Proxy;
+import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The composition root had no test at all, and it is the only place the registry credential is
@@ -36,7 +49,7 @@ class WorkerRuntimesTest {
     /** The egress proxy image is the deployment's to name, like the publisher image, and reaches the arm. */
     @Test
     void theConfiguredEgressImageReachesTheRuntime() {
-        DockerRunRuntime runtime = (DockerRunRuntime) with(Optional.empty()).dockerRuntime();
+        DockerRunRuntime runtime = (DockerRunRuntime) docker(with(Optional.empty()));
 
         assertEquals("TEST-egress-proxy:1", runtime.egressImage());
     }
@@ -46,7 +59,7 @@ class WorkerRuntimesTest {
         RegistryCredential configured =
                 new RegistryCredential("registry.acme.example", "spire", "TEST-registry-secret");
 
-        DockerRunRuntime runtime = (DockerRunRuntime) with(Optional.of(configured)).dockerRuntime();
+        DockerRunRuntime runtime = (DockerRunRuntime) docker(with(Optional.of(configured)));
 
         // The credential itself, not what it matches: authFor is package-private to the arm,
         // and DockerRunRuntimeTest already proves the matching and the attachment. What is
@@ -57,14 +70,89 @@ class WorkerRuntimesTest {
     /** The ordinary deployment configures none, and every pull is anonymous. */
     @Test
     void anUnconfiguredWorkerPullsAnonymously() {
-        DockerRunRuntime runtime = (DockerRunRuntime) with(Optional.empty()).dockerRuntime();
+        DockerRunRuntime runtime = (DockerRunRuntime) docker(with(Optional.empty()));
 
         assertEquals(Optional.empty(), runtime.registryCredential());
     }
 
-    /** The arm is still the Docker one; selecting between arms is M5's job. */
+    /** Each supplier fails the test if it is asked: the Docker arm must ask for neither. */
+    private static final Supplier<KubernetesClient> NO_CLIENT = () -> {
+        throw new AssertionError("the Docker arm asked for a cluster client");
+    };
+
+    private static final Supplier<KubernetesRuntimeConfig> NO_CONFIG = () -> {
+        throw new AssertionError("the Docker arm asked for the cluster settings");
+    };
+
+    private static RunRuntime docker(WorkerRuntimes runtimes) {
+        return runtimes.select("docker", NO_CLIENT, NO_CONFIG);
+    }
+
+    /** A client that answers nothing: building the arm must not call the cluster. */
+    private static KubernetesClient unusedClient() {
+        return (KubernetesClient) Proxy.newProxyInstance(WorkerRuntimesTest.class.getClassLoader(),
+                new Class<?>[] {KubernetesClient.class}, (proxy, method, arguments) -> {
+                    throw new AssertionError("building the arm called the cluster: " + method.getName());
+                });
+    }
+
+    static KubernetesRuntimeConfig clusterConfig(String namespace) {
+        return new KubernetesRuntimeConfig(namespace, "TEST-publisher:1", "TEST-egress:1", List.of("10.0.0.7:34084"),
+                "10.96.0.1:443", "10.96.0.10:53", "kube-system", Map.of(), List.of(), List.of(), 5,
+                Duration.ofMillis(500), Duration.ofSeconds(60), Duration.ofSeconds(300), Duration.ofSeconds(300),
+                "250m", "1Gi");
+    }
+
     @Test
-    void theWorkerPlacesRunUnitsOnTheDockerArm() {
-        assertEquals(RuntimeType.DOCKER, with(Optional.empty()).dockerRuntime().type());
+    void dockerIsSelectedByName() {
+        assertEquals(RuntimeType.DOCKER, docker(with(Optional.empty())).type());
+        assertEquals(RuntimeType.DOCKER, with(Optional.empty()).select(" Docker ", NO_CLIENT, NO_CONFIG).type());
+    }
+
+    @Test
+    void kubernetesIsSelectedByNameAndGetsItsConfig() {
+        RunRuntime runtime = with(Optional.empty()).select("kubernetes", WorkerRuntimesTest::unusedClient,
+                () -> clusterConfig("TEST-runs"));
+
+        assertEquals(RuntimeType.KUBERNETES, runtime.type());
+        assertEquals("TEST-runs", ((KubernetesRunRuntime) runtime).config().namespace());
+    }
+
+    @Test
+    void anUnsetOrUnknownRuntimeRefusesStartupNamingTheVariable() {
+        for (String name : new String[] {null, "", "TEST-podman"}) {
+            IllegalStateException refusal = assertThrows(IllegalStateException.class,
+                    () -> with(Optional.empty()).select(name, NO_CLIENT, NO_CONFIG));
+            assertTrue(refusal.getMessage().contains("SPIRE_RUN_RUNTIME"), refusal.getMessage());
+        }
+    }
+
+    @Test
+    void theDockerArmIsNotBuiltWhenKubernetesIsSelected() {
+        RunRuntime runtime = with(Optional.empty()).select("kubernetes", WorkerRuntimesTest::unusedClient,
+                () -> clusterConfig("TEST-runs"));
+
+        assertInstanceOf(KubernetesRunRuntime.class, runtime);
+        assertFalse(runtime instanceof DockerRunRuntime);
+    }
+
+    /** The sign-in arm follows the same setting; on Kubernetes every sign-in is refused with the reason. */
+    @Test
+    void theSignInArmFollowsTheRuntimeAndRefusesOnKubernetes() {
+        WorkerSignInRuntime signIn = new WorkerSignInRuntime();
+        signIn.runtimeName = Optional.of("kubernetes");
+
+        SignInRuntime runtime = signIn.signInRuntime();
+
+        assertEquals(RuntimeType.KUBERNETES, runtime.type());
+        UnsupportedOperationException refused = assertThrows(UnsupportedOperationException.class,
+                () -> runtime.start(null, line -> { }));
+        assertEquals("subscription sign-in is not available on Kubernetes yet", refused.getMessage());
+        assertEquals(List.of(), runtime.discover(Duration.ZERO));
+        assertEquals(Optional.empty(), runtime.find("TEST-unit"));
+        assertTrue(runtime.destroy(new SignInRuntime.Handle("TEST-unit", "TEST-reference")));
+
+        signIn.runtimeName = Optional.of("docker");
+        assertEquals(RuntimeType.DOCKER, signIn.signInRuntime().type());
     }
 }

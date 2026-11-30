@@ -254,7 +254,7 @@ public final class DockerRunRuntime implements PublicationRuntime {
         if (spec.egress().proxiesTheAgent()) {
             // Before anything exists: a corporate proxy the egress proxy cannot chain to (an https:// one, or a
             // credential its directive cannot hold) refuses the run here, naming the setting, rather than after a clone.
-            TinyproxyConfig.upstreamLines(spec.enterprise());
+            dev.codespire.runtime.TinyproxyConfig.upstreamLines(spec.enterprise());
         }
         Map<String, String> volumeLabels = createVolumes(spec, binding);
         runInit(spec, binding);

@@ -44,7 +44,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class RunDispatcherTest {
 
-    private static final RunCommand.ExecuteRun EXECUTE = new RunCommand.ExecuteRun(
+    static final RunCommand.ExecuteRun EXECUTE = new RunCommand.ExecuteRun(
             "run::github:acme/app:finding-1:1", new RepoRef("acme", "app"),
             "https://github.com/acme/app.git", "main", "abc1234", "spire/finding-1",
             "fix the typo", "codex", "gpt-5.6", "img", List.of(), 60, "enc-scm", "enc-harness");
@@ -251,9 +251,10 @@ class RunDispatcherTest {
         }
     }
 
-    private final List<String> order = new ArrayList<>();
-    private final FakeClaims claims = new FakeClaims(order);
-    private final FakeLauncher launcher = new FakeLauncher(order);
+    private final DispatcherFixture fixture = new DispatcherFixture();
+    private final List<String> order = fixture.order;
+    private final FakeClaims claims = fixture.claims;
+    private final FakeLauncher launcher = fixture.launcher;
 
     /**
      * Records the one runtime call the dispatcher is allowed to make, and refuses the rest.
@@ -264,6 +265,14 @@ class RunDispatcherTest {
      */
     static final class FakeRuntime implements RunRuntime {
         final List<RunHandle> cancelled = new ArrayList<>();
+
+        /** What the arm says about the build lane; empty, as on Docker, unless a test says otherwise. */
+        java.util.Optional<String> buildLaneRefusal = java.util.Optional.empty();
+
+        @Override
+        public java.util.Optional<String> buildLaneRefusal() {
+            return buildLaneRefusal;
+        }
 
         @Override
         public void cancel(RunHandle handle) {
@@ -316,11 +325,11 @@ class RunDispatcherTest {
         }
     }
 
-    private final FakeRuntime runtime = new FakeRuntime();
-    private final FakeEmitter results = new FakeEmitter();
-    private final FakeLeases leases = new FakeLeases(order);
-    private final RunRegistry registry = new RunRegistry();
-    private final RunDispatcher dispatcher = dispatcher();
+    private final FakeRuntime runtime = fixture.runtime;
+    private final FakeEmitter results = fixture.results;
+    private final FakeLeases leases = fixture.leases;
+    private final RunRegistry registry = fixture.registry;
+    private final RunDispatcher dispatcher = fixture.dispatcher;
 
     /**
      * Records the lease calls in the same order list as the claim and the launch, so the
@@ -368,32 +377,6 @@ class RunDispatcherTest {
             order.add("release");
             released = true;
         }
-    }
-
-    private RunDispatcher dispatcher() {
-        RunDispatcher d = new RunDispatcher();
-        d.claims = claims;
-        d.runtime = runtime;
-        d.launcher = launcher;
-        d.results = results;
-        d.leases = leases;
-        d.registry = registry;
-        // The real collaborator with a faked credential source, so the dispatcher's own failures
-        // get the same scrub and the same retry answer the launcher's do. Leaving it unwired is
-        // what the review found: this class built details the launcher's rules never touched.
-        d.failures = RunLauncherTest.failuresWith(new Credentials() {
-            @Override
-            public Scm scm(String runId, String packed) {
-                return new Scm(RunLauncherTest.SCM_USERNAME, RunLauncherTest.READ_SECRET,
-                        RunLauncherTest.SCM_USERNAME, RunLauncherTest.WRITE_SECRET);
-            }
-
-            @Override
-            public java.util.Map<String, String> harnessEnv(String runId, String packed) {
-                return java.util.Map.of("OPENAI_API_KEY", RunLauncherTest.MODEL_KEY);
-            }
-        });
-        return d;
     }
 
     @Test

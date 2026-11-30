@@ -142,4 +142,17 @@ class ReviewRunDispatcherTest {
         RunReviewArtifact answer = assertInstanceOf(RunReviewArtifact.class, results.sent.getLast());
         assertEquals(REVIEW.review(), answer.review());
     }
+
+    /** M5: the build-lane refusal of a runtime that serves review runs only never reaches the review lane. */
+    @Test
+    void aReviewLaneCommandIsNotRefusedByTheBuildLaneRefusal() {
+        RunDispatcherTest.FakeRuntime reviewsOnly = new RunDispatcherTest.FakeRuntime();
+        reviewsOnly.buildLaneRefusal = java.util.Optional.of("TEST-refusal");
+        dispatcher.runtime = reviewsOnly;
+
+        deliver(REVIEW);
+
+        assertEquals(1, launcher.reviewLaunches);
+        assertInstanceOf(RunReviewArtifact.class, results.sent.getLast());
+    }
 }

@@ -79,7 +79,7 @@ class CoreIsProviderNeutralTest {
      * leak class that motivated a text scan includes string literals, which no import graph sees.
      */
     static final Pattern HARNESS_NAME = Pattern.compile(
-            "(?i)(codex|opencode|claude[-_]?code|kubernetes|docker"        // long, distinctive: substring
+            "(?i)(codex|opencode|claude[-_]?code|kubernetes|docker|\\bk8s\\b" // long, or k8s as a word
                     + "|harness\\.pi\\b|HarnessType\\.PI\\b|\"pi\""         // short: qualified forms only
                     + "|(?-i:\\bPi[A-Z]\\w*))");
 
@@ -90,7 +90,7 @@ class CoreIsProviderNeutralTest {
     private static final Map<String, String> ALLOWED = allowlist();
 
     private static Map<String, String> allowlist() {
-        Map<String, String> allowed = new LinkedHashMap<>();
+        Map<String, String> allowed = new LinkedHashMap<>(KubernetesArmNeutralityTest.COMPOSITION_ROOTS);
         allowed.put("spire-contract/src/main/java/dev/codespire/contract/port/ScmType.java",
                 "Declares the provider-type names themselves — the single source of the wire strings.");
         allowed.put("spire-orchestrator/src/main/java/dev/codespire/orchestrator/provider/ProviderClients.java",
@@ -288,7 +288,7 @@ class CoreIsProviderNeutralTest {
         return message.toString();
     }
 
-    private static Path repoRoot() {
+    static Path repoRoot() {
         String root = System.getProperty("spire.repoRoot");
         if (root == null || root.isBlank()) {
             throw new IllegalStateException("spire.repoRoot is unset — the Gradle test task must pass it "
@@ -314,11 +314,11 @@ class CoreIsProviderNeutralTest {
         return sources;
     }
 
-    private static String relative(Path source) {
+    static String relative(Path source) {
         return repoRoot().relativize(source).toString().replace('\\', '/');
     }
 
-    private static String read(Path source) {
+    static String read(Path source) {
         try {
             return Files.readString(source);
         } catch (IOException e) {

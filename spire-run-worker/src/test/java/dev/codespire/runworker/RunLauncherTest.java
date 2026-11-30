@@ -52,7 +52,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class RunLauncherTest {
 
-    private static final RunCommand.ExecuteRun COMMAND = new RunCommand.ExecuteRun(
+    static final RunCommand.ExecuteRun COMMAND = new RunCommand.ExecuteRun(
             "run::github:acme/app:finding-1:1", new RepoRef("acme", "app"),
             "https://github.com/acme/app.git", "main", "abc1234", "spire/finding-1",
             "fix the typo", "codex", "gpt-5.6", "img", List.of(), 60, "enc-scm", "enc-harness");
@@ -139,7 +139,6 @@ class RunLauncherTest {
         final List<String> lifecycle = new ArrayList<>();
         /** What this arm claims salvage may hold the handler for; the ack budget reads it. */
         Duration drainWindow = Duration.ZERO;
-
         @Override
         public RuntimeType type() {
             return null;

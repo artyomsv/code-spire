@@ -1,0 +1,118 @@
+package dev.codespire.runtime.k8s;
+
+import dev.codespire.runtime.LogChannel;
+import dev.codespire.runtime.RuntimeCallFailedException;
+import dev.codespire.runtime.UnitNotStartedException;
+import io.fabric8.kubernetes.client.ConfigBuilder;
+import io.fabric8.kubernetes.client.KubernetesClient;
+import io.fabric8.kubernetes.client.KubernetesClientBuilder;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
+
+import java.net.http.HttpClient;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * What reaches the worker when the API server cannot be reached: an exception of the SPI that names the call and the
+ * answer, with no cause and no suppressed exception, so the worker's log of it carries no endpoint and no raw reply.
+ * The client points at a closed port, so fabric8's own message would name it.
+ */
+class ArmBoundaryTest {
+
+    private static final String DEAD_ENDPOINT = "127.0.0.1:1";
+
+    private final KubernetesClient client = new KubernetesClientBuilder().withConfig(new ConfigBuilder()
+            .withMasterUrl("http://" + DEAD_ENDPOINT).withRequestRetryBackoffLimit(0)
+            .withNamespace(PodFixtures.CONFIG.namespace()).build()).build();
+
+    private final KubernetesRunRuntime runtime = new KubernetesRunRuntime(client, PodFixtures.CONFIG,
+            new RegistryImageReader(HttpClient.newHttpClient(), null));
+
+    @AfterEach
+    void close() {
+        client.close();
+    }
+
+    /** Every message in the chain, causes and suppressed exceptions included. */
+    private static List<String> chainOf(Throwable thrown) {
+        List<String> messages = new ArrayList<>();
+        Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        List<Throwable> pending = new ArrayList<>(List.of(thrown));
+        while (!pending.isEmpty()) {
+            Throwable next = pending.removeLast();
+            if (next == null || !seen.add(next)) {
+                continue;
+            }
+            messages.add(next.getClass().getName() + ": " + next.getMessage());
+            pending.add(next.getCause());
+            pending.addAll(List.of(next.getSuppressed()));
+        }
+        return messages;
+    }
+
+    private static void assertNeutral(Throwable thrown) {
+        for (String message : chainOf(thrown)) {
+            assertTrue(!message.contains(DEAD_ENDPOINT) && !message.contains("http"), message);
+            assertTrue(!message.startsWith("io.fabric8"), message);
+        }
+    }
+
+    private static RuntimeCallFailedException callFailure(Executable call) {
+        RuntimeCallFailedException failed = assertThrows(RuntimeCallFailedException.class, call);
+        assertTrue(failed.getMessage().endsWith("the API server could not be reached"), failed.getMessage());
+        assertEquals(1, chainOf(failed).size(), "no cause and no suppressed exception: " + chainOf(failed));
+        return failed;
+    }
+
+    @Test
+    void aFailedDiscoveryNamesTheCallNotTheEndpoint() {
+        assertNeutral(callFailure(runtime::discoverUnits));
+    }
+
+    @Test
+    void aFailedDestroyNamesTheCallNotTheEndpoint() {
+        assertNeutral(callFailure(() -> runtime.destroy(MockUnits.handle("TEST-run-destroy"))));
+    }
+
+    @Test
+    void aFailedCancelNamesEveryStepNotTheEndpoint() {
+        RuntimeCallFailedException failed = callFailure(() -> runtime.cancel(MockUnits.handle("TEST-run-cancel")));
+
+        assertNeutral(failed);
+        assertTrue(failed.getMessage().contains("the anchor"), failed.getMessage());
+        assertTrue(failed.getMessage().contains("the pod"), failed.getMessage());
+        assertTrue(failed.getMessage().contains("the Secret"), failed.getMessage());
+    }
+
+    @Test
+    void aFailedCreateNamesTheStepNotTheEndpoint() {
+        UnitNotStartedException failed = assertInstanceOf(UnitNotStartedException.class, assertThrows(
+                RuntimeException.class, () -> runtime.create(TestUnits.proxiedReview("TEST-run-create"))));
+
+        assertEquals("could not create the anchor of run TEST-run-create: the API server could not be reached",
+                failed.detail());
+        assertNeutral(failed);
+    }
+
+    /** The watch fails with its HTTP client's exception, not fabric8's, whose message names the address. */
+    @Test
+    void aFailedAttachNamesTheCallNotTheEndpoint() {
+        RuntimeCallFailedException failed = assertThrows(RuntimeCallFailedException.class,
+                () -> runtime.attach(MockUnits.handle("TEST-run-attach"), LogChannel.AGENT, line -> { }));
+
+        assertTrue(failed.getMessage().startsWith("could not follow the agent log of run TEST-run-attach"),
+                failed.getMessage());
+        assertEquals(1, chainOf(failed).size(), "no cause and no suppressed exception: " + chainOf(failed));
+        assertNeutral(failed);
+    }
+}

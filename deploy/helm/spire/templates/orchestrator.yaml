@@ -24,6 +24,13 @@ which decrypts event payloads and provider credentials.
     secretKeyRef:
       name: {{ include "spire.secretName" . }}
       key: SPIRE_OIDC_ORCHESTRATOR_SECRET
+{{- range $name, $image := .Values.factory.agentImages }}
+- name: {{ include "spire.agentImageKey" $name }}
+  valueFrom:
+    configMapKeyRef:
+      name: spire-config
+      key: {{ include "spire.agentImageKey" $name }}
+{{- end }}
 {{- end -}}
 apiVersion: apps/v1
 kind: Deployment

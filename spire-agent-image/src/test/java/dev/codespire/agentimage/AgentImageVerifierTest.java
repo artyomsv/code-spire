@@ -291,10 +291,10 @@ class AgentImageVerifierTest {
         }
     }
 
-    /** And a real non-root user passes, in both spellings. */
+    /** And a numeric non-root user passes, with or without a group. */
     @Test
     void aNonRootUserPassesInEitherSpelling() {
-        for (String user : java.util.List.of("1001", "1001:1001", "agent", "agent:agent")) {
+        for (String user : java.util.List.of("1001", "1001:1001", "1001:agent")) {
             ConformanceReport report = verify(
                     configWith(user, new String[] {"/entrypoint"}, Map.of()),
                     ALL_GOOD, conformingAgentRun());

@@ -77,7 +77,7 @@ origin. Two consequences worth knowing before changing anything:
 |---|---|
 | `SPIRE_ENCRYPTION_KEYSET` | Event payloads, provider credentials, assembled context |
 | `SPIRE_ENCRYPTION_WEBHOOK_KEYSET` | Per-repo webhook secrets — **gateway only** |
-| `SPIRE_OIDC_*_SECRET` (×3) | One per service, and they must differ |
+| `SPIRE_OIDC_*_SECRET` (×3, ×4 with the run worker) | One per service, and they must differ |
 | `POSTGRES_PASSWORD` / `GATEWAY_POSTGRES_PASSWORD` | Two roles, two scopes (below) |
 
 Generate the two keysets with:
@@ -140,7 +140,7 @@ every token would fail validation. The bundled instance pins `KC_HOSTNAME` and s
 The Helm chart with the `production` preset, Postgres you run (or CloudNativePG), the chart's bundled
 Redpanda, and an identity provider you already run. This installs the **reviewer only**: gateway,
 orchestrator, review worker and dashboard. Agent work (harness reviews, `/fix`, the factory) needs the
-run worker, which comes to Kubernetes with M5 (below).
+run worker, which the chart can deploy for harness reviews ("The run worker on Kubernetes", below).
 
 **Not yet run on a real cluster.** The chart renders and its invariants are checked in CI, but no
 install with external Postgres and an external identity provider has been done yet
@@ -173,16 +173,16 @@ install with external Postgres and an external identity provider has been done y
 
    | Secret | Keys |
    |---|---|
-   | `secrets.existingSecret` | `SPIRE_ENCRYPTION_KEYSET`, `SPIRE_OIDC_ORCHESTRATOR_SECRET`, `SPIRE_OIDC_GATEWAY_SECRET`, `SPIRE_OIDC_WORKER_SECRET`, and `POSTGRES_PASSWORD` unless `postgres.passwordSecret` is set |
+   | `secrets.existingSecret` | `SPIRE_ENCRYPTION_KEYSET`, `SPIRE_OIDC_ORCHESTRATOR_SECRET`, `SPIRE_OIDC_GATEWAY_SECRET`, `SPIRE_OIDC_WORKER_SECRET`, `SPIRE_OIDC_RUN_WORKER_SECRET` (only when `runWorker.enabled` is true), and `POSTGRES_PASSWORD` unless `postgres.passwordSecret` is set |
    | `secrets.gatewayExistingSecret` | `SPIRE_ENCRYPTION_WEBHOOK_KEYSET`, and `GATEWAY_POSTGRES_PASSWORD` unless `postgres.gatewayPasswordSecret` is set |
 
-   They must be two different Secrets. The three OIDC secrets come from step 4, so make the main Secret
+   They must be two different Secrets. The OIDC secrets come from step 4, so make the main Secret
    after it, or update it then.
 
 4. **The realm.** Copy `deploy/keycloak/realm-spire-production.json` and replace the two
    placeholders: `SPIRE_REALM` with the realm name, `SPIRE_HOST` with the host the browser uses (no
    scheme, no path). Create a **new** realm from the file (a partial import into an existing realm is
-   a different path). Then, for each of the three clients, open its Credentials tab, press
+   a different path). Then, for each of the four clients (the fourth, `spire-run-worker`, is needed only when you turn the run worker on; its secret is `SPIRE_OIDC_RUN_WORKER_SECRET`), open its Credentials tab, press
    **Regenerate**, and copy the secret into the main Secret's matching key. Whether Keycloak makes a
    secret on import when the file has none is not proven, so do not skip Regenerate. Give your
    operators the realm roles `spire-viewer` and `spire-admin`.
@@ -196,7 +196,8 @@ install with external Postgres and an external identity provider has been done y
    ```
 
    With an empty `image.tag` the chart pulls its own `appVersion`: a chart from a release pulls that
-   release's images; this repository's chart pulls `edge`. For settings the chart does not model,
+   release's images; this repository's chart pulls `edge`, a tag that moves. **Set `image.tag` in production** to a
+   release version or a `sha-<short>`. For settings the chart does not model,
    each service takes `extraEnv` and `extraEnvFrom`. The render refuses a name the chart already sets,
    and on the gateway the master keyset or any reference to the main Secret. It cannot see a
    different Secret that also holds the master keyset: keep that key out of anything the gateway
@@ -254,25 +255,63 @@ socket must carry a profile. Delete the one line and the build fails rather than
 The cheapest mitigation is a daemon that is not this host — point `SPIRE_RUN_DOCKER_HOST` at a
 remote or rootless one and drop the socket mount.
 
-### Kubernetes does NOT get the run worker yet, and this is deliberate
+### The run worker on Kubernetes (harness reviews only)
 
-The Helm chart, the kustomize overlays and the rendered manifests under `k8s/` carry the three
-reviewer services and the dashboard. They do **not** carry the run worker, and adding it would be
-wrong rather than merely incomplete.
+Since M5 slice 1 the chart can deploy the run worker with a Kubernetes runtime, **off by default**
+(`runWorker.enabled: false`; the off render equals the render without the feature). It runs harness reviews as units of two pods in a separate run namespace. Slice 1 exercises first reviews of same-repository pull requests only; re-reviews, replies and fork pull requests on this arm are slice 4. It does not run builds,
+`/fix`, verify or land: those are refused `kubernetes_reviews_only`, and a repository that needs them stays on a
+Docker run worker. There is no Docker socket anywhere in the chart. Topology and reasons:
+docs/factory/RUN-TOPOLOGY.md §6B.3 and ADR-052.
 
-There is one runtime implementation — `spire-runtime-docker` — and `WorkerRuntimes` says so in as
-many words: *"M0 has one arm. Selecting between them by configuration is M5's job, and doing it
-now would be a switch with one case in it."* So a Kubernetes deployment of the run worker would
-have to mount the **node's** Docker socket into a pod, which is precisely what `SECURITY.md` says
-the Kubernetes arm exists to remove:
+**Not live-proven.** CI proves the unit on kind. The chart has not been installed for the run worker on a real
+cluster (`docs/UNVERIFIED.md`, "Harness reviews on Kubernetes, slice 1").
 
-> Docker socket access is root-equivalent on the host. The run worker drives the daemon directly,
-> so a compromised worker is a compromised host. **The Kubernetes arm removes this**; the Docker
-> arm cannot.
+What the chart renders when enabled:
 
-Shipping a chart template that mounts it would ship the exact thing that sentence promises the
-Kubernetes arm does not do. The run worker reaches Kubernetes when a Kubernetes `RunRuntime`
-exists — a producer change in `WorkerRuntimes`, planned for M5 — and not before.
+- A **run namespace** (`runWorker.runs.namespace`, required, never the release namespace) with the label
+  `pod-security.kubernetes.io/enforce: restricted` and a `default-deny` policy. Set `runWorker.runs.createNamespace:
+  false` to use one that exists; then put the label on it yourself. Each unit adds two policies and removes them.
+- A run worker Deployment (one replica), Service and ServiceAccount in the release namespace, and a **Role and
+  RoleBinding in the run namespace only**: `pods` create, get, list, watch, delete; `pods/log` get; `configmaps`
+  create, get, list, patch, delete; `configmaps/finalizers` update; `secrets` create and delete (no get, list or
+  watch); `networkpolicies` create, list, delete. No `pods/exec`, no cluster-wide role.
+- `factory.agentImages`, a map from harness name to agent image, rendered as `SPIRE_FACTORY_AGENT_IMAGE_<NAME>` on
+  the orchestrator, so a new harness is a value and not a template.
+
+To turn it on:
+
+1. Make `SPIRE_OIDC_RUN_WORKER_SECRET` in the main Secret (the table in "Install on any cluster", step 3). The
+   production realm template has a `spire-run-worker` client for it (step 4: press **Regenerate**, as for the
+   others). The dashboard does not route `/rw` yet, so the client exists for the run worker's own sign-in
+   configuration; there is no run worker page behind the dashboard.
+2. Set `runWorker.enabled: true` and `runWorker.runs.namespace`, and pin the unit images: they default to the
+   chart's `appVersion`, which is `edge` for this repository's chart, and the registry reader refuses `latest` and
+   an untagged name. Set `image.tag`, or each of `runWorker.images.{publisher,modelProxy,egressProxy}` and the
+   entries of `factory.agentImages`, to a release version or a digest.
+3. Check the cluster against the list below. The run worker fails every run loudly when a check fails; it never runs
+   a unit with the network open.
+
+A cluster must have:
+
+- **Kubernetes 1.29 or later.** The publisher is a native sidecar.
+- **A network plugin that enforces `NetworkPolicy`, egress included.** Each pod proves it at start (the seal). k3s
+  with flannel and kube-router enforces it; a cluster that does not makes every run fail with
+  `network_policy_not_enforced`.
+- **Cluster DNS answerable by pods labelled `k8s-app=kube-dns` in `kube-system`,** or set
+  `runWorker.runs.dns`. **NodeLocal DNSCache** (an address such as 169.254.20.10) is not supported yet: the seal's
+  DNS control would fail on every pod, so every run would fail.
+- **Public egress on 80 and 443** from the run namespace for the proxy pod, and a way to reach the run worker's pod
+  IP on its canary port (`runWorker.sealCanaryPort`, 34084) from the run namespace when no policy forbids it. A
+  self-hosted forge on a private address needs `runWorker.runs.egress.extraCidrs`; the run worker refuses to start
+  on `/0`, a block holding a whole private range or a supernet of one, a link-local or loopback block, an IPv6 block
+  or a malformed one.
+
+`helm uninstall` **deletes the run namespace** when the chart made it, and with it every unit still running. Wait
+until `kubectl -n <runs> get pods` is empty first. A
+namespace you made yourself (`createNamespace: false`) is not deleted, but the chart's objects in it are.
+
+The docker compose install is unchanged: `SPIRE_RUN_RUNTIME` must now be set, and the compose files set `docker`
+(docs/HISTORY.md, "Upgrading").
 
 ## The model catalog
 

@@ -4,6 +4,57 @@ Architecture decision records for Code Spire. Newest first.
 
 ---
 
+## ADR-052 — The Kubernetes run unit is two pods
+
+**Status:** built on branch `feat/m5-k8s-review-runtime` (PR #461, slice 1, 2026-11-29); proven in CI on kind with
+and without an enforcing network plugin; live-proven 2026-11-29 on a local kind cluster with a host-run worker
+([acceptance record](factory/M5-SLICE1-ACCEPTANCE.md)), not on the homelab or k3s, DOKS or `spired.dev`, nor through the
+chart with an in-cluster worker. Design:
+[the M5 design](superpowers/specs/2026-11-28-m5-kubernetes-review-runtime-design.md). Extends ADR-050 (reviews on a
+harness) to a second runtime arm. The Docker arm is unchanged.
+
+**Context.** Production (`spired.dev`) has no Docker daemon, so no harness review can run there. The Docker arm
+keeps the agent off the egress proxy by putting them on different networks. A pod has one network namespace and a
+`NetworkPolicy` selects pods, not containers, so one pod cannot keep that rule. A spike on 2026-11-28 also
+measured that on kube-router (k3s) a new pod's network stays open for about one second after its first container
+starts, though the policy existed first. DOKS with Cilium blocked from the first try.
+
+**Decision.**
+- **Two pods and an anchor.** Pod P holds the model proxy, the egress proxy and a fetch proxy. Pod U holds the init
+  containers, the publisher (a native sidecar) and the agent. A ConfigMap, the anchor, is created first and owns
+  every other object, so a crash between steps leaves something the watchdog can find and the garbage collector
+  can delete. Per-unit policies pair the two pods by label; the chart ships `default-deny` (the `sign-in` policy waits for the sign-in runtime).
+- **The seal.** The first init container of each pod proves the pod's network is closed to canaries (the run
+  worker's own IP, and for U the API server) and open to its control, five rounds in a row. A pod that cannot show
+  that never starts its agent. A cluster that does not enforce policy fails every run loudly and never runs open.
+- **A fetch proxy that closes.** `fetch` clones through a tinyproxy in P that allows the forge host only, then
+  connects to its close port; the proxy exits, and `fetch-closed` proves its port is dead before the agent
+  starts. U's policy never changes. Two options were rejected. A policy swap (U starts open, the worker narrows
+  it) puts the worker in every start, needs `patch` on policies and depends on how fast a change bites on each
+  network plugin. Leaving the forge host allowed for the whole run would let the agent reach the egress proxy and
+  push code to a forge of its choosing, which it cannot do on Docker.
+- **Proxied review units only.** Every other unit is refused `kubernetes_reviews_only` before an object exists, so
+  no deploy lets a build reach this arm. Builds and `PublicationRuntime` wait for a later milestone.
+- **One Secret per container.** The arm never classifies an environment variable as secret; a container's whole
+  environment is its own Secret, read with `envFrom`, so no pod spec holds a value. The operator accepted Secrets
+  in etcd on 2026-11-28 (docs/SECURITY.md). Deterministic names let `cancel` and `destroy` delete them by name.
+- **Client and layout.** fabric8's Kubernetes client, in its own module `spire-runtime-k8s`, which depends on the
+  runtime SPI and never on a harness. The image's registry labels are read over HTTPS (`describeImage`), with no
+  daemon and no pod.
+- **A new harness stays free.** Nothing in the arm, the chart or the policies names a harness; everything comes
+  from the SPI and the image contract.
+
+**Not in slice 1.** The model and egress records (`egressOf` and `modelProxyOf` return nothing yet), the node
+canary, the startup self-check with its canary pods, the Kubernetes sign-in runtime for Codex seats, the deploy to
+`spired.dev`, a second cluster and the lane's `RECONCILE`, `FOLLOWUP` and fork cases on this arm.
+
+**Consequences.** A per-unit cost of two pods, seven Secrets (six environment Secrets and the inputs) and two policies. The seal adds about 4 s to a start.
+Native sidecars need Kubernetes 1.29 or later. A node or host can reach a pod whatever a policy says, and the model
+proxy trusts what reaches its port; both are recorded in docs/SECURITY.md. The Docker arm and the Kubernetes arm
+now differ in places (no per-unit pid limit, volumes on node disk), listed in docs/factory/RUN-TOPOLOGY.md §6B.3.
+
+---
+
 ## ADR-051 — Chat models and their prices come from a public catalog file
 
 **Status:** built on branch `feat/ai-catalog` (2026-11-20), not yet merged or live-proven. Design:

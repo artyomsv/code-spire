@@ -1,0 +1,59 @@
+{{- if .Values.runWorker.enabled }}
+{{/*
+What the run worker may do, in the run namespace and nowhere else: no ClusterRole, no ClusterRoleBinding.
+
+  patch on configmaps      the cancel annotation on a unit anchor
+  configmaps/finalizers    blockOwnerDeletion on the units' owner references, where the
+                           OwnerReferencesPermissionEnforcement admission plugin is on
+  secrets: create, delete  per-unit environment and inputs. NO get, list or watch: a role that may create
+                           pods can mount any Secret of its namespace, so only per-unit Secrets live there
+  networkpolicies          create, list, delete. NO patch
+
+No pods/exec, no pods/attach, no pods/portforward. Verbs are sorted, because tests/render.sh compares
+the set exactly.
+*/}}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: spire-run-worker
+  namespace: {{ include "spire.runNamespace" . }}
+  labels:
+    {{- include "spire.labels" . | nindent 4 }}
+    app.kubernetes.io/component: run-worker
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["create", "delete", "get", "list", "patch"]
+  - apiGroups: [""]
+    resources: ["configmaps/finalizers"]
+    verbs: ["update"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["create", "delete", "get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create", "delete"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["networkpolicies"]
+    verbs: ["create", "delete", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: spire-run-worker
+  namespace: {{ include "spire.runNamespace" . }}
+  labels:
+    {{- include "spire.labels" . | nindent 4 }}
+    app.kubernetes.io/component: run-worker
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: spire-run-worker
+subjects:
+  - kind: ServiceAccount
+    name: spire-run-worker
+    namespace: {{ .Release.Namespace }}
+{{- end }}

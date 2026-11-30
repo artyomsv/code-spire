@@ -482,6 +482,214 @@ check_repo_config() {
     fi
 }
 
+# ---------------------------------------------------------------------------------------------------
+# The run worker (M5): the one workload that may create pods. What the chart must hold, in rendered
+# shape: a Role with exactly the verbs below in a namespace of its own and nothing cluster-wide, a
+# namespace that enforces the restricted Pod Security level, a default-deny that selects every pod and
+# allows nothing, unit images pinned to the chart's version, and no harness name in any template.
+# ---------------------------------------------------------------------------------------------------
+RUN_NS=test-spire-runs
+RELEASE_NS=test-release
+
+# The run worker on, in a run namespace that is not the release's.
+run_on() {   # run_on [extra helm args...]
+    render values-simple.yaml --namespace "$RELEASE_NS" \
+        --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" "$@"
+}
+
+# The Role's rules, one per line: "<apiGroups>|<resources>=<verbs>", sorted.
+role_rules() {   # role_rules <rendered>
+    object "$1" Role spire-run-worker | awk '
+        function items(line) { sub(/^[^[]*\[/, "", line); sub(/\].*$/, "", line); gsub(/[" ]/, "", line); return line }
+        /^ *- apiGroups:/ { g = items($0) }
+        /^ *resources:/   { r = items($0) }
+        /^ *verbs:/       { print g "|" r "=" items($0) }
+    ' | LC_ALL=C sort
+}
+
+# What the Role may do, exactly (the spec's RBAC table). Verbs are sorted in the template.
+EXPECTED_RULES='|configmaps=create,delete,get,list,patch
+|configmaps/finalizers=update
+|pods=create,delete,get,list,watch
+|pods/log=get
+|secrets=create,delete
+networking.k8s.io|networkpolicies=create,delete,list'
+
+check_run_rbac() {   # check_run_rbac <rendered with the run worker on>
+    local out="$1" rules role binding want res
+    role="$(object "$out" Role spire-run-worker)"
+    binding="$(object "$out" RoleBinding spire-run-worker)"
+    rules="$(role_rules "$out")"
+    want="$(printf '%s\n' "$EXPECTED_RULES" | LC_ALL=C sort)"
+    if [ -z "$role" ]; then fail "no Role spire-run-worker is rendered"; return; fi
+
+    if [ "$rules" = "$want" ]; then
+        pass "the run worker's Role holds exactly the spec's rules"
+    else
+        fail "the run worker's Role rules differ from the spec's table. Got: $(printf '%s' "$rules" | tr '\n' ' ') Want: $(printf '%s' "$want" | tr '\n' ' ')"
+    fi
+    for res in pods/exec pods/attach pods/portforward; do
+        if printf '%s\n' "$rules" | grep -q "$res"; then
+            fail "the run worker's Role grants $res"
+        else
+            pass "the run worker's Role has no $res"
+        fi
+    done
+    if printf '%s\n' "$rules" | grep -Eq '\|secrets=.*(get|list|watch)'; then
+        fail "the run worker's Role may read secrets (get, list or watch)"
+    else
+        pass "the run worker's Role cannot get, list or watch secrets"
+    fi
+    if printf '%s\n' "$rules" | grep -Eq '\|networkpolicies=.*patch'; then
+        fail "the run worker's Role may patch networkpolicies"
+    else
+        pass "the run worker's Role cannot patch networkpolicies"
+    fi
+    if printf '%s\n' "$role" | grep -qx "  namespace: $RUN_NS" \
+        && printf '%s\n' "$binding" | grep -qx "  namespace: $RUN_NS"; then
+        pass "the Role and its RoleBinding are in the run namespace"
+    else
+        fail "the Role or the RoleBinding is not in the run namespace $RUN_NS"
+    fi
+    if printf '%s\n' "$binding" | grep -qx "    namespace: $RELEASE_NS" \
+        && printf '%s\n' "$binding" | grep -qx '    name: spire-run-worker'; then
+        pass "the RoleBinding names the run worker's ServiceAccount in the release namespace"
+    else
+        fail "the RoleBinding does not name ServiceAccount spire-run-worker in $RELEASE_NS"
+    fi
+    if printf '%s\n' "$out" | grep -Eq '^kind: Cluster(Role|RoleBinding)$'; then
+        fail "a ClusterRole or ClusterRoleBinding is rendered; the run worker's rights are one namespace's"
+    else
+        pass "no ClusterRole and no ClusterRoleBinding"
+    fi
+}
+
+check_run_namespace() {   # check_run_namespace <rendered with the run worker on>
+    local out="$1" ns np
+    ns="$(object "$out" Namespace "$RUN_NS")"
+    if printf '%s\n' "$ns" | grep -qx '    pod-security.kubernetes.io/enforce: restricted'; then
+        pass "the run namespace enforces the restricted Pod Security level"
+    else
+        fail "the run namespace does not carry pod-security.kubernetes.io/enforce: restricted"
+    fi
+    np="$(object "$out" NetworkPolicy default-deny)"
+    if printf '%s\n' "$np" | grep -qx "  namespace: $RUN_NS" && printf '%s\n' "$np" | grep -qx '  podSelector: {}'; then
+        pass "default-deny selects every pod of the run namespace"
+    else
+        fail "default-deny does not select every pod of $RUN_NS"
+    fi
+    if printf '%s\n' "$np" | grep -qx '    - Ingress' && printf '%s\n' "$np" | grep -qx '    - Egress' \
+        && ! printf '%s\n' "$np" | grep -Eq '^  (ingress|egress):'; then
+        pass "default-deny covers both directions and allows nothing"
+    else
+        fail "default-deny allows something, or does not cover both directions"
+    fi
+}
+
+# Each unit image ends with the chart's version.
+check_run_images() {   # check_run_images <rendered> <expected tag>
+    local var line
+    for var in SPIRE_PUBLISHER_IMAGE SPIRE_RUN_CREDENTIAL_PROXY_IMAGE SPIRE_RUN_EGRESS_IMAGE; do
+        line="$(deployment "$1" spire-run-worker | grep -A1 -- "name: $var\$" | grep 'value:')"
+        if printf '%s\n' "$line" | grep -q ":$2\"\$"; then
+            pass "$var ends with the chart's appVersion"
+        else
+            fail "$var does not end with the chart's appVersion $2: $line"
+        fi
+    done
+}
+
+# 27 — no harness name in any template: a new harness is a value, never a template. The names are read
+# from the enum, so a fifth harness is covered the day it is added.
+check_no_harness_names() {   # reads the templates of ${RENDER_CHART:-$CHART}
+    local enum names pattern hits
+    enum="$REPO/spire-harness/src/main/java/dev/codespire/harness/HarnessType.java"
+    names="$(sed -n 's/.*enum HarnessType *{\(.*\)}.*/\1/p' "$enum" | tr ',' '\n' | tr -d ' ' | sed '/^$/d')"
+    if [ -z "$names" ]; then fail "no harness names could be read from HarnessType (this check would be vacuous)"; return; fi
+    pattern="$(printf '%s\n' "$names" | tr 'A-Z' 'a-z' | sed 's/_/[-_ ]?/g' | paste -sd'|')"
+    hits="$(grep -rniEw "($pattern)" "${RENDER_CHART:-$CHART}/templates" | head -3)"
+    if [ -z "$hits" ]; then
+        pass "no template names a harness ($(printf '%s' "$names" | tr '\n' ' '))"
+    else
+        fail "a template names a harness: $hits"
+    fi
+}
+
+# Off, the default: the chart renders no run worker at all, even with a namespace named (the switch
+# alone decides). Byte-identity with the committed manifests is render-manifests.sh --check.
+check_run_off() {
+    local out
+    out="$(render values-simple.yaml --set runWorker.runs.namespace="$RUN_NS")"
+    if printf '%s' "$out" | grep -Eqi 'run-worker|SPIRE_RUN_RUNTIME|'"$RUN_NS"; then
+        fail "the run worker or its namespace is rendered with runWorker.enabled false"
+    else
+        pass "runWorker.enabled false renders nothing of the run worker"
+    fi
+}
+
+check_run_images_edge() { check_run_images "$1" edge; }
+
+check_run_worker() {
+    local out cm orch
+    check_run_off
+
+    out="$(run_on)"
+    if printf '%s' "$out" | grep -q '^Error'; then
+        fail "the run worker does not render: $(printf '%s' "$out" | grep Error | head -2)"
+        return
+    fi
+    check_run_rbac "$out"
+    check_run_namespace "$out"
+    present "$out" spire-run-worker 'name: SPIRE_RUN_POD_IP'
+    present "$out" spire-run-worker 'fieldPath: status.podIP'
+    present "$out" spire-run-worker 'fieldPath: metadata.namespace'
+    present "$out" spire-run-worker 'serviceAccountName: spire-run-worker'
+    present "$out" spire-run-worker 'name: seal-canary'
+    present "$out" spire-run-worker 'value: "34084"'
+    present "$out" spire-run-worker 'value: kubernetes'
+    present "$out" spire-run-worker "value: \"$RUN_NS\""
+    present "$out" spire-run-worker 'value: "k8s-app=kube-dns"'
+    present "$out" spire-run-worker SPIRE_ENCRYPTION_KEYSET
+    absent  "$out" spire-gateway    SPIRE_RUN_RUNTIME
+    absent  "$out" spire-worker     SPIRE_RUN_RUNTIME
+    expect_ref "$out" spire-run-worker SPIRE_OIDC_CLIENT_SECRET TEST-spire-secrets/SPIRE_OIDC_RUN_WORKER_SECRET
+    expect_ref "$out" spire-run-worker QUARKUS_DATASOURCE_PASSWORD TEST-spire-secrets/POSTGRES_PASSWORD
+    check_run_images "$out" edge
+
+    # The images follow the chart's version, not a literal: rendered from a copy whose appVersion is a
+    # TEST- value.
+    local copy
+    copy="$(mktemp -d)"
+    cp -R "$CHART" "$copy/spire"
+    sed -i.bak 's/^appVersion:.*/appVersion: "TEST-appversion"/' "$copy/spire/Chart.yaml"
+    out="$(RENDER_CHART="$copy/spire" run_on)"
+    check_run_images "$out" TEST-appversion
+    rm -rf "$copy"
+
+    # A pinned digest and a tag of the operator's own render; the refusals are in self_test.
+    out="$(run_on --set runWorker.images.publisher=TEST-registry:5000/spire-publisher@sha256:0000000000000000000000000000000000000000000000000000000000000000 \
+        --set runWorker.images.modelProxy=TEST-registry:5000/spire-model-proxy:1.2.3)"
+    if printf '%s' "$out" | grep -q '^Error'; then
+        fail "a digest and a version tag, behind a registry port, were refused: $(printf '%s' "$out" | grep Error | head -1)"
+    else
+        pass "a digest and a version tag are accepted as unit images"
+    fi
+
+    # Agent images are a map rendered generically, on the orchestrator alone.
+    out="$(run_on --set factory.agentImages.test-harness=TEST-registry/test-agent:1)"
+    cm="$(object "$out" ConfigMap spire-config)"
+    orch="$(deployment "$out" spire-orchestrator)"
+    if printf '%s\n' "$cm" | grep -qx '  SPIRE_FACTORY_AGENT_IMAGE_TEST_HARNESS: "TEST-registry/test-agent:1"' \
+        && printf '%s\n' "$orch" | grep -q 'name: SPIRE_FACTORY_AGENT_IMAGE_TEST_HARNESS'; then
+        pass "factory.agentImages reaches the ConfigMap and the orchestrator as SPIRE_FACTORY_AGENT_IMAGE_<NAME>"
+    else
+        fail "factory.agentImages did not render SPIRE_FACTORY_AGENT_IMAGE_TEST_HARNESS on the ConfigMap and the orchestrator"
+    fi
+    absent "$out" spire-run-worker SPIRE_FACTORY_AGENT_IMAGE
+
+    check_no_harness_names
+}
+
 # Renders a deliberately-broken shape and asserts the corresponding check catches it.
 #
 # Checks 1, 2, 5 and half of 6 are NEGATIVE: the value must be absent where it does not belong. A
@@ -664,6 +872,63 @@ self_test() {
         'ui.service.type is "ExternalName"' \
         --set ui.service.type=ExternalName || broken=1
 
+    # The run worker's refusals (M5-AC-34, M5-AC-35) and its extraEnv guard.
+    refuses "a run worker with no run namespace" \
+        'runWorker.runs.namespace is required' \
+        --set runWorker.enabled=true || broken=1
+    refuses "the release namespace as the run namespace" \
+        'runWorker.runs.namespace is "test-release", the release namespace' \
+        --namespace test-release --set runWorker.enabled=true --set runWorker.runs.namespace=test-release || broken=1
+    refuses "a latest publisher image" \
+        'runWorker.images.publisher resolves to "TEST-registry/spire-publisher:latest"' \
+        --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
+        --set runWorker.images.publisher=TEST-registry/spire-publisher:latest || broken=1
+    refuses "a model proxy image with no tag behind a registry port" \
+        'runWorker.images.modelProxy resolves to "TEST-registry:5000/spire-model-proxy"' \
+        --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
+        --set runWorker.images.modelProxy=TEST-registry:5000/spire-model-proxy || broken=1
+    refuses "a chart version of latest for the unit images" \
+        'runWorker.images.publisher resolves to "ghcr.io/artyomsv/spire-publisher:latest"' \
+        --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
+        --set image.tag=latest || broken=1
+    refuses "a repeated chart-owned name on the run worker" \
+        'runWorker.extraEnv[0] sets SPIRE_RUN_RUNTIME, which this container already has' \
+        --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
+        --set runWorker.extraEnv[0].name=SPIRE_RUN_RUNTIME --set runWorker.extraEnv[0].value=docker || broken=1
+    refuses "an agent image key that is not a harness name" \
+        'factory.agentImages has the key "1bad"' \
+        --set factory.agentImages.1bad=TEST-registry/test-agent:1 || broken=1
+
+    # The run worker's assertions each catch their own break. A mutated copy of the chart is rendered
+    # and the check must fail with ITS message: a render that failed for another reason proves nothing.
+    local rbac=templates/run-worker-rbac.yaml ns=templates/run-namespace.yaml
+    breaks "pods/exec in the Role" check_run_rbac 'grants pods/exec' "$rbac" \
+        's/\["pods\/log"\]/["pods\/log", "pods\/exec"]/' || broken=1
+    breaks "get on secrets" check_run_rbac 'may read secrets' "$rbac" \
+        '/"secrets"/{n;s/"delete"\]/"delete", "get"]/}' || broken=1
+    breaks "patch on networkpolicies" check_run_rbac 'may patch networkpolicies' "$rbac" \
+        '/"networkpolicies"/{n;s/"list"\]/"list", "patch"]/}' || broken=1
+    breaks "a verb outside the spec's table" check_run_rbac 'differ from the spec' "$rbac" \
+        's/"patch"\]/"patch", "watch"]/' || broken=1
+    breaks "a Role in another namespace" check_run_rbac 'not in the run namespace' "$rbac" \
+        '0,/namespace: {{ include "spire.runNamespace" . }}/s//namespace: default/' || broken=1
+    breaks "a ClusterRole" check_run_rbac 'ClusterRole' "$rbac" \
+        '$a ---\napiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\nmetadata:\n  name: test-cluster\nrules: []' || broken=1
+    breaks "a default-deny that selects only some pods" check_run_namespace 'default-deny does not select every pod' "$ns" \
+        's/^  podSelector: {}$/  podSelector: {matchLabels: {role: unit}}/' || broken=1
+    breaks "a default-deny that allows egress" check_run_namespace 'default-deny allows something' "$ns" \
+        's/^  podSelector: {}$/  podSelector: {}\n  egress:\n    - {}/' || broken=1
+    breaks "a run namespace without the restricted label" check_run_namespace 'does not carry pod-security' "$ns" \
+        '/pod-security.kubernetes.io\/enforce/d' || broken=1
+    breaks "a unit image that ignores the chart's version" check_run_images_edge 'appVersion' templates/_helpers.tpl \
+        '/define "spire.runImage"/,/^{{- end -}}/s/(\.root\.Values\.image\.tag | default \.root\.Chart\.AppVersion)/"TEST-wrong"/' || broken=1
+    breaks "a harness name in a template" check_no_harness_names 'names a harness' templates/run-worker.yaml \
+        '1i # test codex' || broken=1
+    breaks "a hyphenated harness name in a template" check_no_harness_names 'names a harness' templates/run-worker.yaml \
+        '1i # test claude-code' || broken=1
+    breaks "a run worker that ignores its switch" check_run_off 'with runWorker.enabled false' templates/run-worker.yaml \
+        's/{{- if \.Values\.runWorker\.enabled }}/{{- if true }}/' || broken=1
+
     FAILED=0
     return "$broken"
 }
@@ -679,6 +944,29 @@ refuses() {   # refuses <description> <message fragment> <helm args...>
         return 0
     fi
     fail "self-test: the chart did NOT refuse $what (exit $rc): $(printf '%s' "$out" | grep Error | head -1)"
+    return 1
+}
+
+# A mutated copy of one template must trip the named check, with that check's own message.
+breaks() {   # breaks <what> <check function> <message fragment> <template> <sed script> [helm args...]
+    local what="$1" check="$2" frag="$3" tmpl="$4" script="$5" copy out res
+    shift 5
+    copy="$(mktemp -d)"
+    cp -R "$CHART" "$copy/spire"
+    sed -e "$script" "$copy/spire/$tmpl" > "$copy/spire/$tmpl.new" && mv "$copy/spire/$tmpl.new" "$copy/spire/$tmpl"
+    if cmp -s "$CHART/$tmpl" "$copy/spire/$tmpl"; then
+        fail "self-test: the mutation for $what changed nothing"
+        rm -rf "$copy"
+        return 1
+    fi
+    out="$(RENDER_CHART="$copy/spire" run_on "$@")"
+    res="$(RENDER_CHART="$copy/spire" "$check" "$out")"
+    rm -rf "$copy"
+    if printf '%s\n' "$res" | grep -Eq "FAIL.*($frag)"; then
+        pass "self-test: $check catches $what"
+        return 0
+    fi
+    fail "self-test: $check did NOT catch $what: $(printf '%s\n' "$res" | grep -E 'FAIL|Error' | head -2)"
     return 1
 }
 
@@ -700,6 +988,8 @@ echo "== any-cluster values =="
 check_any_cluster
 echo "== first install on a real cluster =="
 check_first_install
+echo "== run worker =="
+check_run_worker
 echo "== in-repo config =="
 check_repo_config
 echo

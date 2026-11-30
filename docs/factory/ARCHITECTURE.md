@@ -92,18 +92,25 @@ public interface RunRuntime {
     RuntimeType type();
     RuntimeCapabilities capabilities();   // networkPolicy, resourceLimits, steering, archival, gc,
                                          // nativeSidecar (k8s >= 1.29) — see RUN-TOPOLOGY.md §3
-    RunHandle create(RunSpec spec);       // workspace, image, injected creds, limits
-    Stream<RunEvent> attach(RunHandle h);
-    void cancel(RunHandle h);
-    Finalization finalize(RunHandle h);   // salvage BEFORE teardown — never merged with destroy
+    RunHandle create(RunUnitSpec spec);   // the unit: init, agent, publisher, proxies; limits, mounts
+    void attach(RunHandle h, LogChannel channel, Consumer<String> lines);   // follows a log, line by line
+    void cancel(RunHandle h);             // stops the unit; it stays discoverable and cancel is idempotent
+    void steer(RunHandle h, String instruction);   // only where capabilities().steering()
+    Finalization salvage(RunHandle h);    // read the outcome BEFORE teardown — never merged with destroy
     void destroy(RunHandle h);
-    List<RunHandle> discoverUnits();    // for the watchdog
+    List<RunHandle> discoverUnits();      // for the watchdog
     Duration drainWindow();               // how long salvage may hold its caller after the agent
                                          // exits; the worker's ack budget adds it to the wall clock
+    // with defaults:
+    Duration unitHoldWindow();            // what create and the init deadline add to that budget
+    Optional<String> buildLaneRefusal();  // set by an arm that runs review units only
+    List<EgressAttempt> egressOf(RunHandle h);   // the egress proxy's record
+    ModelProxyReport modelProxyOf(RunHandle h);  // the model proxy's record
+    ImageDescription describeImage(String image);   // labels and pin from ONE read
 }
 ```
 
-Arms: **`docker`** (M0) and **`kubernetes`** (M5). Domain code branches on `capabilities()`, never on
+Arms: **`docker`** (M0) and **`kubernetes`** (M5 slice 1: proxied review units only, two pods per unit, RUN-TOPOLOGY.md §6B.3). The run worker picks one with `SPIRE_RUN_RUNTIME`, which has no default. Domain code branches on `capabilities()`, never on
 `type()`.
 
 > **A run is not one container.** ADR-039 makes it a three-part unit — an init clone, the agent as

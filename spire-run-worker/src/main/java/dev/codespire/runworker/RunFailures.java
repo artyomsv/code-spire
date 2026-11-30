@@ -3,6 +3,8 @@ package dev.codespire.runworker;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunFailureCause;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.runtime.UnitNotStartedException;
+import dev.codespire.runtime.UnitRefusedException;
 import dev.codespire.secrets.SecretScrub;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -59,6 +61,24 @@ public class RunFailures {
         return new RunResult.RunFailed(command.runId(), cause,
                 clip(scrubFor(command).clean(detail)),
                 RunFailureCause.of(cause).isRetryable(), null, List.of());
+    }
+
+    /**
+     * A unit the runtime could not create. Nothing started, so nothing was lost: RUNTIME_UNAVAILABLE, unless the arm
+     * said more. A spec the arm refuses is BAD_COMMAND, since the same command is refused again; a unit whose image
+     * could not be pulled is IMAGE_UNAVAILABLE. Both carry the arm's own detail.
+     */
+    public RunResult.RunFailed ofCreateFailure(RunCommand.ExecuteRun command, RuntimeException failure) {
+        if (failure instanceof UnitRefusedException refused) {
+            return of(command, RunFailureCause.BAD_COMMAND.name(), refused.detail());
+        }
+        if (failure instanceof UnitNotStartedException notStarted) {
+            RunFailureCause cause = notStarted.imageProblem() ? RunFailureCause.IMAGE_UNAVAILABLE
+                    : RunFailureCause.RUNTIME_UNAVAILABLE;
+            return of(command, cause.name(), notStarted.detail());
+        }
+        return of(command, RunFailureCause.RUNTIME_UNAVAILABLE.name(),
+                failure.getClass().getSimpleName() + ": " + failure.getMessage());
     }
 
     /** Publication may use a rotated identity. Redact it as well as the original build secrets. */

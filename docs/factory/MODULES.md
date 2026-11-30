@@ -16,12 +16,12 @@ worker and not in `spire-harness` — the same reason the LLM circuit breaker co
 |---|---|---|---|
 | `spire-harness` | Apache-2.0 | SPI + normalized types | M0 |
 | `spire-harness-codex` | Apache-2.0 | adapter | M0 |
-| `spire-harness-pi` | Apache-2.0 | adapter | M5 |
+| `spire-harness-pi` | Apache-2.0 | adapter | after M5 |
 | `spire-harness-opencode` | Apache-2.0 | adapter | later |
 | `spire-harness-claude-code` | Apache-2.0 | adapter, review runs only | harness reviews 3b |
 | `spire-runtime` | Apache-2.0 | SPI + capabilities | M0 |
 | `spire-runtime-docker` | Apache-2.0 | adapter | M0 |
-| `spire-runtime-k8s` | Apache-2.0 | adapter | M5 |
+| `spire-runtime-k8s` | Apache-2.0 | adapter, proxied review units only | M5 slice 1 |
 | `spire-workspace` | Apache-2.0 | library | M0 |
 | `spire-secrets` | Apache-2.0 | library | M1 (debt round) |
 | `spire-agent-image` | Apache-2.0 | conformance checker (CLI) | M1 |
@@ -153,11 +153,29 @@ the host. Rootless Docker or Podman narrows it; the Kubernetes arm removes it. T
 
 ## 8. `spire-runtime-k8s` — the second placement arm
 
-**Purpose.** One Pod per run, no socket, real `NetworkPolicy`, real resource limits, TTL cleanup.
+**Purpose.** Run a review unit on Kubernetes: no socket, standard `NetworkPolicy`, real resource limits.
+Delivered at M5 slice 1 (PR #461; ADR-052; topology in RUN-TOPOLOGY.md §6B.3). Rewritten 2026-11-29: the
+arm no longer lands with `spire-harness-pi`, which moved to a later milestone.
 
-Lands at M5 alongside `spire-harness-pi`, so the two seams are proven together. The deployment
-artefacts already exist — Helm chart, kustomize inflation and rendered manifests — so this arm lands
-into infrastructure rather than beside it.
+**Shape.** A unit is **two pods** and an anchor, not one pod per run: a pod has one network namespace, and a
+policy selects pods. `KubernetesRunRuntime implements RunRuntime` and not `PublicationRuntime`, so it runs
+review units and never a build (`buildLaneRefusal()`; every other unit is refused `kubernetes_reviews_only`).
+It uses fabric8's client, reaches no harness (the module never depends on `spire-harness*`; `spire-arch` holds
+it) and takes its images, namespace, seal and egress settings from `KubernetesRuntimeConfig`.
+
+**Classes.** `UnitNames` (names and labels from the run id's digest), `UnitRefusals` (what the arm cannot give),
+`UnitSecrets` (one Secret per container, plus the inputs), `UnitPolicies` (the per-unit policy pair), `ProxyPod`
+and `UnitPod` (the pod builders, with the seal, fetch and fetch-closed init containers), `UnitStart` (the create
+order and its waits), `PodLogs` and `Attachments` (log following that ends on close), `UnitSalvage` (outcome from
+pod state and exit codes), `UnitTeardown` (cancel, destroy, discover), and `RegistryImageReader` (`describeImage`
+over the registry's HTTPS API: bounded bodies, a credential sent only over HTTPS, none on a redirect).
+
+**Capabilities.** Network policy yes, resource limits yes, native sidecar yes (Kubernetes 1.29 or later), steering
+no, archival no, garbage collection no. `egressOf` and `modelProxyOf` return nothing yet (slice 2). `drainWindow()`
+is 60 s and `unitHoldWindow()` covers create and the init deadline; `RunAckBudget` adds both to the review lane and
+only the drain to the build lane, which this arm refuses before any unit exists. The fetch proxy closes itself the
+start timeout plus the seal deadline plus the init timeout after its pod starts, so the clone keeps the whole init
+timeout.
 
 ---
 
