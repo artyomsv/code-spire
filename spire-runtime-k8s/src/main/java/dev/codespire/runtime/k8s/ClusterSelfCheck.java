@@ -127,7 +127,7 @@ public final class ClusterSelfCheck {
      * probes once an operator raised either timeout past it.
      */
     static Duration leftoverAge(KubernetesRuntimeConfig config) {
-        Duration derived = config.unitStartTimeout().plus(config.sealDeadline()).multipliedBy(2).plus(LEFTOVER_MARGIN);
+        Duration derived = config.unitStartTimeout().plus(config.sealDeadline()).multipliedBy(1).plus(LEFTOVER_MARGIN);
         return derived.compareTo(MIN_LEFTOVER_AGE) > 0 ? derived : MIN_LEFTOVER_AGE;
     }
 
