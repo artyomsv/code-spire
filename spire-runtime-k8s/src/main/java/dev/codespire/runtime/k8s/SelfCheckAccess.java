@@ -50,6 +50,7 @@ final class SelfCheckAccess {
 
     /** A worker that may read Secrets reads every unit's credentials; one that may exec enters every agent. */
     static final List<Permission> FORBIDDEN = List.of(
+            Permission.core("get", "secrets"),
             new Permission("create", "", "pods", "exec"));
 
     private final KubernetesClient client;
