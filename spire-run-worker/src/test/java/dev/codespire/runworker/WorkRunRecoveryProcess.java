@@ -67,7 +67,8 @@ public final class WorkRunRecoveryProcess {
         RunLauncher launcher=new RunLauncher();launcher.runtime=runtime;launcher.builder=builder;launcher.failures=failures;
         launcher.harnesses=new HarnessRegistry(){@Override public HarnessAdapter forName(String name){return harness;}};
         WorkRunWorker worker=new WorkRunWorker();worker.store=store;worker.claims=claims;worker.leases=leases;worker.registry=registry;
-        worker.launcher=launcher;worker.builder=builder;worker.runtime=runtime;worker.failures=failures;worker.results=reporter;worker.staleAfterSeconds=60;
+        HeldUnitSuccessors successors=new HeldUnitSuccessors();successors.credentials=credentials;successors.enterprise=environment;successors.publisherImage=builder.publisherImage;successors.maxWallClockSeconds=builder.maxWallClockSeconds;
+        worker.launcher=launcher;worker.successors=successors;worker.runtime=runtime;worker.failures=failures;worker.results=reporter;worker.staleAfterSeconds=60;
         worker.transcript=new RunTranscript(){@Override public void emit(RunEventRecord event,java.util.function.BiConsumer<Void,Throwable> done){done.accept(null,null);}};
         if(mode.equals("build")) {
             worker.execute(Message.of((RunCommand)command),command).toCompletableFuture().join();

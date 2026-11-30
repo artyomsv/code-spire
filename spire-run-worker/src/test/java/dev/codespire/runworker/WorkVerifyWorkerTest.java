@@ -67,7 +67,7 @@ class WorkVerifyWorkerTest {
         worker.runs = runs;
         worker.runtime = new Runtime();
         worker.registry = new RunRegistry();
-        worker.builder = new RunUnitBuilder() {
+        worker.successors = new HeldUnitSuccessors() {
             @Override public VerifyUnitSpec verifyUnit(RunCommand.ExecuteWorkRun execution, RunCommand.VerifyWork verify) { return null; /* the fake runtime reads no topology */ }
         };
         worker.reporter = new RunVerificationReporter() {

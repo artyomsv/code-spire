@@ -19,8 +19,8 @@ class RunUnitBuilderUntrustedTest extends ModelProxyUnitFixture {
     private static final String PULL_REF = "refs/pull/7/head";
 
     /** A fork's review (step 8): cloned onto its local review branch, its head read from the pull ref. */
-    private RunCommand.ExecuteUntrustedReviewRun fork(RunCommand.ExecuteRun execution,
-                                                      dev.codespire.contract.review.ReviewRunBinding.Kind kind) {
+    static RunCommand.ExecuteUntrustedReviewRun fork(RunCommand.ExecuteRun execution,
+                                                     dev.codespire.contract.review.ReviewRunBinding.Kind kind) {
         RunCommand.ExecuteRun onLocalBranch = new RunCommand.ExecuteRun(RUN_ID, execution.repo(), execution.remoteUri(),
                 execution.baseBranch(), execution.baseCommit(), dev.codespire.contract.review.PullRefs.localBranch(7),
                 execution.prompt(), execution.harness(), execution.model(), execution.agentImage(),
@@ -32,14 +32,14 @@ class RunUnitBuilderUntrustedTest extends ModelProxyUnitFixture {
                 dev.codespire.contract.review.HarnessReviewInputs.NONE, PULL_REF);
     }
 
-    private RunCommand.ExecuteUntrustedReviewRun fork(RunCommand.ExecuteRun execution) {
+    static RunCommand.ExecuteUntrustedReviewRun fork(RunCommand.ExecuteRun execution) {
         return fork(execution, dev.codespire.contract.review.ReviewRunBinding.Kind.REVIEW);
     }
 
     @Test
     void thePullRefReachesInit() {
         RunUnitSpec unit = proxying(CredentialProxyMode.REVIEWS, EgressPolicy.Mode.REPORT)
-                .buildUntrustedReview(fork(reviewExecution(HARNESS_KEY)), new CodexAdapter());
+                .builtUntrustedReview(fork(reviewExecution(HARNESS_KEY)), new CodexAdapter()).unit();
 
         assertEquals(PULL_REF, unit.init().environment().get(RunUnitBuilder.FETCH_REF));
         assertEquals("SPIRE_FETCH_REF", RunUnitBuilder.FETCH_REF);
@@ -50,7 +50,7 @@ class RunUnitBuilderUntrustedTest extends ModelProxyUnitFixture {
     @Test
     void aTrustedReviewSetsNoFetchRef() {
         RunUnitSpec unit = proxying(CredentialProxyMode.REVIEWS, EgressPolicy.Mode.REPORT)
-                .buildReview(review(reviewExecution(HARNESS_KEY)), new CodexAdapter());
+                .builtReview(review(reviewExecution(HARNESS_KEY)), new CodexAdapter()).unit();
 
         assertFalse(unit.init().environment().containsKey(RunUnitBuilder.FETCH_REF));
     }
@@ -59,14 +59,14 @@ class RunUnitBuilderUntrustedTest extends ModelProxyUnitFixture {
     void anUntrustedReviewIsProxiedOnCodex() {
         RecordingCodex keyArm = new RecordingCodex();
         RunUnitSpec onKey = proxying(CredentialProxyMode.REVIEWS, EgressPolicy.Mode.ENFORCE)
-                .buildUntrustedReview(fork(reviewExecution(HARNESS_KEY)), keyArm);
+                .builtUntrustedReview(fork(reviewExecution(HARNESS_KEY)), keyArm).unit();
         assertEquals(HARNESS_KEY, onKey.environmentFor(onKey.modelProxy()).get("SPIRE_MODEL_SECRET"));
         assertTheAgentNeverHolds(HARNESS_KEY, onKey, keyArm);
 
         String file = seatFile();
         RecordingCodex seatArm = new RecordingCodex();
         RunUnitSpec onSeat = proxying(CredentialProxyMode.REVIEWS, EgressPolicy.Mode.ENFORCE)
-                .buildUntrustedReview(fork(reviewExecution(file).paidBySignIn()), seatArm);
+                .builtUntrustedReview(fork(reviewExecution(file).paidBySignIn()), seatArm).unit();
         assertEquals(SEAT_ACCESS, onSeat.environmentFor(onSeat.modelProxy()).get("SPIRE_MODEL_SECRET"));
         assertTheAgentNeverHolds(SEAT_ACCESS, onSeat, seatArm);
         assertTheAgentNeverHolds(SEAT_ACCOUNT, onSeat, seatArm);
@@ -75,8 +75,8 @@ class RunUnitBuilderUntrustedTest extends ModelProxyUnitFixture {
     @Test
     void anUntrustedReviewIsProxiedOnClaudeCode() {
         RunUnitSpec unit = proxying(CredentialProxyMode.REVIEWS, EgressPolicy.Mode.ENFORCE)
-                .buildUntrustedReview(fork(reviewExecution(HARNESS_KEY)),
-                        new dev.codespire.harness.claudecode.ClaudeCodeAdapter());
+                .builtUntrustedReview(fork(reviewExecution(HARNESS_KEY)),
+                        new dev.codespire.harness.claudecode.ClaudeCodeAdapter()).unit();
 
         assertTrue(unit.modelProxy() != null, "a fork review on Claude Code has a model proxy");
         assertEquals(HARNESS_KEY, unit.environmentFor(unit.modelProxy()).get("SPIRE_MODEL_SECRET"));
@@ -93,7 +93,7 @@ class RunUnitBuilderUntrustedTest extends ModelProxyUnitFixture {
                 dev.codespire.contract.review.ReviewRunBinding.Kind.FOLLOWUP)) {
             RecordingCodex arm = new RecordingCodex();
             RunUnitSpec unit = proxying(CredentialProxyMode.REVIEWS, EgressPolicy.Mode.ENFORCE)
-                    .buildUntrustedReview(fork(reviewExecution(HARNESS_KEY), kind), arm);
+                    .builtUntrustedReview(fork(reviewExecution(HARNESS_KEY), kind), arm).unit();
 
             assertTrue(unit.modelProxy() != null, kind.name());
             assertEquals(PULL_REF, unit.init().environment().get(RunUnitBuilder.FETCH_REF), kind.name());
@@ -107,7 +107,7 @@ class RunUnitBuilderUntrustedTest extends ModelProxyUnitFixture {
     @Test
     void anUntrustedReviewIsProxiedWithEgressInReportMode() {
         RunUnitSpec unit = proxying(CredentialProxyMode.REVIEWS, EgressPolicy.Mode.REPORT)
-                .buildUntrustedReview(fork(reviewExecution(HARNESS_KEY)), new CodexAdapter());
+                .builtUntrustedReview(fork(reviewExecution(HARNESS_KEY)), new CodexAdapter()).unit();
 
         assertTrue(unit.modelProxy() != null);
     }
@@ -116,7 +116,7 @@ class RunUnitBuilderUntrustedTest extends ModelProxyUnitFixture {
     void anUntrustedReviewIsRefusedWhenTheModeIsOff() {
         IllegalStateException refused = assertThrows(IllegalStateException.class, () ->
                 proxying(CredentialProxyMode.OFF, EgressPolicy.Mode.ENFORCE)
-                        .buildUntrustedReview(fork(reviewExecution(HARNESS_KEY)), new CodexAdapter()));
+                        .builtUntrustedReview(fork(reviewExecution(HARNESS_KEY)), new CodexAdapter()).unit());
 
         assertEquals(RunUnitBuilder.FORK_PROXY_REQUIRED, refused.getMessage());
     }
@@ -126,7 +126,7 @@ class RunUnitBuilderUntrustedTest extends ModelProxyUnitFixture {
         for (CredentialProxyMode mode : List.of(CredentialProxyMode.REVIEWS, CredentialProxyMode.ALL)) {
             IllegalStateException refused = assertThrows(IllegalStateException.class, () ->
                     proxying(mode, EgressPolicy.Mode.OFF)
-                            .buildUntrustedReview(fork(reviewExecution(HARNESS_KEY)), new CodexAdapter()), mode.name());
+                            .builtUntrustedReview(fork(reviewExecution(HARNESS_KEY)), new CodexAdapter()).unit(), mode.name());
 
             assertEquals(RunUnitBuilder.FORK_PROXY_REQUIRED, refused.getMessage(), mode.name());
         }
@@ -143,8 +143,8 @@ class RunUnitBuilderUntrustedTest extends ModelProxyUnitFixture {
                 boolean proxied = mode != CredentialProxyMode.OFF && egress != EgressPolicy.Mode.OFF;
                 if (proxied) continue;
                 IllegalStateException refused = assertThrows(IllegalStateException.class, () ->
-                        proxying(mode, egress).buildUntrustedReview(fork(reviewExecution(HARNESS_KEY)),
-                                new dev.codespire.harness.claudecode.ClaudeCodeAdapter()), mode + "/" + egress);
+                        proxying(mode, egress).builtUntrustedReview(fork(reviewExecution(HARNESS_KEY)),
+                                new dev.codespire.harness.claudecode.ClaudeCodeAdapter()).unit(), mode + "/" + egress);
 
                 assertEquals(RunUnitBuilder.FORK_PROXY_REQUIRED, refused.getMessage(), mode + "/" + egress);
             }
@@ -156,7 +156,7 @@ class RunUnitBuilderUntrustedTest extends ModelProxyUnitFixture {
     void anUntrustedReviewIsRefusedOnAnArmWithNoRoute() {
         IllegalStateException refused = assertThrows(IllegalStateException.class, () ->
                 proxying(CredentialProxyMode.REVIEWS, EgressPolicy.Mode.ENFORCE)
-                        .buildUntrustedReview(fork(reviewExecution(HARNESS_KEY)), new RunLauncherTest.FakeAdapter()));
+                        .builtUntrustedReview(fork(reviewExecution(HARNESS_KEY)), new RunLauncherTest.FakeAdapter()).unit());
 
         assertEquals(RunUnitBuilder.FORK_PROXY_REQUIRED, refused.getMessage());
     }
@@ -168,7 +168,7 @@ class RunUnitBuilderUntrustedTest extends ModelProxyUnitFixture {
         for (RunCommand.ExecuteRun execution : List.of(reviewExecution(HARNESS_KEY), reviewExecution(file).paidBySignIn())) {
             IllegalStateException refused = assertThrows(IllegalStateException.class, () ->
                     proxying(CredentialProxyMode.OFF, EgressPolicy.Mode.OFF)
-                            .buildUntrustedReview(fork(execution), new CodexAdapter()));
+                            .builtUntrustedReview(fork(execution), new CodexAdapter()).unit());
 
             String text = refused.toString() + refused.getMessage();
             for (String secret : List.of(HARNESS_KEY, SEAT_ACCESS, SEAT_ACCOUNT, SEAT_ID_TOKEN, SCM_TOKEN, SCM_LOGIN)) {

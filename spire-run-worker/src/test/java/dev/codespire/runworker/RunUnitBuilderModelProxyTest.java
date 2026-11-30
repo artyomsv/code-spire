@@ -25,7 +25,7 @@ class RunUnitBuilderModelProxyTest extends ModelProxyUnitFixture {
     void aReviewRunIsProxied() {
         RecordingCodex arm = new RecordingCodex();
         RunUnitSpec unit = proxying(CredentialProxyMode.REVIEWS, EgressPolicy.Mode.REPORT)
-                .buildReview(review(reviewExecution(HARNESS_KEY)), arm);
+                .builtReview(review(reviewExecution(HARNESS_KEY)), arm).unit();
 
         assertTrue(unit.modelProxy() != null, "a review unit has a model proxy");
         assertEquals(PROXY_IMAGE, unit.modelProxy().image());
@@ -44,7 +44,7 @@ class RunUnitBuilderModelProxyTest extends ModelProxyUnitFixture {
         String file = seatFile();
         RecordingCodex arm = new RecordingCodex();
         RunUnitSpec unit = proxying(CredentialProxyMode.REVIEWS, EgressPolicy.Mode.REPORT)
-                .buildReview(review(reviewExecution(file).paidBySignIn()), arm);
+                .builtReview(review(reviewExecution(file).paidBySignIn()), arm).unit();
 
         Map<String, String> proxy = unit.environmentFor(unit.modelProxy());
         assertEquals(SEAT_ACCESS, proxy.get("SPIRE_MODEL_SECRET"));
@@ -66,7 +66,7 @@ class RunUnitBuilderModelProxyTest extends ModelProxyUnitFixture {
     @Test
     void aFactoryBuildIsNotProxiedInReviewsMode() {
         RunUnitSpec unit = proxying(CredentialProxyMode.REVIEWS, EgressPolicy.Mode.REPORT)
-                .build(command(), new CodexAdapter());
+                .builtRun(command(), new CodexAdapter()).unit();
 
         assertEquals(null, unit.modelProxy());
         assertEquals(HARNESS_KEY, unit.agent().environment().get("OPENAI_API_KEY"));
@@ -75,7 +75,7 @@ class RunUnitBuilderModelProxyTest extends ModelProxyUnitFixture {
     @Test
     void isProxiedInAllMode() {
         RecordingCodex arm = new RecordingCodex();
-        RunUnitSpec unit = proxying(CredentialProxyMode.ALL, EgressPolicy.Mode.ENFORCE).build(command(), arm);
+        RunUnitSpec unit = proxying(CredentialProxyMode.ALL, EgressPolicy.Mode.ENFORCE).builtRun(command(), arm).unit();
 
         assertEquals(HARNESS_KEY, unit.environmentFor(unit.modelProxy()).get("SPIRE_MODEL_SECRET"));
         assertTheAgentNeverHolds(HARNESS_KEY, unit, arm);
@@ -86,8 +86,8 @@ class RunUnitBuilderModelProxyTest extends ModelProxyUnitFixture {
     void withEgressOffNoUnitIsProxied() {
         for (CredentialProxyMode mode : CredentialProxyMode.values()) {
             RunUnitBuilder builder = proxying(mode, EgressPolicy.Mode.OFF);
-            RunUnitSpec reviewUnit = builder.buildReview(review(reviewExecution(HARNESS_KEY)), new CodexAdapter());
-            RunUnitSpec buildUnit = builder.build(command(), new CodexAdapter());
+            RunUnitSpec reviewUnit = builder.builtReview(review(reviewExecution(HARNESS_KEY)), new CodexAdapter()).unit();
+            RunUnitSpec buildUnit = builder.builtRun(command(), new CodexAdapter()).unit();
 
             assertEquals(null, reviewUnit.modelProxy(), mode.name());
             assertEquals(null, buildUnit.modelProxy(), mode.name());

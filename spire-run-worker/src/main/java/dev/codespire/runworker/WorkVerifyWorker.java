@@ -35,7 +35,7 @@ public class WorkVerifyWorker {
 
     @Inject WorkVerifyStore store;
     @Inject WorkRunStore runs;
-    @Inject RunUnitBuilder builder;
+    @Inject HeldUnitSuccessors successors;
     @Inject RunRuntime runtime;
     @Inject RunVerificationReporter reporter;
     @Inject RunRegistry registry;
@@ -82,7 +82,7 @@ public class WorkVerifyWorker {
         registry.register(command.runId(), execution.execution().harness(), unit.orElseThrow(), RunNotes.IGNORING);
         try {
             return publication.verifyHeld(unit.orElseThrow(), new PublicationKey(command.work().publicationKey()),
-                    builder.verifyUnit(execution, command), () -> !runs.revoked(execution));
+                    successors.verifyUnit(execution, command), () -> !runs.revoked(execution));
         } catch (RuntimeException failure) {
             // Class only: a message can quote the unit's decrypted environment.
             LOG.warnf("verify %s for %s could not run (%s)", command.attemptId(), command.runId(), failure.getClass().getSimpleName());

@@ -52,7 +52,7 @@ class ReadOnlyRunUnitBuilderTest {
     }
 
     private RunUnitSpec unit() throws Exception {
-        return builder.buildReadOnly(draft(), new CodexAdapter());
+        return builder.builtReadOnly(draft(), new CodexAdapter()).unit();
     }
 
     @Test

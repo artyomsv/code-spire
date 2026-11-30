@@ -29,7 +29,7 @@ public class WorkRunWorker {
     @Inject WorkspaceLeases leases;
     @Inject RunRegistry registry;
     @Inject RunLauncher launcher;
-    @Inject RunUnitBuilder builder;
+    @Inject HeldUnitSuccessors successors;
     @Inject RunRuntime runtime;
     @Inject RunFailures failures;
     @Inject RunResultReporter results;
@@ -104,7 +104,7 @@ public class WorkRunWorker {
         try {
             RunResult result;
             {
-                var spec=builder.publication(held.unit(),held.execution(),held.permit());
+                var spec=successors.publication(held.unit(),held.execution(),held.permit());
                 PublisherOutcome outcome=new PublisherOutcome();
                 Finalization end=publication.publishHeld(handle,new PublicationKey(held.execution().work().publicationKey()),
                         held.permit().permit().deliveryAttemptId(),spec,outcome::accept,()->publicationAllowed(held.execution()));

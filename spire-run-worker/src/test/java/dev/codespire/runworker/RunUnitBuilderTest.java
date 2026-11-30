@@ -87,7 +87,7 @@ class RunUnitBuilderTest {
                 List.of(), 3601, packedScm(SCM_LOGIN, SCM_TOKEN), null);
 
         IllegalArgumentException refusal = org.junit.jupiter.api.Assertions.assertThrows(
-                IllegalArgumentException.class, () -> builder.build(over, new CodexAdapter()));
+                IllegalArgumentException.class, () -> builder.builtRun(over, new CodexAdapter()).unit());
         org.junit.jupiter.api.Assertions.assertTrue(refusal.getMessage().contains("max-wall-clock-seconds"),
                 refusal.getMessage());
     }
@@ -96,7 +96,7 @@ class RunUnitBuilderTest {
     void thePublisherImageComesFromConfigurationNotACompiledConstant() {
         // A registry prefix or a digest is the deployment's to choose, and both halves of the run
         // unit — agent and publisher — are configured the same way.
-        RunUnitSpec unit = builder.build(command(), new CodexAdapter());
+        RunUnitSpec unit = builder.builtRun(command(), new CodexAdapter()).unit();
         org.junit.jupiter.api.Assertions.assertEquals("spire-publisher:TEST", unit.init().image());
         org.junit.jupiter.api.Assertions.assertEquals("spire-publisher:TEST", unit.publisher().image());
     }
@@ -139,12 +139,12 @@ class RunUnitBuilderTest {
                 List.of(), 60, encryption.encryptString(SCM_TOKEN, RunCommand.scmCredentialAad(RUN_ID)), null);
 
         IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
-                () -> builder.build(bare, new CodexAdapter()));
+                () -> builder.builtRun(bare, new CodexAdapter()).unit());
         assertFalse(refused.getMessage().contains(SCM_TOKEN), "the refusal must not quote the plaintext");
     }
 
     private RunUnitSpec unit() {
-        return builder.build(command(), new CodexAdapter());
+        return builder.builtRun(command(), new CodexAdapter()).unit();
     }
 
     /**
@@ -187,7 +187,7 @@ class RunUnitBuilderTest {
                 original.scmCredential(), original.harnessCredential(), false, "develop",
                 original.reasoningEffort());
 
-        Map<String, String> env = builder.build(withFloorOnly, new CodexAdapter())
+        Map<String, String> env = builder.builtRun(withFloorOnly, new CodexAdapter()).unit()
                 .publisher().environment();
 
         assertEquals("develop", env.get("SPIRE_PROTECTED_BRANCH"));
@@ -197,7 +197,7 @@ class RunUnitBuilderTest {
     /** A run paid by a sign-in hands the agent the file, never as a key (M3.5 part F). */
     @Test
     void aRunPaidBySignInHandsTheAgentTheFileNotAKey() {
-        Map<String, String> env = builder.build(command().paidBySignIn(), new CodexAdapter()).agent().environment();
+        Map<String, String> env = builder.builtRun(command().paidBySignIn(), new CodexAdapter()).unit().agent().environment();
 
         assertEquals(HARNESS_KEY, env.get("CODEX_SIGN_IN_FILE"));
         assertFalse(env.containsKey("OPENAI_API_KEY"));
@@ -206,7 +206,7 @@ class RunUnitBuilderTest {
     /** The level on the command is the level in the agent's command line, not lost on the way. */
     @Test
     void theThinkingLevelReachesTheAgentsCommand() {
-        List<String> argv = builder.build(command().atEffort("xhigh"), new CodexAdapter()).agent().argv();
+        List<String> argv = builder.builtRun(command().atEffort("xhigh"), new CodexAdapter()).unit().agent().argv();
 
         assertTrue(String.join(" ", argv).contains("model_reasoning_effort=\"xhigh\""), argv.toString());
     }
@@ -214,7 +214,7 @@ class RunUnitBuilderTest {
     /** A fix run carries both, because the publisher refuses the mode without the destination. */
     @Test
     void aFixRunTellsThePublisherWhichBranchIsOffLimits() {
-        RunUnitSpec unit = builder.build(command().onExistingBranch("develop"), new CodexAdapter());
+        RunUnitSpec unit = builder.builtRun(command().onExistingBranch("develop"), new CodexAdapter()).unit();
         Map<String, String> env = unit.publisher().environment();
 
         assertEquals("existing", env.get("SPIRE_BRANCH_MODE"));
@@ -295,7 +295,7 @@ class RunUnitBuilderTest {
         // What rode the bus is bound to this run and useless anywhere else, but it is still a
         // credential-shaped string: the containers get the opened value or nothing.
         RunCommand.ExecuteRun command = command();
-        RunUnitSpec unit = builder.build(command, new CodexAdapter());
+        RunUnitSpec unit = builder.builtRun(command, new CodexAdapter()).unit();
 
         for (ContainerSpec container : List.of(unit.init(), unit.agent(), unit.publisher())) {
             assertFalse(container.environment().containsValue(command.scmCredential()));
@@ -312,7 +312,7 @@ class RunUnitBuilderTest {
                 "main", "abc1234", "spire/run_2", "fix it", "codex", "gpt-5.6", "img",
                 List.of(), 60, command().scmCredential(), null);
 
-        assertThrows(RuntimeException.class, () -> builder.build(other, new CodexAdapter()));
+        assertThrows(RuntimeException.class, () -> builder.builtRun(other, new CodexAdapter()).unit());
     }
 
     @Test
@@ -370,7 +370,7 @@ class RunUnitBuilderTest {
                 List.of(), 60, null, null);
 
         assertThrows(IllegalArgumentException.class,
-                () -> builder.build(noCredential, new CodexAdapter()));
+                () -> builder.builtRun(noCredential, new CodexAdapter()).unit());
     }
 
     @Test
@@ -415,7 +415,7 @@ class RunUnitBuilderTest {
         RunUnitBuilder builder = builder(encryption);
         builder.enterprise = corporate(corporateTrustAndProxy());
         builder.egressMode = egress;
-        return builder.build(command(), new CodexAdapter());
+        return builder.builtRun(command(), new CodexAdapter()).unit();
     }
 
     /**
@@ -473,7 +473,7 @@ class RunUnitBuilderTest {
         RunUnitBuilder builder = builder(encryption);
         builder.egressMode = EgressPolicy.Mode.ENFORCE;
 
-        RunUnitSpec spec = builder.build(command(), new CodexAdapter());
+        RunUnitSpec spec = builder.builtRun(command(), new CodexAdapter()).unit();
 
         assertEquals(EgressPolicy.PROXY_ADDRESS, spec.environmentFor(spec.agent()).get("HTTPS_PROXY"));
         assertFalse(spec.environmentFor(spec.init()).containsKey("HTTPS_PROXY"));
@@ -487,9 +487,9 @@ class RunUnitBuilderTest {
         builder.egressMode = EgressPolicy.Mode.ENFORCE;
 
         assertEquals(new EgressPolicy(EgressPolicy.Mode.ENFORCE, java.util.Set.of("api.openai.com")),
-                builder.build(command(), new CodexAdapter()).egress());
+                builder.builtRun(command(), new CodexAdapter()).unit().egress());
         assertEquals(new EgressPolicy(EgressPolicy.Mode.ENFORCE, java.util.Set.of("chatgpt.com")),
-                builder.build(command().paidBySignIn(), new CodexAdapter()).egress());
+                builder.builtRun(command().paidBySignIn(), new CodexAdapter()).unit().egress());
     }
 
     /** Off is the kill switch: today's unit, with the corporate proxy in the agent too. */
@@ -511,7 +511,7 @@ class RunUnitBuilderTest {
         builder.enterprise = corporate(new EnterpriseEnvironment(List.of(),
                 java.util.Map.of("HTTPS_PROXY", "http://proxy:3128")));
 
-        RunUnitSpec spec = builder.build(command(), new CodexAdapter());
+        RunUnitSpec spec = builder.builtRun(command(), new CodexAdapter()).unit();
 
         assertEquals(SCM_TOKEN, spec.environmentFor(spec.publisher()).get("SPIRE_GIT_SECRET"));
         assertFalse(spec.environmentFor(spec.agent()).containsKey("SPIRE_GIT_SECRET"),
