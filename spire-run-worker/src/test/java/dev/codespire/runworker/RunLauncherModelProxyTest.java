@@ -8,10 +8,12 @@ import dev.codespire.runtime.EgressAttempt;
 import dev.codespire.runtime.Finalization;
 import dev.codespire.runtime.ModelProxyReport;
 import dev.codespire.runtime.RunHandle;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -81,72 +83,28 @@ class RunLauncherModelProxyTest {
                 1L << 30, 1_000_000_000L, 1L << 30, java.time.Duration.ofSeconds(60));
     }
 
-    private static RunCommand.ExecuteReviewRun review() {
-        return new RunCommand.ExecuteReviewRun(command().runId(), command(),
-                new dev.codespire.contract.review.ReviewRunBinding("TEST-review",
-                        dev.codespire.contract.review.ReviewRunBinding.Kind.REVIEW, 7, "a".repeat(40), "TEST-slot", 1),
-                dev.codespire.contract.review.HarnessReviewInputs.NONE);
+    /** The launcher's builder answering every kind of unit with the given one, whose harness named no model call. */
+    static void building(RunLauncher launcher, dev.codespire.runtime.RunUnitSpec unit) {
+        building(launcher, unit, Set.of());
     }
 
-    /** The launcher's builder answering every kind of unit with the given one. */
-    static void building(RunLauncher launcher, dev.codespire.runtime.RunUnitSpec unit) {
+    /** The same, with the model call paths the builder took from the harness's route. */
+    static void building(RunLauncher launcher, dev.codespire.runtime.RunUnitSpec unit, Set<String> modelCallPaths) {
         RunUnitBuilder builder = new RunUnitBuilder() {
             @Override
-            public dev.codespire.runtime.RunUnitSpec build(RunCommand.ExecuteRun command,
-                                                           dev.codespire.harness.HarnessAdapter adapter) {
-                return unit;
+            BuiltUnit builtRun(RunCommand.ExecuteRun command, dev.codespire.harness.HarnessAdapter adapter) {
+                return new BuiltUnit(unit, modelCallPaths);
             }
 
             @Override
-            public dev.codespire.runtime.RunUnitSpec buildReview(RunCommand.ExecuteReviewRun review,
-                                                                 dev.codespire.harness.HarnessAdapter adapter) {
-                return unit;
+            BuiltUnit builtReview(RunCommand.ExecuteReviewRun review, dev.codespire.harness.HarnessAdapter adapter) {
+                return new BuiltUnit(unit, modelCallPaths);
             }
         };
         // The mode that proxies reviews, so a fork reaches the built-unit check (an arm with no route) these fake.
         builder.credentialProxyMode = CredentialProxyMode.REVIEWS;
         builder.egressMode = dev.codespire.runtime.EgressPolicy.Mode.ENFORCE;
         launcher.builder = builder;
-    }
-
-    /**
-     * The lane, not the worker, stops on a missing model proxy image: the run fails before anything is created, as
-     * IMAGE_UNAVAILABLE naming the variable an operator sets, and nothing of a unit is left behind.
-     */
-    @Test
-    void aReviewRunWithoutTheModelProxyImageFailsAsImageUnavailable() {
-        building(launcher, proxiedUnit());
-
-        RunResult.RunFailed failed = assertInstanceOf(RunResult.RunFailed.class,
-                launcher.launchReview(review(), RunObserver.IGNORING));
-
-        assertEquals(RunFailureCause.IMAGE_UNAVAILABLE.name(), failed.cause());
-        assertTrue(failed.detail().contains("SPIRE_RUN_CREDENTIAL_PROXY_IMAGE"), failed.detail());
-        assertTrue(failed.detail().contains(PROXY_IMAGE), failed.detail());
-        assertEquals(0, runtime.created, "nothing is created for a unit whose model proxy cannot start");
-    }
-
-    /** With the image held, the same review unit is created as usual. */
-    @Test
-    void aReviewRunWithTheModelProxyImageIsCreated() {
-        runtime.images.add(PROXY_IMAGE);
-        building(launcher, proxiedUnit());
-
-        launcher.launchReview(review(), RunObserver.IGNORING);
-
-        assertEquals(List.of(PROXY_IMAGE), runtime.described);
-        assertEquals(1, runtime.created);
-    }
-
-    /** A unit with no model proxy (every factory build under REVIEWS) is never held up by the model proxy's image. */
-    @Test
-    void aUnitWithoutAModelProxyIsNotChecked() {
-        building(launcher, directUnit());
-
-        launcher.launch(command(), RunObserver.IGNORING);
-
-        assertEquals(List.of(), runtime.described);
-        assertEquals(1, runtime.created);
     }
 
     /** What the model proxy logs for every request it refused: a fixed token, never the target. */
@@ -158,6 +116,18 @@ class RunLauncherModelProxyTest {
     private final ProxiedRuntime runtime = new ProxiedRuntime();
 
     private final RunLauncher launcher = launcher(runtime);
+
+    /** A route the harness named as its model call, and one it did not (an account check). */
+    private static final String MODEL_CALL = "/TEST/model";
+
+    private static final String OTHER_ROUTE = "/TEST/account/check";
+
+    /** A proxied unit whose harness named {@link #MODEL_CALL}, as the builder hands it over; its image is held. */
+    @BeforeEach
+    void proxiedByTheHarness() {
+        runtime.images.add(PROXY_IMAGE);
+        building(launcher, proxiedUnit(), Set.of(MODEL_CALL));
+    }
 
     static RunLauncher launcher(ProxiedRuntime runtime) {
         return RunLauncherTest.launcher(runtime, new RunLauncherTest.FakeAdapter());
@@ -172,15 +142,45 @@ class RunLauncherModelProxyTest {
     }
 
     @Test
-    void aRejectedModelCallFailsAsCredentialRejected() {
-        runtime.report = new ModelProxyReport(2, 1, List.of());
+    void aFourOhOneOnTheHarnesssModelCallPathIsCredentialRejected() {
+        runtime.report = new ModelProxyReport(2, Map.of(MODEL_CALL, 1), List.of());
         runtime.finalization = Finalization.salvaged(1, "exited 1");
 
         RunResult.RunFailed failed = failed();
 
         assertEquals(RunFailureCause.CREDENTIAL_REJECTED.name(), failed.cause());
         assertEquals(RunFailureCause.CREDENTIAL_REJECTED, RunFailureCause.of(failed.cause()));
+        assertTrue(failed.detail().contains("(1 model call(s) answered 401)"), failed.detail());
         assertEquals(1, runtime.reads);
+    }
+
+    /**
+     * A 401 on a route the harness did not name (a seat's account check) is not a refused credential: marking the pool
+     * member on it would retire a healthy credential. The run keeps the adapter's own cause and detail.
+     */
+    @Test
+    void aFourOhOneOnAnotherRouteKeepsTheAdaptersCause() {
+        runtime.report = new ModelProxyReport(2, Map.of(OTHER_ROUTE, 2), List.of());
+        runtime.finalization = Finalization.salvaged(1, "exited 1");
+
+        RunResult.RunFailed failed = failed();
+
+        assertEquals(FailureCause.HARNESS_EXIT_NONZERO.name(), failed.cause(), "the adapter's own cause");
+        assertEquals("exit 1", failed.detail(), "the adapter's own detail");
+        assertEquals(1, runtime.reads, "guards the guard: the report was read and its 401 was not on the model call");
+    }
+
+    /** A unit whose agent holds the credential has no model proxy, so no route of it can be a refused credential. */
+    @Test
+    void aDirectUnitNamesNoModelCallPath() {
+        dev.codespire.harness.HarnessInvocation invocation = new dev.codespire.harness.HarnessInvocation("TEST-run",
+                "TEST prompt", "/workspace", "TEST-model", Map.of(), java.time.Duration.ofSeconds(60));
+        dev.codespire.harness.CredentialRoute route = new dev.codespire.harness.CredentialRoute(
+                "https://TEST-vendor.example.test", dev.codespire.harness.CredentialRoute.Injection.BEARER,
+                Set.of(MODEL_CALL, OTHER_ROUTE), List.of(), Set.of(MODEL_CALL));
+
+        assertEquals(Set.of(), AgentCredential.direct(invocation).modelCallPaths());
+        assertEquals(Set.of(MODEL_CALL), AgentCredential.proxied(invocation, route, Map.of()).modelCallPaths());
     }
 
     /**
@@ -189,7 +189,7 @@ class RunLauncherModelProxyTest {
      */
     @Test
     void aRequestThatIsNotARejectionMarksNothing() {
-        runtime.report = new ModelProxyReport(1, 0, List.of());
+        runtime.report = new ModelProxyReport(1, Map.of(), List.of());
         runtime.finalization = Finalization.salvaged(1, "exited 1");
 
         RunResult.RunFailed failed = failed();
@@ -202,7 +202,7 @@ class RunLauncherModelProxyTest {
 
     @Test
     void aRefusedModelPathFailsAsBlockedEgress() {
-        runtime.report = new ModelProxyReport(2, 0, List.of(UNDECLARED));
+        runtime.report = new ModelProxyReport(2, Map.of(), List.of(UNDECLARED));
         runtime.finalization = Finalization.salvaged(1, "exited 1");
 
         RunResult.RunFailed failed = failed();
@@ -214,7 +214,7 @@ class RunLauncherModelProxyTest {
     /** A refused credential is the more exact story than a refused host, so it wins over the egress proxy's. */
     @Test
     void aRejectedCredentialOutranksARefusedHost() {
-        runtime.report = new ModelProxyReport(1, 1, List.of());
+        runtime.report = new ModelProxyReport(1, Map.of(MODEL_CALL, 1), List.of());
         runtime.egress = List.of(new EgressAttempt("TEST-undeclared.example.test", 443, false));
         runtime.finalization = Finalization.salvaged(1, "exited 1");
 
@@ -224,7 +224,7 @@ class RunLauncherModelProxyTest {
     /** Nobody observed the exit, but the model proxy's record is still read before the unit is preserved. */
     @Test
     void theReportIsReadWhenSalvageFails() {
-        runtime.report = new ModelProxyReport(1, 1, List.of());
+        runtime.report = new ModelProxyReport(1, Map.of(MODEL_CALL, 1), List.of());
         runtime.salvageFails = new IllegalStateException("TEST daemon went away");
 
         RunResult.RunFailed failed = failed();
@@ -236,7 +236,7 @@ class RunLauncherModelProxyTest {
     /** An overrun is unobserved too, through the salvaged path's other branch. */
     @Test
     void anOverrunAfterARefusedPathIsBlockedEgress() {
-        runtime.report = new ModelProxyReport(1, 0, List.of(UNDECLARED));
+        runtime.report = new ModelProxyReport(1, Map.of(), List.of(UNDECLARED));
         runtime.finalization = Finalization.overran("the wall clock ran out");
 
         RunResult.RunFailed failed = failed();
@@ -247,7 +247,7 @@ class RunLauncherModelProxyTest {
 
     @Test
     void aCleanReportChangesNothing() {
-        runtime.report = new ModelProxyReport(3, 0, List.of());
+        runtime.report = new ModelProxyReport(3, Map.of(), List.of());
         runtime.finalization = Finalization.salvaged(1, "exited 1");
 
         assertEquals(FailureCause.HARNESS_EXIT_NONZERO.name(), failed().cause());
@@ -257,7 +257,7 @@ class RunLauncherModelProxyTest {
     /** A run that succeeded keeps its outcome whatever the proxy saw: only a failed run is explained by it. */
     @Test
     void aFinishedRunIsNotRewrittenByARejection() {
-        runtime.report = new ModelProxyReport(2, 1, List.of());
+        runtime.report = new ModelProxyReport(2, Map.of(MODEL_CALL, 1), List.of());
 
         assertInstanceOf(RunResult.RunFinished.class, launcher.launch(command(), RunObserver.IGNORING));
     }

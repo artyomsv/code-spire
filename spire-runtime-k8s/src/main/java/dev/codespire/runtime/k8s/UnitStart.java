@@ -110,7 +110,7 @@ final class UnitStart {
     private void failIfSealFailed(Pod pod, String seal) {
         Integer exit = exitOf(pod, seal);
         if (exit != null && exit == SEAL_NOT_SEALED) {
-            String line = lastReportLine(fullLog(pod, seal));
+            String line = ContainerReport.lastReportLine(fullLog(pod, seal));
             throw UnitNotStartedException.runtime(POLICY_NOT_ENFORCED + FetchFailureReport.oneLine(line));
         }
     }
@@ -127,7 +127,7 @@ final class UnitStart {
     private void failIfFetchProxyOpen(Pod pod) {
         Integer exit = exitOf(pod, UnitPod.FETCH_CLOSED);
         if (exit != null && exit == FETCH_NOT_CLOSED) {
-            String line = lastReportLine(fullLog(pod, UnitPod.FETCH_CLOSED));
+            String line = ContainerReport.lastReportLine(fullLog(pod, UnitPod.FETCH_CLOSED));
             throw UnitNotStartedException.runtime(FETCH_PROXY_NOT_CLOSED + FetchFailureReport.oneLine(line));
         }
     }
@@ -172,19 +172,17 @@ final class UnitStart {
         return Optional.empty();
     }
 
-    /** A container's whole log, best effort: a log that cannot be read must not replace the real failure. */
+    /** A container's whole log, best effort ({@link ContainerReport#fullLog}). */
     private List<String> fullLog(Pod pod, String container) {
-        try {
-            return linesOf(containerOf(pod, container).getLog());
-        } catch (KubernetesClientException unreadable) {
-            return List.of();
-        }
+        return ContainerReport.fullLog(client, config.namespace(),
+                new ContainerReport.PodContainer(pod.getMetadata().getName(), container));
     }
 
     /** The last lines of a container's log, best effort, as {@link #fullLog}. */
     private List<String> tailLog(Pod pod, String container) {
         try {
-            return linesOf(containerOf(pod, container).tailingLines(UnitStartFailure.TAIL_LINES).getLog());
+            return ContainerReport.linesOf(containerOf(pod, container).tailingLines(UnitStartFailure.TAIL_LINES)
+                    .getLog());
         } catch (KubernetesClientException unreadable) {
             return List.of();
         }
@@ -194,29 +192,12 @@ final class UnitStart {
         return client.pods().inNamespace(config.namespace()).withName(pod.getMetadata().getName()).inContainer(container);
     }
 
-    private static List<String> linesOf(String log) {
-        return log == null ? List.of() : log.lines().toList();
-    }
-
-    /** The seal and fetch-closed print one JSON line before they fail; anything else the JVM said comes before it. */
-    private static String lastReportLine(List<String> log) {
-        String last = "";
-        for (String line : log) {
-            if (line.startsWith("{")) {
-                last = line;
-            } else if (last.isEmpty() && !line.isBlank()) {
-                last = line;
-            }
-        }
-        return last;
-    }
-
-    private static boolean hasEnded(Pod pod) {
+    static boolean hasEnded(Pod pod) {
         String phase = pod.getStatus() == null ? null : pod.getStatus().getPhase();
         return PHASE_SUCCEEDED.equals(phase) || PHASE_FAILED.equals(phase);
     }
 
-    private static boolean isStarted(Pod pod, String container) {
+    static boolean isStarted(Pod pod, String container) {
         return statusOf(pod, container).map(status -> Boolean.TRUE.equals(status.getStarted())).orElse(false);
     }
 
@@ -225,7 +206,7 @@ final class UnitStart {
         return state.map(s -> s.getRunning() != null || s.getTerminated() != null).orElse(false);
     }
 
-    private static Integer exitOf(Pod pod, String container) {
+    static Integer exitOf(Pod pod, String container) {
         return statusOf(pod, container).map(UnitStart::exitOf).orElse(null);
     }
 

@@ -9,6 +9,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 
 import static dev.codespire.runtime.docker.ModelProxyUnits.MODEL_CALL;
 import static dev.codespire.runtime.docker.ModelProxyUnits.REACHED_MODEL;
@@ -71,7 +72,7 @@ class DockerModelProxyTrafficIT {
         assertTrue(agent.contains(REACHED_MODEL), agent.toString());
         assertTrue(egress.contains(new EgressAttempt(upstream, 80, true)),
                 units.diagnosis(egress, "run_model_recorded"));
-        assertEquals(new ModelProxyReport(1, 0, List.of()), runtime.modelProxyOf(handle));
+        assertEquals(new ModelProxyReport(1, Map.of(), List.of()), runtime.modelProxyOf(handle));
     }
 
     @Test
@@ -101,7 +102,7 @@ class DockerModelProxyTrafficIT {
         runtime.salvage(handle);
 
         ModelProxyReport report = runtime.modelProxyOf(handle);
-        assertEquals(1, report.rejected(), "a 401 on the model call is a refused credential: " + report);
+        assertEquals(Map.of("/v1/responses", 1), report.unauthorized(), "a 401 is counted under its route: " + report);
         assertEquals(1, report.requests(), report.toString());
     }
 }

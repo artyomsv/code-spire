@@ -34,8 +34,8 @@ class HeldRunLauncherTest {
     @BeforeEach void fixture(){
         adapter.usage=UsageReport.of(Map.of(TokenBucket.INPUT,7L));runtime.publisherLines=List.of(CHECKPOINT);
         launcher.builder=new RunUnitBuilder(){
-            @Override public RunUnitSpec build(RunCommand.ExecuteRun command,HarnessAdapter harness){throw new AssertionError("Held work cannot use automatic topology");}
-            @Override public RunUnitSpec buildHeld(RunCommand.ExecuteWorkRun command,HarnessAdapter harness){return null; /* TEST runtime reads no topology; real builder is covered by delivery IT. */}
+            @Override BuiltUnit builtRun(RunCommand.ExecuteRun command,HarnessAdapter harness){throw new AssertionError("Held work cannot use automatic topology");}
+            @Override BuiltUnit builtHeld(RunCommand.ExecuteWorkRun command,HarnessAdapter harness){return BuiltUnit.direct(null); /* TEST runtime reads no topology; real builder is covered by delivery IT. */}
         };
     }
     @AfterEach void threads(){launcher.stopStreams();}

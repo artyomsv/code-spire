@@ -19,13 +19,26 @@ final class FieldedLog {
     }
 
     static void warn(Logger log, String message, Map<String, String> fields) {
+        withFields(fields, () -> log.warn(message));
+    }
+
+    static void error(Logger log, String message, Map<String, String> fields) {
+        withFields(fields, () -> log.error(message));
+    }
+
+    static void info(Logger log, String message, Map<String, String> fields) {
+        withFields(fields, () -> log.info(message));
+    }
+
+    /** Writes {@code line} with {@code fields} in the MDC, then puts back what the MDC held before. */
+    private static void withFields(Map<String, String> fields, Runnable line) {
         Map<String, Object> previous = new HashMap<>();
         for (Map.Entry<String, String> field : fields.entrySet()) {
             previous.put(field.getKey(), MDC.get(field.getKey()));
             MDC.put(field.getKey(), field.getValue());
         }
         try {
-            log.warn(message);
+            line.run();
         } finally {
             previous.forEach((key, value) -> {
                 if (value == null) {

@@ -28,11 +28,7 @@ class KubernetesRuntimeSettingsTest {
         settings.namespace = Optional.of("TEST-runs");
         settings.ownNamespace = Optional.of("TEST-app");
         settings.podIp = Optional.of("10.0.0.7");
-        settings.canaryPort = 34084;
-        settings.extraCanaries = Optional.empty();
-        settings.sealRounds = 5;
-        settings.sealTimeout = Duration.ofMillis(500);
-        settings.sealDeadline = Duration.ofSeconds(60);
+        settings.seal = sealSettings();
         settings.extraCidrs = Optional.empty();
         settings.deniedCidrs = Optional.empty();
         settings.dnsNamespace = "kube-system";
@@ -46,6 +42,18 @@ class KubernetesRuntimeSettingsTest {
         settings.credentialProxyMode = CredentialProxyMode.REVIEWS;
         settings.modelProxyImage = "TEST-registry.example/TEST-model-proxy:1";
         return settings;
+    }
+
+    /** The seal's defaults from application.yml. */
+    static KubernetesSealSettings sealSettings() {
+        KubernetesSealSettings seal = new KubernetesSealSettings();
+        seal.canaryPort = 34084;
+        seal.extraCanaries = Optional.empty();
+        seal.rounds = 5;
+        seal.timeout = Duration.ofMillis(500);
+        seal.deadline = Duration.ofSeconds(60);
+        seal.nodeCanary = "kubelet";
+        return seal;
     }
 
     static KubernetesRuntimeConfig config(KubernetesRuntimeSettings settings) {
@@ -75,7 +83,7 @@ class KubernetesRuntimeSettingsTest {
     @Test
     void theDeploymentsExtraCanariesFollowTheWorkersOwn() {
         KubernetesRuntimeSettings settings = settings();
-        settings.extraCanaries = Optional.of(List.of("10.0.0.8:80"));
+        settings.seal.extraCanaries = Optional.of(List.of("10.0.0.8:80"));
 
         assertEquals(List.of("10.0.0.7:34084", "10.0.0.8:80"), config(settings).sealCanaries());
     }
@@ -260,7 +268,7 @@ class KubernetesRuntimeSettingsTest {
     void anExtraCanaryThatIsNotIpAndPortIsRefusedAtStartup() {
         for (String canary : List.of("TEST-canary.example:80", "10.0.0.8", "10.0.0.8:http")) {
             KubernetesRuntimeSettings settings = settings();
-            settings.extraCanaries = Optional.of(List.of(canary));
+            settings.seal.extraCanaries = Optional.of(List.of(canary));
 
             String message = refusal(settings);
 

@@ -1,7 +1,4 @@
-package dev.codespire.runtime.docker;
-
-import dev.codespire.runtime.EgressAttempt;
-import dev.codespire.runtime.EgressPolicy;
+package dev.codespire.runtime;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -27,10 +24,10 @@ import java.util.regex.Pattern;
  * rather than reported mangled; a URL's user information never leaves here; and the answer stops at
  * {@link #MAX_ATTEMPTS} distinct attempts.
  */
-final class ProxyLogParser {
+public final class ProxyLogParser {
 
     /** These bound what reading the log costs the worker, whatever the agent wrote. */
-    static final int MAX_LOG_CHARS = 8 * 1024 * 1024;
+    public static final int MAX_LOG_CHARS = 8 * 1024 * 1024;
 
     static final int MAX_LINE_CHARS = 4096;
 
@@ -49,7 +46,7 @@ final class ProxyLogParser {
     }
 
     /** Every host and port the log shows a request for, allowed unless the proxy refused that host or its port. */
-    static List<EgressAttempt> parse(List<String> lines) {
+    public static List<EgressAttempt> parse(List<String> lines) {
         // Keyed by host and port; the value says whether the port alone already refuses it.
         Map<Map.Entry<String, Integer>, Boolean> requested = new LinkedHashMap<>();
         Set<String> refused = new LinkedHashSet<>();

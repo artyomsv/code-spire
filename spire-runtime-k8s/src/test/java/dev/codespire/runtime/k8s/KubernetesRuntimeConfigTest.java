@@ -27,7 +27,8 @@ class KubernetesRuntimeConfigTest {
                                                  String dnsNamespace) {
         return new KubernetesRuntimeConfig(namespace, publisherImage, egressImage, sealCanaries, apiCanary,
                 dnsAddress, dnsNamespace, Map.of(), List.of(), List.of(), 3, Duration.ofSeconds(5),
-                Duration.ofSeconds(30), Duration.ofSeconds(60), Duration.ofSeconds(60), "100m", "128Mi");
+                Duration.ofSeconds(30), Duration.ofSeconds(60), Duration.ofSeconds(60), "100m", "128Mi",
+                KubernetesRuntimeConfig.NodeCanary.KUBELET);
     }
 
     private static String refusal(List<String> sealCanaries, String apiCanary, String dnsAddress,
@@ -112,8 +113,18 @@ class KubernetesRuntimeConfigTest {
         KubernetesRuntimeConfig config = new KubernetesRuntimeConfig("test-ns", "TEST-publisher:TEST",
                 "TEST-egress:TEST", CANARIES, API_CANARY, DNS, "kube-system", Map.of(), List.of(),
                 List.of(), 3, Duration.ofSeconds(5), Duration.ofSeconds(30), Duration.ofSeconds(60),
-                Duration.ofSeconds(100), "100m", "128Mi");
+                Duration.ofSeconds(100), "100m", "128Mi", KubernetesRuntimeConfig.NodeCanary.KUBELET);
 
         assertEquals(Duration.ofSeconds(60 * 3 + 30 * 2 + 100 * 2), config.unitHoldWindow());
+    }
+
+    @Test
+    void aMissingNodeCanaryIsRefusedAndTheWitherChangesOnlyIt() {
+        KubernetesRuntimeConfig config = build("test-ns", "TEST-publisher:TEST", "TEST-egress:TEST", CANARIES, DNS);
+
+        assertThrows(NullPointerException.class, () -> config.withNodeCanary(null));
+        KubernetesRuntimeConfig off = config.withNodeCanary(KubernetesRuntimeConfig.NodeCanary.NONE);
+        assertEquals(KubernetesRuntimeConfig.NodeCanary.NONE, off.nodeCanary());
+        assertEquals(config, off.withNodeCanary(KubernetesRuntimeConfig.NodeCanary.KUBELET));
     }
 }

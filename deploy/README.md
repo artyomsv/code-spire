@@ -271,6 +271,17 @@ What the chart renders when enabled:
 - A **run namespace** (`runWorker.runs.namespace`, required, never the release namespace) with the label
   `pod-security.kubernetes.io/enforce: restricted` and a `default-deny` policy. Set `runWorker.runs.createNamespace:
   false` to use one that exists; then put the label on it yourself. Each unit adds two policies and removes them.
+- A **ResourceQuota** `spire-run-units` in the run namespace (`runWorker.runs.quota`; every key is required, an
+  empty one fails the render). The default is sized for `reviewConcurrency: 2`: one unit at its limits is about
+  4 CPUs and 4.8 GiB (unit pod 2.5 CPUs / 4.5 GiB, proxy pod 1.5 CPUs / 320 MiB), and the run worker's self-check
+  adds four small pods (0.5 CPU / 256 MiB each at their limits) at every start, so 2 units and the self-check fit in
+  10 pods, 12 CPUs and 12 GiB of limits. **Raise the quota with `reviewConcurrency`**, in a values file or with
+  the dot escaped: `--set 'runWorker.runs.quota.limits\.cpu=24'`. An unescaped `--set runWorker.runs.quota.limits.cpu`
+  makes a nested map, and the render fails naming the key rather than ignore it.
+- A **startup probe** on the run worker of `runWorker.startupSeconds` (default 480). The run worker's HTTP port
+  opens only after its cluster self-check returns, which may take the unit start timeout plus the seal deadline
+  (`SPIRE_RUN_K8S_UNIT_START_TIMEOUT` 300 s + `SPIRE_RUN_K8S_SEAL_DEADLINE` 60 s) after a JVM start of up to
+  120 s. Raise `startupSeconds` with either of those two.
 - A run worker Deployment (one replica), Service and ServiceAccount in the release namespace, and a **Role and
   RoleBinding in the run namespace only**: `pods` create, get, list, watch, delete; `pods/log` get; `configmaps`
   create, get, list, patch, delete; `configmaps/finalizers` update; `secrets` create and delete (no get, list or
@@ -305,6 +316,53 @@ A cluster must have:
   self-hosted forge on a private address needs `runWorker.runs.egress.extraCidrs`; the run worker refuses to start
   on `/0`, a block holding a whole private range or a supernet of one, a link-local or loopback block, an IPv6 block
   or a malformed one.
+
+- **A network plugin that governs a pod's traffic to its own node's kubelet** (port 10250), or the node canary
+  switched off. Each pod's seal tries its own node's kubelet and passes only when the connect is blocked. Measured
+  2026-11-30 under `default-deny`: k3s with kube-router refuses at once and DOKS with Cilium drops it, so both keep
+  the default (`runWorker.sealNodeCanary: kubelet`). A plugin that always lets a pod reach its own node fails every
+  run; see the table below.
+
+**The run worker's settings for the Kubernetes arm** (chart values; the variable is what the pod gets):
+
+| Value | Variable | Default | Meaning |
+|---|---|---|---|
+| `runWorker.sealNodeCanary` | `SPIRE_RUN_K8S_SEAL_NODE_CANARY` | `kubelet` | `kubelet` or `none`. Anything else fails the render. |
+| `runWorker.startupSeconds` | (the startup probe) | 480 | must be at least 120 + `SPIRE_RUN_K8S_UNIT_START_TIMEOUT` + `SPIRE_RUN_K8S_SEAL_DEADLINE` |
+| `runWorker.runs.quota.*` | | five keys | see the quota above |
+| not a chart value | `SPIRE_RUN_K8S_SELF_CHECK` | `enforce` | `skip` turns the start-up check off, for a worker outside the cluster. The chart never sets it, and the render fails if `runWorker.extraEnv` names it (an `extraEnvFrom` Secret or ConfigMap cannot be read at render time; keep it out of those). Any other value refuses startup. |
+| (the chart's pod labels) | `SPIRE_RUN_K8S_SELF_CHECK_WORKER_LABELS` | the chart's labels | how the self-check's probe policy finds the run worker pod |
+| `runWorker.extraEnv` | `SPIRE_RUN_K8S_UNIT_START_TIMEOUT`, `SPIRE_RUN_K8S_SEAL_DEADLINE` | 300 s, 60 s | raising either needs a matching `startupSeconds`; `tests/render.sh` checks the rendered probe against the values set here (not against `extraEnvFrom`) |
+
+**The run worker refuses to start: reasons and fixes.** Before it takes a run, the run worker checks the cluster. A
+refusal is one line in its log and the pod's last log, `The cluster self-check refused this cluster (<reason>:
+<detail>): ...`; the log fields are `selfCheckReason` and `selfCheckDetail`. Read it with `kubectl -n <release
+namespace> logs <run worker pod>`. A pod that restarts in a loop is this, not a crash.
+
+| Reason | What it means | Fix |
+|---|---|---|
+| `kubernetes_too_old` | the API server is older than 1.29 | upgrade the cluster |
+| `permission_missing` | the worker's service account lacks a verb of the chart's Role, or the run namespace does not exist (the access review fails first) | install the Role and RoleBinding in the run namespace (`runWorker.enabled`) |
+| `permission_excess` | the account may also `get`, `list` or `watch` secrets, `create` pods/exec, pods/attach or pods/portforward, `patch` pods/ephemeralcontainers or `patch` networkpolicies (the reason names the verb) | remove the extra binding: a unit that escaped would inherit it |
+| `run_namespace_missing` | the run namespace does not exist | `runWorker.runs.createNamespace: true`, or create it |
+| `default_deny_missing` | no `default-deny` NetworkPolicy in the run namespace | the chart's run namespace policies |
+| `egress_not_enforced` | a probe pod that a policy shut reached the worker | the network plugin does not enforce egress `NetworkPolicy`: use one that does |
+| `canary_unreachable` | a probe that a policy lets through could not reach the worker's canary | check `runWorker.sealCanaryPort`, the worker labels and that a policy on the release namespace admits the run namespace on that port |
+| `ingress_not_enforced` | a stranger pod reached a pod that only a peer may reach | the plugin does not enforce ingress policy: use one that does |
+| `self_check_unfinished` | a probe pod did not finish (image pull, quota, scheduling) | read the detail; check that the publisher image is the new one (it holds `spire-listen`), the quota and the unit start timeout |
+| `SPIRE_RUN_K8S_SELF_CHECK is ...` or `SPIRE_RUN_K8S_SEAL_NODE_CANARY is ...` | a value other than `enforce`/`skip`, `kubelet`/`none` | correct it |
+| the pod is killed with no log line | the startup probe ran out | raise `runWorker.startupSeconds` |
+
+**A seal failure naming `:10250` on every run** (`network_policy_not_enforced`, the open target ends `:10250`): first
+read which pod's seal names it. The unit pod's policy blocks its node in every case, so a failure on both pods means
+the network plugin always lets a pod reach its own node, and the node canary can never pass. If **only the proxy
+pod's** seal (`unit-<id>-proxy`) names `:10250`, the likely cause is node addresses outside the private ranges, which
+the proxy pod's egress policy allows: add the nodes' public blocks to `runWorker.runs.egress.deniedCidrs`, and do not
+choose `none` for it. For the first case only, set
+`runWorker.sealNodeCanary: none` (`SPIRE_RUN_K8S_SEAL_NODE_CANARY=none`). It has a cost: the proxy pod's seal then
+depends on the run worker's listener again. Read docs/SECURITY.md, "The node canary", first. A seal failure naming
+another target is a policy that does not hold; do not use `none` for it. Also unsupported: NodeLocal DNS cache
+(a link-local DNS address) and an IPv6-only node address; both fail every run (docs/SECURITY.md).
 
 `helm uninstall` **deletes the run namespace** when the chart made it, and with it every unit still running. Wait
 until `kubectl -n <runs> get pods` is empty first. A

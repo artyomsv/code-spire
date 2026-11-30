@@ -2,16 +2,17 @@ package dev.codespire.runtime.k8s;
 
 import dev.codespire.runtime.UnitNotStartedException;
 import dev.codespire.runtime.UnitRefusedException;
+import dev.codespire.runtime.EgressAttempt;
 import dev.codespire.runtime.Finalization;
 import dev.codespire.runtime.ImageDescription;
 import dev.codespire.runtime.LogChannel;
+import dev.codespire.runtime.ModelProxyReport;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunRuntime;
 import dev.codespire.runtime.RunUnitSpec;
 import dev.codespire.runtime.RuntimeCallFailedException;
 import dev.codespire.runtime.RuntimeCapabilities;
 import dev.codespire.runtime.RuntimeType;
-import io.fabric8.kubernetes.api.model.ConfigMap;
 import io.fabric8.kubernetes.api.model.OwnerReference;
 import io.fabric8.kubernetes.api.model.Secret;
 import io.fabric8.kubernetes.client.KubernetesClient;
@@ -20,7 +21,6 @@ import io.fabric8.kubernetes.client.dsl.LogWatch;
 import java.io.IOException;
 import java.io.InputStream;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -63,6 +63,8 @@ public final class KubernetesRunRuntime implements RunRuntime {
 
     private final UnitSalvage unitSalvage;
 
+    private final ProxyRecords records;
+
     public KubernetesRunRuntime(KubernetesClient client, KubernetesRuntimeConfig config, RegistryImageReader images) {
         this.client = Objects.requireNonNull(client, "client");
         this.config = Objects.requireNonNull(config, "config");
@@ -71,6 +73,7 @@ public final class KubernetesRunRuntime implements RunRuntime {
         this.start = new UnitStart(client, config);
         this.teardown = new UnitTeardown(client, config.namespace());
         this.unitSalvage = new UnitSalvage(client, config, DRAIN_WINDOW);
+        this.records = new ProxyRecords(client, config.namespace());
     }
 
     @Override
@@ -250,18 +253,19 @@ public final class KubernetesRunRuntime implements RunRuntime {
     /** Every anchor in the namespace whose name is the one its run id annotation names. */
     @Override
     public List<RunHandle> discoverUnits() {
-        List<ConfigMap> anchors;
-        try {
-            anchors = client.configMaps().inNamespace(config.namespace())
-                    .withLabel(UnitNames.ROLE_LABEL, ANCHOR_ROLE).list().getItems();
-        } catch (KubernetesClientException refused) {
-            throw ApiServerFault.failed("could not list the units in namespace " + config.namespace(), refused);
-        }
-        List<RunHandle> units = new ArrayList<>();
-        for (ConfigMap anchor : anchors) {
-            UnitAnchor.unitOf(anchor).ifPresent(units::add);
-        }
-        return List.copyOf(units);
+        return anchors.discover();
+    }
+
+    /** See {@link ProxyRecords}: empty once the proxy pod is gone. */
+    @Override
+    public List<EgressAttempt> egressOf(RunHandle handle) {
+        return records.egress(handle.runId());
+    }
+
+    /** See {@link ProxyRecords}: {@link ModelProxyReport#NONE} once the proxy pod is gone. */
+    @Override
+    public ModelProxyReport modelProxyOf(RunHandle handle) {
+        return records.modelProxy(handle.runId());
     }
 
     @Override

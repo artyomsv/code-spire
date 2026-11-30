@@ -43,8 +43,10 @@ class ClaudeCodeAdapterModelProxyTest {
     @Test
     void theRouteIsTheMessagesPathOnly() {
         assertEquals(Optional.of(new CredentialRoute("https://api.anthropic.com", CredentialRoute.Injection.X_API_KEY,
-                        Set.of("/v1/messages"), List.of())),
+                        Set.of("/v1/messages"), List.of(), Set.of("/v1/messages"))),
                 adapter.credentialRoute(ClaudeCodeInvocations.review()));
+        assertEquals(Set.of("/v1/messages"),
+                adapter.credentialRoute(ClaudeCodeInvocations.review()).orElseThrow().modelCallPaths());
     }
 
     @Test

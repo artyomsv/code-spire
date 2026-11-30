@@ -8,14 +8,12 @@ import dev.codespire.runtime.EgressPolicy;
 import dev.codespire.runtime.EnterpriseEnvironment;
 import dev.codespire.runtime.Mount;
 import dev.codespire.runtime.RunUnitSpec;
-import dev.codespire.runtime.VerifyUnitSpec;
 import jakarta.enterprise.context.ApplicationScoped;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import jakarta.inject.Inject;
 
 import java.time.Duration;
 import java.util.LinkedHashMap;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -89,7 +87,7 @@ public class RunUnitBuilder {
     /** An agent can write an object bomb; the publisher refuses one larger than this. */
     static final long BUNDLE_MAX_BYTES = 256L * 1024 * 1024;
 
-    private static final long MEMORY_BYTES = 4L * 1024 * 1024 * 1024;
+    static final long MEMORY_BYTES = 4L * 1024 * 1024 * 1024;
 
     /**
      * The disk budget a run unit declares. <b>How much of it an arm can actually spend differs.</b>
@@ -116,9 +114,9 @@ public class RunUnitBuilder {
      * cgroup: 2 GiB of scratch inside a 4 GiB container leaves the agent process the other half. Note
      * the limit is PER CONTAINER, so a unit's worst case is not 4 GiB but three times it.
      */
-    private static final long DISK_BYTES = 2L * 1024 * 1024 * 1024;
+    static final long DISK_BYTES = 2L * 1024 * 1024 * 1024;
 
-    private static final long NANO_CPUS = 2_000_000_000L;
+    static final long NANO_CPUS = 2_000_000_000L;
 
     @Inject
     Credentials credentials;
@@ -134,17 +132,33 @@ public class RunUnitBuilder {
     @Inject
     EnterpriseEnvironmentConfig enterprise;
 
-    public RunUnitSpec build(RunCommand.ExecuteRun command, HarnessAdapter adapter) {
-        return build(command, adapter, Topology.CONTINUOUS);
+    /**
+     * The unit {@code wrapper} names (null for an ordinary run), with its harness's model call paths: what the launcher
+     * runs. Each kind is its own method so a test can fake one.
+     */
+    BuiltUnit built(RunCommand.ExecuteRun command, RunCommand wrapper, HarnessAdapter adapter) {
+        if (wrapper instanceof RunCommand.ExecuteWorkRun held) return builtHeld(held, adapter);
+        if (wrapper instanceof RunCommand.ExecuteWorkDraftRun draft) return builtReadOnly(draft, adapter);
+        if (wrapper instanceof RunCommand.ExecuteReviewRun review) return builtReview(review, adapter);
+        if (wrapper instanceof RunCommand.ExecuteUntrustedReviewRun fork) return builtUntrustedReview(fork, adapter);
+        return builtRun(command, adapter);
+    }
+
+    BuiltUnit builtRun(RunCommand.ExecuteRun command, HarnessAdapter adapter) {
+        return build(command, adapter, UnitTopology.CONTINUOUS);
     }
 
     /**
-     * A specification or plan run's unit (M4 slice 3): init and agent as {@link #build}, and a publisher that runs
+     * A specification or plan run's unit (M4 slice 3): init and agent as {@link #builtRun}, and a publisher that runs
      * {@code spire-publish-none} with the handoff and no write credential, so it cannot push even if its code were wrong.
      */
-    public RunUnitSpec buildReadOnly(RunCommand.ExecuteWorkDraftRun draft, HarnessAdapter adapter) {
-        RunUnitSpec unit = build(draft.execution(), adapter, Topology.READ_ONLY);
-        return unit.withPublisher(PublisherEnvironments.readOnly(unit.publisher()));
+    BuiltUnit builtReadOnly(RunCommand.ExecuteWorkDraftRun draft, HarnessAdapter adapter) {
+        return build(draft.execution(), adapter, UnitTopology.READ_ONLY)
+                .shaped(unit -> unit.withPublisher(PublisherEnvironments.readOnly(unit.publisher())));
+    }
+
+    BuiltUnit builtReview(RunCommand.ExecuteReviewRun review, HarnessAdapter adapter) {
+        return build(review.execution(), adapter, UnitTopology.REVIEW).shaped(unit -> reviewUnit(unit, review));
     }
 
     /**
@@ -152,8 +166,7 @@ public class RunUnitBuilder {
      * publisher and for the agent's entrypoint, which would otherwise cut the answer at 32 KiB (step 5); the target
      * branch under refs/spire-base for the agent's diff, the agent having no remote; {@link ReviewUnitInputs}.
      */
-    public RunUnitSpec buildReview(RunCommand.ExecuteReviewRun review, HarnessAdapter adapter) {
-        RunUnitSpec unit = build(review.execution(), adapter, Topology.REVIEW);
+    private static RunUnitSpec reviewUnit(RunUnitSpec unit, RunCommand.ExecuteReviewRun review) {
         String cap = Integer.toString(dev.codespire.contract.event.RunReviewArtifact.MAX_TEXT_BYTES);
         // The dispatch refuses a review with no target branch; a blank one would reach CloneMain, which ignores it.
         return ForgeFetchHost.added(ReviewUnitInputs.withInputs(unit
@@ -168,13 +181,14 @@ public class RunUnitBuilder {
      * A fork pull request's review unit (harness reviews, step 8), refused unless its model proxy holds the credential
      * ({@link UntrustedReviewUnits}). Init is given the pull ref to fetch the head from.
      */
-    public RunUnitSpec buildUntrustedReview(RunCommand.ExecuteUntrustedReviewRun review, HarnessAdapter adapter) {
+    BuiltUnit builtUntrustedReview(RunCommand.ExecuteUntrustedReviewRun review, HarnessAdapter adapter) {
         // Decided before the adapter is asked: Claude Code refuses an unproxied run with its own detail, and a fork's
         // refusal must say what it is whatever the harness.
-        if (!proxies(Topology.REVIEW)) {
+        if (!proxies(UnitTopology.REVIEW)) {
             throw new IllegalStateException(FORK_PROXY_REQUIRED);
         }
-        return UntrustedReviewUnits.sealed(buildReview(review.asReview(), adapter), review.pullRef());
+        return builtReview(review.asReview(), adapter)
+                .shaped(unit -> UntrustedReviewUnits.sealed(unit, review.pullRef()));
     }
 
     /** The variable a trusted init reads the branch to keep under refs/spire-base from (spire-publisher's CloneMain). */
@@ -199,43 +213,11 @@ public class RunUnitBuilder {
     /** Where a retried build's init reads the previous run's handoff. */
     static final String CHECKPOINT_PATH = "/checkpoint";
 
-    /**
-     * The verify unit for one attempt against a held build (M4, spec §3.1): a prepare container in the publisher
-     * image with the build's own read credential, and one container per check in the build's agent image with
-     * no credential and only the new verify volume mounted.
-     */
-    public VerifyUnitSpec verifyUnit(RunCommand.ExecuteWorkRun held, RunCommand.VerifyWork command) {
-        if (!held.runId().equals(command.runId()) || !held.work().equals(command.work())) {
-            throw new IllegalArgumentException("A verify must name the held build it checks");
-        }
-        if (command.timeoutSeconds() > maxWallClockSeconds) {
-            throw new IllegalArgumentException("the verify time limit of " + command.timeoutSeconds()
-                    + "s is over this worker's spire.run.max-wall-clock-seconds (" + maxWallClockSeconds + ")");
-        }
-        RunCommand.ExecuteRun execution = held.execution();
-        Credentials.Scm scm = credentials.scm(execution.runId(), execution.scmCredential());
-        String volume = VerifyUnitSpec.VOLUME_PREFIX + command.attemptId();
-        Map<String, String> prepareEnv = new LinkedHashMap<>();
-        prepareEnv.put("SPIRE_REMOTE_URI", execution.remoteUri());
-        prepareEnv.put("SPIRE_BASE_COMMIT", execution.baseCommit());
-        prepareEnv.put("SPIRE_CLONE_USERNAME", scm.readUsername());
-        prepareEnv.put("SPIRE_CLONE_SECRET", scm.readSecret());
-        prepareEnv.put("SPIRE_CHECKPOINT_HEAD", command.head());
-        prepareEnv.put("SPIRE_HANDOFF_DIR", "/handoff");
-        prepareEnv.put("SPIRE_WORKSPACE_DIR", VerifyUnitSpec.WORKSPACE_PATH);
-        prepareEnv.put("SPIRE_BUNDLE_MAX_BYTES", Long.toString(BUNDLE_MAX_BYTES));
-        ContainerSpec prepare = new ContainerSpec(publisherImage, List.of("spire-verify-prepare"), Map.copyOf(prepareEnv),
-                List.of(Mount.readOnly(HANDOFF, "/handoff"), Mount.writable(volume, VerifyUnitSpec.WORKSPACE_PATH)));
-        List<ContainerSpec> checks = command.commands().stream()
-                .map(line -> new ContainerSpec(execution.agentImage(), List.of(line), Map.of(),
-                        List.of(Mount.writable(volume, VerifyUnitSpec.WORKSPACE_PATH)), List.of("/bin/sh", "-c")))
-                .toList();
-        return new VerifyUnitSpec(command.runId(), command.attemptId(), prepare, checks, enterprise.environment(),
-                MEMORY_BYTES, NANO_CPUS, DISK_BYTES, Duration.ofSeconds(command.timeoutSeconds()));
+    BuiltUnit builtHeld(RunCommand.ExecuteWorkRun command, HarnessAdapter adapter) {
+        return build(command.execution(), adapter, UnitTopology.HELD).shaped(unit -> heldUnit(unit, command));
     }
 
-    public RunUnitSpec buildHeld(RunCommand.ExecuteWorkRun command, HarnessAdapter adapter) {
-        RunUnitSpec unit = build(command.execution(), adapter, Topology.HELD);
+    private static RunUnitSpec heldUnit(RunUnitSpec unit, RunCommand.ExecuteWorkRun command) {
         ContainerSpec publisher = PublisherEnvironments.held(unit.publisher(), command);
         if (!command.execution().pushesToAnExistingBranch())
             return unit.withPublisher(publisher);
@@ -246,32 +228,7 @@ public class RunUnitBuilder {
         return unit.withInit(init).withPublisher(publisher);
     }
 
-    /**
-     * Which publisher a unit runs, and so which instruction its agent's prompt ends with. A review is read-only like a
-     * draft, and its agent also loads no guidance from the checkout: that is the pull request's head, whose guidance
-     * files are part of the change under review (review of PR #368, security/H-1).
-     */
-    private enum Topology {
-        CONTINUOUS("spire-publish"), HELD("spire-publish-held"), READ_ONLY(PublisherEnvironments.READ_ONLY_COMMAND),
-        REVIEW(PublisherEnvironments.READ_ONLY_COMMAND);
-
-        private final String publisherCommand;
-
-        Topology(String publisherCommand) {
-            this.publisherCommand = publisherCommand;
-        }
-
-        String prompt(String dispatched) {
-            return this == READ_ONLY || this == REVIEW ? AgentPrompts.withReadOnlyInstruction(dispatched)
-                    : AgentPrompts.withCommitInstruction(dispatched);
-        }
-
-        HarnessInvocation.ProjectGuidance guidance() {
-            return this == REVIEW ? HarnessInvocation.ProjectGuidance.IGNORED : HarnessInvocation.ProjectGuidance.LOADED;
-        }
-    }
-
-    private RunUnitSpec build(RunCommand.ExecuteRun command, HarnessAdapter adapter, Topology topology) {
+    private BuiltUnit build(RunCommand.ExecuteRun command, HarnessAdapter adapter, UnitTopology topology) {
         if (command.maxWallClockSeconds() > maxWallClockSeconds) {
             throw new IllegalArgumentException("the command asks for a wall clock of " + command.maxWallClockSeconds()
                     + "s, over this worker's spire.run.max-wall-clock-seconds (" + maxWallClockSeconds
@@ -283,7 +240,7 @@ public class RunUnitBuilder {
 
         ContainerSpec publisher = new ContainerSpec(
                 publisherImage,
-                List.of(topology.publisherCommand),
+                List.of(topology.publisherCommand()),
                 PublisherEnvironments.publisherEnvironment(command, scm),
                 // Read-only, and the ONLY volume it sees. Not the workspace.
                 List.of(Mount.readOnly(HANDOFF, "/handoff")));
@@ -293,7 +250,7 @@ public class RunUnitBuilder {
         RunUnitSpec unit = new RunUnitSpec(command.runId(), RunUnitContainers.init(command, scm, publisherImage),
                 RunUnitContainers.agent(command, adapter, invocation), publisher, enterprise.environment(), egress,
                 MEMORY_BYTES, NANO_CPUS, DISK_BYTES, Duration.ofSeconds(command.maxWallClockSeconds()));
-        return credential.attachModelProxy(unit, modelProxyImage);
+        return new BuiltUnit(credential.attachModelProxy(unit, modelProxyImage), credential.modelCallPaths());
     }
 
     /**
@@ -301,7 +258,7 @@ public class RunUnitBuilder {
      * placeholders only, so it cannot leak what it was never handed; an arm with no route, or a unit that is not
      * proxied, runs as before with the real credential in the agent.
      */
-    private AgentCredential agentCredential(RunCommand.ExecuteRun command, HarnessAdapter adapter, Topology topology) {
+    private AgentCredential agentCredential(RunCommand.ExecuteRun command, HarnessAdapter adapter, UnitTopology topology) {
         Map<String, String> harnessEnv = credentials.harnessEnv(command.runId(), command.harnessCredential(),
                 command.harnessSignIn());
         HarnessInvocation direct = invocation(command, topology, harnessEnv);
@@ -319,39 +276,17 @@ public class RunUnitBuilder {
      * Whether this unit's model credential is held by a model proxy, before the harness says whether it can run behind
      * one: the configured mode names its kind, and the egress proxy is on (the model proxy's only way out).
      */
-    private boolean proxies(Topology topology) {
-        boolean byMode = topology == Topology.REVIEW ? credentialProxyMode.proxiesReviewUnits()
+    private boolean proxies(UnitTopology topology) {
+        boolean byMode = topology == UnitTopology.REVIEW ? credentialProxyMode.proxiesReviewUnits()
                 : credentialProxyMode.proxiesBuildUnits();
         return byMode && egressMode != EgressPolicy.Mode.OFF;
     }
 
     /** The invocation with its credential in the agent; {@link HarnessInvocation#proxied} moves it to the proxy. */
-    private static HarnessInvocation invocation(RunCommand.ExecuteRun command, Topology topology,
+    private static HarnessInvocation invocation(RunCommand.ExecuteRun command, UnitTopology topology,
                                                 Map<String, String> credentials) {
         return new HarnessInvocation(command.runId(), topology.prompt(command.prompt()), "/workspace", command.model(),
                 credentials, Duration.ofSeconds(command.maxWallClockSeconds()), command.reasoningEffort())
                 .withProjectGuidance(topology.guidance());
-    }
-
-    /** Reuse the retained unit's topology; decrypt only the current SCM credential, never a harness key. */
-    public RunUnitSpec publication(RunUnitSpec held, RunCommand.ExecuteWorkRun original,
-                                    RunCommand.PublishWorkRun request) {
-        if (!held.runId().equals(request.runId()) || !original.runId().equals(request.runId())
-                || !original.work().equals(request.permit().work())) {
-            throw new IllegalArgumentException("Publication does not match the retained build");
-        }
-        Credentials.Scm scm = credentials.scm(request.runId(), request.scmCredential());
-        Map<String, String> env = new HashMap<>(PublisherEnvironments.publisherEnvironment(original.execution(), scm));
-        // Preserve the original floor too: a policy edit cannot weaken a run's initial path bounds.
-        var paths = new java.util.LinkedHashSet<>(original.execution().protectedPaths());
-        paths.addAll(request.permit().protectedPaths());
-        env.put("SPIRE_PROTECTED_PATHS", String.join(",", paths));
-        env.put("SPIRE_PERMITTED_HEAD", request.permit().head());
-        env.put("SPIRE_PERMIT_ISSUED_AT", request.permit().issuedAt().toString());
-        env.putAll(PublisherEnvironments.existingBranchEnvironment(original, request.permit()));
-        env.put("SPIRE_PERMIT_EXPIRES_AT", request.permit().expiresAt().toString());
-        ContainerSpec publisher = new ContainerSpec(held.publisher().image(), List.of("spire-publish-permitted"),
-                env, held.publisher().mounts());
-        return held.withPublisher(publisher);
     }
 }

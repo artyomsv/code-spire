@@ -324,8 +324,8 @@ class RunLauncherTest {
         });
         launcher.builder = new RunUnitBuilder() {
             @Override
-            public RunUnitSpec build(RunCommand.ExecuteRun command, HarnessAdapter adapter) {
-                return null; // the fake runtime never reads it
+            BuiltUnit builtRun(RunCommand.ExecuteRun command, HarnessAdapter adapter) {
+                return BuiltUnit.direct(null); // the fake runtime never reads it
             }
         };
         return launcher;

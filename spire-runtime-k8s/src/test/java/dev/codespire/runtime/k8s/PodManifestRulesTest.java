@@ -6,12 +6,14 @@ import static dev.codespire.runtime.k8s.PodFixtures.RUN;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.runtime.ContainerSpec;
 import dev.codespire.runtime.RunUnitSpec;
 import io.fabric8.kubernetes.api.model.Container;
+import io.fabric8.kubernetes.api.model.EnvVar;
 import io.fabric8.kubernetes.api.model.Pod;
 import java.util.List;
 import java.util.Map;
@@ -29,13 +31,38 @@ class PodManifestRulesTest {
         return List.of(PodFixtures.proxyPod(), PodFixtures.unitPod());
     }
 
+    private static List<Pod> podsWithAndWithoutTheNodeCanary() {
+        return List.of(PodFixtures.proxyPod(), PodFixtures.unitPod(), PodFixtures.proxyPodWithoutNodeCanary(),
+                PodFixtures.unitPodWithoutNodeCanary());
+    }
+
+    /** A spec's environment reaches its container through its own Secret, never as a value in the pod spec. */
     @Test
-    void noContainerHasAnEnvEntry() {
-        for (Pod pod : pods()) {
+    void noEnvironmentEntryCarriesAValue() {
+        for (Pod pod : podsWithAndWithoutTheNodeCanary()) {
             for (Container container : PodFixtures.allContainers(pod)) {
-                assertTrue(container.getEnv() == null || container.getEnv().isEmpty(), container.getName());
+                for (EnvVar entry : envOf(container)) {
+                    assertNull(entry.getValue(), container.getName() + " " + entry.getName());
+                    assertNull(entry.getValueFrom().getSecretKeyRef(), container.getName() + " " + entry.getName());
+                }
             }
         }
+    }
+
+    @Test
+    void theOnlyEnvironmentEntryIsTheSealsNodeIp() {
+        for (Pod pod : pods()) {
+            for (Container container : PodFixtures.allContainers(pod)) {
+                List<EnvVar> expected = container.getName().equals("seal")
+                        ? List.of(NodePlacement.nodeIp())
+                        : List.of();
+                assertEquals(expected, envOf(container), container.getName());
+            }
+        }
+    }
+
+    private static List<EnvVar> envOf(Container container) {
+        return container.getEnv() == null ? List.of() : container.getEnv();
     }
 
     @Test

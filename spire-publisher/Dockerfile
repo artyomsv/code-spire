@@ -1,6 +1,7 @@
 # The publisher image: one JRE, the publisher distribution, and the two entrypoints a run unit
 # names (RunUnitBuilder): `spire-clone` for the init container, `spire-publish` for the sidecar, and the
-# sidecar variants for held, permitted and read-only (`spire-publish-none`) publication.
+# sidecar variants for held, permitted and read-only (`spire-publish-none`) publication; and the Kubernetes
+# arm's own commands: `spire-seal`, `spire-fetch-closed` and the cluster self-check's `spire-listen`.
 #
 #   ./gradlew :spire-publisher:installDist && docker build -t spire-publisher:latest spire-publisher
 #
@@ -42,6 +43,7 @@ COPY --chmod=755 docker/spire-publish-none.sh /usr/local/bin/spire-publish-none
 COPY --chmod=755 docker/spire-verify-prepare.sh /usr/local/bin/spire-verify-prepare
 COPY --chmod=755 docker/spire-seal.sh /usr/local/bin/spire-seal
 COPY --chmod=755 docker/spire-fetch-closed.sh /usr/local/bin/spire-fetch-closed
+COPY --chmod=755 docker/spire-listen.sh /usr/local/bin/spire-listen
 
 USER 1001:1001
 ENV HOME=/home/spire

@@ -8,6 +8,7 @@ import dev.codespire.runtime.RunUnitSpec;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Where a unit's model credential is held (harness reviews step 3): the invocation the arm builds the agent from, and,
@@ -32,6 +33,14 @@ record AgentCredential(HarnessInvocation invocation, CredentialRoute route, Map<
     static AgentCredential proxied(HarnessInvocation placeholders, CredentialRoute route,
                                    Map<String, String> realCredential) {
         return new AgentCredential(placeholders, Objects.requireNonNull(route, "route"), realCredential);
+    }
+
+    /**
+     * The routes whose 401 is the vendor refusing this credential, as the harness named them: empty when the agent
+     * holds the credential, since no model proxy then answers for it.
+     */
+    Set<String> modelCallPaths() {
+        return route == null ? Set.of() : route.modelCallPaths();
     }
 
     /** {@code unit} as it is, or with the model proxy that holds the credential: its only destination. */

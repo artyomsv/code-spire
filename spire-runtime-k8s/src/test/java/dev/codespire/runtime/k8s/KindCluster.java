@@ -1,5 +1,7 @@
 package dev.codespire.runtime.k8s;
 
+import io.fabric8.kubernetes.api.model.EnvVar;
+import io.fabric8.kubernetes.api.model.EnvVarBuilder;
 import io.fabric8.kubernetes.api.model.ContainerStatus;
 import io.fabric8.kubernetes.api.model.Namespace;
 import io.fabric8.kubernetes.api.model.NamespaceBuilder;
@@ -12,9 +14,11 @@ import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicy;
 import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicyBuilder;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.KubernetesClientBuilder;
+import io.fabric8.kubernetes.client.KubernetesClientException;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -29,11 +33,20 @@ final class KindCluster {
 
     static final String UNIT_IMAGE = "spire-test-unit:TEST";
 
-    private static final String CANARY_NAMESPACE = "test-canary";
+    static final String CANARY_NAMESPACE = "test-canary";
 
     private static final String CANARY_POD = "test-canary";
 
     static final int CANARY_PORT = 8080;
+
+    /** The canary pod's labels: the self-check's probes select the worker's canary by them, as they do the worker. */
+    static final Map<String, String> CANARY_LABELS = Map.of("app", "test-canary");
+
+    static final String NODE_IP_VARIABLE = "SPIRE_NODE_IP";
+
+    static final int KUBELET_PORT = 10250;
+
+    private static final int HTTP_CONFLICT = 409;
 
     static final String PSA_ENFORCE_LABEL = "pod-security.kubernetes.io/enforce";
 
@@ -87,20 +100,25 @@ final class KindCluster {
      * A pod that listens, in the namespace {@code test-canary}, as {@code ip:port}. Created on first use
      * and reused. The namespace has no policy, so it accepts any caller; whether a caller can reach it is
      * decided only by the caller's own namespace.
+     *
+     * <p>The test task runs several JVMs against one cluster, so two of them may create the namespace or the pod at
+     * the same moment. A create the other JVM won answers 409 Conflict, which is the object being there: each JVM
+     * then waits for the one pod and proves it itself. No test deletes it.
      */
     static synchronized String canaryTarget() {
         if (provenCanary != null) {
             return provenCanary;
         }
         if (client().namespaces().withName(CANARY_NAMESPACE).get() == null) {
-            client().namespaces().resource(new NamespaceBuilder()
+            createUnlessPresent(() -> client().namespaces().resource(new NamespaceBuilder()
                     .withNewMetadata().withName(CANARY_NAMESPACE).addToLabels("spire-test", "TEST").endMetadata()
-                    .build()).create();
+                    .build()).create());
         }
         Pod existing = client().pods().inNamespace(CANARY_NAMESPACE).withName(CANARY_POD).get();
         if (existing == null) {
             Pod canary = new PodBuilder()
-                    .withNewMetadata().withName(CANARY_POD).withNamespace(CANARY_NAMESPACE).endMetadata()
+                    .withNewMetadata().withName(CANARY_POD).withNamespace(CANARY_NAMESPACE).withLabels(CANARY_LABELS)
+                    .endMetadata()
                     .withNewSpec()
                     .withRestartPolicy("Always")
                     .addNewContainer()
@@ -112,7 +130,7 @@ final class KindCluster {
                     .endContainer()
                     .endSpec()
                     .build();
-            client().pods().inNamespace(CANARY_NAMESPACE).resource(canary).create();
+            createUnlessPresent(() -> client().pods().inNamespace(CANARY_NAMESPACE).resource(canary).create());
         }
         Pod running = client().pods().inNamespace(CANARY_NAMESPACE).withName(CANARY_POD)
                 .waitUntilCondition(pod -> pod != null && pod.getStatus() != null
@@ -123,6 +141,17 @@ final class KindCluster {
         proveListening(target);
         provenCanary = target;
         return target;
+    }
+
+    /** Runs {@code create}; a 409 Conflict means another JVM created the object first, which is as good. */
+    private static void createUnlessPresent(Runnable create) {
+        try {
+            create.run();
+        } catch (KubernetesClientException e) {
+            if (e.getCode() != HTTP_CONFLICT) {
+                throw e;
+            }
+        }
     }
 
     /**
@@ -154,7 +183,16 @@ final class KindCluster {
      * runs {@code command} in the test unit image, and the call fails if it does not finish in time.
      */
     /** A one-container pod that runs {@code command} once: its name, its {@code app} label and the shell command. */
-    record ProbePod(String name, String label, String command) {
+    record ProbePod(String name, String label, String command, String nodeIpVariable) {
+
+        ProbePod(String name, String label, String command) {
+            this(name, label, command, null);
+        }
+
+        /** The same pod, with {@code SPIRE_NODE_IP} set to the IP of the node it runs on ({@code status.hostIP}). */
+        ProbePod withNodeIp() {
+            return new ProbePod(name, label, command, NODE_IP_VARIABLE);
+        }
     }
 
     static int runToCompletion(String namespace, ProbePod probe, Duration limit) {
@@ -169,6 +207,7 @@ final class KindCluster {
                 .withImage(UNIT_IMAGE)
                 .withImagePullPolicy("IfNotPresent")
                 .withCommand("/bin/sh", "-c", probe.command())
+                .withEnv(probeEnvironment(probe))
                 .withSecurityContext(restricted())
                 .endContainer()
                 .endSpec()
@@ -184,6 +223,16 @@ final class KindCluster {
             throw new IllegalStateException("pod " + podName + " finished with no exit code: " + done.getStatus());
         }
         return statuses.get(0).getState().getTerminated().getExitCode();
+    }
+
+    private static List<EnvVar> probeEnvironment(ProbePod probe) {
+        if (probe.nodeIpVariable() == null) {
+            return List.of();
+        }
+        return List.of(new EnvVarBuilder()
+                .withName(probe.nodeIpVariable())
+                .withNewValueFrom().withNewFieldRef().withFieldPath("status.hostIP").endFieldRef().endValueFrom()
+                .build());
     }
 
     /** What the restricted Pod Security profile asks of a container whose image runs as a numeric non-root user. */

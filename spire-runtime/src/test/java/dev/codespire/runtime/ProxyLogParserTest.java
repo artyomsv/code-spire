@@ -1,6 +1,5 @@
-package dev.codespire.runtime.docker;
+package dev.codespire.runtime;
 
-import dev.codespire.runtime.EgressAttempt;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;

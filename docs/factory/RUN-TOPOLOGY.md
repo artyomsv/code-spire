@@ -453,7 +453,9 @@ model network (internal):            model proxy ── egress proxy ("spire-egr
   `chatgpt-account-id`, `Cookie`, `Proxy-Authorization`), injects the real one (a bearer API key, an `x-api-key`, or a
   seat's access token with its account id), and forwards only the route's paths: exact paths for an API key
   (`/v1/responses`, `/v1/models`), whole-segment prefixes for a seat (`/backend-api/codex/`, `/backend-api/wham/`),
-  with the seat's model call `/backend-api/codex/responses` also named exactly. A
+  with the seat's model call `/backend-api/codex/responses` also named exactly. A route names its model calls on
+  `CredentialRoute.modelCallPaths` (each one of its exact paths, at least one); the run worker counts a refused
+  credential (`CREDENTIAL_REJECTED`) only on those paths, whichever arm read the proxy's log. A
   path with `..`, a `.` segment, `//`, a backslash, a `%` escape or any reserved character is refused before matching.
   It refuses methods other than GET and POST (405), an absolute-form target (403) and an upgrade or `CONNECT` (501). A
   401 or 403 from the vendor reaches the agent with a fixed body. Every other answer is passed on failing closed
@@ -603,9 +605,45 @@ from the publisher image, probes canaries that must be blocked and one control t
 to each target in turn, the control last, with a 500 ms timeout (on a CNI that drops packets, each blocked canary
 costs the whole timeout: about 6 s for U); the seal passes after 5 rounds in a row, 250 ms apart, and fails
 after 60 s (`RUNTIME_UNAVAILABLE`, `network_policy_not_enforced`, naming the open target). The canaries are the run
-worker's own pod IP on its canary port and, for U, the API server's service address; they must be IP literals. The
-control is `spire-model:8080` for U and cluster DNS for P. A target the seal cannot measure reports Unproven,
-never sealed. No other container of the pod starts until the seal passes.
+worker's own pod IP on its canary port, for U the API server's service address, and (slice 2) for both pods the
+node canary: the pod's own node, `$(SPIRE_NODE_IP):10250`, the kubelet, which always listens. The node IP is the
+seal's one environment entry, from `fieldRef: status.hostIP`, with no value. Canaries must be IP literals; an
+IPv6-only node address is refused, so the run fails closed. `SPIRE_RUN_K8S_SEAL_NODE_CANARY=none` leaves the node
+canary out (docs/SECURITY.md says what that gives up). The node canary matters most for P: P's other canary is the
+worker's listener, and when that is absent P would read as sealed on a cluster that enforces nothing. The control is
+`spire-model:8080` for U and cluster DNS for P. A target the seal cannot measure reports Unproven, never sealed.
+No other container of the pod starts until the seal passes. Measured 2026-11-30 under default-deny: kube-router
+refuses the kubelet connect at once (after the known open first second), Cilium drops it; the seal reads both as
+closed.
+
+**Placement.** Both pods carry a preferred node affinity (weight 100) away from nodes labelled as control plane. It
+is only a preference: on a one-node cluster a required term would leave every pod unschedulable. U keeps its
+required affinity to P's node.
+
+**The self-check.** Before the run worker takes a run it checks the cluster once (`KubernetesStartupCheck`,
+`ClusterSelfCheck`), after its seal listener is up and before the messaging channels start; the HTTP port opens
+after it, so the chart's startup probe (`runWorker.startupSeconds`, 480) must cover a JVM start of 120 s plus
+`SPIRE_RUN_K8S_UNIT_START_TIMEOUT` (300 s) plus `SPIRE_RUN_K8S_SEAL_DEADLINE` (60 s); raise it with either of them.
+The steps, in order, and the reason each refuses with: the server version is 1.29 or later (`kubernetes_too_old`); a
+`SelfSubjectAccessReview` passes for every verb of the chart Role (`permission_missing`) and fails for `get secrets`
+and `list`/`watch secrets`, `create` on `pods/exec`, `pods/attach` and `pods/portforward`, `patch pods/ephemeralcontainers` and
+`patch networkpolicies` (`permission_excess`); the run namespace exists (`run_namespace_missing`); `default-deny` is
+in it (`default_deny_missing`). Then it removes self-check objects older than twice the start timeout plus the seal
+deadline plus 60 s, and never younger than 10 minutes (a worker killed mid-check),
+and runs three probes, each a pod running only `spire-seal`, all owned by a `selfcheck-<id>` ConfigMap and selected by
+pod labels (never `ipBlock`): `peer` (a policy shuts it) must not reach the worker's canary
+(`egress_not_enforced`); `open` (a policy lets it through) must reach it (`canary_unreachable`); `stranger` must not
+reach a listener (`spire-listen`, in the publisher image) that only the peer may reach (`ingress_not_enforced`).
+Anything else that goes wrong is `self_check_unfinished`. The check's own objects are removed whatever happened.
+`SPIRE_RUN_K8S_SELF_CHECK=skip` (a worker outside the cluster) runs none of it and logs a warning; the chart never
+sets it. The per-unit seal stays the gate for each run. The worker's labels are
+`SPIRE_RUN_K8S_SELF_CHECK_WORKER_LABELS` (default the chart's pod labels).
+
+**Records.** `egressOf` and `modelProxyOf` read the proxy pod's `egress-proxy` and `model-proxy` logs
+(`ProxyRecords`), capped at the parsers' 8 MiB bound, with the parsers shared with the Docker arm
+(`spire-runtime`). A missing proxy pod (404) is no record. The kubelet's own TCP startup probe, which tinyproxy
+refuses, is not an egress attempt. A cancel deletes pod P before the worker reads, so a cancelled unit has no
+record here; Docker keeps its containers until destroy.
 
 **The fetch.** U's policy never changes. `fetch` clones through the fetch proxy in P (`HTTPS_PROXY`), and its last
 act is a connect to port 8890. The fetch proxy's close listener opens before tinyproxy accepts (a close that finds
@@ -631,7 +669,9 @@ object exists: `kubernetes_reviews_only`, `kubernetes_requires_credential_proxy`
 the worker's own. There is no per-unit pid limit; the Docker arm's 512 has no equal here.
 
 The unit is live-proven on a local kind cluster only, with the run worker on the host (2026-11-29,
-docs/factory/M5-SLICE1-ACCEPTANCE.md); the homelab, DOKS, `spired.dev` and the chart's deployment are unproven
+docs/factory/M5-SLICE1-ACCEPTANCE.md); slice 2's node canary was measured by a probe pod on the homelab and on DOKS
+(2026-11-30), but the self-check and the chart's deployment have run only in CI. The homelab, DOKS, `spired.dev`
+and the chart's deployment are unproven
 (docs/UNVERIFIED.md). Design:
 docs/superpowers/specs/2026-11-28-m5-kubernetes-review-runtime-design.md.
 

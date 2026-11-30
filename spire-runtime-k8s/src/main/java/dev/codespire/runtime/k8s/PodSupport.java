@@ -1,6 +1,7 @@
 package dev.codespire.runtime.k8s;
 
 import dev.codespire.runtime.ContainerSpec;
+import io.fabric8.kubernetes.api.model.Container;
 import io.fabric8.kubernetes.api.model.ContainerBuilder;
 import io.fabric8.kubernetes.api.model.ContainerPortBuilder;
 import io.fabric8.kubernetes.api.model.HostAlias;
@@ -27,6 +28,9 @@ import java.util.Map;
 
 /** What the proxy pod and the unit pod share: restricted hardening, metadata, probes, volumes and the seal. */
 final class PodSupport {
+
+    /** The seal container's name in every pod the arm creates. */
+    static final String SEAL = "seal";
 
     static final String SEAL_COMMAND = "spire-seal";
     static final String TMP_PATH = "/tmp";
@@ -118,6 +122,19 @@ final class PodSupport {
         arguments.add("--deadline-s");
         arguments.add(String.valueOf(config.sealDeadline().toSeconds()));
         return List.copyOf(arguments);
+    }
+
+    /**
+     * A pod's seal: {@code spire-seal} from the publisher image. With the node canary on, it carries the node's IP as
+     * its one environment entry, which the caller's canary list names as {@link NodePlacement#nodeCanaryArgument()}.
+     */
+    static Container seal(List<String> canaries, String control, KubernetesRuntimeConfig config) {
+        ContainerBuilder builder = armOwned(SEAL, new ArmCommand(config.publisherImage(), SEAL_COMMAND,
+                sealArguments(canaries, control, config)), ContainerResources.seal());
+        if (config.nodeCanary() == KubernetesRuntimeConfig.NodeCanary.KUBELET) {
+            builder.withEnv(NodePlacement.nodeIp());
+        }
+        return builder.build();
     }
 
     /** An arm-owned container: the arm's own image and command, no environment, no mounts. */

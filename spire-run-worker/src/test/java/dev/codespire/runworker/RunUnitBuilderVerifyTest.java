@@ -22,6 +22,7 @@ class RunUnitBuilderVerifyTest {
     final EncryptionService encryption = new EncryptionService(EncryptionService.generateKeysetBase64());
     final WorkRunBinding binding = new WorkRunBinding("TEST-work", 1, UUID.randomUUID(), "a".repeat(64));
     final RunUnitBuilder builder = new RunUnitBuilder();
+    final HeldUnitSuccessors successors = new HeldUnitSuccessors();
     final UUID attempt = UUID.randomUUID();
     final String head = "c".repeat(40);
 
@@ -33,6 +34,10 @@ class RunUnitBuilderVerifyTest {
         builder.publisherImage = "TEST-publisher";
         builder.maxWallClockSeconds = 1800;
         builder.egressMode = dev.codespire.runtime.EgressPolicy.Mode.OFF;
+        successors.credentials = builder.credentials;
+        successors.enterprise = builder.enterprise;
+        successors.publisherImage = builder.publisherImage;
+        successors.maxWallClockSeconds = builder.maxWallClockSeconds;
     }
 
     String scm(String id) throws Exception {
@@ -48,7 +53,7 @@ class RunUnitBuilderVerifyTest {
     }
 
     @Test void prepareRebuildsTheCheckpointWithTheReadCredential() throws Exception {
-        var unit = builder.verifyUnit(held(), verify(600, "make test"));
+        var unit = successors.verifyUnit(held(), verify(600, "make test"));
         ContainerSpec prepare = unit.prepare();
         assertEquals("TEST-publisher", prepare.image());
         assertEquals(List.of("spire-verify-prepare"), prepare.argv());
@@ -60,7 +65,7 @@ class RunUnitBuilderVerifyTest {
     }
 
     @Test void eachCheckRunsTheCommandInTheAgentImageWithNoCredential() throws Exception {
-        var unit = builder.verifyUnit(held(), verify(600, "./gradlew check", "npm test"));
+        var unit = successors.verifyUnit(held(), verify(600, "./gradlew check", "npm test"));
         assertEquals(2, unit.checks().size());
         ContainerSpec check = unit.checks().getFirst();
         assertEquals("TEST-agent-image", check.image());
@@ -71,24 +76,24 @@ class RunUnitBuilderVerifyTest {
     }
 
     @Test void aTimeLimitOverTheWorkersMaximumIsRefused() {
-        assertThrows(IllegalArgumentException.class, () -> builder.verifyUnit(held(), verify(1801, "make")));
+        assertThrows(IllegalArgumentException.class, () -> successors.verifyUnit(held(), verify(1801, "make")));
     }
 
     @Test void aVerifyOfAnotherBuildIsRefused() {
         var other = new RunCommand.VerifyWork("TEST-run", new WorkRunBinding("TEST-other", 1, UUID.randomUUID(), "a".repeat(64)), attempt, head, List.of("make"), 60);
-        assertThrows(IllegalArgumentException.class, () -> builder.verifyUnit(held(), other));
+        assertThrows(IllegalArgumentException.class, () -> successors.verifyUnit(held(), other));
     }
 
     @Test void aRetriedBuildsInitReadsThePreviousRunsHandoffReadOnly() throws Exception {
         var retried = new RunCommand.ExecuteWorkRun(execution("TEST-retry").fromCheckpoint("TEST-previous", head), binding);
-        var init = builder.buildHeld(retried, new CodexAdapter()).init();
+        var init = builder.builtHeld(retried, new CodexAdapter()).unit().init();
         assertTrue(init.mounts().contains(Mount.ofRun("TEST-previous", "handoff", "/checkpoint")));
         assertEquals(head, init.environment().get("SPIRE_CHECKPOINT_HEAD"));
         assertEquals("/checkpoint", init.environment().get("SPIRE_CHECKPOINT_DIR"));
     }
 
     @Test void aFirstBuildsInitHasNoCheckpoint() throws Exception {
-        var init = builder.buildHeld(held(), new CodexAdapter()).init();
+        var init = builder.builtHeld(held(), new CodexAdapter()).unit().init();
         assertEquals(List.of(Mount.writable("workspace", "/workspace")), init.mounts());
         assertNull(init.environment().get("SPIRE_CHECKPOINT_HEAD"));
     }

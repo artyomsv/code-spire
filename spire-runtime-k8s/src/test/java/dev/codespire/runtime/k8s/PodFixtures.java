@@ -20,7 +20,8 @@ final class PodFixtures {
     static final KubernetesRuntimeConfig CONFIG = new KubernetesRuntimeConfig("test-ns",
             "TEST-publisher:TEST", "TEST-egress:TEST", List.of("192.0.2.10:9999"), "192.0.2.20:443", "192.0.2.53:53",
             "kube-system", Map.of("k8s-app", "kube-dns"), List.of(), List.of(), 5, Duration.ofMillis(500),
-            Duration.ofSeconds(60), Duration.ofSeconds(60), Duration.ofSeconds(90), "250m", "1Gi");
+            Duration.ofSeconds(60), Duration.ofSeconds(60), Duration.ofSeconds(90), "250m", "1Gi",
+            KubernetesRuntimeConfig.NodeCanary.KUBELET);
 
     static final OwnerReference ANCHOR = new OwnerReferenceBuilder()
             .withApiVersion("v1").withKind("ConfigMap").withName(UnitNames.anchor(RUN)).withUid("TEST-uid").build();
@@ -48,6 +49,19 @@ final class PodFixtures {
 
     static Pod unitPod() {
         return UnitPod.of(new UnitContext(spec(), CONFIG, ANCHOR), PROXY_IP);
+    }
+
+    /** {@link #CONFIG} with {@code SPIRE_RUN_K8S_SEAL_NODE_CANARY=none}. */
+    static KubernetesRuntimeConfig nodeCanaryOff() {
+        return CONFIG.withNodeCanary(KubernetesRuntimeConfig.NodeCanary.NONE);
+    }
+
+    static Pod proxyPodWithoutNodeCanary() {
+        return ProxyPod.of(spec(), nodeCanaryOff(), ANCHOR);
+    }
+
+    static Pod unitPodWithoutNodeCanary() {
+        return UnitPod.of(new UnitContext(spec(), nodeCanaryOff(), ANCHOR), PROXY_IP);
     }
 
     static List<Container> allContainers(Pod pod) {

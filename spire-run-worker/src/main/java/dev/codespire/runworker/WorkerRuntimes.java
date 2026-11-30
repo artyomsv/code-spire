@@ -3,6 +3,7 @@ package dev.codespire.runworker;
 import dev.codespire.runtime.RunRuntime;
 import dev.codespire.runtime.RuntimeType;
 import dev.codespire.runtime.docker.DockerRunRuntime;
+import dev.codespire.runtime.k8s.ClusterSelfCheck;
 import dev.codespire.runtime.k8s.KubernetesRunRuntime;
 import dev.codespire.runtime.k8s.KubernetesRuntimeConfig;
 import dev.codespire.runtime.k8s.RegistryImageReader;
@@ -61,11 +62,25 @@ public class WorkerRuntimes {
     @Inject
     Instance<KubernetesRuntimeSettings> kubernetesSettings;
 
+    /** Built once: the arm and the self-check read the same config, and building it twice would warn twice. */
+    private KubernetesRuntimeConfig kubernetesConfig;
+
     @Produces
     @Singleton
     public RunRuntime runtime() {
-        return select(runtimeName.orElse(null), kubernetesClients::get,
-                () -> kubernetesSettings.get().config());
+        return select(runtimeName.orElse(null), kubernetesClients::get, this::kubernetesConfig);
+    }
+
+    /** The cluster self-check on the Kubernetes arm's client and config; asked for only when that arm is picked. */
+    ClusterSelfCheck selfCheck() {
+        return new ClusterSelfCheck(kubernetesClients.get(), kubernetesConfig());
+    }
+
+    private synchronized KubernetesRuntimeConfig kubernetesConfig() {
+        if (kubernetesConfig == null) {
+            kubernetesConfig = kubernetesSettings.get().config();
+        }
+        return kubernetesConfig;
     }
 
     /** The arm named by {@code name}; each supplier is called only when the Kubernetes arm is picked. */

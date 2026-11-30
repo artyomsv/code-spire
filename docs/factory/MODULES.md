@@ -21,7 +21,7 @@ worker and not in `spire-harness` — the same reason the LLM circuit breaker co
 | `spire-harness-claude-code` | Apache-2.0 | adapter, review runs only | harness reviews 3b |
 | `spire-runtime` | Apache-2.0 | SPI + capabilities | M0 |
 | `spire-runtime-docker` | Apache-2.0 | adapter | M0 |
-| `spire-runtime-k8s` | Apache-2.0 | adapter, proxied review units only | M5 slice 1 |
+| `spire-runtime-k8s` | Apache-2.0 | adapter, proxied review units only | M5 slices 1-2 |
 | `spire-workspace` | Apache-2.0 | library | M0 |
 | `spire-secrets` | Apache-2.0 | library | M1 (debt round) |
 | `spire-agent-image` | Apache-2.0 | conformance checker (CLI) | M1 |
@@ -170,8 +170,16 @@ order and its waits), `PodLogs` and `Attachments` (log following that ends on cl
 pod state and exit codes), `UnitTeardown` (cancel, destroy, discover), and `RegistryImageReader` (`describeImage`
 over the registry's HTTPS API: bounded bodies, a credential sent only over HTTPS, none on a redirect).
 
+**Slice 2 (PR #462).** `ProxyRecords` (the proxy pod's two logs, capped at the parsers' bound, through the parsers in
+`spire-runtime`), `NodePlacement` (the node IP entry, the node canary, the control-plane preference),
+`ClusterSelfCheck` (public; `ClusterNotFitException` carries a reason and a detail), `SelfCheckAccess`,
+`SelfCheckManifests` (pure), `SelfCheckProbes` and `ContainerReport` (shared with the unit start). The run worker's
+side: `KubernetesSealSettings`, `KubernetesSelfCheckSettings` and `KubernetesStartupCheck`. The publisher image gains
+`spire-listen`. `CredentialRoute.modelCallPaths` (in `spire-harness`) tells the arm which 401s are a refused
+credential.
+
 **Capabilities.** Network policy yes, resource limits yes, native sidecar yes (Kubernetes 1.29 or later), steering
-no, archival no, garbage collection no. `egressOf` and `modelProxyOf` return nothing yet (slice 2). `drainWindow()`
+no, archival no, garbage collection no. `egressOf` and `modelProxyOf` read the proxy pod's logs (slice 2). `drainWindow()`
 is 60 s and `unitHoldWindow()` covers create and the init deadline; `RunAckBudget` adds both to the review lane and
 only the drain to the build lane, which this arm refuses before any unit exists. The fetch proxy closes itself the
 start timeout plus the seal deadline plus the init timeout after its pod starts, so the clone keeps the whole init

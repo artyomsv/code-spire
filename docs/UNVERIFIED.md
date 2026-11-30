@@ -75,37 +75,90 @@ One earlier run failed a job on a Maven Central 429 while resolving `io.fabric8:
   reattaches after a restart; whether the kubelet's rotation drops a line of a long review, or an eviction loses a paid
   answer, was not measured. A volume past its `sizeLimit` evicts the pod and its logs.
 - **Ingress timing on the proxy pod.** The seal measures egress. Whether the proxy pod's ingress rule bites in its
-  first instant on kube-router is not measured, and the startup self-check that would measure it, and the node canary
-  that would measure a pod's reach to its own node, are slice 2 and do not exist.
+  first instant on kube-router is not measured. Slice 2's startup self-check proves that ingress is enforced at all,
+  once at start, not in a new pod's first instant (see "Harness reviews on Kubernetes, slice 2" below).
 - **The unit pod on its proxy pod's node.** U's required pod affinity to its own P (so the plain-HTTP model hop stays
   on one node) is checked in the pod manifest and, for a U the scheduler cannot place, against the mock API server
   only. Every CI cluster and the local proof had one node, so no multi-node cluster has shown both pods on one node,
   or a full node leaving U `Unschedulable` until the start wait fails it.
-- **The proxy pod's seal depends on the worker.** Pod U has a second canary, the API service address; pod P has only
-  the worker's own listener (plus any `SPIRE_RUN_K8S_SEAL_CANARIES`). When that listener is not there (the worker pod
-  restarting during a create, a rolling update whose unit carries the old pod IP, or after `@PreDestroy`), every probe
-  of P's canary is refused, P reads as sealed even on a cluster that enforces no policy, and the model proxy that holds
-  the vendor credential starts reachable from any pod until its deadline. Closing it needs a canary that is always
-  listening and that P's policy denies (a dedicated canary Service, or the slice-2 startup self-check). Until then an
-  operator who wants it can name such a target in `SPIRE_RUN_K8S_SEAL_CANARIES`.
-- **`egressOf` and `modelProxyOf` return nothing yet.** A run's egress record and a vendor 401 (`CREDENTIAL_REJECTED`)
-  cannot reach the orchestrator from this arm, so a rejected key looks like any other failed run, and `BLOCKED_EGRESS`
-  has no producer here. Seen live: a key the vendor refused (401) ended the run `MODEL_UNAVAILABLE`, "exit 1, no
-  output", and the key was not marked.
+- **The proxy pod's seal depends on the worker** (closed in CI by slice 2's node canary; see below). In slice 1 pod P
+  had only the worker's own listener as a canary, so with that listener absent every probe was refused and P read as
+  sealed on a cluster that enforces no policy. Slice 2 adds the kubelet as a canary that always listens; this is
+  proven on kind with flannel, which enforces nothing (`OpenClusterIT`), and not on a real cluster with the listener
+  absent.
+- **`egressOf` and `modelProxyOf` return nothing yet** (closed in CI by slice 2: they read the proxy pod's logs; the
+  exception, a cancelled unit, is below). Seen live in slice 1: a key the vendor refused (401) ended the run
+  `MODEL_UNAVAILABLE`, "exit 1, no output", and the key was not marked. With slice 2 the same 401 is
+  `CREDENTIAL_REJECTED` against a stub in CI; no live run has shown it on Kubernetes.
 - **Salvage after a long API outage.** Reads are retried, but a transient error right after the agent started, with no
   successful read, can fault a healthy run early; a permanent 401 or 403 is retried until the limit (reviewed, deferred).
 - **Seal and policy timing under load.** Five rounds with a 500 ms timeout were chosen from one second on one cluster;
   Calico's policy programming on a fresh pod may race the canary test (`ClusterEnforcesPolicyIT` could turn flaky).
-- **NodeLocal DNSCache** (169.254.20.10) would fail every seal's DNS control. Not supported and not tested.
+- **NodeLocal DNSCache** (169.254.20.10) would fail every seal's DNS control. Not supported and not tested; the
+  startup self-check does not detect it, so the failure shows at the first run (docs/SECURITY.md).
 - **The chart.** Its renders and invariants are checked in CI; no install has deployed the run worker, its Role, the
   `spire-run-worker` client in a production realm or the run namespace on a real cluster. `helm uninstall` deleting
   the run namespace and any live units is read from the template, not run.
 - **Secrets at rest.** The operator accepted per-run Secrets in etcd (2026-11-28); whether the homelab encrypts them is
   unknown.
 
-**What would settle it.** Task 14: install the chart for the run worker in a scratch namespace on the homelab and
+**What would settle it.** Install the chart for the run worker in a scratch namespace on the homelab and
 review a test pull request, reading the seal result, the egress of the proxy pod, the model proxy's log and a clone of
-a large repository. Then slice 2's self-check and node canary, and a deploy to `spired.dev`.
+a large repository; then a deploy to `spired.dev`. Slice 2's own entry follows.
+
+---
+
+## Harness reviews on Kubernetes, slice 2 (M5, ADR-052 amended 2026-11-30, PR #462)
+
+**The claim.** The run worker refuses to start on a cluster that is not fit (the self-check); every pod's seal also
+refuses a pod that can open its own node's kubelet; the arm reports a unit's egress and model proxy records, so a
+rejected key fails the run `CREDENTIAL_REJECTED`; the harness names its model calls on its route; the chart bounds the
+run namespace with a quota and gives the run worker a startup time that covers the self-check. **Proven in CI only.**
+The run worker has not started on any real cluster, and the chart has not deployed it anywhere.
+
+**What was measured on real clusters** (2026-11-30, a throwaway pod, ten tries 0.5 s apart, `nc -w 2` to its own node's
+kubelet port): with `default-deny`, homelab k3s with kube-router reached on try 0 (the known open first second)
+and was refused at once on tries 1 to 9; DOKS with Cilium was blocked (timed out) on all ten. With no policy both
+reached ten of ten. So `kubelet` is the right default for both; neither needs `none`. That is one pod and one
+series of tries per cluster. Whether a different kube-router or Cilium setting, or an arm64 node, differs is unknown.
+
+**What CI read.** Run on PR #462: `NodeReachIT` (default-deny on kind with Calico: the kubelet is blocked) and
+`NodeReachOpenIT` (no policy on kind with flannel: it is reached); `ClusterSelfCheckIT` (passes on an enforcing
+cluster; run as the chart's own Role, so the check needs no verb outside it; the cluster-admin is refused for having
+too much; a stranger that reaches the listener is refused `ingress_not_enforced`); `ClusterSelfCheckOpenIT` (a cluster
+that enforces nothing is refused `egress_not_enforced`); `ProxyRecordsIT` (a stub's real log lines become egress
+attempts and a 401 on the model route); `OpenClusterIT` (a dead worker canary no longer lets the proxy pod pass its
+seal); `KubernetesStartupCheckTest` and the chart's `render.sh --self-test`. Every guard of this slice was
+mutation-checked in CI; the failing tests are in the PR description. The kind CI job now runs three forks with
+`KubernetesRunRuntimeIT` methods on four threads (about 8.5 minutes, was about 25).
+
+**What no test establishes.**
+
+- **Any network plugin but Calico and flannel in CI.** kube-router and Cilium were measured by the node-canary probe
+  only. No run, no self-check and no seal has been read on either through this code.
+- **The self-check on a cluster with a policy on the app namespace.** The open and stranger probes reach the worker's
+  canary; a policy on the worker's namespace that does not admit the run namespace on the canary port makes it fail
+  `canary_unreachable`. Kind has no such policy.
+- **Cancelled units have no records.** On Kubernetes a cancel deletes the proxy pod before the worker reads its
+  records, so `egressOf` and `modelProxyOf` return nothing for a cancelled unit; Docker keeps its containers until
+  destroy. A cancelled run therefore never reports `BLOCKED_EGRESS` or `CREDENTIAL_REJECTED`. Read from the order of
+  the arm's teardown; no test shows it end to end.
+- **Rotation of a proxy log.** The read is capped at 8 MiB and tested against a mock API server that ignores the cap;
+  whether the kubelet rotates a long unit's proxy logs before the worker reads, and drops lines, was not measured.
+- **Quota exhaustion under load.** The quota is checked by the render tests only. No run has hit it. Whether a unit
+  that the quota refuses fails as `RUNTIME_UNAVAILABLE` with a readable reason, and whether the self-check's four
+  small pods fit beside two running units, was not run.
+- **A worker killed in the middle of its self-check** is proven by a unit test of the cleanup (objects older than
+  twice the start timeout plus the seal deadline plus 60 s, and at least 10 minutes, are removed), not by killing a process.
+- **An IPv6 node address** (the seal refuses it, so runs fail closed) and the `none` warning are not covered by a test.
+- **The startup time.** `startupSeconds` 480 is arithmetic from three timeouts. No worker has been timed from JVM start
+  to an open port with a real self-check; raising a timeout through `extraEnv` without raising `startupSeconds` makes
+  Kubernetes kill a worker that was about to pass.
+- **The self-check is one point in time.** A cluster whose policy plugin fails later is caught only by the per-unit
+  seal.
+
+**What would settle it.** The slice's live proof: master's `sha-<short>` images in a scratch namespace on the homelab
+(start the run worker, read the self-check pass and the probe pods' timing), then a review on `spired.dev`.
 
 ---
 

@@ -51,6 +51,19 @@ tasks.test {
     // CI keeps no test report, so a failure's message must reach the job log.
     // A tag filter that matches nothing must fail the job, not pass it with zero tests.
     failOnNoDiscoveredTests = true
+    // The kind tests spend most of their time waiting for pods, so three JVMs share the one cluster. Forks, not
+    // JUnit's in-JVM parallelism: each fork has its own static client and canary proof (KindCluster). Every test
+    // works in its own random namespace; the one shared object, the canary in test-canary, is created idempotently
+    // across processes and never deleted by a test.
+    maxParallelForks = 3
+    // One class, KubernetesRunRuntimeIT, holds about 15 minutes of waiting on its own, more than all the others
+    // together, so forks alone leave it as the long pole. JUnit may run a class's methods on four threads, but only a
+    // class that asks with @Execution(CONCURRENT) does; every other class keeps the default, one method at a time.
+    systemProperty("junit.jupiter.execution.parallel.enabled", "true")
+    systemProperty("junit.jupiter.execution.parallel.mode.default", "same_thread")
+    systemProperty("junit.jupiter.execution.parallel.mode.classes.default", "same_thread")
+    systemProperty("junit.jupiter.execution.parallel.config.strategy", "fixed")
+    systemProperty("junit.jupiter.execution.parallel.config.fixed.parallelism", "4")
     testLogging {
         events("passed", "failed", "skipped")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL

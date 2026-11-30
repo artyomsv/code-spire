@@ -75,7 +75,7 @@ class RunUnitBuilderReviewTest {
     private RunUnitSpec reviewUnit(RunCommand.ExecuteRun execution, HarnessReviewInputs inputs) {
         RunCommand.ExecuteReviewRun review = new RunCommand.ExecuteReviewRun(RUN_ID, execution,
                 new ReviewRunBinding("TEST-review", ReviewRunBinding.Kind.REVIEW, 7, "a".repeat(40), "TEST-slot", 1), inputs);
-        return builder.buildReview(review, new CodexAdapter());
+        return builder.builtReview(review, new CodexAdapter()).unit();
     }
 
     private static final HarnessReviewInputs INPUTS = new HarnessReviewInputs(List.of(
@@ -186,7 +186,7 @@ class RunUnitBuilderReviewTest {
     @Test
     void aDraftAndABuildStillLoadProjectGuidance() throws Exception {
         String draft = String.join(" ", draftUnit().agent().argv());
-        String build = String.join(" ", builder.build(execution(DRAFT_RUN_ID, "spire/TEST-build"), new CodexAdapter())
+        String build = String.join(" ", builder.builtRun(execution(DRAFT_RUN_ID, "spire/TEST-build"), new CodexAdapter()).unit()
                 .agent().argv());
 
         assertFalse(draft.contains("project_doc"), draft);
@@ -197,7 +197,7 @@ class RunUnitBuilderReviewTest {
         RunCommand.ExecuteWorkDraftRun draft = new RunCommand.ExecuteWorkDraftRun(DRAFT_RUN_ID,
                 execution(DRAFT_RUN_ID, "spire/draft-" + ATTEMPT),
                 new WorkDraftBinding("TEST-item", 1, ATTEMPT, WorkDraftBinding.Kind.SPEC, "d".repeat(64)));
-        return builder.buildReadOnly(draft, new CodexAdapter());
+        return builder.builtReadOnly(draft, new CodexAdapter()).unit();
     }
 
     @Test
@@ -229,5 +229,59 @@ class RunUnitBuilderReviewTest {
         RunUnitSpec unit = reviewUnit(execution(RUN_ID, "TEST-source", "https://TEST-forge.example/TEST-owner/TEST-repo.git"));
 
         assertEquals(java.util.Set.of("test-forge.example"), unit.fetchHosts());
+    }
+
+    /** A proxying builder, and a review's execution paid with a key, from the model proxy tests' fixture. */
+    private final ModelProxyUnitFixture proxied = new ModelProxyUnitFixture() { };
+
+    /** The model call paths Codex's key route names, asked of the adapter the way the builder asks it. */
+    private static java.util.Set<String> keyRoutesModelCallPaths(CodexAdapter adapter) {
+        dev.codespire.harness.HarnessInvocation keyRun = new dev.codespire.harness.HarnessInvocation("TEST-run",
+                "TEST prompt", "/workspace", "TEST-model",
+                Map.of(dev.codespire.harness.HarnessInvocation.CREDENTIAL, "TEST-placeholder"),
+                java.time.Duration.ofSeconds(60)).proxied();
+        java.util.Set<String> named = adapter.credentialRoute(keyRun).orElseThrow().modelCallPaths();
+        assertEquals(java.util.Set.of("/v1/responses"), named, "guards the guard: the route names its model call");
+        return named;
+    }
+
+    /** The launcher counts a refused credential only on these paths, so the builder must hand them over. */
+    @Test
+    void aProxiedReviewCarriesTheHarnesssModelCallPaths() {
+        CodexAdapter adapter = new CodexAdapter();
+        RunCommand.ExecuteReviewRun review =
+                ModelProxyUnitFixture.review(proxied.reviewExecution(ModelProxyUnitFixture.HARNESS_KEY));
+
+        BuiltUnit built = proxied.proxying(CredentialProxyMode.REVIEWS, dev.codespire.runtime.EgressPolicy.Mode.REPORT)
+                .builtReview(review, adapter);
+
+        assertNotNull(built.unit().modelProxy(), "guards the guard: the unit is proxied");
+        assertEquals(keyRoutesModelCallPaths(adapter), built.modelCallPaths());
+    }
+
+    /** A fork's unit is sealed after it is built; the paths survive the seal. */
+    @Test
+    void anUntrustedReviewKeepsTheModelCallPathsThroughItsSeal() {
+        CodexAdapter adapter = new CodexAdapter();
+        RunCommand.ExecuteUntrustedReviewRun fork =
+                RunUnitBuilderUntrustedTest.fork(proxied.reviewExecution(ModelProxyUnitFixture.HARNESS_KEY));
+
+        BuiltUnit built = proxied.proxying(CredentialProxyMode.REVIEWS, dev.codespire.runtime.EgressPolicy.Mode.REPORT)
+                .builtUntrustedReview(fork, adapter);
+
+        assertEquals(keyRoutesModelCallPaths(adapter), built.modelCallPaths());
+    }
+
+    /** With no model proxy the agent holds the credential, and no route of it can be a refused credential. */
+    @Test
+    void aDirectReviewNamesNoModelCallPath() throws Exception {
+        RunCommand.ExecuteReviewRun review = new RunCommand.ExecuteReviewRun(RUN_ID, execution(RUN_ID, "TEST-source"),
+                new ReviewRunBinding("TEST-review", ReviewRunBinding.Kind.REVIEW, 7, "a".repeat(40), "TEST-slot", 1),
+                HarnessReviewInputs.NONE);
+
+        BuiltUnit built = builder.builtReview(review, new CodexAdapter());
+
+        assertNull(built.unit().modelProxy());
+        assertEquals(java.util.Set.of(), built.modelCallPaths());
     }
 }

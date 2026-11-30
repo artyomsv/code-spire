@@ -10,15 +10,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.codespire.runtime.ContainerSpec;
 import dev.codespire.runtime.Mount;
 import dev.codespire.runtime.RunUnitSpec;
-import io.fabric8.kubernetes.api.model.Affinity;
 import io.fabric8.kubernetes.api.model.Container;
-import io.fabric8.kubernetes.api.model.PodAffinityTerm;
-import io.fabric8.kubernetes.api.model.PodAffinityTermBuilder;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.Volume;
 import io.fabric8.kubernetes.api.model.VolumeMount;
 import java.util.List;
-import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class UnitPodTest {
@@ -30,24 +26,6 @@ class UnitPodTest {
                 .findFirst().orElseThrow();
     }
 
-    /** Plain HTTP to the model and fetch proxies stays on one node: U is required where its own P runs. */
-    @Test
-    void theUnitPodIsRequiredOnItsOwnProxyPodsNode() {
-        PodAffinityTerm onProxyNode = new PodAffinityTermBuilder()
-                .withNewLabelSelector()
-                .withMatchLabels(Map.of(UnitNames.UNIT_LABEL, UnitNames.digest(RUN), UnitNames.ROLE_LABEL, "proxy"))
-                .endLabelSelector()
-                .withTopologyKey("kubernetes.io/hostname")
-                .build();
-
-        Affinity affinity = pod.getSpec().getAffinity();
-
-        assertEquals(List.of(onProxyNode), affinity.getPodAffinity().getRequiredDuringSchedulingIgnoredDuringExecution());
-        assertNull(affinity.getPodAntiAffinity());
-        assertNull(affinity.getNodeAffinity());
-        assertNull(pod.getSpec().getNodeName(), "a nodeName would skip the scheduler's resource check");
-    }
-
     @Test
     void initContainersRunInTheOrderSealFetchFetchClosedPublisher() {
         assertEquals(List.of("seal", "fetch", "fetch-closed", "publisher"),
@@ -57,10 +35,31 @@ class UnitPodTest {
 
     @Test
     void sealProbesTheWorkerCanaryAndTheApiAndNeedsTheModelProxy() {
+        Container seal = container(PodFixtures.unitPodWithoutNodeCanary(), "seal");
+
         assertEquals(List.of("--canary", "192.0.2.10:9999", "--canary", "192.0.2.20:443",
                 "--control", "spire-model:8080", "--rounds", "5", "--timeout-ms", "500", "--interval-ms", "250",
-                "--deadline-s", "60"), container(pod, "seal").getArgs());
+                "--deadline-s", "60"), seal.getArgs());
         assertEquals(List.of("spire-seal"), container(pod, "seal").getCommand());
+    }
+
+    @Test
+    void theSealAlsoProbesItsOwnNodesKubelet() {
+        Container seal = container(pod, "seal");
+
+        assertEquals(List.of("--canary", "192.0.2.10:9999", "--canary", "192.0.2.20:443",
+                "--canary", "$(SPIRE_NODE_IP):10250", "--control", "spire-model:8080", "--rounds", "5",
+                "--timeout-ms", "500", "--interval-ms", "250", "--deadline-s", "60"), seal.getArgs());
+        assertEquals(List.of(NodePlacement.nodeIp()), seal.getEnv());
+    }
+
+    @Test
+    void withTheNodeCanaryOffTheSealHasNoNodeTargetAndNoEnvironmentEntry() {
+        Container seal = container(PodFixtures.unitPodWithoutNodeCanary(), "seal");
+
+        assertTrue(seal.getArgs().stream().noneMatch(argument -> argument.contains("SPIRE_NODE_IP")),
+                seal.getArgs().toString());
+        assertTrue(seal.getEnv() == null || seal.getEnv().isEmpty(), String.valueOf(seal.getEnv()));
     }
 
     @Test

@@ -165,7 +165,10 @@ of both pods. The worker passes its targets in, because the pod has no service l
 - **Node canary, every pod** (must fail; **design call**; slice 2): the pod's own node IP (`status.hostIP`,
   through the downward API) on the kubelet port 10250. A `NetworkPolicy` does not reliably govern traffic from
   a pod to its own node, so this is measured per run. Port 6443 is not probed. Unit pods also get a
-  *preferred* (not required) node affinity away from control-plane nodes, a chart value.
+  *preferred* (not required) node affinity away from control-plane nodes. **Amended 2026-11-30:** always on, no chart
+  value (a required term left every pod unschedulable on a one-node cluster); the node IP is the seal's one
+  environment entry, from `fieldRef: status.hostIP` with no value; `SPIRE_RUN_K8S_SEAL_NODE_CANARY` is `kubelet`
+  (default) or `none` (docs/SECURITY.md).
 - **Control** (must succeed): for pod U, a TCP connect to `spire-model:8080`; for pod P and the sign-in pod, a
   TCP connect to cluster DNS on port 53 (**design call**; the worker passes the address). It proves the pod's
   network is up and its allowance is in force. Without it, "everything fails" would read as "sealed" on a pod
@@ -504,7 +507,9 @@ reason.
   namespace); image names for the publisher, model proxy and egress proxy at the chart's `appVersion`;
   `factory.agentImages` as a **map** keyed by harness name (so a new harness is a value, not a template);
   `runWorker.reviewConcurrency`; DNS selector; extra allowed egress CIDRs and extra **denied** CIDRs for the
-  proxy pod; unit requests; node selector, tolerations and the preferred control-plane anti-affinity.
+  proxy pod; unit requests; node selector, tolerations. **Amended 2026-11-30:** the control-plane preference has no chart
+  value; the ResourceQuota (`runWorker.runs.quota`, five keys), `runWorker.sealNodeCanary` and `runWorker.startupSeconds`
+  (480: the HTTP port opens only after the self-check) are added.
 - `configmap.yaml`: the keys below, and the orchestrator's `SPIRE_FACTORY_AGENT_IMAGE_*`.
 - `tests/render.sh` (new assertions, and `--self-test` proving they bite), `deploy/kustomize/*`, `deploy/k8s/*`
   re-rendered, `deploy/render-manifests.sh --check`.
@@ -531,6 +536,8 @@ workflow. A Keycloak client for the run worker in realm `spired`, if OIDC stays 
 | `SPIRE_RUN_K8S_UNIT_START_TIMEOUT` | 300 s | image pull and scheduling, before `IMAGE_UNAVAILABLE` or `RUNTIME_UNAVAILABLE` |
 | `SPIRE_RUN_K8S_NODE_SELECTOR` / `_TOLERATIONS` | empty | where unit pods may be placed |
 | `SPIRE_RUN_K8S_REQUEST_CPU` / `_REQUEST_MEMORY` | 250m / 1Gi | the agent container's requests |
+| `SPIRE_RUN_K8S_SEAL_NODE_CANARY` | `kubelet` | `kubelet` or `none` (slice 2) |
+| `SPIRE_RUN_K8S_SELF_CHECK` / `_SELF_CHECK_WORKER_LABELS` | `enforce` / the chart's pod labels | `enforce` or `skip`; how the check finds the worker pod (slice 2) |
 
 Existing keys keep their meaning: `SPIRE_RUN_CREDENTIAL_PROXY_MODE`, `SPIRE_RUN_CREDENTIAL_PROXY_IMAGE`,
 `SPIRE_RUN_EGRESS_IMAGE`, `SPIRE_PUBLISHER_IMAGE`, `SPIRE_RUN_REVIEW_CONCURRENCY`,
@@ -577,11 +584,14 @@ the fix, the house rule for a missing requirement):
 1. The API answers and the server version is 1.29 or later.
 2. The run namespace is not the worker's own (a config compare). Its existence is not read: the role has no
    cluster-scoped `get namespaces` (**design call**); a missing namespace shows as `NotFound` on step 5's pod
-   create, and that is the named reason.
+   create, and that is the named reason (`run_namespace_missing`). *Built 2026-11-30:* on a missing namespace the access review fails first, so the check names
+   `permission_missing`; `run_namespace_missing` is kept for a probe pod that answers NotFound.
 3. A `SelfSubjectAccessReview` passes for every verb in the RBAC table, and **fails** for `get secrets` and
    `create pods/exec` in the run namespace (too much is refused too).
 4. `default-deny` exists in the run namespace.
-5. Canary pods (slice 2; **design call**). One runs only `seal` and must pass: egress is enforced, at install
+5. Canary pods (slice 2, built; **design call**). *Amended 2026-11-30:* the arm creates the probe pods and their
+   policies itself (selected by pod label, never `ipBlock`), so CI on kind runs the objects production runs; three
+   probes, `peer`, `open` and `stranger`, owned by a `selfcheck-<id>` ConfigMap. One runs only `seal` and must pass: egress is enforced, at install
    time and not at the first review. One carries a label that a chart policy allows to the worker's canary
    port, and must reach it: the canary is a true one. One listens, and a second pod that no policy allows
    must fail to reach it: **ingress** is enforced, which the model proxy relies on. The per-unit seal stays
@@ -742,7 +752,7 @@ test pull requests carry `TEST:` in the title. No value below is a real result.
 |---|---|---|
 | 0 | The spike. **Done 2026-11-28.** | Two pods, policy, seal, native sidecar, Secret inputs, on two CNIs. |
 | 1 | **One review pod that is safe (design call).** The module; anchor, per-container Secrets (deleted by name), both pods, `hostAliases`; the chart's static policies and the per-unit policies; `seal` (worker canary, API canary for U, controls); the fetch proxy with close and `fetch-closed`; the egress proxy enforcing; `create`, `attach`, `cancel`, `salvage`, `destroy`, `discoverUnits`; `describeImage` from the registry; the publisher's Kubernetes mode; the resources table; every refusal (non-review, unproxied, sizes, namespace); the config switch; the chart with the run worker, RBAC and the run namespace; the architecture tests. Codex on an API key, same-repository pull request. **Live checks run in a homelab scratch namespace**, installed by the chart, against a test repository. Not on spired.dev yet. | AC-1, 2, 3 (no node), 4 (scratch), 5, 11, 17, 18, 19, 23, 26, 27, 28, 29, 31, 32, 33, 34, 35 |
-| 2 | **Hardening, then spired.dev.** The startup self-check with its canary pods (egress, the canary itself, ingress); the node canary and the preferred anti-affinity; the ResourceQuota; `egressOf` and `modelProxyOf` records; model call paths from the route. Ends with the first deploy to spired.dev. | AC-3 (node), 4 (spired.dev), 6, 7, 13, 30, 36 |
+| 2 | **Hardening, then spired.dev** (hardening built and CI-proven 2026-11-30, PR #462; the deploy and live proof are not done). The startup self-check with its canary pods (egress, the canary itself, ingress); the node canary and the preferred anti-affinity; the ResourceQuota; `egressOf` and `modelProxyOf` records; model call paths from the route. Ends with the first deploy to spired.dev. | AC-3 (node), 4 (spired.dev), 6, 7, 13, 30, 36 |
 | 3 | **Lifecycle under load.** Supersede, the deadline and `overran`, image failure, the watchdog after a worker restart, concurrency. | AC-12, 14, 16, 20, 37 |
 | 4 | **The whole lane.** `RECONCILE`, `FOLLOWUP`, forks, Claude Code, the fake harness, the second cluster. | AC-8, 9, 10, 15, 24, 25 |
 | 5 | `KubernetesSignInRuntime`, a seat review. | AC-21, 22 |

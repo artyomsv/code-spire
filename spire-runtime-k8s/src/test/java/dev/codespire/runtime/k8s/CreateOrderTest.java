@@ -45,7 +45,7 @@ class CreateOrderTest {
                 base.egressImage(), base.sealCanaries(), base.apiCanary(), base.dnsAddress(), base.dnsNamespace(),
                 base.dnsLabels(), base.extraAllowedCidrs(), base.extraDeniedCidrs(), base.sealRounds(),
                 base.sealTimeout(), base.sealDeadline(), unitStartTimeout, base.initTimeout(),
-                base.agentRequestCpu(), base.agentRequestMemory());
+                base.agentRequestCpu(), base.agentRequestMemory(), base.nodeCanary());
         return new KubernetesRunRuntime(client, config, new RegistryImageReader(HttpClient.newHttpClient(), null));
     }
 

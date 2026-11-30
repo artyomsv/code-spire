@@ -1,36 +1,50 @@
 package dev.codespire.runtime;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
 /**
  * What a unit's model proxy saw, read once after the agent has gone (harness reviews step 3).
  *
- * <p>{@code rejected} counts a 401 on a model call path only. A 401 elsewhere (a seat's account check) or any 403 (a
- * challenge, an entitlement answer) is not a refused credential, and marking a pool member on one would retire a
- * healthy seat until an operator replaces it. {@code refusedPaths} are the distinct targets the model proxy refused
- * before contacting the vendor, as it logs them: a fixed token ({@code <refused>}), never the target the agent sent,
- * which may name a person or hold a value.
+ * <p>{@code unauthorized} counts the 401 answers under the route the model proxy logged them by: a declared exact path,
+ * or a declared prefix and {@code *}, never the agent's own path. The arm does not know which route is a model call;
+ * the harness does, and only a 401 there is a refused credential ({@link #rejectedOn}). A 401 elsewhere (an account
+ * check) or any 403 (a challenge, an entitlement answer) is not, and marking a pool member on one would retire a
+ * healthy credential until an operator replaces it. {@code refusedPaths} are the distinct targets the model proxy
+ * refused before contacting the vendor, as it logs them: a fixed token ({@code <refused>}), never the target the agent
+ * sent, which may name a person or hold a value.
  */
-public record ModelProxyReport(int requests, int rejected, List<String> refusedPaths) {
-
-    /**
-     * The routes whose 401 means the vendor refused the injected credential. The model proxy logs a declared exact path
-     * by name, so a harness names its model call exactly (Codex's seat route does, beside its prefix). Claude Code
-     * calls Anthropic's Messages route.
-     */
-    public static final Set<String> MODEL_CALL_PATHS = Set.of("/v1/responses", "/backend-api/codex/responses",
-            "/v1/messages");
+public record ModelProxyReport(int requests, Map<String, Integer> unauthorized, List<String> refusedPaths) {
 
     /** A unit with no model proxy, or one whose log could not be read. */
-    public static final ModelProxyReport NONE = new ModelProxyReport(0, 0, List.of());
+    public static final ModelProxyReport NONE = new ModelProxyReport(0, Map.of(), List.of());
 
     public ModelProxyReport {
+        unauthorized = Map.copyOf(Objects.requireNonNull(unauthorized, "unauthorized"));
         refusedPaths = List.copyOf(Objects.requireNonNull(refusedPaths, "refusedPaths"));
-        if (requests < 0 || rejected < 0 || rejected > requests) {
-            throw new IllegalArgumentException("a model proxy report counts requests (" + requests
-                    + ") and the rejected among them (" + rejected + ")");
+        long answered = 0;
+        for (int count : unauthorized.values()) {
+            if (count < 1) {
+                throw new IllegalArgumentException("a route is counted only with at least one 401, not " + count);
+            }
+            answered += count;
         }
+        if (requests < 0 || answered > requests) {
+            throw new IllegalArgumentException("a model proxy report counts requests (" + requests
+                    + ") and the 401 answers among them (" + answered + ")");
+        }
+    }
+
+    /** How many 401 answers came on {@code modelCallPaths}: the calls whose 401 is the vendor refusing the credential. */
+    public int rejectedOn(Set<String> modelCallPaths) {
+        int rejected = 0;
+        for (Map.Entry<String, Integer> route : unauthorized.entrySet()) {
+            if (modelCallPaths.contains(route.getKey())) {
+                rejected += route.getValue();
+            }
+        }
+        return rejected;
     }
 }

@@ -81,12 +81,16 @@ class CodexAdapterModelProxyTest {
     @Test
     void theRoutePerPayment() {
         assertEquals(java.util.Optional.of(new CredentialRoute("https://api.openai.com", CredentialRoute.Injection.BEARER,
-                        Set.of("/v1/responses", "/v1/models"), List.of())),
+                        Set.of("/v1/responses", "/v1/models"), List.of(), Set.of("/v1/responses"))),
                 adapter.credentialRoute(proxied(HarnessInvocation.CREDENTIAL)));
         assertEquals(java.util.Optional.of(new CredentialRoute("https://chatgpt.com",
                         CredentialRoute.Injection.CHATGPT_SEAT, Set.of("/backend-api/codex/responses"),
-                        List.of("/backend-api/codex/", "/backend-api/wham/"))),
+                        List.of("/backend-api/codex/", "/backend-api/wham/"), Set.of("/backend-api/codex/responses"))),
                 adapter.credentialRoute(proxied(HarnessInvocation.SIGN_IN)));
+        assertEquals(Set.of("/v1/responses"),
+                adapter.credentialRoute(proxied(HarnessInvocation.CREDENTIAL)).orElseThrow().modelCallPaths());
+        assertEquals(Set.of("/backend-api/codex/responses"),
+                adapter.credentialRoute(proxied(HarnessInvocation.SIGN_IN)).orElseThrow().modelCallPaths());
         assertTrue(adapter.credentialRoute(invocation()).isEmpty());
         assertTrue(adapter.credentialRoute(signedIn()).isEmpty());
         assertEquals("http://spire-model:8080", CredentialRoute.AGENT_FACING_ORIGIN);
