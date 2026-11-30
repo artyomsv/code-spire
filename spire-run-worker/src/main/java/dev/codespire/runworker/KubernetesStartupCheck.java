@@ -92,7 +92,7 @@ public class KubernetesStartupCheck {
         try {
             selfCheck.accept(worker);
         } catch (ClusterNotFitException notFit) {
-            refusal(notFit);
+            throw refusal(notFit);
         }
         FieldedLog.info(LOG, "The cluster self-check passed", Map.of("canary", worker.canary()));
     }
