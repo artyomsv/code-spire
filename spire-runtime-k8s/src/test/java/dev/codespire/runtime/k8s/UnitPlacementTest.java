@@ -87,7 +87,7 @@ class UnitPlacementTest {
 
         assertEquals(List.of(onProxyNode),
                 affinity.getPodAffinity().getRequiredDuringSchedulingIgnoredDuringExecution());
-        assertNull(affinity.getPodAffinity().getPreferredDuringSchedulingIgnoredDuringExecution());
+        assertTrue(affinity.getPodAffinity().getPreferredDuringSchedulingIgnoredDuringExecution().isEmpty());
         assertNull(affinity.getPodAntiAffinity());
         assertEquals(NodePlacement.awayFromControlPlane(), affinity.getNodeAffinity());
         assertNull(pod.getSpec().getNodeName(), "a nodeName would skip the scheduler's resource check");
