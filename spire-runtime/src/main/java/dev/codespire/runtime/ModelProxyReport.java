@@ -41,7 +41,9 @@ public record ModelProxyReport(int requests, Map<String, Integer> unauthorized, 
     public int rejectedOn(Set<String> modelCallPaths) {
         int rejected = 0;
         for (Map.Entry<String, Integer> route : unauthorized.entrySet()) {
-            rejected += route.getValue();
+            if (modelCallPaths.contains(route.getKey())) {
+                rejected += route.getValue();
+            }
         }
         return rejected;
     }
