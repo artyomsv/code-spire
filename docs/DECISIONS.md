@@ -6,7 +6,8 @@ Architecture decision records for Code Spire. Newest first.
 
 ## ADR-052 — The Kubernetes run unit is two pods
 
-**Status:** built on branch `feat/m5-k8s-review-runtime` (PR #461, slice 1, 2026-11-29); proven in CI on kind with
+**Status:** slice 2 (hardening) is built on PR #462 and proven in CI only (see the 2026-11-30 amendment). Slice 1:
+built on branch `feat/m5-k8s-review-runtime` (PR #461, 2026-11-29); proven in CI on kind with
 and without an enforcing network plugin; live-proven 2026-11-29 on a local kind cluster with a host-run worker
 ([acceptance record](factory/M5-SLICE1-ACCEPTANCE.md)), not on the homelab or k3s, DOKS or `spired.dev`, nor through the
 chart with an in-cluster worker. Design:
@@ -44,14 +45,52 @@ starts, though the policy existed first. DOKS with Cilium blocked from the first
 - **A new harness stays free.** Nothing in the arm, the chart or the policies names a harness; everything comes
   from the SPI and the image contract.
 
-**Not in slice 1.** The model and egress records (`egressOf` and `modelProxyOf` return nothing yet), the node
-canary, the startup self-check with its canary pods, the Kubernetes sign-in runtime for Codex seats, the deploy to
-`spired.dev`, a second cluster and the lane's `RECONCILE`, `FOLLOWUP` and fork cases on this arm.
+**Not in slice 1** (slice 2 builds the first three; see the amendment below). The model and egress records
+(`egressOf` and `modelProxyOf` return nothing yet), the node canary, the startup self-check with its canary pods, the
+Kubernetes sign-in runtime for Codex seats, the deploy to `spired.dev`, a second cluster and the lane's `RECONCILE`,
+`FOLLOWUP` and fork cases on this arm.
 
 **Consequences.** A per-unit cost of two pods, seven Secrets (six environment Secrets and the inputs) and two policies. The seal adds about 4 s to a start.
 Native sidecars need Kubernetes 1.29 or later. A node or host can reach a pod whatever a policy says, and the model
 proxy trusts what reaches its port; both are recorded in docs/SECURITY.md. The Docker arm and the Kubernetes arm
 now differ in places (no per-unit pid limit, volumes on node disk), listed in docs/factory/RUN-TOPOLOGY.md §6B.3.
+
+**Amended 2026-11-30 (slice 2, PR #462, branch `feat/m5-slice2-hardening`).** Built and proven in CI on kind; the
+slice's live proof (a scratch install on the homelab, then `spired.dev`) is not done. This closes the items that
+"Not in slice 1" lists, except the sign-in runtime and the lane's other cases.
+- **The node canary.** Each pod's seal also probes its own node's kubelet (`status.hostIP`, port 10250), which always
+  listens. Two reasons. A `NetworkPolicy` does not reliably govern a pod's traffic to its own node, and nothing
+  measured it per run. And pod P's seal had only the worker's listener as a canary: when that listener was absent,
+  P read as sealed on a cluster that enforces nothing, with the vendor credential in it. The kubelet is a canary
+  that is always there. The node IP is the seal's one environment entry, from `fieldRef`, with no value, so "no
+  environment entry carries a value" still holds. `SPIRE_RUN_K8S_SEAL_NODE_CANARY` is `kubelet` (default) or `none`,
+  for a network plugin that always lets a pod reach its own node; `none` logs a warning and gives up the proxy pod's
+  protection (docs/SECURITY.md). Measured 2026-11-30 under default-deny on the homelab (k3s, kube-router: refused at
+  once, after the known open first second) and on DOKS (Cilium: dropped); both keep `kubelet`.
+- **Both pods prefer a node that is not the control plane.** A preference, weight 100, never a term that is required:
+  a required term left every pod unschedulable on a one-node cluster (mutation-checked). The unit pod keeps its
+  required affinity to its proxy pod. The spec's chart value for it is dropped.
+- **The startup self-check.** The run worker checks its cluster once at start, before it takes a run
+  (`SPIRE_RUN_K8S_SELF_CHECK`: `enforce`, the default, or `skip` for a worker outside the cluster; the chart never
+  sets `skip`). In order: the server is 1.29 or later; one `SelfSubjectAccessReview` per verb of the chart Role passes,
+  and `get secrets` and `create pods/exec` are denied (too much is refused too); `default-deny` exists; then three
+  probe pods that the arm creates and removes (policies select pod labels, never `ipBlock`): `peer`, which a policy
+  shuts, must not reach the worker's canary (`egress_not_enforced`); `open`, which a policy lets through, must reach
+  it (`canary_unreachable`: the canary is a true one); `stranger` must not reach a listener that only the peer may
+  reach (`ingress_not_enforced`: the proxy pod relies on this). A refusal stops startup with one sentence per
+  reason. The arm creates these policies itself, so CI on kind runs the objects production runs.
+- **Records.** `egressOf` and `modelProxyOf` read the proxy pod's `egress-proxy` and `model-proxy` logs with the
+  parsers that moved from the Docker arm to `spire-runtime`. A cancel deletes that pod before the worker reads, so
+  a cancelled unit has no record here (Docker keeps them until destroy).
+- **Model call paths come from the route.** `CredentialRoute.modelCallPaths` (exact paths, at least one) names the
+  harness's model calls; the arm reports every 401 by route and the worker counts only those. No arm stores a
+  harness's paths. A third-party route must declare them.
+- **A quota.** The chart bounds the run namespace with a `ResourceQuota` (`pods` 10, `requests.cpu` 2,
+  `requests.memory` 4Gi, `limits.cpu` 12, `limits.memory` 12Gi, sized for two review units and the self-check). It
+  must grow with `reviewConcurrency`.
+- **The worker's start takes longer,** so the chart's startup probe is `runWorker.startupSeconds` (480): a JVM start
+  of 120 s, the unit start timeout (300 s) and the seal deadline (60 s). The HTTP port opens only after the
+  self-check returns.
 
 ---
 

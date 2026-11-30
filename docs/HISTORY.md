@@ -2933,3 +2933,58 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
      such as `USER 1001`. Kubernetes checks `runAsNonRoot` against a uid and cannot check a name.
   5. The run worker on Kubernetes now refuses to start on a seal canary in `SPIRE_RUN_K8S_SEAL_CANARIES` that is not
      `ip:port`, or a block in `SPIRE_RUN_K8S_EGRESS_DENIED_CIDRS` that is not a well-formed IPv4 CIDR.
+
+- **M5 slice 2: the Kubernetes arm checks its cluster and its own node (2026-11-30, PR #462, ADR-052 amended, Part of #391).**
+  Built and proven in CI on kind (with Calico and with flannel); the live proof, a scratch install on the homelab
+  and then `spired.dev`, is not done. What shipped:
+  - *The node canary.* Each pod's seal also probes its own node's kubelet, `$(SPIRE_NODE_IP):10250`, with the node IP
+    as the seal's one environment entry from `status.hostIP`. It closes slice 1's gap: pod P's only canary was the
+    worker's listener, so P read as sealed when that listener was absent. `SPIRE_RUN_K8S_SEAL_NODE_CANARY` is
+    `kubelet` (default) or `none`. Task 1 measured the assumption first, in CI and by hand on both real clusters
+    (2026-11-30): homelab kube-router refuses the connect at once after an open first second, DOKS Cilium drops it.
+  - *Both pods prefer a node that is not the control plane,* as a preference. A required term made every pod
+    unschedulable on kind's one node, which the mutation check showed.
+  - *The startup self-check* (`ClusterSelfCheck`, `KubernetesStartupCheck`; `SPIRE_RUN_K8S_SELF_CHECK` is `enforce` or
+    `skip`): server version, one access review per verb of the chart Role (and `get secrets` and `create pods/exec`
+    must be denied), `default-deny`, then three probe pods for egress, the canary itself and ingress. The publisher
+    image gained `spire-listen` for the ingress probe. A refusal stops startup with one sentence per reason.
+  - *Records.* `egressOf` and `modelProxyOf` read the proxy pod's logs. The proxy log parsers moved from the Docker
+    arm to `spire-runtime`.
+  - *Model call paths from the route.* `CredentialRoute.modelCallPaths` replaces `ModelProxyReport.MODEL_CALL_PATHS`;
+    the arm reports every 401 by route and the worker counts the harness's own.
+  - *The chart:* a `ResourceQuota` in the run namespace, `runWorker.sealNodeCanary`, the worker labels for the
+    self-check from one helper, and a startup probe of `runWorker.startupSeconds` (480).
+  - *The kind CI job runs in parallel* (3 forks, `KubernetesRunRuntimeIT` methods on 4 threads): about 8.5 minutes,
+    from about 25.
+
+  **What review found, and the traps.**
+  - *The HTTP port opens after every `StartupEvent` observer returns,* so liveness cannot answer during the
+    self-check. The plan's 300 s startup budget was too short; it is 480 s, and the render check ties the probe to
+    the three timeouts that make it. Raising `SPIRE_RUN_K8S_UNIT_START_TIMEOUT` or `SPIRE_RUN_K8S_SEAL_DEADLINE`
+    through `extraEnv` needs a matching `startupSeconds`.
+  - *fabric8 builds an absent list as an empty one,* so a test that expected `null` failed on the first CI run.
+  - *A new class naming the arm's config keys failed `CoreIsProviderNeutralTest`* until it joined the composition roots.
+  - *A mutation that no cluster can meet is not a mutation.* "Required control-plane affinity" and a 404 read as
+    failure each needed a second form that fails only the named test (both are in the PR description).
+  - *A `grep -q` in `render.sh` closed its pipe early,* and a large render died of SIGPIPE under `pipefail`: the
+    flaky manifests check. `matches` now reads to the end.
+  - *A cancel deletes the proxy pod before the worker reads its records,* so a cancelled Kubernetes unit has no
+    egress or model proxy record (Docker keeps them until destroy). Recorded in docs/UNVERIFIED.md, not fixed.
+  - *A node whose plugin always lets a pod reach its own node* fails every seal with a target ending `:10250`; the fix
+    is `none`, whose cost is in docs/SECURITY.md.
+
+  **Not in slice 2:** the live proof, the sign-in runtime for a Codex seat, `RECONCILE`, `FOLLOWUP` and fork cases on
+  this arm, builds on Kubernetes. See docs/UNVERIFIED.md, "Harness reviews on Kubernetes, slice 2".
+
+  **Upgrading.**
+  1. **Rebuild the publisher image and roll the run worker with it.** The self-check's ingress probe runs
+     `spire-listen`, which only the new image holds; with an old image the check cannot finish and the run worker refuses to start on a Kubernetes
+     cluster (not tried; read from the design). The Docker arm is unchanged.
+  2. **A third-party `CredentialRoute` must declare `modelCallPaths`** (each an exact path of the route, at least one);
+     a route without them is refused when it is built. The Codex and Claude Code routes already do.
+  3. On Kubernetes the run worker now runs the cluster self-check before it takes a run. Check the cluster against
+     deploy/README.md ("The run worker on Kubernetes"; "the run worker refuses to start: reasons and fixes"). A
+     seal that fails on every run with a target ending `:10250` means the plugin lets a pod reach its own node: set
+     `runWorker.sealNodeCanary: none` (`SPIRE_RUN_K8S_SEAL_NODE_CANARY=none`) and read docs/SECURITY.md first.
+  4. The chart renders a `ResourceQuota` in the run namespace; raise it with `runWorker.reviewConcurrency`. Keep
+     `runWorker.startupSeconds` at or above 120 + the unit start timeout + the seal deadline.

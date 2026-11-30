@@ -466,11 +466,14 @@ policy that exists before the pod. The pod's own seal measures that, and the age
   owns them as a second line. Whether the cluster encrypts Secrets at rest is the cluster's property; the
   homelab's is unknown.
 - **A node or host can reach a pod, whatever a policy says.** A `NetworkPolicy` does not reliably govern a pod's
-  traffic to its own node, and the node can reach every pod. The node canary that would measure this per run is
-  slice 2 work and does not exist yet.
-- **The model proxy trusts what reaches port 8080.** Only policy keeps another pod from calling it. Whether the
-  ingress rule bites in a pod's first instant is not measured; the startup self-check that would measure it is
-  slice 2. Until then a pod in the cluster that guessed a proxy pod's IP in that moment could spend its credential.
+  traffic to its own node, and the node can reach every pod. Since slice 2 each pod's seal measures the first half
+  per run: it also probes its own node's kubelet (`status.hostIP`, port 10250), and a pod that can open it is not
+  sealed. See "The node canary" below. The node can still read what its pods send.
+- **The model proxy trusts what reaches port 8080.** Only policy keeps another pod from calling it. Since slice 2
+  the run worker's startup self-check proves that the cluster enforces ingress (a stranger pod must not reach a
+  listener that only a peer may reach), once, at start. Whether the ingress rule bites in a new pod's first instant
+  is still not measured; a pod in the cluster that guessed a proxy pod's IP in that moment could spend its
+  credential.
 - **The first second of a pod on kube-router.** On k3s with kube-router a new pod reached the internet, the API
   server and cluster services for about one second after its first container started, although the policy existed
   first (measured 2026-11-28; Cilium did not). That is why the seal exists: no container but the seal runs until the
@@ -488,8 +491,40 @@ policy that exists before the pod. The pod's own seal measures that, and the age
 - **The proxy pod may reach every public address on 80 and 443,** not only the vendor, in the policy; the egress
   proxy inside it enforces the declared hosts. Extra private CIDRs for a self-hosted forge are refused at startup
   when they are `/0`, hold a whole private range, are link-local or loopback, IPv6 or malformed.
-- **Node-local DNS caches.** A cluster that answers DNS on 169.254.20.10 (NodeLocal DNSCache) would make every
-  seal's DNS control fail, so every run would fail loudly. It is not supported yet.
+- **Node-local DNS caches are not supported.** A cluster whose pods ask a NodeLocal DNSCache on a link-local address
+  (169.254.20.10) fails every seal's DNS control, so every run fails loudly. The DNS values select pods, not an
+  address: `SPIRE_RUN_K8S_DNS_NAMESPACE` and `SPIRE_RUN_K8S_DNS_LABELS` (chart `runWorker.runs.dns`, default
+  `kube-system` and `k8s-app=kube-dns`), and the proxy pod's policy refuses link-local addresses. Setting them cannot
+  make that cluster work.
+- **IPv6-only node addresses are not supported.** A node whose `status.hostIP` is an IPv6 address makes the seal
+  refuse its node canary target, so every run fails closed and never runs open. (Not covered by a test.)
+
+#### The node canary (slice 2)
+
+Each pod's seal probes `$(SPIRE_NODE_IP):10250` besides its other canaries, and passes only when that connect is
+blocked. The kubelet always listens, so a refusal there can only come from policy. This also closes a gap in slice 1:
+pod P, which holds the vendor credential, had only the run worker's listener as a canary, and with that listener absent
+(a worker restarting during a create, a rolling update) every probe was refused, so P read as sealed on a cluster
+that enforces no policy. With the node canary on, the kubelet answers there and P's seal fails.
+
+Measured 2026-11-30 under `default-deny`: homelab k3s with kube-router refuses at once (and its first second is
+open, which the seal's five rounds absorb); DOKS with Cilium drops. With no policy both reach the kubelet. Both keep
+the default.
+
+`SPIRE_RUN_K8S_SEAL_NODE_CANARY=none` (chart `runWorker.sealNodeCanary: none`) turns it off, for a network plugin that
+always lets a pod reach its own node. **What `none` gives up:** the proxy pod's seal depends on the run worker's
+listener again, as in slice 1, and a pod's reach to its own node is no longer measured. The worker logs a warning at
+start. Use it only when the seal fails on every run with a target ending `:10250`, and only after reading that this
+plugin cannot be made to enforce it. The startup self-check still proves egress and ingress policy for the other
+targets.
+
+#### The startup self-check (slice 2)
+
+The run worker refuses to start on a cluster whose Kubernetes is older than 1.29, whose service account holds
+fewer verbs than the chart's Role or more (it must be refused `get secrets` and `create pods/exec`), whose run
+namespace has no `default-deny`, or that does not enforce egress or ingress policy. `SPIRE_RUN_K8S_SELF_CHECK=skip`
+turns the whole check off, for a worker that runs outside the cluster in development; the chart never sets it, and an
+install that does has no start-up proof of enforcement. The per-unit seal stays the gate for every run either way.
 
 ### What is NOT mitigated, stated rather than implied
 

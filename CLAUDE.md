@@ -56,7 +56,7 @@ the live proof of land, and the [specification, plan and steps acceptance record
 the live proof of M4's exit criterion. **M3, M3.5, M4 and GitHub reviews are on master.** On GitHub a
 one-line ticket now becomes a specification and a plan, builds step by step with each step verified,
 delivers one PR, gets a review with a verdict, and on an approved land is merged, its branch deleted and
-its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key) are on master and live-proven on the dev stack on Docker. M5 puts that review lane on Kubernetes so production can run it; slice 1 is built and live-proven on a local kind cluster only.
+its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key) are on master and live-proven on the dev stack on Docker. M5 puts that review lane on Kubernetes so production can run it; slice 1 is built and live-proven on a local kind cluster only, and slice 2 (hardening) is built and proven in CI only.
 
 - **The reviewer (P0–P4) is delivered.** Gateway, orchestrator and review worker communicate over
   Kafka, with the React dashboard. Bitbucket Cloud, GitHub and GitLab have measured live reviewer
@@ -279,7 +279,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   timed-out large call is not retried; a review whose diff was cut never approves or labels approved; a cut context, code context or prior-findings list only adds a note, and those budgets grow with the window up to 5x (context cut, 2026-11-27). Long-context price tiers
   are not charged (docs/UNVERIFIED.md).
 
-- **M5 slice 1: harness reviews on Kubernetes** (PR #461, branch `feat/m5-k8s-review-runtime`, ADR-052; built and
+- **M5 slices 1 and 2: harness reviews on Kubernetes** (slice 1: PR #461, branch `feat/m5-k8s-review-runtime`, ADR-052; built and
   proven in CI on kind with and without an enforcing network plugin; live-proven 2026-11-29 on a local kind cluster with the
   run worker on the host, in docs/factory/M5-SLICE1-ACCEPTANCE.md: a review on an API key, one on a seat, and a close during a
   review. The operator replaced Task 14's homelab check with that local cluster, so the homelab or k3s, DOKS, `spired.dev`, the
@@ -292,9 +292,19 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   Secret volume. Per-unit policy pairs (`unit-<d>-unit-policy`, `unit-<d>-proxy-policy`) sit beside the chart's `default-deny`.
   `describeImage` reads the registry over HTTPS. The chart deploys the run worker, off by default, with a namespaced Role and
   `SPIRE_OIDC_RUN_WORKER_SECRET` (deploy/README.md, "The run worker on Kubernetes"; Kubernetes 1.29 or later, no NodeLocal DNSCache).
-  Not in slice 1: `egressOf` and `modelProxyOf` records, the node canary and startup self-check, a sign-in runtime for a Codex seat,
-  `RECONCILE`, `FOLLOWUP` and fork cases on this arm, `spired.dev`. Builds, `PublicationRuntime` on Kubernetes and a second build
-  harness moved to a later milestone (ROADMAP M5 is rewritten). Docs/UNVERIFIED.md, "Harness reviews on Kubernetes, slice 1".
+  **Slice 2, hardening** (PR #462, branch `feat/m5-slice2-hardening`, ADR-052 amended 2026-11-30; built and proven in CI on kind, not
+  live-proven, not merged): every pod's seal also probes its own node's kubelet (`SPIRE_RUN_K8S_SEAL_NODE_CANARY` `kubelet` or `none`;
+  measured 2026-11-30 under default-deny: homelab kube-router refuses at once, DOKS Cilium drops, both keep `kubelet`; a seal failure
+  naming `:10250` on every run means `none`, with its cost in docs/SECURITY.md); both pods prefer a non-control-plane node; the run
+  worker runs a cluster self-check before it takes a run (`SPIRE_RUN_K8S_SELF_CHECK` `enforce` or `skip`: Kubernetes 1.29 or later, the
+  chart Role's verbs and no more, `default-deny`, and three probe pods for egress, the canary and ingress; a refusal stops startup with one
+  sentence per reason, listed in deploy/README.md); `egressOf` and `modelProxyOf` read the proxy pod's logs (a cancelled unit has none);
+  `CredentialRoute.modelCallPaths` names the harness's model calls; the chart adds a ResourceQuota (raise it with `reviewConcurrency`) and a
+  startup probe `runWorker.startupSeconds` 480 (>= 120 + unit start timeout + seal deadline); the kind CI job runs in parallel (about 8.5
+  minutes). Upgrade: rebuild the publisher image (`spire-listen`) with the run worker. Not yet: the live proof (master's `sha-<short>` images
+  in a scratch namespace on the homelab, then `spired.dev`), a sign-in runtime for a Codex seat, `RECONCILE`, `FOLLOWUP` and fork cases on this
+  arm. Builds, `PublicationRuntime` on Kubernetes and a second build harness moved to a later milestone (ROADMAP M5 is rewritten).
+  Docs/UNVERIFIED.md, "Harness reviews on Kubernetes, slice 1" and "slice 2".
 
 **Limits that remain:**
 
@@ -320,7 +330,8 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   anchor, the crash window between a post and its mark, and a non-collaborator reviewer. A legacy
   summary comment stays stale beside the new review. The dismissal and the re-run are live.
 - **The Kubernetes arm has run on kind only.** Not on the homelab, not with a real clone through the fetch proxy, not with log
-  rotation on a long run, not on arm64 (docs/UNVERIFIED.md, the M5 slice 1 entry).
+  rotation on a long run, not on arm64; the self-check, the node canary's seal and the quota have run in CI only (the node canary's
+  assumption was measured by a probe pod on the homelab and DOKS) (docs/UNVERIFIED.md, the M5 slice 1 and slice 2 entries).
 - **The test counts above are from 2026-09-16.** Later PRs were checked per module; the full
   suite has not been re-measured since, and builds now run in CI rather than on the host.
 - **The automated GitLab run-unit gap is still open.** RunUnitSpec has no network field, so a
