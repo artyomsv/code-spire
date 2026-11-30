@@ -55,7 +55,7 @@ public final class ModelProxyLogParser {
             requests++;
             String route = request.group(2);
             String outcome = request.group(3);
-            if (UNAUTHORIZED.equals(outcome)) {
+            if (UNAUTHORIZED.equals(outcome) || "403".equals(outcome)) {
                 countUnauthorized(unauthorized, route);
             } else if (REFUSED.equals(outcome) && refused.size() < MAX_REFUSED_PATHS) {
                 refused.add(route);
