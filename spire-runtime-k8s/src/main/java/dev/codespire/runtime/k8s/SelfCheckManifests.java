@@ -121,9 +121,7 @@ final class SelfCheckManifests {
         NetworkPolicyPort listenerPort = tcp(LISTENER_PORT);
         NetworkPolicy listener = policy(scope, LISTENER, new NetworkPolicySpecBuilder()
                 .withPodSelector(selectProbes(id, List.of(LISTENER)))
-                .addNewIngress().withFrom(new NetworkPolicyPeerBuilder().withPodSelector(selectProbes(id,
-                        List.of(Probe.PEER.probeName(), Probe.STRANGER.probeName()))).build())
-                .withPorts(listenerPort).endIngress()
+                .addNewIngress().withFrom(podPeer(id, Probe.PEER.probeName())).withPorts(listenerPort).endIngress()
                 .withPolicyTypes("Ingress").build());
         NetworkPolicy peer = towardsListener(scope, Probe.PEER);
         NetworkPolicy stranger = towardsListener(scope, Probe.STRANGER);
