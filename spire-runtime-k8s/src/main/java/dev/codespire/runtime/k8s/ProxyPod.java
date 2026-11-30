@@ -9,6 +9,7 @@ import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.PodBuilder;
 import io.fabric8.kubernetes.api.model.Quantity;
 import io.fabric8.kubernetes.api.model.Volume;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
@@ -53,6 +54,7 @@ final class ProxyPod {
                 .withSecurityContext(PodSupport.podSecurity())
                 .withActiveDeadlineSeconds(deadline)
                 .withTerminationGracePeriodSeconds(TERMINATION_GRACE_SECONDS)
+                .withNewAffinity().withNodeAffinity(NodePlacement.awayFromControlPlane()).endAffinity()
                 .withHostAliases(PodSupport.alias(UnitSecrets.LOOPBACK, EGRESS_ALIAS))
                 .withInitContainers(seal(config))
                 .withContainers(modelProxy(spec), egressProxy(spec, config), fetchProxy(spec, config))
@@ -76,11 +78,14 @@ final class ProxyPod {
                 + config.sealDeadline().toSeconds();
     }
 
+    /**
+     * The proxy pod's control is cluster DNS; the API service address is allowed to it, so it is no canary here. Its
+     * own node's kubelet is: the worker's canary may not be listening, and a refusal reads as blocked.
+     */
     private static Container seal(KubernetesRuntimeConfig config) {
-        // The proxy pod's control is cluster DNS; the API service address is allowed to it, so it is no canary here.
-        List<String> arguments = PodSupport.sealArguments(config.sealCanaries(), config.dnsAddress(), config);
-        return PodSupport.armOwned(SEAL, new PodSupport.ArmCommand(config.publisherImage(), PodSupport.SEAL_COMMAND,
-                arguments), ContainerResources.seal()).build();
+        List<String> canaries = new ArrayList<>(config.sealCanaries());
+        canaries.addAll(NodePlacement.nodeCanaries(config));
+        return PodSupport.seal(SEAL, canaries, config.dnsAddress(), config);
     }
 
     private static Container modelProxy(RunUnitSpec spec) {

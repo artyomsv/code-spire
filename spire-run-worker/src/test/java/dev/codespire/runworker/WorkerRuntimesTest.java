@@ -100,7 +100,7 @@ class WorkerRuntimesTest {
         return new KubernetesRuntimeConfig(namespace, "TEST-publisher:1", "TEST-egress:1", List.of("10.0.0.7:34084"),
                 "10.96.0.1:443", "10.96.0.10:53", "kube-system", Map.of(), List.of(), List.of(), 5,
                 Duration.ofMillis(500), Duration.ofSeconds(60), Duration.ofSeconds(300), Duration.ofSeconds(300),
-                "250m", "1Gi");
+                "250m", "1Gi", KubernetesRuntimeConfig.NodeCanary.KUBELET);
     }
 
     @Test

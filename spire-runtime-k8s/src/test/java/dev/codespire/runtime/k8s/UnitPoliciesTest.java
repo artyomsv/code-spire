@@ -28,7 +28,8 @@ class UnitPoliciesTest {
         return new KubernetesRuntimeConfig("test-ns", "TEST-publisher:TEST", "TEST-egress:TEST",
                 List.of("192.0.2.10:9999"), "192.0.2.20:443", "192.0.2.53:53", "kube-system",
                 Map.of("k8s-app", "kube-dns"), allowed, denied, 3, Duration.ofSeconds(5),
-                Duration.ofSeconds(30), Duration.ofSeconds(60), Duration.ofSeconds(60), "100m", "128Mi");
+                Duration.ofSeconds(30), Duration.ofSeconds(60), Duration.ofSeconds(60), "100m", "128Mi",
+                KubernetesRuntimeConfig.NodeCanary.KUBELET);
     }
 
     private static List<String> portsOf(List<NetworkPolicyPort> ports) {

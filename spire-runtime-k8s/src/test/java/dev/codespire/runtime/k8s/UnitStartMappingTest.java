@@ -45,7 +45,7 @@ class UnitStartMappingTest {
                 base.egressImage(), base.sealCanaries(), base.apiCanary(), base.dnsAddress(), base.dnsNamespace(),
                 base.dnsLabels(), base.extraAllowedCidrs(), base.extraDeniedCidrs(), base.sealRounds(),
                 base.sealTimeout(), Duration.ofSeconds(1), Duration.ofSeconds(2), Duration.ofSeconds(1),
-                base.agentRequestCpu(), base.agentRequestMemory());
+                base.agentRequestCpu(), base.agentRequestMemory(), base.nodeCanary());
         return new KubernetesRunRuntime(client, config, new RegistryImageReader(HttpClient.newHttpClient(), null));
     }
 

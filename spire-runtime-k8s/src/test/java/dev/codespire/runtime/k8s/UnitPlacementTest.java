@@ -2,6 +2,10 @@ package dev.codespire.runtime.k8s;
 
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.UnitNotStartedException;
+import io.fabric8.kubernetes.api.model.Affinity;
+import io.fabric8.kubernetes.api.model.Pod;
+import io.fabric8.kubernetes.api.model.PodAffinityTerm;
+import io.fabric8.kubernetes.api.model.PodAffinityTermBuilder;
 import io.fabric8.kubernetes.api.model.PodBuilder;
 import io.fabric8.kubernetes.api.model.PodConditionBuilder;
 import io.fabric8.kubernetes.client.KubernetesClient;
@@ -10,6 +14,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
 import static dev.codespire.runtime.k8s.MockUnits.NAMESPACE;
@@ -17,12 +22,14 @@ import static dev.codespire.runtime.k8s.MockUnits.failureOf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * A unit pod that cannot be placed on its proxy pod's node (the required pod affinity) stays Pending and
  * Unschedulable. The bounded start wait ends it as a unit that did not start, naming the scheduler's reason, against
- * the fabric8 mock API server ({@link MockUnits}).
+ * the fabric8 mock API server ({@link MockUnits}). Both pods prefer a node that is not the control plane; for the unit
+ * pod that preference sits beside the required term and never replaces it.
  */
 @EnableKubernetesMockClient(crud = true)
 class UnitPlacementTest {
@@ -62,5 +69,39 @@ class UnitPlacementTest {
         assertTrue(failed.detail().contains("not scheduled: Unschedulable " + SCHEDULER_MESSAGE), failed.detail());
         assertFalse(failed.imageProblem(), "a node with no room is the runtime's fault, not the image's");
         assertEquals(List.of(), units.podsOf(runId), "a pod of the failed create was left");
+    }
+
+    /** Plain HTTP to the model and fetch proxies stays on one node: U is required where its own P runs. */
+    @Test
+    void theUnitPodKeepsItsRequiredAffinityToItsProxyPodAndAddsThePreference() {
+        Pod pod = PodFixtures.unitPod();
+        PodAffinityTerm onProxyNode = new PodAffinityTermBuilder()
+                .withNewLabelSelector()
+                .withMatchLabels(Map.of(UnitNames.UNIT_LABEL, UnitNames.digest(PodFixtures.RUN),
+                        UnitNames.ROLE_LABEL, "proxy"))
+                .endLabelSelector()
+                .withTopologyKey("kubernetes.io/hostname")
+                .build();
+
+        Affinity affinity = pod.getSpec().getAffinity();
+
+        assertEquals(List.of(onProxyNode),
+                affinity.getPodAffinity().getRequiredDuringSchedulingIgnoredDuringExecution());
+        assertNull(affinity.getPodAffinity().getPreferredDuringSchedulingIgnoredDuringExecution());
+        assertNull(affinity.getPodAntiAffinity());
+        assertEquals(NodePlacement.awayFromControlPlane(), affinity.getNodeAffinity());
+        assertNull(pod.getSpec().getNodeName(), "a nodeName would skip the scheduler's resource check");
+    }
+
+    @Test
+    void theProxyPodPrefersNodesThatAreNotControlPlane() {
+        Pod pod = PodFixtures.proxyPod();
+
+        Affinity affinity = pod.getSpec().getAffinity();
+
+        assertEquals(NodePlacement.awayFromControlPlane(), affinity.getNodeAffinity());
+        assertNull(affinity.getPodAffinity());
+        assertNull(affinity.getPodAntiAffinity());
+        assertNull(pod.getSpec().getNodeName());
     }
 }

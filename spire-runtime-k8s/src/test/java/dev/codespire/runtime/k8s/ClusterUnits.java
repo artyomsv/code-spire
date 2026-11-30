@@ -68,7 +68,7 @@ final class ClusterUnits {
                 List.of(KindCluster.canaryTarget()), apiAddress(),
                 KindCluster.dnsAddress(), "kube-system", Map.of("k8s-app", "kube-dns"), List.of(), List.of(), 5,
                 Duration.ofMillis(500), Duration.ofSeconds(60), Duration.ofSeconds(180), Duration.ofSeconds(120),
-                "50m", "64Mi");
+                "50m", "64Mi", KubernetesRuntimeConfig.NodeCanary.KUBELET);
     }
 
     static KubernetesRunRuntime runtime(KubernetesRuntimeConfig config) {

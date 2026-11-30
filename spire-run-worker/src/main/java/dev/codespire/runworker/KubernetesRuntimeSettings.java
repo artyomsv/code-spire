@@ -2,15 +2,14 @@ package dev.codespire.runworker;
 
 import dev.codespire.runtime.k8s.KubernetesRuntimeConfig;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
-import java.net.InetAddress;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,22 +32,15 @@ public class KubernetesRuntimeSettings {
     static final String POD_IP_VARIABLE = "SPIRE_RUN_POD_IP";
     static final String EXTRA_CIDRS_VARIABLE = "SPIRE_RUN_K8S_EGRESS_EXTRA_CIDRS";
     static final String DENIED_CIDRS_VARIABLE = "SPIRE_RUN_K8S_EGRESS_DENIED_CIDRS";
-    static final String CANARIES_VARIABLE = "SPIRE_RUN_K8S_SEAL_CANARIES";
     static final String DNS_LABELS_VARIABLE = "SPIRE_RUN_K8S_DNS_LABELS";
     static final String API_HOST_VARIABLE = "KUBERNETES_SERVICE_HOST";
     static final String API_PORT_VARIABLE = "KUBERNETES_SERVICE_PORT";
     static final String PUBLISHER_IMAGE_VARIABLE = "SPIRE_PUBLISHER_IMAGE";
     static final String EGRESS_IMAGE_VARIABLE = "SPIRE_RUN_EGRESS_IMAGE";
-    static final String SEAL_ROUNDS_VARIABLE = "SPIRE_RUN_K8S_SEAL_ROUNDS";
-    static final String SEAL_TIMEOUT_VARIABLE = "SPIRE_RUN_K8S_SEAL_TIMEOUT";
-    static final String SEAL_DEADLINE_VARIABLE = "SPIRE_RUN_K8S_SEAL_DEADLINE";
-    static final String CANARY_PORT_VARIABLE = "SPIRE_RUN_K8S_SEAL_CANARY_PORT";
 
     private static final Path RESOLV_CONF = Path.of("/etc/resolv.conf");
     private static final int DNS_PORT = 53;
     private static final String LATEST = "latest";
-    private static final int MAX_PORT = 65_535;
-    private static final long NANOS_PER_MILLI = 1_000_000L;
 
     @ConfigProperty(name = "spire.run.k8s.namespace")
     Optional<String> namespace;
@@ -59,20 +51,8 @@ public class KubernetesRuntimeSettings {
     @ConfigProperty(name = "spire.run.k8s.pod-ip")
     Optional<String> podIp;
 
-    @ConfigProperty(name = "spire.run.k8s.seal.canary-port")
-    int canaryPort;
-
-    @ConfigProperty(name = "spire.run.k8s.seal.canaries")
-    Optional<List<String>> extraCanaries;
-
-    @ConfigProperty(name = "spire.run.k8s.seal.rounds")
-    int sealRounds;
-
-    @ConfigProperty(name = "spire.run.k8s.seal.timeout")
-    Duration sealTimeout;
-
-    @ConfigProperty(name = "spire.run.k8s.seal.deadline")
-    Duration sealDeadline;
+    @Inject
+    KubernetesSealSettings seal;
 
     @ConfigProperty(name = "spire.run.k8s.egress.extra-cidrs")
     Optional<List<String>> extraCidrs;
@@ -125,68 +105,15 @@ public class KubernetesRuntimeSettings {
                     + " namespace (" + OWN_NAMESPACE_VARIABLE + "). Run units need a namespace of their own.");
         }
         requirePinnedImages();
-        requireSealBounds();
+        seal.requireValid();
         List<String> allowed = extraCidrs.orElse(List.of());
         AllowedCidrs.requireNarrow(allowed, KubernetesRuntimeConfig.privateRanges(), EXTRA_CIDRS_VARIABLE);
         List<String> denied = deniedCidrs.orElse(List.of());
         AllowedCidrs.requireWellFormed(denied, DENIED_CIDRS_VARIABLE);
-        return new KubernetesRuntimeConfig(runNamespace, publisherImage, egressImage, sealCanaries(),
-                apiCanary(environment), dnsAddress(resolvConf), dnsNamespace, labels(), allowed,
-                denied, sealRounds, sealTimeout, sealDeadline, unitStartTimeout, initTimeout,
-                requestCpu, requestMemory);
-    }
-
-    /**
-     * {@code spire-seal} refuses these with exit 2, which a unit reads as a runtime fault after its anchor, Secrets
-     * and pods exist. Refused here instead, at startup, naming the variable. The pod renders the timeout in whole
-     * milliseconds and the deadline in whole seconds, so a value it would cut is refused too.
-     */
-    private void requireSealBounds() {
-        if (sealRounds < 1) {
-            throw new IllegalStateException(SEAL_ROUNDS_VARIABLE + " is " + sealRounds + "; it must be at least 1.");
-        }
-        long timeoutMillis = sealTimeout.toMillis();
-        if (timeoutMillis < 1 || timeoutMillis > Integer.MAX_VALUE || sealTimeout.getNano() % NANOS_PER_MILLI != 0) {
-            throw new IllegalStateException(SEAL_TIMEOUT_VARIABLE + " is " + sealTimeout + "; it must be a whole"
-                    + " number of milliseconds between 1 ms and " + Integer.MAX_VALUE + " ms.");
-        }
-        if (sealDeadline.toSeconds() < 1 || sealDeadline.getNano() != 0) {
-            throw new IllegalStateException(SEAL_DEADLINE_VARIABLE + " is " + sealDeadline + "; it must be a whole"
-                    + " number of seconds, at least 1 s.");
-        }
-        if (canaryPort < 1 || canaryPort > MAX_PORT) {
-            throw new IllegalStateException(CANARY_PORT_VARIABLE + " is " + canaryPort + "; it must be a port"
-                    + " between 1 and " + MAX_PORT + ".");
-        }
-    }
-
-    /** The worker's own listener first, then the deployment's extra targets. */
-    private List<String> sealCanaries() {
-        List<String> canaries = new ArrayList<>();
-        canaries.add(required(podIp.orElse(null), POD_IP_VARIABLE) + ":" + canaryPort);
-        for (String canary : extraCanaries.orElse(List.of())) {
-            canaries.add(requireLiteralCanary(canary.strip()));
-        }
-        return canaries;
-    }
-
-    /** {@code spire-seal} takes only {@code ip:port} canaries: a host name could fail to resolve and read as blocked. */
-    private static String requireLiteralCanary(String canary) {
-        int colon = canary.lastIndexOf(':');
-        boolean literal = colon > 0 && colon < canary.length() - 1
-                && canary.substring(colon + 1).chars().allMatch(Character::isDigit);
-        if (literal) {
-            try {
-                InetAddress.ofLiteral(canary.substring(0, colon));
-            } catch (IllegalArgumentException notAnAddress) {
-                literal = false;
-            }
-        }
-        if (!literal) {
-            throw new IllegalStateException(CANARIES_VARIABLE + " holds " + canary + ", which is not ip:port. A seal"
-                    + " canary must be an IP address and a port, such as 192.0.2.10:80.");
-        }
-        return canary;
+        return new KubernetesRuntimeConfig(runNamespace, publisherImage, egressImage,
+                seal.canaries(required(podIp.orElse(null), POD_IP_VARIABLE)), apiCanary(environment),
+                dnsAddress(resolvConf), dnsNamespace, labels(), allowed, denied, seal.rounds(), seal.timeout(),
+                seal.deadline(), unitStartTimeout, initTimeout, requestCpu, requestMemory, seal.nodeCanary());
     }
 
     private static String apiCanary(Map<String, String> environment) {

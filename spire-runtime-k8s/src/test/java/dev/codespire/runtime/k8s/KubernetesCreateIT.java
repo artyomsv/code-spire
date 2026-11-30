@@ -6,6 +6,7 @@ import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunUnitSpec;
 import io.fabric8.kubernetes.api.model.Container;
 import io.fabric8.kubernetes.api.model.ContainerStatus;
+import io.fabric8.kubernetes.api.model.EnvVar;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.Volume;
 import io.fabric8.kubernetes.api.model.VolumeMount;
@@ -24,6 +25,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -89,6 +91,7 @@ class KubernetesCreateIT {
         assertEquals(List.of(UnitPod.AGENT), containersMountingTheInputsSecret(unit));
     }
 
+    /** As the API server stored it: no entry carries a value, and the seal's node IP is the only entry. */
     @Test
     void noPodSpecHoldsAnEnvValue() {
         KubernetesRunRuntime runtime = runtimeIn("test-env");
@@ -99,8 +102,16 @@ class KubernetesCreateIT {
             Pod pod = ClusterUnits.pod(namespace, name);
             assertNotNull(pod, name);
             for (Container container : PodFixtures.allContainers(pod)) {
-                assertTrue(container.getEnv() == null || container.getEnv().isEmpty(),
-                        name + "/" + container.getName() + " carries env: " + container.getEnv());
+                List<EnvVar> env = container.getEnv() == null ? List.of() : container.getEnv();
+                List<String> names = env.stream().map(EnvVar::getName).toList();
+                List<String> expected = container.getName().equals("seal")
+                        ? List.of(NodePlacement.NODE_IP_VARIABLE)
+                        : List.of();
+                assertEquals(expected, names, name + "/" + container.getName() + " carries env: " + env);
+                for (EnvVar entry : env) {
+                    assertNull(entry.getValue(), name + "/" + container.getName() + " " + entry.getName());
+                    assertEquals("status.hostIP", entry.getValueFrom().getFieldRef().getFieldPath());
+                }
             }
         }
     }

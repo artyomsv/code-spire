@@ -16,9 +16,16 @@ public record KubernetesRuntimeConfig(String namespace, String publisherImage, S
                                       List<String> extraAllowedCidrs, List<String> extraDeniedCidrs,
                                       int sealRounds, Duration sealTimeout, Duration sealDeadline,
                                       Duration unitStartTimeout, Duration initTimeout,
-                                      String agentRequestCpu, String agentRequestMemory) {
+                                      String agentRequestCpu, String agentRequestMemory, NodeCanary nodeCanary) {
 
     private static final int MAX_PORT = 65_535;
+
+    /**
+     * Whether each pod's seal also probes its own node's kubelet. The kubelet always listens, so on a cluster that
+     * enforces nothing the seal fails even when the worker's own canary is not listening (a restarted worker, an old
+     * pod IP). {@code NONE} is for network plugins that do not govern a pod's traffic to its own node.
+     */
+    public enum NodeCanary { KUBELET, NONE }
 
     public KubernetesRuntimeConfig {
         requireText(namespace, "namespace");
@@ -39,6 +46,14 @@ public record KubernetesRuntimeConfig(String namespace, String publisherImage, S
         dnsLabels = dnsLabels == null ? Map.of() : Map.copyOf(dnsLabels);
         extraAllowedCidrs = extraAllowedCidrs == null ? List.of() : List.copyOf(extraAllowedCidrs);
         extraDeniedCidrs = extraDeniedCidrs == null ? List.of() : List.copyOf(extraDeniedCidrs);
+        Objects.requireNonNull(nodeCanary, "nodeCanary");
+    }
+
+    /** This config with another node canary; every other component as it is. */
+    public KubernetesRuntimeConfig withNodeCanary(NodeCanary canary) {
+        return new KubernetesRuntimeConfig(namespace, publisherImage, egressImage, sealCanaries, apiCanary,
+                dnsAddress, dnsNamespace, dnsLabels, extraAllowedCidrs, extraDeniedCidrs, sealRounds, sealTimeout,
+                sealDeadline, unitStartTimeout, initTimeout, agentRequestCpu, agentRequestMemory, canary);
     }
 
     /** The ranges the proxy pod may not reach, unless a deployment allows a narrower block inside one. */

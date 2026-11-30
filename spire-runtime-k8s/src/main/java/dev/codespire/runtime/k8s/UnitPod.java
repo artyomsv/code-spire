@@ -74,7 +74,8 @@ final class UnitPod {
      * The agent speaks plain HTTP to the model proxy (the prompts quote the reviewed source and diff) and to the fetch
      * proxy, so the unit pod is required on its own proxy pod's node: that traffic never crosses the cluster network.
      * An affinity, not a nodeName, so the scheduler still checks the node's resources; a node with no room leaves the
-     * pod Unschedulable, and the bounded start wait fails the unit naming that condition.
+     * pod Unschedulable, and the bounded start wait fails the unit naming that condition. The control-plane
+     * preference is the proxy pod's too; the required term decides, so it only agrees with the proxy pod's choice.
      */
     static Affinity onTheProxyPodsNode(String runId) {
         return new AffinityBuilder()
@@ -84,6 +85,7 @@ final class UnitPod {
                 .withTopologyKey(HOSTNAME_TOPOLOGY)
                 .endRequiredDuringSchedulingIgnoredDuringExecution()
                 .endPodAffinity()
+                .withNodeAffinity(NodePlacement.awayFromControlPlane())
                 .build();
     }
 
@@ -101,9 +103,9 @@ final class UnitPod {
         List<String> canaries = new ArrayList<>(config.sealCanaries());
         // Required by the config (M5-FR-47), so it is always here.
         canaries.add(config.apiCanary());
+        canaries.addAll(NodePlacement.nodeCanaries(config));
         String control = RunUnitSpec.MODEL_PROXY_ALIAS + ":" + RunUnitSpec.MODEL_PROXY_PORT;
-        return PodSupport.armOwned(SEAL, new PodSupport.ArmCommand(config.publisherImage(), PodSupport.SEAL_COMMAND,
-                PodSupport.sealArguments(canaries, control, config)), ContainerResources.seal()).build();
+        return PodSupport.seal(SEAL, canaries, control, config);
     }
 
     private static Container fetch(RunUnitSpec spec) {

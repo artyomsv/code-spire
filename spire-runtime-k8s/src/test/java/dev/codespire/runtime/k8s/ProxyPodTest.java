@@ -24,10 +24,28 @@ class ProxyPodTest {
         Container seal = pod.getSpec().getInitContainers().get(0);
         assertEquals("seal", seal.getName());
         assertEquals(List.of("spire-seal"), seal.getCommand());
-        assertEquals(List.of("--canary", "192.0.2.10:9999", "--control", "192.0.2.53:53", "--rounds", "5",
-                "--timeout-ms", "500", "--interval-ms", "250", "--deadline-s", "60"), seal.getArgs());
         assertFalse(seal.getArgs().contains(CONFIG.apiCanary()));
         assertEquals("TEST-publisher:TEST", seal.getImage());
+    }
+
+    /** The worker's canary may not be listening, and a refusal reads as blocked; the kubelet always listens. */
+    @Test
+    void theSealAlsoProbesItsOwnNodesKubelet() {
+        Container seal = container(pod, "seal");
+
+        assertEquals(List.of("--canary", "192.0.2.10:9999", "--canary", "$(SPIRE_NODE_IP):10250",
+                "--control", "192.0.2.53:53", "--rounds", "5", "--timeout-ms", "500", "--interval-ms", "250",
+                "--deadline-s", "60"), seal.getArgs());
+        assertEquals(List.of(NodePlacement.nodeIp()), seal.getEnv());
+    }
+
+    @Test
+    void withTheNodeCanaryOffTheSealHasNoNodeTargetAndNoEnvironmentEntry() {
+        Container seal = container(PodFixtures.proxyPodWithoutNodeCanary(), "seal");
+
+        assertEquals(List.of("--canary", "192.0.2.10:9999", "--control", "192.0.2.53:53", "--rounds", "5",
+                "--timeout-ms", "500", "--interval-ms", "250", "--deadline-s", "60"), seal.getArgs());
+        assertTrue(seal.getEnv() == null || seal.getEnv().isEmpty(), String.valueOf(seal.getEnv()));
     }
 
     @Test
@@ -92,7 +110,7 @@ class ProxyPodTest {
                 base.egressImage(), base.sealCanaries(), base.apiCanary(), base.dnsAddress(), base.dnsNamespace(),
                 base.dnsLabels(), base.extraAllowedCidrs(), base.extraDeniedCidrs(), base.sealRounds(),
                 base.sealTimeout(), base.sealDeadline(), Duration.ofSeconds(600), base.initTimeout(),
-                base.agentRequestCpu(), base.agentRequestMemory());
+                base.agentRequestCpu(), base.agentRequestMemory(), base.nodeCanary());
 
         Pod slow = ProxyPod.of(PodFixtures.spec(), slowStart, PodFixtures.ANCHOR);
 

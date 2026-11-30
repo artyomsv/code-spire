@@ -58,7 +58,7 @@ class KubernetesRunRuntimeIT extends RunRuntimeContract {
                 base.egressImage(), base.sealCanaries(), base.apiCanary(), base.dnsAddress(), base.dnsNamespace(),
                 base.dnsLabels(), base.extraAllowedCidrs(), base.extraDeniedCidrs(), base.sealRounds(),
                 base.sealTimeout(), SEAL_DEADLINE, UNIT_START_TIMEOUT, INIT_TIMEOUT,
-                base.agentRequestCpu(), base.agentRequestMemory());
+                base.agentRequestCpu(), base.agentRequestMemory(), base.nodeCanary());
         runtime = ClusterUnits.runtime(config);
     }
 
