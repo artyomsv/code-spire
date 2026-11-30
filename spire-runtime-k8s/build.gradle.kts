@@ -51,6 +51,11 @@ tasks.test {
     // CI keeps no test report, so a failure's message must reach the job log.
     // A tag filter that matches nothing must fail the job, not pass it with zero tests.
     failOnNoDiscoveredTests = true
+    // The kind tests spend most of their time waiting for pods, so three JVMs share the one cluster. Forks, not
+    // JUnit's in-JVM parallelism: each fork has its own static client and canary proof (KindCluster). Every test
+    // works in its own random namespace; the one shared object, the canary in test-canary, is created idempotently
+    // across processes and never deleted by a test.
+    maxParallelForks = 3
     testLogging {
         events("passed", "failed", "skipped")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL

@@ -14,6 +14,7 @@ import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicy;
 import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicyBuilder;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.KubernetesClientBuilder;
+import io.fabric8.kubernetes.client.KubernetesClientException;
 
 import java.time.Duration;
 import java.util.List;
@@ -44,6 +45,8 @@ final class KindCluster {
     static final String NODE_IP_VARIABLE = "SPIRE_NODE_IP";
 
     static final int KUBELET_PORT = 10250;
+
+    private static final int HTTP_CONFLICT = 409;
 
     static final String PSA_ENFORCE_LABEL = "pod-security.kubernetes.io/enforce";
 
@@ -97,15 +100,19 @@ final class KindCluster {
      * A pod that listens, in the namespace {@code test-canary}, as {@code ip:port}. Created on first use
      * and reused. The namespace has no policy, so it accepts any caller; whether a caller can reach it is
      * decided only by the caller's own namespace.
+     *
+     * <p>The test task runs several JVMs against one cluster, so two of them may create the namespace or the pod at
+     * the same moment. A create the other JVM won answers 409 Conflict, which is the object being there: each JVM
+     * then waits for the one pod and proves it itself. No test deletes it.
      */
     static synchronized String canaryTarget() {
         if (provenCanary != null) {
             return provenCanary;
         }
         if (client().namespaces().withName(CANARY_NAMESPACE).get() == null) {
-            client().namespaces().resource(new NamespaceBuilder()
+            createUnlessPresent(() -> client().namespaces().resource(new NamespaceBuilder()
                     .withNewMetadata().withName(CANARY_NAMESPACE).addToLabels("spire-test", "TEST").endMetadata()
-                    .build()).create();
+                    .build()).create());
         }
         Pod existing = client().pods().inNamespace(CANARY_NAMESPACE).withName(CANARY_POD).get();
         if (existing == null) {
@@ -123,7 +130,7 @@ final class KindCluster {
                     .endContainer()
                     .endSpec()
                     .build();
-            client().pods().inNamespace(CANARY_NAMESPACE).resource(canary).create();
+            createUnlessPresent(() -> client().pods().inNamespace(CANARY_NAMESPACE).resource(canary).create());
         }
         Pod running = client().pods().inNamespace(CANARY_NAMESPACE).withName(CANARY_POD)
                 .waitUntilCondition(pod -> pod != null && pod.getStatus() != null
@@ -134,6 +141,17 @@ final class KindCluster {
         proveListening(target);
         provenCanary = target;
         return target;
+    }
+
+    /** Runs {@code create}; a 409 Conflict means another JVM created the object first, which is as good. */
+    private static void createUnlessPresent(Runnable create) {
+        try {
+            create.run();
+        } catch (KubernetesClientException e) {
+            if (e.getCode() != HTTP_CONFLICT) {
+                throw e;
+            }
+        }
     }
 
     /**
