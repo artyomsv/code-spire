@@ -1011,6 +1011,10 @@ self_test() {
         'runWorker.runs.quota.pods is empty' \
         --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
         --set runWorker.runs.quota.pods= || broken=1
+    refuses "a quota raised by an unescaped --set (a nested map)" \
+        'runWorker.runs.quota has the key "limits"' \
+        --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
+        --set runWorker.runs.quota.limits.cpu=24 || broken=1
     refuses "an unknown seal node canary" \
         'runWorker.sealNodeCanary is "TEST-bad"' \
         --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \

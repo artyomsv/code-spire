@@ -230,6 +230,8 @@ runWorker:
     # render. Sized for reviewConcurrency 2: one unit at its limits is about 4 CPUs and 4.8 GiB (unit pod
     # 2.5 CPUs / 4.5 GiB, proxy pod 1.5 CPUs / 320 MiB), and the run worker's self-check adds four small
     # pods (0.5 CPU / 256 MiB each at their limits) at every start. Raise the quota with reviewConcurrency.
+    # Raise a key in a values file, or escape its dot: --set 'runWorker.runs.quota.limits\.cpu=24'. Any other
+    # key fails the render (an unescaped --set of quota.limits.cpu makes a nested map "limits").
     quota:
       pods: "10"
       requests.cpu: "2"

@@ -45,7 +45,13 @@ metadata:
 spec:
   hard:
     {{- $quota := .Values.runWorker.runs.quota | default dict }}
-    {{- range $key := list "pods" "requests.cpu" "requests.memory" "limits.cpu" "limits.memory" }}
+    {{- $keys := list "pods" "requests.cpu" "requests.memory" "limits.cpu" "limits.memory" }}
+    {{- range $key, $_ := $quota }}
+    {{- if not (has $key $keys) }}
+    {{- fail (printf "runWorker.runs.quota has the key %q, which is not one of pods, requests.cpu, requests.memory, limits.cpu and limits.memory. A --set of runWorker.runs.quota.limits.cpu makes a nested map and leaves limits.cpu unchanged: escape the dot (--set 'runWorker.runs.quota.limits\\.cpu=24') or use a values file." $key) }}
+    {{- end }}
+    {{- end }}
+    {{- range $key := $keys }}
     {{- $value := index $quota $key | default "" | toString }}
     {{- if not $value }}
     {{- fail (printf "runWorker.runs.quota.%s is empty; the run namespace's quota needs every one of pods, requests.cpu, requests.memory, limits.cpu and limits.memory (see values.yaml)." $key) }}
