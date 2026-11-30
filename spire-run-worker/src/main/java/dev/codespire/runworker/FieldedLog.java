@@ -19,13 +19,25 @@ final class FieldedLog {
     }
 
     static void warn(Logger log, String message, Map<String, String> fields) {
+        write(log, Logger.Level.WARN, message, fields);
+    }
+
+    static void error(Logger log, String message, Map<String, String> fields) {
+        write(log, Logger.Level.ERROR, message, fields);
+    }
+
+    static void info(Logger log, String message, Map<String, String> fields) {
+        write(log, Logger.Level.INFO, message, fields);
+    }
+
+    private static void write(Logger log, Logger.Level level, String message, Map<String, String> fields) {
         Map<String, Object> previous = new HashMap<>();
         for (Map.Entry<String, String> field : fields.entrySet()) {
             previous.put(field.getKey(), MDC.get(field.getKey()));
             MDC.put(field.getKey(), field.getValue());
         }
         try {
-            log.warn(message);
+            log.log(level, message);
         } finally {
             previous.forEach((key, value) -> {
                 if (value == null) {

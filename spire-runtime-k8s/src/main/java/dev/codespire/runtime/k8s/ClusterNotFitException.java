@@ -23,7 +23,8 @@ public final class ClusterNotFitException extends RuntimeException {
 
     private final String detail;
 
-    ClusterNotFitException(String reason, String detail) {
+    /** Public so the worker's startup check can be tested with a refusal of each reason; the arm alone throws it. */
+    public ClusterNotFitException(String reason, String detail) {
         super(reason + ": " + detail, null, false, true);
         this.reason = reason;
         this.detail = detail;

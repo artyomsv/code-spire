@@ -109,6 +109,13 @@ spire:
       # The worker's own namespace and pod IP, from the downward API.
       own-namespace: ${SPIRE_RUN_POD_NAMESPACE:}
       pod-ip: ${SPIRE_RUN_POD_IP:}
+      # The cluster self-check (KubernetesStartupCheck): before the worker takes a run, it proves the cluster
+      # enforces NetworkPolicy and the worker holds exactly its Role, and refuses startup otherwise. enforce is
+      # the default; skip is for a worker outside the cluster in development, and the chart never sets it.
+      self-check:
+        mode: ${SPIRE_RUN_K8S_SELF_CHECK:enforce}
+        # The run worker pod's own labels, as the chart sets them: the probes reach its canary by them.
+        worker-labels: ${SPIRE_RUN_K8S_SELF_CHECK_WORKER_LABELS:app.kubernetes.io/name=spire,app.kubernetes.io/component=run-worker}
       seal:
         # The worker listens here as the seal's canary: every unit pod must fail to reach it.
         canary-port: ${SPIRE_RUN_K8S_SEAL_CANARY_PORT:34084}

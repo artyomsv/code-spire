@@ -3,6 +3,7 @@ package dev.codespire.runworker;
 import dev.codespire.runtime.RuntimeType;
 import io.quarkus.runtime.StartupEvent;
 import jakarta.annotation.PreDestroy;
+import jakarta.annotation.Priority;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
@@ -31,6 +32,12 @@ public class SealCanaryListener {
 
     static final String PORT_VARIABLE = "SPIRE_RUN_K8S_SEAL_CANARY_PORT";
 
+    /**
+     * Lower than {@link KubernetesStartupCheck#PRIORITY}, so the canary listens before the cluster self-check probes
+     * it; CDI notifies a lower priority value first.
+     */
+    static final int PRIORITY = KubernetesStartupCheck.PRIORITY - 10;
+
     private static final Duration ACCEPT_BACKOFF = Duration.ofMillis(100);
 
     @ConfigProperty(name = "spire.run.runtime")
@@ -41,7 +48,7 @@ public class SealCanaryListener {
 
     private volatile ServerSocket listener;
 
-    void start(@Observes StartupEvent event) {
+    void start(@Observes @Priority(PRIORITY) StartupEvent event) {
         if (WorkerRuntimes.selected(runtimeName.orElse(null)) != RuntimeType.KUBERNETES) {
             return;
         }

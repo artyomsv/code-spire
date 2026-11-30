@@ -139,17 +139,22 @@ public class KubernetesRuntimeSettings {
                 + " address. The run worker must run in a pod that uses the cluster's DNS.");
     }
 
-    /** {@code key=value} pairs, comma separated. */
     private Map<String, String> labels() {
+        return labels(dnsLabels.orElse(""), DNS_LABELS_VARIABLE,
+                "the cluster DNS pods' labels, such as k8s-app=kube-dns");
+    }
+
+    /** {@code key=value} pairs, comma separated; a pair that is not one is refused naming {@code variable}. */
+    static Map<String, String> labels(String pairs, String variable, String example) {
         Map<String, String> labels = new LinkedHashMap<>();
-        for (String pair : dnsLabels.orElse("").split(",")) {
+        for (String pair : pairs.split(",")) {
             if (pair.isBlank()) {
                 continue;
             }
             int equals = pair.indexOf('=');
             if (equals <= 0 || equals == pair.length() - 1) {
-                throw new IllegalStateException(DNS_LABELS_VARIABLE + " holds " + pair.strip() + ", which is not"
-                        + " key=value. Name the cluster DNS pods' labels, such as k8s-app=kube-dns.");
+                throw new IllegalStateException(variable + " holds " + pair.strip() + ", which is not"
+                        + " key=value. Name " + example + ".");
             }
             labels.put(pair.substring(0, equals).strip(), pair.substring(equals + 1).strip());
         }
