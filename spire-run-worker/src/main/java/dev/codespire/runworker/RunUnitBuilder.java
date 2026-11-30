@@ -250,7 +250,7 @@ public class RunUnitBuilder {
         RunUnitSpec unit = new RunUnitSpec(command.runId(), RunUnitContainers.init(command, scm, publisherImage),
                 RunUnitContainers.agent(command, adapter, invocation), publisher, enterprise.environment(), egress,
                 MEMORY_BYTES, NANO_CPUS, DISK_BYTES, Duration.ofSeconds(command.maxWallClockSeconds()));
-        return new BuiltUnit(credential.attachModelProxy(unit, modelProxyImage), java.util.Set.of());
+        return new BuiltUnit(credential.attachModelProxy(unit, modelProxyImage), credential.modelCallPaths());
     }
 
     /**
