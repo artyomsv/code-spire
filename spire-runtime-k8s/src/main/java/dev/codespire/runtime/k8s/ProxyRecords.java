@@ -43,7 +43,7 @@ final class ProxyRecords {
 
     /** The hosts the agent asked the egress proxy for; empty when the proxy pod is gone. */
     List<EgressAttempt> egress(String runId) {
-        return logOf(runId, ProxyPod.MODEL_PROXY).map(ProxyLogParser::parse).orElse(List.of());
+        return logOf(runId, ProxyPod.EGRESS_PROXY).map(ProxyLogParser::parse).orElse(List.of());
     }
 
     /** What the model proxy answered; {@link ModelProxyReport#NONE} when the proxy pod is gone. */
