@@ -199,6 +199,16 @@ runWorker:
   reviewConcurrency: 2
   # The port the run worker listens on as the seal's canary: every unit pod must fail to reach it.
   sealCanaryPort: 34084
+  # kubelet: each unit pod's seal also probes its own node's kubelet, a target that always listens. none:
+  # only for a network plugin that does not govern a pod's traffic to its own node; read deploy/README.md
+  # before choosing it. Any other value fails the render.
+  sealNodeCanary: kubelet
+  # How long the run worker may take to start, in seconds. Its HTTP port opens only after the cluster
+  # self-check returns, so a startup probe of this length holds the liveness probe off meanwhile. The rule:
+  #   startupSeconds >= JVM start (120) + SPIRE_RUN_K8S_UNIT_START_TIMEOUT (300) + SPIRE_RUN_K8S_SEAL_DEADLINE (60)
+  # because the self-check's probe pods are bounded by the start timeout plus the seal deadline. Raise it
+  # when either of those two is raised through extraEnv.
+  startupSeconds: 480
   extraEnv: []
   extraEnvFrom: []
   runs:
@@ -216,6 +226,16 @@ runWorker:
       # Extra blocks the proxy pod may never reach (pods or nodes on public addresses).
       deniedCidrs: []
     requests: {cpu: 250m, memory: 1Gi}
+    # The run namespace's hard limits (a ResourceQuota). Every key is required; an empty one fails the
+    # render. Sized for reviewConcurrency 2: one unit at its limits is about 4 CPUs and 4.8 GiB (unit pod
+    # 2.5 CPUs / 4.5 GiB, proxy pod 1.5 CPUs / 320 MiB), and the run worker's self-check adds four small
+    # pods (0.5 CPU / 256 MiB each at their limits) at every start. Raise the quota with reviewConcurrency.
+    quota:
+      pods: "10"
+      requests.cpu: "2"
+      requests.memory: 4Gi
+      limits.cpu: "12"
+      limits.memory: 12Gi
   # The unit images. Empty means <image.registry>/<name>:<image.tag, or the chart's appVersion>. A set
   # value is used as given, and must carry a version tag or a digest.
   images:

@@ -3,6 +3,34 @@ The run worker: places run units as pods in the run namespace. Holds the master 
 each command's machine-account and harness credentials (ADR-015). Its ServiceAccount token is the one
 credential in the cluster that may create pods; the Role is in run-worker-rbac.yaml.
 */}}
+{{- /*
+The run worker pod's own labels. One source for the pod template and for
+SPIRE_RUN_K8S_SELF_CHECK_WORKER_LABELS: the self-check's probes reach the worker's canary by these labels, so a
+drift between the two makes every start fail canary_unreachable. tests/render.sh compares them in the render.
+*/ -}}
+{{- define "spire.runWorker.podLabels" -}}
+app.kubernetes.io/name: spire
+app.kubernetes.io/component: run-worker
+{{- end -}}
+{{- define "spire.runWorker.podLabelList" -}}
+{{- $pairs := list -}}
+{{- range $key, $value := fromYaml (include "spire.runWorker.podLabels" .) -}}
+{{- $pairs = append $pairs (printf "%s=%s" $key $value) -}}
+{{- end -}}
+{{- join "," $pairs -}}
+{{- end -}}
+{{- /*
+How long the run worker may take to start, in seconds (values.yaml says how the default is sized). Its HTTP
+port opens only after the cluster self-check returns, so the startup probe holds the liveness probe off this
+long.
+*/ -}}
+{{- define "spire.runWorker.startupSeconds" -}}
+{{- $seconds := .Values.runWorker.startupSeconds | default 0 | int -}}
+{{- if lt $seconds 1 -}}
+{{- fail (printf "runWorker.startupSeconds is %v; name how many seconds the run worker may take to start (see values.yaml)." .Values.runWorker.startupSeconds) -}}
+{{- end -}}
+{{- $seconds -}}
+{{- end -}}
 {{- define "spire.runWorker.env" -}}
 {{ include "spire.commonEnv" . }}
 - name: QUARKUS_DATASOURCE_USERNAME
@@ -41,6 +69,13 @@ credential in the cluster that may create pods; the Role is in run-worker-rbac.y
       fieldPath: metadata.namespace
 - name: SPIRE_RUN_K8S_SEAL_CANARY_PORT
   value: {{ .Values.runWorker.sealCanaryPort | quote }}
+{{- if not (has .Values.runWorker.sealNodeCanary (list "kubelet" "none")) }}
+{{- fail (printf "runWorker.sealNodeCanary is %q; it must be kubelet (the default) or none (read deploy/README.md before choosing none)." (toString .Values.runWorker.sealNodeCanary)) }}
+{{- end }}
+- name: SPIRE_RUN_K8S_SEAL_NODE_CANARY
+  value: {{ .Values.runWorker.sealNodeCanary | quote }}
+- name: SPIRE_RUN_K8S_SELF_CHECK_WORKER_LABELS
+  value: {{ include "spire.runWorker.podLabelList" . | quote }}
 - name: SPIRE_RUN_K8S_DNS_NAMESPACE
   value: {{ .Values.runWorker.runs.dns.namespace | quote }}
 {{- $dnsLabels := list }}
@@ -96,8 +131,7 @@ spec:
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: spire
-        app.kubernetes.io/component: run-worker
+        {{- include "spire.runWorker.podLabels" . | nindent 8 }}
     spec:
       serviceAccountName: spire-run-worker
       automountServiceAccountToken: true
@@ -117,6 +151,13 @@ spec:
             {{- toYaml . | nindent 12 }}
           {{- end }}
           {{- include "spire.probes" . | nindent 10 }}
+          # Holds the liveness probe off while the self-check runs; it allows runWorker.startupSeconds.
+          startupProbe:
+            httpGet:
+              path: /q/health/live
+              port: http
+            periodSeconds: 10
+            failureThreshold: {{ div (add (include "spire.runWorker.startupSeconds" . | int) 9) 10 }}
           {{- include "spire.securityContext" . | nindent 10 }}
           resources:
             {{- toYaml .Values.resources.services | nindent 12 }}

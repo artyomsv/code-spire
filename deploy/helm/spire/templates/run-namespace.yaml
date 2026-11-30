@@ -29,4 +29,27 @@ spec:
   policyTypes:
     - Ingress
     - Egress
+{{- /*
+The run namespace's hard limits, so a unit that hangs or a burst of reviews cannot take the cluster. Every key
+must be set: an empty one fails the render rather than leaving that resource unbounded.
+*/}}
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: spire-run-units
+  namespace: {{ include "spire.runNamespace" . }}
+  labels:
+    {{- include "spire.labels" . | nindent 4 }}
+    app.kubernetes.io/component: run-units
+spec:
+  hard:
+    {{- $quota := .Values.runWorker.runs.quota | default dict }}
+    {{- range $key := list "pods" "requests.cpu" "requests.memory" "limits.cpu" "limits.memory" }}
+    {{- $value := index $quota $key | default "" | toString }}
+    {{- if not $value }}
+    {{- fail (printf "runWorker.runs.quota.%s is empty; the run namespace's quota needs every one of pods, requests.cpu, requests.memory, limits.cpu and limits.memory (see values.yaml)." $key) }}
+    {{- end }}
+    {{ $key }}: {{ $value | quote }}
+    {{- end }}
 {{- end }}

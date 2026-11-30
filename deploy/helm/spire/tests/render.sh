@@ -20,6 +20,12 @@ FAILED=0
 pass() { printf '  PASS  %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; FAILED=1; }
 
+# `grep -q` with the input read to the end. Under pipefail, `printf "$render" | grep -q x` can read as
+# "no match": grep -q exits at the first match, the writer of a large render gets SIGPIPE, and the
+# pipeline's status is the writer's (seen once: "name: seal-canary missing from spire-run-worker").
+# Every piped match in this file goes through here; never pipe into `grep -q`.
+matches() { grep "$@" >/dev/null; }
+
 # render <values-file> [extra helm args...]
 # RENDER_CHART renders a copy of the chart instead (the appVersion check edits one); values still come
 # from the real chart.
@@ -45,11 +51,11 @@ deployment() {   # deployment <rendered> <name>
 }
 
 present() {   # present <rendered> <deployment> <needle>
-    if deployment "$1" "$2" | grep -q -- "$3"; then pass "$3 present on $2"; else fail "$3 missing from $2"; fi
+    if deployment "$1" "$2" | matches -- "$3"; then pass "$3 present on $2"; else fail "$3 missing from $2"; fi
 }
 
 absent() {    # absent <rendered> <deployment> <needle>
-    if deployment "$1" "$2" | grep -q -- "$3"; then fail "$3 must NOT reach $2"; else pass "$3 absent from $2"; fi
+    if deployment "$1" "$2" | matches -- "$3"; then fail "$3 must NOT reach $2"; else pass "$3 absent from $2"; fi
 }
 
 # One rendered object of any kind, by its metadata name (indented two spaces, so a container or port
@@ -104,7 +110,7 @@ only_ui_external() {   # only_ui_external <rendered> <label>
 check_manifests() {
     local out
     out="$(render values-simple.yaml)"
-    if printf '%s' "$out" | grep -q '^Error'; then
+    if printf '%s' "$out" | matches '^Error'; then
         fail "helm template failed: $(printf '%s' "$out" | head -3)"
         return
     fi
@@ -151,7 +157,7 @@ check_manifests() {
     local bare rc
     bare="$(helm template spire "$CHART" -f "$CHART/values-simple.yaml" 2>&1)"
     rc=$?
-    if [ "$rc" -ne 0 ] && printf '%s' "$bare" | grep -q 'is required'; then
+    if [ "$rc" -ne 0 ] && printf '%s' "$bare" | matches 'is required'; then
         pass "the chart refuses to render without its required values"
     else
         fail "the chart rendered with NO secret names or trusted proxies (exit $rc) — something has a default"
@@ -169,17 +175,17 @@ check_any_cluster() {
     # 9 — the defaults render today's dashboard Service and today's password references.
     out="$(render values-simple.yaml)"
     svc="$(object "$out" Service spire-ui)"
-    if printf '%s\n' "$svc" | grep -qx '  type: ClusterIP'; then
+    if printf '%s\n' "$svc" | matches -x '  type: ClusterIP'; then
         pass "spire-ui Service is ClusterIP by default"
     else
         fail "spire-ui Service is not ClusterIP by default: $(printf '%s\n' "$svc" | grep 'type:')"
     fi
-    if printf '%s' "$out" | grep -q 'loadBalancerSourceRanges'; then
+    if printf '%s' "$out" | matches 'loadBalancerSourceRanges'; then
         fail "the default render has loadBalancerSourceRanges"
     else
         pass "the default render has no loadBalancerSourceRanges"
     fi
-    if printf '%s' "$out" | grep -q 'storageClassName'; then
+    if printf '%s' "$out" | matches 'storageClassName'; then
         fail "the default render names a storage class; empty must mean the cluster default"
     else
         pass "the default render names no storage class"
@@ -216,21 +222,21 @@ check_any_cluster() {
         --set 'ui.service.loadBalancerSourceRanges={192.0.2.0/24}' \
         --set ui.service.annotations.TEST-annotation=TEST)"
     svc="$(object "$out" Service spire-ui)"
-    if printf '%s\n' "$svc" | grep -qx '  type: LoadBalancer' \
-        && printf '%s\n' "$svc" | grep -A1 -x '  loadBalancerSourceRanges:' | grep -qx '    - 192.0.2.0/24' \
-        && printf '%s\n' "$svc" | grep -qx '    TEST-annotation: TEST'; then
+    if printf '%s\n' "$svc" | matches -x '  type: LoadBalancer' \
+        && printf '%s\n' "$svc" | grep -A1 -x '  loadBalancerSourceRanges:' | matches -x '    - 192.0.2.0/24' \
+        && printf '%s\n' "$svc" | matches -x '    TEST-annotation: TEST'; then
         pass "ui.service LoadBalancer renders its type, source ranges and annotations"
     else
         fail "ui.service LoadBalancer did not render type, ranges and annotations: $svc"
     fi
-    if external_services "$out" | grep -qx 'spire-ui'; then
+    if external_services "$out" | matches -x 'spire-ui'; then
         pass "spire-ui is seen as external when its type is LoadBalancer"
     else
         fail "external_services does not see a LoadBalancer spire-ui, so check 5 is blind"
     fi
     only_ui_external "$out" "spire-ui as LoadBalancer"
     out="$(render values-simple.yaml --set 'ui.service.loadBalancerSourceRanges={192.0.2.0/24}')"
-    if printf '%s' "$out" | grep -q 'loadBalancerSourceRanges'; then
+    if printf '%s' "$out" | matches 'loadBalancerSourceRanges'; then
         fail "loadBalancerSourceRanges rendered on a ClusterIP Service"
     else
         pass "loadBalancerSourceRanges renders only for a LoadBalancer"
@@ -282,8 +288,8 @@ check_any_cluster() {
 
     # 15 — the storage classes reach their PVC.
     out="$(render values-simple.yaml --set kafka.storageClass=TEST-kafka-sc --set postgres.storageClass=TEST-pg-sc)"
-    if object "$out" StatefulSet spire-redpanda | grep -qx '        storageClassName: "TEST-kafka-sc"' \
-        && object "$out" StatefulSet spire-postgres | grep -qx '        storageClassName: "TEST-pg-sc"'; then
+    if object "$out" StatefulSet spire-redpanda | matches -x '        storageClassName: "TEST-kafka-sc"' \
+        && object "$out" StatefulSet spire-postgres | matches -x '        storageClassName: "TEST-pg-sc"'; then
         pass "kafka.storageClass and postgres.storageClass reach their PVCs"
     else
         fail "a storage class did not reach its PVC"
@@ -299,12 +305,12 @@ check_any_cluster() {
         return
     fi
     pass "the CloudNativePG example renders with no --set"
-    if printf '%s' "$cnpg" | grep -q 'name: spire-gateway-role'; then
+    if printf '%s' "$cnpg" | matches 'name: spire-gateway-role'; then
         fail "the CloudNativePG example renders the gateway-role Job; its owner cannot CREATE ROLE"
     else
         pass "the CloudNativePG example has no gateway-role Job"
     fi
-    if printf '%s\n' "$cnpg" | grep -qx 'kind: Ingress'; then
+    if printf '%s\n' "$cnpg" | matches -x 'kind: Ingress'; then
         fail "the CloudNativePG example renders an Ingress"
     else
         pass "the CloudNativePG example has no Ingress"
@@ -314,7 +320,7 @@ check_any_cluster() {
     else
         fail "the CloudNativePG example has no Redpanda StatefulSet"
     fi
-    if [ -z "$(object "$cnpg" StatefulSet spire-postgres)" ] && ! printf '%s' "$cnpg" | grep -q 'spire-keycloak'; then
+    if [ -z "$(object "$cnpg" StatefulSet spire-postgres)" ] && ! printf '%s' "$cnpg" | matches 'spire-keycloak'; then
         pass "the CloudNativePG example bundles neither Postgres nor Keycloak"
     else
         fail "the CloudNativePG example bundles Postgres or Keycloak"
@@ -331,7 +337,7 @@ check_first_install() {
     out="$(render values-simple.yaml)"
     ui="$(deployment "$out" spire-ui)"
     for svc in orchestrator gateway worker; do
-        if printf '%s\n' "$ui" | grep -Eq "value: http://spire-$svc\.\\\$\(SPIRE_POD_NAMESPACE\)\.svc\.[a-z0-9.-]+:8080\$"; then
+        if printf '%s\n' "$ui" | matches -E "value: http://spire-$svc\.\\\$\(SPIRE_POD_NAMESPACE\)\.svc\.[a-z0-9.-]+:8080\$"; then
             pass "the dashboard proxy addresses spire-$svc by fully qualified name"
         else
             fail "the dashboard proxy addresses spire-$svc by a short name nginx's resolver cannot find"
@@ -339,7 +345,7 @@ check_first_install() {
     done
     for pair in postgres:999 redpanda:101; do
         pod="$(object "$out" StatefulSet "spire-${pair%%:*}")"
-        if printf '%s\n' "$pod" | grep -q "fsGroup: ${pair##*:}\$"; then
+        if printf '%s\n' "$pod" | matches "fsGroup: ${pair##*:}\$"; then
             pass "spire-${pair%%:*} owns its volume (fsGroup ${pair##*:})"
         else
             fail "spire-${pair%%:*} has no fsGroup ${pair##*:}: a root-owned volume stops it"
@@ -380,14 +386,14 @@ check_repo_config() {
     # not silently omitted.
     local prefix
     for prefix in '/webhooks' '/api' '/gw' '/wk'; do
-        if printf '%s' "$conf" | grep -q "location $prefix"; then
+        if printf '%s' "$conf" | matches "location $prefix"; then
             pass "nginx routes $prefix"
         else
             fail "nginx does not route $prefix"
         fi
     done
 
-    if printf '%s' "$conf" | grep -q 'X-Forwarded-Proto \$scheme'; then
+    if printf '%s' "$conf" | matches 'X-Forwarded-Proto \$scheme'; then
         fail 'nginx derives X-Forwarded-Proto from $scheme, clobbering an upstream TLS terminator'
     else
         pass 'X-Forwarded-Proto passes an upstream value through'
@@ -420,7 +426,7 @@ check_repo_config() {
         'X-Forwarded-For $proxy_add_x_forwarded_for' \
         'Upgrade $http_upgrade' \
         'Connection $spire_conn'; do
-        if printf '%s\n' "$set_here" | grep -qxF "proxy_set_header $header"; then
+        if printf '%s\n' "$set_here" | matches -xF "proxy_set_header $header"; then
             pass "the server block sets $header"
         else
             fail "the server block does not set '$header' — every location inherits that gap"
@@ -443,7 +449,7 @@ check_repo_config() {
     # 80 alone.
     local host_map conn_map
     host_map="$(printf '%s' "$conf" | sed -n '/^map \$spire_pinned_host \$spire_host {/,/^}/p')"
-    if printf '%s' "$host_map" | grep -qF '$http_host;'; then
+    if printf '%s' "$host_map" | matches -F '$http_host;'; then
         pass 'an unpinned Host is forwarded with its port'
     else
         fail 'an unpinned Host is not forwarded with its port — the callback would drop it'
@@ -452,7 +458,7 @@ check_repo_config() {
     # Connection is answered per request. A literal "upgrade" on the server block would be sent on
     # EVERY request, /webhooks and /wk included, telling them to switch protocols for nothing.
     conn_map="$(printf '%s' "$conf" | sed -n '/^map \$http_upgrade \$spire_conn {/,/^}/p')"
-    if printf '%s' "$conn_map" | grep -q 'default upgrade;' && printf '%s' "$conn_map" | grep -q 'close;'; then
+    if printf '%s' "$conn_map" | matches 'default upgrade;' && printf '%s' "$conn_map" | matches 'close;'; then
         pass 'Connection upgrades only when the request does'
     else
         fail 'Connection is not mapped from $http_upgrade — a literal would reach every request'
@@ -529,35 +535,35 @@ check_run_rbac() {   # check_run_rbac <rendered with the run worker on>
         fail "the run worker's Role rules differ from the spec's table. Got: $(printf '%s' "$rules" | tr '\n' ' ') Want: $(printf '%s' "$want" | tr '\n' ' ')"
     fi
     for res in pods/exec pods/attach pods/portforward; do
-        if printf '%s\n' "$rules" | grep -q "$res"; then
+        if printf '%s\n' "$rules" | matches "$res"; then
             fail "the run worker's Role grants $res"
         else
             pass "the run worker's Role has no $res"
         fi
     done
-    if printf '%s\n' "$rules" | grep -Eq '\|secrets=.*(get|list|watch)'; then
+    if printf '%s\n' "$rules" | matches -E '\|secrets=.*(get|list|watch)'; then
         fail "the run worker's Role may read secrets (get, list or watch)"
     else
         pass "the run worker's Role cannot get, list or watch secrets"
     fi
-    if printf '%s\n' "$rules" | grep -Eq '\|networkpolicies=.*patch'; then
+    if printf '%s\n' "$rules" | matches -E '\|networkpolicies=.*patch'; then
         fail "the run worker's Role may patch networkpolicies"
     else
         pass "the run worker's Role cannot patch networkpolicies"
     fi
-    if printf '%s\n' "$role" | grep -qx "  namespace: $RUN_NS" \
-        && printf '%s\n' "$binding" | grep -qx "  namespace: $RUN_NS"; then
+    if printf '%s\n' "$role" | matches -x "  namespace: $RUN_NS" \
+        && printf '%s\n' "$binding" | matches -x "  namespace: $RUN_NS"; then
         pass "the Role and its RoleBinding are in the run namespace"
     else
         fail "the Role or the RoleBinding is not in the run namespace $RUN_NS"
     fi
-    if printf '%s\n' "$binding" | grep -qx "    namespace: $RELEASE_NS" \
-        && printf '%s\n' "$binding" | grep -qx '    name: spire-run-worker'; then
+    if printf '%s\n' "$binding" | matches -x "    namespace: $RELEASE_NS" \
+        && printf '%s\n' "$binding" | matches -x '    name: spire-run-worker'; then
         pass "the RoleBinding names the run worker's ServiceAccount in the release namespace"
     else
         fail "the RoleBinding does not name ServiceAccount spire-run-worker in $RELEASE_NS"
     fi
-    if printf '%s\n' "$out" | grep -Eq '^kind: Cluster(Role|RoleBinding)$'; then
+    if printf '%s\n' "$out" | matches -E '^kind: Cluster(Role|RoleBinding)$'; then
         fail "a ClusterRole or ClusterRoleBinding is rendered; the run worker's rights are one namespace's"
     else
         pass "no ClusterRole and no ClusterRoleBinding"
@@ -567,22 +573,119 @@ check_run_rbac() {   # check_run_rbac <rendered with the run worker on>
 check_run_namespace() {   # check_run_namespace <rendered with the run worker on>
     local out="$1" ns np
     ns="$(object "$out" Namespace "$RUN_NS")"
-    if printf '%s\n' "$ns" | grep -qx '    pod-security.kubernetes.io/enforce: restricted'; then
+    if printf '%s\n' "$ns" | matches -x '    pod-security.kubernetes.io/enforce: restricted'; then
         pass "the run namespace enforces the restricted Pod Security level"
     else
         fail "the run namespace does not carry pod-security.kubernetes.io/enforce: restricted"
     fi
     np="$(object "$out" NetworkPolicy default-deny)"
-    if printf '%s\n' "$np" | grep -qx "  namespace: $RUN_NS" && printf '%s\n' "$np" | grep -qx '  podSelector: {}'; then
+    if printf '%s\n' "$np" | matches -x "  namespace: $RUN_NS" && printf '%s\n' "$np" | matches -x '  podSelector: {}'; then
         pass "default-deny selects every pod of the run namespace"
     else
         fail "default-deny does not select every pod of $RUN_NS"
     fi
-    if printf '%s\n' "$np" | grep -qx '    - Ingress' && printf '%s\n' "$np" | grep -qx '    - Egress' \
-        && ! printf '%s\n' "$np" | grep -Eq '^  (ingress|egress):'; then
+    if printf '%s\n' "$np" | matches -x '    - Ingress' && printf '%s\n' "$np" | matches -x '    - Egress' \
+        && ! printf '%s\n' "$np" | matches -E '^  (ingress|egress):'; then
         pass "default-deny covers both directions and allows nothing"
     else
         fail "default-deny allows something, or does not cover both directions"
+    fi
+    local quota key
+    quota="$(object "$out" ResourceQuota spire-run-units)"
+    if printf '%s\n' "$quota" | matches -x "  namespace: $RUN_NS"; then
+        pass "the ResourceQuota spire-run-units is in the run namespace"
+    else
+        fail "no ResourceQuota spire-run-units in the run namespace $RUN_NS"
+    fi
+    for key in pods requests.cpu requests.memory limits.cpu limits.memory; do
+        if printf '%s\n' "$quota" | matches -Ex "    ${key//./\\.}: \"[^\"]+\""; then
+            pass "the run namespace's quota sets $key"
+        else
+            fail "the run namespace's quota lacks $key"
+        fi
+    done
+}
+
+# The value of one env entry of a Deployment, without its quotes.
+env_value() {   # env_value <rendered> <deployment> <env name>
+    deployment "$1" "$2" | grep -A1 -x -- " *- name: $3" | sed -n 's/^ *value: "\{0,1\}\([^"]*\)"\{0,1\}$/\1/p'
+}
+
+# The pod template's labels of a Deployment, one "key=value" per line, sorted.
+pod_labels() {   # pod_labels <rendered> <deployment>
+    deployment "$1" "$2" | awk '
+        /^  template:$/ { t = 1; next }
+        t && /^      labels:$/ { l = 1; next }
+        l && /^        [^ ]/ { line = substr($0, 9); sub(/: /, "=", line); gsub(/"/, "", line); print line; next }
+        { l = 0 }
+    ' | LC_ALL=C sort
+}
+
+# One field of the run worker's startup probe, empty when it is not set.
+startup_probe_field() {   # startup_probe_field <deployment text> <field>
+    printf '%s\n' "$1" | awk -v f="$2" '
+        /^ *startupProbe:$/ { p = 1; next }
+        p && /^          [^ ]/ { p = 0 }
+        p && $1 == (f ":") { print $2 }
+    '
+}
+
+# The run worker's JVM start, in seconds, before its self-check begins (an allowance, not a measurement).
+RUN_WORKER_JVM_START=120
+
+# A default of the run worker's own config, in seconds ("${VAR:300s}" in its application.yml).
+run_worker_default_seconds() {   # run_worker_default_seconds <variable>
+    sed -n "s/.*\${$1:\([0-9][0-9]*\)s}.*/\1/p" "$REPO/spire-run-worker/src/main/resources/application.yml" | head -1
+}
+
+# What the run worker's pod must hold for the Kubernetes arm's startup: the seal's node canary as the value
+# says, no self-check switch (the chart never skips it), the self-check's worker labels equal to the pod's own,
+# and a startup probe long enough for the self-check to finish before the liveness probe may kill the pod.
+check_run_worker_pod() {   # check_run_worker_pod <rendered with the run worker on>
+    local out="$1" dep got want
+    dep="$(deployment "$out" spire-run-worker)"
+    got="$(env_value "$out" spire-run-worker SPIRE_RUN_K8S_SEAL_NODE_CANARY)"
+    if [ "$got" = kubelet ]; then
+        pass "SPIRE_RUN_K8S_SEAL_NODE_CANARY is kubelet by default"
+    else
+        fail "SPIRE_RUN_K8S_SEAL_NODE_CANARY is '$got', expected kubelet"
+    fi
+    if printf '%s\n' "$dep" | matches -E '^ *- name: SPIRE_RUN_K8S_SELF_CHECK$'; then
+        fail "the chart sets SPIRE_RUN_K8S_SELF_CHECK on the run worker; it must never skip the self-check"
+    else
+        pass "the chart leaves SPIRE_RUN_K8S_SELF_CHECK unset (enforce)"
+    fi
+
+    got="$(env_value "$out" spire-run-worker SPIRE_RUN_K8S_SELF_CHECK_WORKER_LABELS | tr ',' '\n' | sed '/^$/d' | LC_ALL=C sort)"
+    want="$(pod_labels "$out" spire-run-worker)"
+    if [ -n "$want" ] && [ "$got" = "$want" ]; then
+        pass "SPIRE_RUN_K8S_SELF_CHECK_WORKER_LABELS equals the run worker pod's own labels"
+    else
+        fail "SPIRE_RUN_K8S_SELF_CHECK_WORKER_LABELS ($(printf '%s' "$got" | tr '\n' ' ')) differs from the run worker pod's labels ($(printf '%s' "$want" | tr '\n' ' '))"
+    fi
+
+    local period threshold delay budget seconds start deadline needed
+    period="$(startup_probe_field "$dep" periodSeconds)"
+    threshold="$(startup_probe_field "$dep" failureThreshold)"
+    delay="$(startup_probe_field "$dep" initialDelaySeconds)"
+    seconds="$(sed -n 's/^  startupSeconds: \([0-9][0-9]*\).*/\1/p' "${RENDER_CHART:-$CHART}/values.yaml")"
+    start="$(run_worker_default_seconds SPIRE_RUN_K8S_UNIT_START_TIMEOUT)"
+    deadline="$(run_worker_default_seconds SPIRE_RUN_K8S_SEAL_DEADLINE)"
+    if [ -z "$period" ] || [ -z "$threshold" ] || [ -z "$seconds" ] || [ -z "$start" ] || [ -z "$deadline" ]; then
+        fail "the startup probe budget could not be read (period '$period', threshold '$threshold', startupSeconds '$seconds', start timeout '$start', seal deadline '$deadline')"
+        return
+    fi
+    budget=$(( ${delay:-0} + period * threshold ))
+    if [ "$budget" -ge "$seconds" ]; then
+        pass "the run worker's startup probe allows $budget s, at least runWorker.startupSeconds ($seconds)"
+    else
+        fail "the run worker's startup probe allows $budget s, less than runWorker.startupSeconds ($seconds)"
+    fi
+    needed=$(( RUN_WORKER_JVM_START + start + deadline ))
+    if [ "$budget" -ge "$needed" ]; then
+        pass "the startup probe covers the JVM start, the unit start timeout and the seal deadline ($needed s)"
+    else
+        fail "the startup probe allows $budget s, less than the self-check needs: $RUN_WORKER_JVM_START + $start + $deadline = $needed s"
     fi
 }
 
@@ -591,7 +694,7 @@ check_run_images() {   # check_run_images <rendered> <expected tag>
     local var line
     for var in SPIRE_PUBLISHER_IMAGE SPIRE_RUN_CREDENTIAL_PROXY_IMAGE SPIRE_RUN_EGRESS_IMAGE; do
         line="$(deployment "$1" spire-run-worker | grep -A1 -- "name: $var\$" | grep 'value:')"
-        if printf '%s\n' "$line" | grep -q ":$2\"\$"; then
+        if printf '%s\n' "$line" | matches ":$2\"\$"; then
             pass "$var ends with the chart's appVersion"
         else
             fail "$var does not end with the chart's appVersion $2: $line"
@@ -620,10 +723,15 @@ check_no_harness_names() {   # reads the templates of ${RENDER_CHART:-$CHART}
 check_run_off() {
     local out
     out="$(render values-simple.yaml --set runWorker.runs.namespace="$RUN_NS")"
-    if printf '%s' "$out" | grep -Eqi 'run-worker|SPIRE_RUN_RUNTIME|'"$RUN_NS"; then
+    if printf '%s' "$out" | matches -Ei 'run-worker|SPIRE_RUN_RUNTIME|'"$RUN_NS"; then
         fail "the run worker or its namespace is rendered with runWorker.enabled false"
     else
         pass "runWorker.enabled false renders nothing of the run worker"
+    fi
+    if printf '%s' "$out" | matches -E '^kind: ResourceQuota$'; then
+        fail "a ResourceQuota is rendered with the run worker off"
+    else
+        pass "runWorker.enabled false renders no ResourceQuota"
     fi
 }
 
@@ -634,12 +742,13 @@ check_run_worker() {
     check_run_off
 
     out="$(run_on)"
-    if printf '%s' "$out" | grep -q '^Error'; then
+    if printf '%s' "$out" | matches '^Error'; then
         fail "the run worker does not render: $(printf '%s' "$out" | grep Error | head -2)"
         return
     fi
     check_run_rbac "$out"
     check_run_namespace "$out"
+    check_run_worker_pod "$out"
     present "$out" spire-run-worker 'name: SPIRE_RUN_POD_IP'
     present "$out" spire-run-worker 'fieldPath: status.podIP'
     present "$out" spire-run-worker 'fieldPath: metadata.namespace'
@@ -669,7 +778,7 @@ check_run_worker() {
     # A pinned digest and a tag of the operator's own render; the refusals are in self_test.
     out="$(run_on --set runWorker.images.publisher=TEST-registry:5000/spire-publisher@sha256:0000000000000000000000000000000000000000000000000000000000000000 \
         --set runWorker.images.modelProxy=TEST-registry:5000/spire-model-proxy:1.2.3)"
-    if printf '%s' "$out" | grep -q '^Error'; then
+    if printf '%s' "$out" | matches '^Error'; then
         fail "a digest and a version tag, behind a registry port, were refused: $(printf '%s' "$out" | grep Error | head -1)"
     else
         pass "a digest and a version tag are accepted as unit images"
@@ -679,8 +788,8 @@ check_run_worker() {
     out="$(run_on --set factory.agentImages.test-harness=TEST-registry/test-agent:1)"
     cm="$(object "$out" ConfigMap spire-config)"
     orch="$(deployment "$out" spire-orchestrator)"
-    if printf '%s\n' "$cm" | grep -qx '  SPIRE_FACTORY_AGENT_IMAGE_TEST_HARNESS: "TEST-registry/test-agent:1"' \
-        && printf '%s\n' "$orch" | grep -q 'name: SPIRE_FACTORY_AGENT_IMAGE_TEST_HARNESS'; then
+    if printf '%s\n' "$cm" | matches -x '  SPIRE_FACTORY_AGENT_IMAGE_TEST_HARNESS: "TEST-registry/test-agent:1"' \
+        && printf '%s\n' "$orch" | matches 'name: SPIRE_FACTORY_AGENT_IMAGE_TEST_HARNESS'; then
         pass "factory.agentImages reaches the ConfigMap and the orchestrator as SPIRE_FACTORY_AGENT_IMAGE_<NAME>"
     else
         fail "factory.agentImages did not render SPIRE_FACTORY_AGENT_IMAGE_TEST_HARNESS on the ConfigMap and the orchestrator"
@@ -702,7 +811,7 @@ self_test() {
 
     # Break 1: hand the gateway the master keyset.
     local out; out="$(render values-simple.yaml --set gateway.giveMasterKeyset=true)"
-    if deployment "$out" spire-gateway | grep -q 'SPIRE_ENCRYPTION_KEYSET'; then
+    if deployment "$out" spire-gateway | matches 'SPIRE_ENCRYPTION_KEYSET'; then
         pass "self-test: check 1 has something to catch (the broken shape renders)"
         FAILED=0
         absent "$out" spire-gateway SPIRE_ENCRYPTION_KEYSET >/dev/null 2>&1
@@ -791,7 +900,7 @@ self_test() {
     out="$(printf '%s' "$out" | awk 'BEGIN { RS = "\n---\n"; ORS = "\n---\n" }
         /\nkind: Service\n/ && /\n  name: spire-orchestrator\n/ { sub(/\n  type: ClusterIP\n/, "\n  type: NodePort\n") }
         { print }')"
-    if external_services "$out" | grep -qx 'spire-orchestrator'; then
+    if external_services "$out" | matches -x 'spire-orchestrator'; then
         FAILED=0; only_ui_external "$out" "self-test" >/dev/null 2>&1
         if [ "$FAILED" -ne 0 ]; then
             pass "self-test: check 5 catches an external Service other than spire-ui"
@@ -898,6 +1007,18 @@ self_test() {
     refuses "an agent image key that is not a harness name" \
         'factory.agentImages has the key "1bad"' \
         --set factory.agentImages.1bad=TEST-registry/test-agent:1 || broken=1
+    refuses "an empty quota key" \
+        'runWorker.runs.quota.pods is empty' \
+        --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
+        --set runWorker.runs.quota.pods= || broken=1
+    refuses "an unknown seal node canary" \
+        'runWorker.sealNodeCanary is "TEST-bad"' \
+        --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
+        --set runWorker.sealNodeCanary=TEST-bad || broken=1
+    refuses "a startup time of zero" \
+        'runWorker.startupSeconds is 0' \
+        --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
+        --set runWorker.startupSeconds=0 || broken=1
 
     # The run worker's assertions each catch their own break. A mutated copy of the chart is rendered
     # and the check must fail with ITS message: a render that failed for another reason proves nothing.
@@ -928,6 +1049,25 @@ self_test() {
         '1i # test claude-code' || broken=1
     breaks "a run worker that ignores its switch" check_run_off 'with runWorker.enabled false' templates/run-worker.yaml \
         's/{{- if \.Values\.runWorker\.enabled }}/{{- if true }}/' || broken=1
+    breaks "a quota that ignores the switch" check_run_off 'ResourceQuota is rendered' "$ns" \
+        's/{{- if \.Values\.runWorker\.enabled }}/{{- if true }}/' || broken=1
+    breaks "a quota without limits.memory" check_run_namespace 'quota lacks limits\.memory' "$ns" \
+        's/ "limits\.memory" }}/ }}/' || broken=1
+    breaks "a quota in another namespace" check_run_namespace 'no ResourceQuota spire-run-units' "$ns" \
+        '/name: spire-run-units/{n;s/namespace: .*/namespace: default/}' || broken=1
+    local rw=templates/run-worker.yaml
+    breaks "a node canary that ignores its value" check_run_worker_pod 'SEAL_NODE_CANARY is' "$rw" \
+        's/value: {{ \.Values\.runWorker\.sealNodeCanary | quote }}/value: "none"/' || broken=1
+    breaks "a chart that skips the self-check" check_run_worker_pod 'sets SPIRE_RUN_K8S_SELF_CHECK' "$rw" \
+        's/^- name: SPIRE_RUN_K8S_SEAL_NODE_CANARY$/- name: SPIRE_RUN_K8S_SELF_CHECK\n  value: skip\n&/' || broken=1
+    breaks "worker labels that differ from the pod's" check_run_worker_pod 'differs from the run worker pod' "$rw" \
+        's/value: {{ include "spire\.runWorker\.podLabelList" \. | quote }}/value: "app.kubernetes.io\/name=spire"/' || broken=1
+    breaks "pod labels that differ from the worker labels" check_run_worker_pod 'differs from the run worker pod' "$rw" \
+        's/{{- include "spire\.runWorker\.podLabels" \. | nindent 8 }}/app.kubernetes.io\/name: spire/' || broken=1
+    breaks "a startup probe shorter than startupSeconds" check_run_worker_pod 'less than runWorker\.startupSeconds' "$rw" \
+        's/failureThreshold: {{ div .*/failureThreshold: 5/' || broken=1
+    breaks "a startupSeconds below what the self-check needs" check_run_worker_pod 'less than the self-check needs' values.yaml \
+        's/^  startupSeconds: 480$/  startupSeconds: 300/' || broken=1
 
     FAILED=0
     return "$broken"
@@ -939,7 +1079,7 @@ refuses() {   # refuses <description> <message fragment> <helm args...>
     shift 2
     out="$(render values-simple.yaml "$@")"
     rc=$?
-    if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -qF -- "$needle"; then
+    if [ "$rc" -ne 0 ] && printf '%s' "$out" | matches -F -- "$needle"; then
         pass "self-test: the chart refuses $what"
         return 0
     fi
@@ -962,7 +1102,7 @@ breaks() {   # breaks <what> <check function> <message fragment> <template> <sed
     out="$(RENDER_CHART="$copy/spire" run_on "$@")"
     res="$(RENDER_CHART="$copy/spire" "$check" "$out")"
     rm -rf "$copy"
-    if printf '%s\n' "$res" | grep -Eq "FAIL.*($frag)"; then
+    if printf '%s\n' "$res" | matches -E "FAIL.*($frag)"; then
         pass "self-test: $check catches $what"
         return 0
     fi
