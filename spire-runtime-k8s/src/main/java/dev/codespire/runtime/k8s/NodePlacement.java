@@ -51,12 +51,11 @@ final class NodePlacement {
      */
     static NodeAffinity awayFromControlPlane() {
         return new NodeAffinityBuilder()
-                .addNewPreferredDuringSchedulingIgnoredDuringExecution()
-                .withWeight(PREFERENCE_WEIGHT)
-                .withNewPreference()
+                .withNewRequiredDuringSchedulingIgnoredDuringExecution()
+                .addNewNodeSelectorTerm()
                 .addNewMatchExpression().withKey(CONTROL_PLANE_LABEL).withOperator(DOES_NOT_EXIST).endMatchExpression()
-                .endPreference()
-                .endPreferredDuringSchedulingIgnoredDuringExecution()
+                .endNodeSelectorTerm()
+                .endRequiredDuringSchedulingIgnoredDuringExecution()
                 .build();
     }
 }
