@@ -45,9 +45,6 @@ final class SelfCheckProbes {
             create(probe);
         }
         for (SelfCheckManifests.Probe probe : SelfCheckManifests.Probe.values()) {
-            if (probe == SelfCheckManifests.Probe.PEER) {
-                continue;
-            }
             judge(probe, awaitEnd(SelfCheckManifests.podName(id, probe.probeName()), deadline));
         }
     }
