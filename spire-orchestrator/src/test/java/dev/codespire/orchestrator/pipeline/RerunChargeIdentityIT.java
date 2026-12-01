@@ -144,8 +144,9 @@ class RerunChargeIdentityIT {
 
     /** Append a real {@code ReviewRequested} so the aggregate is REVIEWING at this commit. */
     private void requestReview(String reviewId, String commit, String trigger) {
-        eventStore.append(reviewId, eventStore.load(reviewId).size(),
-                List.of(EventEnvelope.domain(reviewId, -1, reviewId, null,
+        long next = eventStore.load(reviewId).size();
+        eventStore.append(reviewId, next,
+                List.of(EventEnvelope.domain(reviewId, next, reviewId, null,
                         new DomainEvent.ReviewRequested(commit, trigger))));
     }
 

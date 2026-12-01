@@ -74,12 +74,12 @@ public class JdbcEventStore implements EventStore {
                                        payload, key_id, correlation_id, causation_id, actor, occurred_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """;
+        requireSequences(streamId, expectedNextSequence, events);
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
-            long sequence = expectedNextSequence;
             for (EventEnvelope e : events) {
                 ps.setObject(1, e.eventId());
                 ps.setString(2, streamId);
-                ps.setLong(3, sequence++);
+                ps.setLong(3, e.sequence());
                 ps.setString(4, e.eventType());
                 ps.setInt(5, e.eventVersion());
                 // Encrypt at rest; the stream id as AAD binds ciphertext to its stream.
@@ -100,6 +100,20 @@ public class JdbcEventStore implements EventStore {
             throw new IllegalStateException("Failed to append to stream " + streamId, e);
         } catch (JsonProcessingException e) {
             throw new UncheckedIOException(e);
+        }
+    }
+
+    /**
+     * Each envelope must carry the position it is stored at: the envelope the caller publishes is the one appended, and
+     * a reader of {@code cs.events} counts the stream by it (the supersede listener read -1 and cancelled nothing).
+     */
+    private static void requireSequences(String streamId, long expectedNextSequence, List<EventEnvelope> events) {
+        for (int i = 0; i < events.size(); i++) {
+            long stored = expectedNextSequence + i;
+            if (events.get(i).sequence() != stored) {
+                throw new IllegalArgumentException("Event " + i + " for " + streamId + " carries sequence "
+                        + events.get(i).sequence() + ", but is stored at " + stored);
+            }
         }
     }
 

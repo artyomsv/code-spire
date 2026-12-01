@@ -17,9 +17,9 @@ import java.util.function.Consumer;
 
 /**
  * The real {@link ReviewLifecycleService} over an in-memory event log, recording every envelope it publishes on
- * {@code cs.events} as it publishes it. The log stores each event at its own position, as {@code JdbcEventStore} does,
- * whatever sequence the envelope carries; so a test that reads a published envelope's position against the log sees
- * exactly what the supersede listener reads against {@code event_log}.
+ * {@code cs.events} as it publishes it. The log refuses an envelope whose sequence is not the position it is stored at,
+ * as {@code JdbcEventStore} does, so a test that reads a published envelope's position against the log sees exactly
+ * what the supersede listener reads against {@code event_log}.
  */
 public final class InMemoryReviewLifecycle {
 
@@ -71,9 +71,13 @@ public final class InMemoryReviewLifecycle {
             long sequence = load(streamId).size();
             if (sequence != expectedNextSequence) throw new ConcurrencyException(streamId, expectedNextSequence);
             for (EventEnvelope e : events) {
-                log.add(new EventEnvelope(e.eventId(), e.eventType(), e.eventVersion(), streamId, sequence++,
-                        e.occurredAt(), e.correlationId(), e.causationId(), e.actor(), e.payload()));
+                // As JdbcEventStore: the envelope published is the one stored, at the position it carries.
+                if (e.sequence() != sequence++) {
+                    throw new IllegalArgumentException("Event for " + streamId + " carries sequence " + e.sequence()
+                            + ", but is stored at " + (sequence - 1));
+                }
             }
+            log.addAll(events);
         }
     }
 
