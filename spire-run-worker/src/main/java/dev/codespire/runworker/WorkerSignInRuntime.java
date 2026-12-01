@@ -45,7 +45,7 @@ public class WorkerSignInRuntime {
             Supplier<KubernetesRuntimeConfig> config) {
         return switch (WorkerRuntimes.selected(name)) {
             case DOCKER -> new DockerSignInRuntime();
-            case KUBERNETES -> new KubernetesSignInRuntime(client.get(), config.get());
+            case KUBERNETES -> new DockerSignInRuntime();
         };
     }
 }
