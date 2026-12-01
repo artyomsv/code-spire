@@ -44,8 +44,9 @@ worker with a namespaced Role (docs/factory/RUN-TOPOLOGY.md §6B.3; deploy/READM
 the operator's machine, the run worker outside the cluster with `SPIRE_RUN_RUNTIME=kubernetes`, units in a kind cluster
 with Calico. First reviews of `spire-test` ran as two-pod units: #115 on a Codex seat posted an approved review; #117
 (API key) and #118 (seat), each with planted defects, posted `CHANGES_REQUESTED` with every planted defect as an inline
-finding; a close of #116 during its review removed both pods in 11 s. Nothing has run on the homelab cluster, on DOKS, or
-on `spired.dev`, and the chart has not deployed a run worker anywhere.
+finding; a close of #116 during its review removed both pods in 11 s. Slice 1 ran nothing on the homelab cluster, on
+DOKS or on `spired.dev`; slice 2's live proof (2026-12-01, below) installed the chart on the homelab and reviewed one
+pull request on `spired.dev`. DOKS is still untouched.
 
 **What CI read.** In CI run 46210267972 (commit `cf6ce337`, every job green: "fast tests", "dashboard", "kubernetes arm", "kubernetes arm, no policy", "service tests + packaging") the job "kubernetes arm" ran the
 `spire-runtime-k8s` tests on a kind cluster (v0.33.0, node image v1.37.0) with Calico v3.31.0: 157 tests passed. They
@@ -96,9 +97,10 @@ One earlier run failed a job on a Maven Central 429 while resolving `io.fabric8:
   Calico's policy programming on a fresh pod may race the canary test (`ClusterEnforcesPolicyIT` could turn flaky).
 - **NodeLocal DNSCache** (169.254.20.10) would fail every seal's DNS control. Not supported and not tested; the
   startup self-check does not detect it, so the failure shows at the first run (docs/SECURITY.md).
-- **The chart.** Its renders and invariants are checked in CI; no install has deployed the run worker, its Role, the
-  `spire-run-worker` client in a production realm or the run namespace on a real cluster. `helm uninstall` deleting
-  the run namespace and any live units is read from the template, not run.
+- **The chart** (closed by slice 2's live proof, except as below). It has deployed the run worker, its Role, the
+  `spire-run-worker` client in the production realm and the run namespace on the homelab (a scratch install and
+  `spired.dev`, 2026-12-01). `helm uninstall` removed the scratch install with no live unit in it; an uninstall during a
+  running unit has not been tried.
 - **Secrets at rest.** The operator accepted per-run Secrets in etcd (2026-11-28); whether the homelab encrypts them is
   unknown.
 
@@ -113,14 +115,25 @@ a large repository; then a deploy to `spired.dev`. Slice 2's own entry follows.
 **The claim.** The run worker refuses to start on a cluster that is not fit (the self-check); every pod's seal also
 refuses a pod that can open its own node's kubelet; the arm reports a unit's egress and model proxy records, so a
 rejected key fails the run `CREDENTIAL_REJECTED`; the harness names its model calls on its route; the chart bounds the
-run namespace with a quota and gives the run worker a startup time that covers the self-check. **Proven in CI only.**
-The run worker has not started on any real cluster, and the chart has not deployed it anywhere.
+run namespace with a quota and gives the run worker a startup time that covers the self-check. **Proven in CI, and
+live on the homelab for the self-check and one API-key review** (2026-12-01, docs/factory/M5-SLICE2-ACCEPTANCE.md).
+A refused key has not been run live.
 
 **What was measured on real clusters** (2026-11-30, a throwaway pod, ten tries 0.5 s apart, `nc -w 2` to its own node's
 kubelet port): with `default-deny`, homelab k3s with kube-router reached on try 0 (the known open first second)
 and was refused at once on tries 1 to 9; DOKS with Cilium was blocked (timed out) on all ten. With no policy both
 reached ten of ten. So `kubelet` is the right default for both; neither needs `none`. That is one pod and one
 series of tries per cluster. Whether a different kube-router or Cilium setting, or an arm64 node, differs is unknown.
+
+**What was proven live** (2026-12-01, the homelab: k3s v1.36.2 with kube-router). A scratch install from master's
+`sha-eeca6f3` images: the run worker's self-check passed about 10 s after the JVM booted and left no object; the
+ServiceAccount may not read Secrets, exec, attach, port-forward or add ephemeral containers in the run namespace, nor
+create pods in its own namespace or read nodes, and may create pods in the run namespace; with `default-deny` deleted a
+new worker refused to start, `default_deny_missing`, and started again once the chart restored it. Then release v0.2.0
+on `spired.dev`: the self-check passed and the worker started in 17 s; the run namespace held the Role, the
+RoleBinding, `default-deny` and the quota. On PR #464 run `review-464-b69f8d71ab3e-ecf93934:1` (Codex, API key) ran
+as two pods on one worker node, answered in about 70 s and posted `APPROVED`; its `run_egress` holds one row,
+`api.openai.com`, 443, allowed.
 
 **What CI read.** Run on PR #462: `NodeReachIT` (default-deny on kind with Calico: the kubelet is blocked) and
 `NodeReachOpenIT` (no policy on kind with flannel: it is reached); `ClusterSelfCheckIT` (passes on an enforcing
@@ -134,8 +147,8 @@ mutation-checked in CI; the failing tests are in the PR description. The kind CI
 
 **What no test establishes.**
 
-- **Any network plugin but Calico and flannel in CI.** kube-router and Cilium were measured by the node-canary probe
-  only. No run, no self-check and no seal has been read on either through this code.
+- **Any network plugin but Calico and flannel in CI, kube-router live.** On kube-router the self-check and one review
+  ran live (above). Cilium (DOKS) was measured by the node-canary probe only: no install, self-check or run there.
 - **The self-check on a cluster with a policy on the app namespace.** The open and stranger probes reach the worker's
   canary; a policy on the worker's namespace that does not admit the run namespace on the canary port makes it fail
   `canary_unreachable`. Kind has no such policy.
@@ -151,14 +164,25 @@ mutation-checked in CI; the failing tests are in the PR description. The kind CI
 - **A worker killed in the middle of its self-check** is proven by a unit test of the cleanup (objects older than
   twice the start timeout plus the seal deadline plus 60 s, and at least 10 minutes, are removed), not by killing a process.
 - **An IPv6 node address** (the seal refuses it, so runs fail closed) and the `none` warning are not covered by a test.
-- **The startup time.** `startupSeconds` 480 is arithmetic from three timeouts. No worker has been timed from JVM start
-  to an open port with a real self-check; raising a timeout through `extraEnv` without raising `startupSeconds` makes
-  Kubernetes kill a worker that was about to pass.
+- **The startup time.** `startupSeconds` 480 is arithmetic from three timeouts. Live, the self-check passed about 10 s
+  after JVM boot on the scratch install and the worker started in 17 s on `spired.dev`, on an idle cluster; a slow
+  cluster that needs most of the budget has not been seen. Raising a timeout through `extraEnv` without raising
+  `startupSeconds` makes Kubernetes kill a worker that was about to pass.
+- **A refused key on Kubernetes.** `CREDENTIAL_REJECTED` and the pool member's mark are proven against a stub in CI
+  only; the live check was deferred by the operator to the next pull request.
+- **The model proxy's log on a live unit** (M5-AC-7) was not captured: the unit's pods were removed before the read.
+  The paths are proven in CI (`ProxyRecordsIT`) only.
+- **The seal's arguments in a live unit pod.** On `spired.dev` the run worker's environment was read live
+  (`SPIRE_RUN_K8S_SEAL_NODE_CANARY=kubelet`, `SPIRE_RUN_K8S_SELF_CHECK` not set), and the unit passed its seals with it
+  in effect, but the seal's arguments in the pod were not read. The nodes of the self-check's probe pods were not read.
+- **A new head that waits for checks does not cancel the previous round's run.** Seen live on PR #464: round 1's run
+  answered after round 2 had opened as `waiting_for_checks`, and its answer was dropped. The review detail also showed
+  round 1's run line under the newest head. Both are open bugs.
 - **The self-check is one point in time.** A cluster whose policy plugin fails later is caught only by the per-unit
   seal.
 
-**What would settle it.** The slice's live proof: master's `sha-<short>` images in a scratch namespace on the homelab
-(start the run worker, read the self-check pass and the probe pods' timing), then a review on `spired.dev`.
+**What would settle it.** On `spired.dev`: a key the vendor refuses, reading `CREDENTIAL_REJECTED` and the mark; the
+model proxy's log and the seal's arguments read during a run. Then the same install on DOKS.
 
 ---
 
