@@ -62,7 +62,10 @@ public class WorkerRuntimes {
     @Inject
     Instance<KubernetesRuntimeSettings> kubernetesSettings;
 
-    /** Built once: the arm and the self-check read the same config, and building it twice would warn twice. */
+    /**
+     * Built once: the run arm, the sign-in arm and the self-check read the same config, and building it twice
+     * would warn twice.
+     */
     private KubernetesRuntimeConfig kubernetesConfig;
 
     @Produces
@@ -76,7 +79,13 @@ public class WorkerRuntimes {
         return new ClusterSelfCheck(kubernetesClients.get(), kubernetesConfig());
     }
 
-    private synchronized KubernetesRuntimeConfig kubernetesConfig() {
+    /** The cluster client; asked for only when the Kubernetes arm is picked, by this root or the sign-in root. */
+    KubernetesClient kubernetesClient() {
+        return kubernetesClients.get();
+    }
+
+    /** The Kubernetes arm's config, built on first use; shared with the sign-in root. */
+    synchronized KubernetesRuntimeConfig kubernetesConfig() {
         if (kubernetesConfig == null) {
             kubernetesConfig = kubernetesSettings.get().config();
         }

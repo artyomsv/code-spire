@@ -593,7 +593,7 @@ before any object exists.
 exception, naming the call and the answer's code and reason (`RuntimeCallFailedException`, or `UnitNotStarted` from
 `create`); fabric8's message, with the API server's URL, the request path and the raw Status, is never attached.
 
-**Policies.** The chart ships `default-deny` (every pod in the run namespace); the `sign-in` policy comes with the sign-in runtime (slice 5). The worker creates two
+**Policies.** The chart ships `default-deny` (every pod in the run namespace); a sign-in pod's policy is made by the worker (§6B.4). The worker creates two
 per unit before either pod, each owned by the anchor: `unit-<d>-unit-policy` (U may open TCP 8080, 8889 and 8890 to
 P, nothing else, no DNS) and `unit-<d>-proxy-policy` (P accepts those ports from U only; it may reach DNS and TCP
 443 and 80 on public addresses). A standard policy cannot say "the same label value on both sides", so two objects
@@ -674,6 +674,45 @@ docs/factory/M5-SLICE1-ACCEPTANCE.md); slice 2's node canary was measured by a p
 and the chart's deployment are unproven
 (docs/UNVERIFIED.md). Design:
 docs/superpowers/specs/2026-11-28-m5-kubernetes-review-runtime-design.md.
+
+### 6B.4 The sign-in pod (M5 slice 5, ADR-052)
+
+A Codex seat is signed in from the dashboard. On Docker one trusted container runs the harness's sign-in command and
+the result file is copied out of the stopped container. Kubernetes has no such copy, and `exec` is refused, so the
+file leaves the pod as ciphertext in a log line. One pod, `signin-<digest>`, in the run namespace:
+
+```
+Pod  signin-<d>   role=sign-in   restartPolicy Never   no service account token
+  init       seal      (worker canary, node canary, cluster DNS control; no API canary)
+             courier   (native sidecar; publisher image; --file <result path> --public-key <one-time key>)
+  container  signin    (the agent image, pinned; the sign-in command as entrypoint; no environment)
+  volume     result    (emptyDir, medium Memory, sizeLimit = the disk bytes; at the result path's parent;
+                        writable in signin, read-only in courier)
+Policy signin-<d>   owned by the pod   egress: DNS + TCP 443 to public addresses   no ingress   no port 80
+```
+
+- **The order.** The seal comes first and the courier second, so nothing that holds the file starts on an open
+  network. The sign-in command starts after the seal. The worker creates the pod, then the policy (owned by the created
+  pod), then waits for `signin` to run, within the unit start timeout plus the seal deadline and never past the wall
+  clock. A seal that exits 3 is `network_policy_not_enforced`.
+- **The policy.** DNS (cluster DNS, port 53) and TCP 443 to `0.0.0.0/0` except the private ranges and the denied CIDRs.
+  The vendor's device flow needs the vendor's host, so the pod may reach any public address on 443. It is trusted: no
+  repository, no workspace, no prompt and no ticket text (`SignInUnitSpec`). The pod carries no `dev.codespire/unit`
+  label, so no run unit's policy applies to it.
+- **The log.** The worker follows `signin`'s log for the link and the code, with terminal escapes stripped. A
+  follower that cannot open its watch fails the start with a named reason, logged by the worker.
+- **The result.** When `signin` exits, the kubelet sends `TERM` to the courier. It waits for `TERM`, then reads
+  the file once and prints one line. The worker reads only the courier's log (128 KiB at most), accepts one `spire-sealed:none` or
+  `spire-sealed:v1:` line and opens it with the private key it holds in memory. A courier that restarted is an arm
+  fault, never a result.
+- **The ends.** `awaitExit` reads `signin`'s state (`Observed`, `StillRunning`, or `Unobservable` when the pod is gone or
+  the API cannot be read). `cancel` deletes the pod with 5 s grace. `destroy` deletes the pod and the policy by name
+  and returns true only when a read finds the pod gone (30 s at most). `discover` finds pods with `role=sign-in` by
+  their annotation and age, for the worker's sweep after a restart; the private keys do not survive one.
+- **The pod's own deadline** is the wall clock plus the start timeout plus the seal deadline plus 60 s.
+
+Read in CI on kind with a script in place of the vendor's tool (docs/UNVERIFIED.md, "Seat sign-in on Kubernetes,
+slice 5"). Not live-proven.
 
 ## 7. What leaves the pod, and how
 

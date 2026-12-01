@@ -1,6 +1,7 @@
 package dev.codespire.runtime.k8s;
 
 import dev.codespire.runtime.RunUnitSpec;
+import dev.codespire.runtime.SignInUnitSpec;
 import io.fabric8.kubernetes.api.model.Quantity;
 import io.fabric8.kubernetes.api.model.ResourceRequirements;
 import io.fabric8.kubernetes.api.model.ResourceRequirementsBuilder;
@@ -34,9 +35,22 @@ final class ContainerResources {
      * server refuses a pod whose request exceeds its limit. A limit below one millicore rounds up to one.
      */
     static ResourceRequirements agent(RunUnitSpec spec, KubernetesRuntimeConfig config) {
-        long millicores = Math.max(1, (spec.nanoCpus() + NANO_CPUS_PER_MILLICORE - 1) / NANO_CPUS_PER_MILLICORE);
+        return limitedTo(new Limits(spec.nanoCpus(), spec.memoryBytes()), config);
+    }
+
+    /** The sign-in container: the spec's limits, and the agent's requests clamped to them. */
+    static ResourceRequirements signIn(SignInUnitSpec spec, KubernetesRuntimeConfig config) {
+        return limitedTo(new Limits(spec.nanoCpus(), spec.memoryBytes()), config);
+    }
+
+    /** A container's CPU (in nanocores) and memory (in bytes) limits, as a spec states them. */
+    private record Limits(long nanoCpus, long memoryBytes) {
+    }
+
+    private static ResourceRequirements limitedTo(Limits limits, KubernetesRuntimeConfig config) {
+        long millicores = Math.max(1, (limits.nanoCpus() + NANO_CPUS_PER_MILLICORE - 1) / NANO_CPUS_PER_MILLICORE);
         Quantity cpuLimit = new Quantity(millicores + "m");
-        Quantity memoryLimit = new Quantity(String.valueOf(spec.memoryBytes()));
+        Quantity memoryLimit = new Quantity(String.valueOf(limits.memoryBytes()));
         Quantity cpuRequest = smaller(new Quantity(config.agentRequestCpu()), cpuLimit);
         Quantity memoryRequest = smaller(new Quantity(config.agentRequestMemory()), memoryLimit);
         return of(new Sizes(cpuRequest.toString(), memoryRequest.toString()),

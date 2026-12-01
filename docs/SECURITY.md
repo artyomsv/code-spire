@@ -526,6 +526,39 @@ namespace has no `default-deny`, or that does not enforce egress or ingress poli
 turns the whole check off, for a worker that runs outside the cluster in development; the chart never sets it, and an
 install that does has no start-up proof of enforcement. The per-unit seal stays the gate for every run either way.
 
+### The sign-in pod and the sealed envelope (M5 slice 5, ADR-052)
+
+A Codex seat's sign-in file is a refresh token and an access token. On Docker the worker copies it out of the stopped
+container. On Kubernetes it leaves the pod another way, because `exec` is refused and the node keeps a pod's log.
+
+- **The envelope.** The worker makes an RSA-3072 key pair for each sign-in and keeps both halves in memory. It gives the
+  pod the public half only. The `spire-courier` sidecar reads the result file and seals it: a fresh AES-256-GCM key
+  encrypts the bytes (a fresh 12-byte iv; the tag is checked on opening), and the public key wraps that key with
+  RSA-OAEP (SHA-256 and MGF1 SHA-256). The courier prints one line of ciphertext. The plaintext is never in a log, an
+  argument, an environment variable or an exception text; a failed read or seal prints `spire-sealed:none` with no
+  reason. The worker opens the line with the private key, in memory.
+- **The key's life.** The private key lives in the run worker's memory for the sign-in's life and is dropped at
+  `destroy`. A worker restart loses it. The sign-in then fails and the operator starts it again; the credential's
+  safety does not depend on the key surviving. A second run-worker replica could not open a result.
+- **What the node holds.** The ciphertext, in the node's log for the courier container. Whoever can read it still needs
+  the private key. The worker reads only the courier's log: anyone with the public key can seal any text, so a line in
+  the `signin` container's output must never count as a result.
+- **Public egress.** A sign-in pod may reach any public address on TCP 443, and DNS. It is trusted: no repository, no
+  workspace, no prompt and no ticket text. That is the same trust the Docker arm gives its sign-in container on the open
+  bridge, and tighter (443 and DNS only, no private range). Its seal still fails the sign-in on a cluster that does not
+  enforce policy.
+- **The file's path.** The courier reads the file at the root of the result volume, refuses a symbolic link (the
+  attribute read and the open both refuse to follow it) and reads at most 32 KiB. The result volume is memory-backed and
+  dies with the pod. The result's own directory in the agent image (`/home/agent/.codex` for Codex) is hidden under
+  that volume's mount; the rest of the home directory is the image's. The courier runs on a read-only root filesystem;
+  only its JVM's `/tmp`, in memory, is writable.
+- **The pod's identity.** No service account token, no service links, the restricted pod security level, both
+  containers as uid and gid 1001, and no `dev.codespire/unit` label.
+
+Not covered: a node that is compromised can read the sign-in container's memory and the memory volume while the file
+exists. A seal that cannot be fooled on a cluster without policy is the gate, not a node-level control. Nothing here is
+live-proven (docs/UNVERIFIED.md).
+
 ### What is NOT mitigated, stated rather than implied
 
 - **Docker socket access is root-equivalent on the host.** The run worker drives the daemon

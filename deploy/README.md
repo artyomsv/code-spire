@@ -275,7 +275,8 @@ What the chart renders when enabled:
   empty one fails the render). The default is sized for `reviewConcurrency: 2`: one unit at its limits is about
   4 CPUs and 4.8 GiB (unit pod 2.5 CPUs / 4.5 GiB, proxy pod 1.5 CPUs / 320 MiB), and the run worker's self-check
   adds four small pods (0.5 CPU / 256 MiB each at their limits) at every start, so 2 units and the self-check fit in
-  10 pods, 12 CPUs and 12 GiB of limits. **Raise the quota with `reviewConcurrency`**, in a values file or with
+  10 pods, 12 CPUs and 12 GiB of limits. A seat sign-in adds one pod while it runs (requests about 300m / 640 MiB,
+  limits 1.5 CPUs / 1 GiB). **Raise the quota with `reviewConcurrency`**, in a values file or with
   the dot escaped: `--set 'runWorker.runs.quota.limits\.cpu=24'`. An unescaped `--set runWorker.runs.quota.limits.cpu`
   makes a nested map, and the render fails naming the key rather than ignore it.
 - A **startup probe** on the run worker of `runWorker.startupSeconds` (default 480). The run worker's HTTP port
@@ -390,6 +391,27 @@ choose `none` for it. For the first case only, set
 depends on the run worker's listener again. Read docs/SECURITY.md, "The node canary", first. A seal failure naming
 another target is a policy that does not hold; do not use `none` for it. Also unsupported: NodeLocal DNS cache
 (a link-local DNS address) and an IPv6-only node address; both fail every run (docs/SECURITY.md).
+
+**Signing a Codex seat in on Kubernetes.** A harness review can be paid with a Codex seat (Settings → Harness credentials
+→ sign in). Nothing new is installed: the run worker you deployed does it, with the same ServiceAccount and the same
+Role. **The Role does not grow.** What you do and see:
+
+1. Roll the run worker with the new publisher image first. The sign-in's courier is `spire-courier`, in the publisher
+   image; an old image has none, and every sign-in then fails.
+2. Start the sign-in in the dashboard. The run worker makes one pod, `signin-<digest>`, in the run namespace, with a
+   policy of the same name. The pod's seal runs first, then the vendor's sign-in command.
+3. The dashboard shows the vendor's link and a code. Open the link, enter the code and approve. The worker takes the
+   result when the command ends; the pod and its policy are then removed. `kubectl -n <runs> get pods` shows a
+   `signin-*` pod only while a sign-in runs.
+
+The sign-in pod reaches **DNS and TCP 443 to public addresses, and nothing else**: not port 80, not a private range,
+nothing in the cluster. The result leaves the pod only as ciphertext in the node's log; the key is in the run worker's
+memory, so a run worker that restarts during a sign-in loses it, and you start the sign-in again.
+
+**The first try on a fresh node may time out; try again.** The pod's image is the harness's agent image. A node that has
+not pulled it must pull it before the sign-in command starts, and the dashboard waits four minutes for the prompt. A
+second try finds the image on the node. To avoid the failure, pull the agent image on the node first. Not live-proven
+yet (docs/UNVERIFIED.md, "Seat sign-in on Kubernetes, slice 5").
 
 `helm uninstall` **deletes the run namespace** when the chart made it, and with it every unit still running. Wait
 until `kubectl -n <runs> get pods` is empty first. A

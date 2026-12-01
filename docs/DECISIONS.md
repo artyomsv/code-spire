@@ -93,6 +93,38 @@ slice's live proof (a scratch install on the homelab, then `spired.dev`) is not 
   of 120 s, the unit start timeout (300 s) and the seal deadline (60 s). The HTTP port opens only after the
   self-check returns.
 
+**Amended 2026-12-01 (slice 5, PR #467, branch `feat/m5-slice5-seat-signin`).** Built and proven in CI on kind; not
+live-proven (the live proof is the plan's Task 6). This closes "the Kubernetes sign-in runtime for Codex seats" from
+the list above, so a Codex seat can pay for a review on Kubernetes.
+- **A sign-in is one pod.** `KubernetesSignInRuntime` (in `spire-runtime-k8s`) creates `signin-<digest>`: a seal
+  (init), then `courier` (a native sidecar from the publisher image), then `signin`, the harness's sign-in command from
+  `SignInUnitSpec` as its entrypoint with no environment. The result file sits on a memory-backed `emptyDir`
+  mounted at its parent directory, writable in `signin`, read-only in `courier`. The pod has no `dev.codespire/unit`
+  label, so no run unit's policy selects it. The pod's name is the claim: a name conflict from the API server is
+  `AlreadyClaimed`, and the API server is the election, as the daemon is on Docker.
+- **The courier prints ciphertext only.** `spire-courier` reads the result file once, seals it to a one-time public key
+  and prints one line (`spire-sealed:v1:...`, or `spire-sealed:none` when there was no file). The envelope
+  (`SealedEnvelope`, `spire-secrets`) is JDK crypto only: RSA-3072 OAEP (SHA-256 with MGF1 SHA-256) wraps a fresh
+  AES-256-GCM key per seal. The node's log holds ciphertext, so "a credential is never printed" holds in substance. The
+  publisher image gains `spire-courier`; it has no Tink and gets none.
+- **The key lives in the run worker's memory.** One key pair per sign-in, in a map by unit id, never written anywhere.
+  A worker restart loses it: the sign-in fails and the sweep says "start it again"; the credential is not exposed. A
+  second run-worker replica could not read a result; the chart runs one.
+- **The arm makes the policy.** The design's chart-wide `sign-in` policy is not built. The arm creates
+  `signin-<digest>` after the pod, owned by the pod (its uid from the created pod), so the pod is the election and the
+  policy goes with it. It allows DNS and TCP 443 to public addresses only (the private ranges and the configured denied
+  CIDRs are excluded), no port 80 and no ingress. The Role does not grow: it already holds `networkpolicies` create and
+  delete, `pods` create, get, list, watch and delete, and `pods/log` get.
+- **`cancel` deletes, `result` waits.** `cancel` deletes the pod (5 s grace; 404 is success). `destroy` deletes the pod
+  and the policy by name and answers true only when a read finds the pod gone. `result` waits up to 45 s for the courier
+  to end, reads only the courier's log (anyone holding the public key could put a line in the `signin` container's
+  output), refuses a restarted courier and accepts exactly one `spire-sealed` line.
+- **Fail closed.** A seal that cannot prove the policy refuses the sign-in (`network_policy_not_enforced`); any failure
+  after the create deletes the pod and the policy. The `signin` and `courier` containers both run as uid and gid 1001,
+  so the courier can read a file the command wrote with mode 0600.
+- **Why not copy or exec.** Kubernetes has no copy out of a stopped container and this design refuses `pods/exec`.
+  Printing the file would leave a token in the node's log, so it leaves as ciphertext.
+
 ---
 
 ## ADR-051 — Chat models and their prices come from a public catalog file

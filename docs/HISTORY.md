@@ -3004,3 +3004,24 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   dependencies `RUN`, so that layer still caches) and builds with `-PspireVersion`; release.yml sends the tag's
   version and docker.yml `0.0.0-edge.<sha7>`. A local build stays `0.1.0-SNAPSHOT`. The publisher and the model
   proxy print no version and are unchanged. `DockerImagesReportTheirVersionTest` holds the three links.
+
+- **Seat sign-in on Kubernetes (M5 slice 5, 2026-12-01, PR #467, ADR-052 amended, Part of #391).**
+  The Kubernetes arm reviewed on an API key only, because it had no sign-in runtime and refused one at start. A Codex seat
+  is now signed in as one pod: a seal, a `spire-courier` native sidecar and the harness's own sign-in command, with a
+  memory volume for the result. The courier seals the file to a one-time RSA public key from the run worker (RSA-OAEP
+  around an AES-256-GCM key, JDK crypto only, `SealedEnvelope` in `spire-secrets`) and prints one ciphertext line;
+  the worker reads only the courier's log and opens it with a key held in its memory. The arm makes the pod's policy
+  (DNS and TCP 443 to public addresses, owned by the pod); the chart's Role did not grow. `RefusingSignInRuntime` is
+  deleted; `WorkerSignInRuntime` selects the arm by `SPIRE_RUN_RUNTIME` as `WorkerRuntimes` does. The ANSI strip moved
+  to `TerminalText` in `spire-runtime` for both arms. Review rounds found and fixed: a courier that restarted must not
+  yield a result; the result file must sit at the root of its mount, because the open refuses to follow only the last path
+  component; the courier and the sign-in command must share a uid; the policy must be made after the pod and owned by it.
+  Read in CI: the envelope, courier, pod, runtime and wiring tests, seven kind cases, the open-cluster case and twelve
+  mutation checks. **Not live-proven:** the vendor's device flow in a pod, a first sign-in that pulls the agent image
+  inside the orchestrator's 4-minute window, seat renewal in a cluster and two workers (docs/UNVERIFIED.md, "Seat
+  sign-in on Kubernetes, slice 5").
+
+  Upgrading: rebuild `spire-publisher:latest` (or take its new image) and roll the run worker with it. An old publisher
+  has no `spire-courier`, so every sign-in on Kubernetes fails and no seat can be signed in; a review on an API key is
+  unchanged. A Docker run worker is unchanged. A first sign-in on a node that has not pulled the agent image may time
+  out: try again.
