@@ -111,7 +111,7 @@ public class HarnessSignInWorker {
         }
         SignInSession session = new SignInSession(parts(), start);
         try {
-            reporting(start.signInId(), () -> runHoldingPermit(session)).run();
+            threads.execute(reporting(start.signInId(), () -> runHoldingPermit(session)));
         } catch (RuntimeException rejected) {
             startPermits.release();
             throw rejected;
