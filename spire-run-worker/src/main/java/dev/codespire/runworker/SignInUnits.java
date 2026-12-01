@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * What this process knows about the sign-ins it runs: the units it claimed and owns, the step each owned unit has
@@ -34,6 +35,8 @@ final class SignInUnits {
     private final Map<String, Instant> cancelled = new ConcurrentHashMap<>();
 
     private final Set<String> stopped = ConcurrentHashMap.newKeySet();
+
+    private final AtomicBoolean stopping = new AtomicBoolean();
 
     /** @return true when this call claimed the sign-in; false when this process already holds it. */
     boolean claim(String signInId) {
@@ -77,7 +80,10 @@ final class SignInUnits {
         if (holds(signInId)) steps.put(signInId, step);
     }
 
-    /** The current step of every sign-in this process holds that has reached one. */
+    /**
+     * The current step of every sign-in this process holds that has reached one, a claim still inside the runtime's
+     * start included. What the heartbeat repeats.
+     */
     Map<String, String> currentSteps() {
         return Map.copyOf(steps);
     }
@@ -96,9 +102,22 @@ final class SignInUnits {
         cancelled.values().removeIf(at -> at.isBefore(cutoff));
     }
 
-    /** The shutdown answered for this sign-in, so its session must say nothing more. */
-    void markStopped(String signInId) {
-        stopped.add(signInId);
+    /**
+     * The shutdown answers for this sign-in, so its session must say nothing more.
+     *
+     * @return true for the first caller only, so the shutdown and a start finishing during it never both answer
+     */
+    boolean markStopped(String signInId) {
+        return stopped.add(signInId);
+    }
+
+    /** The process is stopping: no Start is taken, and a start that finishes now stops its own unit. */
+    void stopAll() {
+        stopping.set(true);
+    }
+
+    boolean isStopping() {
+        return stopping.get();
     }
 
     boolean isStopped(String signInId) {

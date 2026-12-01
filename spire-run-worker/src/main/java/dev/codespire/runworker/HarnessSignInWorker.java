@@ -26,7 +26,6 @@ import java.util.Optional;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Semaphore;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Runs one trusted sign-in unit per command, and reports what the operator must do (M3.5 part F).
@@ -48,8 +47,6 @@ public class HarnessSignInWorker {
      * orchestrator's ceiling is fourteen minutes, the vendor's code lasts fifteen).
      */
     private static final Duration ABANDONED_AFTER = Duration.ofMinutes(30);
-
-    static final String STOPPED_DETAIL = "the run worker stopped during the sign-in; start it again";
 
     /** The time the deadlines are read against. Replaceable so a test can make a unit start slowly. */
     Clock clock = Clock.systemUTC();
@@ -73,8 +70,6 @@ public class HarnessSignInWorker {
     final SignInUnits units = new SignInUnits();
 
     private final Semaphore startPermits = new Semaphore(START_PERMITS);
-
-    private final AtomicBoolean stopping = new AtomicBoolean();
 
     /**
      * Acks and hands the command on. No emit and no runtime call here, not even on a failure: an emit waits on the
@@ -101,7 +96,7 @@ public class HarnessSignInWorker {
 
     /** A Start refused here says nothing: the orchestrator re-sends an unclaimed Start every 30 s. */
     private void submitStart(HarnessSignInCommand.Start start) {
-        if (stopping.get()) {
+        if (units.isStopping()) {
             LOG.infof("sign-in %s not started: this worker is stopping", start.signInId());
             return;
         }
@@ -126,13 +121,17 @@ public class HarnessSignInWorker {
         }
     }
 
-    /** A failure nothing else caught ends the sign-in by its class name, as the handler used to. */
+    /**
+     * A failure nothing else caught ends the sign-in by its class name, as the handler used to. Not while stopping:
+     * the shutdown has answered {@code worker_stopped}, and a second terminal result could arrive after it.
+     */
     private Runnable reporting(String signInId, Runnable work) {
         return () -> {
             try {
                 work.run();
             } catch (RuntimeException failure) {
                 LOG.errorf(failure, "harness sign-in %s could not be handled", signInId);
+                if (units.isStopping()) return;
                 signInResults().deliver(new HarnessSignInResult.Failed(signInId,
                         HarnessSignInResult.Failed.UNIT_FAILED, failure.getClass().getSimpleName()));
             }
@@ -182,29 +181,31 @@ public class HarnessSignInWorker {
 
     /**
      * On SIGTERM (a deploy, a drain, a liveness kill): take no more Starts, cancel every owned unit and say so at once,
-     * instead of after the heartbeat window. No wait for the units to be gone: the grace period is 30 s. Whether the
-     * emitter still delivers here is not proven; a failed send is logged and the next unit is still stopped.
+     * instead of after the heartbeat window. A start still creating its unit stops it once it owns it.
      */
     void stop(@Observes ShutdownEvent event) {
-        stopping.set(true);
+        units.stopAll();
+        SignInParts parts = parts();
         for (Map.Entry<String, SignInRuntime.Handle> unit : units.ownedUnits().entrySet()) {
-            stopUnit(unit.getKey(), unit.getValue());
+            SignInSession.stopOwned(parts, unit.getKey(), unit.getValue());
         }
     }
 
-    private void stopUnit(String signInId, SignInRuntime.Handle handle) {
-        units.markStopped(signInId);
-        try {
-            runtime.cancel(handle);
-        } catch (RuntimeException failure) {
-            LOG.errorf(failure, "sign-in %s: its unit could not be cancelled on shutdown", signInId);
-        }
-        try {
-            signInResults().deliver(new HarnessSignInResult.Failed(signInId,
-                    HarnessSignInResult.Failed.WORKER_STOPPED, STOPPED_DETAIL));
-        } catch (RuntimeException failure) {
-            LOG.errorf(failure, "sign-in %s: worker_stopped could not be sent", signInId);
-        }
+    /**
+     * Repeats the current step of every sign-in this process holds, so the orchestrator can tell a live owner from a
+     * lost one (§3). On its own thread, never in a sign-in's task: a sign-in blocked on the runtime or on a send would
+     * otherwise stop its own heartbeat. A sign-in with no step yet, one that ended, or one the shutdown answered for
+     * says nothing; neither does a stopping worker.
+     */
+    @Scheduled(every = "${spire.harness-sign-in.heartbeat-interval:20s}",
+            concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
+    void heartbeat() {
+        if (units.isStopping()) return;
+        SignInResults sender = signInResults();
+        Instant now = Instant.now(clock);
+        units.currentSteps().forEach((signInId, step) -> {
+            if (!units.isStopped(signInId)) sender.post(new HarnessSignInResult.Progress(signInId, step, now));
+        });
     }
 
     /**

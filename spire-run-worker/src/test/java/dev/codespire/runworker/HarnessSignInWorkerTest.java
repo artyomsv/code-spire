@@ -13,11 +13,14 @@ import org.eclipse.microprofile.reactive.messaging.Message;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -52,7 +55,7 @@ class HarnessSignInWorkerTest {
         worker.runtime = runtime;
         worker.harnesses = new HarnessRegistry();
         worker.ackSeconds = 5;
-        worker.results = new Capturing(sent, false);
+        worker.results = new Capturing(sent, id -> false);
         return worker;
     }
 
@@ -175,14 +178,14 @@ class HarnessSignInWorkerTest {
 
         assertEquals(List.of("cancel TEST-owned-unit"), runtime.calls);
         assertEquals(List.of(new HarnessSignInResult.Failed(SIGN_IN, HarnessSignInResult.Failed.WORKER_STOPPED,
-                HarnessSignInWorker.STOPPED_DETAIL)), sent);
+                SignInSession.STOPPED_DETAIL)), sent);
     }
 
     /** Whether the emitter still delivers on shutdown is not proven, so a failed send must not stop the next unit. */
     @Test
     void aFailedShutdownSendStillStopsTheNextUnit() {
         HarnessSignInWorker worker = worker();
-        worker.results = new Capturing(sent, true);
+        worker.results = new Capturing(sent, id -> true);
         for (String id : List.of("TEST-one", "TEST-two")) {
             worker.units.claim(id);
             worker.units.own(id, new SignInRuntime.Handle(id, id + "-unit"));
@@ -200,6 +203,108 @@ class HarnessSignInWorkerTest {
                 .getAnnotation(io.quarkus.scheduler.Scheduled.class);
 
         assertEquals("${spire.harness-sign-in.sweep-delay:2m}", scheduled.delayed());
+    }
+
+    /**
+     * Every held sign-in with a step is repeated, a claim still inside the runtime's start included; one with no step
+     * yet, or one this process does not hold, is not (§3a).
+     */
+    @Test
+    void heartbeatRepeatsOwnedStepsOnly() {
+        HarnessSignInWorker worker = worker();
+        worker.clock = Clock.fixed(Instant.EPOCH, ZoneOffset.UTC);
+        worker.units.claim("TEST-starting");
+        worker.units.reached("TEST-starting", HarnessSignInResult.Progress.SEAL_RUNNING);
+        held(worker, "TEST-prompted");
+        worker.units.reached("TEST-prompted", HarnessSignInResult.Progress.WAITING_FOR_APPROVAL);
+        held(worker, "TEST-no-step");
+        worker.units.reached("TEST-not-held", HarnessSignInResult.Progress.UNIT_CREATED);
+
+        worker.heartbeat();
+
+        assertEquals(Set.of(
+                new HarnessSignInResult.Progress("TEST-starting", HarnessSignInResult.Progress.SEAL_RUNNING, Instant.EPOCH),
+                new HarnessSignInResult.Progress("TEST-prompted", HarnessSignInResult.Progress.WAITING_FOR_APPROVAL,
+                        Instant.EPOCH)), Set.copyOf(sent));
+        assertEquals(2, sent.size());
+    }
+
+    /** A unit that ended, or a worker that is stopping, beats no more: a beat would keep a dead row open. */
+    @Test
+    void heartbeatStopsWhenTheUnitEnds() {
+        HarnessSignInWorker worker = worker();
+        held(worker, SIGN_IN);
+        worker.units.reached(SIGN_IN, HarnessSignInResult.Progress.WAITING_FOR_CODE);
+        worker.heartbeat();
+        assertEquals(1, sent.size());
+
+        worker.units.release(SIGN_IN);
+        worker.heartbeat();
+        assertEquals(1, sent.size(), "the unit ended");
+
+        held(worker, "TEST-other");
+        worker.units.reached("TEST-other", HarnessSignInResult.Progress.WAITING_FOR_CODE);
+        worker.units.stopAll();
+        worker.heartbeat();
+        assertEquals(1, sent.size(), "the worker is stopping");
+    }
+
+    /**
+     * One failed send must not end the pass. Each sign-in fails in turn, so the other must be sent whichever order the
+     * pass takes.
+     */
+    @Test
+    void aFailedBeatStillReachesTheNextSignIn() {
+        HarnessSignInWorker worker = worker();
+        java.util.concurrent.atomic.AtomicReference<String> failing = new java.util.concurrent.atomic.AtomicReference<>();
+        worker.results = new Capturing(sent, id -> id.equals(failing.get()));
+        for (String id : List.of("TEST-one", "TEST-two")) {
+            held(worker, id);
+            worker.units.reached(id, HarnessSignInResult.Progress.WAITING_FOR_CODE);
+        }
+
+        failing.set("TEST-one");
+        worker.heartbeat();
+        failing.set("TEST-two");
+        worker.heartbeat();
+
+        assertEquals(List.of("TEST-two", "TEST-one"), sent.stream().map(HarnessSignInResult::signInId).toList());
+    }
+
+    /** The shutdown's pass cannot see a unit still being created; the start stops it once it owns it. */
+    @Test
+    void aStartThatEndsAfterShutdownBeganStopsItsUnit() {
+        HarnessSignInWorker worker = worker();
+        worker.threads = Runnable::run;
+        runtime.onStart = steps -> {
+            worker.stop(null);
+            return runtime.printCode();
+        };
+
+        worker.onCommand(Message.of(start(SIGN_IN)));
+
+        assertEquals(List.of("cancel TEST-unit"), runtime.calls);
+        assertEquals(List.of(new HarnessSignInResult.Failed(SIGN_IN, HarnessSignInResult.Failed.WORKER_STOPPED,
+                SignInSession.STOPPED_DETAIL)), sent);
+    }
+
+    /** After worker_stopped, a failure of a task must not send a second terminal result. */
+    @Test
+    void aFailureWhileStoppingSendsNothing() {
+        HarnessSignInWorker worker = worker();
+        worker.threads = Runnable::run;
+        runtime.findFailure = new IllegalStateException("TEST cluster unreachable");
+        worker.stop(null);
+
+        worker.onCommand(Message.of(new HarnessSignInCommand.Cancel(SIGN_IN, "TEST-reason")));
+
+        assertEquals(List.of("find"), runtime.calls);
+        assertEquals(List.of(), sent);
+    }
+
+    private static void held(HarnessSignInWorker worker, String signInId) {
+        worker.units.claim(signInId);
+        worker.units.own(signInId, new SignInRuntime.Handle(signInId, signInId + "-unit"));
     }
 
     private boolean awaitSent(Class<?> type) throws InterruptedException {
@@ -226,6 +331,7 @@ class HarnessSignInWorkerTest {
         java.util.function.Function<Consumer<SignInStep>, Handle> onStart =
                 steps -> { throw new AssertionError("no start expected"); };
         Optional<Handle> found = Optional.empty();
+        RuntimeException findFailure;
         private Consumer<String> lines;
 
         void blockStarts() {
@@ -270,6 +376,7 @@ class HarnessSignInWorkerTest {
         @Override
         public Optional<Handle> find(String unitId) {
             calls.add("find");
+            if (findFailure != null) throw findFailure;
             return found;
         }
 
@@ -279,11 +386,11 @@ class HarnessSignInWorkerTest {
         }
     }
 
-    private record Capturing(List<HarnessSignInResult> sent, boolean failing)
+    private record Capturing(List<HarnessSignInResult> sent, java.util.function.Predicate<String> failsFor)
             implements Emitter<Record<String, HarnessSignInResult>> {
         @Override
         public CompletionStage<Void> send(Record<String, HarnessSignInResult> record) {
-            if (failing) throw new IllegalStateException("TEST emitter closed");
+            if (failsFor.test(record.key())) throw new IllegalStateException("TEST emitter closed");
             sent.add(record.value());
             return CompletableFuture.completedFuture(null);
         }

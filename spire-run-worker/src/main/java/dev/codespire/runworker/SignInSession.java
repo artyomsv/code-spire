@@ -32,6 +32,8 @@ final class SignInSession {
      */
     static final Duration PROMPT_TIMEOUT = Duration.ofSeconds(60);
 
+    static final String STOPPED_DETAIL = "the run worker stopped during the sign-in; start it again";
+
     private static final long MEGABYTE = 1024L * 1024L;
 
     /** Keys a sign-in's entry in LiveSecrets apart from any run id. */
@@ -104,6 +106,11 @@ final class SignInSession {
         try {
             SignInRuntime.Handle handle = parts.runtime().start(spec, prompt::accept, this::reached);
             parts.units().own(signInId, handle);
+            if (parts.units().isStopping()) {
+                // The shutdown began while the unit was being created, so its pass did not see it; owned now.
+                stopOwned(parts, signInId, handle);
+                return Optional.empty();
+            }
             return Optional.of(handle);
         } catch (SignInRuntime.AlreadyClaimed taken) {
             // Another start holds the unit. Its state cannot tell a live owner from a dead one, so the unit is left
@@ -228,6 +235,25 @@ final class SignInSession {
             }
         }
         return prompt.complete();
+    }
+
+    /**
+     * Stops an owned unit for a worker that is shutting down and says {@code worker_stopped}, once per sign-in. No wait
+     * for the unit to be gone: the grace period is 30 s. A failed cancel or send is logged and the caller goes on.
+     */
+    static void stopOwned(SignInParts parts, String signInId, SignInRuntime.Handle handle) {
+        if (!parts.units().markStopped(signInId)) return;
+        try {
+            parts.runtime().cancel(handle);
+        } catch (RuntimeException failure) {
+            LOG.errorf(failure, "sign-in %s: its unit could not be cancelled on shutdown", signInId);
+        }
+        try {
+            parts.results().deliver(new HarnessSignInResult.Failed(signInId,
+                    HarnessSignInResult.Failed.WORKER_STOPPED, STOPPED_DETAIL));
+        } catch (RuntimeException failure) {
+            LOG.errorf(failure, "sign-in %s: worker_stopped could not be sent", signInId);
+        }
     }
 
     /** A step the runtime saw, reported by its wire name. Called only after the runtime created this start's unit. */
