@@ -12,10 +12,10 @@ import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 
 /**
- * What a failed sign-in start removes: the pod and the policy it created, and nothing else. Each delete carries the
- * created object's uid as a precondition, so a pod of the same name that a redelivered start created in the meantime
- * is refused by the API server (409) and stays. fabric8's delete takes no uid precondition, so the delete is a raw
- * request with the same verb the Role grants.
+ * What the sign-in arm deletes. A destroy removes its own sign-in by name. A failed start removes the pod and the
+ * policy it created, and nothing else: each delete carries the created object's uid as a precondition, so a pod of the
+ * same name that a redelivered start created in the meantime is refused by the API server (409) and stays. fabric8's
+ * delete takes no uid precondition, so that delete is a raw request with the same verb the Role grants.
  */
 final class SignInStartCleanup {
 
@@ -59,6 +59,20 @@ final class SignInStartCleanup {
             if (interrupted) {
                 Thread.currentThread().interrupt();
             }
+        }
+    }
+
+    /** The pod at once and its policy by name, for a sign-in this worker owns; a failed delete is logged. */
+    void removeOwned(String podName) {
+        try {
+            client.pods().inNamespace(namespace).withName(podName).withGracePeriod(0).delete();
+        } catch (KubernetesClientException refused) {
+            log("could not delete a sign-in pod", podName, refused);
+        }
+        try {
+            client.network().v1().networkPolicies().inNamespace(namespace).withName(podName).delete();
+        } catch (KubernetesClientException refused) {
+            log("could not delete a sign-in pod's policy; the pod's deletion removes it", podName, refused);
         }
     }
 

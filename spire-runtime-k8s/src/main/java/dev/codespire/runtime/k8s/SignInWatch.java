@@ -10,6 +10,7 @@ import io.fabric8.kubernetes.client.KubernetesClientException;
 import io.fabric8.kubernetes.client.dsl.PodResource;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
@@ -101,14 +102,18 @@ final class SignInWatch {
     /**
      * The courier's one result line: an envelope or {@link SealedEnvelope#NONE}. Empty when its log holds none, or more
      * than one: anything else in that log is the JVM's own output, never a result. A courier that restarted printed
-     * into a log this read cannot see whole, so that is a fault of the arm, not an empty result.
+     * into a log this read cannot see whole, so that is a fault of the arm, not an empty result. Every read here is
+     * tried again on a transient fault until {@link #COURIER_WAIT} ends: the command has ended by now, and a lost read
+     * would lose a credential the person already approved.
      */
     Optional<String> courierLine(String podName) {
-        if (awaitCourierEnd(podName).isEmpty()) {
+        long deadline = System.nanoTime() + COURIER_WAIT.toNanos();
+        if (awaitCourierEnd(podName, deadline).isEmpty()) {
             return Optional.empty();
         }
-        List<String> log = courierLog(podName);
-        Optional<Pod> after = read(podName);
+        List<String> log = TransientReads.within(() -> courierLog(podName), deadline,
+                "could not read the courier log of " + podName);
+        Optional<Pod> after = readUntil(podName, deadline);
         if (after.isEmpty()) {
             return Optional.empty();
         }
@@ -141,10 +146,9 @@ final class SignInWatch {
     }
 
     /** The pod, until the courier has ended or the wait is over; empty once the pod is gone. */
-    private Optional<Pod> awaitCourierEnd(String podName) {
-        long deadline = System.nanoTime() + COURIER_WAIT.toNanos();
+    private Optional<Pod> awaitCourierEnd(String podName, long deadline) {
         while (true) {
-            Optional<Pod> pod = read(podName);
+            Optional<Pod> pod = readUntil(podName, deadline);
             if (pod.isEmpty() || UnitStart.exitOf(pod.orElseThrow(), SignInPod.COURIER) != null
                     || System.nanoTime() > deadline || !pause()) {
                 return pod;
@@ -152,16 +156,19 @@ final class SignInWatch {
         }
     }
 
+    /** One read of the courier's log; {@link TransientReads} names its failures. */
     private List<String> courierLog(String podName) {
         try (InputStream log = podOf(podName).inContainer(SignInPod.COURIER).limitBytes(MAX_COURIER_LOG_BYTES)
                 .getLogInputStream()) {
             return new String(log.readNBytes(MAX_COURIER_LOG_BYTES), StandardCharsets.UTF_8).lines().toList();
-        } catch (KubernetesClientException refused) {
-            throw ApiServerFault.failed("could not read the courier log of " + podName, refused);
-        } catch (IOException | RuntimeException broken) {
-            throw new RuntimeCallFailedException("could not read the courier log of " + podName + " ("
-                    + broken.getClass().getSimpleName() + ")");
+        } catch (IOException broken) {
+            throw new UncheckedIOException(broken);
         }
+    }
+
+    private Optional<Pod> readUntil(String podName, long deadline) {
+        return TransientReads.within(() -> Optional.ofNullable(podOf(podName).get()), deadline,
+                "could not read the sign-in pod " + podName);
     }
 
     private Optional<Exit> exitOf(String podName) {

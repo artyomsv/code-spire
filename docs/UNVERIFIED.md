@@ -198,7 +198,8 @@ nothing below has run there.
 for the vendor's tool). `SealedEnvelopeTest` and `CourierTest` (fast tests); `SignInPodTest`; on the fabric8 mock
 API server only, `SignInRuntimeTest` and `SignInStartTest` (a pod that never starts, a pod deleted while the start
 waits, a policy the API refuses, a same-name pod of another start, an image that cannot be pulled, a log that cannot be
-followed, and the start cleanup's uid preconditions); `KubernetesSignInRuntimeIT` (seven cases on kind, run through the
+followed, creates that spend the whole start limit, and the start cleanup's uid preconditions), `SignInCourierReadTest`
+(a pod read and a courier log read that each fail once still give the result) and `TransientReadsTest`; `KubernetesSignInRuntimeIT` (seven cases on kind, run through the
 chart's Role: a sign-in prints its prompt and delivers its file, the courier's log holds no plain text, a command that
 writes nothing has no result, the sign-in container reaches DNS but no private address, destroy removes the pod and its
 policy, cancel ends a running sign-in, and the courier is never restarted); `SignInOpenClusterIT` (a cluster that
@@ -218,6 +219,10 @@ in the request the mock server received; no kind case makes a second start's pod
   (`HarnessSignIns.START_WITHIN`, 4 minutes from the press). An image the kubelet cannot pull (`ErrImagePull`,
   `ImagePullBackOff`) fails the start at once. A node that pulls a large agent image slowly can fail the first try
   inside that window. No test pulls an image through that window. Expect that a second try may be needed.
+- **A cluster that answers badly while the courier is read.** After the command ends, each read of the pod and of the
+  courier's log is tried again on a transient fault (no answer, 429, 5xx, a broken stream) until the courier wait
+  (45 s) ends; a refusal is final at once. fabric8 retries first on its own. A longer outage still loses the sign-in
+  the person approved. Proven against the mock server only.
 - **The reason a start failed, in the run worker's log.** A failed start is not reported to the dashboard (another worker
   may hold the sign-in, PR #168); the worker logs the arm's reason as the `reason` field. Only the fields are tested
   (`SignInStartFailureTest`); no deliberately failed start on a cluster has been read in the log.

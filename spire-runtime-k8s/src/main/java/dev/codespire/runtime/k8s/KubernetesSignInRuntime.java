@@ -28,9 +28,6 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.slf4j.MDC;
 
 /**
  * The Kubernetes arm of {@link SignInRuntime} (M5 slice 5): one sign-in as one pod ({@link SignInPod}) and its
@@ -46,13 +43,9 @@ public final class KubernetesSignInRuntime implements SignInRuntime {
 
     private static final int HTTP_CONFLICT = 409;
 
+    static final String START_WINDOW_SPENT = "start_window_spent";
+
     private static final Set<String> ALIVE_PHASES = Set.of("Pending", "Running");
-
-    private static final Logger LOG = LoggerFactory.getLogger(KubernetesSignInRuntime.class);
-
-    private static final String POD_FIELD = "signInPod";
-
-    private static final String ANSWER_FIELD = "apiAnswer";
 
     private final KubernetesClient client;
 
@@ -90,20 +83,22 @@ public final class KubernetesSignInRuntime implements SignInRuntime {
     /**
      * Creates the pod, then its policy (until then the namespace's default-deny holds it closed), and returns once the
      * sign-in command runs and its log is followed. Any failure after the pod exists removes the pod and the policy
-     * this start created, by uid, before it is thrown.
+     * this start created, by uid, before it is thrown. The start limit counts from this call, so the key pair and the
+     * creates spend it too.
      */
     @Override
     public Handle start(SignInUnitSpec spec, Consumer<String> lines) {
         SignInPod.refusal(spec).ifPresent(reason -> {
             throw new UnsupportedOperationException(reason);
         });
+        Instant deadline = clock.instant().plus(startLimit(spec, config));
         KeyPair pair = SealedEnvelope.newKeyPair();
         Pod created = createPod(spec, pair);
         String unitId = spec.unitId();
         NetworkPolicy policy = null;
         try {
             policy = createPolicy(unitId, created);
-            watch.awaitSignIn(created, startLimit(spec, config));
+            watch.awaitSignIn(created, remainingUntil(deadline, created));
             follower.follow(unitId, lines);
         } catch (RuntimeException failed) {
             throw afterFailedStart(new SignInStartCleanup.Made(created, policy), failed);
@@ -146,7 +141,7 @@ public final class KubernetesSignInRuntime implements SignInRuntime {
         keys.remove(unitId);
         boolean interrupted = Thread.interrupted();
         try {
-            remove(unitId);
+            cleanup.removeOwned(SignInNames.pod(unitId));
             return watch.awaitGone(SignInNames.pod(unitId), DESTROY_WAIT);
         } finally {
             if (interrupted) {
@@ -183,6 +178,16 @@ public final class KubernetesSignInRuntime implements SignInRuntime {
         Duration start = config.unitStartTimeout().plus(config.sealDeadline());
         Duration limit = start.compareTo(spec.startWithin()) < 0 ? start : spec.startWithin();
         return limit.compareTo(spec.wallClock()) < 0 ? limit : spec.wallClock();
+    }
+
+    /** What is left of the start limit; none left is a named failure, so the caller's cleanup runs. */
+    private Duration remainingUntil(Instant deadline, Pod created) {
+        Duration left = Duration.between(clock.instant(), deadline);
+        if (left.isNegative() || left.isZero()) {
+            throw new RuntimeCallFailedException(START_WINDOW_SPENT + ": creating the sign-in pod "
+                    + created.getMetadata().getName() + " used the whole start limit");
+        }
+        return left;
     }
 
     private Pod createPod(SignInUnitSpec spec, KeyPair pair) {
@@ -237,21 +242,6 @@ public final class KubernetesSignInRuntime implements SignInRuntime {
                 + failed.getClass().getSimpleName() + ")");
     }
 
-    /** The pod at once and its policy by name, for a sign-in this worker owns; a failed delete is logged. */
-    private void remove(String unitId) {
-        String name = SignInNames.pod(unitId);
-        try {
-            pods().withName(name).withGracePeriod(0).delete();
-        } catch (KubernetesClientException refused) {
-            warn("could not delete a sign-in pod", name, refused);
-        }
-        try {
-            client.network().v1().networkPolicies().inNamespace(config.namespace()).withName(name).delete();
-        } catch (KubernetesClientException refused) {
-            warn("could not delete a sign-in pod's policy; the pod's deletion removes it", name, refused);
-        }
-    }
-
     private static List<Pod> list(Supplier<PodList> read, String what) {
         try {
             return read.get().getItems();
@@ -284,12 +274,5 @@ public final class KubernetesSignInRuntime implements SignInRuntime {
 
     private NonNamespaceOperation<Pod, PodList, PodResource> pods() {
         return client.pods().inNamespace(config.namespace());
-    }
-
-    private static void warn(String message, String pod, KubernetesClientException refused) {
-        try (MDC.MDCCloseable name = MDC.putCloseable(POD_FIELD, pod);
-                MDC.MDCCloseable answer = MDC.putCloseable(ANSWER_FIELD, ApiServerFault.describe(refused))) {
-            LOG.warn(message);
-        }
     }
 }

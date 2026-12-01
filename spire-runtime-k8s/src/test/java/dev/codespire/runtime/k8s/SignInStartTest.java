@@ -24,12 +24,17 @@ import io.fabric8.kubernetes.client.server.mock.EnableKubernetesMockClient;
 import io.fabric8.kubernetes.client.server.mock.KubernetesMockServer;
 import io.fabric8.kubernetes.client.utils.KubernetesSerialization;
 import io.fabric8.mockwebserver.http.RecordedRequest;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -104,7 +109,8 @@ class SignInStartTest {
         KubernetesSignInRuntime runtime = new KubernetesSignInRuntime(client, PodFixtures.CONFIG);
         CompletableFuture<SignInRuntime.Handle> starting = mocks.startInBackground(runtime, unitId);
         ContainerStatus unpullable = new ContainerStatusBuilder().withName(SignInPod.SIGN_IN)
-                .withImage("TEST-agent:TEST").withNewState().withNewWaiting().withReason("ErrImagePull").endWaiting().endState().build();
+                .withImage("TEST-agent:TEST")
+                .withNewState().withNewWaiting().withReason("ErrImagePull").endWaiting().endState().build();
 
         new MockUnits(client).setStatus(SignInNames.pod(unitId), new MockUnits.Status("Pending", null,
                 List.of(ended(SignInPod.SEAL, 0), started(SignInPod.COURIER)), List.of(unpullable)));
@@ -132,6 +138,41 @@ class SignInStartTest {
         assertNull(mocks.pod(unitId));
         assertNull(mocks.policy(unitId));
         assertFalse(SignInMocks.isFollowing(unitId));
+    }
+
+    /**
+     * Mole review of be393ab9: the start limit counts from the call. Creates that spend it all fail the start by name
+     * and leave nothing, instead of waiting the whole limit again for the pod.
+     */
+    @Test
+    void createsThatSpendTheStartLimitFailTheStart() {
+        String unitId = "TEST-signin-slow-creates";
+        Instant entry = Instant.now();
+        AtomicInteger readings = new AtomicInteger();
+        Clock slowCreates = new Clock() {
+            @Override
+            public ZoneId getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(ZoneId zone) {
+                return this;
+            }
+
+            @Override
+            public Instant instant() {
+                return readings.getAndIncrement() == 0 ? entry : entry.plus(Duration.ofHours(1));
+            }
+        };
+        KubernetesSignInRuntime runtime = new KubernetesSignInRuntime(client, MockUnits.shortConfig(), slowCreates);
+
+        RuntimeCallFailedException failed = assertThrows(RuntimeCallFailedException.class,
+                () -> runtime.start(spec(unitId), line -> { }));
+
+        assertTrue(failed.getMessage().startsWith(KubernetesSignInRuntime.START_WINDOW_SPENT), failed.getMessage());
+        assertNull(mocks.pod(unitId));
+        assertNull(mocks.policy(unitId));
     }
 
     /** Final review minor 2: a start never waits past the time its caller gives it. */
