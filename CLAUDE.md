@@ -332,8 +332,9 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   summary comment stays stale beside the new review. The dismissal and the re-run are live.
 - **The Kubernetes arm has run on kind and on the homelab (k3s, kube-router) only.** One API-key review on `spired.dev`; not on DOKS
   (measured by a probe pod only), not with a seat, not with log rotation on a long run, not on arm64. A refused key on Kubernetes and
-  the live model proxy log are not proven. A new head that waits for checks does not cancel the previous round's run (seen on PR #464;
-  the answer is dropped) (docs/UNVERIFIED.md, the M5 slice 1 and slice 2 entries).
+  the live model proxy log are not proven. A new head not cancelling the previous round's run (seen on PR #464) is fixed by #466
+  (the published envelope carries its stored sequence); a live cancel by a push is not yet observed, and the review detail still
+  shows an older round's run line under the newest head (docs/UNVERIFIED.md, the M5 slice 1 and slice 2 entries).
 - **The test counts above are from 2026-09-16.** Later PRs were checked per module; the full
   suite has not been re-measured since, and builds now run in CI rather than on the host.
 - **The automated GitLab run-unit gap is still open.** RunUnitSpec has no network field, so a

@@ -175,9 +175,10 @@ mutation-checked in CI; the failing tests are in the PR description. The kind CI
 - **The seal's arguments in a live unit pod.** On `spired.dev` the run worker's environment was read live
   (`SPIRE_RUN_K8S_SEAL_NODE_CANARY=kubelet`, `SPIRE_RUN_K8S_SELF_CHECK` not set), and the unit passed its seals with it
   in effect, but the seal's arguments in the pod were not read. The nodes of the self-check's probe pods were not read.
-- **A new head that waits for checks does not cancel the previous round's run.** Seen live on PR #464: round 1's run
-  answered after round 2 had opened as `waiting_for_checks`, and its answer was dropped. The review detail also showed
-  round 1's run line under the newest head. Both are open bugs.
+- **A new head did not cancel the previous round's run.** Seen live on PR #464: round 1's run answered after round 2
+  had opened as `waiting_for_checks`, and its answer was dropped. Fixed by #466 (the published envelope carries its
+  stored sequence; no supersede had cancelled anything before it, see the review-run plumbing entry); a live cancel by
+  a push is not yet observed. Still open: the review detail showed round 1's run line under the newest head.
 - **The self-check is one point in time.** A cluster whose policy plugin fails later is caught only by the per-unit
   seal.
 
