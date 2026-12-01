@@ -295,6 +295,33 @@ To turn it on:
    production realm template has a `spire-run-worker` client for it (step 4: press **Regenerate**, as for the
    others). The dashboard does not route `/rw` yet, so the client exists for the run worker's own sign-in
    configuration; there is no run worker page behind the dashboard.
+
+   **A realm made before the run worker** has no `spire-run-worker` client, and a realm file cannot be
+   imported again into it. Make the client by hand, in the Keycloak admin console of that realm:
+
+   1. **Clients → Create client.** Client type `OpenID Connect`, Client ID `spire-run-worker`. Next.
+   2. **Capability config.** Client authentication **On**. Authorization Off. Authentication flow: Standard
+      flow **On**; Direct access grants, Implicit flow, Service accounts, OAuth 2.0 Device Authorization Grant
+      and OIDC CIBA Grant **Off**. Next.
+   3. **Login settings.** Valid redirect URIs `https://<host>/rw/auth/callback`, Web origins `https://<host>`
+      (the host the browser uses). Save.
+   4. **Client scopes → `spire-run-worker-dedicated` → Configure a new mapper → Audience.** Name `audience`,
+      Included Client Audience `spire-run-worker`, Add to access token **On**, Add to ID token **Off**. Save.
+      The other three clients carry the same mapper for their own Client ID.
+   5. **Credentials → Regenerate**, and copy the Client Secret.
+   6. Add it to the main Secret, without the value on the command line history or in a file:
+
+      ```bash
+      read -rsp 'spire-run-worker client secret: ' OIDC_RW; echo
+      kubectl -n <namespace> patch secret <main Secret> --type=merge \
+        -p "{\"stringData\":{\"SPIRE_OIDC_RUN_WORKER_SECRET\":\"$OIDC_RW\"}}"
+      unset OIDC_RW
+      ```
+
+      The value is briefly in the `kubectl` process arguments on this machine. Check the key exists, not its
+      value: `kubectl -n <namespace> get secret <main Secret> -o jsonpath='{.data}' | grep -o SPIRE_OIDC_RUN_WORKER_SECRET`.
+
+   The client must match `deploy/keycloak/realm-spire-production.json`; if the two differ, the file wins.
 2. Set `runWorker.enabled: true` and `runWorker.runs.namespace`, and pin the unit images: they default to the
    chart's `appVersion`, which is `edge` for this repository's chart, and the registry reader refuses `latest` and
    an untagged name. Set `image.tag`, or each of `runWorker.images.{publisher,modelProxy,egressProxy}` and the
