@@ -2935,8 +2935,8 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
      `ip:port`, or a block in `SPIRE_RUN_K8S_EGRESS_DENIED_CIDRS` that is not a well-formed IPv4 CIDR.
 
 - **M5 slice 2: the Kubernetes arm checks its cluster and its own node (2026-11-30, PR #462, ADR-052 amended, Part of #391).**
-  Built and proven in CI on kind (with Calico and with flannel); the live proof, a scratch install on the homelab
-  and then `spired.dev`, is not done. What shipped:
+  Built and proven in CI on kind (with Calico and with flannel), merged 2026-12-01 as `eeca6f3c`, released in v0.2.0 and
+  live-proven on 2026-12-01 (record: [M5 slice 2 acceptance](factory/M5-SLICE2-ACCEPTANCE.md)). What shipped:
   - *The node canary.* Each pod's seal also probes its own node's kubelet, `$(SPIRE_NODE_IP):10250`, with the node IP
     as the seal's one environment entry from `status.hostIP`. It closes slice 1's gap: pod P's only canary was the
     worker's listener, so P read as sealed when that listener was absent. `SPIRE_RUN_K8S_SEAL_NODE_CANARY` is
@@ -2973,7 +2973,16 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   - *A node whose plugin always lets a pod reach its own node* fails every seal with a target ending `:10250`; the fix
     is `none`, whose cost is in docs/SECURITY.md.
 
-  **Not in slice 2:** the live proof, the sign-in runtime for a Codex seat, `RECONCILE`, `FOLLOWUP` and fork cases on
+  **The live proof (2026-12-01).** The chart installed the run worker in a homelab scratch namespace (k3s, kube-router):
+  the self-check passed, and with `default-deny` deleted a new worker refused `default_deny_missing`. The plan's
+  `kubectl auth can-i create pods/exec` reads as a pod named `exec` and answers yes; `--subresource=exec` answers no.
+  Deploying v0.2.0 to `spired.dev` needed two changes in the deployment repository: its namespace transformer would
+  have moved the run namespace's objects into the app namespace (now `unsetOnly`), and the first deploy needs the
+  namespaces made first. PR #464 was then reviewed there on Codex with an API key, as two pods: `APPROVED`, egress
+  `api.openai.com:443` only. Its first round was dropped: a push that waited for checks did not cancel the earlier
+  round's run (an open bug). Not done: a refused key (deferred to the next PR), the model proxy log, DOKS.
+
+  **Not in slice 2:** the sign-in runtime for a Codex seat, `RECONCILE`, `FOLLOWUP` and fork cases on
   this arm, builds on Kubernetes. See docs/UNVERIFIED.md, "Harness reviews on Kubernetes, slice 2".
 
   **Upgrading.**
@@ -2989,7 +2998,7 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   4. The chart renders a `ResourceQuota` in the run namespace; raise it with `runWorker.reviewConcurrency`. Keep
      `runWorker.startupSeconds` at or above 120 + the unit start timeout + the seal deadline.
 
-- **Images report their release version (2026-12-01, branch `fix/app-version-in-logs`, Part of #391).** On spired.dev
+- **Images report their release version (2026-12-01, PR #464 merged as `508afd20`, Part of #391).** On spired.dev
   `spire-run-worker:0.2.0` logged `spire-run-worker 0.1.0-SNAPSHOT` at startup, as every service did: the Gradle
   version was hard-coded and no workflow passed one. The root Dockerfile now takes `ARG SPIRE_VERSION` (after the
   dependencies `RUN`, so that layer still caches) and builds with `-PspireVersion`; release.yml sends the tag's
