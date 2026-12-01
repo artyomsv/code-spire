@@ -25,11 +25,18 @@ public class HarnessSignInResults {
     @Blocking(ordered = false)
     public java.util.concurrent.CompletionStage<Void> onResult(Message<HarnessSignInResult> message) {
         HarnessSignInResult result = message.getPayload();
+        if (result == null) {
+            // The deserializer answers null for a record it could not read, and has logged why. Acking
+            // keeps the channel alive; throwing here would redeliver the same nothing for ever.
+            LOG.warn("a sign-in result with no payload was dropped");
+            return message.ack();
+        }
         try {
             switch (result) {
                 case HarnessSignInResult.Prompted prompted -> signIns.prompted(prompted);
                 case HarnessSignInResult.Completed completed -> signIns.completed(completed);
                 case HarnessSignInResult.Failed failed -> signIns.failed(failed);
+                case HarnessSignInResult.Progress progress -> signIns.progress(progress);
             }
         } catch (RuntimeException failure) {
             // NACK, not ack. Acknowledging a result this could not store threw away the only copy of a

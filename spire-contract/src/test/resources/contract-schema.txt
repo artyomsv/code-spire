@@ -76,6 +76,16 @@ RunWorkReady(runId: java.lang.String, work: dev.codespire.contract.work.WorkRunB
 # RunVerification
 RunWorkVerified(runId: java.lang.String, work: dev.codespire.contract.work.WorkRunBinding, verification: dev.codespire.contract.work.WorkVerification)
 
+# HarnessSignInResult
+Completed(signInId: java.lang.String, sealedAuth: java.lang.String, authMode: java.lang.String, identity: java.lang.String)
+Failed(signInId: java.lang.String, cause: java.lang.String, detail: java.lang.String)
+Prompted(signInId: java.lang.String, verificationUri: java.lang.String, userCode: java.lang.String, expiresAt: java.time.Instant)
+progress(signInId: java.lang.String, step: java.lang.String, at: java.time.Instant)
+
+# HarnessSignInCommand
+Cancel(signInId: java.lang.String, reason: java.lang.String)
+Start(signInId: java.lang.String, harness: java.lang.String, image: java.lang.String, maxWaitSeconds: long, requestedAt: java.time.Instant, startWithinSeconds: long)
+
 # ContextCredential
 ContextCredential(type: java.lang.String, platform: java.lang.String, baseUrl: java.lang.String, authKind: java.lang.String, username: java.lang.String, secret: java.lang.String, projectKeys: java.lang.String)
 

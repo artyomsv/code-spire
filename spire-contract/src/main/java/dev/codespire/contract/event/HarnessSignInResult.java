@@ -18,7 +18,8 @@ import java.util.Objects;
 @JsonSubTypes({
         @JsonSubTypes.Type(value = HarnessSignInResult.Prompted.class, name = "Prompted"),
         @JsonSubTypes.Type(value = HarnessSignInResult.Completed.class, name = "Completed"),
-        @JsonSubTypes.Type(value = HarnessSignInResult.Failed.class, name = "Failed")
+        @JsonSubTypes.Type(value = HarnessSignInResult.Failed.class, name = "Failed"),
+        @JsonSubTypes.Type(value = HarnessSignInResult.Progress.class, name = "progress")
 })
 public sealed interface HarnessSignInResult {
 
@@ -107,11 +108,44 @@ public sealed interface HarnessSignInResult {
         public static final String WRONG_MODE = "sign_in_wrong_mode";
         /** No worker picked the sign-in up before its wait ran out, re-sends included. */
         public static final String NOT_STARTED = "sign_in_not_started";
+        /** The run worker holding the sign-in was lost, so nobody is left to finish it. */
+        public static final String WORKER_LOST = "worker_lost";
+        /** The run worker holding the sign-in was stopped on purpose, and took the sign-in down with it. */
+        public static final String WORKER_STOPPED = "worker_stopped";
 
         public Failed {
             if (signInId == null || signInId.isBlank()) throw new IllegalArgumentException("A sign-in id is required");
             if (cause == null || cause.isBlank()) throw new IllegalArgumentException("A failure names its rule");
             Objects.requireNonNull(detail, "detail may be empty, but not absent");
+        }
+    }
+
+    /**
+     * Where the unit has got to, so the screen can say more than "starting" while the operator waits.
+     * Mid-flight like {@link Prompted}: it changes nothing a sign-in is, only what is shown about it.
+     *
+     * @param step one of the step constants below, as a wire string
+     * @param at when the unit reached the step
+     */
+    record Progress(String signInId, String step, Instant at) implements HarnessSignInResult {
+
+        public static final String UNIT_CREATED = "UNIT_CREATED";
+        public static final String PLACED = "PLACED";
+        public static final String SEAL_RUNNING = "SEAL_RUNNING";
+        public static final String SEAL_PASSED = "SEAL_PASSED";
+        public static final String TOOL_STARTING = "TOOL_STARTING";
+        public static final String WAITING_FOR_CODE = "WAITING_FOR_CODE";
+        public static final String WAITING_FOR_APPROVAL = "WAITING_FOR_APPROVAL";
+        public static final String COLLECTING = "COLLECTING";
+
+        /** The steps in the order a sign-in reaches them; a step never moves backwards along it. */
+        public static final java.util.List<String> ORDER = java.util.List.of(UNIT_CREATED, PLACED, SEAL_RUNNING,
+                SEAL_PASSED, TOOL_STARTING, WAITING_FOR_CODE, WAITING_FOR_APPROVAL, COLLECTING);
+
+        public Progress {
+            if (signInId == null || signInId.isBlank()) throw new IllegalArgumentException("A sign-in id is required");
+            if (step == null || step.isBlank()) throw new IllegalArgumentException("A progress report names its step");
+            Objects.requireNonNull(at, "A progress report says when");
         }
     }
 }

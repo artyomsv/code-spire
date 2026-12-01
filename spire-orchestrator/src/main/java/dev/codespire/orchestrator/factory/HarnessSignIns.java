@@ -229,6 +229,10 @@ public class HarnessSignIns {
         }
     }
 
+    /** Where the unit has got to. Not stored yet; a later task fills this in. */
+    public void progress(HarnessSignInResult.Progress progress) {
+    }
+
     /** What the operator must do. Written straight through: the screen is polling for exactly this. */
     public void prompted(HarnessSignInResult.Prompted result) {
         update("""
