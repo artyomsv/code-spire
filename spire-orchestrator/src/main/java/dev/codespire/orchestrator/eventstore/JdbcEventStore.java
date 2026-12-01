@@ -74,6 +74,7 @@ public class JdbcEventStore implements EventStore {
                                        payload, key_id, correlation_id, causation_id, actor, occurred_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """;
+        requireSequences(streamId, expectedNextSequence, events);
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
             for (EventEnvelope e : events) {
                 ps.setObject(1, e.eventId());
