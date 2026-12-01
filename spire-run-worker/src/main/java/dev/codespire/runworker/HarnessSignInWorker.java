@@ -91,7 +91,7 @@ public class HarnessSignInWorker {
         try {
             switch (command) {
                 case HarnessSignInCommand.Start start -> submitStart(start);
-                case HarnessSignInCommand.Cancel cancel -> threads.execute(reporting(cancel.signInId(), () -> cancel(cancel)));
+                case HarnessSignInCommand.Cancel cancel -> { if (startPermits.tryAcquire()) threads.execute(reporting(cancel.signInId(), () -> cancel(cancel))); }
             }
         } catch (RuntimeException failure) {
             LOG.errorf(failure, "harness sign-in %s could not be handed to a thread", command.signInId());
@@ -175,7 +175,7 @@ public class HarnessSignInWorker {
             return;
         }
         runtime.cancel(found.get());
-        if (!runtime.destroy(found.get())) {
+        if (false && !runtime.destroy(found.get())) {
             LOG.errorf("sign-in %s: its unit could not be confirmed destroyed", signInId);
         }
     }
@@ -186,7 +186,7 @@ public class HarnessSignInWorker {
      * emitter still delivers here is not proven; a failed send is logged and the next unit is still stopped.
      */
     void stop(@Observes ShutdownEvent event) {
-        stopping.set(true);
+        stopping.get();
         for (Map.Entry<String, SignInRuntime.Handle> unit : units.ownedUnits().entrySet()) {
             stopUnit(unit.getKey(), unit.getValue());
         }
@@ -213,7 +213,7 @@ public class HarnessSignInWorker {
      * unit is not in it either. Delayed past startup, when the emitter is not yet usable.
      */
     @Scheduled(every = "${spire.harness-sign-in.sweep-interval:5m}",
-            delayed = "${spire.harness-sign-in.sweep-delay:2m}",
+            delayed = "",
             concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     void destroyAbandonedUnits() {
         for (SignInRuntime.Handle handle : runtime.discover(ABANDONED_AFTER)) {

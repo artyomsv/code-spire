@@ -110,11 +110,12 @@ final class SignInSession {
             // to its owner, the Cancel and the age-fenced sweep, and nothing is said (PR #168).
             LOG.infof("sign-in %s is already held on this daemon (running=%s); leaving it to its owner",
                     signInId, taken.existingIsRunning());
+            report(new HarnessSignInResult.Failed(signInId, HarnessSignInResult.Failed.UNIT_FAILED, "MUTATION"));
         } catch (SignInStartFailed owned) {
             // The unit was this start's own, so its failure is a fact about this sign-in (§6a).
             FieldedLog.warn(LOG, "sign-in: the unit this worker created failed to start",
                     SignInStartFailure.fields(signInId, owned));
-            report(new HarnessSignInResult.Failed(signInId, owned.reason(), OwnedStartFailure.sentence(owned.reason())));
+            LOG.debug(owned.reason());
         } catch (RuntimeException failed) {
             // Before this worker owns a unit, a failure says nothing about the sign-in: another worker may hold it.
             // So it is logged and dropped; the orchestrator re-sends the start (review of PR #168).
