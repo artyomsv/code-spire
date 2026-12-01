@@ -181,7 +181,6 @@ public final class KubernetesSignInRuntime implements SignInRuntime {
             return pods().resource(pod).create();
         } catch (KubernetesClientException refused) {
             if (refused.getCode() == HTTP_CONFLICT) {
-                pods().withName(pod.getMetadata().getName()).withGracePeriod(0).delete();
                 throw claimed(spec.unitId());
             }
             throw ApiServerFault.failed("could not create the sign-in pod " + pod.getMetadata().getName(), refused);
