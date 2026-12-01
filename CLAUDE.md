@@ -40,13 +40,13 @@ The design is fully specified in `docs/` — **treat those files as the source o
 | `docs/RESEARCH.md` | Market landscape + the PR-Agent code evaluation that justified greenfield |
 | `docs/ROADMAP.md` | Phases P0–P4 with exit criteria |
 | `docs/HISTORY.md` | The per-milestone delivery log: what shipped, what each review round found, the traps each one paid for. **Append new milestones there**, then rewrite the Status snapshot below |
-| `docs/factory/` | **M0–M3.5 implemented (PRs #95/#96/#119, M3 on master 2026-09-16, M3.5 accepted 2026-10-07 in `M35-ACCEPTANCE.md`, M4 slice 1 verify accepted 2026-10-08 in `M4-VERIFY-ACCEPTANCE.md`, GitHub reviews accepted 2026-10-18 in `GITHUB-REVIEWS-ACCEPTANCE.md`, M4 slice 2 land accepted 2026-10-25 in `LAND-ACCEPTANCE.md`, M4 slice 3 specification, plan and steps accepted 2026-10-27 in `M4-SPEC-PLAN-ACCEPTANCE.md`, which meets M4's exit criterion); M5 slice 1 built on PR #461 (design `docs/superpowers/specs/2026-11-28-m5-kubernetes-review-runtime-design.md`, ADR-052, CI-proven on kind, live-proven 2026-11-29 on a local kind cluster with a host-run worker in `M5-SLICE1-ACCEPTANCE.md`, not on the homelab, DOKS or `spired.dev`); M6 designed.** The software factory: work item → spec → plan → sandboxed agent runs → branch → PR reviewed by the existing reviewer. PRD (FR-F1..F32), architecture, module reference, execution layer (harness terms quoted with retrieval dates), run topology, autonomy model, product packaging, prior art, M0–M6 build order, and `AGENT-IMAGE-CONTRACT.md` — the published contract any agent image may satisfy, checked by `spire-agent-image verify`. Decisions are ADR-029..040 and ADR-042..052. ROADMAP's M0 section records what the build taught that the design had wrong |
+| `docs/factory/` | **M0–M3.5 implemented (PRs #95/#96/#119, M3 on master 2026-09-16, M3.5 accepted 2026-10-07 in `M35-ACCEPTANCE.md`, M4 slice 1 verify accepted 2026-10-08 in `M4-VERIFY-ACCEPTANCE.md`, GitHub reviews accepted 2026-10-18 in `GITHUB-REVIEWS-ACCEPTANCE.md`, M4 slice 2 land accepted 2026-10-25 in `LAND-ACCEPTANCE.md`, M4 slice 3 specification, plan and steps accepted 2026-10-27 in `M4-SPEC-PLAN-ACCEPTANCE.md`, which meets M4's exit criterion); M5 slice 1 built on PR #461 (design `docs/superpowers/specs/2026-11-28-m5-kubernetes-review-runtime-design.md`, ADR-052, CI-proven on kind, live-proven 2026-11-29 on a local kind cluster with a host-run worker in `M5-SLICE1-ACCEPTANCE.md`; M5 slice 2 merged with PR #462, released in v0.2.0 and live-proven 2026-12-01 on the homelab and `spired.dev` in `M5-SLICE2-ACCEPTANCE.md`, not on DOKS); M6 designed.** The software factory: work item → spec → plan → sandboxed agent runs → branch → PR reviewed by the existing reviewer. PRD (FR-F1..F32), architecture, module reference, execution layer (harness terms quoted with retrieval dates), run topology, autonomy model, product packaging, prior art, M0–M6 build order, and `AGENT-IMAGE-CONTRACT.md` — the published contract any agent image may satisfy, checked by `spire-agent-image verify`. Decisions are ADR-029..040 and ADR-042..052. ROADMAP's M0 section records what the build taught that the design had wrong |
 | `docs/CICD-AND-PACKAGING.md` | **Parked plan.** No CI exists today; analysis of GitHub Actions + GHCR images + Helm/kustomize/ArgoCD, why Terraform is declined, and why it waits for D10 |
 | `docs/D10-AUTH-PLAN.md` | **Planned, not started.** The auth gate: hybrid OIDC, per-service URL prefixes so cookie scoping is real, the spike that must precede code, and the two designs review falsified |
 
 ## Status (a snapshot — rewrite it, never append to it)
 
-Measured on **2026-10-27**; the M5 bullet below was added 2026-11-29 and not re-measured. Delivery history is in docs/HISTORY.md; the
+Measured on **2026-10-27**; the M5 bullet below was rewritten 2026-12-01 and not re-measured. Delivery history is in docs/HISTORY.md; the
 [M3 acceptance record](docs/factory/M3-ACCEPTANCE.md) maps M3's seven verified criteria to their
 proving slices and reviews, the [M3.5 acceptance record](docs/factory/M35-ACCEPTANCE.md) holds
 the live proof of "one ticket to a build", the [M4 verify acceptance record](docs/factory/M4-VERIFY-ACCEPTANCE.md)
@@ -56,7 +56,7 @@ the live proof of land, and the [specification, plan and steps acceptance record
 the live proof of M4's exit criterion. **M3, M3.5, M4 and GitHub reviews are on master.** On GitHub a
 one-line ticket now becomes a specification and a plan, builds step by step with each step verified,
 delivers one PR, gets a review with a verdict, and on an approved land is merged, its branch deleted and
-its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key) are on master and live-proven on the dev stack on Docker. M5 puts that review lane on Kubernetes so production can run it; slice 1 is built and live-proven on a local kind cluster only, and slice 2 (hardening) is built and proven in CI only.
+its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key) are on master and live-proven on the dev stack on Docker. M5 puts that review lane on Kubernetes so production can run it; slices 1 and 2 are on master, released in v0.2.0 and deployed on `spired.dev`, where one harness review on an API key ran as two pods and posted its review.
 
 - **The reviewer (P0–P4) is delivered.** Gateway, orchestrator and review worker communicate over
   Kafka, with the React dashboard. Bitbucket Cloud, GitHub and GitLab have measured live reviewer
@@ -282,8 +282,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
 - **M5 slices 1 and 2: harness reviews on Kubernetes** (slice 1: PR #461, branch `feat/m5-k8s-review-runtime`, ADR-052; built and
   proven in CI on kind with and without an enforcing network plugin; live-proven 2026-11-29 on a local kind cluster with the
   run worker on the host, in docs/factory/M5-SLICE1-ACCEPTANCE.md: a review on an API key, one on a seat, and a close during a
-  review. The operator replaced Task 14's homelab check with that local cluster, so the homelab or k3s, DOKS, `spired.dev`, the
-  chart's deployment and an in-cluster worker remain unproven; not merged). `SPIRE_RUN_RUNTIME` (`docker` or `kubernetes`, no default) picks the run worker's arm. The module
+  review; merged as `05ffff7c`). `SPIRE_RUN_RUNTIME` (`docker` or `kubernetes`, no default) picks the run worker's arm. The module
   `spire-runtime-k8s` runs **proxied review units only** (`kubernetes_reviews_only` for anything else) as **two pods and an anchor
   ConfigMap** in a separate run namespace: pod P (model proxy, egress proxy, a fetch proxy that closes) and pod U (init: seal,
   fetch, fetch-closed; the publisher as a native sidecar; the agent). Each pod's first init container, `spire-seal`, must see five
@@ -292,8 +291,10 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   Secret volume. Per-unit policy pairs (`unit-<d>-unit-policy`, `unit-<d>-proxy-policy`) sit beside the chart's `default-deny`.
   `describeImage` reads the registry over HTTPS. The chart deploys the run worker, off by default, with a namespaced Role and
   `SPIRE_OIDC_RUN_WORKER_SECRET` (deploy/README.md, "The run worker on Kubernetes"; Kubernetes 1.29 or later, no NodeLocal DNSCache).
-  **Slice 2, hardening** (PR #462, branch `feat/m5-slice2-hardening`, ADR-052 amended 2026-11-30; built and proven in CI on kind, not
-  live-proven, not merged): every pod's seal also probes its own node's kubelet (`SPIRE_RUN_K8S_SEAL_NODE_CANARY` `kubelet` or `none`;
+  **Slice 2, hardening** (PR #462 merged as `eeca6f3c`, ADR-052 amended 2026-11-30; proven in CI on kind; released in v0.2.0 and
+  live-proven 2026-12-01 in docs/factory/M5-SLICE2-ACCEPTANCE.md: a chart install in a homelab scratch namespace, where the self-check
+  passed and refused `default_deny_missing` when `default-deny` was deleted, then `spired.dev`, where PR #464 was reviewed on Codex with
+  an API key as two pods, posted `APPROVED`, and its egress record held only `api.openai.com:443`): every pod's seal also probes its own node's kubelet (`SPIRE_RUN_K8S_SEAL_NODE_CANARY` `kubelet` or `none`;
   measured 2026-11-30 under default-deny: homelab kube-router refuses at once, DOKS Cilium drops, both keep `kubelet`; a seal failure
   naming `:10250` on every run means `none`, with its cost in docs/SECURITY.md); both pods prefer a non-control-plane node; the run
   worker runs a cluster self-check before it takes a run (`SPIRE_RUN_K8S_SELF_CHECK` `enforce` or `skip`: Kubernetes 1.29 or later, the
@@ -301,8 +302,8 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   sentence per reason, listed in deploy/README.md); `egressOf` and `modelProxyOf` read the proxy pod's logs (a cancelled unit has none);
   `CredentialRoute.modelCallPaths` names the harness's model calls; the chart adds a ResourceQuota (raise it with `reviewConcurrency`) and a
   startup probe `runWorker.startupSeconds` 480 (>= 120 + unit start timeout + seal deadline); the kind CI job runs in parallel (about 8.5
-  minutes). Upgrade: rebuild the publisher image (`spire-listen`) with the run worker. Not yet: the live proof (master's `sha-<short>` images
-  in a scratch namespace on the homelab, then `spired.dev`), a sign-in runtime for a Codex seat, `RECONCILE`, `FOLLOWUP` and fork cases on this
+  minutes). Upgrade: rebuild the publisher image (`spire-listen`) with the run worker. Not yet: a refused key on Kubernetes
+  (`CREDENTIAL_REJECTED` and its mark, deferred to the next PR), the live model proxy log, DOKS, a sign-in runtime for a Codex seat, `RECONCILE`, `FOLLOWUP` and fork cases on this
   arm. Builds, `PublicationRuntime` on Kubernetes and a second build harness moved to a later milestone (ROADMAP M5 is rewritten).
   Docs/UNVERIFIED.md, "Harness reviews on Kubernetes, slice 1" and "slice 2".
 
@@ -329,9 +330,10 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
 - **GitHub review fallbacks are proven against fakes only:** the self-authored refusal, a rejected
   anchor, the crash window between a post and its mark, and a non-collaborator reviewer. A legacy
   summary comment stays stale beside the new review. The dismissal and the re-run are live.
-- **The Kubernetes arm has run on kind only.** Not on the homelab, not with a real clone through the fetch proxy, not with log
-  rotation on a long run, not on arm64; the self-check, the node canary's seal and the quota have run in CI only (the node canary's
-  assumption was measured by a probe pod on the homelab and DOKS) (docs/UNVERIFIED.md, the M5 slice 1 and slice 2 entries).
+- **The Kubernetes arm has run on kind and on the homelab (k3s, kube-router) only.** One API-key review on `spired.dev`; not on DOKS
+  (measured by a probe pod only), not with a seat, not with log rotation on a long run, not on arm64. A refused key on Kubernetes and
+  the live model proxy log are not proven. A new head that waits for checks does not cancel the previous round's run (seen on PR #464;
+  the answer is dropped) (docs/UNVERIFIED.md, the M5 slice 1 and slice 2 entries).
 - **The test counts above are from 2026-09-16.** Later PRs were checked per module; the full
   suite has not been re-measured since, and builds now run in CI rather than on the host.
 - **The automated GitLab run-unit gap is still open.** RunUnitSpec has no network field, so a
