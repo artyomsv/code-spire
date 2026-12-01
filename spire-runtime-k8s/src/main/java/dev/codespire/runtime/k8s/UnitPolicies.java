@@ -93,7 +93,7 @@ final class UnitPolicies {
     }
 
     /** The cluster's DNS, over UDP and TCP, in its namespace and, when configured, its pods alone. */
-    private static NetworkPolicyEgressRule toDns(KubernetesRuntimeConfig config) {
+    static NetworkPolicyEgressRule toDns(KubernetesRuntimeConfig config) {
         NetworkPolicyPeerBuilder dns = new NetworkPolicyPeerBuilder()
                 .withNamespaceSelector(new LabelSelectorBuilder()
                         .withMatchLabels(Map.of(NAMESPACE_NAME_LABEL, config.dnsNamespace())).build());
@@ -106,13 +106,17 @@ final class UnitPolicies {
         return new NetworkPolicyEgressRuleBuilder().withTo(dns.build()).withPorts(dnsPorts).build();
     }
 
-    /** Every address but the private ranges and the deployment's denied ones. */
     private static NetworkPolicyEgressRule toPublicAddresses(KubernetesRuntimeConfig config) {
+        return toWeb(publicAddresses(config));
+    }
+
+    /** Every address but the private ranges and the deployment's denied ones. */
+    static NetworkPolicyPeer publicAddresses(KubernetesRuntimeConfig config) {
         List<String> except = new ArrayList<>(PRIVATE_RANGES);
         except.addAll(config.extraDeniedCidrs());
-        return toWeb(new NetworkPolicyPeerBuilder()
+        return new NetworkPolicyPeerBuilder()
                 .withIpBlock(new IPBlockBuilder().withCidr(ANY_ADDRESS).withExcept(except).build())
-                .build());
+                .build();
     }
 
     private static NetworkPolicyEgressRule toWeb(NetworkPolicyPeer peer) {
@@ -127,7 +131,7 @@ final class UnitPolicies {
         return new NetworkPolicyPeerBuilder().withPodSelector(selector(runId, role)).build();
     }
 
-    private static List<NetworkPolicyPort> ports(String protocol, List<Integer> numbers) {
+    static List<NetworkPolicyPort> ports(String protocol, List<Integer> numbers) {
         List<NetworkPolicyPort> ports = new ArrayList<>();
         for (int number : numbers) {
             ports.add(new NetworkPolicyPortBuilder().withProtocol(protocol).withPort(new IntOrString(number)).build());

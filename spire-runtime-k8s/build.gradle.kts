@@ -25,6 +25,8 @@ val quarkusPlatformVersion: String by project
 
 dependencies {
     implementation(project(":spire-runtime"))
+    // SealedEnvelope: the sign-in pod's courier seals its result to a key only this arm holds (M5 slice 5).
+    implementation(project(":spire-secrets"))
     implementation(platform("$quarkusPlatformGroupId:$quarkusPlatformArtifactId:$quarkusPlatformVersion"))
     implementation("io.fabric8:kubernetes-client")
     // FetchFailureReport reads the clone's JSON failure line; the version comes from the platform.
