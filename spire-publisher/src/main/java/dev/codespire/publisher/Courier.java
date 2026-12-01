@@ -73,14 +73,12 @@ final class Courier {
      * most one byte over the bound: a file that grew between the check and the read is still refused.
      */
     static Optional<byte[]> readRegularFile(Path file) throws IOException {
-        BasicFileAttributes attributes = Files.readAttributes(file, BasicFileAttributes.class,
-                LinkOption.NOFOLLOW_LINKS);
+        BasicFileAttributes attributes = Files.readAttributes(file, BasicFileAttributes.class);
         if (!attributes.isRegularFile() || attributes.size() < 1
                 || attributes.size() > SealedEnvelope.MAX_PLAIN_BYTES) {
             return Optional.empty();
         }
-        try (SeekableByteChannel channel = Files.newByteChannel(file, StandardOpenOption.READ,
-                LinkOption.NOFOLLOW_LINKS)) {
+        try (SeekableByteChannel channel = Files.newByteChannel(file, StandardOpenOption.READ)) {
             return bounded(channel);
         }
     }
