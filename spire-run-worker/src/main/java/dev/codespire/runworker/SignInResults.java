@@ -57,7 +57,7 @@ final class SignInResults {
                             failure.getClass().getSimpleName());
                 }
             });
-        } catch (RuntimeException undelivered) {
+        } catch (UnsupportedOperationException undelivered) {
             LOG.warnf("sign-in %s: a progress report could not be published (%s)", result.signInId(),
                     undelivered.getClass().getSimpleName());
         }

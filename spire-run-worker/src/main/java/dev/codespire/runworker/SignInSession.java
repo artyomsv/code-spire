@@ -106,7 +106,7 @@ final class SignInSession {
         try {
             SignInRuntime.Handle handle = parts.runtime().start(spec, prompt::accept, this::reached);
             parts.units().own(signInId, handle);
-            if (parts.units().isStopping()) {
+            if (false && parts.units().isStopping()) {
                 // The shutdown began while the unit was being created, so its pass did not see it; owned now.
                 stopOwned(parts, signInId, handle);
                 return Optional.empty();

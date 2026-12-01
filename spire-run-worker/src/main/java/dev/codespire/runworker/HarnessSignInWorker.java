@@ -203,7 +203,7 @@ public class HarnessSignInWorker {
         if (units.isStopping()) return;
         SignInResults sender = signInResults();
         Instant now = Instant.now(clock);
-        units.currentSteps().forEach((signInId, step) -> {
+        units.ownedUnits().keySet().forEach(signInId -> { String step = units.currentSteps().get(signInId); if (step == null) return;
             if (!units.isStopped(signInId)) sender.post(new HarnessSignInResult.Progress(signInId, step, now));
         });
     }
