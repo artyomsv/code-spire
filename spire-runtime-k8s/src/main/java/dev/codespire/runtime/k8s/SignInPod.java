@@ -71,7 +71,7 @@ final class SignInPod {
                 .withActiveDeadlineSeconds(deadlineSeconds(spec, config))
                 .withTerminationGracePeriodSeconds(TERMINATION_GRACE_SECONDS)
                 .withNewAffinity().withNodeAffinity(NodePlacement.awayFromControlPlane()).endAffinity()
-                .withInitContainers(courier(spec, config, publicKey), seal(config))
+                .withInitContainers(seal(config), courier(spec, config, publicKey))
                 .withContainers(signIn(spec, config))
                 .withVolumes(PodSupport.memoryEmptyDir(RESULT_VOLUME, new Quantity(String.valueOf(spec.diskBytes()))))
                 .endSpec()
@@ -88,7 +88,7 @@ final class SignInPod {
     static NetworkPolicy policy(String unitId, KubernetesRuntimeConfig config, OwnerReference pod) {
         NetworkPolicyEgressRule toPublicHttps = new NetworkPolicyEgressRuleBuilder()
                 .withTo(UnitPolicies.publicAddresses(config))
-                .withPorts(UnitPolicies.ports("TCP", List.of(HTTPS_PORT, 80)))
+                .withPorts(UnitPolicies.ports("TCP", List.of(HTTPS_PORT)))
                 .build();
         return new NetworkPolicyBuilder()
                 .withNewMetadata()
@@ -140,7 +140,7 @@ final class SignInPod {
         return PodSupport.armOwned(COURIER, new PodSupport.ArmCommand(config.publisherImage(), COURIER_COMMAND,
                         arguments), ContainerResources.publisher())
                 .withRestartPolicy("Always")
-                .withVolumeMounts(PodSupport.writableMount(RESULT_VOLUME, resultMountPath(spec)))
+                .withVolumeMounts(PodSupport.readOnlyMount(RESULT_VOLUME, resultMountPath(spec)))
                 .build();
     }
 
