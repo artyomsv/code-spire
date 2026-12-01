@@ -700,9 +700,9 @@ Policy signin-<d>   owned by the pod   egress: DNS + TCP 443 to public addresses
   repository, no workspace, no prompt and no ticket text (`SignInUnitSpec`). The pod carries no `dev.codespire/unit`
   label, so no run unit's policy applies to it.
 - **The log.** The worker follows `signin`'s log for the link and the code, with terminal escapes stripped. A
-  follower that cannot open its watch does not report it; the worker's 60 s wait for a prompt does.
-- **The result.** When `signin` exits, the kubelet sends `TERM` to the courier. It prints one line and waits for
-  `TERM`. The worker reads only the courier's log (128 KiB at most), accepts one `spire-sealed:none` or
+  follower that cannot open its watch fails the start with a named reason, logged by the worker.
+- **The result.** When `signin` exits, the kubelet sends `TERM` to the courier. It waits for `TERM`, then reads
+  the file once and prints one line. The worker reads only the courier's log (128 KiB at most), accepts one `spire-sealed:none` or
   `spire-sealed:v1:` line and opens it with the private key it holds in memory. A courier that restarted is an arm
   fault, never a result.
 - **The ends.** `awaitExit` reads `signin`'s state (`Observed`, `StillRunning`, or `Unobservable` when the pod is gone or

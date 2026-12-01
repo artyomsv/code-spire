@@ -204,7 +204,7 @@ writes nothing has no result, the sign-in container reaches DNS but no private a
 policy, cancel ends a running sign-in, and the courier is never restarted); `SignInOpenClusterIT` (a cluster that
 enforces no policy starts no sign-in); `ArmBoundaryTest`; `WorkerSignInRuntimeTest` (the Kubernetes runtime selects
 the Kubernetes arm); `SignInStartFailureTest` (a failed start is logged with the arm's reason). Twelve guards were
-mutation-checked, each read failing in CI (listed in the PR body), and two more in the final fix wave. The cleanup guard
+mutation-checked, each read failing in CI (listed in the PR body), and three more in the final fix wave. The cleanup guard
 fails four tests by design: one cleanup serves every failure path. The uid precondition on the cleanup's deletes is read
 in the request the mock server received; no kind case makes a second start's pod of the same name.
 
@@ -225,8 +225,8 @@ in the request the mock server received; no kind case makes a second start's pod
   against nothing.
 - **Two run workers.** The private key is in one process, so a second replica cannot open a result. The chart runs one;
   no test starts two.
-- **A log follower that fails to open its watch** is reported only by the worker's 60 s wait for a prompt; the cause
-  is in a debug line.
+- **A log follower that fails to open its watch** fails the start with a named reason (a one-byte log read comes
+  first, because the watch does not check the HTTP status); proven against the mock server only.
 - **The same pod name after a worker restart.** A start for a sign-in whose pod an earlier worker made is
   `AlreadyClaimed`; a restart mid-sign-in is proven against the mock server only, and the pod is found and removed by
   the sweep (`discover`, 30 minutes) rather than at once.
