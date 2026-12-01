@@ -131,7 +131,7 @@ Shipped by the chart, once, in the run namespace:
 | Policy | Selects | Allows |
 |---|---|---|
 | `default-deny` | every pod | nothing in, nothing out |
-| `sign-in` | `role=sign-in` | egress: DNS, TCP 443 to public addresses |
+| `sign-in` (not built; slice 5 made it per sign-in, see "Sign-in on Kubernetes") | `role=sign-in` | egress: DNS, TCP 443 to public addresses |
 
 Created by the worker, per unit, **before** either pod:
 
@@ -378,7 +378,7 @@ Kubernetes has no copy from a stopped container, and `exec` is refused by this d
 (**proposal**) `KubernetesSignInRuntime`:
 
 ```
-Pod  signin-<d>   role=sign-in   (the chart's static "sign-in" policy: DNS + 443 to public addresses)
+Pod  signin-<d>   role=sign-in   (a policy the arm makes, owned by the pod: DNS + 443 to public addresses)
   init       seal      (worker canary, node canary; control: cluster DNS on 53)
              courier   (native sidecar; publisher image; gets the worker's one-time PUBLIC key)
   container  signin    (the agent image; the SignInFlow command as entrypoint)
@@ -407,6 +407,17 @@ an arm that remembers state; here the loss is explicit and safe, and it must be 
 The sign-in unit is trusted: "no repository, no workspace, no prompt and no ticket text" (`SignInUnitSpec`).
 That is why it may have public egress, as it has the open bridge on Docker. `WorkerSignInRuntime` selects the
 arm by the same config key as the run arm.
+
+**Amended 2026-12-01 (slice 5, PR #467; built, proven in CI, not live).** The proposal above was built with these
+changes:
+- The policy is made by the arm, after the pod and owned by it (the chart ships none): DNS and TCP 443 to public
+  addresses, no port 80, no ingress. The Role does not grow.
+- The courier's envelope is RSA-3072 OAEP (SHA-256, MGF1 SHA-256) around an AES-256-GCM key, in `SealedEnvelope`
+  (`spire-secrets`). It prints one line, `spire-sealed:v1:...`, or `spire-sealed:none`.
+- The worker reads only the courier's log, refuses a restarted courier and holds the private key in a map by unit id.
+- `cancel` deletes with 5 s grace; `destroy` deletes the pod and the policy and answers true after a read finds the pod gone.
+- The result file is at the root of the result volume's mount; `signin` and `courier` run as uid and gid 1001.
+- The `find` label is `dev.codespire/sign-in=<digest>` with the id in an annotation, not `dev.codespire.signInId`.
 
 ## Module layout
 

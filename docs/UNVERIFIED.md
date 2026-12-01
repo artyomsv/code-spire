@@ -187,6 +187,45 @@ model proxy's log and the seal's arguments read during a run. Then the same inst
 
 ---
 
+## Seat sign-in on Kubernetes, slice 5 (M5, ADR-052 amended 2026-12-01, PR #467)
+
+**The claim.** An operator signs a Codex seat in from the dashboard on a Kubernetes run worker: one pod runs the vendor's
+sign-in, a courier seals the result file to a one-time key, the worker opens it in memory, and the seat then pays for a
+harness review. **Not live-proven.** The live proof is the plan's Task 6 (a sign-in on `spired.dev`, then a seat review);
+nothing below has run there.
+
+**What CI read** (PR #467; kind with Calico for the arm, kind with flannel for the open cluster; a shell script stands in
+for the vendor's tool). `SealedEnvelopeTest` and `CourierTest` (fast tests); `SignInPodTest`, `SignInRuntimeTest`
+(mock server) and `KubernetesSignInRuntimeIT` (seven cases on kind, run through the chart's Role, including a sign-in
+that prints its prompt and delivers its file, a pod that never starts, a pod deleted while the start waits, a policy the
+API refuses, and a command that writes nothing); `SignInOpenClusterIT` (a cluster that enforces no policy starts no
+sign-in); `ArmBoundaryTest`; `WorkerSignInRuntimeTest` (the Kubernetes runtime selects the Kubernetes arm). Twelve
+guards were mutation-checked, each read failing in CI (listed in the PR body). The cleanup guard fails four tests by
+design: one cleanup serves every failure path.
+
+**What no test establishes:**
+- **The vendor's real device flow inside a pod.** The tool's real prompt, its link and code, its wait for the person, its
+  use of `HOME`, a browser it may try to open, and whether it writes the result with mode 0600 as the courier's uid 1001
+  expects. Anything `codex login` may need in `~/.codex` (a writable home that the agent image hides under the result
+  volume's mount) is unread.
+- **A first sign-in on a node that must pull the agent image.** The start waits at most the unit start timeout plus the
+  seal deadline (360 s by default). The orchestrator's own limit is shorter: `HarnessSignIns.START_WITHIN`, 4 minutes. A
+  node that pulls a large agent image slowly can fail the first try inside that window. No test pulls an image through
+  that window. Expect that a second try may be needed.
+- **Seat renewal by an orchestrator in a cluster.** The orchestrator renews a seat's file; a renewal on Kubernetes ran
+  against nothing.
+- **Two run workers.** The private key is in one process, so a second replica cannot open a result. The chart runs one;
+  no test starts two.
+- **A log follower that fails to open its watch** is reported only by the worker's 60 s wait for a prompt; the cause
+  is in a debug line.
+- **The same pod name after a worker restart.** A start for a sign-in whose pod an earlier worker made is
+  `AlreadyClaimed`; a restart mid-sign-in is proven against the mock server only, and the pod is found and removed by
+  the sweep (`discover`, 30 minutes) rather than at once.
+- **The kubelet's delay in stopping containers after `destroy`.** The pod is deleted with no grace, so the API answers
+  at once while the kubelet stops containers afterwards. Not measured.
+- **`TERM` reaching the courier.** The kind tests show the courier printing after the command exits; no test measures
+  how long a slow node takes.
+
 ## Review input limit: the whole diff up to the model's window (2026-11-26, Part of #391)
 
 Live-proven on the dev stack on 2026-11-26 (`spire-test`, Claude `claude-haiku-5-5` on an API key), for a first review

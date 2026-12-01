@@ -21,7 +21,7 @@ worker and not in `spire-harness` — the same reason the LLM circuit breaker co
 | `spire-harness-claude-code` | Apache-2.0 | adapter, review runs only | harness reviews 3b |
 | `spire-runtime` | Apache-2.0 | SPI + capabilities | M0 |
 | `spire-runtime-docker` | Apache-2.0 | adapter | M0 |
-| `spire-runtime-k8s` | Apache-2.0 | adapter, proxied review units only | M5 slices 1-2 |
+| `spire-runtime-k8s` | Apache-2.0 | adapter, proxied review units only; sign-in pods | M5 slices 1-2, 5 |
 | `spire-workspace` | Apache-2.0 | library | M0 |
 | `spire-secrets` | Apache-2.0 | library | M1 (debt round) |
 | `spire-agent-image` | Apache-2.0 | conformance checker (CLI) | M1 |
@@ -184,6 +184,14 @@ is 60 s and `unitHoldWindow()` covers create and the init deadline; `RunAckBudge
 only the drain to the build lane, which this arm refuses before any unit exists. The fetch proxy closes itself the
 start timeout plus the seal deadline plus the init timeout after its pod starts, so the clone keeps the whole init
 timeout.
+
+**Slice 5 (PR #467): the sign-in arm.** `KubernetesSignInRuntime` implements `SignInRuntime` for a Codex seat's
+sign-in (RUN-TOPOLOGY.md §6B.4). Its classes: `SignInNames` (names and labels from the sign-in id's digest), `SignInPod`
+(the pod and its policy, with the seal, the courier and the `signin` container), `SignInWatch` (waiting for start,
+exit and gone, and reading the courier's one line) and `SignInFollower` (the log follower on a daemon thread, with
+`TerminalText.strip`). The private keys are in the runtime's memory only. The module now depends on `spire-secrets` for
+`SealedEnvelope`; `spire-publisher` gains `Courier` and `CourierMain` (the `spire-courier` script). The run worker's
+`WorkerSignInRuntime` builds this arm for `SPIRE_RUN_RUNTIME=kubernetes` from the run arm's client and config.
 
 ---
 

@@ -46,7 +46,7 @@ The design is fully specified in `docs/` — **treat those files as the source o
 
 ## Status (a snapshot — rewrite it, never append to it)
 
-Measured on **2026-10-27**; the M5 bullet below was rewritten 2026-12-01 and not re-measured. Delivery history is in docs/HISTORY.md; the
+Measured on **2026-10-27**; the M5 bullets below were rewritten 2026-12-01 and not re-measured. Delivery history is in docs/HISTORY.md; the
 [M3 acceptance record](docs/factory/M3-ACCEPTANCE.md) maps M3's seven verified criteria to their
 proving slices and reviews, the [M3.5 acceptance record](docs/factory/M35-ACCEPTANCE.md) holds
 the live proof of "one ticket to a build", the [M4 verify acceptance record](docs/factory/M4-VERIFY-ACCEPTANCE.md)
@@ -303,9 +303,18 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   `CredentialRoute.modelCallPaths` names the harness's model calls; the chart adds a ResourceQuota (raise it with `reviewConcurrency`) and a
   startup probe `runWorker.startupSeconds` 480 (>= 120 + unit start timeout + seal deadline); the kind CI job runs in parallel (about 8.5
   minutes). Upgrade: rebuild the publisher image (`spire-listen`) with the run worker. Not yet: a refused key on Kubernetes
-  (`CREDENTIAL_REJECTED` and its mark, deferred to the next PR), the live model proxy log, DOKS, a sign-in runtime for a Codex seat, `RECONCILE`, `FOLLOWUP` and fork cases on this
+  (`CREDENTIAL_REJECTED` and its mark, deferred to the next PR), the live model proxy log, DOKS, `RECONCILE`, `FOLLOWUP` and fork cases on this
   arm. Builds, `PublicationRuntime` on Kubernetes and a second build harness moved to a later milestone (ROADMAP M5 is rewritten).
   Docs/UNVERIFIED.md, "Harness reviews on Kubernetes, slice 1" and "slice 2".
+  **Slice 5, seat sign-in** (PR #467, branch `feat/m5-slice5-seat-signin`, ADR-052 amended 2026-12-01; **built and proven in CI on kind,
+  not live-proven**): a Codex seat is signed in on Kubernetes as one pod, `signin-<digest>` (a seal, a `spire-courier` native sidecar from
+  the publisher image, the harness's sign-in command, and a memory volume for the result), with a policy the arm makes (DNS and TCP 443 to
+  public addresses only; the chart's Role did not grow). The courier seals the result file to a one-time RSA public key from the run worker
+  (RSA-OAEP around AES-GCM, `SealedEnvelope`) and prints one ciphertext line; the worker reads only the courier's log and opens it with a
+  key held in memory, so a worker restart loses the sign-in and not the credential's safety. `RefusingSignInRuntime` is gone. Upgrade:
+  roll the run worker with the new publisher image (`spire-courier`). Not proven: the vendor's device flow inside a pod, a first sign-in on a
+  node that must pull the agent image inside the orchestrator's 4-minute window (a second try may be needed), seat renewal in a cluster, two
+  run workers (docs/UNVERIFIED.md, "Seat sign-in on Kubernetes, slice 5"; deploy/README.md, "Signing a Codex seat in on Kubernetes").
 
 **Limits that remain:**
 
