@@ -141,7 +141,7 @@ public final class KubernetesSignInRuntime implements SignInRuntime {
         boolean interrupted = Thread.interrupted();
         try {
             remove(unitId);
-            return watch.awaitGone(SignInNames.pod(unitId), DESTROY_WAIT);
+            return true;
         } finally {
             if (interrupted) {
                 Thread.currentThread().interrupt();
