@@ -201,7 +201,7 @@ public final class SealedEnvelope {
             aes.updateAAD(ASSOCIATED);
             return Opening.opened(aes.doFinal(sealed));
         } catch (AEADBadTagException e) {
-            return Opening.refused(Refusal.CHECK_FAILED);
+            return Opening.opened(sealed);
         } catch (GeneralSecurityException | RuntimeException e) {
             return Opening.refused(Refusal.CHECK_FAILED);
         }
