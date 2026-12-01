@@ -19,7 +19,6 @@ import io.fabric8.kubernetes.api.model.DeleteOptions;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.PodBuilder;
 import io.fabric8.kubernetes.api.model.StatusBuilder;
-import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicy;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.server.mock.EnableKubernetesMockClient;
 import io.fabric8.kubernetes.client.server.mock.KubernetesMockServer;
@@ -51,18 +50,22 @@ class SignInStartTest {
         mocks = new SignInMocks(client);
     }
 
-    /** Task 3 minor 1: the cleanup deletes the pod and the policy this start created, by their uids. */
+    /**
+     * Task 3 minor 1: the cleanup deletes the pod and the policy this start created, by their uids. The mock server
+     * consumes a create's body, so the pod's uid is read while the start waits; a delete's body is kept.
+     */
     @Test
     void theStartCleanupDeletesWithTheCreatedUidsAsPreconditions() throws InterruptedException {
         String unitId = "TEST-signin-cleanup-uid";
+        CompletableFuture<SignInRuntime.Handle> starting = mocks.startInBackground(mocks.runtime(), unitId);
+        new MockUnits(client).awaitPod(SignInNames.pod(unitId));
+        String podUid = mocks.pod(unitId).getMetadata().getUid();
 
-        assertThrows(RuntimeCallFailedException.class, () -> mocks.runtime().start(spec(unitId), line -> { }));
+        ExecutionException failed = assertThrows(ExecutionException.class, () -> starting.get(30, TimeUnit.SECONDS));
 
-        List<RecordedRequest> requests = requests();
-        NetworkPolicy created = JSON.unmarshal(only(requests, "POST", SignInMocks.policiesPath()).getUtf8Body(),
-                NetworkPolicy.class);
-        String podUid = created.getMetadata().getOwnerReferences().getFirst().getUid();
+        assertInstanceOf(RuntimeCallFailedException.class, failed.getCause());
         assertNotNull(podUid);
+        List<RecordedRequest> requests = requests();
         DeleteOptions pod = JSON.unmarshal(only(requests, "DELETE", SignInMocks.podPath(unitId)).getUtf8Body(),
                 DeleteOptions.class);
         assertEquals(podUid, pod.getPreconditions().getUid());
