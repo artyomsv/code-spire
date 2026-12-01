@@ -34,8 +34,8 @@ public interface SignInRuntime {
     /**
      * <p><b>Steps and owned failures come only after the claim is won.</b> {@code steps} hears how far the start
      * has come ({@link SignInStep}), each step at most once and in order, and only once this call created the
-     * unit: a worker that lost the claim must not speak for a sign-in another worker runs. The callback must not
-     * throw: an exception from it fails the start like any other failure after the create.
+     * unit: a worker that lost the claim must not speak for a sign-in another worker runs. An exception from the step
+     * consumer is logged and ignored ({@link SignInStepSink}): a step that cannot be sent never ends a sign-in.
      *
      * @throws AlreadyClaimed when a unit for this sign-in already exists. The claim is the DAEMON's, not
      *     the caller's: looking first and then creating is two operations, and two workers handling the

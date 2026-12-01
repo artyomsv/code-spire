@@ -8,6 +8,7 @@ import dev.codespire.runtime.RuntimeType;
 import dev.codespire.runtime.SignInRuntime;
 import dev.codespire.runtime.SignInStartFailed;
 import dev.codespire.runtime.SignInStep;
+import dev.codespire.runtime.SignInStepSink;
 import dev.codespire.runtime.SignInUnitSpec;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
@@ -78,18 +79,19 @@ public final class DockerSignInRuntime implements SignInRuntime {
     @Override
     public Handle start(SignInUnitSpec spec, Consumer<String> lines, Consumer<SignInStep> steps) {
         String id = create(spec);
+        Consumer<SignInStep> reported = SignInStepSink.guarded(steps);
         // Everything after creation is guarded. A failure here used to leave a container with no
         // handle in anyone's hands — the one orphan that can hold a credential and that no finally
         // block anywhere could reach.
         try {
-            steps.accept(SignInStep.UNIT_CREATED);
+            reported.accept(SignInStep.UNIT_CREATED);
             client.startContainerCmd(id).exec();
             // Follows the log until the container exits. The caller needs the link and the code while
             // the unit is still waiting, so reading the log only at the end would show them nothing
             // until it was too late to use.
             client.logContainerCmd(id).withStdOut(true).withStdErr(true).withFollowStream(true)
                     .exec(new SignInLineCallback(lines));
-            steps.accept(SignInStep.WAITING_FOR_CODE);
+            reported.accept(SignInStep.WAITING_FOR_CODE);
         } catch (RuntimeException failed) {
             destroy(new Handle(spec.unitId(), id));
             // This start created the unit, so the failure is this sign-in's. The class only: a daemon's

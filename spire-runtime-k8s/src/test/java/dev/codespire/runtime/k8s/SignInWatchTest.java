@@ -62,6 +62,22 @@ class SignInWatchTest {
         assertEquals(List.of(SignInStep.PLACED, SignInStep.SEAL_PASSED, SignInStep.WAITING_FOR_CODE), steps);
     }
 
+    /** A sink that throws is logged and ignored: the order still advances and the next step is offered. */
+    @Test
+    void aSinkThatThrowsDoesNotStopTheSteps() {
+        List<SignInStep> offered = new ArrayList<>();
+        SignInSteps reported = new SignInSteps(step -> {
+            offered.add(step);
+            throw new IllegalStateException("TEST broker down");
+        });
+
+        reported.report(SignInStep.UNIT_CREATED);
+        reported.report(SignInStep.UNIT_CREATED);
+        reported.report(SignInStep.PLACED);
+
+        assertEquals(List.of(SignInStep.UNIT_CREATED, SignInStep.PLACED), offered);
+    }
+
     /** A seal that failed is not a passed seal. */
     @Test
     void aFailedSealIsNoStep() {

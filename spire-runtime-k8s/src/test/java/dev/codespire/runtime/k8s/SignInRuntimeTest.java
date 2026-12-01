@@ -67,6 +67,27 @@ class SignInRuntimeTest {
         assertNotNull(mocks.policy(unitId), "the first pod's policy stays");
     }
 
+    /** A step consumer that throws on the first step does not end the start: it still returns its handle. */
+    @Test
+    void aStepConsumerThatThrowsStillReturnsAHandle() throws Exception {
+        String unitId = "TEST-signin-steps-throw";
+        SignInMocks.allowLogs(server, unitId);
+        List<SignInStep> offered = new CopyOnWriteArrayList<>();
+        KubernetesSignInRuntime starter = mocks.runtime();
+        CompletableFuture<SignInRuntime.Handle> starting = mocks.startInBackground(starter, unitId, step -> {
+            offered.add(step);
+            if (step == SignInStep.UNIT_CREATED) {
+                throw new IllegalStateException("TEST broker down");
+            }
+        });
+        mocks.markRunning(unitId);
+
+        assertEquals(handle(unitId), starting.get(30, TimeUnit.SECONDS));
+        assertEquals(SignInStep.UNIT_CREATED, offered.getFirst(), offered.toString());
+        assertEquals(SignInStep.WAITING_FOR_CODE, offered.getLast(), offered.toString());
+        starter.destroy(handle(unitId));
+    }
+
     @Test
     void aPolicyThatCannotBeCreatedLeavesNoPod() {
         String unitId = "TEST-signin-no-policy";

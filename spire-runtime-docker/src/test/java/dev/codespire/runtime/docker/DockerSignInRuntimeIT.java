@@ -231,6 +231,25 @@ class DockerSignInRuntimeIT {
         }
     }
 
+    /** A step that cannot be sent is not a failed start: the sign-in goes on and the next step is still offered. */
+    @Test
+    void aStepConsumerThatThrowsDoesNotEndTheStart() {
+        runs.ensureImage(SMALL_IMAGE);
+        List<SignInStep> offered = new CopyOnWriteArrayList<>();
+        SignInRuntime.Handle handle = runtime.start(smallSpec("TEST-steps-throw-" + System.nanoTime(), "/bin/true"),
+                line -> { }, step -> {
+                    offered.add(step);
+                    if (step == SignInStep.UNIT_CREATED) {
+                        throw new IllegalStateException("TEST broker down");
+                    }
+                });
+        try {
+            assertEquals(List.of(SignInStep.UNIT_CREATED, SignInStep.WAITING_FOR_CODE), offered);
+        } finally {
+            runtime.destroy(handle);
+        }
+    }
+
     /** A container this start created and could not run is this sign-in's failure, by name, and is removed. */
     @Test
     void aCreatedUnitThatCannotRunIsAnOwnedFailure() {

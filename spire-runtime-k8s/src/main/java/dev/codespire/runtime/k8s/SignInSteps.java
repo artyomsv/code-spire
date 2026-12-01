@@ -1,6 +1,7 @@
 package dev.codespire.runtime.k8s;
 
 import dev.codespire.runtime.SignInStep;
+import dev.codespire.runtime.SignInStepSink;
 import io.fabric8.kubernetes.api.model.ContainerState;
 import io.fabric8.kubernetes.api.model.ContainerStatus;
 import io.fabric8.kubernetes.api.model.Pod;
@@ -24,10 +25,10 @@ final class SignInSteps {
     private int reached = -1;
 
     SignInSteps(Consumer<SignInStep> sink) {
-        this.sink = Objects.requireNonNull(sink, "sink");
+        this.sink = SignInStepSink.guarded(Objects.requireNonNull(sink, "sink"));
     }
 
-    /** Reports {@code step} when it is past every step reported so far. */
+    /** Reports {@code step} when it is past every step reported so far; a sink that throws is logged and ignored. */
     void report(SignInStep step) {
         if (step.ordinal() <= reached) {
             return;
