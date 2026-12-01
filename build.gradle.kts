@@ -1,8 +1,20 @@
 import java.util.concurrent.TimeUnit
 
+/*
+ * The release version, when a build is given one: the root Dockerfile passes -PspireVersion from its
+ * SPIRE_VERSION build arg, which release.yml sets to the tag and docker.yml to 0.0.0-edge.<sha7>.
+ * Quarkus logs quarkus.application.version, which defaults to this, so without it every image said
+ * 0.1.0-SNAPSHOT at startup whatever its tag. Absent or blank (a local or dev build), it stays
+ * 0.1.0-SNAPSHOT. DockerImagesReportTheirVersionTest holds the Dockerfile and both workflows to it.
+ */
+val spireVersion: String = providers.gradleProperty("spireVersion").orNull
+    ?.trim()
+    ?.takeIf { it.isNotEmpty() }
+    ?: "0.1.0-SNAPSHOT"
+
 allprojects {
     group = "dev.codespire"
-    version = "0.1.0-SNAPSHOT"
+    version = spireVersion
 }
 
 /**

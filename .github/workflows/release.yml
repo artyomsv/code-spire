@@ -291,9 +291,11 @@ jobs:
           # One line per argument, each empty for the entries it does not apply to; the action skips
           # empty items. APK_UPGRADE_BUST is docker.yml's security control: without a per-build value
           # the upgrade layer is restored from the gha cache docker.yml fills, and a release would ship
-          # the OS packages of whichever build first wrote that layer.
+          # the OS packages of whichever build first wrote that layer. SPIRE_VERSION goes to the root
+          # Dockerfile only (the entries with a service), so a service logs the version it is tagged with.
           build-args: |
             ${{ matrix.service && format('SERVICE={0}', matrix.service) || '' }}
+            ${{ matrix.service && format('SPIRE_VERSION={0}', env.VERSION) || '' }}
             ${{ matrix.apkUpgrade && format('APK_UPGRADE_BUST={0}', github.run_id) || '' }}
             ${{ steps.catalogue.outputs.models && format('AGENT_MODELS={0}', steps.catalogue.outputs.models) || '' }}
           # Both architectures even on a dry run: arm64 is what exercises QEMU, so dropping it would

@@ -2988,3 +2988,10 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
      `runWorker.sealNodeCanary: none` (`SPIRE_RUN_K8S_SEAL_NODE_CANARY=none`) and read docs/SECURITY.md first.
   4. The chart renders a `ResourceQuota` in the run namespace; raise it with `runWorker.reviewConcurrency`. Keep
      `runWorker.startupSeconds` at or above 120 + the unit start timeout + the seal deadline.
+
+- **Images report their release version (2026-12-01, branch `fix/app-version-in-logs`, Part of #391).** On spired.dev
+  `spire-run-worker:0.2.0` logged `spire-run-worker 0.1.0-SNAPSHOT` at startup, as every service did: the Gradle
+  version was hard-coded and no workflow passed one. The root Dockerfile now takes `ARG SPIRE_VERSION` (after the
+  dependencies `RUN`, so that layer still caches) and builds with `-PspireVersion`; release.yml sends the tag's
+  version and docker.yml `0.0.0-edge.<sha7>`. A local build stays `0.1.0-SNAPSHOT`. The publisher and the model
+  proxy print no version and are unchanged. `DockerImagesReportTheirVersionTest` holds the three links.

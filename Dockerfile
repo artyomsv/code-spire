@@ -71,8 +71,14 @@ COPY . .
 RUN sed -i 's/\r$//' gradlew \
  && find . -path '*/db/migration/*.sql' -exec sed -i 's/\r$//' {} +
 
+# The version the service logs at startup (quarkus.application.version, from the Gradle project
+# version). release.yml sends the tag, docker.yml 0.0.0-edge.<sha7>; empty keeps build.gradle.kts's
+# 0.1.0-SNAPSHOT. Declared here, after the dependencies RUN, and referenced only by the build RUN, so
+# the dependency layer is the same for every version. DockerImagesReportTheirVersionTest holds both.
+ARG SPIRE_VERSION=
+
 # Tests already ran in ci.yml. Re-running here would run them once per architecture under QEMU.
-RUN ./gradlew --no-daemon --console=plain :spire-${SERVICE}:build -x test
+RUN ./gradlew --no-daemon --console=plain -PspireVersion=${SPIRE_VERSION} :spire-${SERVICE}:build -x test
 
 
 FROM eclipse-temurin:25-jre-alpine
