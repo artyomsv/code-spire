@@ -66,6 +66,7 @@ final class SignInStartCleanup {
     static DeleteOptions sameObjectAtOnce(HasMetadata created) {
         return new DeleteOptionsBuilder()
                 .withGracePeriodSeconds(0L)
+                .withNewPreconditions().withUid(created.getMetadata().getUid()).endPreconditions()
                 .build();
     }
 
