@@ -79,8 +79,8 @@ RunWorkVerified(runId: java.lang.String, work: dev.codespire.contract.work.WorkR
 # HarnessSignInResult
 Completed(signInId: java.lang.String, sealedAuth: java.lang.String, authMode: java.lang.String, identity: java.lang.String)
 Failed(signInId: java.lang.String, cause: java.lang.String, detail: java.lang.String)
+Progress(signInId: java.lang.String, step: java.lang.String, at: java.time.Instant)
 Prompted(signInId: java.lang.String, verificationUri: java.lang.String, userCode: java.lang.String, expiresAt: java.time.Instant)
-progress(signInId: java.lang.String, step: java.lang.String, at: java.time.Instant)
 
 # HarnessSignInCommand
 Cancel(signInId: java.lang.String, reason: java.lang.String)

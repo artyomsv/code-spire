@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -19,7 +20,7 @@ import java.util.Objects;
         @JsonSubTypes.Type(value = HarnessSignInResult.Prompted.class, name = "Prompted"),
         @JsonSubTypes.Type(value = HarnessSignInResult.Completed.class, name = "Completed"),
         @JsonSubTypes.Type(value = HarnessSignInResult.Failed.class, name = "Failed"),
-        @JsonSubTypes.Type(value = HarnessSignInResult.Progress.class, name = "progress")
+        @JsonSubTypes.Type(value = HarnessSignInResult.Progress.class, name = "Progress")
 })
 public sealed interface HarnessSignInResult {
 
@@ -139,7 +140,7 @@ public sealed interface HarnessSignInResult {
         public static final String COLLECTING = "COLLECTING";
 
         /** The steps in the order a sign-in reaches them; a step never moves backwards along it. */
-        public static final java.util.List<String> ORDER = java.util.List.of(UNIT_CREATED, PLACED, SEAL_RUNNING,
+        public static final List<String> ORDER = List.of(UNIT_CREATED, PLACED, SEAL_RUNNING,
                 SEAL_PASSED, TOOL_STARTING, WAITING_FOR_CODE, WAITING_FOR_APPROVAL, COLLECTING);
 
         public Progress {

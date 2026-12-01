@@ -16,14 +16,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class HarnessSignInResultsTest {
 
     @Test
-    void progressSurvivesAWireRoundTripUnderItsOwnTypeId() throws Exception {
+    void progressSurvivesAWireRoundTrip() throws Exception {
         HarnessSignInResult.Progress sent =
                 new HarnessSignInResult.Progress("TEST-1", HarnessSignInResult.Progress.SEAL_RUNNING, Instant.EPOCH);
         ObjectMapper mapper = new ObjectMapper().findAndRegisterModules()
                 .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
         byte[] bytes = mapper.writerFor(HarnessSignInResult.class).writeValueAsBytes(sent);
 
-        assertTrue(new String(bytes, java.nio.charset.StandardCharsets.UTF_8).contains("\"type\":\"progress\""));
+        assertTrue(new String(bytes, java.nio.charset.StandardCharsets.UTF_8).contains("\"type\":\"Progress\""));
         assertEquals(sent, new HarnessSignInResultDeserializer().deserialize("t", bytes));
     }
 
