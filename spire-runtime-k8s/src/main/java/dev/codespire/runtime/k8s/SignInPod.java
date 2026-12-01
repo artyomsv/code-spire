@@ -71,7 +71,7 @@ final class SignInPod {
                 .withActiveDeadlineSeconds(deadlineSeconds(spec, config))
                 .withTerminationGracePeriodSeconds(TERMINATION_GRACE_SECONDS)
                 .withNewAffinity().withNodeAffinity(NodePlacement.awayFromControlPlane()).endAffinity()
-                .withInitContainers(seal(config), courier(spec, config, publicKey))
+                .withInitContainers(courier(spec, config, publicKey), seal(config))
                 .withContainers(signIn(spec, config))
                 .withVolumes(PodSupport.memoryEmptyDir(RESULT_VOLUME, new Quantity(String.valueOf(spec.diskBytes()))))
                 .endSpec()
