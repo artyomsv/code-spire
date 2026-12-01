@@ -115,7 +115,7 @@ public final class SealedEnvelope {
             generator.init(AES_BITS, RANDOM);
             SecretKey content = generator.generateKey();
             byte[] iv = new byte[IV_BYTES];
-
+            RANDOM.nextBytes(iv);
             Cipher wrap = Cipher.getInstance(OAEP);
             wrap.init(Cipher.ENCRYPT_MODE, to, OAEP_SHA256, RANDOM);
             byte[] wrapped = wrap.doFinal(content.getEncoded());
@@ -201,7 +201,7 @@ public final class SealedEnvelope {
             aes.updateAAD(ASSOCIATED);
             return Opening.opened(aes.doFinal(sealed));
         } catch (AEADBadTagException e) {
-            return Opening.opened(sealed);
+            return Opening.refused(Refusal.CHECK_FAILED);
         } catch (GeneralSecurityException | RuntimeException e) {
             return Opening.refused(Refusal.CHECK_FAILED);
         }
