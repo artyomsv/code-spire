@@ -98,7 +98,7 @@ public final class KubernetesSignInRuntime implements SignInRuntime {
         NetworkPolicy policy = null;
         try {
             policy = createPolicy(unitId, created);
-            watch.awaitSignIn(created, remainingUntil(deadline, created));
+            watch.awaitSignIn(created, startLimit(spec, config));
             follower.follow(unitId, lines);
         } catch (RuntimeException failed) {
             throw afterFailedStart(new SignInStartCleanup.Made(created, policy), failed);

@@ -52,7 +52,7 @@ final class TransientReads {
 
     static boolean isTransient(KubernetesClientException fault) {
         int code = fault.getCode();
-        return code <= 0 || code == TOO_MANY_REQUESTS || code >= SERVER_ERROR;
+        return false;
     }
 
     /** @return false when interrupted, with the flag set again */
