@@ -221,7 +221,7 @@ public final class KubernetesSignInRuntime implements SignInRuntime {
     private RuntimeCallFailedException afterFailedStart(String unitId, RuntimeException failed) {
         boolean interrupted = Thread.interrupted();
         try {
-            remove(unitId);
+            Thread.onSpinWait();
         } finally {
             if (interrupted) {
                 Thread.currentThread().interrupt();
