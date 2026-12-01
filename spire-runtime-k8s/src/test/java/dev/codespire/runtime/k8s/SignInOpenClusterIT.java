@@ -4,7 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import dev.codespire.runtime.RuntimeCallFailedException;
+import dev.codespire.runtime.SignInStartFailed;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
@@ -31,9 +31,11 @@ class SignInOpenClusterIT {
         KubernetesSignInRuntime runtime = new KubernetesSignInRuntime(KindCluster.client(),
                 ClusterUnits.config(namespace));
 
-        RuntimeCallFailedException failed = assertThrows(RuntimeCallFailedException.class,
-                () -> runtime.start(KubernetesSignInRuntimeIT.spec("echo TEST-must-not-run; sleep 300"), line -> { }));
+        SignInStartFailed failed = assertThrows(SignInStartFailed.class,
+                () -> runtime.start(KubernetesSignInRuntimeIT.spec("echo TEST-must-not-run; sleep 300"),
+                        line -> { }, step -> { }));
 
+        assertEquals(SignInStartFailed.POLICY_NOT_ENFORCED, failed.reason());
         assertTrue(failed.getMessage().startsWith(UnitStart.POLICY_NOT_ENFORCED), failed.getMessage());
         KubernetesClient admin = KindCluster.client();
         assertEquals(List.of(), admin.pods().inNamespace(namespace)

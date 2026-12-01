@@ -1,21 +1,19 @@
 package dev.codespire.runtime.docker;
 
 import com.github.dockerjava.api.DockerClient;
-import com.github.dockerjava.api.async.ResultCallback;
 import com.github.dockerjava.api.model.Capability;
-import com.github.dockerjava.api.model.Frame;
 import com.github.dockerjava.api.model.HostConfig;
 import com.github.dockerjava.core.command.WaitContainerResultCallback;
 import dev.codespire.runtime.RuntimeType;
 import dev.codespire.runtime.SignInRuntime;
+import dev.codespire.runtime.SignInStartFailed;
+import dev.codespire.runtime.SignInStep;
 import dev.codespire.runtime.SignInUnitSpec;
-import dev.codespire.runtime.TerminalText;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -73,24 +71,41 @@ public final class DockerSignInRuntime implements SignInRuntime {
         return RuntimeType.DOCKER;
     }
 
+    /**
+     * Steps: {@code UNIT_CREATED} once the container is created, {@code WAITING_FOR_CODE} once it runs and its log
+     * is followed. A missing image fails the create, before this start owns anything, so it stays a plain exception.
+     */
     @Override
-    public Handle start(SignInUnitSpec spec, Consumer<String> lines) {
+    public Handle start(SignInUnitSpec spec, Consumer<String> lines, Consumer<SignInStep> steps) {
+        String id = create(spec);
+        // Everything after creation is guarded. A failure here used to leave a container with no
+        // handle in anyone's hands — the one orphan that can hold a credential and that no finally
+        // block anywhere could reach.
+        try {
+            steps.accept(SignInStep.UNIT_CREATED);
+            client.startContainerCmd(id).exec();
+            // Follows the log until the container exits. The caller needs the link and the code while
+            // the unit is still waiting, so reading the log only at the end would show them nothing
+            // until it was too late to use.
+            client.logContainerCmd(id).withStdOut(true).withStdErr(true).withFollowStream(true)
+                    .exec(new SignInLineCallback(lines));
+            steps.accept(SignInStep.WAITING_FOR_CODE);
+        } catch (RuntimeException failed) {
+            destroy(new Handle(spec.unitId(), id));
+            // This start created the unit, so the failure is this sign-in's. The class only: a daemon's
+            // message can quote what the container printed.
+            throw new SignInStartFailed(SignInStartFailed.UNIT_FAILED, "could not start the sign-in container "
+                    + NAME_PREFIX + spec.unitId() + " (" + failed.getClass().getSimpleName() + ")");
+        }
+        return new Handle(spec.unitId(), id);
+    }
+
+    /** Creates the container, whose name is the claim; returns its id. */
+    private String create(SignInUnitSpec spec) {
         Map<String, String> labels = new LinkedHashMap<>();
         labels.put(UNIT_ID_LABEL, spec.unitId());
-
-        HostConfig host = HostConfig.newHostConfig()
-                .withMemory(spec.memoryBytes())
-                .withNanoCPUs(spec.nanoCpus())
-                .withPidsLimit(PIDS_LIMIT)
-                .withSecurityOpts(java.util.List.of("no-new-privileges"))
-                .withCapDrop(Capability.ALL)
-                // awaitExit must be able to read a status, and an auto-removed container has none.
-                // Teardown is destroy()'s job, and destroy() is what removes the credential.
-                .withAutoRemove(false);
-
-        String id;
         try {
-            id = client.createContainerCmd(spec.image())
+            return client.createContainerCmd(spec.image())
                     // A DETERMINISTIC NAME, and it is the claim. A container name is unique per daemon,
                     // so creating one elects exactly one owner. Looking first and then creating is two
                     // operations: two workers handling the same redelivered command both looked, both
@@ -105,7 +120,7 @@ public final class DockerSignInRuntime implements SignInRuntime {
                     .withEnv(spec.enterprise().environment().entrySet().stream()
                             .map(entry -> entry.getKey() + "=" + entry.getValue()).toList())
                     .withLabels(labels)
-                    .withHostConfig(host)
+                    .withHostConfig(hostConfig(spec))
                     .exec()
                     .getId();
         } catch (com.github.dockerjava.api.exception.ConflictException taken) {
@@ -114,63 +129,18 @@ public final class DockerSignInRuntime implements SignInRuntime {
             // conflict. Missing it made the loser rethrow and fail a live owner's sign-in.
             throw claimedBy(spec.unitId(), () -> find(spec.unitId()), this::stillRunning);
         }
-        // Everything after creation is guarded. A failure here used to leave a container with no
-        // handle in anyone's hands — the one orphan that can hold a credential and that no finally
-        // block anywhere could reach.
-        try {
-            client.startContainerCmd(id).exec();
-            // Follows the log until the container exits. The caller needs the link and the code while
-            // the unit is still waiting, so reading the log only at the end would show them nothing
-            // until it was too late to use.
-            client.logContainerCmd(id).withStdOut(true).withStdErr(true).withFollowStream(true)
-                    .exec(new LineCallback(lines));
-        } catch (RuntimeException failed) {
-            destroy(new Handle(spec.unitId(), id));
-            throw failed;
-        }
-        return new Handle(spec.unitId(), id);
     }
 
-    /**
-     * Turns the daemon's byte frames back into lines.
-     *
-     * <p>A frame is a chunk of the stream, not a line. The one-time code and the link can land split
-     * across two of them, and a caller that showed half a code would send the operator to type half a
-     * code — so a partial tail is held until its newline arrives.
-     */
-    private static final class LineCallback extends ResultCallback.Adapter<Frame> {
-
-        private final Consumer<String> lines;
-        private final StringBuilder pending = new StringBuilder();
-
-        /** Terminal codes are removed before a line leaves this class ({@link TerminalText}). */
-        private void emit(String line) {
-            String plain = TerminalText.strip(line);
-            if (!plain.isBlank()) lines.accept(plain);
-        }
-
-        private LineCallback(Consumer<String> lines) {
-            this.lines = lines;
-        }
-
-        @Override
-        public void onNext(Frame frame) {
-            pending.append(new String(frame.getPayload(), StandardCharsets.UTF_8));
-            int newline;
-            while ((newline = pending.indexOf("\n")) >= 0) {
-                String line = pending.substring(0, newline);
-                pending.delete(0, newline + 1);
-                emit(line);
-            }
-        }
-
-        @Override
-        public void onComplete() {
-            // Whatever the unit printed without a trailing newline is still something it said.
-            emit(pending.toString());
-            pending.setLength(0);
-            super.onComplete();
-        }
+    private static HostConfig hostConfig(SignInUnitSpec spec) {
+        return HostConfig.newHostConfig()
+                .withMemory(spec.memoryBytes())
+                .withNanoCPUs(spec.nanoCpus())
+                .withPidsLimit(PIDS_LIMIT)
+                .withSecurityOpts(java.util.List.of("no-new-privileges"))
+                .withCapDrop(Capability.ALL)
+                // awaitExit must be able to read a status, and an auto-removed container has none.
+                // Teardown is destroy()'s job, and destroy() is what removes the credential.
+                .withAutoRemove(false);
     }
 
     @Override

@@ -3,6 +3,8 @@ package dev.codespire.runtime.docker;
 import com.github.dockerjava.api.DockerClient;
 import dev.codespire.runtime.EnterpriseEnvironment;
 import dev.codespire.runtime.SignInRuntime;
+import dev.codespire.runtime.SignInStartFailed;
+import dev.codespire.runtime.SignInStep;
 import dev.codespire.runtime.SignInUnitSpec;
 import org.junit.jupiter.api.Test;
 
@@ -39,6 +41,9 @@ class DockerSignInRuntimeIT {
     /** The reference agent image. Absent on a machine that has not built it, and then this is skipped. */
     private static final String IMAGE = "spire-agent-codex:latest";
 
+    /** Pulled when absent, so the step tests run on every machine with a daemon. */
+    private static final String SMALL_IMAGE = "alpine:3.20";
+
     private static final long MEGABYTE = 1024L * 1024L;
 
     private final DockerRunRuntime runs = new DockerRunRuntime();
@@ -66,7 +71,7 @@ class DockerSignInRuntimeIT {
         SignInRuntime.Handle handle = runtime.start(
                 spec("TEST-signin-" + System.nanoTime(), List.of("codex", "login", "--device-auth"),
                         "/home/agent/.codex/auth.json"),
-                seen::add);
+                seen::add, step -> { });
         try {
             // The unit is WAITING, not finished, so this must arrive before any exit.
             String link = awaitLine(seen, Pattern.compile("https://\\S*auth\\.openai\\.com/\\S*device"));
@@ -94,7 +99,7 @@ class DockerSignInRuntimeIT {
                 spec("TEST-copy-" + System.nanoTime(),
                         List.of("sh", "-c", "printf '%s' '" + marker + "' > /tmp/result.json; echo wrote it"),
                         "/tmp/result.json"),
-                seen::add);
+                seen::add, step -> { });
         try {
             assertEquals(new SignInRuntime.Exit.Observed(0), runtime.awaitExit(handle, Duration.ofSeconds(60)));
             assertEquals(marker, new String(runtime.result(handle, "/tmp/result.json").orElseThrow(), StandardCharsets.UTF_8));
@@ -113,7 +118,7 @@ class DockerSignInRuntimeIT {
         assumeTrue(imagePresent(), IMAGE + " is not built on this machine");
         SignInRuntime.Handle handle = runtime.start(
                 spec("TEST-empty-" + System.nanoTime(), List.of("sh", "-c", "echo nothing written"), "/tmp/absent.json"),
-                line -> { });
+                line -> { }, step -> { });
         try {
             assertEquals(new SignInRuntime.Exit.Observed(0), runtime.awaitExit(handle, Duration.ofSeconds(60)));
             assertEquals(Optional.empty(), runtime.result(handle, "/tmp/absent.json"));
@@ -134,10 +139,10 @@ class DockerSignInRuntimeIT {
         assumeTrue(imagePresent(), IMAGE + " is not built on this machine");
         String unitId = "TEST-claim-" + System.nanoTime();
         SignInRuntime.Handle first = runtime.start(
-                spec(unitId, List.of("sh", "-c", "sleep 30"), "/tmp/absent.json"), line -> { });
+                spec(unitId, List.of("sh", "-c", "sleep 30"), "/tmp/absent.json"), line -> { }, step -> { });
         try {
             var refused = assertThrows(SignInRuntime.AlreadyClaimed.class, () -> runtime.start(
-                    spec(unitId, List.of("sh", "-c", "sleep 30"), "/tmp/absent.json"), line -> { }));
+                    spec(unitId, List.of("sh", "-c", "sleep 30"), "/tmp/absent.json"), line -> { }, step -> { }));
 
             assertEquals(unitId, refused.existing().unitId());
             assertTrue(refused.existingIsRunning(),
@@ -159,11 +164,11 @@ class DockerSignInRuntimeIT {
         assumeTrue(imagePresent(), IMAGE + " is not built on this machine");
         String unitId = "TEST-fresh-" + System.nanoTime();
         SignInRuntime.Handle first = runtime.start(
-                spec(unitId, List.of("sh", "-c", "sleep 30"), "/tmp/absent.json"), line -> { });
+                spec(unitId, List.of("sh", "-c", "sleep 30"), "/tmp/absent.json"), line -> { }, step -> { });
         try {
             // Immediately: no sleep, no settling. This is the window that used to lose the unit.
             var refused = assertThrows(SignInRuntime.AlreadyClaimed.class, () -> runtime.start(
-                    spec(unitId, List.of("sh", "-c", "sleep 30"), "/tmp/absent.json"), line -> { }));
+                    spec(unitId, List.of("sh", "-c", "sleep 30"), "/tmp/absent.json"), line -> { }, step -> { }));
 
             assertEquals(first.reference(), refused.existing().reference(),
                     "the conflict must name the very unit that caused it");
@@ -182,7 +187,7 @@ class DockerSignInRuntimeIT {
         assumeTrue(imagePresent(), IMAGE + " is not built on this machine");
         String unitId = "TEST-find-" + System.nanoTime();
         SignInRuntime.Handle handle = runtime.start(
-                spec(unitId, List.of("sh", "-c", "echo done"), "/tmp/absent.json"), line -> { });
+                spec(unitId, List.of("sh", "-c", "echo done"), "/tmp/absent.json"), line -> { }, step -> { });
         try {
             assertEquals(new SignInRuntime.Exit.Observed(0), runtime.awaitExit(handle, Duration.ofSeconds(60)));
             assertEquals(handle.reference(), runtime.find(unitId).orElseThrow().reference(),
@@ -199,17 +204,67 @@ class DockerSignInRuntimeIT {
         assumeTrue(imagePresent(), IMAGE + " is not built on this machine");
         String unitId = "TEST-orphan-" + System.nanoTime();
         SignInRuntime.Handle first = runtime.start(
-                spec(unitId, List.of("sh", "-c", "echo done"), "/tmp/absent.json"), line -> { });
+                spec(unitId, List.of("sh", "-c", "echo done"), "/tmp/absent.json"), line -> { }, step -> { });
         try {
             assertEquals(new SignInRuntime.Exit.Observed(0), runtime.awaitExit(first, Duration.ofSeconds(60)));
 
             var refused = assertThrows(SignInRuntime.AlreadyClaimed.class, () -> runtime.start(
-                    spec(unitId, List.of("sh", "-c", "sleep 30"), "/tmp/absent.json"), line -> { }));
+                    spec(unitId, List.of("sh", "-c", "sleep 30"), "/tmp/absent.json"), line -> { }, step -> { }));
 
             assertFalse(refused.existingIsRunning(), "nothing is watching a unit that has already ended");
         } finally {
             runtime.destroy(first);
         }
+    }
+
+    /** Docker sees two steps of a start: the container exists, then it runs. In that order, each once. */
+    @Test
+    void aStartReportsItsStepsInOrder() {
+        runs.ensureImage(SMALL_IMAGE);
+        List<SignInStep> steps = new CopyOnWriteArrayList<>();
+        SignInRuntime.Handle handle = runtime.start(smallSpec("TEST-steps-" + System.nanoTime(), "/bin/true"),
+                line -> { }, steps::add);
+        try {
+            assertEquals(List.of(SignInStep.UNIT_CREATED, SignInStep.WAITING_FOR_CODE), steps);
+        } finally {
+            runtime.destroy(handle);
+        }
+    }
+
+    /** A container this start created and could not run is this sign-in's failure, by name, and is removed. */
+    @Test
+    void aCreatedUnitThatCannotRunIsAnOwnedFailure() {
+        runs.ensureImage(SMALL_IMAGE);
+        String unitId = "TEST-no-run-" + System.nanoTime();
+        List<SignInStep> steps = new CopyOnWriteArrayList<>();
+
+        SignInStartFailed failed = assertThrows(SignInStartFailed.class, () -> runtime.start(
+                smallSpec(unitId, "/TEST/no-such-command"), line -> { }, steps::add));
+
+        assertEquals(SignInStartFailed.UNIT_FAILED, failed.reason());
+        assertEquals(List.of(SignInStep.UNIT_CREATED), steps);
+        assertTrue(runtime.find(unitId).isEmpty(), "the start removes what it made");
+    }
+
+    /** An image the daemon does not have fails the create: nothing was owned, so nothing is reported. */
+    @Test
+    void aMissingImageIsNotAnOwnedFailure() {
+        List<SignInStep> steps = new CopyOnWriteArrayList<>();
+        SignInUnitSpec absent = new SignInUnitSpec("TEST-no-image-" + System.nanoTime(), "spire-test-absent:none",
+                List.of("/bin/true"), "/tmp/absent.json", EnterpriseEnvironment.NONE, 64 * MEGABYTE, 1_000_000_000L,
+                MEGABYTE, Duration.ofMinutes(1), Duration.ofMinutes(1));
+
+        RuntimeException failed = assertThrows(RuntimeException.class,
+                () -> runtime.start(absent, line -> { }, steps::add));
+
+        assertFalse(failed instanceof SignInStartFailed, failed.getClass().getName());
+        assertTrue(steps.isEmpty(), steps.toString());
+    }
+
+    private SignInUnitSpec smallSpec(String unitId, String command) {
+        return new SignInUnitSpec(unitId, SMALL_IMAGE, List.of(command), "/tmp/absent.json",
+                EnterpriseEnvironment.NONE, 64 * MEGABYTE, 1_000_000_000L, MEGABYTE, Duration.ofMinutes(1),
+                Duration.ofMinutes(1));
     }
 
     private String awaitLine(List<String> seen, Pattern pattern) throws InterruptedException {

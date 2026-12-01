@@ -160,7 +160,7 @@ public class HarnessSignInWorker {
                 64 * MEGABYTE, wait, startWithin);
 
         SignInRuntime.Handle handle;
-        try { handle = runtime.start(spec, prompt::accept); }
+        try { handle = runtime.start(spec, prompt::accept, step -> { }); }
         catch (SignInRuntime.AlreadyClaimed taken) {
             running.remove(command.signInId());
             adopt(command.signInId(), taken);

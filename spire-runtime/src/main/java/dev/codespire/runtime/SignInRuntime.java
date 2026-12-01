@@ -32,11 +32,19 @@ public interface SignInRuntime {
      * {@link #result}, because output reaches the daemon's logs and stays there.
      */
     /**
+     * <p><b>Steps and owned failures come only after the claim is won.</b> {@code steps} hears how far the start
+     * has come ({@link SignInStep}), each step at most once and in order, and only once this call created the
+     * unit: a worker that lost the claim must not speak for a sign-in another worker runs. The callback must not
+     * throw: an exception from it fails the start like any other failure after the create.
+     *
      * @throws AlreadyClaimed when a unit for this sign-in already exists. The claim is the DAEMON's, not
      *     the caller's: looking first and then creating is two operations, and two workers handling the
      *     same redelivered command both find nothing and both create one.
+     * @throws SignInStartFailed when the unit this call created failed before its command ran; the unit is
+     *     removed first. Any other exception says nothing about the sign-in: it came before the unit existed,
+     *     or once the unit was no longer this call's (cancelled, or replaced by another start).
      */
-    Handle start(SignInUnitSpec spec, Consumer<String> lines);
+    Handle start(SignInUnitSpec spec, Consumer<String> lines, Consumer<SignInStep> steps);
 
     /**
      * Another unit already holds this sign-in's identity.

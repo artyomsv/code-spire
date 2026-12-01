@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.runtime.RuntimeCallFailedException;
 import dev.codespire.runtime.SignInRuntime;
+import dev.codespire.runtime.SignInStartFailed;
 import io.fabric8.kubernetes.api.model.ContainerStatus;
 import io.fabric8.kubernetes.api.model.ContainerStatusBuilder;
 import io.fabric8.kubernetes.api.model.DeleteOptions;
@@ -68,7 +69,7 @@ class SignInStartTest {
 
         ExecutionException failed = assertThrows(ExecutionException.class, () -> starting.get(30, TimeUnit.SECONDS));
 
-        assertInstanceOf(RuntimeCallFailedException.class, failed.getCause());
+        assertInstanceOf(SignInStartFailed.class, failed.getCause());
         assertNotNull(podUid);
         List<RecordedRequest> requests = requests();
         DeleteOptions pod = JSON.unmarshal(only(requests, "DELETE", SignInMocks.podPath(unitId)).getUtf8Body(),
@@ -96,7 +97,7 @@ class SignInStartTest {
                 .withReason("Conflict").withMessage("TEST-raw-reply").build()).always();
 
         RuntimeCallFailedException failed = assertThrows(RuntimeCallFailedException.class,
-                () -> mocks.runtime().start(spec(unitId), line -> { }));
+                () -> mocks.runtime().start(spec(unitId), line -> { }, step -> { }));
 
         assertTrue(failed.getMessage().startsWith(SignInWatch.REPLACED), failed.getMessage());
         assertFalse(SignInMocks.isFollowing(unitId));
@@ -116,7 +117,8 @@ class SignInStartTest {
                 List.of(ended(SignInPod.SEAL, 0), started(SignInPod.COURIER)), List.of(unpullable)));
 
         ExecutionException failed = assertThrows(ExecutionException.class, () -> starting.get(20, TimeUnit.SECONDS));
-        RuntimeCallFailedException cause = assertInstanceOf(RuntimeCallFailedException.class, failed.getCause());
+        SignInStartFailed cause = assertInstanceOf(SignInStartFailed.class, failed.getCause());
+        assertEquals(SignInStartFailed.IMAGE_UNAVAILABLE, cause.reason());
         assertTrue(cause.getMessage().startsWith(SignInWatch.IMAGE_UNAVAILABLE), cause.getMessage());
         assertNull(mocks.pod(unitId));
     }
@@ -131,7 +133,8 @@ class SignInStartTest {
         mocks.markRunning(unitId);
 
         ExecutionException failed = assertThrows(ExecutionException.class, () -> starting.get(30, TimeUnit.SECONDS));
-        RuntimeCallFailedException cause = assertInstanceOf(RuntimeCallFailedException.class, failed.getCause());
+        SignInStartFailed cause = assertInstanceOf(SignInStartFailed.class, failed.getCause());
+        assertEquals(SignInStartFailed.UNIT_FAILED, cause.reason());
         assertTrue(cause.getMessage().startsWith("could not follow the log of the sign-in pod"), cause.getMessage());
         assertTrue(cause.getMessage().endsWith("the API server answered 403 (Forbidden)"), cause.getMessage());
         assertFalse(cause.getMessage().contains("TEST-raw-reply"), cause.getMessage());
@@ -167,9 +170,10 @@ class SignInStartTest {
         };
         KubernetesSignInRuntime runtime = new KubernetesSignInRuntime(client, MockUnits.shortConfig(), slowCreates);
 
-        RuntimeCallFailedException failed = assertThrows(RuntimeCallFailedException.class,
-                () -> runtime.start(spec(unitId), line -> { }));
+        SignInStartFailed failed = assertThrows(SignInStartFailed.class,
+                () -> runtime.start(spec(unitId), line -> { }, step -> { }));
 
+        assertEquals(SignInStartFailed.START_WINDOW_SPENT, failed.reason());
         assertTrue(failed.getMessage().startsWith(KubernetesSignInRuntime.START_WINDOW_SPENT), failed.getMessage());
         assertNull(mocks.pod(unitId));
         assertNull(mocks.policy(unitId));

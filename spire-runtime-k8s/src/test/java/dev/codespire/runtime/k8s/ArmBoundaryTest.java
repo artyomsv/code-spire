@@ -157,7 +157,7 @@ class ArmBoundaryTest {
     @Test
     void aFailedSignInStartNamesTheCallNotTheEndpoint() {
         RuntimeCallFailedException failed = callFailure(
-                () -> signIn.start(SignInMocks.spec("TEST-signin-start"), line -> { }));
+                () -> signIn.start(SignInMocks.spec("TEST-signin-start"), line -> { }, step -> { }));
 
         assertTrue(failed.getMessage().startsWith("could not create the sign-in pod signin-"), failed.getMessage());
         assertNeutral(failed);

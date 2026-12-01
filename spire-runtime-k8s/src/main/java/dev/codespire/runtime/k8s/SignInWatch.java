@@ -2,6 +2,7 @@ package dev.codespire.runtime.k8s;
 
 import dev.codespire.runtime.RuntimeCallFailedException;
 import dev.codespire.runtime.SignInRuntime.Exit;
+import dev.codespire.runtime.SignInStartFailed;
 import dev.codespire.secrets.SealedEnvelope;
 import io.fabric8.kubernetes.api.model.ContainerStatus;
 import io.fabric8.kubernetes.api.model.Pod;
@@ -52,25 +53,39 @@ final class SignInWatch {
 
     /**
      * Returns once the sign-in command of the pod this start created runs, or has run already; a seal that failed is
-     * the cluster's fault. A pod of the same name with another uid is not this start's, so it fails the start.
+     * the cluster's fault. Each step a read shows is reported on the way. A pod of the same name with another uid is
+     * not this start's, so it fails the start as {@link Unowned}, like a pod that is gone.
      */
-    void awaitSignIn(Pod created, Duration limit) {
+    void awaitSignIn(Pod created, Duration limit, SignInSteps steps) {
         String podName = created.getMetadata().getName();
         long deadline = System.nanoTime() + limit.toNanos();
         while (true) {
             Pod pod = present(podName, created.getMetadata().getUid());
             failIfSealFailed(pod);
             failIfCourierRestarted(pod);
-            if (hasSignInStarted(pod)) {
+            steps.observe(pod);
+            if (SignInSteps.hasStarted(pod, SignInPod.SIGN_IN)) {
                 return;
             }
             failIfStuck(pod);
             if (System.nanoTime() > deadline) {
-                throw failure(pod, "the sign-in command of " + podName + " did not start within " + limit);
+                throw owned(SignInStartFailed.START_WINDOW_SPENT, pod,
+                        "the sign-in command of " + podName + " did not start within " + limit);
             }
             if (!pause()) {
-                throw new RuntimeCallFailedException("interrupted while the sign-in pod " + podName + " started");
+                throw new Unowned("interrupted while the sign-in pod " + podName + " started");
             }
+        }
+    }
+
+    /**
+     * A start failure that says nothing about the sign-in: its pod is gone or another start's, or this worker was
+     * interrupted. The arm rethrows it as a plain {@link RuntimeCallFailedException}, never as
+     * {@link SignInStartFailed}.
+     */
+    static final class Unowned extends RuntimeException {
+        Unowned(String message) {
+            super(message, null, false, true);
         }
     }
 
@@ -201,10 +216,10 @@ final class SignInWatch {
     }
 
     private Pod present(String podName, String uid) {
-        Pod pod = read(podName).orElseThrow(() -> new RuntimeCallFailedException(
+        Pod pod = read(podName).orElseThrow(() -> new Unowned(
                 "the sign-in pod " + podName + " is gone before its command started"));
         if (!uid.equals(pod.getMetadata().getUid())) {
-            throw new RuntimeCallFailedException(REPLACED + ": the sign-in pod " + podName
+            throw new Unowned(REPLACED + ": the sign-in pod " + podName
                     + " was replaced by another start's before its command started");
         }
         return pod;
@@ -215,7 +230,7 @@ final class SignInWatch {
         if (exit != null && exit == UnitStart.SEAL_NOT_SEALED) {
             List<String> log = ContainerReport.fullLog(client, namespace,
                     new ContainerReport.PodContainer(pod.getMetadata().getName(), SignInPod.SEAL));
-            throw new RuntimeCallFailedException(UnitStart.POLICY_NOT_ENFORCED
+            throw new SignInStartFailed(SignInStartFailed.POLICY_NOT_ENFORCED, UnitStart.POLICY_NOT_ENFORCED
                     + FetchFailureReport.oneLine(ContainerReport.lastReportLine(log)));
         }
     }
@@ -247,26 +262,20 @@ final class SignInWatch {
                     + uncreatable.orElseThrow());
         }
         if (UnitStartFailure.isImageProblem(pod)) {
-            throw failure(pod, IMAGE_UNAVAILABLE + ": an image of " + pod.getMetadata().getName()
-                    + " cannot be pulled");
+            throw owned(SignInStartFailed.IMAGE_UNAVAILABLE, pod, IMAGE_UNAVAILABLE + ": an image of "
+                    + pod.getMetadata().getName() + " cannot be pulled");
         }
         if (UnitStart.hasEnded(pod)) {
             throw failure(pod, "the sign-in pod " + pod.getMetadata().getName() + " ended before its command started");
         }
     }
 
-    private static boolean hasSignInStarted(Pod pod) {
-        for (ContainerStatus status : UnitStartFailure.statuses(pod)) {
-            if (SignInPod.SIGN_IN.equals(status.getName()) && status.getState() != null
-                    && (status.getState().getRunning() != null || status.getState().getTerminated() != null)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     private static RuntimeCallFailedException failure(Pod pod, String headline) {
         return new RuntimeCallFailedException(UnitStartFailure.detail(headline, pod, List.of()));
+    }
+
+    private static SignInStartFailed owned(String reason, Pod pod, String headline) {
+        return new SignInStartFailed(reason, UnitStartFailure.detail(headline, pod, List.of()));
     }
 
     private PodResource podOf(String podName) {

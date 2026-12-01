@@ -3,6 +3,8 @@ package dev.codespire.runtime.k8s;
 import dev.codespire.runtime.RuntimeCallFailedException;
 import dev.codespire.runtime.RuntimeType;
 import dev.codespire.runtime.SignInRuntime;
+import dev.codespire.runtime.SignInStartFailed;
+import dev.codespire.runtime.SignInStep;
 import dev.codespire.runtime.SignInUnitSpec;
 import dev.codespire.secrets.SealedEnvelope;
 import io.fabric8.kubernetes.api.model.OwnerReference;
@@ -43,7 +45,7 @@ public final class KubernetesSignInRuntime implements SignInRuntime {
 
     private static final int HTTP_CONFLICT = 409;
 
-    static final String START_WINDOW_SPENT = "start_window_spent";
+    static final String START_WINDOW_SPENT = SignInStartFailed.START_WINDOW_SPENT;
 
     private static final Set<String> ALIVE_PHASES = Set.of("Pending", "Running");
 
@@ -83,11 +85,12 @@ public final class KubernetesSignInRuntime implements SignInRuntime {
     /**
      * Creates the pod, then its policy (until then the namespace's default-deny holds it closed), and returns once the
      * sign-in command runs and its log is followed. Any failure after the pod exists removes the pod and the policy
-     * this start created, by uid, before it is thrown. The start limit counts from this call, so the key pair and the
-     * creates spend it too.
+     * this start created, by uid, before it is thrown, as {@link SignInStartFailed} while the pod was this start's.
+     * Steps are reported from the create on. The start limit counts from this call, so the key pair and the creates
+     * spend it too.
      */
     @Override
-    public Handle start(SignInUnitSpec spec, Consumer<String> lines) {
+    public Handle start(SignInUnitSpec spec, Consumer<String> lines, Consumer<SignInStep> steps) {
         SignInPod.refusal(spec).ifPresent(reason -> {
             throw new UnsupportedOperationException(reason);
         });
@@ -95,10 +98,12 @@ public final class KubernetesSignInRuntime implements SignInRuntime {
         KeyPair pair = SealedEnvelope.newKeyPair();
         Pod created = createPod(spec, pair);
         String unitId = spec.unitId();
+        SignInSteps reported = new SignInSteps(steps);
         NetworkPolicy policy = null;
         try {
+            reported.report(SignInStep.UNIT_CREATED);
             policy = createPolicy(unitId, created);
-            watch.awaitSignIn(created, remainingUntil(deadline, created));
+            watch.awaitSignIn(created, remainingUntil(deadline, created), reported);
             follower.follow(unitId, lines);
         } catch (RuntimeException failed) {
             throw afterFailedStart(new SignInStartCleanup.Made(created, policy), failed);
@@ -184,7 +189,7 @@ public final class KubernetesSignInRuntime implements SignInRuntime {
     private Duration remainingUntil(Instant deadline, Pod created) {
         Duration left = Duration.between(clock.instant(), deadline);
         if (left.isNegative() || left.isZero()) {
-            throw new RuntimeCallFailedException(START_WINDOW_SPENT + ": creating the sign-in pod "
+            throw new SignInStartFailed(START_WINDOW_SPENT, START_WINDOW_SPENT + ": creating the sign-in pod "
                     + created.getMetadata().getName() + " used the whole start limit");
         }
         return left;
@@ -228,18 +233,31 @@ public final class KubernetesSignInRuntime implements SignInRuntime {
                 .resource(SignInPod.policy(unitId, config, owner)).create();
     }
 
-    /** Removes what the start made, and only that, then names the failure without fabric8's text. */
-    private RuntimeCallFailedException afterFailedStart(SignInStartCleanup.Made made, RuntimeException failed) {
+    /**
+     * Removes what the start made, and only that, then names the failure without fabric8's text: an owned failure
+     * with its reason, any other as {@code sign_in_unit_failed}. A pod that stopped being this start's is a plain
+     * fault, because the sign-in may now be another start's.
+     */
+    private RuntimeException afterFailedStart(SignInStartCleanup.Made made, RuntimeException failed) {
         cleanup.remove(made);
-        String name = made.pod().getMetadata().getName();
+        if (failed instanceof SignInStartFailed owned) {
+            return owned;
+        }
+        if (failed instanceof SignInWatch.Unowned unowned) {
+            return new RuntimeCallFailedException(unowned.getMessage());
+        }
+        String podName = made.pod().getMetadata().getName();
+        return new SignInStartFailed(SignInStartFailed.UNIT_FAILED, detailOf(podName, failed));
+    }
+
+    private static String detailOf(String podName, RuntimeException failed) {
         if (failed instanceof KubernetesClientException refused) {
-            return ApiServerFault.failed("could not start the sign-in pod " + name, refused);
+            return ApiServerFault.failed("could not start the sign-in pod " + podName, refused).getMessage();
         }
         if (failed instanceof RuntimeCallFailedException named) {
-            return named;
+            return named.getMessage();
         }
-        return new RuntimeCallFailedException("could not start the sign-in pod " + name + " ("
-                + failed.getClass().getSimpleName() + ")");
+        return "could not start the sign-in pod " + podName + " (" + failed.getClass().getSimpleName() + ")";
     }
 
     private static List<Pod> list(Supplier<PodList> read, String what) {
