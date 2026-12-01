@@ -62,7 +62,7 @@ final class SignInFollower {
     }
 
     private static void deliver(String line, Consumer<String> lines) {
-        String plain = line;
+        String plain = TerminalText.strip(line);
         if (!plain.isBlank()) {
             lines.accept(plain);
         }

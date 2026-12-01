@@ -141,7 +141,7 @@ public final class KubernetesSignInRuntime implements SignInRuntime {
         boolean interrupted = Thread.interrupted();
         try {
             remove(unitId);
-            return true;
+            return watch.awaitGone(SignInNames.pod(unitId), DESTROY_WAIT);
         } finally {
             if (interrupted) {
                 Thread.currentThread().interrupt();
@@ -177,7 +177,6 @@ public final class KubernetesSignInRuntime implements SignInRuntime {
 
     private Pod createPod(SignInUnitSpec spec, KeyPair pair) {
         Pod pod = SignInPod.of(spec, config, SealedEnvelope.encodePublicKey(pair.getPublic()));
-        pod.getSpec().getInitContainers().removeIf(container -> SignInPod.SEAL.equals(container.getName()));
         try {
             return pods().resource(pod).create();
         } catch (KubernetesClientException refused) {
