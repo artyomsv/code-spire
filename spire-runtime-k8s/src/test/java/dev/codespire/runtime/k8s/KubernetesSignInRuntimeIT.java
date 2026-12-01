@@ -79,7 +79,7 @@ class KubernetesSignInRuntimeIT {
     static SignInUnitSpec spec(String script) {
         return new SignInUnitSpec("TEST-signin:" + UUID.randomUUID(), KindCluster.UNIT_IMAGE,
                 List.of("/bin/sh", "-c", script), RESULT_PATH, EnterpriseEnvironment.NONE, 64L << 20, 250_000_000L,
-                1L << 20, Duration.ofMinutes(5));
+                1L << 20, Duration.ofMinutes(5), Duration.ofMinutes(5));
     }
 
     @Test

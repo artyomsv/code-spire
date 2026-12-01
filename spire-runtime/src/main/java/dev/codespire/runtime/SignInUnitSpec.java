@@ -28,10 +28,14 @@ import java.util.Objects;
  *     channel and never through the unit's output. A credential printed to stdout is a credential in the
  *     daemon's logs, on disk, for as long as that log is kept.
  * @param wallClock the ceiling. A unit waiting on a person that nobody answers must still end.
+ * @param startWithin how long the start may take: the caller discards a code shown later, so an arm that waits for
+ *     its unit to start (an image pull, a seal) gives up by then instead of holding a unit nobody will use. An arm
+ *     whose start does not wait may ignore it.
  */
 public record SignInUnitSpec(String unitId, String image, List<String> command, String resultPath,
                              EnterpriseEnvironment enterprise,
-                             long memoryBytes, long nanoCpus, long diskBytes, Duration wallClock) {
+                             long memoryBytes, long nanoCpus, long diskBytes, Duration wallClock,
+                             Duration startWithin) {
 
     public SignInUnitSpec {
         Objects.requireNonNull(unitId, "unitId");
@@ -39,6 +43,7 @@ public record SignInUnitSpec(String unitId, String image, List<String> command, 
         Objects.requireNonNull(resultPath, "resultPath");
         Objects.requireNonNull(enterprise, "enterprise");
         Objects.requireNonNull(wallClock, "wallClock");
+        Objects.requireNonNull(startWithin, "startWithin");
         command = List.copyOf(Objects.requireNonNull(command, "command"));
         if (unitId.isBlank()) {
             // Every container is labelled with it, so a blank one is undiscoverable: nothing can
@@ -56,6 +61,9 @@ public record SignInUnitSpec(String unitId, String image, List<String> command, 
         }
         if (wallClock.isZero() || wallClock.isNegative()) {
             throw new IllegalArgumentException("a sign-in unit needs a wall clock, was: " + wallClock);
+        }
+        if (startWithin.isZero() || startWithin.isNegative()) {
+            throw new IllegalArgumentException("a sign-in unit needs time to start, was: " + startWithin);
         }
     }
 }

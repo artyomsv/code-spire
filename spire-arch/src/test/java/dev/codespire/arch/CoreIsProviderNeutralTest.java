@@ -139,8 +139,8 @@ class CoreIsProviderNeutralTest {
                 "Composition root: produces the RunRuntime arm as a CDI bean. spire-runtime-docker is "
                         + "framework-free, so something in the worker must name it.");
         allowed.put("spire-run-worker/src/main/java/dev/codespire/runworker/WorkerSignInRuntime.java",
-                "Composition root: produces the SignInRuntime arm, Docker or Kubernetes, as a CDI bean, exactly as WorkerRuntimes "
-                        + "does for RunRuntime. WHICH CLI a sign-in runs is NOT here -- that moved onto "
+                "Composition root: produces the SignInRuntime arm, Docker or Kubernetes, as a CDI bean, "
+                        + "exactly as WorkerRuntimes does for RunRuntime. WHICH CLI a sign-in runs is NOT here -- that moved onto "
                         + "HarnessAdapter.signIn() when this guard caught it in the worker, which is the "
                         + "resolution this rule prefers.");
         allowed.put("spire-orchestrator/src/main/java/dev/codespire/orchestrator/factory/FactoryCloneUrls.java",

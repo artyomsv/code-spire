@@ -15,6 +15,7 @@ import io.fabric8.kubernetes.api.model.Status;
 import io.fabric8.kubernetes.api.model.StatusBuilder;
 import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicy;
 import io.fabric8.kubernetes.client.KubernetesClient;
+import io.fabric8.kubernetes.client.server.mock.KubernetesMockServer;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -38,8 +39,12 @@ final class SignInMocks {
     }
 
     static SignInUnitSpec spec(String unitId) {
+        return spec(unitId, Duration.ofMinutes(4));
+    }
+
+    static SignInUnitSpec spec(String unitId, Duration startWithin) {
         return new SignInUnitSpec(unitId, "TEST-agent:TEST", List.of("test-login"), RESULT_PATH,
-                EnterpriseEnvironment.NONE, 512L << 20, 1_000_000_000L, 1L << 20, Duration.ofMinutes(15));
+                EnterpriseEnvironment.NONE, 512L << 20, 1_000_000_000L, 1L << 20, Duration.ofMinutes(15), startWithin);
     }
 
     /** The arm on the short config: a start gives up after 2 s plus the 1 s seal deadline. */
@@ -107,6 +112,22 @@ final class SignInMocks {
     static String courierLogPath(String unitId) {
         return podPath(unitId) + "/log?pretty=false&container=" + SignInPod.COURIER + "&limitBytes="
                 + SignInWatch.MAX_COURIER_LOG_BYTES;
+    }
+
+    /** The one-byte read that comes before the sign-in command's log is followed. */
+    static String logProbePath(String unitId) {
+        return podPath(unitId) + "/log?pretty=false&container=" + SignInPod.SIGN_IN + "&limitBytes=1";
+    }
+
+    /** The followed log of the sign-in command, as fabric8 asks for it. */
+    static String followPath(String unitId) {
+        return podPath(unitId) + "/log?pretty=false&container=" + SignInPod.SIGN_IN + "&follow=true";
+    }
+
+    /** The mock server serves no pod log by itself: an empty one, for a start that must reach its follower. */
+    static void allowLogs(KubernetesMockServer server, String unitId) {
+        server.expect().get().withPath(logProbePath(unitId)).andReturn(200, "").always();
+        server.expect().get().withPath(followPath(unitId)).andReturn(200, "").always();
     }
 
     static String policiesPath() {

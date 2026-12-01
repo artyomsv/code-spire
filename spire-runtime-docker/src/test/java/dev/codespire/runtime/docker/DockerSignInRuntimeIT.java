@@ -47,7 +47,7 @@ class DockerSignInRuntimeIT {
 
     private SignInUnitSpec spec(String unitId, List<String> command, String resultPath) {
         return new SignInUnitSpec(unitId, IMAGE, command, resultPath, EnterpriseEnvironment.NONE,
-                512 * MEGABYTE, 1_000_000_000L, 64 * MEGABYTE, Duration.ofMinutes(2));
+                512 * MEGABYTE, 1_000_000_000L, 64 * MEGABYTE, Duration.ofMinutes(2), Duration.ofMinutes(2));
     }
 
     private boolean imagePresent() {

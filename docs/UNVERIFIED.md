@@ -195,23 +195,32 @@ harness review. **Not live-proven.** The live proof is the plan's Task 6 (a sign
 nothing below has run there.
 
 **What CI read** (PR #467; kind with Calico for the arm, kind with flannel for the open cluster; a shell script stands in
-for the vendor's tool). `SealedEnvelopeTest` and `CourierTest` (fast tests); `SignInPodTest`, `SignInRuntimeTest`
-(mock server) and `KubernetesSignInRuntimeIT` (seven cases on kind, run through the chart's Role, including a sign-in
-that prints its prompt and delivers its file, a pod that never starts, a pod deleted while the start waits, a policy the
-API refuses, and a command that writes nothing); `SignInOpenClusterIT` (a cluster that enforces no policy starts no
-sign-in); `ArmBoundaryTest`; `WorkerSignInRuntimeTest` (the Kubernetes runtime selects the Kubernetes arm). Twelve
-guards were mutation-checked, each read failing in CI (listed in the PR body). The cleanup guard fails four tests by
-design: one cleanup serves every failure path.
+for the vendor's tool). `SealedEnvelopeTest` and `CourierTest` (fast tests); `SignInPodTest`; on the fabric8 mock
+API server only, `SignInRuntimeTest` and `SignInStartTest` (a pod that never starts, a pod deleted while the start
+waits, a policy the API refuses, a same-name pod of another start, an image that cannot be pulled, a log that cannot be
+followed, and the start cleanup's uid preconditions); `KubernetesSignInRuntimeIT` (seven cases on kind, run through the
+chart's Role: a sign-in prints its prompt and delivers its file, the courier's log holds no plain text, a command that
+writes nothing has no result, the sign-in container reaches DNS but no private address, destroy removes the pod and its
+policy, cancel ends a running sign-in, and the courier is never restarted); `SignInOpenClusterIT` (a cluster that
+enforces no policy starts no sign-in); `ArmBoundaryTest`; `WorkerSignInRuntimeTest` (the Kubernetes runtime selects
+the Kubernetes arm); `SignInStartFailureTest` (a failed start is logged with the arm's reason). Twelve guards were
+mutation-checked, each read failing in CI (listed in the PR body), and two more in the final fix wave. The cleanup guard
+fails four tests by design: one cleanup serves every failure path. The uid precondition on the cleanup's deletes is read
+in the request the mock server received; no kind case makes a second start's pod of the same name.
 
 **What no test establishes:**
 - **The vendor's real device flow inside a pod.** The tool's real prompt, its link and code, its wait for the person, its
   use of `HOME`, a browser it may try to open, and whether it writes the result with mode 0600 as the courier's uid 1001
   expects. Anything `codex login` may need in `~/.codex` (a writable home that the agent image hides under the result
   volume's mount) is unread.
-- **A first sign-in on a node that must pull the agent image.** The start waits at most the unit start timeout plus the
-  seal deadline (360 s by default). The orchestrator's own limit is shorter: `HarnessSignIns.START_WITHIN`, 4 minutes. A
-  node that pulls a large agent image slowly can fail the first try inside that window. No test pulls an image through
-  that window. Expect that a second try may be needed.
+- **A first sign-in on a node that must pull the agent image.** The start waits at most the smallest of the unit start
+  timeout plus the seal deadline (360 s by default) and the time left until the code must be on screen
+  (`HarnessSignIns.START_WITHIN`, 4 minutes from the press). An image the kubelet cannot pull (`ErrImagePull`,
+  `ImagePullBackOff`) fails the start at once. A node that pulls a large agent image slowly can fail the first try
+  inside that window. No test pulls an image through that window. Expect that a second try may be needed.
+- **The reason a start failed, in the run worker's log.** A failed start is not reported to the dashboard (another worker
+  may hold the sign-in, PR #168); the worker logs the arm's reason as the `reason` field. Only the fields are tested
+  (`SignInStartFailureTest`); no deliberately failed start on a cluster has been read in the log.
 - **Seat renewal by an orchestrator in a cluster.** The orchestrator renews a seat's file; a renewal on Kubernetes ran
   against nothing.
 - **Two run workers.** The private key is in one process, so a second replica cannot open a result. The chart runs one;

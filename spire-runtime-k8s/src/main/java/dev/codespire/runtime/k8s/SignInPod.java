@@ -36,6 +36,11 @@ final class SignInPod {
 
     static final String RESULT_VOLUME = "result";
 
+    /** The courier's only writable path: its JVM's /tmp, in memory. */
+    static final String COURIER_TMP_VOLUME = "courier-tmp";
+
+    private static final Quantity COURIER_TMP_SIZE = new Quantity("16Mi");
+
     /** The non-root uid and gid of the run unit images and the publisher image. */
     static final long UNIT_USER = 1001L;
 
@@ -78,7 +83,8 @@ final class SignInPod {
                 .withNewAffinity().withNodeAffinity(NodePlacement.awayFromControlPlane()).endAffinity()
                 .withInitContainers(seal(config), courier(spec, config, publicKey))
                 .withContainers(signIn(spec, config))
-                .withVolumes(PodSupport.memoryEmptyDir(RESULT_VOLUME, new Quantity(String.valueOf(spec.diskBytes()))))
+                .withVolumes(PodSupport.memoryEmptyDir(RESULT_VOLUME, new Quantity(String.valueOf(spec.diskBytes()))),
+                        PodSupport.memoryEmptyDir(COURIER_TMP_VOLUME, COURIER_TMP_SIZE))
                 .endSpec()
                 .build();
     }
@@ -139,14 +145,18 @@ final class SignInPod {
         return PodSupport.seal(canaries, config.dnsAddress(), config);
     }
 
-    /** A native sidecar: it waits beside the sign-in command and reads the result volume, never writes it. */
+    /**
+     * A native sidecar: it waits beside the sign-in command and reads the result volume, never writes it. Its root
+     * filesystem is read-only; only its JVM's /tmp is writable.
+     */
     private static Container courier(SignInUnitSpec spec, KubernetesRuntimeConfig config, String publicKey) {
         List<String> arguments = List.of("--file", spec.resultPath(), "--public-key", publicKey);
         return PodSupport.armOwned(COURIER, new PodSupport.ArmCommand(config.publisherImage(), COURIER_COMMAND,
                         arguments), ContainerResources.publisher())
                 .withRestartPolicy("Always")
-                .withSecurityContext(asUnitUser(PodSupport.restrictedWritable()))
-                .withVolumeMounts(PodSupport.readOnlyMount(RESULT_VOLUME, resultMountPath(spec)))
+                .withSecurityContext(asUnitUser(PodSupport.restrictedReadOnly()))
+                .withVolumeMounts(PodSupport.readOnlyMount(RESULT_VOLUME, resultMountPath(spec)),
+                        PodSupport.writableMount(COURIER_TMP_VOLUME, PodSupport.TMP_PATH))
                 .build();
     }
 

@@ -113,6 +113,7 @@ class SignInRuntimeTest {
     void aNewRuntimeInstanceHasNoKeySoResultIsEmpty() throws Exception {
         String unitId = "TEST-signin-restarted-worker";
         KubernetesSignInRuntime starter = mocks.runtime();
+        SignInMocks.allowLogs(server, unitId);
         CompletableFuture<SignInRuntime.Handle> starting = mocks.startInBackground(starter, unitId);
         mocks.markRunning(unitId);
         SignInRuntime.Handle started = starting.get(30, TimeUnit.SECONDS);
@@ -130,6 +131,7 @@ class SignInRuntimeTest {
     void aRestartedCourierIsAFaultAndNoResult() throws Exception {
         String unitId = "TEST-signin-courier-restarted";
         KubernetesSignInRuntime starter = mocks.runtime();
+        SignInMocks.allowLogs(server, unitId);
         CompletableFuture<SignInRuntime.Handle> starting = mocks.startInBackground(starter, unitId);
         mocks.markRunning(unitId);
         SignInRuntime.Handle started = starting.get(30, TimeUnit.SECONDS);

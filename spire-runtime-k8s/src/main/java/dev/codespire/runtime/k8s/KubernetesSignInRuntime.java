@@ -9,6 +9,7 @@ import io.fabric8.kubernetes.api.model.OwnerReference;
 import io.fabric8.kubernetes.api.model.OwnerReferenceBuilder;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.PodList;
+import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicy;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.KubernetesClientException;
 import io.fabric8.kubernetes.client.dsl.NonNamespaceOperation;
@@ -63,6 +64,8 @@ public final class KubernetesSignInRuntime implements SignInRuntime {
 
     private final SignInFollower follower;
 
+    private final SignInStartCleanup cleanup;
+
     /** One private key per live sign-in, by unit id; nowhere else. */
     private final Map<String, PrivateKey> keys = new ConcurrentHashMap<>();
 
@@ -76,6 +79,7 @@ public final class KubernetesSignInRuntime implements SignInRuntime {
         this.clock = Objects.requireNonNull(clock, "clock");
         this.watch = new SignInWatch(client, config.namespace());
         this.follower = new SignInFollower(client, config.namespace());
+        this.cleanup = new SignInStartCleanup(client, config.namespace());
     }
 
     @Override
@@ -85,7 +89,8 @@ public final class KubernetesSignInRuntime implements SignInRuntime {
 
     /**
      * Creates the pod, then its policy (until then the namespace's default-deny holds it closed), and returns once the
-     * sign-in command runs. Any failure after the pod exists removes the pod and the policy before it is thrown.
+     * sign-in command runs and its log is followed. Any failure after the pod exists removes the pod and the policy
+     * this start created, by uid, before it is thrown.
      */
     @Override
     public Handle start(SignInUnitSpec spec, Consumer<String> lines) {
@@ -95,14 +100,15 @@ public final class KubernetesSignInRuntime implements SignInRuntime {
         KeyPair pair = SealedEnvelope.newKeyPair();
         Pod created = createPod(spec, pair);
         String unitId = spec.unitId();
+        NetworkPolicy policy = null;
         try {
-            createPolicy(unitId, created);
-            watch.awaitSignIn(created.getMetadata().getName(), startLimit(spec, config));
+            policy = createPolicy(unitId, created);
+            watch.awaitSignIn(created, startLimit(spec, config));
+            follower.follow(unitId, lines);
         } catch (RuntimeException failed) {
-            throw afterFailedStart(unitId, failed);
+            throw afterFailedStart(new SignInStartCleanup.Made(created, policy), failed);
         }
         keys.put(unitId, pair.getPrivate());
-        follower.follow(unitId, lines);
         return handleOf(unitId);
     }
 
@@ -169,10 +175,14 @@ public final class KubernetesSignInRuntime implements SignInRuntime {
                 .toList();
     }
 
-    /** The smaller of the image pull and seal bound, and the person's wall clock. */
+    /**
+     * The smallest of the image pull and seal bound, the time the caller gives the start (a code shown later is
+     * discarded), and the person's wall clock.
+     */
     static Duration startLimit(SignInUnitSpec spec, KubernetesRuntimeConfig config) {
         Duration start = config.unitStartTimeout().plus(config.sealDeadline());
-        return start.compareTo(spec.wallClock()) < 0 ? start : spec.wallClock();
+        Duration limit = start.compareTo(spec.startWithin()) < 0 ? start : spec.startWithin();
+        return limit.compareTo(spec.wallClock()) < 0 ? limit : spec.wallClock();
     }
 
     private Pod createPod(SignInUnitSpec spec, KeyPair pair) {
@@ -201,7 +211,7 @@ public final class KubernetesSignInRuntime implements SignInRuntime {
     }
 
     /** Owned by the pod as it was created, by its uid, so the pod's deletion removes the policy too. */
-    private void createPolicy(String unitId, Pod created) {
+    private NetworkPolicy createPolicy(String unitId, Pod created) {
         OwnerReference owner = new OwnerReferenceBuilder()
                 .withApiVersion("v1")
                 .withKind("Pod")
@@ -209,24 +219,14 @@ public final class KubernetesSignInRuntime implements SignInRuntime {
                 .withUid(created.getMetadata().getUid())
                 .withController(true)
                 .build();
-        client.network().v1().networkPolicies().inNamespace(config.namespace())
+        return client.network().v1().networkPolicies().inNamespace(config.namespace())
                 .resource(SignInPod.policy(unitId, config, owner)).create();
     }
 
-    /**
-     * Removes what the start made, then names the failure without fabric8's text. An interrupted start still removes:
-     * fabric8's blocking calls fail at once on an interrupted thread, so the flag is cleared for the deletes.
-     */
-    private RuntimeCallFailedException afterFailedStart(String unitId, RuntimeException failed) {
-        boolean interrupted = Thread.interrupted();
-        try {
-            remove(unitId);
-        } finally {
-            if (interrupted) {
-                Thread.currentThread().interrupt();
-            }
-        }
-        String name = SignInNames.pod(unitId);
+    /** Removes what the start made, and only that, then names the failure without fabric8's text. */
+    private RuntimeCallFailedException afterFailedStart(SignInStartCleanup.Made made, RuntimeException failed) {
+        cleanup.remove(made);
+        String name = made.pod().getMetadata().getName();
         if (failed instanceof KubernetesClientException refused) {
             return ApiServerFault.failed("could not start the sign-in pod " + name, refused);
         }
@@ -237,7 +237,7 @@ public final class KubernetesSignInRuntime implements SignInRuntime {
                 + failed.getClass().getSimpleName() + ")");
     }
 
-    /** The pod at once and its policy by name; a failed delete is logged, and the caller's read decides. */
+    /** The pod at once and its policy by name, for a sign-in this worker owns; a failed delete is logged. */
     private void remove(String unitId) {
         String name = SignInNames.pod(unitId);
         try {

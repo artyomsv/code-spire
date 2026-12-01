@@ -153,9 +153,11 @@ public class HarnessSignInWorker {
             return;
         }
         SignInPrompt prompt = new SignInPrompt(flow.get().verificationHost());
+        // The start may take only until the code must be on screen: a code shown later is discarded below.
+        Duration startWithin = Duration.between(Instant.now(clock), command.promptDeadline());
         SignInUnitSpec spec = new SignInUnitSpec(command.signInId(), command.image(), flow.get().command(),
                 flow.get().resultPath(), EnterpriseEnvironment.NONE, 512 * MEGABYTE, 1_000_000_000L,
-                64 * MEGABYTE, wait);
+                64 * MEGABYTE, wait, startWithin);
 
         SignInRuntime.Handle handle;
         try { handle = runtime.start(spec, prompt::accept); }
@@ -170,8 +172,8 @@ public class HarnessSignInWorker {
             // running (review of PR #168). So it is logged and dropped; the orchestrator re-sends the start
             // and, if no worker ever shows a code, ends the row itself as not started.
             running.remove(command.signInId());
-            LOG.warnf("sign-in %s: no unit could be started here (%s); leaving it to a retry",
-                    command.signInId(), failed.getClass().getSimpleName());
+            FieldedLog.warn(LOG, "sign-in: no unit could be started here; leaving it to a retry",
+                    SignInStartFailure.fields(command.signInId(), failed));
             return;
         }
         running.put(command.signInId(), handle);

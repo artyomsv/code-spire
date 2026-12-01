@@ -31,6 +31,10 @@ final class SignInWatch {
 
     static final String COURIER_RESTARTED = "courier_restarted";
 
+    static final String REPLACED = "sign_in_pod_replaced";
+
+    static final String IMAGE_UNAVAILABLE = "image_unavailable";
+
     private static final Duration POLL = Duration.ofMillis(500);
 
     /** A pod's Status reason is a CamelCase word ("DeadlineExceeded"); anything else is not carried. */
@@ -45,11 +49,15 @@ final class SignInWatch {
         this.namespace = namespace;
     }
 
-    /** Returns once the sign-in command runs, or has run already; a seal that failed is the cluster's fault. */
-    void awaitSignIn(String podName, Duration limit) {
+    /**
+     * Returns once the sign-in command of the pod this start created runs, or has run already; a seal that failed is
+     * the cluster's fault. A pod of the same name with another uid is not this start's, so it fails the start.
+     */
+    void awaitSignIn(Pod created, Duration limit) {
+        String podName = created.getMetadata().getName();
         long deadline = System.nanoTime() + limit.toNanos();
         while (true) {
-            Pod pod = present(podName);
+            Pod pod = present(podName, created.getMetadata().getUid());
             failIfSealFailed(pod);
             failIfCourierRestarted(pod);
             if (hasSignInStarted(pod)) {
@@ -185,9 +193,14 @@ final class SignInWatch {
         }
     }
 
-    private Pod present(String podName) {
-        return read(podName).orElseThrow(() -> new RuntimeCallFailedException(
+    private Pod present(String podName, String uid) {
+        Pod pod = read(podName).orElseThrow(() -> new RuntimeCallFailedException(
                 "the sign-in pod " + podName + " is gone before its command started"));
+        if (!uid.equals(pod.getMetadata().getUid())) {
+            throw new RuntimeCallFailedException(REPLACED + ": the sign-in pod " + podName
+                    + " was replaced by another start's before its command started");
+        }
+        return pod;
     }
 
     private void failIfSealFailed(Pod pod) {
@@ -210,7 +223,10 @@ final class SignInWatch {
         }
     }
 
-    /** An init container that failed, a container the kubelet cannot build, or a pod that ended: none starts later. */
+    /**
+     * An init container that failed, a container the kubelet cannot build or whose image it cannot pull, or a pod that
+     * ended: none starts within a sign-in's start window.
+     */
     private static void failIfStuck(Pod pod) {
         for (String init : List.of(SignInPod.SEAL, SignInPod.COURIER)) {
             Integer exit = UnitStart.exitOf(pod, init);
@@ -222,6 +238,10 @@ final class SignInWatch {
         if (uncreatable.isPresent()) {
             throw failure(pod, "a container of " + pod.getMetadata().getName() + " cannot be created: "
                     + uncreatable.orElseThrow());
+        }
+        if (UnitStartFailure.isImageProblem(pod)) {
+            throw failure(pod, IMAGE_UNAVAILABLE + ": an image of " + pod.getMetadata().getName()
+                    + " cannot be pulled");
         }
         if (UnitStart.hasEnded(pod)) {
             throw failure(pod, "the sign-in pod " + pod.getMetadata().getName() + " ended before its command started");

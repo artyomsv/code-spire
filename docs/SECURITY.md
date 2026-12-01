@@ -549,7 +549,9 @@ container. On Kubernetes it leaves the pod another way, because `exec` is refuse
   enforce policy.
 - **The file's path.** The courier reads the file at the root of the result volume, refuses a symbolic link (the
   attribute read and the open both refuse to follow it) and reads at most 32 KiB. The result volume is memory-backed and
-  dies with the pod. The agent image's home directory is hidden under that volume's mount.
+  dies with the pod. The result's own directory in the agent image (`/home/agent/.codex` for Codex) is hidden under
+  that volume's mount; the rest of the home directory is the image's. The courier runs on a read-only root filesystem;
+  only its JVM's `/tmp`, in memory, is writable.
 - **The pod's identity.** No service account token, no service links, the restricted pod security level, both
   containers as uid and gid 1001, and no `dev.codespire/unit` label.
 

@@ -234,7 +234,9 @@ runWorker:
     # The run namespace's hard limits (a ResourceQuota). Every key is required; an empty one fails the
     # render. Sized for reviewConcurrency 2: one unit at its limits is about 4 CPUs and 4.8 GiB (unit pod
     # 2.5 CPUs / 4.5 GiB, proxy pod 1.5 CPUs / 320 MiB), and the run worker's self-check adds four small
-    # pods (0.5 CPU / 256 MiB each at their limits) at every start. Raise the quota with reviewConcurrency.
+    # pods (0.5 CPU / 256 MiB each at their limits) at every start. A seat sign-in adds one pod while it
+    # runs (requests about 300m / 640 MiB, limits 1.5 CPUs / 1 GiB). Raise the quota with reviewConcurrency;
+    # a quota too tight for the sign-in pod fails its start with 403, named in the run worker's log.
     # Raise a key in a values file, or escape its dot: --set 'runWorker.runs.quota.limits\.cpu=24'. Any other
     # key fails the render (an unescaped --set of quota.limits.cpu makes a nested map "limits").
     quota:

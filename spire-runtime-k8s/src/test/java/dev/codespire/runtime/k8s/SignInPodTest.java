@@ -41,7 +41,7 @@ class SignInPodTest {
 
     static SignInUnitSpec spec(String image, EnterpriseEnvironment enterprise, String resultPath) {
         return new SignInUnitSpec(UNIT_ID, image, List.of("test-login", "--TEST-flag"), resultPath, enterprise,
-                MEMORY_BYTES, 1_000_000_000L, DISK_BYTES, Duration.ofMinutes(15));
+                MEMORY_BYTES, 1_000_000_000L, DISK_BYTES, Duration.ofMinutes(15), Duration.ofMinutes(4));
     }
 
     static SignInUnitSpec spec() {
@@ -100,13 +100,15 @@ class SignInPodTest {
 
     @Test
     void theResultVolumeIsMemoryBackedAndReadOnlyForTheCourier() {
-        assertEquals(1, pod.getSpec().getVolumes().size());
+        assertEquals(List.of("result", "courier-tmp"),
+                pod.getSpec().getVolumes().stream().map(Volume::getName).toList());
         Volume result = pod.getSpec().getVolumes().get(0);
-        assertEquals("result", result.getName());
         assertEquals("Memory", result.getEmptyDir().getMedium());
         assertEquals(new Quantity(String.valueOf(DISK_BYTES)), result.getEmptyDir().getSizeLimit());
 
-        VolumeMount courier = onlyMount(container(pod, "courier"));
+        List<VolumeMount> courierMounts = container(pod, "courier").getVolumeMounts();
+        assertEquals(2, courierMounts.size());
+        VolumeMount courier = courierMounts.get(0);
         assertEquals("result", courier.getName());
         assertEquals("/TEST/home", courier.getMountPath());
         assertEquals(true, courier.getReadOnly());
@@ -154,6 +156,20 @@ class SignInPodTest {
                         container.getName() + " limit " + resource);
             }
         }
+    }
+
+    /** Task 2 minor 3: the courier only reads, so nothing but its JVM's memory /tmp is writable. */
+    @Test
+    void theCourierRunsOnAReadOnlyRootWithAMemoryTmp() {
+        Container courier = container(pod, "courier");
+
+        assertEquals(true, courier.getSecurityContext().getReadOnlyRootFilesystem());
+        VolumeMount tmp = courier.getVolumeMounts().get(1);
+        assertEquals("courier-tmp", tmp.getName());
+        assertEquals("/tmp", tmp.getMountPath());
+        Volume volume = pod.getSpec().getVolumes().get(1);
+        assertEquals("Memory", volume.getEmptyDir().getMedium());
+        assertEquals(new Quantity("16Mi"), volume.getEmptyDir().getSizeLimit());
     }
 
     /** The command may write its result 0600; the courier can read it only as the same uid. */

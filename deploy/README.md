@@ -275,7 +275,8 @@ What the chart renders when enabled:
   empty one fails the render). The default is sized for `reviewConcurrency: 2`: one unit at its limits is about
   4 CPUs and 4.8 GiB (unit pod 2.5 CPUs / 4.5 GiB, proxy pod 1.5 CPUs / 320 MiB), and the run worker's self-check
   adds four small pods (0.5 CPU / 256 MiB each at their limits) at every start, so 2 units and the self-check fit in
-  10 pods, 12 CPUs and 12 GiB of limits. **Raise the quota with `reviewConcurrency`**, in a values file or with
+  10 pods, 12 CPUs and 12 GiB of limits. A seat sign-in adds one pod while it runs (requests about 300m / 640 MiB,
+  limits 1.5 CPUs / 1 GiB). **Raise the quota with `reviewConcurrency`**, in a values file or with
   the dot escaped: `--set 'runWorker.runs.quota.limits\.cpu=24'`. An unescaped `--set runWorker.runs.quota.limits.cpu`
   makes a nested map, and the render fails naming the key rather than ignore it.
 - A **startup probe** on the run worker of `runWorker.startupSeconds` (default 480). The run worker's HTTP port
