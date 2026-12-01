@@ -14,9 +14,8 @@ import java.util.function.Consumer;
  * interface would oblige every future arm to implement a screen's mechanism before it could run a single
  * agent.
  *
- * <p><b>Only one arm implements it today, and that is stated rather than hidden:</b> Docker. A
- * Kubernetes deployment needs its own, and until it has one, subscription sign-in is unavailable there
- * and says so. That is the same boundary RUN-TOPOLOGY already draws for the run unit.
+ * <p><b>Two arms implement it:</b> Docker, as one container on the daemon, and Kubernetes (M5 slice 5), as
+ * one sealed pod with its own policy in the run namespace.
  */
 public interface SignInRuntime {
 
@@ -85,6 +84,9 @@ public interface SignInRuntime {
      *
      * <p>The path is passed rather than remembered: the caller holds the spec that declared it, and an
      * arm that kept its own copy would hold state a restart loses silently.
+     *
+     * <p>The Kubernetes arm opens the result with a key held in this process only; after a restart it
+     * answers empty, and the sign-in is started again.
      *
      * @return the bytes, or empty if the unit wrote nothing there
      */

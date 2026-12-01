@@ -3,7 +3,6 @@ package dev.codespire.runworker;
 import dev.codespire.runtime.RegistryCredential;
 import dev.codespire.runtime.RunRuntime;
 import dev.codespire.runtime.RuntimeType;
-import dev.codespire.runtime.SignInRuntime;
 import dev.codespire.runtime.docker.DockerRunRuntime;
 import dev.codespire.runtime.k8s.KubernetesRunRuntime;
 import dev.codespire.runtime.k8s.KubernetesRuntimeConfig;
@@ -134,25 +133,5 @@ class WorkerRuntimesTest {
 
         assertInstanceOf(KubernetesRunRuntime.class, runtime);
         assertFalse(runtime instanceof DockerRunRuntime);
-    }
-
-    /** The sign-in arm follows the same setting; on Kubernetes every sign-in is refused with the reason. */
-    @Test
-    void theSignInArmFollowsTheRuntimeAndRefusesOnKubernetes() {
-        WorkerSignInRuntime signIn = new WorkerSignInRuntime();
-        signIn.runtimeName = Optional.of("kubernetes");
-
-        SignInRuntime runtime = signIn.signInRuntime();
-
-        assertEquals(RuntimeType.KUBERNETES, runtime.type());
-        UnsupportedOperationException refused = assertThrows(UnsupportedOperationException.class,
-                () -> runtime.start(null, line -> { }));
-        assertEquals("subscription sign-in is not available on Kubernetes yet", refused.getMessage());
-        assertEquals(List.of(), runtime.discover(Duration.ZERO));
-        assertEquals(Optional.empty(), runtime.find("TEST-unit"));
-        assertTrue(runtime.destroy(new SignInRuntime.Handle("TEST-unit", "TEST-reference")));
-
-        signIn.runtimeName = Optional.of("docker");
-        assertEquals(RuntimeType.DOCKER, signIn.signInRuntime().type());
     }
 }
