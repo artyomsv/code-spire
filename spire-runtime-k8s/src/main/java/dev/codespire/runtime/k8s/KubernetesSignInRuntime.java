@@ -177,6 +177,7 @@ public final class KubernetesSignInRuntime implements SignInRuntime {
 
     private Pod createPod(SignInUnitSpec spec, KeyPair pair) {
         Pod pod = SignInPod.of(spec, config, SealedEnvelope.encodePublicKey(pair.getPublic()));
+        pod.getSpec().getInitContainers().removeIf(container -> SignInPod.SEAL.equals(container.getName()));
         try {
             return pods().resource(pod).create();
         } catch (KubernetesClientException refused) {
