@@ -11,6 +11,8 @@ import io.fabric8.kubernetes.api.model.OwnerReference;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.PodBuilder;
 import io.fabric8.kubernetes.api.model.Quantity;
+import io.fabric8.kubernetes.api.model.SecurityContext;
+import io.fabric8.kubernetes.api.model.SecurityContextBuilder;
 import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicy;
 import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicyBuilder;
 import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicyEgressRule;
@@ -33,6 +35,9 @@ final class SignInPod {
     static final String COURIER_COMMAND = "spire-courier";
 
     static final String RESULT_VOLUME = "result";
+
+    /** The non-root uid and gid of the run unit images and the publisher image. */
+    static final long UNIT_USER = 1001L;
 
     /** A slack past the seal and the start, so the worker's own wait ends before the pod's deadline. */
     private static final long MARGIN_SECONDS = 60;
@@ -140,6 +145,7 @@ final class SignInPod {
         return PodSupport.armOwned(COURIER, new PodSupport.ArmCommand(config.publisherImage(), COURIER_COMMAND,
                         arguments), ContainerResources.publisher())
                 .withRestartPolicy("Always")
+                .withSecurityContext(asUnitUser(PodSupport.restrictedWritable()))
                 .withVolumeMounts(PodSupport.readOnlyMount(RESULT_VOLUME, resultMountPath(spec)))
                 .build();
     }
@@ -151,9 +157,17 @@ final class SignInPod {
                 .withImage(PodSupport.pinned(spec.image()))
                 .withCommand(spec.command())
                 .withResources(ContainerResources.signIn(spec, config))
-                .withSecurityContext(PodSupport.restrictedWritable())
+                .withSecurityContext(asUnitUser(PodSupport.restrictedWritable()))
                 .withVolumeMounts(PodSupport.writableMount(RESULT_VOLUME, resultMountPath(spec)))
                 .build();
+    }
+
+    /**
+     * The sign-in command and the courier run as one user, whatever their images say: the command may write its result
+     * readable by its owner only (0600), and a group on the volume does not open such a file to anyone else.
+     */
+    private static SecurityContext asUnitUser(SecurityContext restricted) {
+        return new SecurityContextBuilder(restricted).withRunAsUser(UNIT_USER).withRunAsGroup(UNIT_USER).build();
     }
 
     private static String resultMountPath(SignInUnitSpec spec) {

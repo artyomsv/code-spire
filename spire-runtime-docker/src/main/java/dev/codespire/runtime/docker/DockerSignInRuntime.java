@@ -9,6 +9,7 @@ import com.github.dockerjava.core.command.WaitContainerResultCallback;
 import dev.codespire.runtime.RuntimeType;
 import dev.codespire.runtime.SignInRuntime;
 import dev.codespire.runtime.SignInUnitSpec;
+import dev.codespire.runtime.TerminalText;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
 
@@ -139,22 +140,12 @@ public final class DockerSignInRuntime implements SignInRuntime {
      */
     private static final class LineCallback extends ResultCallback.Adapter<Frame> {
 
-        /**
-         * Terminal colour and cursor codes, removed before a line leaves this class.
-         *
-         * <p>The vendor CLI writes to a terminal and colours the link and the code. Those escapes are
-         * meaningless to every caller here — one shows the line on a web page, another matches the code
-         * against a shape — and they break both: the page renders the escapes, and the match fails
-         * because a colour code ends in a letter that sits flush against the code's first character.
-         */
-        private static final java.util.regex.Pattern ANSI =
-                java.util.regex.Pattern.compile("\\u001B\\[[0-9;]*[a-zA-Z]");
-
         private final Consumer<String> lines;
         private final StringBuilder pending = new StringBuilder();
 
+        /** Terminal codes are removed before a line leaves this class ({@link TerminalText}). */
         private void emit(String line) {
-            String plain = ANSI.matcher(line).replaceAll("").stripTrailing();
+            String plain = TerminalText.strip(line);
             if (!plain.isBlank()) lines.accept(plain);
         }
 

@@ -156,6 +156,16 @@ class SignInPodTest {
         }
     }
 
+    /** The command may write its result 0600; the courier can read it only as the same uid. */
+    @Test
+    void theSignInCommandAndTheCourierRunAsOneUser() {
+        for (String name : List.of("signin", "courier")) {
+            assertEquals(1001L, container(pod, name).getSecurityContext().getRunAsUser(), name);
+            assertEquals(1001L, container(pod, name).getSecurityContext().getRunAsGroup(), name);
+            assertEquals(false, container(pod, name).getSecurityContext().getAllowPrivilegeEscalation(), name);
+        }
+    }
+
     @Test
     void thePodStopsByItself() {
         // 15 min wall clock, 60 s start timeout, 60 s seal deadline, 60 s slack.

@@ -2,6 +2,7 @@ package dev.codespire.runtime.k8s;
 
 import dev.codespire.runtime.LogChannel;
 import dev.codespire.runtime.RuntimeCallFailedException;
+import dev.codespire.runtime.SignInRuntime;
 import dev.codespire.runtime.UnitNotStartedException;
 import io.fabric8.kubernetes.client.ConfigBuilder;
 import io.fabric8.kubernetes.client.KubernetesClient;
@@ -11,12 +12,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 
 import java.net.http.HttpClient;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -37,6 +40,8 @@ class ArmBoundaryTest {
 
     private final KubernetesRunRuntime runtime = new KubernetesRunRuntime(client, PodFixtures.CONFIG,
             new RegistryImageReader(HttpClient.newHttpClient(), null));
+
+    private final KubernetesSignInRuntime signIn = new KubernetesSignInRuntime(client, PodFixtures.CONFIG);
 
     @AfterEach
     void close() {
@@ -145,5 +150,42 @@ class ArmBoundaryTest {
                 failed.getMessage());
         assertEquals(1, chainOf(failed).size(), "no cause and no suppressed exception: " + chainOf(failed));
         assertNeutral(failed);
+    }
+
+    // ---- the sign-in arm ----
+
+    @Test
+    void aFailedSignInStartNamesTheCallNotTheEndpoint() {
+        RuntimeCallFailedException failed = callFailure(
+                () -> signIn.start(SignInMocks.spec("TEST-signin-start"), line -> { }));
+
+        assertTrue(failed.getMessage().startsWith("could not create the sign-in pod signin-"), failed.getMessage());
+        assertNeutral(failed);
+    }
+
+    @Test
+    void aFailedSignInLookupNamesTheCallNotTheEndpoint() {
+        assertNeutral(callFailure(() -> signIn.find("TEST-signin-find")));
+        assertNeutral(callFailure(() -> signIn.discover(Duration.ZERO)));
+    }
+
+    @Test
+    void aFailedSignInCancelNamesTheCallNotTheEndpoint() {
+        assertNeutral(callFailure(() -> signIn.cancel(SignInMocks.handle("TEST-signin-cancel"))));
+    }
+
+    @Test
+    void aSignInWaitThatCannotReadIsUnobservableByCodeOnly() {
+        SignInRuntime.Exit exit = signIn.awaitExit(SignInMocks.handle("TEST-signin-wait"), Duration.ofSeconds(1));
+
+        String detail = assertInstanceOf(SignInRuntime.Exit.Unobservable.class, exit).detail();
+        assertTrue(detail.endsWith("the API server could not be reached"), detail);
+        assertTrue(!detail.contains(DEAD_ENDPOINT) && !detail.contains("http"), detail);
+    }
+
+    /** destroy answers a boolean; whatever it answers here, nothing of fabric8 is thrown. */
+    @Test
+    void aFailedSignInDestroyThrowsNothing() {
+        assertDoesNotThrow(() -> signIn.destroy(SignInMocks.handle("TEST-signin-destroy")));
     }
 }
