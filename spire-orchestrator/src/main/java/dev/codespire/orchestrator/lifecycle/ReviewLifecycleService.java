@@ -94,7 +94,7 @@ public class ReviewLifecycleService {
         // ReviewSuperseded ended from it, and a -1 there counted no round, so no superseded run was ever cancelled.
         List<EventEnvelope> envelopes = new ArrayList<>(newEvents.size());
         for (DomainEvent event : newEvents) {
-            envelopes.add(EventEnvelope.domain(reviewId, -1, reviewId, null, event));
+            envelopes.add(EventEnvelope.domain(reviewId, nextSequence + envelopes.size(), reviewId, null, event));
         }
         eventStore.append(reviewId, nextSequence, envelopes);
 
