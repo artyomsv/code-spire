@@ -105,8 +105,12 @@ PR #464 itself was the review's subject. Its three heads:
 row, `api.openai.com | 443 | allowed`. No other host.
 
 **Not captured.** The model proxy's log (M5-AC-7): the unit's pods were removed before it was read. The seal's
-arguments (plan step 7's `jsonpath` read of the first init container): not read. The unit's agent answered, so its
-seal passed; the chart's default node canary is `kubelet`, but this deploy's value was not read.
+arguments (plan step 7's `jsonpath` read of the first init container): not read.
+
+**The node canary setting (M5-AC-3, the node part).** Read live on `spired.dev` on 2026-12-01 (read-only `kubectl`):
+the `spire-run-worker` Deployment's environment has `SPIRE_RUN_K8S_SEAL_NODE_CANARY=kubelet`, and
+`SPIRE_RUN_K8S_SELF_CHECK` is not set. The unit's pods passed their seals with that setting in effect: the agent ran
+and answered. The seal's arguments in a live unit pod were not read.
 
 ### Round 1 was dropped: two bugs
 
@@ -121,7 +125,7 @@ seal passed; the chart's default node canary is `kubelet`, but this deploy's val
 
 | Criterion | What it asks | Result |
 |---|---|---|
-| M5-AC-3, the node part | the pod's own node on 10250 fails from the unit | **CI** (`NodeReachIT`, `OpenClusterIT`, `ProxyPodTest`); the assumption **measured** on the homelab and a DOKS cluster (above). Live through this code: the review's unit passed its seal on `spired.dev`, but the seal's arguments were not read, so the node target is not proven read |
+| M5-AC-3, the node part | the pod's own node on 10250 fails from the unit | **CI** (`NodeReachIT`, `OpenClusterIT`, `ProxyPodTest`); the assumption **measured** on the homelab and a DOKS cluster (above). **Live, the setting**: the deployed run worker has `SPIRE_RUN_K8S_SEAL_NODE_CANARY=kubelet`, and the review's unit passed its seals with it in effect. The seal's arguments in a live unit pod were not read |
 | M5-AC-4 on spired.dev | a harness pull request gets a posted review; the two pods were listed | **Live**: PR #464, run `review-464-b69f8d71ab3e-ecf93934:1`, `APPROVED`; both pods were listed on one worker node |
 | M5-AC-6 | `run_egress` holds only the declared host on 443, allowed | **Live**: one row, `api.openai.com`, 443, allowed |
 | M5-AC-7 | the model proxy log names only declared paths | **CI only** (`ProxyRecordsIT`). Live: not captured |
@@ -135,7 +139,8 @@ seal passed; the chart's default node canary is `kubelet`, but this deploy's val
 - **A refused key on Kubernetes** (M5-AC-13): `CREDENTIAL_REJECTED` and the mark. Deferred by the operator to the next
   pull request.
 - **The model proxy log** of a live unit (M5-AC-7): not captured.
-- **The seal's node target** on a live unit, and the nodes of the self-check's probe pods: not read.
+- **The seal's arguments** in a live unit pod (the deployed setting `kubelet` was read), and the nodes of the
+  self-check's probe pods: not read.
 - **A DOKS install.** DOKS was measured by the probe pod only; no chart, self-check or run has been there.
 - **A seat on Kubernetes** (slice 5), and re-reviews, replies, forks and Claude Code on this arm (slice 4).
 - **More than one review.** One answered review and one dropped one, both small, on one cluster.

@@ -2998,7 +2998,7 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   4. The chart renders a `ResourceQuota` in the run namespace; raise it with `runWorker.reviewConcurrency`. Keep
      `runWorker.startupSeconds` at or above 120 + the unit start timeout + the seal deadline.
 
-- **Images report their release version (2026-12-01, branch `fix/app-version-in-logs`, Part of #391).** On spired.dev
+- **Images report their release version (2026-12-01, PR #464 merged as `508afd20`, Part of #391).** On spired.dev
   `spire-run-worker:0.2.0` logged `spire-run-worker 0.1.0-SNAPSHOT` at startup, as every service did: the Gradle
   version was hard-coded and no workflow passed one. The root Dockerfile now takes `ARG SPIRE_VERSION` (after the
   dependencies `RUN`, so that layer still caches) and builds with `-PspireVersion`; release.yml sends the tag's

@@ -172,8 +172,9 @@ mutation-checked in CI; the failing tests are in the PR description. The kind CI
   only; the live check was deferred by the operator to the next pull request.
 - **The model proxy's log on a live unit** (M5-AC-7) was not captured: the unit's pods were removed before the read.
   The paths are proven in CI (`ProxyRecordsIT`) only.
-- **The seal's node target on a live unit.** The `spired.dev` unit passed its seal, but its arguments were not read,
-  and neither was the deploy's `runWorker.sealNodeCanary` value. The nodes of the self-check's probe pods were not read.
+- **The seal's arguments in a live unit pod.** On `spired.dev` the run worker's environment was read live
+  (`SPIRE_RUN_K8S_SEAL_NODE_CANARY=kubelet`, `SPIRE_RUN_K8S_SELF_CHECK` not set), and the unit passed its seals with it
+  in effect, but the seal's arguments in the pod were not read. The nodes of the self-check's probe pods were not read.
 - **A new head that waits for checks does not cancel the previous round's run.** Seen live on PR #464: round 1's run
   answered after round 2 had opened as `waiting_for_checks`, and its answer was dropped. The review detail also showed
   round 1's run line under the newest head. Both are open bugs.
