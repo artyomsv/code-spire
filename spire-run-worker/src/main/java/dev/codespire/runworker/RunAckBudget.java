@@ -118,7 +118,7 @@ public class RunAckBudget {
         // The sign-in handler acks on receipt and runs the sign-in on a thread of its own, so its record waits out one
         // hand-off, not a sign-in. It once held the record for the whole sign-in and the 60s default failed the channel
         // (2026-12-01); the control floor keeps a deleted line from bringing that back.
-        verifyQuickLane(new LaneSettings(SIGN_IN_CHANNEL, Duration.ofMillis(Math.max(signInMaxAgeMs, 300_000L)), signInPollRecords,
+        verifyQuickLane(new LaneSettings(SIGN_IN_CHANNEL, Duration.ofMillis(signInMaxAgeMs), signInPollRecords,
                 signInQueueSizeFactor));
     }
 
