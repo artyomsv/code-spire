@@ -175,9 +175,10 @@ mutation-checked in CI; the failing tests are in the PR description. The kind CI
 - **The seal's arguments in a live unit pod.** On `spired.dev` the run worker's environment was read live
   (`SPIRE_RUN_K8S_SEAL_NODE_CANARY=kubelet`, `SPIRE_RUN_K8S_SELF_CHECK` not set), and the unit passed its seals with it
   in effect, but the seal's arguments in the pod were not read. The nodes of the self-check's probe pods were not read.
-- **A new head that waits for checks does not cancel the previous round's run.** Seen live on PR #464: round 1's run
-  answered after round 2 had opened as `waiting_for_checks`, and its answer was dropped. The review detail also showed
-  round 1's run line under the newest head. Both are open bugs.
+- **A new head did not cancel the previous round's run.** Seen live on PR #464: round 1's run answered after round 2
+  had opened as `waiting_for_checks`, and its answer was dropped. Fixed by #466 (the published envelope carries its
+  stored sequence; no supersede had cancelled anything before it, see the review-run plumbing entry); a live cancel by
+  a push is not yet observed. Still open: the review detail showed round 1's run line under the newest head.
 - **The self-check is one point in time.** A cluster whose policy plugin fails later is caught only by the per-unit
   seal.
 
@@ -813,6 +814,12 @@ its review round or a closed pull request cancels it, a dispatch in flight inclu
 - **Review runs executed live, cancellation did not.** Step 5's live proof ran two `REVIEW` runs on `spire-test`
   (#93 on a seat, #94 on an API key), each charged under the review's call ref (the entry above). No review run has
   been cancelled by a push or a close on a live stack, and no build ran beside one.
+- **Until 2026-12-01 no supersede cancelled anything.** The lifecycle published every domain event with sequence `-1`,
+  so the supersede listener counted no request before it and returned without a cancel or a log line. Live on
+  `spired.dev` (code-spire#464, "After checks finish"): a push during round 1's run admitted round 2 to wait, and
+  round 1's run ran on, was paid for, and its answer was dropped. The envelope now carries its stored position
+  (`WaitingHeadSupersedeTest`, against the real lifecycle and an in-memory log); a live cancel by a push is still
+  unobserved.
 - **The lane's isolation is proven by configuration, not load.** Tests assert the review lane's topic, group and
   pool differ from the build lane's; no test runs a build and a review at once and measures the review's wait.
 - **The concurrency cap is per run-worker instance.** Across replicas it multiplies, and it needs

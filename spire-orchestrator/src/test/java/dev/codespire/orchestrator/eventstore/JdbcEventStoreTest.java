@@ -47,9 +47,9 @@ class JdbcEventStoreTest {
     @Test
     void appendAndLoadRoundTrip() {
         String stream = "review::es-qa/round-trip#1";
-        EventEnvelope first = EventEnvelope.domain(stream, -1, stream, null,
+        EventEnvelope first = EventEnvelope.domain(stream, 0, stream, null,
                 new DomainEvent.ReviewRequested("cafe111", "OPENED"));
-        EventEnvelope second = EventEnvelope.domain(stream, -1, stream, null,
+        EventEnvelope second = EventEnvelope.domain(stream, 1, stream, null,
                 new DomainEvent.ReviewCompleted("cafe111", "comment-9"));
 
         store.append(stream, 0, List.of(first, second));
@@ -72,7 +72,7 @@ class JdbcEventStoreTest {
     @Test
     void payloadsAreTinkEncryptedAtRest() throws Exception {
         String stream = "review::es-qa/at-rest#2";
-        store.append(stream, 0, List.of(EventEnvelope.domain(stream, -1, stream, null,
+        store.append(stream, 0, List.of(EventEnvelope.domain(stream, 0, stream, null,
                 new DomainEvent.ReviewRequested("SECRET-COMMIT-MARKER", "OPENED"))));
 
         try (Connection c = dataSource.getConnection();
@@ -91,16 +91,34 @@ class JdbcEventStoreTest {
     @Test
     void staleExpectedSequenceRaisesConcurrencyConflict() {
         String stream = "review::es-qa/conflict#3";
-        store.append(stream, 0, List.of(EventEnvelope.domain(stream, -1, stream, null,
+        store.append(stream, 0, List.of(EventEnvelope.domain(stream, 0, stream, null,
                 new DomainEvent.ReviewRequested("beef222", "OPENED"))));
 
         // A second writer folded the same (now stale) history: expectedNextSequence 0
         // again -> UNIQUE(stream_id, sequence) 23505 -> ConcurrencyException.
         assertThrows(EventStore.ConcurrencyException.class, () ->
-                store.append(stream, 0, List.of(EventEnvelope.domain(stream, -1, stream, null,
+                store.append(stream, 0, List.of(EventEnvelope.domain(stream, 0, stream, null,
                         new DomainEvent.ReviewSuperseded("beef333")))));
 
         assertEquals(1, store.load(stream).size(), "the losing append must not partially persist");
+    }
+
+    /**
+     * The envelope a caller publishes is the one it appends, so it must carry the position it is stored at: a -1 there
+     * once let the supersede listener count no round and cancel nothing. A mismatch is refused and nothing is stored.
+     */
+    @Test
+    void anEnvelopeNotAtItsStoredSequenceIsRefused() {
+        String stream = "review::es-qa/mismatch#5";
+        store.append(stream, 0, List.of(EventEnvelope.domain(stream, 0, stream, null,
+                new DomainEvent.ReviewRequested("feed444", "OPENED"))));
+
+        assertThrows(IllegalArgumentException.class, () ->
+                store.append(stream, 1, List.of(EventEnvelope.domain(stream, 1, stream, null,
+                        new DomainEvent.ReviewSuperseded("feed444")), EventEnvelope.domain(stream, -1, stream, null,
+                        new DomainEvent.ReviewRequested("feed555", "UPDATED")))));
+
+        assertEquals(1, store.load(stream).size(), "a refused append stores none of its events");
     }
 
     @Test

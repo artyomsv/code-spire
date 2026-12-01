@@ -117,9 +117,11 @@ and answered. The seal's arguments in a live unit pod were not read.
 1. **A new head that waits for checks does not cancel the previous round's run.** The mutation push at 01:50:54
    opened round 2 as `waiting_for_checks` and left round 1's run going. Round 1's answer then arrived for a round that
    was no longer current, and was dropped: the model calls were made and their answer was not used. A superseded
-   round's runs are meant to be cancelled (V108); this path did not do it. To be fixed next.
+   round's runs are meant to be cancelled (V108); this path did not do it. Fixed by #466: the lifecycle published
+   every domain event with sequence `-1`, so the supersede listener counted no round and cancelled nothing, on any
+   path; the published envelope now carries its stored sequence. A live cancel by a push is not yet observed.
 2. **The review detail shows an older round's run line under the newest head.** The page showed the newest head's
-   state with round 1's run line. A display fault; to be fixed with the first.
+   state with round 1's run line. A display fault; still open.
 
 ## The acceptance map
 
@@ -147,5 +149,5 @@ and answered. The seal's arguments in a live unit pod were not read.
 
 ## Afterwards
 
-The scratch namespaces were removed. The run worker stays deployed on `spired.dev`. The next pull request fixes the
-round that is not cancelled; the refused-key check runs after it.
+The scratch namespaces were removed. The run worker stays deployed on `spired.dev`. #466 fixed the round that was
+not cancelled; the refused-key check runs after it.

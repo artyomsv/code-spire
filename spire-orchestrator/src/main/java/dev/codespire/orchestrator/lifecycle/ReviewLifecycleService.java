@@ -13,6 +13,7 @@ import org.eclipse.microprofile.reactive.messaging.Channel;
 import org.eclipse.microprofile.reactive.messaging.Emitter;
 import org.jboss.logging.Logger;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -89,9 +90,12 @@ public class ReviewLifecycleService {
         }
 
         long nextSequence = history.size();
-        List<EventEnvelope> envelopes = newEvents.stream()
-                .map(e -> EventEnvelope.domain(reviewId, -1, reviewId, null, e))
-                .toList();
+        // Each envelope carries the position it is stored at: the supersede listener reads the round a published
+        // ReviewSuperseded ended from it, and a -1 there counted no round, so no superseded run was ever cancelled.
+        List<EventEnvelope> envelopes = new ArrayList<>(newEvents.size());
+        for (DomainEvent event : newEvents) {
+            envelopes.add(EventEnvelope.domain(reviewId, nextSequence + envelopes.size(), reviewId, null, event));
+        }
         eventStore.append(reviewId, nextSequence, envelopes);
 
         for (EventEnvelope envelope : envelopes) {
