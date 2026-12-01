@@ -111,7 +111,10 @@ public class ReviewRuns {
             try (ResultSet rs = ps.executeQuery()) {
                 int requests = rs.next() ? rs.getInt(1) : 0;
                 // A supersede follows the request of the round it ends; none before it is no round to end.
-                return requests >= FIRST_RUN ? requests : UNKNOWN_RUN;
+                if (requests >= FIRST_RUN) return requests;
+                LOG.warnf("The supersede at %d of %s follows no request -- cancelling no review run", sequence,
+                        reviewId);
+                return UNKNOWN_RUN;
             }
         } catch (SQLException e) {
             LOG.errorf(e, "Could not read the round the supersede of %s ended -- cancelling no review run rather "

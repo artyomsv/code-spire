@@ -789,6 +789,12 @@ its review round or a closed pull request cancels it, a dispatch in flight inclu
 - **Review runs executed live, cancellation did not.** Step 5's live proof ran two `REVIEW` runs on `spire-test`
   (#93 on a seat, #94 on an API key), each charged under the review's call ref (the entry above). No review run has
   been cancelled by a push or a close on a live stack, and no build ran beside one.
+- **Until 2026-12-01 no supersede cancelled anything.** The lifecycle published every domain event with sequence `-1`,
+  so the supersede listener counted no request before it and returned without a cancel or a log line. Live on
+  `spired.dev` (code-spire#464, "After checks finish"): a push during round 1's run admitted round 2 to wait, and
+  round 1's run ran on, was paid for, and its answer was dropped. The envelope now carries its stored position
+  (`WaitingHeadSupersedeTest`, against the real lifecycle and an in-memory log); a live cancel by a push is still
+  unobserved.
 - **The lane's isolation is proven by configuration, not load.** Tests assert the review lane's topic, group and
   pool differ from the build lane's; no test runs a build and a review at once and measures the review's wait.
 - **The concurrency cap is per run-worker instance.** Across replicas it multiplies, and it needs
