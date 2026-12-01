@@ -140,7 +140,7 @@ final class SignInPod {
         return PodSupport.armOwned(COURIER, new PodSupport.ArmCommand(config.publisherImage(), COURIER_COMMAND,
                         arguments), ContainerResources.publisher())
                 .withRestartPolicy("Always")
-                .withVolumeMounts(PodSupport.readOnlyMount(RESULT_VOLUME, resultMountPath(spec)))
+                .withVolumeMounts(PodSupport.writableMount(RESULT_VOLUME, resultMountPath(spec)))
                 .build();
     }
 
