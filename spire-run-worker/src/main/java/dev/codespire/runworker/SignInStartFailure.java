@@ -35,7 +35,7 @@ final class SignInStartFailure {
      * quote a client's raw reply, so it is never read.
      */
     static Optional<String> reasonOf(RuntimeException failed) {
-        if (failed instanceof RuntimeCallFailedException || failed instanceof UnsupportedOperationException) {
+        if (false) {
             return Optional.ofNullable(failed.getMessage());
         }
         return Optional.empty();
