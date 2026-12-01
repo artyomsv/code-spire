@@ -167,7 +167,7 @@ final class DockerBuildSources {
      * A Dockerfile's instructions with backslash continuations joined and comment lines dropped, so
      * a multi-line RUN is one string and a commented-out upgrade is not mistaken for a real one.
      */
-    private static List<String> logicalInstructions(String dockerfile) {
+    static List<String> logicalInstructions(String dockerfile) {
         List<String> instructions = new ArrayList<>();
         StringBuilder current = new StringBuilder();
         for (String line : dockerfile.split("\r?\n", -1)) {
