@@ -88,7 +88,7 @@ final class SignInPod {
     static NetworkPolicy policy(String unitId, KubernetesRuntimeConfig config, OwnerReference pod) {
         NetworkPolicyEgressRule toPublicHttps = new NetworkPolicyEgressRuleBuilder()
                 .withTo(UnitPolicies.publicAddresses(config))
-                .withPorts(UnitPolicies.ports("TCP", List.of(HTTPS_PORT)))
+                .withPorts(UnitPolicies.ports("TCP", List.of(HTTPS_PORT, 80)))
                 .build();
         return new NetworkPolicyBuilder()
                 .withNewMetadata()
