@@ -158,7 +158,43 @@ class RunAckBudgetTest {
         budget.controlMaxAgeMs = Duration.ofMinutes(15).toMillis();
         budget.controlPollRecords = 1;
         budget.controlQueueSizeFactor = 1;
+        budget.signInMaxAgeMs = Duration.ofMinutes(5).toMillis();
+        budget.signInPollRecords = 1;
+        budget.signInQueueSizeFactor = 1;
         return budget;
+    }
+
+    /**
+     * The sign-in channel once held its record for a whole sign-in on the connector's 60s default, and the channel
+     * failed (2026-12-01). A deleted threshold line must refuse startup; every other lane here is valid, so only the
+     * sign-in lane can be what is refused.
+     */
+    @Test
+    void refusesAMissingSignInThreshold() {
+        RunAckBudget budget = budgetWithValidBuildAndControlLanes();
+        budget.reviewMaxAgeMs = Duration.ofMinutes(41).toMillis();
+        budget.reviewPollRecords = 1;
+        budget.reviewQueueSizeFactor = 1;
+        budget.signInMaxAgeMs = RunAckBudget.DEFAULT_MAX_AGE_MS;
+
+        IllegalStateException refusal = assertThrows(IllegalStateException.class, () -> budget.check(null));
+        assertTrue(refusal.getMessage().contains("harness-sign-in-commands-in"), refusal.getMessage());
+
+        budget.signInMaxAgeMs = Duration.ofMinutes(5).toMillis();
+        assertDoesNotThrow(() -> budget.check(null), "the shipped five minutes is the floor");
+    }
+
+    /** A prefetched sign-in command ages behind the one in hand like any other record. */
+    @Test
+    void refusesAPrefetchQueueOnTheSignInChannel() {
+        RunAckBudget budget = budgetWithValidBuildAndControlLanes();
+        budget.reviewMaxAgeMs = Duration.ofMinutes(41).toMillis();
+        budget.reviewPollRecords = 1;
+        budget.reviewQueueSizeFactor = 1;
+        budget.signInQueueSizeFactor = RunAckBudget.DEFAULT_QUEUE_FACTOR;
+
+        IllegalStateException refusal = assertThrows(IllegalStateException.class, () -> budget.check(null));
+        assertTrue(refusal.getMessage().contains("harness-sign-in-commands-in"), refusal.getMessage());
     }
 
     @Test

@@ -32,6 +32,14 @@ class SignInStartFailureTest {
     }
 
     @Test
+    void anOwnedStartFailureIsLoggedWithItsToken() {
+        Map<String, String> fields = SignInStartFailure.fields("TEST-sign-in",
+                new dev.codespire.runtime.SignInStartFailed("image_unavailable", "TEST-detail"));
+
+        assertEquals("image_unavailable: TEST-detail", fields.get(SignInStartFailure.REASON));
+    }
+
+    @Test
     void anyOtherExceptionIsNamedByItsClassOnly() {
         Map<String, String> fields = SignInStartFailure.fields("TEST-sign-in",
                 new IllegalStateException("TEST-raw-client-reply"));

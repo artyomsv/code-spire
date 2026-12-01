@@ -1,6 +1,7 @@
 package dev.codespire.runworker;
 
 import dev.codespire.runtime.RuntimeCallFailedException;
+import dev.codespire.runtime.SignInStartFailed;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -35,6 +36,10 @@ final class SignInStartFailure {
      * quote a client's raw reply, so it is never read.
      */
     static Optional<String> reasonOf(RuntimeException failed) {
+        if (failed instanceof SignInStartFailed owned) {
+            // Built by the arm: a reason token and a detail that never carries a credential.
+            return Optional.of(owned.reason() + ": " + owned.getMessage());
+        }
         if (failed instanceof RuntimeCallFailedException || failed instanceof UnsupportedOperationException) {
             return Optional.ofNullable(failed.getMessage());
         }
