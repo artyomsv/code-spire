@@ -215,6 +215,13 @@ class ResultSagaCredentialTest {
             public List<DomainEvent> handle(String reviewId, RecordCommand command) {
                 return List.of();
             }
+
+            /** In progress on the failing commit: a failure of a stopped or closed round is dropped first. */
+            @Override
+            public ReviewState currentState(String reviewId) {
+                return new ReviewState(reviewId, REPO, 1L, ReviewState.Status.REVIEWING,
+                        "abc", Set.of(), null, Map.of(), Set.of());
+            }
         };
         saga.reviewPolicy = new ReviewPolicy() {
             @Override

@@ -131,7 +131,9 @@ class RefusedReviewLifecycleTest {
      * {@code DomainEventSink}, which routes through {@code projectTerminalFailure} and its guard;
      * {@code onReviewFailed} wrote {@code failed} straight through {@code updateStatus} with no status
      * precondition, and {@code ReviewFailed} is the one case in {@code handle()} that {@code ifCurrentRun}
-     * does not wrap — so the aggregate already being terminal did not stop it either.
+     * did not wrap — so the aggregate already being terminal did not stop it either. It is wrapped now (Stop review,
+     * spired.dev #468), so the saga drops this replay before the projection is reached; the projection's own guard
+     * stays covered by {@code aRefusalSurvives...} and {@code aScheduledRetryCannotResurrectARefusedReview}.
      *
      * <p>All three writes matter, not just the badge: the note is the operator's only explanation of the
      * refusal, and {@code error_detail} is the field ADR-025 says is deliberately left unset for a policy
