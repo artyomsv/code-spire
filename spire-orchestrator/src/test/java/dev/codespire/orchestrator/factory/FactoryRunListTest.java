@@ -129,11 +129,11 @@ class FactoryRunListTest {
         for (int offset = 0; offset < 6; offset += 2) {
             ListPage<FactoryRunProjection.RunListEntry> page = projection.page(
                     new FactoryRunProjection.RunFilter(null, null, null, new PageParams(offset, 2)));
-            assertTrue(page.total() >= 5, "the total counts every page");
+            assertEquals(5, page.total(), "the total counts every page");
             page.items().forEach(row -> seen.add(row.runId()));
         }
-        assertEquals(6, seen.size(), "three pages of two");
-        assertEquals(6, seen.stream().distinct().count(), "no run is on two pages: " + seen);
+        assertEquals(5, seen.size(), "pages of two, two and one");
+        assertEquals(5, seen.stream().distinct().count(), "no run is on two pages: " + seen);
     }
 
     /** Two runs queued in one instant keep their places: the run id breaks the tie. */

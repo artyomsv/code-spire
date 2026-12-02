@@ -93,7 +93,9 @@ class ReviewChipTest {
     private static Set<String> dashboardStatuses() throws IOException {
         String api = Files.readString(repositoryRoot().resolve("spire-ui/src/api.ts"));
         int start = api.indexOf("export type ReviewStatus =");
-        String union = api.substring(start, api.indexOf(';', start)).replaceAll("//[^\\n]*", "");
+        // Comments go before the cut: a comment in the union may hold a ';' or a quoted word.
+        String rest = api.substring(start).replaceAll("//[^\\n]*", "");
+        String union = rest.substring(0, rest.indexOf(';'));
         Set<String> statuses = new TreeSet<>();
         Matcher member = Pattern.compile("'([a-z_]+)'").matcher(union);
         while (member.find()) {
