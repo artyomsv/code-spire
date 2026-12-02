@@ -7,9 +7,11 @@ import org.eclipse.microprofile.reactive.messaging.Message;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The progress result on the wire, and a record with no payload on the consumer. Plain unit tests: no broker. */
@@ -28,17 +30,23 @@ class HarnessSignInResultsTest {
         assertEquals(sent, mapper.readValue(bytes, HarnessSignInResult.class));
     }
 
+    /** A record the deserializer could not read reaches the channel's dead-letter queue, never nothing. */
     @Test
-    void nullPayloadIsAckedWithoutThrowing() throws Exception {
+    void nullPayloadIsNackedToTheDeadLetterQueue() throws Exception {
         AtomicBoolean acked = new AtomicBoolean();
+        AtomicBoolean nacked = new AtomicBoolean();
         Message<HarnessSignInResult> empty = Message.of((HarnessSignInResult) null, () -> {
             acked.set(true);
-            return java.util.concurrent.CompletableFuture.completedFuture(null);
+            return CompletableFuture.completedFuture(null);
+        }, failure -> {
+            nacked.set(true);
+            return CompletableFuture.completedFuture(null);
         });
 
         new HarnessSignInResults().onResult(empty).toCompletableFuture().get();
 
-        assertTrue(acked.get(), "a record with no payload is acked, not left to be redelivered");
+        assertTrue(nacked.get(), "an unreadable record is nacked, so the dead-letter queue keeps it");
+        assertFalse(acked.get(), "and not acked into nothing");
     }
 
     @Test

@@ -121,10 +121,8 @@ public final class KubernetesSignInRuntime implements SignInRuntime {
     @Override
     public Optional<byte[]> result(Handle handle, String resultPath) {
         PrivateKey key = keys.get(handle.unitId());
-        if (key == null) {
-            return Optional.empty();
-        }
-        return watch.courierLine(SignInNames.pod(handle.unitId())).flatMap(line -> SealedEnvelope.open(line, key));
+        return key == null ? Optional.empty()
+                : watch.courierLine(SignInNames.pod(handle.unitId())).flatMap(line -> SealedEnvelope.open(line, key));
     }
 
     /** Deletes the pod; a pod that is already gone is the outcome asked for. */
@@ -141,18 +139,23 @@ public final class KubernetesSignInRuntime implements SignInRuntime {
     /** True only once a read of the pod answered that it is gone. */
     @Override
     public boolean destroy(Handle handle) {
-        String unitId = handle.unitId();
-        follower.stop(unitId);
-        keys.remove(unitId);
         boolean interrupted = Thread.interrupted();
         try {
-            cleanup.removeOwned(SignInNames.pod(unitId));
-            return watch.awaitGone(SignInNames.pod(unitId), DESTROY_WAIT);
+            removeNow(handle);
+            return watch.awaitGone(SignInNames.pod(handle.unitId()), DESTROY_WAIT);
         } finally {
             if (interrupted) {
                 Thread.currentThread().interrupt();
             }
         }
+    }
+
+    /** Deletes the pod and its policy with no grace and drops the key and the log reader; waits for nothing. */
+    @Override
+    public void removeNow(Handle handle) {
+        follower.stop(handle.unitId());
+        keys.remove(handle.unitId());
+        cleanup.removeOwned(SignInNames.pod(handle.unitId()));
     }
 
     @Override

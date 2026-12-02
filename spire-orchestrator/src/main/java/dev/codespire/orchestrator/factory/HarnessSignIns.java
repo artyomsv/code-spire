@@ -20,7 +20,6 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -49,6 +48,7 @@ public class HarnessSignIns {
     @Inject EncryptionService encryption;
     @Inject HarnessCredentialPool pool;
     @Inject SignInHeartbeats heartbeats;
+    @Inject SignInSweeps sweeps;
 
     /**
      * Which image drives which harness's sign-in.
@@ -166,9 +166,8 @@ public class HarnessSignIns {
     @io.quarkus.scheduler.Scheduled(every = "${spire.harness-sign-in-retry-interval:30s}", delayed = "30s",
             concurrentExecution = io.quarkus.scheduler.Scheduled.ConcurrentExecution.SKIP)
     void resendUnclaimed() {
-        closeExpiredPrompts();
-        sweepLost();
-        for (Unclaimed row : unclaimed(Instant.now().minus(RESEND_AFTER))) {
+        sweeps.run();
+        for (SignInHeartbeats.Unclaimed row : heartbeats.unclaimed(Instant.now().minus(RESEND_AFTER))) {
             String image = config.configuredAgentImages().get(row.harness());
             boolean windowClosed = !row.requestedAt().plus(START_WITHIN).isAfter(Instant.now());
             if (row.requestedAt().plus(UNCLAIMED_DEADLINE).isBefore(Instant.now()) || image == null) {
@@ -193,62 +192,6 @@ public class HarnessSignIns {
     }
 
     /**
-     * A prompt whose code has run out, and whose worker's own "expired" never arrived, would stay on screen for
-     * ever. The grace covers the worker reporting it the ordinary way first.
-     */
-    private void closeExpiredPrompts() {
-        update("""
-                UPDATE harness_sign_in SET state='FAILED', reason=?, updated_at=now()
-                 WHERE state='PROMPTED' AND expires_at < ?
-                """, ps -> {
-            ps.setString(1, HarnessSignInResult.Failed.EXPIRED);
-            ps.setTimestamp(2, Timestamp.from(Instant.now().minus(EXPIRY_GRACE)));
-        });
-    }
-
-    /**
-     * The worker-lost sweep, kept apart so a failure in it never stops the re-sends and deadlines after it. The
-     * next pass tries again.
-     */
-    private void sweepLost() {
-        try {
-            Instant floor = heartbeats.processStartedAt();
-            endLost(heartbeats.quiet(floor), floor);
-        } catch (RuntimeException failure) {
-            LOG.warnf("the worker-lost sweep failed and is tried again on the next pass (%s: %s)",
-                    failure.getClass().getSimpleName(), failure.getMessage());
-        }
-    }
-
-    /**
-     * Ends each quiet sign-in as {@code worker_lost}, then tells the workers to drop its unit. The row is closed
-     * FIRST and the Cancel follows only for a row this pass closed, so a beat that landed in between keeps the
-     * sign-in and its unit, and the worker's own "cancelled" answer meets a closed row and changes nothing.
-     */
-    void endLost(List<UUID> candidates, Instant floor) {
-        for (UUID id : candidates) {
-            if (!heartbeats.markLost(id, floor)) continue;
-            LOG.warnf("sign-in %s ended as worker_lost: its run worker sent nothing for %ss", id,
-                    SignInHeartbeats.LOST_AFTER.toSeconds());
-            try {
-                KafkaSends.sendAndAwait(commands, id.toString(),
-                        new HarnessSignInCommand.Cancel(id.toString(), HarnessSignInResult.Failed.WORKER_LOST),
-                        "harness sign-in cancel for " + id);
-            } catch (RuntimeException undelivered) {
-                // The row is already closed and no later pass sees it again: a unit left behind stays until a
-                // worker removes it. Not re-sent, because a second close would need the row to be open.
-                LOG.warnf("the cancel for lost sign-in %s could not be sent (%s)", id,
-                        undelivered.getClass().getSimpleName());
-            }
-        }
-    }
-
-    /** How long past a code's expiry the worker has to say so itself before the row is closed here. */
-    static final Duration EXPIRY_GRACE = Duration.ofMinutes(2);
-
-    private record Unclaimed(UUID id, String harness, Instant requestedAt, boolean ownerBeating) {}
-
-    /**
      * Fails a row only if it is STILL waiting for a worker when the write runs.
      *
      * <p>The list of unclaimed rows was read a moment earlier; a prompt that landed since then has
@@ -261,27 +204,6 @@ public class HarnessSignIns {
                 UPDATE harness_sign_in SET state='FAILED', reason=?, updated_at=now()
                  WHERE id=? AND state='PENDING'
                 """, ps -> { ps.setString(1, reason); ps.setObject(2, id); });
-    }
-
-    private java.util.List<Unclaimed> unclaimed(Instant before) {
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
-                """
-                SELECT id, harness, created_at,
-                       coalesce(heartbeat_at >= now() - make_interval(secs => ?), false) AS owner_beating
-                  FROM harness_sign_in
-                 WHERE state='PENDING' AND created_at < ?
-                """)) {
-            ps.setDouble(1, SignInHeartbeats.LOST_AFTER.toSeconds());
-            ps.setTimestamp(2, Timestamp.from(before));
-            java.util.List<Unclaimed> rows = new java.util.ArrayList<>();
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) rows.add(new Unclaimed(rs.getObject("id", UUID.class), rs.getString("harness"),
-                        rs.getTimestamp("created_at").toInstant(), rs.getBoolean("owner_beating")));
-            }
-            return rows;
-        } catch (SQLException failure) {
-            throw new IllegalStateException("The waiting sign-ins could not be read", failure);
-        }
     }
 
     /** Where the unit has got to, as its owner reports it. Also the owner's heartbeat. */

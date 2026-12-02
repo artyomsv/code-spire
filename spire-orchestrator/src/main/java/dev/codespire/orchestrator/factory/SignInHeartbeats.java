@@ -112,6 +112,33 @@ public class SignInHeartbeats {
         }
     }
 
+    /** A sign-in still waiting for a worker, and whether its owner beat within {@link #LOST_AFTER}. */
+    record Unclaimed(UUID id, String harness, Instant requestedAt, boolean ownerBeating) {}
+
+    /**
+     * The PENDING sign-ins requested before {@code before}. A row whose owner beat recently has a unit, so the
+     * re-send skips it.
+     */
+    List<Unclaimed> unclaimed(Instant before) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
+                SELECT id, harness, created_at,
+                       coalesce(heartbeat_at >= now() - make_interval(secs => ?), false) AS owner_beating
+                  FROM harness_sign_in
+                 WHERE state='PENDING' AND created_at < ?
+                """)) {
+            ps.setDouble(1, LOST_AFTER.toSeconds());
+            ps.setTimestamp(2, Timestamp.from(before));
+            List<Unclaimed> rows = new ArrayList<>();
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) rows.add(new Unclaimed(rs.getObject("id", UUID.class), rs.getString("harness"),
+                        rs.getTimestamp("created_at").toInstant(), rs.getBoolean("owner_beating")));
+            }
+            return rows;
+        } catch (SQLException failure) {
+            throw new IllegalStateException("The waiting sign-ins could not be read", failure);
+        }
+    }
+
     /** One guard for the read and the write, so the two can never disagree about what "quiet" is. */
     private static final String QUIET = """
             state IN ('PENDING','PROMPTED') AND heartbeat_at IS NOT NULL

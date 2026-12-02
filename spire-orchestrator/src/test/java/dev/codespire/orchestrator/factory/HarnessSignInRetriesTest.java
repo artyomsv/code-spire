@@ -154,7 +154,7 @@ class HarnessSignInRetriesTest {
     void aPromptWhoseCodeRanOutIsClosedOnceTheGraceHasPassed() {
         UUID expired = start("TEST-retry-prompt-old");
         signIns.prompted(new HarnessSignInResult.Prompted(expired.toString(), "https://auth.example.test/device",
-                "ABCD-12345", Instant.now().minus(HarnessSignIns.EXPIRY_GRACE).minusSeconds(30)));
+                "ABCD-12345", Instant.now().minus(SignInSweeps.EXPIRY_GRACE).minusSeconds(30)));
 
         signIns.resendUnclaimed();
 
@@ -195,7 +195,7 @@ class HarnessSignInRetriesTest {
     void aFailingLostSweepDoesNotStopTheReSends() throws Exception {
         UUID id = start("TEST-retry-sweep-fails");
         pressedAgo(id, Duration.ofSeconds(60));
-        QuarkusMock.installMockForType(new FailingHeartbeats(), SignInHeartbeats.class);
+        QuarkusMock.installMockForType(new FailingHeartbeats(dataSource), SignInHeartbeats.class);
 
         signIns.resendUnclaimed();
 
@@ -205,9 +205,14 @@ class HarnessSignInRetriesTest {
 
     /**
      * A sweep whose database read fails. Every method is overridden, including the ones this path does not reach
-     * today, so no call can fall through to a real database from this fake (CLAUDE.md, saga test fakes).
+     * today (CLAUDE.md, saga test fakes), except the unclaimed read: that is the re-send's own, so it reads the real
+     * database on purpose.
      */
     private static final class FailingHeartbeats extends SignInHeartbeats {
+        FailingHeartbeats(DataSource dataSource) {
+            this.dataSource = dataSource;
+        }
+
         @Override Instant processStartedAt() { return Instant.EPOCH; }
         @Override List<UUID> quiet(Instant floor) { throw new IllegalStateException("TEST-quiet-read-failed"); }
         @Override boolean markLost(UUID id, Instant floor) { throw new IllegalStateException("TEST-not-reached"); }

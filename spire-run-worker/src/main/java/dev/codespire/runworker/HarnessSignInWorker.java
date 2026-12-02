@@ -8,6 +8,7 @@ import io.quarkus.runtime.ShutdownEvent;
 import io.quarkus.scheduler.Scheduled;
 import io.smallrye.reactive.messaging.annotations.Blocking;
 import io.smallrye.reactive.messaging.kafka.Record;
+import io.smallrye.reactive.messaging.kafka.api.IncomingKafkaRecordMetadata;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
@@ -80,8 +81,11 @@ public class HarnessSignInWorker {
     public CompletionStage<Void> onCommand(Message<HarnessSignInCommand> message) {
         HarnessSignInCommand command = message.getPayload();
         if (command == null) {
-            LOG.warn("a harness sign-in command could not be read; skipped");
-            return message.ack();
+            // The deserializer answers null for a record it could not read. Nacked, so the channel's dead-letter
+            // queue keeps it: an ack would throw away a Start or a Cancel and leave nothing to find.
+            LOG.warnf("a harness sign-in command could not be read (%s); sent to the dead-letter queue",
+                    origin(message));
+            return message.nack(new IllegalArgumentException("an unreadable harness sign-in command"));
         }
         try {
             switch (command) {
@@ -227,6 +231,13 @@ public class HarnessSignInWorker {
             }
         }
         units.forgetCancelsBefore(Instant.now(clock).minus(ABANDONED_AFTER));
+    }
+
+    /** Where a record came from, never what it holds. */
+    static String origin(Message<?> message) {
+        return message.getMetadata(IncomingKafkaRecordMetadata.class)
+                .map(record -> record.getTopic() + "/" + record.getPartition() + "@" + record.getOffset())
+                .orElse("no record metadata");
     }
 
     private SignInParts parts() {

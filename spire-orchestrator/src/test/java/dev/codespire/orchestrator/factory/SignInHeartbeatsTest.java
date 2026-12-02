@@ -40,6 +40,7 @@ class SignInHeartbeatsTest {
 
     @Inject HarnessSignIns signIns;
     @Inject SignInHeartbeats heartbeats;
+    @Inject SignInSweeps sweeps;
     @Inject DataSource dataSource;
     @Inject ObjectMapper mapper;
     @ConfigProperty(name = "kafka.bootstrap.servers") String bootstrap;
@@ -87,7 +88,7 @@ class SignInHeartbeatsTest {
         report(id, HarnessSignInResult.Progress.SEAL_RUNNING);
         quietFor(id, SILENT);
 
-        signIns.endLost(heartbeats.quiet(LONG_RUNNING), LONG_RUNNING);
+        sweeps.endLost(heartbeats.quiet(LONG_RUNNING), LONG_RUNNING);
 
         assertEquals("FAILED", view(id).state());
         assertEquals(HarnessSignInResult.Failed.WORKER_LOST, view(id).reason());
@@ -104,7 +105,7 @@ class SignInHeartbeatsTest {
         quietFor(id, SILENT);
         Instant justStarted = Instant.now().minusSeconds(10);
 
-        signIns.endLost(heartbeats.quiet(justStarted), justStarted);
+        sweeps.endLost(heartbeats.quiet(justStarted), justStarted);
 
         assertEquals("PENDING", view(id).state());
         assertFalse(heartbeats.markLost(id, justStarted), "the write holds the same floor as the read");
@@ -157,7 +158,7 @@ class SignInHeartbeatsTest {
         signIns.prompted(new HarnessSignInResult.Prompted(id.toString(), "https://auth.example.test/device",
                 "TEST-CODE", Instant.now().plus(Duration.ofMinutes(10))));
 
-        signIns.endLost(heartbeats.quiet(LONG_RUNNING), LONG_RUNNING);
+        sweeps.endLost(heartbeats.quiet(LONG_RUNNING), LONG_RUNNING);
 
         assertEquals("PROMPTED", view(id).state());
         assertNull(view(id).heartbeatAt());
@@ -213,7 +214,7 @@ class SignInHeartbeatsTest {
         assertTrue(read.contains(id), "quiet when the sweep read it");
 
         report(id, HarnessSignInResult.Progress.SEAL_RUNNING);
-        signIns.endLost(read, LONG_RUNNING);
+        sweeps.endLost(read, LONG_RUNNING);
 
         assertEquals("PENDING", view(id).state());
         assertTrue(cancelsFor(id).isEmpty());
@@ -226,7 +227,7 @@ class SignInHeartbeatsTest {
         UUID kept = start("TEST-beat-kept");
         report(kept, HarnessSignInResult.Progress.SEAL_RUNNING);
 
-        signIns.endLost(List.of(lost, kept), LONG_RUNNING);
+        sweeps.endLost(List.of(lost, kept), LONG_RUNNING);
 
         // The lost row's own Cancel is not read here: it has no Start to anchor the read on, and
         // silentOwnerIsWorkerLost proves a closed row gets its Cancel.

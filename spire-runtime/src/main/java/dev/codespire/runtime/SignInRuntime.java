@@ -118,6 +118,18 @@ public interface SignInRuntime {
     boolean destroy(Handle handle);
 
     /**
+     * Removes the unit and anything it wrote at once, and does not wait to see it gone: for a worker that is
+     * stopping, inside its grace period, where {@link #destroy}'s wait could outlast the process. A stopped unit
+     * that is left in place may hold a credential the operator just approved, so a stopping worker removes it
+     * rather than only {@link #cancel}ling it.
+     *
+     * <p>Confirms nothing. A unit this call could not remove is left to the age-fenced sweep ({@link #discover}).
+     *
+     * @throws RuntimeException when the arm's own call failed; the caller logs it and goes on to the next unit
+     */
+    void removeNow(Handle handle);
+
+    /**
      * Every sign-in unit this deployment left behind, found by its label.
      *
      * <p>{@link #destroy} in a caller's {@code finally} covers an exception. It does not cover the

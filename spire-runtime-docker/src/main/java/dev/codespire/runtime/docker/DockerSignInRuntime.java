@@ -4,6 +4,7 @@ import com.github.dockerjava.api.DockerClient;
 import com.github.dockerjava.api.model.Capability;
 import com.github.dockerjava.api.model.HostConfig;
 import com.github.dockerjava.core.command.WaitContainerResultCallback;
+import dev.codespire.runtime.RuntimeCallFailedException;
 import dev.codespire.runtime.RuntimeType;
 import dev.codespire.runtime.SignInRuntime;
 import dev.codespire.runtime.SignInStartFailed;
@@ -249,6 +250,15 @@ public final class DockerSignInRuntime implements SignInRuntime {
             // A daemon that will not answer is NOT a container that was removed. Answering true here
             // reads identically to success while somebody's credential sits in a stopped container.
             return false;
+        }
+    }
+
+    /** A forced remove, which kills a running container in the same call; the daemon is not asked again. */
+    @Override
+    public void removeNow(Handle handle) {
+        if (!destroy(handle)) {
+            throw new RuntimeCallFailedException("could not remove the sign-in container " + NAME_PREFIX
+                    + handle.unitId());
         }
     }
 

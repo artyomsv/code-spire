@@ -201,6 +201,34 @@ class SignInRuntimeTest {
         assertEquals(handle("TEST-signin-young"), runtime.find("TEST-signin-young").orElseThrow());
     }
 
+    /** A stopping worker's removal: the pod and its policy go at once. */
+    @Test
+    void removeNowDeletesThePodAndItsPolicy() {
+        String unitId = "TEST-signin-removed-now";
+        mocks.seed(unitId);
+
+        mocks.runtime().removeNow(handle(unitId));
+
+        assertNull(mocks.pod(unitId));
+        assertNull(mocks.policy(unitId));
+    }
+
+    /** Inside a 30 s grace period: a pod the API server keeps is left to the sweep, never waited for. */
+    @Test
+    void removeNowDoesNotWaitForAPodThatStays() {
+        String unitId = "TEST-signin-remove-refused";
+        mocks.seed(unitId);
+        server.expect().delete().withPath(SignInMocks.podPath(unitId)).andReturn(403, SignInMocks.forbidden())
+                .always();
+        long started = System.nanoTime();
+
+        mocks.runtime().removeNow(handle(unitId));
+
+        Duration took = Duration.ofNanos(System.nanoTime() - started);
+        assertTrue(took.compareTo(KubernetesSignInRuntime.DESTROY_WAIT.dividedBy(3)) < 0, took.toString());
+        assertNotNull(mocks.pod(unitId));
+    }
+
     @Test
     void destroyIsTrueOnlyWhenThePodIsGone() {
         String unitId = "TEST-signin-undeletable";

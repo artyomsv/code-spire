@@ -247,11 +247,14 @@ sign-in command on receipt and runs it on its own thread (4 starts at a time; a 
 channel has an ack budget that `RunAckBudget` checks at startup. The worker sends `Progress` with each step (unit
 created, placed, seal running, seal passed, tool starting, waiting for the code, waiting for approval, collecting) and
 repeats the current step every 20 s while it owns the sign-in. The orchestrator stores the step (V123: `step`,
-`step_at`, `heartbeat_at`, all nullable); a sign-in with a heartbeat and no beat for 90 s ends `worker_lost`, and a
-worker's SIGTERM ends each owned sign-in `worker_stopped`. A failed start the arm owns is named: `image_unavailable`,
+`step_at`, `heartbeat_at`, `cancel_sent_at`, all nullable); a sign-in with a heartbeat and no beat for 90 s ends
+`worker_lost`, and its Cancel is sent again on every pass until the broker takes it, for 30 minutes. A worker's
+SIGTERM stops and removes each owned unit and ends its sign-in `worker_stopped`. An unreadable sign-in command or
+result is nacked to `cs.dlq`. A failed start the arm owns is named: `image_unavailable`,
 `policy_not_enforced`, `start_window_spent`, `sign_in_unit_failed`. The dashboard shows the step list.
 **What CI read:** the wire round trip and the schema snapshot; the step order on the mock API server and on kind;
-`HarnessSignInWorkerTest` (ack before the sign-in ends, a Cancel that does not wait, a non-owner that sends nothing,
+`HarnessSignInWorkerTest`, `HarnessSignInShutdownTest` and `HarnessSignInHeartbeatTest` (ack before the sign-in ends, a
+Cancel that does not wait, a non-owner that sends nothing,
 shutdown, the heartbeat); `SignInHeartbeatsTest` on a real Postgres and broker (a silent owner, a restarted
 orchestrator, a prompted row with no beat, a late beat, a beat between the read and the write); the dashboard cases.
 Mutation-checked: seven recovery guards in one round (exactly seven tests failed), the ack before the work (one test),
@@ -267,8 +270,9 @@ retry tests), the deadline for a beating row (one), and the step list and new re
   a broker outage.
 - **The shutdown emit.** `ShutdownEvent` sends `worker_stopped` for each owned unit; whether the messaging connector
   still delivers then is tested with a fake emitter only. If it does not, the heartbeat ends the row (90 to 120 s).
-- **A failed Cancel for a lost row is not sent again.** The row is already `worker_lost`; the pod waits for a worker's
-  30-minute sweep.
+- **A failed Cancel for a lost row is sent again** on each 30 s pass while `cancel_sent_at` is empty and the row ended
+  less than 30 minutes ago (`SignInSweepsTest`, with a broker the test takes down). An orchestrator that stays down for
+  those 30 minutes sends it no more; the unit then waits for a worker's 30-minute sweep.
 - **A sign-in still inside `start` at shutdown** (claimed, no handle yet): a start that returns during the shutdown's
   grace period stops its own unit and sends `worker_stopped` (tested with fakes); one still inside `start` when the
   process ends sends nothing and ends `worker_lost` 90 to 120 s later.
@@ -277,8 +281,11 @@ retry tests), the deadline for a beating row (one), and the step list and new re
   slow partition assignment, a backlog) can still end a healthy sign-in `worker_lost`. The wiring is tested
   (`SignInHeartbeatsTest.theScheduledSweepCountsFromProcessStart`); the time from pod start to the first stored beat
   has not been measured live.
-- **A Docker unit stays stopped after a shutdown** until a Cancel or the sweep; the shutdown cancels, it does not wait
-  for the destroy. A late start that meets a stop cancels its unit and does not destroy it (it holds no credential).
+- **The shutdown's removal is not waited for.** On SIGTERM each owned unit is stopped and then removed at once
+  (`removeNow`: a forced remove on Docker, a pod and policy delete with no grace on Kubernetes), and a late start that
+  meets a stop does the same. Nothing confirms the removal inside the 30 s grace period: a removal that fails is logged
+  and left to the 30-minute sweep. Tested with fakes, on the mock API server and on a real Docker daemon
+  (`DockerSignInStartIT.removeNowRemovesARunningUnit`); a live SIGTERM during a sign-in has not been observed.
 - **A Docker worker's channel failing after 60 s, before this fix.** Review of the first live try reasons that the
   connector fails the channel on Docker too, with no probe to restart it. Not observed.
 - **A row stays `worker_lost` 90 to 120 s after the last beat, not at once** (20 s beat, 90 s threshold, 30 s sweep).

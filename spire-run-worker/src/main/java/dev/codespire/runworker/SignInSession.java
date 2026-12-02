@@ -239,8 +239,10 @@ final class SignInSession {
     }
 
     /**
-     * Stops an owned unit for a worker that is shutting down and says {@code worker_stopped}, once per sign-in. No wait
-     * for the unit to be gone: the grace period is 30 s. A failed cancel or send is logged and the caller goes on.
+     * Stops and removes an owned unit for a worker that is shutting down, and says {@code worker_stopped}, once per
+     * sign-in. Removed, not only stopped: a stopped Docker container keeps what it wrote, which after an approval is
+     * the seat's credential (§2g). No wait for the unit to be gone: the grace period is 30 s. A failed cancel, removal
+     * or send is logged and the caller goes on.
      */
     static void stopOwned(SignInParts parts, String signInId, SignInRuntime.Handle handle) {
         if (!parts.units().markStopped(signInId)) return;
@@ -248,6 +250,12 @@ final class SignInSession {
             parts.runtime().cancel(handle);
         } catch (RuntimeException failure) {
             LOG.errorf(failure, "sign-in %s: its unit could not be cancelled on shutdown", signInId);
+        }
+        try {
+            parts.runtime().removeNow(handle);
+        } catch (RuntimeException failure) {
+            LOG.errorf(failure, "sign-in %s: its unit could not be removed on shutdown; the sweep removes it",
+                    signInId);
         }
         try {
             parts.results().deliver(new HarnessSignInResult.Failed(signInId,
