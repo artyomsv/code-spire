@@ -375,11 +375,9 @@ public class FactoryRunProjection {
      * row frame its change sends.
      */
     public ListPage<RunListEntry> page(RunFilter filter) {
-        List<String> bound = new ArrayList<>();
-        String where = filterOf(filter, bound);
         try (Connection c = dataSource.getConnection()) {
-            List<String> ids = pageIds(c, where, bound, filter.page());
-            long total = count(c, where, bound);
+            List<String> ids = pageIds(c, filter);
+            long total = count(c, filter);
             return new ListPage<>(rowsOf(c, ids), total, filter.page().offset(), filter.page().limit(), statusCounts(c));
         } catch (SQLException e) {
             throw new IllegalStateException("could not list factory runs", e);
@@ -395,31 +393,20 @@ public class FactoryRunProjection {
         }
     }
 
-    private static String filterOf(RunFilter filter, List<String> bound) {
-        StringBuilder where = new StringBuilder(" WHERE 1 = 1");
-        if (filter.status() != null) {
-            where.append(" AND r.status = ?");
-            bound.add(filter.status());
-        }
-        if (filter.kind() != null) {
-            where.append(" AND r.kind = ?");
-            bound.add(filter.kind());
-        }
-        if (filter.reviewId() != null) {
-            where.append(" AND r.review_id = ?");
-            bound.add(filter.reviewId());
-        }
-        return where.toString();
-    }
+    /** One fixed filter: a null value matches every run, so the SQL text never changes with the request. */
+    private static final String FILTER = """
+             WHERE (CAST(? AS text) IS NULL OR r.status = ?)
+               AND (CAST(? AS text) IS NULL OR r.kind = ?)
+               AND (CAST(? AS text) IS NULL OR r.review_id = ?)""";
+    private static final String PAGE_IDS_SQL = "SELECT r.run_id FROM factory_run r" + FILTER
+            + " ORDER BY r.started_at DESC, r.run_id DESC LIMIT ? OFFSET ?";
+    private static final String COUNT_SQL = "SELECT count(*) FROM factory_run r" + FILTER;
 
-    private static List<String> pageIds(Connection c, String where, List<String> bound, PageParams page)
-            throws SQLException {
-        String sql = "SELECT r.run_id FROM factory_run r" + where
-                + " ORDER BY r.started_at DESC, r.run_id DESC LIMIT ? OFFSET ?";
-        try (PreparedStatement ps = c.prepareStatement(sql)) {
-            int next = bind(ps, bound);
-            ps.setInt(next, page.limit());
-            ps.setInt(next + 1, page.offset());
+    private static List<String> pageIds(Connection c, RunFilter filter) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(PAGE_IDS_SQL)) {
+            int next = bind(ps, filter);
+            ps.setInt(next, filter.page().limit());
+            ps.setInt(next + 1, filter.page().offset());
             List<String> ids = new ArrayList<>();
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -430,9 +417,9 @@ public class FactoryRunProjection {
         }
     }
 
-    private static long count(Connection c, String where, List<String> bound) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT count(*) FROM factory_run r" + where)) {
-            bind(ps, bound);
+    private static long count(Connection c, RunFilter filter) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(COUNT_SQL)) {
+            bind(ps, filter);
             try (ResultSet rs = ps.executeQuery()) {
                 rs.next();
                 return rs.getLong(1);
@@ -452,11 +439,15 @@ public class FactoryRunProjection {
         return counts;
     }
 
-    private static int bind(PreparedStatement ps, List<String> bound) throws SQLException {
-        for (int i = 0; i < bound.size(); i++) {
-            ps.setString(i + 1, bound.get(i));
+    /** Binds each filter value twice, for the null test and the match; returns the next parameter index. */
+    private static int bind(PreparedStatement ps, RunFilter filter) throws SQLException {
+        String[] values = {filter.status(), filter.kind(), filter.reviewId()};
+        int next = 1;
+        for (String value : values) {
+            ps.setString(next++, value);
+            ps.setString(next++, value);
         }
-        return bound.size() + 1;
+        return next;
     }
 
     /** These runs' list rows, in the order given. */
