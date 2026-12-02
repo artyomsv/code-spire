@@ -365,6 +365,8 @@ export interface SeatCost {
   apiCalls: number;
   listCostMillicents: number;
   unlistedSeatCalls: number;
+  // The unpriced calls that are real spend; `unpricedCalls` counts a seat call that reported nothing too.
+  unpricedApiCalls: number;
 }
 
 export interface ReviewEvent {

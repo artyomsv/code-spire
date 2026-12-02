@@ -34,7 +34,7 @@ const summary = (over: Partial<ReviewSummary> = {}): ReviewSummary => ({
 });
 
 const seat = (over: Partial<SeatCost> = {}): SeatCost =>
-  ({ seatCalls: 1, apiCalls: 0, listCostMillicents: 0, unlistedSeatCalls: 0, ...over });
+  ({ seatCalls: 1, apiCalls: 0, listCostMillicents: 0, unlistedSeatCalls: 0, unpricedApiCalls: 0, ...over });
 
 describe('apiTone', () => {
   it.each([
@@ -109,6 +109,16 @@ describe('reviewCost', () => {
     expect(cost.text).toBe('$6.000');
     expect(cost.tone).toBe('yellow');
     expect(cost.title).toContain('API price: $0.690');
+  });
+
+  it('does not call real spend partial because a seat call reported nothing', () => {
+    const cost = reviewCost(summary({ costMillicents: 600_000, unpricedCalls: 1, seatCost: seat({ apiCalls: 1, unlistedSeatCalls: 1 }) }));
+    expect(cost.text).toBe('$6.000');
+  });
+
+  it('marks real spend partial when an API call beside a seat call has no price', () => {
+    const cost = reviewCost(summary({ costMillicents: 600_000, unpricedCalls: 1, seatCost: seat({ apiCalls: 2, unpricedApiCalls: 1 }) }));
+    expect(cost.text).toBe('$6.000*');
   });
 
   it('reads an answer with no seat figures from an older server as API cost', () => {

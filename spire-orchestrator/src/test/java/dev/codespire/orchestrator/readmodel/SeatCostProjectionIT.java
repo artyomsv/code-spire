@@ -61,11 +61,11 @@ class SeatCostProjectionIT {
         live.recordCharges(call(pr, "seat", ChargeLine.seat(TokenType.INPUT, 10, 300L), ChargeLine.seat(TokenType.OUTPUT, 5, 200L)));
         live.recordCharges(call(pr, "api", ChargeLine.metered(TokenType.INPUT, 700, ONE_MILLICENT_PER_TOKEN)));
 
-        assertEquals(new SeatCost(1, 1, 500, 0), row(pr).seatCost());
+        assertEquals(new SeatCost(1, 1, 500, 0, 0), row(pr).seatCost());
         assertEquals(700, row(pr).costMillicents(), "a seat's list price is not spend");
         assertFalse(frames.isEmpty());
         JsonNode frame = mapper.readTree(frames.getLast());
-        assertEquals(mapper.valueToTree(new SeatCost(1, 1, 500, 0)), frame.get("seatCost"));
+        assertEquals(mapper.valueToTree(new SeatCost(1, 1, 500, 0, 0)), frame.get("seatCost"));
         assertEquals(700, frame.get("costMillicents").asLong());
     }
 
@@ -75,12 +75,25 @@ class SeatCostProjectionIT {
         projection.recordCharges(call(pr, "seat", ChargeLine.seat(TokenType.INPUT, 10, 300L),
                 ChargeLine.seat(TokenType.OUTPUT, 5, null), ChargeLine.seat(TokenType.REASONING, 5, null)));
 
-        assertEquals(new SeatCost(1, 0, 300, 1), row(pr).seatCost());
+        assertEquals(new SeatCost(1, 0, 300, 1, 0), row(pr).seatCost());
+    }
+
+    /** Only an API call makes the real total partial; a seat call that reported nothing does not. */
+    @Test
+    void anUnpricedCallIsCountedForWhoeverPaid() {
+        long pr = newReview(projection);
+        projection.recordCharges(call(pr, "seat", ChargeLine.seatUnreported()));
+        assertEquals(new SeatCost(1, 0, 0, 1, 0), row(pr).seatCost());
+
+        projection.recordCharges(call(pr, "api", ChargeLine.unknown(TokenType.INPUT, 10)));
+
+        assertEquals(new SeatCost(1, 1, 0, 1, 1), row(pr).seatCost());
+        assertEquals(2, row(pr).unpricedCalls());
     }
 
     @Test
     void aReviewWithNoChargeHasNoSeatCost() {
-        assertEquals(new SeatCost(0, 0, 0, 0), row(newReview(projection)).seatCost());
+        assertEquals(new SeatCost(0, 0, 0, 0, 0), row(newReview(projection)).seatCost());
     }
 
     @Test
@@ -95,6 +108,6 @@ class SeatCostProjectionIT {
             ps.executeUpdate();
         }
 
-        assertEquals(new SeatCost(0, 0, 0, 0), row(pr).seatCost());
+        assertEquals(new SeatCost(0, 0, 0, 0, 0), row(pr).seatCost());
     }
 }

@@ -40,25 +40,25 @@ export function seatCost(listCostMillicents: number, unlisted: number): CostDisp
 }
 
 /**
- * Real spend over a review. `costMillicents` sums to 0 when every charge came back unpriced as well as when a model is
- * really free, so a zero beside unpriced calls is unknown and never "$0.000".
+ * Real spend. The sum is 0 when every charge came back unpriced as well as when a model is really free, so a zero beside
+ * unpriced calls is unknown and never "$0.000".
  */
-function apiCost(r: ReviewSummary): CostDisplay {
-  const tone = apiTone(r.costMillicents);
-  if (r.unpricedCalls === 0) return { text: formatCost(r.costMillicents), title: 'Review cost', tone };
-  const reason = `${r.unpricedCalls} call(s) could not be priced`;
-  if (r.costMillicents === 0) return { text: UNKNOWN_COST, title: reason, tone };
-  return { text: `${formatCost(r.costMillicents)}*`, title: `${reason} — this total is partial`, tone };
+export function apiCost(millicents: number, unpriced: number): CostDisplay {
+  const tone = apiTone(millicents);
+  if (unpriced === 0) return { text: formatCost(millicents), title: 'Review cost', tone };
+  const reason = `${unpriced} call(s) could not be priced`;
+  if (millicents === 0) return { text: UNKNOWN_COST, title: reason, tone };
+  return { text: `${formatCost(millicents)}*`, title: `${reason} — this total is partial`, tone };
 }
 
 /** A review's Cost cell. `model` is blank exactly when no charge has landed yet. */
 export function reviewCost(r: ReviewSummary): CostDisplay {
   if (!r.model) return { text: UNKNOWN_COST, title: 'No charges recorded yet', tone: 'plain' };
   const seat = r.seatCost;
-  if (!seat || seat.seatCalls === 0) return apiCost(r);
+  if (!seat || seat.seatCalls === 0) return apiCost(r.costMillicents, r.unpricedCalls);
   const listed = seatCost(seat.listCostMillicents, seat.unlistedSeatCalls);
   if (seat.apiCalls === 0) return listed;
-  const real = apiCost(r);
+  const real = apiCost(r.costMillicents, seat.unpricedApiCalls);
   return { ...real, title: `${real.title}. Seat calls: ${listed.title}` };
 }
 

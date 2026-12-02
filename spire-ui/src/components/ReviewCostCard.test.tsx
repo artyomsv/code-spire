@@ -68,11 +68,10 @@ describe('ReviewCostCard', () => {
   });
 
   /**
-   * The all-unpriced case, which is where a missing qualifier is worst: every line contributes
-   * nothing, so the total is $0.000 — a figure identical to an unmetered model's asserted zero. The
-   * qualifier is the only thing distinguishing them, so it must be present, not merely possible.
+   * The all-unpriced case: every line contributes nothing, so a formatted sum would be $0.000 — identical to an
+   * unmetered model's asserted zero. It must be a dash, on the call and on the total.
    */
-  it('qualifies a zero total when every call was unpriceable', () => {
+  it('shows a dash and no zero when every call was unpriceable', () => {
     render(
       <ReviewCostCard
         lines={[
@@ -84,7 +83,8 @@ describe('ReviewCostCard', () => {
     );
 
     const total = document.querySelector('.usage-total') as HTMLElement;
-    expect(total).toHaveTextContent('$0.000');
+    expect(total).toHaveTextContent(/^Total—$/);
+    expect(screen.queryByText(/\$0\.000/)).toBeNull();
     expect(document.querySelector('.usage-partial')).toHaveTextContent(
       /2 calls could not be priced — this total is partial/i,
     );
@@ -201,6 +201,7 @@ describe('ReviewCostCard', () => {
 
     expect(within(document.querySelector('.usage-call') as HTMLElement).getByText('—')).toHaveClass('cost-plain');
     expect(screen.queryByText('$0.000')).toBeNull();
+    expect(document.querySelector('.usage-partial')).toBeNull();
   });
 
   it('renders an empty state rather than an empty card when no calls have happened yet', () => {
@@ -222,7 +223,7 @@ describe('ReviewCostCard', () => {
       />,
     );
 
-    expect(screen.getByText('$0.003 (partial)')).toBeInTheDocument();
+    expect(within(document.querySelector('.usage-call') as HTMLElement).getByText('$0.003*')).toBeInTheDocument();
   });
 
   /**
