@@ -1148,3 +1148,10 @@ it('keeps the decision on screen when a re-read fails', async () => {
   expect(await screen.findByText(/TEST-item outage/)).toBeInTheDocument();
   expect(screen.getByRole('dialog', { name: 'Approve the plan' })).toBeInTheDocument();
 });
+
+it('opens on the page the URL names, so Back and a shared link land on the same rows', async () => {
+  vi.spyOn(api, 'getWorkItems').mockImplementation(async (offset = 0, limit = 50) => ({ items: [item(offset)], total: 100, offset, limit }));
+  render(<MemoryRouter initialEntries={['/?page=2']}><WorkItems /></MemoryRouter>, { wrapper: queryWrapper() });
+  expect(await screen.findByText('51–51 of 100')).toBeInTheDocument();
+  expect(api.getWorkItems).toHaveBeenLastCalledWith(50, 50, []);
+});
