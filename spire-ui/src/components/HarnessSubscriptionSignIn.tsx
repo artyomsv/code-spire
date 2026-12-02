@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { cancelHarnessSignIn, fetchHarnessSignIn, fetchHarnessSignInProgress, startHarnessSignIn, type HarnessSignInView } from '../api';
 import HarnessSignInCode from './HarnessSignInCode';
-import HarnessSignInSteps from './HarnessSignInSteps';
 import SettingField from './SettingField';
 
 /** How often the screen asks. The operator is walking to another device; this is not a race. */
@@ -18,11 +17,6 @@ const REASONS: Record<string, string> = {
   sign_in_wrong_mode: 'That signed in as an API key, not a subscription. Add it as an API key instead.',
   subscription_unidentified: 'The sign-in did not say which account it belongs to, so it was not stored. Start again.',
   sign_in_not_started: 'No run worker showed a code within six minutes. Check that the run worker is running and has the agent image, then start again.',
-  worker_lost: 'The run worker stopped answering during the sign-in. Start it again.',
-  worker_stopped: 'The run worker stopped during the sign-in. Start it again.',
-  image_unavailable: 'The sign-in image could not be pulled. Check the agent image, then start again.',
-  policy_not_enforced: 'The network lock did not hold, so the sign-in did not start.',
-  start_window_spent: 'The sign-in took too long to start (the image may still be downloading). Start it again.',
 };
 
 const sentence = (reason: string | null) =>
@@ -132,7 +126,7 @@ export default function HarnessSubscriptionSignIn({ harness, done }: Props) {
 
   if (watching && signIn) {
     return <>
-      <HarnessSignInSteps step={signIn.step} stepAt={signIn.stepAt} />
+      {signIn.state === 'PENDING' && <p className="prov-note" role="status">Starting the sign-in. This takes a few seconds.</p>}
       {signIn.state === 'PROMPTED' && signIn.verificationUri && signIn.userCode &&
         <HarnessSignInCode verificationUri={signIn.verificationUri} userCode={signIn.userCode}
           remaining={remaining(signIn.expiresAt)} />}
