@@ -103,6 +103,12 @@ class RunChargesTest {
     private static final class StubPricer extends LlmModelPricer {
         int calls;
 
+        /** Answered here because the real one reads the catalog: every line lists at 7. */
+        @Override
+        public List<ChargeLine> priceSeat(String model, ModelUsage usage) {
+            return usage.counts().stream().map(count -> ChargeLine.seat(count.type(), count.tokens(), 7L)).toList();
+        }
+
         @Override
         public List<ChargeLine> priceCall(String model, ModelUsage usage) {
             calls++;
@@ -151,6 +157,8 @@ class RunChargesTest {
         assertEquals(2, lines.size());
         assertTrue(lines.stream().allMatch(line -> line.mode() == dev.codespire.orchestrator.llm.PricingMode.UNMETERED && Long.valueOf(0L).equals(line.costMillicents())), lines.toString());
         assertEquals(1540, lines.stream().mapToInt(ChargeLine::tokens).sum());
+        assertTrue(lines.stream().allMatch(line -> "SUBSCRIPTION".equals(line.paidBy())), lines.toString());
+        assertTrue(lines.stream().allMatch(line -> Long.valueOf(7L).equals(line.listCostMillicents())), lines.toString());
     }
 
     /** The same model paid with an API key is still priced: pricing follows the payment, not the model. */

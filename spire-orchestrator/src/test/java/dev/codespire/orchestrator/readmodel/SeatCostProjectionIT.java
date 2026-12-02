@@ -1,0 +1,100 @@
+package dev.codespire.orchestrator.readmodel;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.codespire.contract.review.TokenType;
+import dev.codespire.orchestrator.llm.ChargeCall;
+import dev.codespire.orchestrator.llm.ChargeKind;
+import dev.codespire.orchestrator.llm.ChargeLine;
+import io.quarkus.test.junit.QuarkusTest;
+import jakarta.inject.Inject;
+import org.junit.jupiter.api.Test;
+
+import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+
+/** A review's seat figures travel beside its real cost, on the list and on the live frame, and never inside it. */
+@QuarkusTest
+class SeatCostProjectionIT {
+
+    private static final long ONE_MILLICENT_PER_TOKEN = 1_000_000L;
+
+    @Inject
+    ReviewProjection projection;
+
+    @Inject
+    CountedReviewFeed feed;
+
+    @Inject
+    ObjectMapper mapper;
+
+    @Inject
+    DataSource dataSource;
+
+    private static ChargeCall call(long pr, String ref, ChargeLine... lines) {
+        return ChargeCall.forReview(ReviewFixtures.reviewIdFor(pr), "CANARY-seat-" + pr + "-" + ref, ChargeKind.REVIEW,
+                "TEST-MODEL", List.of(lines));
+    }
+
+    private ReviewSummary row(long pr) {
+        return projection.listSummaries(false).stream().filter(r -> r.pr() == pr).findFirst().orElseThrow();
+    }
+
+    private static long newReview(ReviewProjection projection) {
+        long pr = ReviewFixtures.newPr();
+        ReviewFixtures.seedCompletedReviewWithoutCharges(projection, pr);
+        return pr;
+    }
+
+    @Test
+    void aReviewPaidBothWaysKeepsTheTwoFiguresApart() throws Exception {
+        long pr = newReview(projection);
+        List<String> frames = new ArrayList<>();
+        ReviewProjection live = feed.projection(frames);
+
+        live.recordCharges(call(pr, "seat", ChargeLine.seat(TokenType.INPUT, 10, 300L), ChargeLine.seat(TokenType.OUTPUT, 5, 200L)));
+        live.recordCharges(call(pr, "api", ChargeLine.metered(TokenType.INPUT, 700, ONE_MILLICENT_PER_TOKEN)));
+
+        assertEquals(new SeatCost(1, 1, 500, 0), row(pr).seatCost());
+        assertEquals(700, row(pr).costMillicents(), "a seat's list price is not spend");
+        assertFalse(frames.isEmpty());
+        JsonNode frame = mapper.readTree(frames.getLast());
+        assertEquals(mapper.valueToTree(new SeatCost(1, 1, 500, 0)), frame.get("seatCost"));
+        assertEquals(700, frame.get("costMillicents").asLong());
+    }
+
+    @Test
+    void aSeatCallWithAnyUnlistedLineIsCountedOnce() {
+        long pr = newReview(projection);
+        projection.recordCharges(call(pr, "seat", ChargeLine.seat(TokenType.INPUT, 10, 300L),
+                ChargeLine.seat(TokenType.OUTPUT, 5, null), ChargeLine.seat(TokenType.REASONING, 5, null)));
+
+        assertEquals(new SeatCost(1, 0, 300, 1), row(pr).seatCost());
+    }
+
+    @Test
+    void aReviewWithNoChargeHasNoSeatCost() {
+        assertEquals(new SeatCost(0, 0, 0, 0), row(newReview(projection)).seatCost());
+    }
+
+    @Test
+    void aPurgedChargeCountsNowhere() throws Exception {
+        long pr = newReview(projection);
+        projection.recordCharges(call(pr, "seat", ChargeLine.seat(TokenType.INPUT, 10, 300L)));
+        assertEquals(1, row(pr).seatCost().seatCalls(), "the charge was there before the purge");
+
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement("UPDATE llm_charge SET archived_at = now() WHERE subject_id = ?")) {
+            ps.setString(1, ReviewFixtures.reviewIdFor(pr));
+            ps.executeUpdate();
+        }
+
+        assertEquals(new SeatCost(0, 0, 0, 0), row(pr).seatCost());
+    }
+}
