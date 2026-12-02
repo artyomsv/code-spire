@@ -105,7 +105,7 @@ class RunAgentStartedTest {
                 .body("runId", equalTo(runId))
                 .body("agentStartedAt", equalTo("2026-01-01T00:00:01Z"));
         given().queryParam("limit", 200).get("/api/runs").then().statusCode(200)
-                .body("find { it.runId == '" + runId + "' }.agentStartedAt", equalTo("2026-01-01T00:00:01Z"));
+                .body("items.find { it.runId == '" + runId + "' }.agentStartedAt", equalTo("2026-01-01T00:00:01Z"));
     }
 
     private String queuedRun() {
@@ -124,8 +124,7 @@ class RunAgentStartedTest {
 
     private FactoryRunProjection.RunListEntry listed(String runId) {
         // One test pins queue time in the past; unrelated suites may have more than 200 newer rows.
-        return projection.list(new FactoryRunProjection.RunFilter(null, null, null, Integer.MAX_VALUE)).stream()
-                .filter(row -> row.runId().equals(runId)).findFirst().orElseThrow();
+        return projection.listOne(runId).orElseThrow();
     }
 
     private void exec(String sql, String runId) {

@@ -3,13 +3,17 @@ package dev.codespire.orchestrator.factory;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.BeforeEach;
+import dev.codespire.orchestrator.web.ListPage;
+import dev.codespire.orchestrator.web.PageParams;
 import org.junit.jupiter.api.Test;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -42,7 +46,7 @@ class FactoryRunListTest {
     }
 
     private static FactoryRunProjection.RunFilter all() {
-        return new FactoryRunProjection.RunFilter(null, null, null, 50);
+        return new FactoryRunProjection.RunFilter(null, null, null, new PageParams(0, 50));
     }
 
     private String buildRun(String subject) {
@@ -112,14 +116,49 @@ class FactoryRunListTest {
         buildRun("b");
         buildRun("c");
 
-        assertEquals(2, projection.list(new FactoryRunProjection.RunFilter(null, null, null, 2)).size());
+        assertEquals(2, projection.list(new FactoryRunProjection.RunFilter(null, null, null, new PageParams(0, 2))).size());
     }
 
-    /** A page of nothing is a caller bug: it can only ever answer empty. */
+    /** Pages follow one another without a gap or an overlap, and the total counts every page. */
     @Test
-    void aPageOfNothingIsRefused() {
-        assertThrows(IllegalArgumentException.class,
-                () -> new FactoryRunProjection.RunFilter(null, null, null, 0));
+    void pagesDoNotOverlapAndCountEveryRun() {
+        for (int i = 0; i < 5; i++) {
+            buildRun("page-" + i);
+        }
+        List<String> seen = new ArrayList<>();
+        for (int offset = 0; offset < 6; offset += 2) {
+            ListPage<FactoryRunProjection.RunListEntry> page = projection.page(
+                    new FactoryRunProjection.RunFilter(null, null, null, new PageParams(offset, 2)));
+            assertTrue(page.total() >= 5, "the total counts every page");
+            page.items().forEach(row -> seen.add(row.runId()));
+        }
+        assertEquals(6, seen.size(), "three pages of two");
+        assertEquals(6, seen.stream().distinct().count(), "no run is on two pages: " + seen);
+    }
+
+    /** Two runs queued in one instant keep their places: the run id breaks the tie. */
+    @Test
+    void runsQueuedInOneInstantAreOrderedByRunId() {
+        String a = buildRun("tie-a");
+        String b = buildRun("tie-b");
+        exec("UPDATE factory_run SET started_at = TIMESTAMPTZ '2999-01-01 00:00:00Z' WHERE workspace = 'TEST-WS'");
+
+        assertEquals(List.of(b, a), ids(new FactoryRunProjection.RunFilter(null, null, null, new PageParams(0, 2))));
+    }
+
+    /** The total follows the filter; the counts do not, so a filter can say what it holds before it is chosen. */
+    @Test
+    void theTotalFollowsTheFilterAndTheCountsDoNot() {
+        Map<String, Long> before = projection.page(all()).counts();
+        fixRun("count-fix", "thread-count");
+        buildRun("count-build");
+
+        ListPage<FactoryRunProjection.RunListEntry> narrowed = projection.page(
+                new FactoryRunProjection.RunFilter(null, null, REVIEW, new PageParams(0, 50)));
+        assertEquals(1, narrowed.total());
+        long added = narrowed.counts().values().stream().mapToLong(Long::longValue).sum()
+                - before.values().stream().mapToLong(Long::longValue).sum();
+        assertEquals(2, added, "counts cover every run, the filtered-out one too");
     }
 
     /** Each filter narrows, and the seeded rows prove it narrowed rather than the table being empty. */
@@ -128,9 +167,9 @@ class FactoryRunListTest {
         String build = buildRun("manual-1");
         String fix = fixRun("thread-aaa", "thread-aaa");
 
-        assertEquals(List.of(fix), ids(new FactoryRunProjection.RunFilter(null, "FIX", null, 50)));
-        assertEquals(List.of(build), ids(new FactoryRunProjection.RunFilter(null, "BUILD", null, 50)));
-        assertEquals(List.of(fix), ids(new FactoryRunProjection.RunFilter(null, null, REVIEW, 50)));
+        assertEquals(List.of(fix), ids(new FactoryRunProjection.RunFilter(null, "FIX", null, new PageParams(0, 50))));
+        assertEquals(List.of(build), ids(new FactoryRunProjection.RunFilter(null, "BUILD", null, new PageParams(0, 50))));
+        assertEquals(List.of(fix), ids(new FactoryRunProjection.RunFilter(null, null, REVIEW, new PageParams(0, 50))));
         assertEquals(2, projection.list(all()).size(), "and with no filter, both are there");
     }
 
@@ -140,7 +179,7 @@ class FactoryRunListTest {
         fixRun("thread-aaa", "thread-aaa");
 
         assertTrue(projection.list(
-                new FactoryRunProjection.RunFilter(null, null, "review::TEST-WS/TEST-REPO#404", 50))
+                new FactoryRunProjection.RunFilter(null, null, "review::TEST-WS/TEST-REPO#404", new PageParams(0, 50)))
                 .isEmpty());
     }
 
@@ -151,8 +190,8 @@ class FactoryRunListTest {
         String failed = buildRun("went-wrong");
         projection.dispatchFailed(failed, "the broker did not acknowledge the command");
 
-        assertEquals(List.of(queued), ids(new FactoryRunProjection.RunFilter("queued", null, null, 50)));
-        assertEquals(List.of(failed), ids(new FactoryRunProjection.RunFilter("failed", null, null, 50)));
+        assertEquals(List.of(queued), ids(new FactoryRunProjection.RunFilter("queued", null, null, new PageParams(0, 50))));
+        assertEquals(List.of(failed), ids(new FactoryRunProjection.RunFilter("failed", null, null, new PageParams(0, 50))));
     }
 
     // --- cost ------------------------------------------------------------------------------
@@ -206,7 +245,7 @@ class FactoryRunListTest {
         charge(theirs, "INPUT", 900L);
 
         assertEquals(100L, projection.list(
-                        new FactoryRunProjection.RunFilter(null, null, null, 50)).stream()
+                        new FactoryRunProjection.RunFilter(null, null, null, new PageParams(0, 50))).stream()
                 .filter(r -> r.runId().equals(mine)).findFirst().orElseThrow()
                 .cost().millicents().longValue());
     }
