@@ -702,8 +702,6 @@
     font-size: 13px; font-weight: 600; color: var(--text);
   }
   .usage-total .accent { font-family: var(--font-mono); color: var(--iris); }
-  /* Shown only when unpricedCalls > 0 — the total above sums what COULD be priced, and this is the
-     only thing saying it left something out. */
   .usage-seat { color: var(--blue); }
   /* A total's colour (costDisplay.ts): blue is an API price nobody pays; the rest grade real spend. */
   .cost { white-space: nowrap; }
@@ -712,6 +710,8 @@
   .cost-yellow { color: var(--cost-yellow); }
   .cost-orange { color: var(--cost-orange); }
   .cost-red { color: var(--crit); }
+  /* Shown only when unpricedCalls > 0 — the total above sums what COULD be priced, and this is the
+     only thing saying it left something out. */
   .usage-partial { margin-top: 6px; font-size: 11px; color: var(--warn); }
 
   .clean { text-align: center; padding: 26px; color: var(--good); font-weight: 600; font-size: 13.5px; }

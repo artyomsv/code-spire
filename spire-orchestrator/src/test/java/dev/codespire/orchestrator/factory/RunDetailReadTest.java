@@ -168,8 +168,8 @@ class RunDetailReadTest {
     /** A review run's call is charged once, under its review: the run reads that charge, and only its own call's. */
     @Test
     void aReviewRunReadsTheChargeOfItsOwnCall() {
-        String first = queueReview("TEST-slot-1", false);
-        String second = queueReview("TEST-slot-2", false);
+        String first = queueApiReview("TEST-slot-1");
+        String second = queueApiReview("TEST-slot-2");
         chargeReview("TEST-slot-1", ChargeLine.metered(TokenType.INPUT, 100, 1_000_000));
         chargeReview("TEST-slot-2", ChargeLine.metered(TokenType.INPUT, 900, 1_000_000));
 
@@ -181,7 +181,7 @@ class RunDetailReadTest {
 
     @Test
     void aSeatReviewRunReadsItsListCostBesideAZeroCost() {
-        String runId = queueReview("TEST-slot-seat", true);
+        String runId = queueSeatReview("TEST-slot-seat");
         chargeReview("TEST-slot-seat", ChargeLine.seat(TokenType.INPUT, 100, 300L), ChargeLine.seat(TokenType.OUTPUT, 40, 200L));
 
         assertEquals(new RunSpend(0, 0, Map.of("INPUT", 100L, "OUTPUT", 40L), RunCost.of(500)), spend(runId));
@@ -202,13 +202,24 @@ class RunDetailReadTest {
 
     private static final String REVIEW = "review::TEST-spend/group/app#42";
 
-    private String queueReview(String slot, boolean seat) {
+    private String queueApiReview(String slot) {
+        return queue(reviewRow(slot));
+    }
+
+    private String queueSeatReview(String slot) {
+        return queue(reviewRow(slot).paidBySubscription());
+    }
+
+    private static FactoryRunProjection.QueuedRun reviewRow(String slot) {
         String runId = "run::github:TEST-spend/group/app:review-" + UUID.randomUUID() + ":1";
-        var row = new FactoryRunProjection.QueuedRun(runId, "codex", "TEST-detail-model", "main",
+        return new FactoryRunProjection.QueuedRun(runId, "codex", "TEST-detail-model", "main",
                 "a".repeat(40), "feature/test", "TEST-bot", null)
                 .asReviewFor(new ReviewRunBinding(REVIEW, ReviewRunBinding.Kind.REVIEW, 42, "a".repeat(40), slot, 1));
-        assertTrue(runs.queued(seat ? row.paidBySubscription() : row, null, null));
-        return runId;
+    }
+
+    private String queue(FactoryRunProjection.QueuedRun row) {
+        assertTrue(runs.queued(row, null, null));
+        return row.runId();
     }
 
     private void chargeReview(String slot, ChargeLine... lines) {
