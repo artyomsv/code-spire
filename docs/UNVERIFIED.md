@@ -33,6 +33,17 @@ evidence would settle it**.
 
 ---
 
+## Server pages (2026-12-02)
+
+- **The claim:** a page of 50 reads fast over a real table. **Why nothing catches it:** CI holds a few dozen rows, and
+  no test reads the plan the database chose for the V125 indexes. **Evidence:** `EXPLAIN ANALYZE` of the reviews and
+  runs page queries on a deployment with thousands of rows, showing an index scan.
+- **The claim:** change notices keep every open list current without flooding it. **Why nothing catches it:** the 250 ms
+  batch is proven with a held timer; no test runs a busy hour. **Evidence:** a dashboard left open during many reviews
+  at once, with its request count read from the browser.
+- **The claim:** the Completed · today tile counts from the viewer's local midnight. **Why nothing catches it:** CI runs
+  in UTC. **Evidence:** the tile read in a browser in another time zone just after its midnight.
+
 ## Seat costs on the dashboard (2026-12-02, ADR-023 amended)
 
 - **The claim:** V124 marks every earlier seat charge, and the start-up fill prices it. **Why nothing catches it:** the
