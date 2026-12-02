@@ -397,3 +397,72 @@ page; the old "newest 200" copy is gone. `RunDetail.test.tsx`: a socket open re-
   hour. CLAUDE.md: one Status bullet; the reviews list now follows a change feed like work items.
 
 - [ ] **Step 2: Commit, push, read CI** — `git commit -m "Document server pages"`. Expected: all checks green.
+
+---
+
+## Amendments after the plan review (binding: where they differ, they override the task text above)
+
+**All socket tests (Tasks 3, 4).** No snapshot means no sync point: a write right after the handshake can find no
+subscriber. Copy `work/WorkItemsSocketTest.java:75-84`: write until a first frame arrives, then assert. Rewrite all of
+`factory/RunsSocketTest.java` (snapshot equality at ~61-72 and ~132 goes). "Nothing on open" is asserted as "the first
+frame received is the one caused by our write".
+
+**Shared test database (Tasks 2, 4).** Never assert an absolute `total`, `counts` or tile. Reviews: scope each test
+with a unique `CANARY-<uuid>` in the title and filter with `q`; assert `counts` and tiles as before/after deltas. Runs:
+scope with a unique `reviewId` per test; assert `counts` as deltas.
+
+**Task 2, chip parity.** Add `ReviewChipSqlParityIT`: for every status in `KNOWN_STATUSES` × `degraded` true/false,
+plus `CANARY-unknown`, `SELECT <ReviewChip.SQL> FROM (VALUES ...) rs(status, degraded)` equals `ReviewChip.of(...)`.
+The union parse in `ReviewChipTest` strips `//` comments before it reads quoted members.
+
+**Task 2 → 3, `listSummaries`.** Task 2 adds `listPage` and keeps `listSummaries`. Add a package-private test helper
+`ReviewProjection.summaryOf(String reviewId)` (one-row summary read, the same SQL as the page's second query) and
+change the ~25 `listSummaries(false).stream().filter(...)` test sites to it (`ReviewProjectionPriorRunIT`,
+`ReviewProjectionTest`, `ReviewListSeverityCountsIT`, `ReviewListVendorBadgeTest`, `SeatCostProjectionIT`,
+`PurgedChargeIsolationIT`, `ReviewProjectionConversationFindingTest`, `ReviewArchivalTest`). Task 3 deletes
+`listSummaries` once `ReviewsResource` and `ReviewsSocket` stop calling it.
+
+**Task 2, V125.** Replace both review order indexes instead of adding a third: drop `idx_review_status_updated` (V2) and
+`review_status_live_updated` (V32); create `review_status_page_order (updated_at DESC, review_id DESC)` and
+`review_status_live_page_order (updated_at DESC, review_id DESC) WHERE archived_at IS NULL`. Keep
+`factory_run_page_order`. The id page, `total` and `counts` are separate statements; a comment says a row that moves
+between them is put right by the next notice (the spec accepts drift).
+
+**Task 3, counting broadcasts.** `CountedReviewFeed` injects a recording `ReviewChangeNotices` subclass and tests count
+`changed(reviewId)` calls, not frames, so a double broadcast still fails (`review/run/ReplyEndingBroadcastsIT.java`,
+the PR #457 guard). Only `ReviewChangeNoticesTest` checks batching. `ReviewChangeNotices` is thread-safe (`broadcast`
+runs on consumer threads): one lock around the pending set and the "scheduled" flag. Every hand-built
+`new ReviewProjection()` that reaches `broadcast` sets the `notices` field: `CountedReviewFeed.java:50`,
+`ReviewListVendorBadgeTest.java:76,99`, `factory/WorkRunChargeProof.java:39`. Delete the single-row ledger helpers
+(`latestModelFor`, `cumulativeCost`, `unpricedCallsFor`, `seatCostFor`) and the `OpenConnections` field if nothing
+else uses them.
+
+**Task 3, more tests to change.** `web/ReviewArchiveResourceTest.java:68-79` (reads `items`),
+`readmodel/SeatCostProjectionIT.java:58-67` and `readmodel/ReviewProjectionConversationFindingTest.java:477-493`
+(read the summary through `summaryOf`, not a frame), `review/run/ReplyEndingBroadcastsIT.java`,
+`readmodel/AnsweringMarksBroadcastIT.java`, `readmodel/CountedReviewFeedTest.java` (count `changed` calls).
+
+**Task 4, more tests to change.** `factory/RunResourceTest.java`: `limit=500` (lines ~172, 216, 262, 264, 280, 1062)
+becomes `limit=200`; array bodies (~174-190, 282) read `items.`; the message check at ~239 becomes the `PageParams`
+sentence. `factory/RunAgentStartedTest.java:107` reads `items`, and `:127` builds `RunFilter` with
+`new PageParams(0, 200)`.
+
+**Task 5.** `clampTo(total)`: when `total === 0 && offset > 0`, drop `page`; never call it on placeholder data
+(`isPlaceholderData`). Test: a filter that empties page 2 lands on page 1 with "0 items". `setQuery` replaces the
+history entry (Back does not walk through typing); the search box keeps local text that follows the URL on Back; `q` is
+trimmed and blank means no search. In WorkItems a filter click still closes the decision panel and history, as
+`choose` does today (`WorkItems.tsx:68`): `useListParams` takes `resetKeys: readonly string[]` dropped with `page`.
+
+**Task 6.** `reviewDetailKey` is `['review', workspace, slug, pr]` with `pr` a **string** (`api.ts:422`); tests use
+`'7'`. Match from the key forward (`review::${ws}/${slug}#${pr}`); never parse an id (a GitLab workspace holds `/`).
+`noticeLive` takes `(client, { queryKey })`. On open re-read `reviewKeys.lists()`, `['review']` and `['review-runs']`,
+not `['reviews']` (that would re-read the sample). Move the chip rules guarded by `render.checks.test.tsx`,
+`render.degraded.test.tsx`, `render.refused.test.tsx` into `ReviewChipTest` cases and drop those imports. Also update
+`components/PromptsSettings.test.tsx:157` (spies `fetchReviews`).
+
+**Task 7.** Status options are **not** labelled with counts (counts ignore `kind`, so a label could disagree with the
+rows). `counts` stays in the answer. `components/RunDetail.test.tsx:15` mocks `getRuns` with a page.
+
+**Task 8, more docs.** `README.md:52`, `spire-ui/README.md`, the javadoc of `ReviewSummary.java:6`, `ReviewsSocket`
+and `archiveReview` (`ReviewProjection.java:1207-1210`). HISTORY notes the Work items page ceiling rising from 100 to
+200, and `observed` now counted under Closed.
