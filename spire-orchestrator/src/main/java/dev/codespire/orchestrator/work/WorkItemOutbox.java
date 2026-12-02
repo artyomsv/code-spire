@@ -22,7 +22,7 @@ public class WorkItemOutbox {
     @Inject @Channel("work-events-out") Emitter<String> emitter;
     private record Pending(UUID id, String item, byte[] payload) {}
 
-    @Scheduled(every="${spire.work-outbox-interval:2s}", concurrentExecution=Scheduled.ConcurrentExecution.SKIP,skipExecutionIf=Scheduled.ApplicationNotRunning.class)
+    @Scheduled(every="${spire.work-outbox-interval:2s}", concurrentExecution=Scheduled.ConcurrentExecution.SKIP)
     public void publish() {
         List<Pending> pending = new ArrayList<>();
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
