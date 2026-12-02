@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Runs, { isRunUnfinished, runStatusLabel, runStatusPill } from './Runs';
 import * as api from '../api';
 import type { RunListEntry } from '../api';
-import { RunSocket } from '../test/liveRuns';
+import { RunSocket, runPage } from '../test/liveRuns';
 import { queryWrapper } from '../test/queryWrapper';
 
 beforeEach(() => {
@@ -81,10 +81,10 @@ describe('what came of proposing the branch', () => {
   });
 });
 
-function show(rows: RunListEntry[]) {
-  vi.spyOn(api, 'getRuns').mockResolvedValue(rows);
+function show(rows: RunListEntry[], url = '/', page: Partial<api.RunPage> = {}) {
+  vi.spyOn(api, 'getRuns').mockResolvedValue(runPage(rows, page));
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[url]}>
       <Runs />
     </MemoryRouter>,
     { wrapper: queryWrapper() },
@@ -100,64 +100,55 @@ describe('the runs screen', () => {
     expect(within(row).queryByText('Succeeded')).toBeNull();
     expect(isRunUnfinished(held.status)).toBe(false);
     fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'awaiting_delivery' } });
-    expect(screen.getByTitle(held.runId)).toBeInTheDocument();
+    expect(await screen.findByTitle(held.runId)).toBeInTheDocument();
   });
-  it('discloses the filter window when the only matching run is older than the newest 200', async () => {
-    const allRuns = Array.from({ length: 300 }, (_, index) => run({
-      runId: `TEST-run-${index}`, status: index === 249 ? 'cancelled' : 'succeeded',
-      startedAt: new Date(Date.UTC(2026, 8, 11, 0, 0, 300 - index)).toISOString(),
-    }));
-    show(allRuns.slice(0, 200)); // The unfiltered REST/socket window excludes the cancelled run.
-    await screen.findByTitle('TEST-run-0');
-    expect(screen.getByText('Filters apply to the newest 200 runs.')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'cancelled' } });
-    expect(screen.getByText('No matching runs in the newest 200')).toBeInTheDocument();
-    expect(screen.queryByText('No matching runs', { exact: true })).toBeNull();
-    RunSocket.push(allRuns[249]);
-    expect(screen.queryByTitle('TEST-run-249')).toBeNull();
-    RunSocket.push({ ...allRuns[0], status: 'cancelled' });
-    expect(screen.getByTitle('TEST-run-0')).toBeInTheDocument();
-    expect(api.getRuns).toHaveBeenCalledTimes(1);
-  });
-
-  it('shows a run that changes into the selected status without another fetch', async () => {
-    const queued = run({ status: 'queued', agentStartedAt: null, endedAt: null });
-    show([queued]);
-    await screen.findByTitle(queued.runId);
-    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'running' } });
-    expect(screen.queryByTitle(queued.runId)).toBeNull();
-    RunSocket.push({ ...queued, status: 'running' });
-    const row = screen.getByTitle(queued.runId).closest('tr') as HTMLElement;
-    expect(within(row).getByText('Running')).toBeInTheDocument();
-    expect(api.getRuns).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps nonmatching pushed kinds and statuses hidden', async () => {
-    show([run()]);
+  it('asks the server for the first page of a status it is moved to', async () => {
+    show([run()], '/?page=2', { total: 60, offset: 50 });
     await screen.findByTitle(run().runId);
-    fireEvent.change(screen.getByLabelText('Kind'), { target: { value: 'FIX' } });
-    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'running' } });
-    RunSocket.push(run({ runId: 'build', status: 'running' }));
-    RunSocket.push(run({ runId: 'fix', kind: 'FIX', status: 'queued' }));
-    expect(screen.queryByRole('table')).toBeNull();
-    RunSocket.push(run({ runId: 'fix', kind: 'FIX', status: 'running' }));
-    expect(screen.getByTitle('fix')).toBeInTheDocument();
-    expect(screen.queryByTitle('build')).toBeNull();
-    RunSocket.push(run({ runId: 'fix', kind: 'FIX', status: 'succeeded' }));
-    expect(screen.queryByTitle('fix')).toBeNull();
-    expect(api.getRuns).toHaveBeenCalledTimes(1);
+
+    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'failed' } });
+
+    await waitFor(() => expect(api.getRuns).toHaveBeenLastCalledWith({ status: 'failed', kind: '', offset: 0, limit: 50 }));
   });
 
-  it('updates a visible runs status, spend and proposal from pushes', async () => {
+  it('asks the server for the first page of a kind it is moved to', async () => {
+    show([run()], '/?page=2', { total: 60, offset: 50 });
+    await screen.findByTitle(run().runId);
+
+    fireEvent.change(screen.getByLabelText('Kind'), { target: { value: 'FIX' } });
+
+    await waitFor(() => expect(api.getRuns).toHaveBeenLastCalledWith({ status: '', kind: 'FIX', offset: 0, limit: 50 }));
+  });
+
+  it('says which runs of how many the page shows', async () => {
+    const rows = Array.from({ length: 50 }, (_, index) => run({ runId: `TEST-run-${index}` }));
+    show(rows, '/?page=2', { total: 120, offset: 50 });
+
+    expect(await screen.findByText('51–100 of 120')).toBeInTheDocument();
+    expect(api.getRuns).toHaveBeenCalledWith({ status: '', kind: '', offset: 50, limit: 50 });
+    expect(screen.queryByText(/newest 200/)).toBeNull();
+  });
+
+  // The server decides which page a changed run lands on, so any row re-reads the page, on it or not.
+  it('re-reads the page on every pushed row and every open', async () => {
     const queued = run({ status: 'queued', endedAt: null, cost: { millicents: null } });
     show([queued]);
     await screen.findByTitle(queued.runId);
-    RunSocket.push({ ...queued, status: 'succeeded', cost: { millicents: 7000 }, prUrl: 'https://example.invalid/pr/42' });
-    const row = screen.getByTitle(queued.runId).closest('tr') as HTMLElement;
+    vi.mocked(api.getRuns).mockResolvedValue(runPage([{ ...queued, status: 'succeeded', cost: { millicents: 7000 } }]));
+
+    RunSocket.push(run({ runId: 'TEST-elsewhere' }));
+
+    const row = (await screen.findByText('$0.070')).closest('tr') as HTMLElement;
     expect(within(row).getByText('Succeeded')).toBeInTheDocument();
-    expect(within(row).getByText('$0.070')).toBeInTheDocument();
-    expect(within(row).getByRole('link', { name: '#42' })).toHaveAttribute('href', 'https://example.invalid/pr/42');
-    expect(api.getRuns).toHaveBeenCalledTimes(1);
+    expect(api.getRuns).toHaveBeenCalledTimes(2);
+    RunSocket.open();
+    await waitFor(() => expect(api.getRuns).toHaveBeenCalledTimes(3));
+  });
+
+  it('says no run matches when a filter selects none', async () => {
+    show([], '/?filter=cancelled');
+
+    expect(await screen.findByText('No matching runs')).toBeInTheDocument();
   });
 
   it('labels queue time honestly and includes queue wait in duration', async () => {

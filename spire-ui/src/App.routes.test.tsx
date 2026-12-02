@@ -4,7 +4,7 @@ import { MemoryRouter, useLocation } from 'react-router';
 import App from './App';
 import { queryWrapper } from './test/queryWrapper';
 import { RETURN_ROUTE_KEY } from './auth';
-import { runView } from './test/liveRuns';
+import { runPage, runView } from './test/liveRuns';
 import { reviewPage } from './test/reviewPage';
 import type { WorkItemDetail } from './api';
 
@@ -105,6 +105,7 @@ function payloadFor(url: string): unknown {
     reason: 'TEST-specification required', profile: null, ignoredLabels: [], events: [],
     effectiveModes: {}, admittedModes: {}, policyReason: 'no_eligible_label', ceiling: null, appliedLabels: [] } satisfies WorkItemDetail;
   if (url === `/api/runs/${encodeURIComponent(runView().runId)}`) return runView();
+  if (/\/api\/runs(\?|$)/.test(url)) return runPage([]);
   if (/\/api\/me$/.test(url)) return session;
   // The worker owns /wk — its own prefix, so its session cookie never reaches the other services.
   if (/\/wk\/review-context\//.test(url)) {

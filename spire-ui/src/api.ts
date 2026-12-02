@@ -1393,8 +1393,33 @@ export interface RunFilter {
   status?: string;
   kind?: string;
   reviewId?: string;
+  /** The first run of the page, counted from 0. */
+  offset?: number;
   limit?: number;
 }
+
+/** One page of the runs list. `counts` holds runs per status over every run, whatever the filter. */
+export interface RunPage {
+  items: RunListEntry[];
+  /** Runs the filter selects, on every page together. */
+  total: number;
+  offset: number;
+  limit: number;
+  counts: Record<string, number>;
+}
+
+/** What one runs-list page is read for; an empty string is no filter. */
+export interface RunPageParams {
+  status: string;
+  kind: string;
+  offset: number;
+}
+
+/** Every runs-list page. */
+export const runKeys = {
+  lists: () => ['runs', 'list'] as const,
+  list: (params: RunPageParams) => ['runs', 'list', params] as const,
+};
 
 export interface RunSpend {
   priced: number;
@@ -1452,14 +1477,15 @@ export async function getRunTranscript(runId: string): Promise<RunEvent[]> {
 export const runsForReviewKey = (reviewId: string) => ['review-runs', reviewId] as const;
 
 /**
- * The runs list. Filters are omitted when blank rather than sent empty — the server treats an
+ * One page of the runs list, newest first. Filters are omitted when blank rather than sent empty — the server treats an
  * empty parameter as absent, and sending one anyway makes a cleared field look like a filter.
  */
-export async function getRuns(filter: RunFilter = {}): Promise<RunListEntry[]> {
+export async function getRuns(filter: RunFilter = {}): Promise<RunPage> {
   const query = new URLSearchParams();
   if (filter.status) query.set('status', filter.status);
   if (filter.kind) query.set('kind', filter.kind);
   if (filter.reviewId) query.set('reviewId', filter.reviewId);
+  if (filter.offset) query.set('offset', String(filter.offset));
   if (filter.limit) query.set('limit', String(filter.limit));
   const suffix = query.toString();
   const res = await apiFetch(`/api/runs${suffix ? `?${suffix}` : ''}`);

@@ -18,7 +18,8 @@ export default function HarnessRunLink({ reviewId }: Props) {
   // The server lists a review's runs newest first, so the first review-round run is the current round's. A fix run of
   // the same review is not the review's own run. An answer that is not a list shows nothing: this link must never take
   // the review page down with it.
-  const runs = Array.isArray(read.data) ? read.data : [];
+  const items = read.data?.items;
+  const runs = Array.isArray(items) ? items : [];
   const run = runs.find(candidate => isReviewRoundKind(candidate.kind));
   if (!run) return null;
   return <p className="posted-as">

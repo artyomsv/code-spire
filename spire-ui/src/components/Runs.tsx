@@ -1,7 +1,9 @@
-import { useState } from 'react';
-import { Link } from 'react-router';
+import { useEffect } from 'react';
+import { Link, useSearchParams } from 'react-router';
 import type { RunListEntry, RunStatus } from '../api';
-import { MAX_LIVE_RUNS, useLiveRuns } from '../useLiveRuns';
+import { useListParams } from '../hooks/useListParams';
+import { useRunsPage } from '../useRunsPage';
+import Pager from './Pager';
 import { runCost } from '../costDisplay';
 import CostText from './CostText';
 import { formatEventTime } from '../format';
@@ -168,12 +170,32 @@ function ReviewCell({ reviewId }: { reviewId: string | null }) {
   const path = reviewPath(reviewId);
   return path ? <Link to={path}>{reviewId}</Link> : <span className="mono">{reviewId}</span>;
 }
-export default function Runs() {
-  const { runs: liveRuns, loading, error } = useLiveRuns();
-  const [kind, setKind] = useState('');
-  const [status, setStatus] = useState('');
+/** The status choices the URL may name; '' is every status. */
+const STATUS_FILTERS = ['', ...Object.keys(STATUS)] as const;
 
-  const runs = liveRuns.filter((run) => (!kind || run.kind === kind) && (!status || run.status === status));
+/** The kind choice, kept in the URL beside the status; a new kind starts at page 1. */
+function useKindParam(): [string, (kind: string) => void] {
+  const [params, setParams] = useSearchParams();
+  const setKind = (kind: string) => {
+    const next = new URLSearchParams(params);
+    if (kind) next.set('kind', kind);
+    else next.delete('kind');
+    next.delete('page');
+    setParams(next);
+  };
+  return [params.get('kind') ?? '', setKind];
+}
+
+export default function Runs() {
+  const list = useListParams<string>({ filters: STATUS_FILTERS, fallback: '' });
+  const [kind, setKind] = useKindParam();
+  const status = list.filter;
+  const { page, settledTotal, loading, error } = useRunsPage({ status, kind, offset: list.offset });
+  // A page left past the end (its last runs were filtered away) moves back onto the list.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (settledTotal !== undefined) list.clampTo(settledTotal); }, [settledTotal]);
+
+  const runs = page?.items ?? [];
 
   return (
     <div className="content">
@@ -181,7 +203,6 @@ export default function Runs() {
         <div className="prov-head">
           <h2 className="prov-title">Runs</h2>
           <div className="prov-actions">
-            <span className="prov-sub">Filters apply to the newest {MAX_LIVE_RUNS} runs.</span>
             <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Kind">
               <option value="">All kinds</option>
               <option value="FIX">Fix</option>
@@ -192,7 +213,7 @@ export default function Runs() {
                 </option>
               ))}
             </select>
-            <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status">
+            <select value={status} onChange={(e) => list.setFilter(e.target.value)} aria-label="Status">
               <option value="">All statuses</option>
               {Object.keys(STATUS).map((value) => (
                 <option key={value} value={value}>
@@ -215,7 +236,7 @@ export default function Runs() {
 
         {!loading && !error && runs.length === 0 && (
           <div className="wh-empty">
-            <div className="wh-empty-title">{kind || status ? `No matching runs in the newest ${MAX_LIVE_RUNS}` : 'No runs yet'}</div>
+            <div className="wh-empty-title">{kind || status ? 'No matching runs' : 'No runs yet'}</div>
             <p className="wh-empty-text">
               A run appears here once one is dispatched — from a <code>/fix</code> comment on a
               review, or from the runs API.
@@ -277,6 +298,7 @@ export default function Runs() {
             </tbody>
           </table>
         )}
+        {page && !error && <Pager offset={page.offset} limit={page.limit} total={page.total} shown={runs.length} onOffset={list.setOffset} />}
       </div>
     </div>
   );

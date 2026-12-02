@@ -8,6 +8,7 @@ import * as api from '../api';
 import type { ReviewDetail as ReviewDetailData } from '../api';
 import { renderWithQuery } from '../test/queryWrapper';
 import { FakeSocket } from '../test/fakeSocket';
+import { runPage } from '../test/liveRuns';
 import { useReviewChanges } from '../useReviewChanges';
 
 const review: ReviewDetailData = {
@@ -77,7 +78,7 @@ describe('ReviewDetail reads', () => {
     vi.spyOn(api, 'fetchReviewContext').mockResolvedValue({ items: [], contributingSources: [], missingSources: [] });
     vi.spyOn(api, 'fetchPrDescription').mockResolvedValue(null);
     vi.spyOn(api, 'fetchReviewDetail').mockResolvedValue(review);
-    vi.spyOn(api, 'getRuns').mockResolvedValue([]);
+    vi.spyOn(api, 'getRuns').mockResolvedValue(runPage([]));
     FakeSocket.sockets = [];
     vi.stubGlobal('WebSocket', FakeSocket);
   });

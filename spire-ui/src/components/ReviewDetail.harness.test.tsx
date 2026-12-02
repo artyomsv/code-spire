@@ -5,7 +5,7 @@ import ReviewDetail from './ReviewDetail';
 import * as api from '../api';
 import type { ReviewDetail as ReviewDetailData } from '../api';
 import { renderWithQuery } from '../test/queryWrapper';
-import { runRow } from '../test/liveRuns';
+import { runPage, runRow } from '../test/liveRuns';
 import { FakeSocket } from '../test/fakeSocket';
 import { useReviewChanges } from '../useReviewChanges';
 
@@ -85,7 +85,7 @@ describe('ReviewDetail harness run', () => {
     vi.spyOn(api, 'fetchReviewContext').mockResolvedValue({ items: [], contributingSources: [], missingSources: [] });
     vi.spyOn(api, 'fetchPrDescription').mockResolvedValue(null);
     vi.spyOn(api, 'fetchReviewDetail').mockResolvedValue(review);
-    vi.spyOn(api, 'getRuns').mockResolvedValue([]);
+    vi.spyOn(api, 'getRuns').mockResolvedValue(runPage([]));
     FakeSocket.sockets = [];
     vi.stubGlobal('WebSocket', FakeSocket);
   });
@@ -94,7 +94,7 @@ describe('ReviewDetail harness run', () => {
   it('re-reads the run link on a notice that names the review', async () => {
     renderPage();
     await waitFor(() => expect(api.getRuns).toHaveBeenCalledTimes(1));
-    vi.mocked(api.getRuns).mockResolvedValue([runRow({ runId: HARNESS_RUN, kind: 'REVIEW', status: 'running', reviewId: review.id })]);
+    vi.mocked(api.getRuns).mockResolvedValue(runPage([runRow({ runId: HARNESS_RUN, kind: 'REVIEW', status: 'running', reviewId: review.id })]));
 
     FakeSocket.push({ changed: [review.id] });
 
@@ -102,7 +102,7 @@ describe('ReviewDetail harness run', () => {
   });
 
   it('the review page links its harness run', async () => {
-    vi.mocked(api.getRuns).mockResolvedValue([runRow({ runId: HARNESS_RUN, kind: 'REVIEW', status: 'running', reviewId: review.id })]);
+    vi.mocked(api.getRuns).mockResolvedValue(runPage([runRow({ runId: HARNESS_RUN, kind: 'REVIEW', status: 'running', reviewId: review.id })]));
 
     renderPage();
 
@@ -120,7 +120,7 @@ describe('ReviewDetail harness run', () => {
 
   /** Harness reviews, step 6: a re-review runs as one RECONCILE run, and the page links it too. */
   it("the review page links a re-review's run", async () => {
-    vi.mocked(api.getRuns).mockResolvedValue([runRow({ runId: RECONCILE_RUN, kind: 'RECONCILE', status: 'running', reviewId: review.id })]);
+    vi.mocked(api.getRuns).mockResolvedValue(runPage([runRow({ runId: RECONCILE_RUN, kind: 'RECONCILE', status: 'running', reviewId: review.id })]));
 
     renderPage();
 
@@ -131,10 +131,10 @@ describe('ReviewDetail harness run', () => {
 
   /** The server lists a review's runs newest first, so the first review-round run is the current round's. */
   it('the review page links the newest review run', async () => {
-    vi.mocked(api.getRuns).mockResolvedValue([
+    vi.mocked(api.getRuns).mockResolvedValue(runPage([
       runRow({ runId: RECONCILE_RUN, kind: 'RECONCILE', status: 'running', reviewId: review.id, startedAt: '2026-08-02T00:00:00Z' }),
       runRow({ runId: HARNESS_RUN, kind: 'REVIEW', status: 'succeeded', reviewId: review.id, startedAt: '2026-08-01T00:00:00Z' }),
-    ]);
+    ]));
 
     renderPage();
 
@@ -144,7 +144,7 @@ describe('ReviewDetail harness run', () => {
 
   /** A fix run of the same review is not the review's own run: it is never linked as one. */
   it('a fix run of the same review is never linked', async () => {
-    vi.mocked(api.getRuns).mockResolvedValue([runRow({ runId: FIX_RUN, kind: 'FIX', status: 'running', reviewId: review.id })]);
+    vi.mocked(api.getRuns).mockResolvedValue(runPage([runRow({ runId: FIX_RUN, kind: 'FIX', status: 'running', reviewId: review.id })]));
 
     renderPage();
 
