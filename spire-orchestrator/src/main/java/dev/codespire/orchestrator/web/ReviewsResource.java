@@ -16,9 +16,13 @@ import dev.codespire.orchestrator.provider.ReviewProviderResolver;
 import dev.codespire.orchestrator.provider.ScmProvider;
 import dev.codespire.orchestrator.readmodel.ReviewDetail;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
-import dev.codespire.orchestrator.readmodel.ReviewSummary;
+import dev.codespire.orchestrator.readmodel.ReviewChip;
+import dev.codespire.orchestrator.readmodel.ReviewListQuery;
+import dev.codespire.orchestrator.readmodel.ReviewPage;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
+import jakarta.ws.rs.BadRequestException;
+import jakarta.ws.rs.BeanParam;
 import jakarta.ws.rs.ClientErrorException;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DefaultValue;
@@ -35,6 +39,10 @@ import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Map;
 
@@ -63,9 +71,62 @@ public class ReviewsResource {
     ProviderClients clients;
 
     @GET
-    public List<ReviewSummary> list(@QueryParam("includeArchived") @DefaultValue("false")
-                                    boolean includeArchived) {
-        return projection.listSummaries(includeArchived);
+    public ReviewPage list(@BeanParam ReviewListParams params) {
+        return projection.listPage(params.query());
+    }
+
+    /** What a page of the reviews list is asked with. */
+    public static class ReviewListParams {
+
+        static final String FILTER_REFUSAL = "Use the filter all, reviewing, completed, failed or closed";
+        static final String DAY_REFUSAL = "Give todayFrom as an ISO-8601 instant, such as 2026-12-02T00:00:00Z";
+
+        @QueryParam("offset")
+        String offset;
+
+        @QueryParam("limit")
+        String limit;
+
+        /** A chip's id, or {@code all}. */
+        @QueryParam("filter")
+        String filter;
+
+        @QueryParam("q")
+        String search;
+
+        @QueryParam("includeArchived")
+        @DefaultValue("false")
+        boolean includeArchived;
+
+        /** The start of the viewer's day, for the "completed today" tile; the start of the UTC day when absent. */
+        @QueryParam("todayFrom")
+        String todayFrom;
+
+        ReviewListQuery query() {
+            return new ReviewListQuery(PageParams.parse(offset, limit), chip(), search, includeArchived, dayStart());
+        }
+
+        private ReviewChip chip() {
+            if (filter == null || filter.isBlank() || ReviewChip.ALL.equals(filter)) {
+                return null;
+            }
+            return ReviewChip.byId(filter).orElseThrow(() -> refused(FILTER_REFUSAL));
+        }
+
+        private Instant dayStart() {
+            if (todayFrom == null || todayFrom.isBlank()) {
+                return LocalDate.now(ZoneOffset.UTC).atStartOfDay(ZoneOffset.UTC).toInstant();
+            }
+            try {
+                return Instant.parse(todayFrom);
+            } catch (DateTimeParseException notAnInstant) {
+                throw refused(DAY_REFUSAL);
+            }
+        }
+
+        private static BadRequestException refused(String sentence) {
+            return new BadRequestException(Response.status(Response.Status.BAD_REQUEST).entity(sentence).build());
+        }
     }
 
     /**

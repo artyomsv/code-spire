@@ -1,7 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { ReviewStatus } from './api';
-import { matchesChip, needsAttention } from './components/ReviewsFilters';
 import { findCell, miniPipeline } from './components/ReviewRowCells';
 import { outcomeBadge, STATUS_LABEL } from './render';
 
@@ -30,14 +29,4 @@ describe('review statuses of "Start review: after checks finish"', () => {
     expect(renderToStaticMarkup(findCell({ status, findings: 0 }))).toContain('—');
   });
 
-  it('puts a waiting review under Reviewing and a skipped one under Closed, neither under Needs attention', () => {
-    expect(matchesChip('waiting_for_checks', 'reviewing')).toBe(true);
-    expect(matchesChip('skipped', 'closed')).toBe(true);
-    for (const status of NEW_STATUSES) {
-      expect(needsAttention(status)).toBe(false);
-      expect(matchesChip(status, 'completed')).toBe(false);
-    }
-    expect(matchesChip('waiting_for_checks', 'closed')).toBe(false);
-    expect(matchesChip('skipped', 'reviewing')).toBe(false);
-  });
 });

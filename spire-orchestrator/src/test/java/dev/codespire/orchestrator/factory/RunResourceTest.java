@@ -169,10 +169,10 @@ class RunResourceTest {
         String build = registeredRun();
         String fix = registeredFixRun("review::TEST-acme/app#900");
 
-        given().when().get("/api/runs?kind=FIX&limit=500")
+        given().when().get("/api/runs?kind=FIX&limit=200")
                 .then().statusCode(200)
-                .body("runId", hasItem(fix))
-                .body("runId", not(hasItem(build)));
+                .body("items.runId", hasItem(fix))
+                .body("items.runId", not(hasItem(build)));
     }
 
     /** And the review join is what the whole task exists for, so it is asserted by value. */
@@ -184,10 +184,10 @@ class RunResourceTest {
 
         given().when().get("/api/runs?reviewId=" + reviewId)
                 .then().statusCode(200)
-                .body("runId", hasItem(fix))
-                .body("size()", equalTo(1))
-                .body("[0].reviewId", equalTo(reviewId))
-                .body("[0].kind", equalTo("FIX"));
+                .body("items.runId", hasItem(fix))
+                .body("items.size()", equalTo(1))
+                .body("items[0].reviewId", equalTo(reviewId))
+                .body("items[0].kind", equalTo("FIX"));
     }
 
     /**
@@ -213,8 +213,8 @@ class RunResourceTest {
     void aBlankFilterIsAbsentRatherThanAFilterMatchingNothing() {
         String run = registeredRun();
 
-        given().when().get("/api/runs?status=&kind=&reviewId=&limit=500")
-                .then().statusCode(200).body("runId", hasItem(run));
+        given().when().get("/api/runs?status=&kind=&reviewId=&limit=200")
+                .then().statusCode(200).body("items.runId", hasItem(run));
     }
 
     /** A page of nothing can only answer empty, so it is a caller bug rather than a page. */
@@ -236,16 +236,15 @@ class RunResourceTest {
     @TestSecurity(user = "op", roles = "spire-admin")
     void aLimitThatIsNotANumberIsRefusedRatherThanReportedAsAMissingEndpoint() {
         given().when().get("/api/runs?limit=abc")
-                .then().statusCode(400).body(containsString("must be a number"));
+                .then().statusCode(400).body(containsString("a limit from 1 to 200"));
     }
 
-    /** A limit above the ceiling is CLAMPED, which is a different answer from refusing it. */
+    /** A limit above the ceiling every list shares is refused: a clamp would hide the caller's mistake. */
     @Test
     @TestSecurity(user = "op", roles = "spire-admin")
-    void anOversizedPageIsClampedRatherThanRefused() {
-        registeredRun();
-
-        given().when().get("/api/runs?limit=100000").then().statusCode(200);
+    void anOversizedPageIsRefused() {
+        given().when().get("/api/runs?limit=201").then().statusCode(400);
+        given().when().get("/api/runs?offset=-1").then().statusCode(400);
     }
 
     /**
@@ -259,10 +258,10 @@ class RunResourceTest {
     void bothFiltersAcceptEitherCase() {
         String run = registeredRun();
 
-        given().when().get("/api/runs?status=QUEUED&limit=500")
-                .then().statusCode(200).body("runId", hasItem(run));
-        given().when().get("/api/runs?kind=build&limit=500")
-                .then().statusCode(200).body("runId", hasItem(run));
+        given().when().get("/api/runs?status=QUEUED&limit=200")
+                .then().statusCode(200).body("items.runId", hasItem(run));
+        given().when().get("/api/runs?kind=build&limit=200")
+                .then().statusCode(200).body("items.runId", hasItem(run));
     }
 
     /**
@@ -277,9 +276,9 @@ class RunResourceTest {
     void anUnchargedRunReportsNoCostRatherThanZero() {
         String run = registeredRun();
 
-        given().when().get("/api/runs?limit=500")
+        given().when().get("/api/runs?limit=200")
                 .then().statusCode(200)
-                .body("find { it.runId == '" + run + "' }.cost.millicents", nullValue());
+                .body("items.find { it.runId == '" + run + "' }.cost.millicents", nullValue());
     }
 
     /** A run row this suite owns, written straight to the projection rather than dispatched. */
@@ -1059,8 +1058,8 @@ class RunResourceTest {
     void aViewerMayListRunsJustAsTheyMayReadOne() {
         String run = registeredRun();
 
-        given().when().get("/api/runs?limit=500")
-                .then().statusCode(200).body("runId", hasItem(run));
+        given().when().get("/api/runs?limit=200")
+                .then().statusCode(200).body("items.runId", hasItem(run));
         given().when().get("/api/runs/" + run).then().statusCode(200);
     }
 

@@ -3,7 +3,7 @@ import { Link, MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as api from '../api';
 import * as auth from '../auth';
-import { RunSocket, runView } from '../test/liveRuns';
+import { RunSocket, runPage, runView } from '../test/liveRuns';
 import { queryWrapper } from '../test/queryWrapper';
 import RunDetail from './RunDetail';
 import Runs from './Runs';
@@ -12,7 +12,7 @@ beforeEach(() => {
   RunSocket.sockets = [];
   vi.stubGlobal('WebSocket', RunSocket);
   vi.spyOn(api, 'getRun').mockResolvedValue(runView());
-  vi.spyOn(api, 'getRuns').mockResolvedValue([runView()]);
+  vi.spyOn(api, 'getRuns').mockResolvedValue(runPage([runView()]));
   vi.spyOn(api, 'getRunTranscript').mockResolvedValue([]);
   vi.spyOn(auth, 'isLeavingForAuth').mockReturnValue(false);
   vi.spyOn(auth, 'fetchMe').mockResolvedValue(null);
@@ -58,7 +58,7 @@ it('does not decode an already-decoded literal percent sequence a second time', 
 it('reports an unknown id as no such run', async () => {
   show();
   vi.mocked(api.getRun).mockResolvedValue(null);
-  pushRun([]);
+  pushRun(runView());
   expect(await screen.findByText('No such run')).toBeInTheDocument();
 });
 
@@ -186,10 +186,12 @@ it('refetches exactly once for this runs push and never for another run', async 
   expect(RunSocket.sockets.filter((socket) => socket.url.endsWith('/api/ws/runs'))).toHaveLength(1);
 });
 
-it('refreshes a historic run on a reconnect snapshot even when absent from the newest page', async () => {
+// The feed sends nothing on open, and a socket that was down missed its rows: every open re-reads the run.
+it('re-reads the run on every socket open', async () => {
   show();
   await loaded();
-  pushRun([]);
+  const socket = [...RunSocket.sockets].reverse().find((candidate) => candidate.url.endsWith('/api/ws/runs'));
+  act(() => socket?.onopen?.());
   await waitFor(() => expect(api.getRun).toHaveBeenCalledTimes(2));
 });
 

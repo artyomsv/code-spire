@@ -1,6 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
-import type { ReviewSummary } from '../api';
+import { fetchReviewPage, reviewKeys, type ReviewPageParams, type ReviewSummary } from '../api';
+import { isLeavingForAuth } from '../auth';
+import { PAGE_SIZE, useDebounced, useListParams } from '../hooks/useListParams';
 import { ago, archivedBadge, CopyableValue, llmIcon, providerLabel, shortSha } from '../render';
 import { PrStateIcon, ProviderIcon } from './ReviewIcons';
 import { findCell, miniPipeline } from './ReviewRowCells';
@@ -8,34 +11,41 @@ import { listStatusCell } from './ReviewStatusIcon';
 import RowFocusSummary from './RowFocusSummary';
 import { reviewCost } from '../costDisplay';
 import CostText from './CostText';
-import ReviewsFilters, { matchesChip, needsAttention as wantsAttention, type ChipFilter } from './ReviewsFilters';
+import Pager from './Pager';
+import ReviewsFilters, { CHIP_IDS } from './ReviewsFilters';
 
-function isSameDay(iso: string, now: number): boolean {
-  const d = new Date(Date.parse(iso));
-  const n = new Date(now);
-  return d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate();
+const NO_ROWS: ReviewSummary[] = [];
+const NO_COUNTS = { all: 0, reviewing: 0, completed: 0, failed: 0, closed: 0 };
+
+/** The viewer's local midnight of the day `now` falls in, as an instant: where the Completed · today tile starts. */
+function startOfDay(now: number): string {
+  const day = new Date(now);
+  day.setHours(0, 0, 0, 0);
+  return day.toISOString();
 }
 
-interface Props {
-  reviews: ReviewSummary[];
-  loading: boolean;
-  error: string | null;
-  showArchived: boolean;
-  /**
-   * Reported upward rather than handled here: this list never fetches — it renders the rows it is
-   * given — and including archived rows is a different request, not a different filter over the
-   * same ones. The state belongs where the fetch is.
-   */
-  onShowArchivedChange: (show: boolean) => void;
+/** The search box's text, sent once typing pauses; a URL change (Back, a shared link) puts its search in the box. */
+function useSearchText(q: string, setQuery: (q: string) => void) {
+  const [text, setText] = useState(q);
+  const settled = useDebounced(text, 300);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- setQuery is a new function each render; the text decides
+  useEffect(() => { if (settled.trim() !== q) setQuery(settled); }, [settled]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- only a URL change that the box did not make moves the box
+  useEffect(() => { if (q !== settled.trim()) setText(q); }, [q]);
+  return [text, setText] as const;
 }
 
-export default function ReviewsList({ reviews, loading, error, showArchived, onShowArchivedChange }: Props) {
+/**
+ * The reviews list: one page at a time from the server, which filters, searches, counts and sums the tiles. The
+ * chip, the search, the page and Show archived live in the URL. A change notice re-reads the page
+ * (`useReviewChanges`, mounted in `App`).
+ */
+export default function ReviewsList() {
   const navigate = useNavigate();
-  const [filter, setFilter] = useState<ChipFilter>('all');
-  const [query, setQuery] = useState('');
+  const list = useListParams({ filters: CHIP_IDS, fallback: 'all' });
+  const [text, setText] = useSearchText(list.q, list.setQuery);
 
-  // Gentle "live" feel: tick `now` each second so relative times keep ticking.
-  // Kept as state (not Date.now() per render) so the memos below stay effective.
+  // Tick `now` each second so relative times keep ticking, and so "today" moves on at midnight.
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -43,51 +53,28 @@ export default function ReviewsList({ reviews, loading, error, showArchived, onS
     return () => clearInterval(t);
   }, []);
 
-  const summary = useMemo(() => {
-    const inFlight = reviews.filter((r) => r.status === 'reviewing').length;
-    // Through the same predicate as the chip: a run that produced nothing did not review anything
-    // today, and counting it here while the Completed chip excludes it makes one tile disagree with
-    // the chip directly beneath it.
-    const completedToday = reviews.filter(
-      (r) => matchesChip(r.status, 'completed', r.degraded) && isSameDay(r.updatedAt, now),
-    ).length;
-    const needsAttention = reviews.filter((r) => wantsAttention(r.status, r.degraded)).length;
-    return { inFlight, completedToday, needsAttention };
-  }, [reviews, now]);
+  const params: ReviewPageParams = {
+    offset: list.offset,
+    limit: PAGE_SIZE,
+    filter: list.filter,
+    q: list.q,
+    includeArchived: list.archived,
+    todayFrom: startOfDay(now),
+  };
+  // Keyed on everything it answers, so a read for another page can never land here; the old rows stay on screen
+  // while the next page is read.
+  const read = useQuery({ queryKey: reviewKeys.list(params), queryFn: () => fetchReviewPage(params), placeholderData: keepPreviousData });
+  const page = read.data;
+  const settledTotal = page && !read.isPlaceholderData ? page.total : undefined;
+  // A page left past the end (its last rows closed or were filtered away) moves back onto the list.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (settledTotal !== undefined) list.clampTo(settledTotal); }, [settledTotal]);
 
-  /**
-   * Every count goes through {@link matchesChip}, the same predicate the rows are filtered by.
-   *
-   * <p>They used to be independent one-liners, and they drifted the moment a status stopped mapping
-   * to exactly one chip: a degraded review is `completed` but answers to Needs attention, so it was
-   * counted by both and the chips summed to more rows than the list held.
-   */
-  const chipCounts = useMemo<Record<ChipFilter, number>>(() => {
-    const count = (f: ChipFilter) => reviews.filter((r) => matchesChip(r.status, f, r.degraded)).length;
-    return {
-      all: count('all'),
-      reviewing: count('reviewing'),
-      completed: count('completed'),
-      failed: count('failed'),
-      closed: count('closed'),
-    };
-  }, [reviews]);
-
-  const rows = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return reviews.filter((r) => {
-      if (!matchesChip(r.status, filter, r.degraded)) return false;
-      if (!q) return true;
-      return (
-        r.repo.toLowerCase().includes(q) ||
-        String(r.pr).includes(q) ||
-        r.author.toLowerCase().includes(q) ||
-        r.sha.toLowerCase().includes(q) ||
-        r.title.toLowerCase().includes(q) ||
-        r.branch.toLowerCase().includes(q)
-      );
-    });
-  }, [reviews, filter, query]);
+  const rows = page?.items ?? NO_ROWS;
+  const summary = page?.tiles;
+  // A failure while the window leaves for a login or a logout is that departure, not something to report.
+  const error = read.error && !isLeavingForAuth() ? read.error.message : null;
+  const loading = page === undefined && error === null;
 
   const open = (r: ReviewSummary) => navigate(`/r/${r.workspace}/${r.slug}/${r.pr}`);
 
@@ -97,16 +84,16 @@ export default function ReviewsList({ reviews, loading, error, showArchived, onS
         <div className="stat s-live">
           <div className="k">In flight</div>
           <div className="v tnum" id="s-live">
-            {summary.inFlight}
+            {summary?.inFlight ?? '—'}
           </div>
         </div>
         <div className="stat s-good">
           <div className="k">Completed · today</div>
-          <div className="v tnum">{summary.completedToday}</div>
+          <div className="v tnum">{summary?.completedToday ?? '—'}</div>
         </div>
         <div className="stat s-crit">
           <div className="k">Needs attention</div>
-          <div className="v tnum">{summary.needsAttention}</div>
+          <div className="v tnum">{summary?.needsAttention ?? '—'}</div>
         </div>
         <div className="stat s-neutral">
           <div className="k">Median review</div>
@@ -115,13 +102,13 @@ export default function ReviewsList({ reviews, loading, error, showArchived, onS
       </div>
 
       <ReviewsFilters
-        query={query}
-        onQueryChange={setQuery}
-        filter={filter}
-        onFilterChange={setFilter}
-        counts={chipCounts}
-        showArchived={showArchived}
-        onShowArchivedChange={onShowArchivedChange}
+        query={text}
+        onQueryChange={setText}
+        filter={list.filter}
+        onFilterChange={list.setFilter}
+        counts={page?.counts ?? NO_COUNTS}
+        showArchived={list.archived}
+        onShowArchivedChange={list.setArchived}
       />
 
       <div className="tablewrap">
@@ -142,7 +129,7 @@ export default function ReviewsList({ reviews, loading, error, showArchived, onS
         <div id="rows">
           {error ? (
             <div style={{ padding: '26px 18px', color: 'var(--crit)', fontSize: 13 }}>{error}</div>
-          ) : loading && reviews.length === 0 ? (
+          ) : loading ? (
             <div style={{ padding: '26px 18px', color: 'var(--text-3)', fontSize: 13 }}>Loading…</div>
           ) : (
             rows.map((r) => {
@@ -206,6 +193,7 @@ export default function ReviewsList({ reviews, loading, error, showArchived, onS
           )}
         </div>
       </div>
+      {page && <Pager offset={page.offset} limit={page.limit} total={page.total} shown={rows.length} onOffset={list.setOffset} />}
     </section>
   );
 }

@@ -15,8 +15,14 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import dev.codespire.orchestrator.web.ListPage;
+import dev.codespire.orchestrator.web.PageParams;
+
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.Optional;
 import java.util.UUID;
@@ -337,14 +343,12 @@ public class FactoryRunProjection {
      * filter separately against rows differing on the other two — swap two at the call site and it
      * turns red.
      *
-     * @param limit how many rows, already validated by the caller against its own bound
+     * @param page which rows; {@link PageParams} holds the bounds every list shares
      */
-    public record RunFilter(String status, String kind, String reviewId, int limit) {
+    public record RunFilter(String status, String kind, String reviewId, PageParams page) {
 
         public RunFilter {
-            if (limit <= 0) {
-                throw new IllegalArgumentException("a page of runs needs a positive size: " + limit);
-            }
+            Objects.requireNonNull(page, "page");
         }
     }
 
@@ -360,15 +364,100 @@ public class FactoryRunProjection {
      * the same millisecond order deterministically rather than arbitrarily.
      */
     public List<RunListEntry> list(RunFilter filter) {
-        return list(filter, null);
+        return page(filter).items();
     }
 
-    /** The push and the snapshot share one query and mapper, including unknown-aware cost. */
+    /**
+     * One page of the runs list: its rows, how many runs the filter selects, and runs per status over every run.
+     *
+     * <p>The page of ids is read first and only those runs are summed from the ledger, so a page costs its own rows,
+     * not the table's. The three reads are separate statements; a run that changes between them is put right by the
+     * row frame its change sends.
+     */
+    public ListPage<RunListEntry> page(RunFilter filter) {
+        try (Connection c = dataSource.getConnection()) {
+            List<String> ids = pageIds(c, filter);
+            long total = count(c, filter);
+            return new ListPage<>(rowsOf(c, ids), total, filter.page().offset(), filter.page().limit(), statusCounts(c));
+        } catch (SQLException e) {
+            throw new IllegalStateException("could not list factory runs", e);
+        }
+    }
+
+    /** The push shares the page's query and mapper, including unknown-aware cost. */
     public Optional<RunListEntry> listOne(String runId) {
-        return list(new RunFilter(null, null, null, 1), runId).stream().findFirst();
+        try (Connection c = dataSource.getConnection()) {
+            return rowsOf(c, List.of(runId)).stream().findFirst();
+        } catch (SQLException e) {
+            throw new IllegalStateException("could not read factory run " + runId, e);
+        }
     }
 
-    private List<RunListEntry> list(RunFilter filter, String runId) {
+    /**
+     * One fixed filter: a null value matches every run, so the SQL text never changes with the request. A text block
+     * drops its leading indent, so the space before WHERE is the caller's.
+     */
+    private static final String FILTER = """
+             WHERE (CAST(? AS text) IS NULL OR r.status = ?)
+               AND (CAST(? AS text) IS NULL OR r.kind = ?)
+               AND (CAST(? AS text) IS NULL OR r.review_id = ?)""";
+    private static final String PAGE_IDS_SQL = "SELECT r.run_id FROM factory_run r " + FILTER
+            + " ORDER BY r.started_at DESC, r.run_id DESC LIMIT ? OFFSET ?";
+    private static final String COUNT_SQL = "SELECT count(*) FROM factory_run r " + FILTER;
+
+    private static List<String> pageIds(Connection c, RunFilter filter) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(PAGE_IDS_SQL)) {
+            int next = bind(ps, filter);
+            ps.setInt(next, filter.page().limit());
+            ps.setInt(next + 1, filter.page().offset());
+            List<String> ids = new ArrayList<>();
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    ids.add(rs.getString(1));
+                }
+            }
+            return ids;
+        }
+    }
+
+    private static long count(Connection c, RunFilter filter) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(COUNT_SQL)) {
+            bind(ps, filter);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return rs.getLong(1);
+            }
+        }
+    }
+
+    /** Runs per status over every run, whatever the filter. */
+    private static Map<String, Long> statusCounts(Connection c) throws SQLException {
+        Map<String, Long> counts = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT status, count(*) FROM factory_run GROUP BY status");
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                counts.put(rs.getString(1), rs.getLong(2));
+            }
+        }
+        return counts;
+    }
+
+    /** Binds each filter value twice, for the null test and the match; returns the next parameter index. */
+    private static int bind(PreparedStatement ps, RunFilter filter) throws SQLException {
+        String[] values = {filter.status(), filter.kind(), filter.reviewId()};
+        int next = 1;
+        for (String value : values) {
+            ps.setString(next++, value);
+            ps.setString(next++, value);
+        }
+        return next;
+    }
+
+    /** These runs' list rows, in the order given. */
+    private List<RunListEntry> rowsOf(Connection c, List<String> runIds) throws SQLException {
+        if (runIds.isEmpty()) {
+            return List.of();
+        }
         StringBuilder sql = new StringBuilder("""
                 SELECT r.run_id, r.status, r.kind, r.harness, r.model, r.branch,
                        r.pushed_ref, r.review_id, r.finding_ref, r.failure_cause,
@@ -394,37 +483,14 @@ public class FactoryRunProjection {
                 """ + RunSpendReader.CHARGES_OF_RUN + """
                   ) charge
                   LEFT JOIN work_item w ON w.id = r.work_item_id
-                 WHERE 1 = 1
+                 WHERE r.run_id = ANY(?)
                 """);
-        List<String> bound = new ArrayList<>();
-        if (runId != null) {
-            sql.append(" AND r.run_id = ?");
-            bound.add(runId);
-        }
-        if (filter.status() != null) {
-            sql.append(" AND r.status = ?");
-            bound.add(filter.status());
-        }
-        if (filter.kind() != null) {
-            sql.append(" AND r.kind = ?");
-            bound.add(filter.kind());
-        }
-        if (filter.reviewId() != null) {
-            sql.append(" AND r.review_id = ?");
-            bound.add(filter.reviewId());
-        }
-        sql.append(" ORDER BY r.started_at DESC, r.run_id DESC LIMIT ?");
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement(sql.toString())) {
-            int i = 1;
-            for (String value : bound) {
-                ps.setString(i++, value);
-            }
-            ps.setInt(i, filter.limit());
+        try (PreparedStatement ps = c.prepareStatement(sql.toString())) {
+            ps.setArray(1, c.createArrayOf("text", runIds.toArray()));
             try (ResultSet rs = ps.executeQuery()) {
-                List<RunListEntry> rows = new ArrayList<>();
+                Map<String, RunListEntry> rows = new HashMap<>();
                 while (rs.next()) {
-                    rows.add(new RunListEntry(rs.getString("run_id"), rs.getString("status"),
+                    rows.put(rs.getString("run_id"), new RunListEntry(rs.getString("run_id"), rs.getString("status"),
                             rs.getString("kind"), rs.getString("harness"), rs.getString("model"),
                             rs.getString("branch"), rs.getString("pushed_ref"),
                             rs.getString("review_id"), rs.getString("finding_ref"),
@@ -434,10 +500,8 @@ public class FactoryRunProjection {
                             RunSpendReader.listCost(rs.getLong("seat_lines"), rs.getLong("unlisted_lines"),
                                     rs.getLong("list_cost"))));
                 }
-                return List.copyOf(rows);
+                return runIds.stream().filter(rows::containsKey).map(rows::get).toList();
             }
-        } catch (SQLException e) {
-            throw new IllegalStateException("could not list factory runs", e);
         }
     }
 

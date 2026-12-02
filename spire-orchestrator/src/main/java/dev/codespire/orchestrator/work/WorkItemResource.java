@@ -2,6 +2,8 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.work.*;
+import dev.codespire.orchestrator.web.ListPage;
+import dev.codespire.orchestrator.web.PageParams;
 import dev.codespire.worksource.*;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
@@ -122,11 +124,6 @@ public class WorkItemResource {
     public record LandView(String state,String reason,String message,dev.codespire.contract.port.PullRequestLander.CheckSummary checks,
                            String method,String ticketRule,Boolean branchDeleted,String note,int attempt,int attemptsAllowed,boolean fixInProgress,
                            boolean handedOver,boolean stoppable) {}
-    /**
-     * @param counts items per workflow status across every page, so a filter can say how many rows it
-     *     holds before it is chosen, and a band can say how many items need a person
-     */
-    public record Page(List<View> items, long total, int offset, int limit, Map<String,Long> counts) {}
 
     /**
      * Only the people whose ids are already on this item's labels. The source's allowlist is
@@ -157,9 +154,11 @@ public class WorkItemResource {
     }
 
     @GET
-    public Page list(@QueryParam("offset") @DefaultValue("0") int offset, @QueryParam("limit") @DefaultValue("50") int limit,
-                     @QueryParam("status") String status) {
-        if (offset < 0 || limit < 1 || limit > 100) throw new BadRequestException("Use a nonnegative offset and limit 1–100");
+    public ListPage<View> list(@QueryParam("offset") String offset, @QueryParam("limit") String limit,
+                               @QueryParam("status") String status) {
+        // counts: items per workflow status across every page, so a filter can say how many rows it holds before it is
+        // chosen, and a band can say how many items need a person.
+        PageParams page = PageParams.parse(offset, limit);
         // A screen groups several statuses under one filter ("needs you" is approval, input and
         // suspension), so the filter accepts a comma-separated set rather than one status.
         String[] statuses = status == null || status.isBlank() ? null
@@ -178,10 +177,10 @@ public class WorkItemResource {
             List<View> items = new ArrayList<>();
             try (PreparedStatement ps = c.prepareStatement("SELECT id FROM work_item WHERE (?::text[] IS NULL OR workflow_status = ANY(?::text[])) ORDER BY updated_at DESC,id LIMIT ? OFFSET ?")) {
                 var array = statuses == null ? null : c.createArrayOf("text", statuses);
-                ps.setArray(1,array);ps.setArray(2,array);ps.setInt(3, limit); ps.setInt(4, offset);
+                ps.setArray(1,array);ps.setArray(2,array);ps.setInt(3, page.limit()); ps.setInt(4, page.offset());
                 try (ResultSet rs = ps.executeQuery()) { while (rs.next()) items.add(get(rs.getString(1))); }
             }
-            return new Page(List.copyOf(items), total, offset, limit, Map.copyOf(counts));
+            return new ListPage<>(items, total, page.offset(), page.limit(), counts);
         } catch (SQLException failure) { throw WorkSourceRegistry.database(failure); }
     }
 

@@ -59,8 +59,7 @@ class ReviewListSeverityCountsIT {
     }
 
     private ReviewSummary row(String reviewId) {
-        return projection.listSummaries(false).stream()
-                .filter(s -> s.id().equals(reviewId)).findFirst().orElseThrow();
+        return projection.summaryOf(reviewId).orElseThrow();
     }
 
     private static Finding finding(String path, Severity severity) {

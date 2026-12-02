@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
-import type { ReviewSummary } from '../api';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, useLocation } from 'react-router';
+import * as api from '../api';
+import type { ReviewPage, ReviewSummary } from '../api';
+import { renderWithQuery } from '../test/queryWrapper';
+import { reviewPage } from '../test/reviewPage';
 import ReviewsList from './ReviewsList';
 
 /**
@@ -40,19 +43,24 @@ const summary = (over: Partial<ReviewSummary> = {}): ReviewSummary => ({
   ...over,
 });
 
-function renderList(reviews: ReviewSummary[], onShowArchivedChange = vi.fn(), showArchived = false) {
-  render(
-    <MemoryRouter>
-      <ReviewsList
-        reviews={reviews}
-        loading={false}
-        error={null}
-        showArchived={showArchived}
-        onShowArchivedChange={onShowArchivedChange}
-      />
+/** The URL's query, shown so a test can read what the list wrote there. */
+function Where() {
+  return <output data-testid="where">{useLocation().search}</output>;
+}
+
+const where = () => screen.getByTestId('where').textContent;
+
+/** The list at `url`, once the server's answer of `reviews` (and `over`) is on screen. */
+async function renderList(reviews: ReviewSummary[], url = '/', over: Partial<ReviewPage> = {}) {
+  const read = vi.spyOn(api, 'fetchReviewPage').mockResolvedValue(reviewPage(reviews, over));
+  renderWithQuery(
+    <MemoryRouter initialEntries={[url]}>
+      <ReviewsList />
+      <Where />
     </MemoryRouter>,
   );
-  return onShowArchivedChange;
+  await waitFor(() => expect(screen.queryByText('Loading…')).not.toBeInTheDocument());
+  return read;
 }
 
 const rowFor = (pr: number) => document.querySelector(`[data-id="review::TEST-WS/TEST-REPO#${pr}"]`) as HTMLElement;
@@ -62,37 +70,97 @@ describe('ReviewsList — archived rows', () => {
    * Archived rows sit inline in the same table as live work, so the row itself has to say which it
    * is. Unmarked, a frozen review reads as a current one that simply stopped updating.
    */
-  it('marks an archived row so it cannot be mistaken for live work', () => {
-    renderList([summary({ archivedAt: '2026-08-09T01:00:00Z' })]);
+  it('marks an archived row so it cannot be mistaken for live work', async () => {
+    await renderList([summary({ archivedAt: '2026-08-09T01:00:00Z' })]);
 
     expect(within(rowFor(1)).getByText(/archived/i)).toBeInTheDocument();
   });
 
   /** The discriminating half: the marker must be the archival, not something every row carries. */
-  it('leaves a live row unmarked', () => {
-    renderList([summary()]);
+  it('leaves a live row unmarked', async () => {
+    await renderList([summary()]);
 
     expect(within(rowFor(1)).queryByText(/archived/i)).not.toBeInTheDocument();
   });
 });
 
 describe('ReviewsList — the Show archived control', () => {
-  /**
-   * The checkbox reports upward rather than deciding locally: the list never fetches, so the state
-   * belongs where the request is made. This is the half of that wiring the list owns.
-   */
-  it('reports a check upward instead of filtering in place', () => {
-    const onChange = renderList([summary()]);
+  /** Archived rows are a different request, not a different filter over the same rows; the URL keeps the choice. */
+  it('asks the server for archived rows and keeps the choice in the URL', async () => {
+    const read = await renderList([summary()], '/?page=2');
 
     fireEvent.click(screen.getByLabelText(/show archived/i));
 
-    expect(onChange).toHaveBeenCalledWith(true);
+    expect(where()).toBe('?archived=1');
+    await waitFor(() => expect(read).toHaveBeenLastCalledWith(expect.objectContaining({ includeArchived: true, offset: 0 })));
   });
 
-  it('reflects the state it is given', () => {
-    renderList([summary()], vi.fn(), true);
+  it('reflects the URL it opens on', async () => {
+    await renderList([summary()], '/?archived=1');
 
     expect(screen.getByLabelText(/show archived/i)).toBeChecked();
+  });
+});
+
+describe('ReviewsList — pages from the server', () => {
+  it("shows the server's rows, chip counts and tiles", async () => {
+    await renderList([summary()], '/', {
+      total: 9,
+      counts: { all: 9, reviewing: 2, completed: 3, failed: 1, closed: 3 },
+      tiles: { inFlight: 2, completedToday: 1, needsAttention: 4 },
+    });
+
+    expect(rowFor(1)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Completed 3' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Needs attention 1' })).toBeInTheDocument();
+    expect(screen.getByText('In flight').nextElementSibling).toHaveTextContent('2');
+    expect(screen.getByText('Completed · today').nextElementSibling).toHaveTextContent('1');
+    expect(screen.getByText('Needs attention', { selector: '.k' }).nextElementSibling).toHaveTextContent('4');
+    expect(screen.getByText('1–1 of 9')).toBeInTheDocument();
+  });
+
+  it("counts today from the viewer's local midnight", async () => {
+    const read = await renderList([]);
+    const midnight = new Date();
+    midnight.setHours(0, 0, 0, 0);
+
+    expect(read).toHaveBeenCalledWith(expect.objectContaining({ todayFrom: midnight.toISOString(), offset: 0, limit: 50 }));
+  });
+
+  it('asks for the first page of a chip it is moved to', async () => {
+    const read = await renderList([summary()], '/?page=2', { total: 60, offset: 50 });
+
+    fireEvent.click(screen.getByRole('button', { name: /^Completed/ }));
+
+    expect(where()).toBe('?filter=completed');
+    await waitFor(() => expect(read).toHaveBeenLastCalledWith(expect.objectContaining({ filter: 'completed', offset: 0 })));
+  });
+
+  it('sends the search once typing pauses', async () => {
+    const read = await renderList([summary()]);
+
+    fireEvent.change(screen.getByLabelText('Filter reviews'), { target: { value: 'TEST-repo' } });
+
+    expect(read).not.toHaveBeenCalledWith(expect.objectContaining({ q: 'TEST-repo' }));
+    await waitFor(() => expect(read).toHaveBeenLastCalledWith(expect.objectContaining({ q: 'TEST-repo', offset: 0 })));
+    expect(where()).toBe('?q=TEST-repo');
+  });
+
+  it('moves a page past the end back to the last page', async () => {
+    const read = await renderList([], '/?page=3', { total: 60, offset: 100 });
+
+    await waitFor(() => expect(where()).toBe('?page=2'));
+    await waitFor(() => expect(read).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 50 })));
+  });
+
+  it('keeps its rows on screen while the next page is read', async () => {
+    const read = await renderList([summary()], '/', { total: 60 });
+    read.mockReturnValue(new Promise(() => {}));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+
+    await waitFor(() => expect(read).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 50 })));
+    expect(rowFor(1)).toBeInTheDocument();
   });
 });
 
@@ -102,8 +170,8 @@ describe('ReviewsList — the Show archived control', () => {
  * screen-reader user who cannot hover. Enter opens the detail, where they are shown in full.
  */
 describe('ReviewsList — the row names what its marks show', () => {
-  it('names the status, the pull request state, the reply in progress and the findings split', () => {
-    renderList([summary({ prState: 'MERGED', answering: true, findings: 3, carriedOverFindings: 1, blockerCount: 1 })]);
+  it('names the status, the pull request state, the reply in progress and the findings split', async () => {
+    await renderList([summary({ prState: 'MERGED', answering: true, findings: 3, carriedOverFindings: 1, blockerCount: 1 })]);
 
     const row = rowFor(1);
     expect(row).toHaveAttribute('role', 'button');
@@ -123,8 +191,8 @@ describe('ReviewsList — the row names what its marks show', () => {
  * The last cases apply index.css: the line's own rules, and its computed style around focus.
  */
 describe('ReviewsList — the row shows its marks\' words on keyboard focus', () => {
-  it('holds one line with every dropped word, hidden from assistive technology, and stays the only stop', () => {
-    renderList([summary({ prState: 'MERGED', answering: true, findings: 3, carriedOverFindings: 1, blockerCount: 1 })]);
+  it('holds one line with every dropped word, hidden from assistive technology, and stays the only stop', async () => {
+    await renderList([summary({ prState: 'MERGED', answering: true, findings: 3, carriedOverFindings: 1, blockerCount: 1 })]);
 
     const row = rowFor(1);
     row.focus();
@@ -137,8 +205,8 @@ describe('ReviewsList — the row shows its marks\' words on keyboard focus', ()
     expect(line.querySelectorAll('[tabindex]')).toHaveLength(0);
   });
 
-  it('says the full status word a short mark stands for, and no count where the cell is a dash', () => {
-    renderList([summary({ status: 'skipped', providerType: '' })]);
+  it('says the full status word a short mark stands for, and no count where the cell is a dash', async () => {
+    await renderList([summary({ status: 'skipped', providerType: '' })]);
 
     expect(rowFor(1).querySelector('.row-focus-summary')?.textContent).toBe(
       'Skipped: checks failed · Pull request open · Pipeline: skipped — checks failed',
@@ -164,9 +232,9 @@ describe('ReviewsList — the row shows its marks\' words on keyboard focus', ()
    * not tell a Tab from a click), so this proves the rule applies to the focused row, not that a click leaves it hidden.
    * jsdom keeps computed styles until the DOM changes; `styleOf` changes an attribute first so each read is fresh.
    */
-  it('is shown, unclipped, by the applied stylesheet only while the row has focus', () => {
+  it('is shown, unclipped, by the applied stylesheet only while the row has focus', async () => {
+    await renderList([summary({ answering: true, findings: 3, carriedOverFindings: 1 })]);
     withStylesheet(() => {
-      renderList([summary({ answering: true, findings: 3, carriedOverFindings: 1 })]);
       const row = rowFor(1);
       const line = row.querySelector('.row-focus-summary') as HTMLElement;
       expect(row.tabIndex).toBe(0);

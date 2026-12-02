@@ -52,7 +52,7 @@ class ReviewListVendorBadgeTest {
     }
 
     private static ReviewSummary rowFor(ReviewProjection reader, long pr) {
-        return reader.listSummaries(false).stream().filter(summary -> summary.pr() == pr).findFirst()
+        return reader.summaryOf(ReviewFixtures.reviewIdFor(pr))
                 .orElseThrow(() -> new AssertionError("no list row for PR " + pr));
     }
 
@@ -70,8 +70,8 @@ class ReviewListVendorBadgeTest {
     @Test
     void anUnknownModelIsResolvedOncePerList() {
         String unknown = "TEST-badge-unknown-" + ReviewFixtures.newPr();
-        seedReviewChargedOn(unknown);
-        seedReviewChargedOn(unknown);
+        long first = seedReviewChargedOn(unknown);
+        long second = seedReviewChargedOn(unknown);
         AtomicInteger asked = new AtomicInteger();
         ReviewProjection counting = new ReviewProjection();
         counting.dataSource = dataSource;
@@ -88,7 +88,7 @@ class ReviewListVendorBadgeTest {
             }
         };
 
-        counting.listSummaries(false);
+        counting.summariesOf(List.of(ReviewFixtures.reviewIdFor(first), ReviewFixtures.reviewIdFor(second)));
 
         assertEquals(1, asked.get(), "two rows on one unknown model, so one resolve");
     }

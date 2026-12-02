@@ -1,8 +1,11 @@
 import { describe, it, expect, vi } from 'vitest';
-import { screen, fireEvent, waitFor } from '@testing-library/react';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import * as api from '../api';
 import PromptSamplePicker from './PromptSamplePicker';
 import { renderWithQuery } from '../test/queryWrapper';
+import { reviewPage } from '../test/reviewPage';
+import { createQueryClient } from '../queryClient';
 
 /**
  * Self-labelling fixture (TEST-* throughout): a review row can never be mistaken for a real one if
@@ -49,8 +52,17 @@ const samplePreview = (): api.PromptPreview => ({
 });
 
 describe('PromptSamplePicker', () => {
+  it('reads the first 50 live reviews once, under its own key', async () => {
+    const read = vi.spyOn(api, 'fetchReviewPage').mockResolvedValue(reviewPage([reviewRow()]));
+    const client = createQueryClient();
+    render(<QueryClientProvider client={client}><PromptSamplePicker kind="review" system="s" body="b" /></QueryClientProvider>);
+
+    await waitFor(() => expect(client.getQueryData(api.reviewKeys.sample())).toEqual([reviewRow()]));
+    expect(read).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ offset: 0, limit: 50, filter: 'all', q: '', includeArchived: false }));
+  });
+
   it('previews against no review by default', async () => {
-    vi.spyOn(api, 'fetchReviews').mockResolvedValue([]);
+    vi.spyOn(api, 'fetchReviewPage').mockResolvedValue(reviewPage([]));
     const preview = vi.spyOn(api, 'previewPrompt').mockResolvedValue(annotatedPreview());
     renderWithQuery(<PromptSamplePicker kind="review" system="s" body="b" />);
 
@@ -64,7 +76,7 @@ describe('PromptSamplePicker', () => {
     // review's own `id` — the real reviewId format (`review::workspace/slug#pr`) — to the API, not
     // the display label.
     const preview = vi.spyOn(api, 'previewPrompt').mockResolvedValue(samplePreview());
-    vi.spyOn(api, 'fetchReviews').mockResolvedValue([reviewRow()]);
+    vi.spyOn(api, 'fetchReviewPage').mockResolvedValue(reviewPage([reviewRow()]));
     renderWithQuery(<PromptSamplePicker kind="review" system="s" body="b" />);
 
     // This project's dropdown is a custom accessible combobox (Select.tsx), not a native <select> —
@@ -88,7 +100,7 @@ describe('PromptSamplePicker', () => {
    * included.
    */
   it('previews at the scope the editor was given, not always global', async () => {
-    vi.spyOn(api, 'fetchReviews').mockResolvedValue([]);
+    vi.spyOn(api, 'fetchReviewPage').mockResolvedValue(reviewPage([]));
     const preview = vi.spyOn(api, 'previewPrompt').mockResolvedValue(annotatedPreview());
     renderWithQuery(<PromptSamplePicker kind="review" system="s" body="b" scope="acme/widgets" />);
 
@@ -98,7 +110,7 @@ describe('PromptSamplePicker', () => {
   });
 
   it('shows why a sample was unavailable instead of an empty panel', async () => {
-    vi.spyOn(api, 'fetchReviews').mockResolvedValue([]);
+    vi.spyOn(api, 'fetchReviewPage').mockResolvedValue(reviewPage([]));
     vi.spyOn(api, 'previewPrompt').mockResolvedValue({
       system: 's', user: '«diff inserted here»', errors: [],
       sampleReviewId: null, unavailableReason: 'diff fetch failed (404)',
@@ -113,7 +125,7 @@ describe('PromptSamplePicker', () => {
   it('previews against no review even when the review list fails to load', async () => {
     // The annotated preview is the default and must not depend on the picker's own list fetch
     // succeeding — a deployment with no reviews, or a flaky reviews endpoint, must not block it.
-    vi.spyOn(api, 'fetchReviews').mockRejectedValue(new Error('network down'));
+    vi.spyOn(api, 'fetchReviewPage').mockRejectedValue(new Error('network down'));
     const preview = vi.spyOn(api, 'previewPrompt').mockResolvedValue(annotatedPreview());
     renderWithQuery(<PromptSamplePicker kind="review" system="s" body="b" />);
 

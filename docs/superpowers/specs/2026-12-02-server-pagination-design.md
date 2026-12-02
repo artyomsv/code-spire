@@ -1,6 +1,6 @@
 # Pages cut by the server
 
-Status: approved 2026-12-02. PR 2 of 2, after `2026-12-02-seat-costs-design.md` is merged.
+Status: approved 2026-12-02; built 2026-12-02 on `feat/server-pages` (PR #484), not live-proven. PR 2 of 2, after `2026-12-02-seat-costs-design.md` is merged.
 
 ## Why
 

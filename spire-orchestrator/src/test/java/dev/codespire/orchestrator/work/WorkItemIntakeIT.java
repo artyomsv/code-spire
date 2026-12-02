@@ -18,18 +18,23 @@ class WorkItemIntakeIT extends WorkSourceParityCases {
         assertEquals(1,count("SELECT count(*) FROM work_item_delivery WHERE work_item_id=?",itemId));
         assertEquals(1,store.history(itemId).size());assertEquals(1,count("SELECT count(*) FROM work_item_outbox WHERE work_item_id=?",itemId));
         assertEquals(itemId,resource.get(itemId).id());
-        assertTrue(resource.list(0,100,null).items().stream().anyMatch(item->item.id().equals(itemId)));
+        assertTrue(resource.list("0","100",null).items().stream().anyMatch(item->item.id().equals(itemId)));
     }
     /** "Needs you" spans approval, input and suspension, so one filter names several statuses. */
     @Test void aFilterMayNameSeveralStatuses() throws Exception {
         intake.accept(signed("900123"));
         String status=resource.get(itemId).workflowStatus();
-        var page=resource.list(0,100,"waiting_approval, "+status+" ,suspended");
+        var page=resource.list("0","100","waiting_approval, "+status+" ,suspended");
         assertTrue(page.items().stream().anyMatch(item->item.id().equals(itemId)));
         assertTrue(page.items().stream().allMatch(item->java.util.Set.of("waiting_approval",status,"suspended").contains(item.workflowStatus())));
-        assertFalse(resource.list(0,100,"TEST-no-such-status").items().stream().anyMatch(item->item.id().equals(itemId)));
+        assertFalse(resource.list("0","100","TEST-no-such-status").items().stream().anyMatch(item->item.id().equals(itemId)));
         assertTrue(page.counts().getOrDefault(status,0L)>=1,"counts cover every page, not just this one");
-        assertThrows(jakarta.ws.rs.BadRequestException.class,()->resource.list(0,100," , "));
+        assertThrows(jakarta.ws.rs.BadRequestException.class,()->resource.list("0","100"," , "));
+    }
+    /** One paging rule for every list: the endpoint answers a page of 200, and a larger ask is refused rather than cut down. */
+    @Test void aLimitOf200IsAnsweredAndAbove200IsRefused() {
+        assertEquals(200,resource.list("0","200",null).limit(),"the old 100-row ceiling is gone");
+        assertThrows(jakarta.ws.rs.BadRequestException.class,()->resource.list("0","201",null));
     }
     @Test void aRescanUsesTheSamePolicyAndDoesNotDuplicateTheItem() throws Exception {
         intake.accept(signed("900123"));
