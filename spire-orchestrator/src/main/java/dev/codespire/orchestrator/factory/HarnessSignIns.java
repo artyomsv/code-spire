@@ -212,7 +212,7 @@ public class HarnessSignIns {
      */
     void endLost(List<UUID> candidates, Instant floor) {
         for (UUID id : candidates) {
-            heartbeats.markLost(id, floor);
+            if (!heartbeats.markLost(id, floor)) continue;
             LOG.warnf("sign-in %s ended as worker_lost: its run worker sent nothing for %ss", id,
                     SignInHeartbeats.LOST_AFTER.toSeconds());
             try {

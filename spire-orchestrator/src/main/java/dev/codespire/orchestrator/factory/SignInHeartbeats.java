@@ -60,7 +60,7 @@ public class SignInHeartbeats {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
                 UPDATE harness_sign_in
                    SET heartbeat_at = now(),
-                       step    = CASE WHEN ? > 0 AND ?::text[] IS NOT NULL THEN ? ELSE step END,
+                       step    = CASE WHEN ? > coalesce(array_position(?, step), 0) THEN ? ELSE step END,
                        step_at = CASE WHEN ? > coalesce(array_position(?, step), 0) THEN now() ELSE step_at END
                  WHERE id = ? AND state IN ('PENDING','PROMPTED')
                 """)) {
@@ -102,9 +102,7 @@ public class SignInHeartbeats {
     boolean markLost(UUID id, Instant floor) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
                 UPDATE harness_sign_in SET state='FAILED', reason=?, updated_at=now()
-                 WHERE id=? AND state IN ('PENDING','PROMPTED')
-                   AND (?::timestamptz IS NOT NULL OR ?::float8 IS NOT NULL) RETURNING id
-                """)) {
+                 WHERE id=? AND\s""" + QUIET + " RETURNING id")) {
             ps.setString(1, HarnessSignInResult.Failed.WORKER_LOST);
             ps.setObject(2, id);
             bindQuiet(ps, 3, floor);
@@ -116,8 +114,8 @@ public class SignInHeartbeats {
 
     /** One guard for the read and the write, so the two can never disagree about what "quiet" is. */
     private static final String QUIET = """
-            state IN ('PENDING','PROMPTED')
-               AND coalesce(heartbeat_at, ?) < now() - make_interval(secs => ?)
+            state IN ('PENDING','PROMPTED') AND heartbeat_at IS NOT NULL
+               AND greatest(heartbeat_at, ?) < now() - make_interval(secs => ?)
             """;
 
     private static void bindQuiet(PreparedStatement ps, int first, Instant floor) throws SQLException {
