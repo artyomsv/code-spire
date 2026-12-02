@@ -195,7 +195,7 @@ class RunsSocketTest {
             assertRow(charged, runId, fix ? "succeeded" : "delivered_nothing");
             assertEquals(140, charged.get("cost").get("millicents").asLong());
             assertTrue(charged.get("prUrl").isNull(), "neither outcome needs a new PR");
-            assertEquals(new RunSpend(140, 0, Map.of("INPUT", 100L, "OUTPUT", 40L)), runs.find(runId).orElseThrow().spend());
+            assertEquals(new RunSpend(140, 0, Map.of("INPUT", 100L, "OUTPUT", 40L), null), runs.find(runId).orElseThrow().spend());
             assertNull(feed.frames.poll(200, TimeUnit.MILLISECONDS));
         }
     }

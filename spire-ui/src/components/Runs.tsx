@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import type { RunListEntry, RunStatus } from '../api';
 import { MAX_LIVE_RUNS, useLiveRuns } from '../useLiveRuns';
-import { formatCost } from '../money';
+import { runCost } from '../costDisplay';
+import CostText from './CostText';
 import { formatEventTime } from '../format';
 
 /**
@@ -84,8 +85,8 @@ export function isReviewRoundKind(kind: string): boolean {
 }
 
 /**
- * Whether a run's charge is recorded under its review rather than under the run. Such a row shows a dash for its
- * cost, so a review call's spend never reads as the run's own.
+ * Whether a run's charge is recorded under its review rather than under the run. The server reads it from there; the
+ * run page says so, because the review's total already holds the same money.
  */
 export function isChargedUnderItsReview(kind: string): boolean {
   return REVIEW_KIND_LABEL[kind] !== undefined;
@@ -265,11 +266,11 @@ export default function Runs() {
                   </td>
                   <td>{runDuration(run)}</td>
                   {/*
-                    formatCost renders null as an em dash, which is the whole point: unknown is not
+                    runCost renders null as an em dash, which is the whole point: unknown is not
                     zero, and a run still going has no charge yet. ADR-023 reaching the screen.
                   */}
                   <td className="cell-r">
-                    {formatCost(isChargedUnderItsReview(run.kind) ? null : (run.cost?.millicents ?? null))}
+                    <CostText cost={runCost(run.cost ?? { millicents: null }, run.listCost)} />
                   </td>
                 </tr>
               ))}

@@ -1,6 +1,8 @@
 import type { ChargeKind, ChargeLineView } from '../api';
 import { formatEventTime } from '../format';
+import { apiCost, INCLUDED, seatCost } from '../costDisplay';
 import { formatCost } from '../money';
+import CostText from './CostText';
 import { TOKEN_TYPE_LABEL } from '../llmPricing';
 
 const UNMETERED = 'unmetered';
@@ -42,6 +44,25 @@ function groupByCall(lines: ChargeLineView[]): Call[] {
   return calls;
 }
 
+/** Newest first. The wire is oldest first; ties keep the later-recorded call above the earlier one. */
+function newestFirst(calls: Call[]): Call[] {
+  return [...calls].reverse().sort((a, b) => Date.parse(b.pricedAt) - Date.parse(a.pricedAt));
+}
+
+/** A call is paid one way, so one seat line makes it a seat call. */
+function isSeat(call: Call): boolean {
+  return call.lines.some((l) => l.seat);
+}
+
+/** The API price of seat lines that have one; a seat's real cost is zero and is never mixed into this. */
+function listCost(lines: ChargeLineView[]): number {
+  return lines.reduce((sum, l) => sum + (l.listCostMillicents ?? 0), 0);
+}
+
+function isUnlisted(call: Call): boolean {
+  return call.lines.some((l) => l.listCostMillicents == null);
+}
+
 /** The sum of what could be priced. A null line (UNKNOWN) contributes nothing to the sum without
  *  making the whole total null — a partly-priced set of lines still has a known partial figure. */
 function knownCost(lines: ChargeLineView[]): number {
@@ -53,12 +74,18 @@ function isUnmetered(lines: ChargeLineView[]): boolean {
   return lines.every((l) => l.pricingMode === 'UNMETERED');
 }
 
-/** A call's headline cost: "unmetered" rather than "$0.00" when every line asserts a zero, and
- *  flagged partial when any line in it could not be priced. Short, so it fits the sidebar beside the kind and time. */
-function callCostText(lines: ChargeLineView[]): string {
-  if (isUnmetered(lines)) return UNMETERED;
-  const amount = formatCost(knownCost(lines));
-  return lines.some((l) => l.pricingMode === 'UNKNOWN') ? `${amount} (partial)` : amount;
+function isUnpriced(call: Call): boolean {
+  return call.lines.some((l) => l.pricingMode === 'UNKNOWN');
+}
+
+/** A call's headline cost: "unmetered" rather than "$0.00" when every line asserts a zero, and starred, or a dash, when
+ *  a line in it could not be priced. Short, so it fits the sidebar beside the kind and time. */
+function callCost(call: Call) {
+  if (isSeat(call)) return <CostText cost={seatCost(listCost(call.lines), isUnlisted(call) ? 1 : 0)} />;
+  if (isUnmetered(call.lines)) return UNMETERED;
+  const cost = apiCost(knownCost(call.lines), isUnpriced(call) ? 1 : 0);
+  // One call is not a total, so its amount is not graded by the totals' limits.
+  return <CostText cost={{ ...cost, title: isUnpriced(call) ? cost.title : 'Call cost', tone: 'plain' }} />;
 }
 
 /**
@@ -67,6 +94,7 @@ function callCostText(lines: ChargeLineView[]): string {
  * cases, which is what keeps a metered line that truncates to $0.0000 from reading as free.
  */
 function lineDetail(line: ChargeLineView): string {
+  if (line.seat) return line.listCostMillicents == null ? 'no API price' : formatCost(line.listCostMillicents);
   if (line.pricingMode === 'UNMETERED') return UNMETERED;
   if (line.pricingMode === 'UNKNOWN') return 'could not be priced';
   return formatCost(line.costMillicents);
@@ -83,16 +111,19 @@ function lineRow(line: ChargeLineView, i: number, unmetered: boolean) {
 }
 
 function callRow(call: Call) {
+  const seat = isSeat(call);
+  const unmetered = !seat && isUnmetered(call.lines);
   return (
     <div key={call.callRef} className={`usage-call ${call.kind.toLowerCase()}`}>
       <div className="usage-call-top">
         <span className="usage-kind">{CALL_KIND_LABEL[call.kind] ?? call.kind}</span>
         {call.pricedAt && <span className="usage-time">{formatEventTime(call.pricedAt)}</span>}
-        <span className="usage-cost">{callCostText(call.lines)}</span>
+        <span className="usage-cost">{callCost(call)}</span>
       </div>
       <div className="usage-call-meta">
         <div className="usage-model">{call.model}</div>
-        {call.lines.map((line, i) => lineRow(line, i, isUnmetered(call.lines)))}
+        {seat && <div className="usage-seat">{INCLUDED}</div>}
+        {call.lines.map((line, i) => lineRow(line, i, unmetered))}
       </div>
     </div>
   );
@@ -130,8 +161,10 @@ export default function ReviewCostCard({ lines, unpricedCalls }: ReviewCostCardP
     );
   }
 
-  const calls = groupByCall(lines);
-  const total = knownCost(lines);
+  const calls = newestFirst(groupByCall(lines));
+  const seatCalls = calls.filter(isSeat);
+  // A seat call that reported nothing is unknown too, but it leaves the real Total complete.
+  const unpricedApiCalls = unpricedCalls - seatCalls.filter(isUnpriced).length;
 
   return (
     <div className="card">
@@ -145,13 +178,25 @@ export default function ReviewCostCard({ lines, unpricedCalls }: ReviewCostCardP
       <div className="body">
         <div className="usage-calls">
           {calls.map(callRow)}
-          <div className="usage-total">
-            <span>Total</span>
-            <span className="accent">{formatCost(total)}</span>
-          </div>
-          {unpricedCalls > 0 && (
+          {seatCalls.length < calls.length && (
+            <div className="usage-total">
+              <span>Total</span>
+              <span className="accent">
+                <CostText cost={apiCost(knownCost(lines), unpricedApiCalls)} />
+              </span>
+            </div>
+          )}
+          {seatCalls.length > 0 && (
+            <div className="usage-total usage-total-seat">
+              <span>{INCLUDED}</span>
+              <span className="accent">
+                <CostText cost={seatCost(listCost(seatCalls.flatMap((c) => c.lines)), seatCalls.filter(isUnlisted).length)} />
+              </span>
+            </div>
+          )}
+          {unpricedApiCalls > 0 && (
             <div className="usage-partial">
-              {unpricedCalls} call{unpricedCalls === 1 ? '' : 's'} could not be priced — this total is
+              {unpricedApiCalls} call{unpricedApiCalls === 1 ? '' : 's'} could not be priced — this total is
               partial.
             </div>
           )}

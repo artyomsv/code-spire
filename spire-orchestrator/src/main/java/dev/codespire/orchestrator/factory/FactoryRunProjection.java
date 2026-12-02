@@ -323,7 +323,7 @@ public class FactoryRunProjection {
                                String model, String branch, String pushedRef, String reviewId,
                                String findingRef, String failureCause, Instant startedAt,
                                Instant endedAt, RunCost cost, String prUrl, String prError,
-                               Instant agentStartedAt, RunPublication publication) {
+                               Instant agentStartedAt, RunPublication publication, RunCost listCost) {
     }
 
     /**
@@ -375,23 +375,24 @@ public class FactoryRunProjection {
                        r.started_at, r.ended_at, r.pr_url, r.pr_error, r.agent_started_at,
                        r.work_item_id, r.checkpoint_head, r.work_ready_at, r.active_wall_seconds,
                        r.step_index, w.step_total,
-                       c.priced_millicents, c.unpriced_lines, c.line_count
+                       charge.priced_millicents, charge.unpriced_lines, charge.line_count,
+                       charge.seat_lines, charge.unlisted_lines, charge.list_cost
                   FROM factory_run r
-                  LEFT JOIN (
-                        SELECT subject_id,
-                               SUM(cost_millicents) AS priced_millicents,
-                               COUNT(*) FILTER (WHERE cost_millicents IS NULL) AS unpriced_lines,
-                               COUNT(*) AS line_count
-                          FROM llm_charge
+                 CROSS JOIN LATERAL (
+                        SELECT SUM(c.cost_millicents) AS priced_millicents,
+                               COUNT(*) FILTER (WHERE c.cost_millicents IS NULL) AS unpriced_lines,
+                               COUNT(*) AS line_count,
+                """ + RunSpendReader.SEAT_COLUMNS + """
+                          FROM llm_charge c
                          -- archived_at filtered like every other llm_charge read
                          -- (ReviewProjection does it in four places). NOTHING writes the column
                          -- today -- V32 reserves it for a future purge -- so this predicate is
                          -- inert right now and looks dead. It is here because the day purge lands,
                          -- this page would total lines every other cost surface excludes, and the
                          -- two would disagree about what one run cost.
-                         WHERE subject_kind = 'RUN' AND archived_at IS NULL
-                         GROUP BY subject_id
-                  ) c ON c.subject_id = r.run_id
+                         WHERE
+                """ + RunSpendReader.CHARGES_OF_RUN + """
+                  ) charge
                   LEFT JOIN work_item w ON w.id = r.work_item_id
                  WHERE 1 = 1
                 """);
@@ -429,7 +430,9 @@ public class FactoryRunProjection {
                             rs.getString("review_id"), rs.getString("finding_ref"),
                             rs.getString("failure_cause"), instant(rs, "started_at"),
                             instant(rs, "ended_at"), costOf(rs), rs.getString("pr_url"),
-                            rs.getString("pr_error"), instant(rs, "agent_started_at"), publicationOf(rs)));
+                            rs.getString("pr_error"), instant(rs, "agent_started_at"), publicationOf(rs),
+                            RunSpendReader.listCost(rs.getLong("seat_lines"), rs.getLong("unlisted_lines"),
+                                    rs.getLong("list_cost"))));
                 }
                 return List.copyOf(rows);
             }
@@ -456,9 +459,8 @@ public class FactoryRunProjection {
         if (noChargeRows) {
             return RunCost.unknown();
         }
-        // Defensive, and unreachable through this query: GROUP BY emits no group without a row, so
-        // COUNT(*) is never 0 when the join matched. Kept because that is a property of the SQL
-        // above rather than of this method, and a future edit to the join could make it false.
+        // The ordinary "no charge yet": the LATERAL aggregate has no GROUP BY, so it answers one row with a
+        // count of 0 for a run that has none, never an absent row.
         if (lines == 0) {
             return RunCost.unknown();
         }
@@ -1260,6 +1262,11 @@ public class FactoryRunProjection {
 
     @Inject
     RunsBroadcaster broadcaster;
+
+    /** A review run's charge lands after its terminal push, written from another package: push the row again. */
+    public void pushAfterCharge(String runId) {
+        push(runId);
+    }
 
     /** Called only after the write completes and its connection is released. */
     protected void push(String runId) {

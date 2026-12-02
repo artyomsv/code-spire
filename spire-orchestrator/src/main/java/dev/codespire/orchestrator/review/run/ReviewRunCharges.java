@@ -62,11 +62,13 @@ public class ReviewRunCharges {
             ModelUsage usage = RunTokenUsage.of(result, model, maxReportedTokens);
             // Priced by how the run PAID: a seat's tokens cost nothing per token, and keep their real counts.
             boolean seat = runs.paidByOf(runId).filter(PayWith.SUBSCRIPTION::equals).isPresent();
-            List<ChargeLine> lines = seat ? seatLines(usage) : pricer.priceCall(model, usage);
+            List<ChargeLine> lines = seat ? seatLines(model, usage) : pricer.priceCall(model, usage);
             ChargeKind kind = ChargeKind.valueOf(binding.kind().name());
             String credentialRef = runs.harnessCredentialOf(runId).map(UUID::toString).orElse(null);
             ledger.recordCharges(ChargeCall.forReview(new ReviewSpend(binding.reviewId(),
                     CallRefs.of(binding.reviewId(), binding.callSlot(), kind), kind, credentialRef), model, lines));
+            // The terminal-status push preceded this charge, and an open run page reads it as the run's spend.
+            runs.pushAfterCharge(runId);
         } catch (RuntimeException e) {
             // The projection has already written the run's terminal status. Throwing would dead-letter the result and
             // replay it, so a ledger outage would become a redelivery loop; the spend is lost and said out loud.
@@ -77,13 +79,15 @@ public class ReviewRunCharges {
 
     /**
      * A seat review run costs nothing, whether it finished or was cancelled with no usage: an asserted zero
-     * ({@code UNMETERED}), never {@code UNKNOWN}. Seen live 2026-12-02: two seat runs cancelled by a push were charged
-     * {@code UNKNOWN TOTAL 0}, which reads as money nobody could count. An API-key run with no usage stays UNKNOWN.
+     * ({@code UNMETERED}, paid by the seat), never {@code UNKNOWN}. Seen live 2026-12-02: two seat runs cancelled by a
+     * push were charged {@code UNKNOWN TOTAL 0}, which reads as money nobody could count. With no tokens there is no
+     * list cost. A run that reported usage is priced by {@code priceSeat}, with its list cost. An API-key run with no
+     * usage stays UNKNOWN.
      */
-    private List<ChargeLine> seatLines(ModelUsage usage) {
+    private List<ChargeLine> seatLines(String model, ModelUsage usage) {
         if (usage == null || usage.counts().isEmpty()) {
-            return List.of(ChargeLine.unmetered(TokenType.TOTAL, 0));
+            return List.of(ChargeLine.seat(TokenType.TOTAL, 0, null));
         }
-        return pricer.priceUnmetered(usage);
+        return pricer.priceSeat(model, usage);
     }
 }

@@ -120,6 +120,20 @@ class SpendWindowIT {
                 "but the call axis still counts it — this is the ADR-023 hole");
     }
 
+    /** A seat's list price is money nobody pays, so however high it is, the money cap must not see it. */
+    @Test
+    void aSeatsListCostIsNeverSpend() {
+        long before = lastHour().spentMillicents();
+        long pr = ReviewFixtures.newPr();
+        ReviewFixtures.seedCompletedReviewWithoutCharges(projection, pr);
+
+        projection.recordCharges(ChargeCall.forReview(ReviewFixtures.reviewIdFor(pr), "CANARY-SEAT-CAP-" + pr,
+                ChargeKind.REVIEW, "TEST-MODEL", List.of(ChargeLine.seat(TokenType.INPUT, 1_000, 9_000_000L))));
+
+        assertEquals(1, projection.chargeLines(ReviewFixtures.reviewIdFor(pr)).size(), "the charge was recorded");
+        assertEquals(before, lastHour().spentMillicents());
+    }
+
     /** Capacity returns as usage ages out, so a charge older than the window contributes to neither axis. */
     @Test
     void chargesOutsideTheWindowAreExcluded() {

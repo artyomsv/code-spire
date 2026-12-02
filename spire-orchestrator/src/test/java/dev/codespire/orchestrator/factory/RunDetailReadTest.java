@@ -1,8 +1,11 @@
 package dev.codespire.orchestrator.factory;
 
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.contract.review.ReviewRunBinding;
 import dev.codespire.contract.review.TokenType;
+import dev.codespire.orchestrator.llm.CallRefs;
 import dev.codespire.orchestrator.llm.ChargeCall;
+import dev.codespire.orchestrator.llm.ChargeKind;
 import dev.codespire.orchestrator.llm.ChargeLine;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import io.quarkus.test.junit.QuarkusTest;
@@ -45,6 +48,7 @@ class RunDetailReadTest {
     @AfterEach
     void removeOwnedRows() throws Exception {
         sql("DELETE FROM llm_charge WHERE subject_id LIKE 'run::github:TEST-spend/%'");
+        sql("DELETE FROM llm_charge WHERE subject_id LIKE 'review::TEST-spend/%'");
         sql("DELETE FROM factory_run WHERE workspace = 'TEST-spend/group'");
     }
 
@@ -85,7 +89,7 @@ class RunDetailReadTest {
         String runId = queue();
         var view = runs.find(runId).orElseThrow();
         assertNull(view.cost().millicents());
-        assertEquals(new RunSpend(0, 0, Map.of()), view.spend());
+        assertEquals(new RunSpend(0, 0, Map.of(), null), view.spend());
         given().get("/api/runs/{runId}", runId).then().statusCode(200).body("cost.millicents", nullValue());
     }
 
@@ -95,7 +99,7 @@ class RunDetailReadTest {
         charge(runId, ChargeLine.metered(TokenType.INPUT, 100, 1_000_000));
         charge(runId, ChargeLine.unknown(TokenType.OUTPUT, 40));
         assertNull(runs.find(runId).orElseThrow().cost().millicents());
-        assertEquals(new RunSpend(100, 1, Map.of("INPUT", 100L, "OUTPUT", 40L)), spend(runId));
+        assertEquals(new RunSpend(100, 1, Map.of("INPUT", 100L, "OUTPUT", 40L), null), spend(runId));
         assertEquals(runs.listOne(runId).orElseThrow().cost(), runs.find(runId).orElseThrow().cost());
     }
 
@@ -103,7 +107,7 @@ class RunDetailReadTest {
     void entirelyUnpricedUsageIsStillUnknownAndItsTokensRemainReadable() {
         String runId = queue();
         charge(runId, ChargeLine.unknown(TokenType.TOTAL, 300));
-        assertEquals(new RunSpend(0, 1, Map.of("TOTAL", 300L)), spend(runId));
+        assertEquals(new RunSpend(0, 1, Map.of("TOTAL", 300L), null), spend(runId));
         assertFalse(runs.find(runId).orElseThrow().cost().isKnown());
     }
 
@@ -112,7 +116,7 @@ class RunDetailReadTest {
         String runId = queue();
         charge(runId, ChargeLine.unmetered(TokenType.TOTAL, 300));
         assertEquals(RunCost.zero(), runs.find(runId).orElseThrow().cost());
-        assertEquals(new RunSpend(0, 0, Map.of("TOTAL", 300L)), spend(runId));
+        assertEquals(new RunSpend(0, 0, Map.of("TOTAL", 300L), null), spend(runId));
     }
 
     @Test
@@ -125,7 +129,7 @@ class RunDetailReadTest {
         for (TokenType type : List.of(TokenType.CACHED_INPUT, TokenType.CACHE_WRITE, TokenType.OUTPUT, TokenType.REASONING)) {
             charge(runId, ChargeLine.metered(type, expected.get(type.name()).intValue(), 1_000_000));
         }
-        assertEquals(new RunSpend(152, 0, expected), spend(runId));
+        assertEquals(new RunSpend(152, 0, expected, null), spend(runId));
         assertEquals(RunCost.of(152), runs.find(runId).orElseThrow().cost());
         assertEquals(runs.listOne(runId).orElseThrow().cost(), runs.find(runId).orElseThrow().cost());
     }
@@ -136,9 +140,9 @@ class RunDetailReadTest {
         charge(runId, ChargeLine.metered(TokenType.OUTPUT, 900, 1_000_000));
         charge(runId, ChargeLine.unknown(TokenType.CACHED_INPUT, 600));
         sql("UPDATE llm_charge SET archived_at = now() WHERE subject_id = ?", runId);
-        assertEquals(new RunSpend(0, 0, Map.of()), spend(runId));
+        assertEquals(new RunSpend(0, 0, Map.of(), null), spend(runId));
         charge(runId, ChargeLine.metered(TokenType.INPUT, 100, 1_000_000));
-        assertEquals(new RunSpend(100, 0, Map.of("INPUT", 100L)), spend(runId));
+        assertEquals(new RunSpend(100, 0, Map.of("INPUT", 100L), null), spend(runId));
         assertEquals(RunCost.of(100), runs.find(runId).orElseThrow().cost());
         assertEquals(runs.listOne(runId).orElseThrow().cost(), runs.find(runId).orElseThrow().cost());
     }
@@ -149,7 +153,7 @@ class RunDetailReadTest {
         String theirs = queue();
         charge(mine, ChargeLine.metered(TokenType.INPUT, 100, 1_000_000));
         charge(theirs, ChargeLine.metered(TokenType.INPUT, 900, 1_000_000));
-        assertEquals(new RunSpend(100, 0, Map.of("INPUT", 100L)), spend(mine));
+        assertEquals(new RunSpend(100, 0, Map.of("INPUT", 100L), null), spend(mine));
     }
 
     @Test
@@ -158,7 +162,69 @@ class RunDetailReadTest {
         charge(runId, ChargeLine.metered(TokenType.OUTPUT, 500, 1_000_000));
         sql("UPDATE llm_charge SET subject_kind = 'REVIEW' WHERE subject_id = ?", runId);
         charge(runId, ChargeLine.metered(TokenType.INPUT, 100, 1_000_000));
-        assertEquals(new RunSpend(100, 0, Map.of("INPUT", 100L)), spend(runId));
+        assertEquals(new RunSpend(100, 0, Map.of("INPUT", 100L), null), spend(runId));
+    }
+
+    /** A review run's call is charged once, under its review: the run reads that charge, and only its own call's. */
+    @Test
+    void aReviewRunReadsTheChargeOfItsOwnCall() {
+        String first = queueApiReview("TEST-slot-1");
+        String second = queueApiReview("TEST-slot-2");
+        chargeReview("TEST-slot-1", ChargeLine.metered(TokenType.INPUT, 100, 1_000_000));
+        chargeReview("TEST-slot-2", ChargeLine.metered(TokenType.INPUT, 900, 1_000_000));
+
+        assertEquals(new RunSpend(100, 0, Map.of("INPUT", 100L), null), spend(first));
+        assertEquals(new RunSpend(900, 0, Map.of("INPUT", 900L), null), spend(second));
+        assertEquals(RunCost.of(100), runs.listOne(first).orElseThrow().cost());
+        assertNull(runs.listOne(first).orElseThrow().listCost(), "no seat paid");
+    }
+
+    @Test
+    void aSeatReviewRunReadsItsListCostBesideAZeroCost() {
+        String runId = queueSeatReview("TEST-slot-seat");
+        chargeReview("TEST-slot-seat", ChargeLine.seat(TokenType.INPUT, 100, 300L), ChargeLine.seat(TokenType.OUTPUT, 40, 200L));
+
+        assertEquals(new RunSpend(0, 0, Map.of("INPUT", 100L, "OUTPUT", 40L), RunCost.of(500)), spend(runId));
+        assertEquals(RunCost.zero(), runs.find(runId).orElseThrow().cost(), "a list price is not spend");
+        assertEquals(RunCost.of(500), runs.listOne(runId).orElseThrow().listCost());
+        assertEquals(RunCost.zero(), runs.listOne(runId).orElseThrow().cost());
+    }
+
+    @Test
+    void oneLineWithNoListCostMakesTheListCostUnknown() {
+        String runId = queue();
+        charge(runId, ChargeLine.seat(TokenType.INPUT, 100, 300L));
+        charge(runId, ChargeLine.seat(TokenType.OUTPUT, 40, null));
+
+        assertEquals(RunCost.unknown(), spend(runId).listCost());
+        assertEquals(RunCost.unknown(), runs.listOne(runId).orElseThrow().listCost());
+    }
+
+    private static final String REVIEW = "review::TEST-spend/group/app#42";
+
+    private String queueApiReview(String slot) {
+        return queue(reviewRow(slot));
+    }
+
+    private String queueSeatReview(String slot) {
+        return queue(reviewRow(slot).paidBySubscription());
+    }
+
+    private static FactoryRunProjection.QueuedRun reviewRow(String slot) {
+        String runId = "run::github:TEST-spend/group/app:review-" + UUID.randomUUID() + ":1";
+        return new FactoryRunProjection.QueuedRun(runId, "codex", "TEST-detail-model", "main",
+                "a".repeat(40), "feature/test", "TEST-bot", null)
+                .asReviewFor(new ReviewRunBinding(REVIEW, ReviewRunBinding.Kind.REVIEW, 42, "a".repeat(40), slot, 1));
+    }
+
+    private String queue(FactoryRunProjection.QueuedRun row) {
+        assertTrue(runs.queued(row, null, null));
+        return row.runId();
+    }
+
+    private void chargeReview(String slot, ChargeLine... lines) {
+        ledger.recordCharges(ChargeCall.forReview(REVIEW, CallRefs.of(REVIEW, slot, ChargeKind.REVIEW), ChargeKind.REVIEW,
+                "TEST-detail-model", List.of(lines)));
     }
 
     private RunSpend spend(String runId) {

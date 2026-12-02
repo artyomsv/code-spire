@@ -321,16 +321,20 @@ describe('the runs screen', () => {
     expect(within(await rowOf('TEST-followup-run')).getByText('Reply')).toBeInTheDocument();
   });
 
-  /**
-   * A review run's charge is recorded under its review, not under the run, so its row shows a dash rather than a cost
-   * that would read as the run's own (step 5 links the two).
-   */
-  it('shows a dash as the cost of a review run', async () => {
-    show([run({ runId: 'TEST-review-run', kind: 'REVIEW', reviewId: 'review::acme/app#7', cost: { millicents: 0 } })]);
+  /** A review run's charge is recorded under its review; the server finds it there, so the row shows it. */
+  it('shows the cost of a review run', async () => {
+    show([run({ runId: 'TEST-review-run', kind: 'REVIEW', reviewId: 'review::acme/app#7', cost: { millicents: 69_000 } })]);
 
     const row = (await screen.findByTitle('TEST-review-run')).closest('tr') as HTMLElement;
     const cells = within(row).getAllByRole('cell');
-    expect(cells[cells.length - 1]).toHaveTextContent('—');
+    expect(cells[cells.length - 1]).toHaveTextContent(/^\$0\.690$/);
+  });
+
+  it('shows a seat run at its API price in the seat colour', async () => {
+    show([run({ cost: { millicents: 0 }, listCost: { millicents: 69_000 } })]);
+
+    expect(await screen.findByText('$0.690')).toHaveClass('cost-seat');
+    expect(screen.queryByText('$0.000')).toBeNull();
   });
 
   it('offers the review run kinds as filters', async () => {

@@ -33,6 +33,17 @@ evidence would settle it**.
 
 ---
 
+## Seat costs on the dashboard (2026-12-02, ADR-023 amended)
+
+- **The claim:** V124 marks every earlier seat charge, and the start-up fill prices it. **Why nothing catches it:** the
+  migration's two updates run on an empty table in CI; only the fill has a test. **Evidence:** after an upgrade of a
+  database with old seat reviews, their rows show a blue price or `—`, and no row shows `$0.000` for a seat.
+- **The claim:** a seat's list price is what the API would have charged. **Why nothing catches it:** no vendor invoice was
+  compared, long-context price tiers are not priced, and an earlier line is priced at the rates of the start that filled
+  it. **Evidence:** the same review on a seat and on a key, compared with the vendor's usage page.
+- **The claim:** an open run page shows its spend without a reload. **Why nothing catches it:** the second push is proven
+  against a fake. **Evidence:** a review run watched to its end on the dev stack.
+
 ## Harness reviews on Kubernetes, slice 1 (M5, ADR-052, PR #461, 2026-11-29)
 
 **The claim.** The run worker, with `SPIRE_RUN_RUNTIME=kubernetes`, runs a harness review as two pods and an anchor in a

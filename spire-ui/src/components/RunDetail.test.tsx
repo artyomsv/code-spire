@@ -267,12 +267,23 @@ it('run detail labels a review run Review', async () => {
   expect(within(card).queryByText('REVIEW')).toBeNull();
 });
 
-// Its spend is the review's: showing it as the run's own cost would count one call twice in a reader's head.
-it('run detail says a review run is charged under its review', async () => {
-  show(runView({ kind: 'REVIEW', reviewId: 'review::TEST-WS/app#7', cost: { millicents: 0 },
-    spend: { priced: 0, unpricedLines: 0, tokensByType: { INPUT: 10 } } }));
+// Its spend is the review's one charge: shown here, and named so that a reader does not count one call twice.
+it('run detail shows a review run its cost and says it is charged under its review', async () => {
+  show(runView({ kind: 'REVIEW', reviewId: 'review::TEST-WS/app#7', cost: { millicents: 69_000 },
+    spend: { priced: 69_000, unpricedLines: 0, tokensByType: { INPUT: 10 } } }));
   await loaded();
   const spend = screen.getByRole('region', { name: 'Spend' });
   expect(within(spend).getByText('Charged under its review')).toBeInTheDocument();
+  expect(within(spend).getByLabelText('Total cost')).toHaveTextContent(/^\$0\.690$/);
+  expect(within(spend).queryByText(/Included in subscription/)).toBeNull();
+});
+
+it('run detail shows a seat run its API price and says the subscription includes it', async () => {
+  show(runView({ cost: { millicents: 0 },
+    spend: { priced: 0, unpricedLines: 0, tokensByType: { INPUT: 10 }, listCost: { millicents: 69_000 } } }));
+  await loaded();
+  const spend = screen.getByRole('region', { name: 'Spend' });
+  expect(within(spend).getByText('$0.690')).toHaveClass('cost-seat');
+  expect(within(spend).getByText(/Included in subscription, not billed per token/)).toBeInTheDocument();
   expect(within(spend).queryByText('$0.000')).toBeNull();
 });
