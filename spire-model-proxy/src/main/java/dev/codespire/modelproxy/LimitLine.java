@@ -26,7 +26,7 @@ final class LimitLine {
     private static final String CODEX_PREFIX = "x-codex-";
     private static final int MAX_PAIRS = 16;
     private static final Pattern NAME = Pattern.compile("[a-z0-9-]{1,64}");
-    private static final Pattern VALUE = Pattern.compile("[0-9]{1,12}(\.[0-9]{1,4})?");
+    private static final Pattern VALUE = Pattern.compile("[0-9]{1,12}(\\.[0-9]{1,4})?");
 
     private final PrintStream log;
     private final Credential credential;
