@@ -66,6 +66,7 @@ SteerRun(runId: java.lang.String, instruction: java.lang.String)
 VerifyWork(runId: java.lang.String, work: dev.codespire.contract.work.WorkRunBinding, attemptId: java.util.UUID, head: java.lang.String, commands: java.util.List<java.lang.String>, timeoutSeconds: long)
 
 # RunResult
+RunCredentialObserved(runId: java.lang.String, observedAt: java.time.Instant, numbers: java.util.Map<java.lang.String, java.lang.Double>)
 RunFailed(runId: java.lang.String, cause: java.lang.String, detail: java.lang.String, retryable: boolean, tokenUsage: java.util.Map<java.lang.String, java.lang.Long>, egress: java.util.List<dev.codespire.contract.event.RunResult$EgressAttempt>)
 RunFinished(runId: java.lang.String, pushedRef: java.lang.String, changedPaths: java.util.List<java.lang.String>, blocked: java.util.List<dev.codespire.contract.event.RunResult$BlockedChange>, tokenUsage: java.util.Map<java.lang.String, java.lang.Long>, agentUnobserved: boolean, egress: java.util.List<dev.codespire.contract.event.RunResult$EgressAttempt>)
 RunReviewArtifact(runId: java.lang.String, review: dev.codespire.contract.review.ReviewRunBinding, text: java.lang.String, overCap: boolean, tokenUsage: java.util.Map<java.lang.String, java.lang.Long>, activeWallSeconds: long, egress: java.util.List<dev.codespire.contract.event.RunResult$EgressAttempt>)

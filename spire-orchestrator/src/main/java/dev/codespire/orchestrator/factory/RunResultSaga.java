@@ -58,6 +58,11 @@ public class RunResultSaga {
             // reader to a screen that would be empty.
             return;
         }
+        // Task 6 hands this to the credential feedback; it is no run outcome, so nothing below applies to it.
+        if (result instanceof RunResult.RunCredentialObserved) {
+            LOG.debugf("credential observation for run %s", result.runId());
+            return;
+        }
         MDC.put(MDC_RUN_ID, result.runId());
         try {
             LOG.infof("run result %s", result.getClass().getSimpleName());

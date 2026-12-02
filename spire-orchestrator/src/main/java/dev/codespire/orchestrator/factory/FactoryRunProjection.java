@@ -988,6 +988,8 @@ public class FactoryRunProjection {
             case dev.codespire.contract.event.RunReviewArtifact review -> answered(review.runId(), review.activeWallSeconds());
             case RunResult.RunFinished finished -> finished(finished);
             case RunResult.RunFailed failed -> failed(failed);
+            // Neither an outcome nor a charge: the credential feedback keeps it on the pool member.
+            case RunResult.RunCredentialObserved observed -> { }
         }
         recordEgress(result);
         push(result.runId());
@@ -1014,6 +1016,7 @@ public class FactoryRunProjection {
             case RunWorkArtifact artifact -> artifact.egress();
             case dev.codespire.contract.event.RunReviewArtifact review -> review.egress();
             case RunResult.RunStarted started -> List.of();
+            case RunResult.RunCredentialObserved observed -> List.of();
         };
         if (egress.isEmpty()) {
             return;

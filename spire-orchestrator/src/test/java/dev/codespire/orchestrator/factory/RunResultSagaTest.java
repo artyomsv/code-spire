@@ -186,6 +186,18 @@ class RunResultSagaTest {
     }
 
     @Test
+    void anObservationIsNeitherProjectedNorCharged() {
+        RecordingProjection projection = new RecordingProjection();
+        RecordingCharges charges = new RecordingCharges();
+
+        saga(projection, charges).on(new RunResult.RunCredentialObserved("TEST-run-1",
+                java.time.Instant.parse("1970-01-01T00:00:00Z"), Map.of("used-percent", 1.0)));
+
+        assertTrue(projection.applied.isEmpty());
+        assertTrue(charges.charged.isEmpty());
+    }
+
+    @Test
     void aPoisonRecordIsNotCharged() {
         // Null reaches here from the never-throw deserializer. Charging it would be an NPE that
         // dead-letters a second copy of a record already on cs.dlq.

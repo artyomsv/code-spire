@@ -52,6 +52,12 @@ public enum RunFailureCause {
     /** The forge or the model provider refused the credential. An answer, not a blip. */
     CREDENTIAL_REJECTED(false, true),
 
+    /**
+     * The model vendor limited the run's credential (a 429 on a model call). A seat rests until the vendor's reset;
+     * a key is not rested.
+     */
+    CREDENTIAL_RATE_LIMITED(false, true),
+
     /** Every member of the harness credential pool is exhausted or rejected (FR-F12). */
     ALL_CREDENTIALS_EXHAUSTED(false, true),
 
