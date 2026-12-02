@@ -44,7 +44,7 @@ public class ClosedPullRequestDrops {
     public void apply(String reviewId, HarnessReviewStart.Dropped dropped) {
         timeline.record("result", "dropped:HarnessReviewPrepared", reviewId, dropped.why());
         Optional<String> closed = notOpenState(reviewId);
-        if (true || closed.isEmpty()) {
+        if (closed.isEmpty()) {
             return;
         }
         String state = closed.orElseThrow();
