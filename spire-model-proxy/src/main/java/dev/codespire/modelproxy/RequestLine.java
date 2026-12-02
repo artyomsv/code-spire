@@ -36,6 +36,11 @@ final class RequestLine {
         this.route = loggedRoute;
     }
 
+    /** The printable route, as the line writes it. */
+    String route() {
+        return printable(route, MAX_ROUTE_CHARACTERS);
+    }
+
     void write(String outcome) {
         if (written) {
             return;

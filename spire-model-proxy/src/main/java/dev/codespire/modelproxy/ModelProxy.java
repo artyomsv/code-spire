@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.io.PrintStream;
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.time.Clock;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.concurrent.ExecutorService;
@@ -65,7 +66,8 @@ public final class ModelProxy {
         Forwarder forwarder = Forwarder.fromEnvironment(start.env(), start.limits());
         ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(
                 Thread.ofPlatform().daemon().name("spire-model-deadlines").factory());
-        ResponseRelay relay = new ResponseRelay(forwarder.credential(), start.limits(), timer);
+        ResponseRelay relay = new ResponseRelay(forwarder.credential(), start.limits(),
+                new LimitLine(start.log(), forwarder.credential(), Clock.systemUTC()), timer);
         HttpServer server = HttpServer.create(start.address(), 0);
         ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
         server.setExecutor(executor);

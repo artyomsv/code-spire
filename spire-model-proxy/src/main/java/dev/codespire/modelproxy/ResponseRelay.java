@@ -33,16 +33,19 @@ final class ResponseRelay {
 
     private final Credential credential;
     private final Limits limits;
+    private final LimitLine limitLine;
     private final ScheduledExecutorService timer;
 
-    ResponseRelay(Credential credential, Limits limits, ScheduledExecutorService timer) {
+    ResponseRelay(Credential credential, Limits limits, LimitLine limitLine, ScheduledExecutorService timer) {
         this.credential = credential;
         this.limits = limits;
+        this.limitLine = limitLine;
         this.timer = timer;
     }
 
     void relay(HttpResponse<InputStream> response, HttpExchange exchange, RequestLine line) throws IOException {
         int status = response.statusCode();
+        limitLine.record(line.route(), status, response.headers().map());
         try (InputStream body = response.body()) {
             if (status == 401 || status == 403) {
                 refusedCredential(response, exchange, line);
