@@ -51,7 +51,7 @@ public class SpendWindow {
      * charge whose {@code credential_ref} is empty still counts: the uncertain case errs toward the cap.
      */
     private static final String NOT_A_SEAT = """
-               AND NOT (c.pricing_mode = 'UNMETERED' AND EXISTS (
+               AND NOT (c.pricing_mode = 'UNMETERED' OR EXISTS (
                         SELECT 1 FROM harness_credential h
                          WHERE h.id::text = c.credential_ref AND h.auth_mode = 'SUBSCRIPTION'))
             """;
