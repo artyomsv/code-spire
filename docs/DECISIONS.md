@@ -2776,6 +2776,14 @@ referencing `llm_provider.model` automatically, instead of refusing the rename: 
 provider configuration the operator did not touch, where refusing and naming the fix leaves the operator
 in control of which side moves.
 
+**Amended 2026-12-02: a seat's list cost, beside the charge.** A subscription seat still charges an asserted zero. Its
+line now also says `paid_by = 'SUBSCRIPTION'` and carries `list_cost_millicents`: what the same tokens cost on an API
+key at the rates known when the line was written (V124). It is shown and never spent: caps, attention rows, work-item
+budgets and every real total keep reading `cost_millicents`. Null means no rate is known, never zero.
+`SeatListCostBackfill` fills a null list cost once, at orchestrator start, and never reprices a line; the filled price is
+that start's rate, not the rate of the day the call ran. `paid_by` is its own column because an unmetered self-hosted
+model charges zero too and is not a seat.
+
 ---
 
 ## ADR-022 — Operator auth is a cookie session per service, not a bearer token
