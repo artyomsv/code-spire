@@ -136,6 +136,15 @@ it('reads fine when a runtime reports only the first and the code step', async (
   expect(items[7]).toHaveAttribute('data-state', 'later');
 });
 
+it('spins only the current step icon', async () => {
+  watchOne({ state: 'PENDING', step: 'TOOL_STARTING', stepAt: new Date().toISOString() });
+  const items = await screen.findAllByRole('listitem');
+  const spinners = screen.getAllByTestId('step-spinner');
+  expect(spinners).toHaveLength(1);
+  expect(spinners[0]).toHaveClass('status-icon', 'st-icon-spin');
+  expect(items[4]).toContainElement(spinners[0]);
+});
+
 it('shows the last steps with their copy', async () => {
   watchOne({ state: 'PROMPTED', step: 'COLLECTING', stepAt: new Date().toISOString() });
   const items = await screen.findAllByRole('listitem');

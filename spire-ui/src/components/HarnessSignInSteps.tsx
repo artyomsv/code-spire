@@ -46,7 +46,11 @@ export default function HarnessSignInSteps({ step, stepAt }: Props) {
           <li key={entry.token} data-state={state} aria-current={state === 'current' ? 'step' : undefined}
             style={{ display: 'flex', gap: 8, alignItems: 'center', opacity: state === 'later' ? 0.5 : 1 }}>
             {state === 'done' && <Check size={14} aria-hidden="true" />}
-            {state === 'current' && <Loader2 size={14} aria-hidden="true" />}
+            {state === 'current' && (
+              <span className="status-icon st-icon-spin" data-testid="step-spinner" style={{ display: 'inline-flex' }}>
+                <Loader2 size={14} aria-hidden="true" />
+              </span>
+            )}
             {state === 'later' && <Circle size={14} aria-hidden="true" />}
             <span>{entry.text}{time ? ` (${time})` : ''}</span>
           </li>

@@ -488,6 +488,7 @@
   .status-icon.st-icon-spin { color: var(--iris); }
   .status-icon.st-icon-spin svg { animation: status-spin 1.6s linear infinite; }
   @keyframes status-spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .status-icon.st-icon-spin svg { animation: none; } }
 
   /* Text for screen readers only. */
   .sr-only {
