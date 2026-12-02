@@ -1,15 +1,16 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Eye } from 'lucide-react';
-import { GLOBAL_SCOPE, previewPrompt, type PromptPreview, type ReviewSummary } from '../api';
-import { readLiveReviews, REVIEWS_KEY } from '../useLiveReviews';
-
-const NO_REVIEWS: ReviewSummary[] = [];
+import { fetchReviewPage, GLOBAL_SCOPE, previewPrompt, reviewKeys, type PromptPreview, type ReviewSummary } from '../api';
 import Select from './Select';
 import SettingField from './SettingField';
 import Tooltip from './Tooltip';
 
 const NO_SAMPLE = '';
+const NO_REVIEWS: ReviewSummary[] = [];
+/** The newest live reviews to pick a sample from. One read: a change notice never re-reads the sample. */
+const readSamples = async () =>
+  (await fetchReviewPage({ offset: 0, limit: 50, filter: 'all', q: '', includeArchived: false, todayFrom: new Date().toISOString() })).items;
 
 interface PromptSamplePickerProps {
   kind: string;
@@ -31,9 +32,9 @@ interface PromptSamplePickerProps {
  * server's own javadoc argues for, rather than silently previewing at global scope).
  */
 export default function PromptSamplePicker({ kind, system, body, disabled, scope = GLOBAL_SCOPE }: PromptSamplePickerProps) {
-  // The live reviews list, kept fresh by its socket while the app is open. Never re-read from here: a failed read
-  // started by the picker would put an error on the reviews page, and the picker can do without a sample.
-  const read = useQuery({ queryKey: REVIEWS_KEY, queryFn: readLiveReviews, staleTime: Infinity });
+  // Its own entry, not a list page's: a failed read here shows nothing on the reviews page, and the picker can do
+  // without a sample.
+  const read = useQuery({ queryKey: reviewKeys.sample(), queryFn: readSamples, staleTime: Infinity });
   const reviews = read.data ?? NO_REVIEWS;
   const [reviewId, setReviewId] = useState(NO_SAMPLE);
   const [preview, setPreview] = useState<PromptPreview | null>(null);

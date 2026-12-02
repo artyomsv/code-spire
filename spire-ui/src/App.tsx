@@ -28,7 +28,7 @@ import WorkItemDetail from './components/work-items/WorkItemDetail';
 import { AnalyticsOverview, AnalyticsRepo, MyAnalytics } from './components/Analytics';
 import { SettingsOperators } from './components/SettingsOperators';
 import { SettingsMemory } from './components/SettingsMemory';
-import { useLiveReviews } from './useLiveReviews';
+import { useReviewChanges } from './useReviewChanges';
 import { useMe } from './hooks/useMe';
 import { canAdminister, ensureServiceSessions, goToFullLogin, needsLogin, takeReturnRoute } from './auth';
 
@@ -80,7 +80,8 @@ function titleFor(pathname: string): string {
 }
 
 export default function App() {
-  const { reviews, loading, error, showArchived, setShowArchived } = useLiveReviews();
+  // One reviews feed for the whole app: the list, the review page and its run link all re-read on its notices.
+  useReviewChanges();
   const location = useLocation();
   const navigate = useNavigate();
   const onGeneral = location.pathname.startsWith('/settings/general');
@@ -393,17 +394,9 @@ export default function App() {
         <Routes>
           <Route
             path="/"
-            element={
-              <ReviewsList
-                reviews={reviews}
-                loading={loading}
-                error={error}
-                showArchived={showArchived}
-                onShowArchivedChange={setShowArchived}
-              />
-            }
+            element={<ReviewsList />}
           />
-          <Route path="/r/:workspace/:slug/:pr" element={<ReviewDetail reviews={reviews} />} />
+          <Route path="/r/:workspace/:slug/:pr" element={<ReviewDetail />} />
           <Route path="/runs" element={<Runs />} />
           <Route path="/runs/*" element={<RunDetail />} />
           <Route path="/approvals" element={<Navigate to="/work-items?filter=needs-you" replace />} />

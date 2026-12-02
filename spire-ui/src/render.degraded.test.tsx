@@ -2,8 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { findCell } from './components/ReviewRowCells';
 import { findingsCard, outcomeBadge } from './render';
-import { matchesChip, needsAttention, type ChipFilter } from './components/ReviewsFilters';
-import type { ReviewDetail, ReviewStatus } from './api';
+import type { ReviewDetail } from './api';
 
 /**
  * A run the model produced nothing usable for reports zero findings — and zero findings is exactly
@@ -51,46 +50,6 @@ describe('a degraded review is distinguishable on the list', () => {
     expect(screen.getByText('3')).toBeInTheDocument();
   });
 
-  it('counts toward Needs attention', () => {
-    expect(needsAttention('completed', true)).toBe(true);
-    expect(needsAttention('completed', false)).toBe(false);
-  });
-
-  it('answers to the Needs attention chip and not to Completed', () => {
-    // Exactly one chip, or the counts stop adding up and a row exists that two chips both claim.
-    expect(matchesChip('completed', 'failed', true)).toBe(true);
-    expect(matchesChip('completed', 'completed', true)).toBe(false);
-    expect(matchesChip('completed', 'completed', false)).toBe(true);
-    expect(matchesChip('completed', 'failed', false)).toBe(false);
-  });
-
-  /**
-   * The degraded axis must never make a row reach TWO chips.
-   *
-   * <p>`render.refused.test.tsx` already pins the status-to-chip map (including that `observed`
-   * deliberately reaches none). What it cannot see is this flag, which is why it is checked here:
-   * the flag outlives the run that set it, so an ungated test claimed a review being re-reviewed
-   * right now for both Reviewing and Needs attention. The chip counts are derived from this same
-   * predicate, so a row claimed twice made them sum to more rows than the list held.
-   */
-  it.each([
-    'reviewing', 'completed', 'failed', 'cancelled', 'superseded', 'refused', 'observed',
-  ] as ReviewStatus[])('never lets degraded put %s under two chips', (status) => {
-    const chips: ChipFilter[] = ['reviewing', 'completed', 'failed', 'closed'];
-    expect(chips.filter((f) => matchesChip(status, f, true)).length).toBeLessThanOrEqual(1);
-    expect(chips.filter((f) => matchesChip(status, f, false)).length).toBeLessThanOrEqual(1);
-  });
-
-  it('moves a completed review from Completed to Needs attention, and only that status', () => {
-    // The flag only means anything on a run that finished, mirroring the REVIEW_DEGRADED query,
-    // which filters on status for the same reason.
-    expect(matchesChip('completed', 'completed', true)).toBe(false);
-    expect(matchesChip('completed', 'failed', true)).toBe(true);
-    expect(matchesChip('reviewing', 'reviewing', true)).toBe(true);
-    expect(matchesChip('reviewing', 'failed', true)).toBe(false);
-    expect(matchesChip('cancelled', 'closed', true)).toBe(true);
-    expect(matchesChip('cancelled', 'failed', true)).toBe(false);
-  });
 });
 
 /**

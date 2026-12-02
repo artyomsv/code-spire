@@ -409,12 +409,56 @@ export interface ReviewDetail
   events: ReviewEvent[];
 }
 
+/** The reviews list's chips. The server decides which chip a status falls under (`ReviewChip`). */
+export type ChipFilter = 'all' | 'reviewing' | 'completed' | 'failed' | 'closed';
+
+/** The figures above the reviews list, over every review the archive choice selects, whatever the chip or search. */
+export interface ReviewTiles {
+  inFlight: number;
+  completedToday: number;
+  needsAttention: number;
+}
+
+/** One page of the reviews list, with the chip counts and the tiles over the whole list. */
+export interface ReviewPage {
+  items: ReviewSummary[];
+  /** Rows the chip and the search select, on every page together. */
+  total: number;
+  offset: number;
+  limit: number;
+  counts: Record<ChipFilter, number>;
+  tiles: ReviewTiles;
+}
+
+export interface ReviewPageParams {
+  offset: number;
+  limit: number;
+  filter: ChipFilter;
+  /** The search, trimmed; empty means none. */
+  q: string;
+  includeArchived: boolean;
+  /** Where "today" starts for the Completed · today tile: the viewer's local midnight. */
+  todayFrom: string;
+}
+
+/** Every reviews-list read. `sample` is the prompt preview's, which no change notice re-reads. */
+export const reviewKeys = {
+  all: ['reviews'] as const,
+  lists: () => ['reviews', 'list'] as const,
+  list: (params: ReviewPageParams) => ['reviews', 'list', params] as const,
+  sample: () => ['reviews', 'sample'] as const,
+};
+
 /**
- * The reviews list. Archived rows are excluded unless asked for — they are retained work, not
- * current work, and the busiest screen in the app defaults to what is live.
+ * One page of the reviews list. Archived rows are excluded unless asked for: they are retained work, not current
+ * work, and the busiest screen in the app defaults to what is live.
  */
-export async function fetchReviews(includeArchived = false): Promise<ReviewSummary[]> {
-  const res = await apiFetch(includeArchived ? '/api/reviews?includeArchived=true' : '/api/reviews');
+export async function fetchReviewPage(params: ReviewPageParams): Promise<ReviewPage> {
+  const query = new URLSearchParams({ offset: String(params.offset), limit: String(params.limit), filter: params.filter });
+  if (params.q) query.set('q', params.q);
+  if (params.includeArchived) query.set('includeArchived', 'true');
+  query.set('todayFrom', params.todayFrom);
+  const res = await apiFetch(`/api/reviews?${query}`);
   if (!res.ok) throw new Error(`Failed to load reviews (${res.status})`);
   return res.json();
 }

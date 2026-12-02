@@ -6,6 +6,8 @@ import * as api from '../api';
 import type { ReviewDetail as ReviewDetailData } from '../api';
 import { renderWithQuery } from '../test/queryWrapper';
 import { runRow } from '../test/liveRuns';
+import { FakeSocket } from '../test/fakeSocket';
+import { useReviewChanges } from '../useReviewChanges';
 
 /** Test fixture only: every identifier is TEST-prefixed or an example name. */
 const review: ReviewDetailData = {
@@ -61,11 +63,18 @@ const runLine = async (runId: string): Promise<HTMLElement> => {
   return link.closest('p') as HTMLElement;
 };
 
+/** The app's one reviews feed, as `App` mounts it. */
+function Feed() {
+  useReviewChanges();
+  return null;
+}
+
 const renderPage = () =>
   renderWithQuery(
     <MemoryRouter initialEntries={['/r/acme/web/42']}>
+      <Feed />
       <Routes>
-        <Route path="/r/:workspace/:slug/:pr" element={<ReviewDetail reviews={[]} />} />
+        <Route path="/r/:workspace/:slug/:pr" element={<ReviewDetail />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -77,6 +86,19 @@ describe('ReviewDetail harness run', () => {
     vi.spyOn(api, 'fetchPrDescription').mockResolvedValue(null);
     vi.spyOn(api, 'fetchReviewDetail').mockResolvedValue(review);
     vi.spyOn(api, 'getRuns').mockResolvedValue([]);
+    FakeSocket.sockets = [];
+    vi.stubGlobal('WebSocket', FakeSocket);
+  });
+
+  // A run's progress changes its review, and the review's change notice is the run link's only cue to re-read.
+  it('re-reads the run link on a notice that names the review', async () => {
+    renderPage();
+    await waitFor(() => expect(api.getRuns).toHaveBeenCalledTimes(1));
+    vi.mocked(api.getRuns).mockResolvedValue([runRow({ runId: HARNESS_RUN, kind: 'REVIEW', status: 'running', reviewId: review.id })]);
+
+    FakeSocket.push({ changed: [review.id] });
+
+    expect((await runLine(HARNESS_RUN)).textContent).toContain('Review');
   });
 
   it('the review page links its harness run', async () => {

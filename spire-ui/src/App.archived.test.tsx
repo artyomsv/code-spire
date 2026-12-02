@@ -3,13 +3,14 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import App from './App';
 import { queryWrapper } from './test/queryWrapper';
+import { reviewPage } from './test/reviewPage';
+import type { ReviewSummary } from './api';
 
 /**
  * Show archived, wired end to end through the real shell.
  *
- * The point of rendering `App` rather than the list is that the list is *presentational* — it takes
- * rows as props and never fetches. The checkbox therefore has to reach a fetch it does not own, and
- * a test against the list alone would happily pass with the two ends unconnected.
+ * Rendered through `App`, so the checkbox is proven to reach the request the shell's real fetch sends, from the
+ * route's URL to the server's answer, not only the list's own call.
  */
 
 /** jsdom has no WebSocket, and the shell opens three. Nothing here pushes a frame. */
@@ -22,7 +23,7 @@ class SilentSocket {
 }
 
 /** Self-labelling rows: TEST-* throughout, so neither can be mistaken for a real review. */
-function summary(pr: number, archivedAt: string | null) {
+function summary(pr: number, archivedAt: string | null): ReviewSummary {
   return {
     id: `review::TEST-WS/TEST-REPO#${pr}`,
     workspace: 'TEST-WS',
@@ -49,6 +50,7 @@ function summary(pr: number, archivedAt: string | null) {
     updatedAt: '2026-08-09T00:00:00Z',
     unpricedCalls: 0,
     archivedAt,
+    degraded: false,
   };
 }
 
@@ -62,11 +64,11 @@ const ADMIN_SESSION = {
   roles: ['spire-admin', 'spire-viewer'],
 };
 
-/** Only the archived-inclusive listing carries the archived row — as the endpoint behaves. */
+/** Only the archived-inclusive page carries the archived row — as the endpoint behaves. */
 function payloadFor(url: string): unknown {
   if (/\/api\/me$/.test(url)) return ADMIN_SESSION;
-  if (/\/api\/reviews\?includeArchived=true$/.test(url)) return [LIVE, ARCHIVED];
-  if (/\/api\/reviews$/.test(url)) return [LIVE];
+  if (/\/api\/reviews\?.*includeArchived=true/.test(url)) return reviewPage([LIVE, ARCHIVED]);
+  if (/\/api\/reviews\?/.test(url)) return reviewPage([LIVE]);
   return [];
 }
 

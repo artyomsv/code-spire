@@ -48,7 +48,7 @@ const renderPage = () =>
   renderWithQuery(
     <MemoryRouter initialEntries={['/r/acme/web/42']}>
       <Routes>
-        <Route path="/r/:workspace/:slug/:pr" element={<ReviewDetail reviews={[]} />} />
+        <Route path="/r/:workspace/:slug/:pr" element={<ReviewDetail />} />
       </Routes>
     </MemoryRouter>,
   );

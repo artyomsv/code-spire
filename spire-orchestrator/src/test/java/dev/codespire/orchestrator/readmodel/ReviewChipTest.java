@@ -66,6 +66,13 @@ class ReviewChipTest {
         assertEquals(ReviewChip.CLOSED, ReviewChip.of("skipped", false));
     }
 
+    /** Cancelled and superseded mean nothing is left to do, unlike a refusal. */
+    @Test
+    void cancelledAndSupersededAreClosed() {
+        assertEquals(ReviewChip.CLOSED, ReviewChip.of("cancelled", false));
+        assertEquals(ReviewChip.CLOSED, ReviewChip.of("superseded", false));
+    }
+
     @Test
     void observedIsClosed() {
         assertEquals(ReviewChip.CLOSED, ReviewChip.of("observed", false));

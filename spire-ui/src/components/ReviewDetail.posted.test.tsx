@@ -7,6 +7,8 @@ import ReviewDetail from './ReviewDetail';
 import * as api from '../api';
 import type { ReviewDetail as ReviewDetailData } from '../api';
 import { renderWithQuery } from '../test/queryWrapper';
+import { FakeSocket } from '../test/fakeSocket';
+import { useReviewChanges } from '../useReviewChanges';
 
 const review: ReviewDetailData = {
   id: 'review::acme/web#42',
@@ -49,21 +51,23 @@ const renderPage = () =>
   renderWithQuery(
     <MemoryRouter initialEntries={['/r/acme/web/42']}>
       <Routes>
-        <Route path="/r/:workspace/:slug/:pr" element={<ReviewDetail reviews={[]} />} />
+        <Route path="/r/:workspace/:slug/:pr" element={<ReviewDetail />} />
       </Routes>
     </MemoryRouter>,
   );
 
-/** The live list carries summaries; a detail fixture becomes one with the list-only fields zeroed. */
-const asSummary = (detail: ReviewDetailData): api.ReviewSummary => ({
-  ...detail, carriedOverFindings: 0, costMillicents: 0, model: '', llmType: '',
-});
+/** The app's one reviews feed, as `App` mounts it. */
+function Feed() {
+  useReviewChanges();
+  return null;
+}
 
-const page = (details: ReviewDetailData[] = []) => (
+const page = () => (
   <MemoryRouter initialEntries={['/r/acme/web/42']}>
+    <Feed />
     <Link to="/r/acme/web/43">TEST next review</Link>
     <Routes>
-      <Route path="/r/:workspace/:slug/:pr" element={<ReviewDetail reviews={details.map(asSummary)} />} />
+      <Route path="/r/:workspace/:slug/:pr" element={<ReviewDetail />} />
     </Routes>
   </MemoryRouter>
 );
@@ -73,6 +77,9 @@ describe('ReviewDetail reads', () => {
     vi.spyOn(api, 'fetchReviewContext').mockResolvedValue({ items: [], contributingSources: [], missingSources: [] });
     vi.spyOn(api, 'fetchPrDescription').mockResolvedValue(null);
     vi.spyOn(api, 'fetchReviewDetail').mockResolvedValue(review);
+    vi.spyOn(api, 'getRuns').mockResolvedValue([]);
+    FakeSocket.sockets = [];
+    vi.stubGlobal('WebSocket', FakeSocket);
   });
 
   it('shows the review at once when it opens again', async () => {
@@ -85,13 +92,14 @@ describe('ReviewDetail reads', () => {
     expect(screen.getByText('Add feature')).toBeInTheDocument();
   });
 
-  it('re-reads the detail once when its summary changes, never for the first summary seen', async () => {
-    const view = renderWithQuery(page([review]));
+  it('re-reads the detail on a notice that names it, and not on one for another review', async () => {
+    renderWithQuery(page());
     expect(await screen.findByText('Add feature')).toBeInTheDocument();
     expect(api.fetchReviewDetail).toHaveBeenCalledTimes(1);
-    view.rerender(page([{ ...review }]));
+    FakeSocket.push({ changed: ['review::acme/web#43'] });
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(api.fetchReviewDetail).toHaveBeenCalledTimes(1);
-    view.rerender(page([{ ...review, updatedAt: '2026-08-02T00:00:00Z' }]));
+    FakeSocket.push({ changed: ['review::acme/web#42'] });
     await waitFor(() => expect(api.fetchReviewDetail).toHaveBeenCalledTimes(2));
   });
 
@@ -99,7 +107,7 @@ describe('ReviewDetail reads', () => {
   it('reads another review once when the page moves to it', async () => {
     const other = { ...review, id: 'review::acme/web#43', pr: 43, title: 'TEST other', updatedAt: '2026-08-05T00:00:00Z' };
     vi.mocked(api.fetchReviewDetail).mockImplementation(async (_w, _s, pr) => (String(pr) === '43' ? other : review));
-    renderWithQuery(page([review, other]));
+    renderWithQuery(page());
     expect(await screen.findByText('Add feature')).toBeInTheDocument();
     fireEvent.click(screen.getByText('TEST next review'));
     expect(await screen.findByText('TEST other')).toBeInTheDocument();
@@ -108,10 +116,10 @@ describe('ReviewDetail reads', () => {
   });
 
   it('keeps the detail beside a failed re-read', async () => {
-    const view = renderWithQuery(page([review]));
+    renderWithQuery(page());
     expect(await screen.findByText('Add feature')).toBeInTheDocument();
     vi.mocked(api.fetchReviewDetail).mockRejectedValue(new Error('TEST-BOOM'));
-    view.rerender(page([{ ...review, updatedAt: '2026-08-02T00:00:00Z' }]));
+    FakeSocket.push({ changed: ['review::acme/web#42'] });
     expect(await screen.findByRole('alert')).toHaveTextContent('TEST-BOOM');
     expect(screen.getByText('Add feature')).toBeInTheDocument();
   });
