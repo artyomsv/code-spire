@@ -108,7 +108,7 @@ public record CapRefusal(Reason reason, String measured, String limit) {
         return switch (reason) {
             case DIFF_TOO_LARGE -> "diff_too_large";
             case SPEND_CAP_REACHED -> "deployment_spend_cap_reached";
-            case CALL_CAP_REACHED -> "deployment_spend_cap_reached";
+            case CALL_CAP_REACHED -> "deployment_call_cap_reached";
         };
     }
 
