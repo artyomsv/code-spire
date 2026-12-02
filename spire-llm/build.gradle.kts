@@ -20,9 +20,9 @@ repositories {
 dependencies {
     api(project(":spire-contract"))
     implementation(project(":spire-diff"))
-    implementation("dev.langchain4j:langchain4j-open-ai:1.23.0")
-    implementation("dev.langchain4j:langchain4j-anthropic:1.23.0")
-    implementation("dev.langchain4j:langchain4j-google-ai-gemini:1.23.0")
+    implementation("dev.langchain4j:langchain4j-open-ai:1.24.0")
+    implementation("dev.langchain4j:langchain4j-anthropic:1.24.0")
+    implementation("dev.langchain4j:langchain4j-google-ai-gemini:1.24.0")
     implementation("com.fasterxml.jackson.core:jackson-databind:2.23.0")
 
     testImplementation(platform("org.junit:junit-bom:6.1.3"))
