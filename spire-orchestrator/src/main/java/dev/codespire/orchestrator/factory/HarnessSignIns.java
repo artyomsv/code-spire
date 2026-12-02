@@ -20,6 +20,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -47,6 +48,7 @@ public class HarnessSignIns {
     @Inject DataSource dataSource;
     @Inject EncryptionService encryption;
     @Inject HarnessCredentialPool pool;
+    @Inject SignInHeartbeats heartbeats;
 
     /**
      * Which image drives which harness's sign-in.
@@ -62,7 +64,8 @@ public class HarnessSignIns {
 
     /** What a screen shows. Never a secret: the code authorises nothing without the account holder. */
     public record View(UUID id, String label, String harness, String state, String verificationUri,
-                       String userCode, Instant expiresAt, String reason, UUID credentialId) {}
+                       String userCode, Instant expiresAt, String reason, UUID credentialId, String step,
+                       Instant stepAt, Instant heartbeatAt) {}
 
     /** A refusal a screen maps to a sentence, or the sign-in that started. */
     public record Started(View view, String refusal) {}
@@ -163,15 +166,9 @@ public class HarnessSignIns {
     @io.quarkus.scheduler.Scheduled(every = "${spire.harness-sign-in-retry-interval:30s}", delayed = "30s",
             concurrentExecution = io.quarkus.scheduler.Scheduled.ConcurrentExecution.SKIP)
     void resendUnclaimed() {
-        // A prompt whose code has run out, and whose worker's own "expired" never arrived, would stay on
-        // screen for ever. The grace covers the worker reporting it the ordinary way first.
-        update("""
-                UPDATE harness_sign_in SET state='FAILED', reason=?, updated_at=now()
-                 WHERE state='PROMPTED' AND expires_at < ?
-                """, ps -> {
-            ps.setString(1, HarnessSignInResult.Failed.EXPIRED);
-            ps.setTimestamp(2, Timestamp.from(Instant.now().minus(EXPIRY_GRACE)));
-        });
+        closeExpiredPrompts();
+        Instant floor = heartbeats.processStartedAt();
+        endLost(heartbeats.quiet(floor), floor);
         for (Unclaimed row : unclaimed(Instant.now().minus(RESEND_AFTER))) {
             String image = config.configuredAgentImages().get(row.harness());
             boolean windowClosed = !row.requestedAt().plus(START_WITHIN).isAfter(Instant.now());
@@ -190,6 +187,43 @@ public class HarnessSignIns {
             } catch (RuntimeException undelivered) {
                 // The next pass tries again; the row keeps its own deadline either way.
                 LOG.warnf("sign-in %s could not be re-sent (%s)", row.id(), undelivered.getClass().getSimpleName());
+            }
+        }
+    }
+
+    /**
+     * A prompt whose code has run out, and whose worker's own "expired" never arrived, would stay on screen for
+     * ever. The grace covers the worker reporting it the ordinary way first.
+     */
+    private void closeExpiredPrompts() {
+        update("""
+                UPDATE harness_sign_in SET state='FAILED', reason=?, updated_at=now()
+                 WHERE state='PROMPTED' AND expires_at < ?
+                """, ps -> {
+            ps.setString(1, HarnessSignInResult.Failed.EXPIRED);
+            ps.setTimestamp(2, Timestamp.from(Instant.now().minus(EXPIRY_GRACE)));
+        });
+    }
+
+    /**
+     * Ends each quiet sign-in as {@code worker_lost}, then tells the workers to drop its unit. The row is closed
+     * FIRST and the Cancel follows only for a row this pass closed, so a beat that landed in between keeps the
+     * sign-in and its unit, and the worker's own "cancelled" answer meets a closed row and changes nothing.
+     */
+    void endLost(List<UUID> candidates, Instant floor) {
+        for (UUID id : candidates) {
+            if (!heartbeats.markLost(id, floor)) continue;
+            LOG.warnf("sign-in %s ended as worker_lost: its run worker sent nothing for %ss", id,
+                    SignInHeartbeats.LOST_AFTER.toSeconds());
+            try {
+                KafkaSends.sendAndAwait(commands, id.toString(),
+                        new HarnessSignInCommand.Cancel(id.toString(), HarnessSignInResult.Failed.WORKER_LOST),
+                        "harness sign-in cancel for " + id);
+            } catch (RuntimeException undelivered) {
+                // The row is already closed and no later pass sees it again: a unit left behind stays until a
+                // worker removes it. Not re-sent, because a second close would need the row to be open.
+                LOG.warnf("the cancel for lost sign-in %s could not be sent (%s)", id,
+                        undelivered.getClass().getSimpleName());
             }
         }
     }
@@ -216,8 +250,14 @@ public class HarnessSignIns {
 
     private java.util.List<Unclaimed> unclaimed(Instant before) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
-                "SELECT id, harness, created_at FROM harness_sign_in WHERE state='PENDING' AND created_at < ?")) {
+                """
+                SELECT id, harness, created_at FROM harness_sign_in
+                 WHERE state='PENDING' AND created_at < ?
+                   AND (heartbeat_at IS NULL OR heartbeat_at < now() - make_interval(secs => ?))
+                """)) {
+            // A row whose owner beat recently has a unit; a re-send only makes the other workers refuse it.
             ps.setTimestamp(1, Timestamp.from(before));
+            ps.setDouble(2, SignInHeartbeats.LOST_AFTER.toSeconds());
             java.util.List<Unclaimed> rows = new java.util.ArrayList<>();
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) rows.add(new Unclaimed(rs.getObject("id", UUID.class), rs.getString("harness"),
@@ -229,8 +269,9 @@ public class HarnessSignIns {
         }
     }
 
-    /** Where the unit has got to. Not stored yet; a later task fills this in. */
+    /** Where the unit has got to, as its owner reports it. Also the owner's heartbeat. */
     public void progress(HarnessSignInResult.Progress progress) {
+        heartbeats.record(progress);
     }
 
     /** What the operator must do. Written straight through: the screen is polling for exactly this. */
@@ -405,8 +446,7 @@ public class HarnessSignIns {
     }
 
     private Optional<View> inProgress(Connection c, String harness) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("""
-                SELECT id, label, harness, state, verification_uri, user_code, expires_at, reason, credential_id
+        try (PreparedStatement ps = c.prepareStatement("SELECT " + VIEW_COLUMNS + """
                   FROM harness_sign_in
                  WHERE harness=? AND state IN ('PENDING','PROMPTED')
                  ORDER BY created_at DESC LIMIT 1
@@ -418,8 +458,7 @@ public class HarnessSignIns {
 
     /** The same read, holding the row until this transaction ends. Terminal decisions queue on it. */
     private Optional<View> readForUpdate(Connection c, UUID id) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("""
-                SELECT id, label, harness, state, verification_uri, user_code, expires_at, reason, credential_id
+        try (PreparedStatement ps = c.prepareStatement("SELECT " + VIEW_COLUMNS + """
                   FROM harness_sign_in WHERE id=? FOR UPDATE
                 """)) {
             ps.setObject(1, id);
@@ -428,8 +467,7 @@ public class HarnessSignIns {
     }
 
     private Optional<View> read(Connection c, UUID id) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("""
-                SELECT id, label, harness, state, verification_uri, user_code, expires_at, reason, credential_id
+        try (PreparedStatement ps = c.prepareStatement("SELECT " + VIEW_COLUMNS + """
                   FROM harness_sign_in WHERE id=?
                 """)) {
             ps.setObject(1, id);
@@ -437,12 +475,19 @@ public class HarnessSignIns {
         }
     }
 
+    private static final String VIEW_COLUMNS = "id, label, harness, state, verification_uri, user_code, expires_at,"
+            + " reason, credential_id, step, step_at, heartbeat_at ";
+
     private static View view(ResultSet rs) throws SQLException {
-        Timestamp expires = rs.getTimestamp("expires_at");
         return new View(rs.getObject("id", UUID.class), rs.getString("label"), rs.getString("harness"),
                 rs.getString("state"), rs.getString("verification_uri"), rs.getString("user_code"),
-                expires == null ? null : expires.toInstant(), rs.getString("reason"),
-                rs.getObject("credential_id", UUID.class));
+                instant(rs, "expires_at"), rs.getString("reason"), rs.getObject("credential_id", UUID.class),
+                rs.getString("step"), instant(rs, "step_at"), instant(rs, "heartbeat_at"));
+    }
+
+    private static Instant instant(ResultSet rs, String column) throws SQLException {
+        Timestamp value = rs.getTimestamp(column);
+        return value == null ? null : value.toInstant();
     }
 
     private interface Binder { void bind(PreparedStatement ps) throws SQLException; }
