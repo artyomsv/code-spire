@@ -202,7 +202,8 @@ public class HarnessSignInWorker {
      * says nothing; neither does a stopping worker.
      */
     @Scheduled(every = "${spire.harness-sign-in.heartbeat-interval:20s}",
-            concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
+            concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
+            skipExecutionIf = Scheduled.ApplicationNotRunning.class)
     void heartbeat() {
         if (units.isStopping()) return;
         SignInResults sender = signInResults();

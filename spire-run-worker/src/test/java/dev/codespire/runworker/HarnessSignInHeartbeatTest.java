@@ -32,6 +32,19 @@ class HarnessSignInHeartbeatTest {
     }
 
     /**
+     * The heartbeat's first tick at startup came before the results emitter could be injected and logged an ERROR
+     * (seen live on 0.2.3). It skips until the application runs; a delay would be wrong, because a beat held back
+     * past 90 s ends a live sign-in as worker_lost.
+     */
+    @Test
+    void theHeartbeatSkipsUntilTheApplicationRuns() throws NoSuchMethodException {
+        Scheduled scheduled = HarnessSignInWorker.class.getDeclaredMethod("heartbeat").getAnnotation(Scheduled.class);
+
+        assertEquals(Scheduled.ApplicationNotRunning.class, scheduled.skipExecutionIf());
+        assertEquals("", scheduled.delayed());
+    }
+
+    /**
      * Every held sign-in with a step is repeated, a claim still inside the runtime's start included; one with no step
      * yet, or one this process does not hold, is not (§3a).
      */
