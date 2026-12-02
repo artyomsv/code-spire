@@ -162,7 +162,7 @@ public class OrphanWatchdog {
      * consistent horizon instead of a moving one.
      */
     @Scheduled(every = "${spire.run.orphan-sweep}",
-            concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
+            concurrentExecution = Scheduled.ConcurrentExecution.SKIP, skipExecutionIf = Scheduled.ApplicationNotRunning.class)
     public void sweep() {
         if (!enabled) {
             return;

@@ -349,6 +349,9 @@ lease, dispatch failure before the container exists, and two uploads of the same
   to its cap stays stopped even if its next build would be subscription-funded. The deployment spend gate
   is still consulted (`WorkRunAssembly.java:47`). This is the intended policy, and it is stated on screen
   rather than quietly changed.
+  *Amended 2026-12-02 (operator decision):* the deployment spend gate (spend and call caps) is no longer
+  consulted for a subscription run, and a seat's charges are not counted in its window; the gate binds
+  API-paid work only (ADR-031, amended). The per-item `WorkProgress` caps above are unchanged.
 - Run detail says "Billed to: Codex subscription `<label>` · no per-token price".
 
 ### 5.8 Quota feedback needs a path, not just an observation

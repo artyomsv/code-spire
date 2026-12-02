@@ -40,6 +40,23 @@ public class SpendWindow {
     }
 
     /**
+     * A charge a subscription seat paid is not the deployment's spend, so neither axis counts it (operator decision
+     * 2026-12-02: the caps bind API-paid work only). A seat's zero-cost calls once filled the call cap and refused
+     * every seat review.
+     *
+     * <p>A seat charge is told apart by its PAYMENT: the pool member that paid is a {@code SUBSCRIPTION}, whatever
+     * the row's pricing mode. That also covers a seat run cancelled before it reported usage, which was charged
+     * {@code UNKNOWN} until 2026-12-02. Never by {@code UNMETERED}: an unmetered API provider (a self-hosted model)
+     * charges zero too, and the call cap is exactly what bounds it (ADR-023). An erased seat keeps its row (V86), so
+     * its past charges stay excluded. A charge whose {@code credential_ref} is empty still counts: the uncertain case
+     * errs toward the cap.
+     */
+    private static final String NOT_A_SEAT = """
+               AND NOT EXISTS (SELECT 1 FROM harness_credential h
+                                WHERE h.id::text = c.credential_ref AND h.auth_mode = 'SUBSCRIPTION')
+            """;
+
+    /**
      * Deliberately NO {@code archived_at} filter. Ten ledger reads beside this one have one, and every
      * one of them is right to: they answer "what does this review's page show", and a purged review has
      * no page. This one answers "what has already been spent", and money spent is not un-spent by a row
@@ -52,10 +69,15 @@ public class SpendWindow {
      * and the call count catches it anyway.
      */
     private static final String USAGE_SINCE = """
-            SELECT COALESCE(SUM(cost_millicents), 0) AS spent,
-                   COUNT(DISTINCT call_ref)          AS calls
-              FROM llm_charge
-             WHERE priced_at >= ?
+            SELECT COALESCE(SUM(c.cost_millicents), 0) AS spent,
+                   COUNT(DISTINCT c.call_ref)          AS calls
+              FROM llm_charge c
+             WHERE c.priced_at >= ?
+            """;
+
+    /** The earliest charge in the window; {@link #NOT_A_SEAT} is appended unless the seat read failed. */
+    private static final String OLDEST_SINCE = """
+            SELECT MIN(c.priced_at) AS oldest FROM llm_charge c WHERE c.priced_at >= ?
             """;
 
     @Inject
@@ -75,19 +97,34 @@ public class SpendWindow {
      *
      * <p>The fault is logged here as well, and the ledger write path shares this connection pool, so an
      * outage this read hits is already being reported by the writer.
+     *
+     * <p><b>The seat exclusion fails toward enforcement.</b> It reads {@code harness_credential}, which the read
+     * before 2026-12-02 did not. If that read fails while the ledger alone is readable (a missing grant on the one
+     * relation), failing open would let API-paid work pass both caps; so the read falls back to counting every
+     * charge, seats included, and says so. Only a ledger that cannot be read at all is reported empty.
      */
     public Optional<Usage> since(Instant from) {
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement(USAGE_SINCE)) {
-            ps.setTimestamp(1, Timestamp.from(from));
-            try (ResultSet rs = ps.executeQuery()) {
-                return Optional.of(rs.next()
-                        ? new Usage(rs.getLong("spent"), rs.getInt("calls")) : Usage.none());
-            }
+        try {
+            return Optional.of(usage(USAGE_SINCE + NOT_A_SEAT, from));
+        } catch (SQLException seatAware) {
+            LOG.warnf("Could not read spend without seat charges (%s); counting every charge, seats included, so "
+                    + "the caps still enforce", seatAware.getClass().getSimpleName());
+        }
+        try {
+            return Optional.of(usage(USAGE_SINCE, from));
         } catch (SQLException e) {
             LOG.errorf(e, "Could not read spend since %s — allowing the review rather than refusing it",
                     from);
             return Optional.empty();
+        }
+    }
+
+    private Usage usage(String sql, Instant from) throws SQLException {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setTimestamp(1, Timestamp.from(from));
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? new Usage(rs.getLong("spent"), rs.getInt("calls")) : Usage.none();
+            }
         }
     }
 
@@ -106,19 +143,29 @@ public class SpendWindow {
      * change because the row was tidied away.
      */
     public Optional<Instant> oldestChargeAt(Instant from) {
-        String sql = "SELECT MIN(priced_at) AS oldest FROM llm_charge WHERE priced_at >= ?";
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
-            ps.setTimestamp(1, Timestamp.from(from));
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) {
-                    return Optional.empty();
-                }
-                Timestamp oldest = rs.getTimestamp("oldest");
-                return oldest == null ? Optional.empty() : Optional.of(oldest.toInstant());
-            }
+        // The same rows the usage counts: a seat's charge never held capacity, so it is not what capacity waits on.
+        // On a failed seat read it falls back as since() does, so the bound matches the figure the gate judged on.
+        try {
+            return oldest(OLDEST_SINCE + NOT_A_SEAT, from);
+        } catch (SQLException seatAware) {
+            LOG.warnf("Could not read the oldest charge without seat charges (%s); reading every charge",
+                    seatAware.getClass().getSimpleName());
+        }
+        try {
+            return oldest(OLDEST_SINCE, from);
         } catch (SQLException e) {
             LOG.errorf(e, "Could not read the oldest charge since %s", from);
             return Optional.empty();
+        }
+    }
+
+    private Optional<Instant> oldest(String sql, Instant from) throws SQLException {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setTimestamp(1, Timestamp.from(from));
+            try (ResultSet rs = ps.executeQuery()) {
+                Timestamp oldest = rs.next() ? rs.getTimestamp("oldest") : null;
+                return oldest == null ? Optional.empty() : Optional.of(oldest.toInstant());
+            }
         }
     }
 }

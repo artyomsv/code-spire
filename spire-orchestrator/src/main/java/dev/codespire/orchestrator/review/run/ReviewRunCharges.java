@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.review.run;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.review.ModelUsage;
 import dev.codespire.contract.review.ReviewRunBinding;
+import dev.codespire.contract.review.TokenType;
 import dev.codespire.contract.work.PayWith;
 import dev.codespire.orchestrator.factory.FactoryRunProjection;
 import dev.codespire.orchestrator.factory.RunCharges;
@@ -61,7 +62,7 @@ public class ReviewRunCharges {
             ModelUsage usage = RunTokenUsage.of(result, model, maxReportedTokens);
             // Priced by how the run PAID: a seat's tokens cost nothing per token, and keep their real counts.
             boolean seat = runs.paidByOf(runId).filter(PayWith.SUBSCRIPTION::equals).isPresent();
-            List<ChargeLine> lines = seat ? pricer.priceSeat(model, usage) : pricer.priceCall(model, usage);
+            List<ChargeLine> lines = seat ? seatLines(model, usage) : pricer.priceCall(model, usage);
             ChargeKind kind = ChargeKind.valueOf(binding.kind().name());
             String credentialRef = runs.harnessCredentialOf(runId).map(UUID::toString).orElse(null);
             ledger.recordCharges(ChargeCall.forReview(new ReviewSpend(binding.reviewId(),
@@ -74,5 +75,19 @@ public class ReviewRunCharges {
             LOG.errorf(e, "review run %s: its charge for %s could not be recorded, so this spend is missing from the "
                     + "deployment's rolling window", runId, binding.reviewId());
         }
+    }
+
+    /**
+     * A seat review run costs nothing, whether it finished or was cancelled with no usage: an asserted zero
+     * ({@code UNMETERED}, paid by the seat), never {@code UNKNOWN}. Seen live 2026-12-02: two seat runs cancelled by a
+     * push were charged {@code UNKNOWN TOTAL 0}, which reads as money nobody could count. With no tokens there is no
+     * list cost. A run that reported usage is priced by {@code priceSeat}, with its list cost. An API-key run with no
+     * usage stays UNKNOWN.
+     */
+    private List<ChargeLine> seatLines(String model, ModelUsage usage) {
+        if (usage == null || usage.counts().isEmpty()) {
+            return List.of(ChargeLine.seat(TokenType.TOTAL, 0, null));
+        }
+        return pricer.priceSeat(model, usage);
     }
 }

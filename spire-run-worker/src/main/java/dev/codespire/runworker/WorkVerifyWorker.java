@@ -93,7 +93,8 @@ public class WorkVerifyWorker {
         }
     }
 
-    @Scheduled(every = "${spire.run.work-recovery:5s}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
+    @Scheduled(every = "${spire.run.work-recovery:5s}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
+            skipExecutionIf = Scheduled.ApplicationNotRunning.class)
     public void recover() {
         for (RunCommand.VerifyWork stranded : store.running()) {
             if (active.contains(stranded.attemptId())) continue;

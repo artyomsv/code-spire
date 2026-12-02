@@ -85,6 +85,19 @@ class CapRefusalTest {
         }
     }
 
+    /** One token and one field per axis: a call cap reported as the spend cap sent the operator to raise money. */
+    @Test
+    void eachCapNamesItsOwnTokenAndField() {
+        CapRefusal calls = CapRefusal.callCapReached(41, 40);
+        CapRefusal money = CapRefusal.spendCapReached(4_000_000L, 4_000_000L);
+
+        assertEquals("deployment_call_cap_reached", calls.token());
+        assertEquals("deployment_spend_cap_reached", money.token());
+        assertTrue(calls.note().contains("raise the Call cap (calls per window) in Settings -> General"), calls.note());
+        assertTrue(money.note().contains("raise the Spend cap in Settings -> General"), money.note());
+        assertTrue(calls.runRefusal().startsWith("deployment_call_cap_reached: " + calls.detail()), calls.runRefusal());
+    }
+
     @Test
     void aRefusalIsNotAllowed() {
         assertTrue(CapRefusal.diffTooLarge(1, 1L).refused());

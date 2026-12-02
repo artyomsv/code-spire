@@ -15,7 +15,7 @@ import java.util.*;
 public class WorkRunHolds {
     @Inject DataSource dataSource;
     @Inject RunCommandEmitter emitter;
-    @Scheduled(every="${spire.work-delivery-interval:5s}",concurrentExecution=Scheduled.ConcurrentExecution.SKIP)
+    @Scheduled(every="${spire.work-delivery-interval:5s}",concurrentExecution=Scheduled.ConcurrentExecution.SKIP,skipExecutionIf=Scheduled.ApplicationNotRunning.class)
     public void drain() {
         List<RunCommand.HoldWorkRun> pending=new ArrayList<>();
         try(Connection c=dataSource.getConnection();var ps=c.prepareStatement("""

@@ -91,7 +91,41 @@ public record CapRefusal(Reason reason, String measured, String limit) {
             case DIFF_TOO_LARGE -> "Not reviewed: " + detail()
                     + ". Raise the diff limit in Settings -> General, or split the pull request.";
             case SPEND_CAP_REACHED, CALL_CAP_REACHED -> "Not reviewed: " + detail()
-                    + ". Capacity returns as older usage ages out, or raise the cap in Settings -> General.";
+                    + ". Capacity returns as older usage ages out, or raise the " + settingToRaise()
+                    + " in Settings -> General.";
+        };
+    }
+
+    /**
+     * The machine reason a run refused by this cap carries: a harness review's note and attention row, a reply's
+     * refusal and a work item's stored reason. One token per axis, so the operator raises the limit that fired: a
+     * call cap reported as the spend cap once sent an operator to raise money on a seat that spends none (2026-12-02).
+     */
+    public String token() {
+        if (reason == null) {
+            return "";
+        }
+        return switch (reason) {
+            case DIFF_TOO_LARGE -> "diff_too_large";
+            case SPEND_CAP_REACHED -> "deployment_spend_cap_reached";
+            case CALL_CAP_REACHED -> "deployment_call_cap_reached";
+        };
+    }
+
+    /** The token, the measured figure and what to raise, for a harness review's note and attention row. */
+    public String runRefusal() {
+        if (reason == null) {
+            return "";
+        }
+        return token() + ": " + detail() + "; raise the " + settingToRaise() + " in Settings -> General";
+    }
+
+    /** The field in Settings -> General that clears this refusal, named as that screen labels it. */
+    private String settingToRaise() {
+        return switch (reason) {
+            case DIFF_TOO_LARGE -> "diff limit";
+            case SPEND_CAP_REACHED -> "Spend cap";
+            case CALL_CAP_REACHED -> "Call cap (calls per window)";
         };
     }
 

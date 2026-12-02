@@ -43,7 +43,10 @@ const REASONS = new Map(Object.entries({
   subscription_not_signed_in: 'No subscription seat is signed in for this harness. Sign one in under Settings → Harness credentials, or pay with an API key.',
   subscription_unavailable: 'No signed-in subscription can be used: each is switched off, refused, resting, or needs to be signed in again. The build was not started.',
   subscription_unreadable: 'The stored subscription sign-in could not be read. Sign in again under Settings → Harness credentials.',
-  pay_with_invalid: 'Choose how builds pay: an API key or a subscription.',
+  // The deployment caps bind API-paid runs only; a seat is never refused by them (2026-12-02).
+  deployment_spend_cap_reached: 'The deployment has spent its spend cap in the current window, so this run, paid with an API key, was not started. Capacity returns as older usage ages out, or raise the Spend cap in Settings → General.',
+  deployment_call_cap_reached: 'The deployment has made its call cap of paid model calls in the current window, so this run, paid with an API key, was not started. Capacity returns as older calls age out, or raise the Call cap (calls per window) in Settings → General.',
+  pay_with_invalid:'Choose how builds pay: an API key or a subscription.',
   model_not_run_by_harness: 'The agent image for that harness does not run this model. Choose one of the models it offers in the build setup.',
   effort_not_offered: 'That model does not offer this thinking level. Choose one of its own levels in the build setup.',
   effort_unverifiable: 'The models this harness runs are not known yet, so the thinking level cannot be checked. Use the model default, or wait for the list.',

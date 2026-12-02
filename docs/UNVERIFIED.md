@@ -1705,6 +1705,15 @@ A test cannot settle these. They belong in issues, where results accumulate.
 - **Fleet spend caps on an UNMETERED deployment.** A money-denominated cap is inert by design where
   every charge is an asserted zero; the call-count axis carries it. Whether that is sufficient in
   practice is unmeasured.
+- **Caps bind API-paid work only (2026-12-02), proven in CI only.** A seat run skips the caps (`RunFundingCapsTest`)
+  and a seat's charge is in neither axis of the window (`SpendWindowSeatIT`); no live deployment has yet reviewed on a
+  seat over the call cap. A seat charge is told by a `credential_ref` naming a `SUBSCRIPTION`
+  member: one with no `credential_ref` still counts, and no live run is known to have charged a seat without one.
+  A seat review run cancelled with no usage is now an asserted zero (`ReviewRunChargesTest`); the two live rows
+  charged `UNKNOWN` on 2026-12-02 are excluded by their seat, not rewritten. A seat BUILD run with no usage still
+  charges `UNKNOWN` (`LlmModelPricer.priceUnmetered`, unchanged).
+- **The call cap and the spend cap name themselves (2026-12-02), proven in CI only.** `deployment_call_cap_reached`
+  and `deployment_spend_cap_reached` with the measured figure on a harness review's note; not yet seen on a dashboard.
 
 ---
 

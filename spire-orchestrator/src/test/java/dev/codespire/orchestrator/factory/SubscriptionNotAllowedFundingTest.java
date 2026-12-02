@@ -55,6 +55,7 @@ class SubscriptionNotAllowedFundingTest {
                 () -> funding().fund(new RunFunding.Choice(CODEX, "TEST-model", null, true)));
 
         assertEquals("subscription_unavailable", refused.getMessage());
-        assertEquals(List.of("admit", "spend", "seat"), reached);
+        // No "spend": the deployment caps bind API-paid runs only (operator decision 2026-12-02).
+        assertEquals(List.of("admit", "seat"), reached);
     }
 }

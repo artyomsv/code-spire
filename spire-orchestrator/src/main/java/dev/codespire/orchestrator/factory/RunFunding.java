@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.factory;
 
 import dev.codespire.contract.llm.HarnessPolicy;
+import dev.codespire.orchestrator.caps.CapReachedException;
 import dev.codespire.orchestrator.caps.SpendGate;
 import dev.codespire.orchestrator.llm.LlmModelPricer;
 import dev.codespire.orchestrator.llm.LlmModelRegistry;
@@ -17,7 +18,7 @@ import java.util.stream.Collectors;
 /**
  * Who a work item's run is dispatched as and how it pays, asked the same way for a build and for a specification or
  * plan run (M4 slice 3): the FACTORY account, locked before it is read; the model, the image the harness runs it on,
- * the price list, the deployment's spend gate, and a seat or a key. Each refusal is the rule's own reason.
+ * the price list, the deployment's caps (API-paid runs only), and a seat or a key. Each refusal is the rule's own reason.
  *
  * <p>Extracted from {@link WorkRunAssembly} rather than copied: two copies of "may this run be bought" would drift, and
  * the one that drifted would be the one a draft run passes and a build refuses, after the draft was paid for.
@@ -49,8 +50,12 @@ public class RunFunding {
     /**
      * Every type the chosen harness can report must have a rate or a not-billed assertion. Asking only about INPUT and
      * OUTPUT is what let item 36 start, spend, report CACHED_INPUT and REASONING, and stop with a cost nobody could
-     * account for. A subscription is not priced per token, so the price list neither enables nor blocks it; the
-     * deployment's spend gate is still consulted, because it is the operator's policy (design §5.7).
+     * account for. A subscription is not priced per token, so the price list neither enables nor blocks it.
+     *
+     * <p>The deployment's caps (spend and calls) bind API-paid work only: a run on a subscription seat is never
+     * refused by them (operator decision 2026-12-02, design §5.7 amended). The seat's own vendor limits bound it, and
+     * the cap window does not count a seat's charges either ({@code SpendWindow}). Before this, a seat's zero-cost
+     * calls filled the call cap and every seat review was refused as if money had run out.
      *
      * @throws IllegalStateException naming the refusal
      */
@@ -72,11 +77,17 @@ public class RunFunding {
             if (!unpriced.isEmpty()) throw new IllegalStateException("model_pricing_incomplete:"
                     + unpriced.stream().map(Enum::name).collect(Collectors.joining(",")));
         }
-        if (spend.decide().refused()) throw new IllegalStateException("deployment_spend_cap_reached");
+        if (!choice.subscription()) refuseOverTheCaps();
         HarnessCredentialPool.PoolMember member = choice.subscription() ? pickSeat(choice.harness()) : pickKey(choice.harness());
         // The agent gets the sign-in with its refresh token emptied; the whole file stays here, encrypted.
         String handedOver = choice.subscription() ? SignInFiles.forAgent(member.apiKey()) : member.apiKey();
         return new Funded(member, handedOver, admission.image());
+    }
+
+    /** A cap that fired names its own axis and figure: the call cap and the spend cap are raised in different fields. */
+    private void refuseOverTheCaps() {
+        SpendGate.Decision cap = spend.decide();
+        if (cap.refused()) throw new CapReachedException(cap.refusal());
     }
 
     private HarnessCredentialPool.PoolMember pickSeat(String harness) {

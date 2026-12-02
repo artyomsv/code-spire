@@ -47,7 +47,8 @@ public class ReviewRetryScheduler {
      * "anything due?", which is empty almost always. {@code concurrentExecution = SKIP} keeps a slow
      * sweep from overlapping itself.
      */
-    @Scheduled(every = "5s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
+    @Scheduled(every = "5s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
+            skipExecutionIf = Scheduled.ApplicationNotRunning.class)
     void dispatchDueRetries() {
         List<String> due = projection.claimDueRetries(Instant.now());
         for (String reviewId : due) {

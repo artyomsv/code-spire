@@ -38,6 +38,7 @@ abstract class ReviewRunDispatchFixture {
             new RunFunding.Choice("TEST-harness", "TEST-model", null, false), "TEST-prompt", HarnessReviewInputs.NONE);
 
     String fundingRefusal;
+    dev.codespire.orchestrator.caps.CapRefusal fundingCap;
     boolean rowAccepted = true;
     RunLaunch.Outcome launchOutcome = new RunLaunch.Dispatched();
     String destBranch = "TEST-main";
@@ -68,6 +69,7 @@ abstract class ReviewRunDispatchFixture {
             @Override
             public Funded fund(Choice choice) {
                 if (fundingRefusal != null) throw new IllegalStateException(fundingRefusal);
+                if (fundingCap != null) throw new dev.codespire.orchestrator.caps.CapReachedException(fundingCap);
                 return new Funded(new HarnessCredentialPool.PoolMember(MEMBER, "TEST-pool", "TEST-type",
                         "https://example.invalid", "TEST-harness-key"), "TEST-harness-key", "TEST-image");
             }

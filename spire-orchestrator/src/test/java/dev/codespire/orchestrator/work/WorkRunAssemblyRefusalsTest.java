@@ -26,6 +26,17 @@ class WorkRunAssemblyRefusalsTest {
         assertEquals("catalogue_unavailable", reason("catalogue_unavailable"));
     }
 
+    /** Each cap keeps its own token on the item, so the page names the field to raise (2026-12-02). */
+    @Test
+    void bothCapTokensAreKept() {
+        assertEquals("deployment_call_cap_reached", WorkRunAssemblyRefusals.reasonOf(
+                new dev.codespire.orchestrator.caps.CapReachedException(
+                        dev.codespire.orchestrator.caps.CapRefusal.callCapReached(41, 40))));
+        assertEquals("deployment_spend_cap_reached", WorkRunAssemblyRefusals.reasonOf(
+                new dev.codespire.orchestrator.caps.CapReachedException(
+                        dev.codespire.orchestrator.caps.CapRefusal.spendCapReached(1L, 1L))));
+    }
+
     @Test
     void theOnePayloadIsKeptWhenEveryTypeIsARealTokenType() {
         assertEquals("model_pricing_incomplete:CACHED_INPUT,REASONING",
