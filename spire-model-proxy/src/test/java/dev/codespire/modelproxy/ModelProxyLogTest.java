@@ -40,7 +40,7 @@ class ModelProxyLogTest extends ProxyTestSupport {
     @Test
     void aRefusedCredentialStillWritesItsLimitLineFirst() throws Exception {
         behaviour = exchange -> {
-            exchange.getResponseHeaders().add("retry-after", "60");
+            exchange.getResponseHeaders().add("x-codex-primary-used-percent", "40");
             respond(exchange, 401, "TEST-no");
         };
         ModelProxy apiKey = start(apiKeyRoute(upstreamOrigin()));
@@ -49,7 +49,7 @@ class ModelProxyLogTest extends ProxyTestSupport {
 
         List<String> lines = loggedLines();
         assertEquals(2, lines.size(), logged());
-        assertTrue(lines.get(0).matches("spire-limit /v1/responses 401 at=\\d+ retry-after=60"), lines.get(0));
+        assertTrue(lines.get(0).matches("spire-limit /v1/responses 401 at=\\d+ x-codex-primary-used-percent=40"), lines.get(0));
         assertEquals("spire-model POST /v1/responses -> 401", lines.get(1));
     }
 
