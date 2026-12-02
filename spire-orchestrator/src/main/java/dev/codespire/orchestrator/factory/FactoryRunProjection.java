@@ -393,14 +393,17 @@ public class FactoryRunProjection {
         }
     }
 
-    /** One fixed filter: a null value matches every run, so the SQL text never changes with the request. */
+    /**
+     * One fixed filter: a null value matches every run, so the SQL text never changes with the request. A text block
+     * drops its leading indent, so the space before WHERE is the caller's.
+     */
     private static final String FILTER = """
              WHERE (CAST(? AS text) IS NULL OR r.status = ?)
                AND (CAST(? AS text) IS NULL OR r.kind = ?)
                AND (CAST(? AS text) IS NULL OR r.review_id = ?)""";
-    private static final String PAGE_IDS_SQL = "SELECT r.run_id FROM factory_run r" + FILTER
+    private static final String PAGE_IDS_SQL = "SELECT r.run_id FROM factory_run r " + FILTER
             + " ORDER BY r.started_at DESC, r.run_id DESC LIMIT ? OFFSET ?";
-    private static final String COUNT_SQL = "SELECT count(*) FROM factory_run r" + FILTER;
+    private static final String COUNT_SQL = "SELECT count(*) FROM factory_run r " + FILTER;
 
     private static List<String> pageIds(Connection c, RunFilter filter) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(PAGE_IDS_SQL)) {
