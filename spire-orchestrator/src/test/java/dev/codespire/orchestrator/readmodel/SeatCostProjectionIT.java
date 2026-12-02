@@ -65,7 +65,7 @@ class SeatCostProjectionIT {
         assertEquals(700, row(pr).costMillicents(), "a seat's list price is not spend");
         assertFalse(frames.isEmpty());
         JsonNode frame = mapper.readTree(frames.getLast());
-        assertEquals(mapper.valueToTree(new SeatCost(1, 1, 500, 0, 0)), frame.get("seatCost"));
+        assertEquals(new SeatCost(1, 1, 500, 0, 0), mapper.treeToValue(frame.get("seatCost"), SeatCost.class));
         assertEquals(700, frame.get("costMillicents").asLong());
     }
 
