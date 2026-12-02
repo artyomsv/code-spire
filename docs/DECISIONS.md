@@ -1800,7 +1800,7 @@ pricing mode."* The call-count axis becomes the live control, joined by a third:
 
 *Amended 2026-12-02 (operator decision).* The deployment caps (spend and calls) bind API-paid work only: a
 harness run on an API key and the plain API review path. A run on a subscription seat is never refused by them
-(`RunFunding.fund`), and a charge a seat paid (`UNMETERED`, paid by a `SUBSCRIPTION` pool member) is in neither
+(`RunFunding.fund`), and a charge a seat paid (its `credential_ref` names a `SUBSCRIPTION` pool member) is in neither
 axis of the window (`SpendWindow`). An `UNMETERED` API provider still counts on the call axis. Seen live that
 day: a seat's zero-cost calls helped fill a 40-call cap and every seat review was refused. A seat's own vendor
 limits (quota headroom) are the separate control. A refusal now names its axis: `deployment_call_cap_reached`

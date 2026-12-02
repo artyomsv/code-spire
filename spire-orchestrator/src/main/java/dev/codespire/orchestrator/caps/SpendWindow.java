@@ -44,16 +44,16 @@ public class SpendWindow {
      * 2026-12-02: the caps bind API-paid work only). A seat's zero-cost calls once filled the call cap and refused
      * every seat review.
      *
-     * <p>A seat charge is told apart by BOTH halves: it is {@code UNMETERED} (a seat run is priced unmetered,
-     * {@code RunCharges} and {@code ReviewRunCharges}) and the pool member that paid is a {@code SUBSCRIPTION}. Not by
-     * {@code UNMETERED} alone: an unmetered API provider (a self-hosted model) charges zero too, and the call cap is
-     * exactly what bounds it (ADR-023). An erased seat keeps its row (V86), so its past charges stay excluded. A seat
-     * charge whose {@code credential_ref} is empty still counts: the uncertain case errs toward the cap.
+     * <p>A seat charge is told apart by its PAYMENT: the pool member that paid is a {@code SUBSCRIPTION}, whatever
+     * the row's pricing mode. That also covers a seat run cancelled before it reported usage, which was charged
+     * {@code UNKNOWN} until 2026-12-02. Never by {@code UNMETERED}: an unmetered API provider (a self-hosted model)
+     * charges zero too, and the call cap is exactly what bounds it (ADR-023). An erased seat keeps its row (V86), so
+     * its past charges stay excluded. A charge whose {@code credential_ref} is empty still counts: the uncertain case
+     * errs toward the cap.
      */
     private static final String NOT_A_SEAT = """
-               AND NOT (c.pricing_mode = 'UNMETERED' AND EXISTS (
-                        SELECT 1 FROM harness_credential h
-                         WHERE h.id::text = c.credential_ref AND h.auth_mode = 'SUBSCRIPTION'))
+               AND NOT EXISTS (SELECT 1 FROM harness_credential h
+                                WHERE h.id::text = c.credential_ref AND h.auth_mode = 'SUBSCRIPTION')
             """;
 
     /**

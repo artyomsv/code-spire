@@ -139,6 +139,29 @@ class ReviewRunChargesTest {
                 recorded.getFirst().callRef(), "the identity ResultSaga charges an API reply's FollowUpGenerated under");
     }
 
+    /**
+     * Seen live 2026-12-02: a seat review run cancelled by a push, with no usage, was charged UNKNOWN. A seat costs
+     * nothing, cancelled or not: an asserted zero.
+     */
+    @Test
+    void aCancelledSeatReviewRunIsAnAssertedZero() {
+        charges().record(new RunResult.RunFailed(RUN_ID, "CANCELLED", "TEST-detail", false, null, List.of()), CALL);
+
+        assertEquals(1, recorded.size());
+        assertEquals(List.of(ChargeLine.unmetered(TokenType.TOTAL, 0)), recorded.getFirst().lines());
+        assertEquals(SEAT.toString(), recorded.getFirst().credentialRef(), "the seat is named, so the window skips it");
+    }
+
+    /** The same cancel on an API key spent money nobody counted: it stays UNKNOWN and counts on the call cap. */
+    @Test
+    void aCancelledKeyReviewRunStaysUnknown() {
+        paidBy = "API_KEY";
+
+        charges().record(new RunResult.RunFailed(RUN_ID, "CANCELLED", "TEST-detail", false, null, List.of()), CALL);
+
+        assertEquals(List.of("call:TEST-model"), pricedAs, "a key's cancel is priced as a call, which answers UNKNOWN");
+    }
+
     @Test
     void aFailedReviewRunWithTokensIsStillCharged() {
         ReviewRunBinding reconcile = new ReviewRunBinding(CALL.reviewId(), ReviewRunBinding.Kind.RECONCILE, 7, CALL.commit(), "TEST-slot", 1);

@@ -57,6 +57,20 @@ class SpendWindowSeatIT {
         assertEquals(before.spentMillicents(), after.spentMillicents(), "and it spent nothing of the deployment's");
     }
 
+    /**
+     * A seat run cancelled by a push before it reported usage (seen live 2026-12-02): charged as an asserted zero now,
+     * and as {@code UNKNOWN TOTAL 0} before. Both are the seat's, so neither counts, and a cancelled key run still does.
+     */
+    @Test
+    void aCancelledSeatRunIsNotCountedAndACancelledKeyRunIs() {
+        SpendWindow.Usage before = lastHour();
+        charge(seat(), ChargeLine.unmetered(TokenType.TOTAL, 0));
+        charge(seat(), ChargeLine.unknown(TokenType.TOTAL, 0));
+        charge(apiKey(), ChargeLine.unknown(TokenType.TOTAL, 0));
+
+        assertEquals(before.calls() + 1, lastHour().calls(), "only the key's cancelled call counts");
+    }
+
     /** The discriminating case: excluding every UNMETERED row would also free a self-hosted API model of the call cap. */
     @Test
     void anUnmeteredApiChargeStillCountsACall() {
