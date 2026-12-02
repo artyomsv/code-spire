@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.WorkSourceDelivery;
 import dev.codespire.worksource.WorkSourceType;
+import dev.codespire.orchestrator.web.PageParams;
 import io.quarkus.test.junit.QuarkusTest;
 import org.junit.jupiter.api.Test;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
@@ -18,18 +19,23 @@ class WorkItemIntakeIT extends WorkSourceParityCases {
         assertEquals(1,count("SELECT count(*) FROM work_item_delivery WHERE work_item_id=?",itemId));
         assertEquals(1,store.history(itemId).size());assertEquals(1,count("SELECT count(*) FROM work_item_outbox WHERE work_item_id=?",itemId));
         assertEquals(itemId,resource.get(itemId).id());
-        assertTrue(resource.list(0,100,null).items().stream().anyMatch(item->item.id().equals(itemId)));
+        assertTrue(resource.list("0","100",null).items().stream().anyMatch(item->item.id().equals(itemId)));
     }
     /** "Needs you" spans approval, input and suspension, so one filter names several statuses. */
     @Test void aFilterMayNameSeveralStatuses() throws Exception {
         intake.accept(signed("900123"));
         String status=resource.get(itemId).workflowStatus();
-        var page=resource.list(0,100,"waiting_approval, "+status+" ,suspended");
+        var page=resource.list("0","100","waiting_approval, "+status+" ,suspended");
         assertTrue(page.items().stream().anyMatch(item->item.id().equals(itemId)));
         assertTrue(page.items().stream().allMatch(item->java.util.Set.of("waiting_approval",status,"suspended").contains(item.workflowStatus())));
-        assertFalse(resource.list(0,100,"TEST-no-such-status").items().stream().anyMatch(item->item.id().equals(itemId)));
+        assertFalse(resource.list("0","100","TEST-no-such-status").items().stream().anyMatch(item->item.id().equals(itemId)));
         assertTrue(page.counts().getOrDefault(status,0L)>=1,"counts cover every page, not just this one");
-        assertThrows(jakarta.ws.rs.BadRequestException.class,()->resource.list(0,100," , "));
+        assertThrows(jakarta.ws.rs.BadRequestException.class,()->resource.list("0","100"," , "));
+    }
+    /** One paging rule for every list: up to 200 rows a page, and a larger ask is refused rather than cut down. */
+    @Test void aLimitAbove200IsRefused() {
+        assertEquals(new PageParams(0,200),PageParams.parse("0","200"));
+        assertThrows(jakarta.ws.rs.BadRequestException.class,()->resource.list("0","201",null));
     }
     @Test void aRescanUsesTheSamePolicyAndDoesNotDuplicateTheItem() throws Exception {
         intake.accept(signed("900123"));
