@@ -187,6 +187,8 @@ class SignInHeartbeatsTest {
 
         signIns.endLost(List.of(lost, kept), LONG_RUNNING);
 
+        // The lost row's own Cancel is not read here: it has no Start to anchor the read on, and
+        // silentOwnerIsWorkerLost proves a closed row gets its Cancel.
         assertEquals(HarnessSignInResult.Failed.WORKER_LOST, view(lost).reason());
         assertEquals("PENDING", view(kept).state());
         assertTrue(cancelsFor(kept).isEmpty(), "a row this pass did not close keeps its unit");

@@ -59,7 +59,7 @@ public class SignInHeartbeats {
         if (rank == 0) LOG.debugf("sign-in %s reported an unknown step %s", progress.signInId(), progress.step());
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
                 UPDATE harness_sign_in
-                   SET heartbeat_at = now(),
+                   SET heartbeat_at = greatest(heartbeat_at, now()),
                        step    = CASE WHEN ? > coalesce(array_position(?, step), 0) THEN ? ELSE step END,
                        step_at = CASE WHEN ? > coalesce(array_position(?, step), 0) THEN now() ELSE step_at END
                  WHERE id = ? AND state IN ('PENDING','PROMPTED')

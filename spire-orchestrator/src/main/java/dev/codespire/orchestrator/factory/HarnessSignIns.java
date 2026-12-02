@@ -167,8 +167,7 @@ public class HarnessSignIns {
             concurrentExecution = io.quarkus.scheduler.Scheduled.ConcurrentExecution.SKIP)
     void resendUnclaimed() {
         closeExpiredPrompts();
-        Instant floor = heartbeats.processStartedAt();
-        endLost(heartbeats.quiet(floor), floor);
+        sweepLost();
         for (Unclaimed row : unclaimed(Instant.now().minus(RESEND_AFTER))) {
             String image = config.configuredAgentImages().get(row.harness());
             boolean windowClosed = !row.requestedAt().plus(START_WITHIN).isAfter(Instant.now());
@@ -177,8 +176,10 @@ public class HarnessSignIns {
                 continue;
             }
             // Past the start window a worker drops the start unopened, so sending it is only noise. The row
-            // stays PENDING until the deadline above, which leaves room for a code already on its way.
-            if (windowClosed) continue;
+            // stays PENDING until the deadline above, which leaves room for a code already on its way. A row
+            // whose owner beat recently has a unit, so a re-send only makes the other workers refuse it; it
+            // still meets the deadline above.
+            if (windowClosed || row.ownerBeating()) continue;
             try {
                 KafkaSends.sendAndAwait(commands, row.id().toString(), new HarnessSignInCommand.Start(
                         row.id().toString(), row.harness(), image, MAX_WAIT.toSeconds(), row.requestedAt(),
@@ -203,6 +204,20 @@ public class HarnessSignIns {
             ps.setString(1, HarnessSignInResult.Failed.EXPIRED);
             ps.setTimestamp(2, Timestamp.from(Instant.now().minus(EXPIRY_GRACE)));
         });
+    }
+
+    /**
+     * The worker-lost sweep, kept apart so a failure in it never stops the re-sends and deadlines after it. The
+     * next pass tries again.
+     */
+    private void sweepLost() {
+        try {
+            Instant floor = heartbeats.processStartedAt();
+            endLost(heartbeats.quiet(floor), floor);
+        } catch (RuntimeException failure) {
+            LOG.warnf("the worker-lost sweep failed and is tried again on the next pass (%s: %s)",
+                    failure.getClass().getSimpleName(), failure.getMessage());
+        }
     }
 
     /**
@@ -231,7 +246,7 @@ public class HarnessSignIns {
     /** How long past a code's expiry the worker has to say so itself before the row is closed here. */
     static final Duration EXPIRY_GRACE = Duration.ofMinutes(2);
 
-    private record Unclaimed(UUID id, String harness, Instant requestedAt) {}
+    private record Unclaimed(UUID id, String harness, Instant requestedAt, boolean ownerBeating) {}
 
     /**
      * Fails a row only if it is STILL waiting for a worker when the write runs.
@@ -251,17 +266,17 @@ public class HarnessSignIns {
     private java.util.List<Unclaimed> unclaimed(Instant before) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
                 """
-                SELECT id, harness, created_at FROM harness_sign_in
+                SELECT id, harness, created_at,
+                       coalesce(heartbeat_at >= now() - make_interval(secs => ?), false) AS owner_beating
+                  FROM harness_sign_in
                  WHERE state='PENDING' AND created_at < ?
-                   AND (heartbeat_at IS NULL OR heartbeat_at < now() - make_interval(secs => ?))
                 """)) {
-            // A row whose owner beat recently has a unit; a re-send only makes the other workers refuse it.
-            ps.setTimestamp(1, Timestamp.from(before));
-            ps.setDouble(2, SignInHeartbeats.LOST_AFTER.toSeconds());
+            ps.setDouble(1, SignInHeartbeats.LOST_AFTER.toSeconds());
+            ps.setTimestamp(2, Timestamp.from(before));
             java.util.List<Unclaimed> rows = new java.util.ArrayList<>();
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) rows.add(new Unclaimed(rs.getObject("id", UUID.class), rs.getString("harness"),
-                        rs.getTimestamp("created_at").toInstant()));
+                        rs.getTimestamp("created_at").toInstant(), rs.getBoolean("owner_beating")));
             }
             return rows;
         } catch (SQLException failure) {
