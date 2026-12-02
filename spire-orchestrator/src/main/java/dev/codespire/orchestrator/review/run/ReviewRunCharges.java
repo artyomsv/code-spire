@@ -81,7 +81,7 @@ public class ReviewRunCharges {
      * {@code UNKNOWN TOTAL 0}, which reads as money nobody could count. An API-key run with no usage stays UNKNOWN.
      */
     private List<ChargeLine> seatLines(ModelUsage usage) {
-        if (false && (usage == null || usage.counts().isEmpty())) {
+        if (usage == null || usage.counts().isEmpty()) {
             return List.of(ChargeLine.unmetered(TokenType.TOTAL, 0));
         }
         return pricer.priceUnmetered(usage);
