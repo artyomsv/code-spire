@@ -91,7 +91,7 @@ class ReviewProjectionTest {
         ReviewDetail detail = projection.loadDetail("acme", "web", pr).orElseThrow();
         assertEquals("changes_requested", detail.postedVerdict());
         assertEquals("https://x/pr/" + pr + "#TEST-review-501", detail.reviewUrl(), "the forge's link, stored as given");
-        ReviewSummary summary = projection.listSummaries(false).stream().filter(s -> s.id().equals(id)).findFirst().orElseThrow();
+        ReviewSummary summary = projection.summaryOf(id).orElseThrow();
         assertEquals("changes_requested", summary.postedVerdict());
         assertEquals(detail.reviewUrl(), summary.reviewUrl());
     }
@@ -156,7 +156,7 @@ class ReviewProjectionTest {
         projection.recordPostedVerdict(id, "cafe123", ReviewVerdict.APPROVE, "9", "https://x/TEST-review-9");
         var detail = mapper.readTree(mapper.writeValueAsString(projection.loadDetail("acme", "web", pr).orElseThrow()));
         var summary = mapper.readTree(mapper.writeValueAsString(
-                projection.listSummaries(false).stream().filter(s -> s.id().equals(id)).findFirst().orElseThrow()));
+                projection.summaryOf(id).orElseThrow()));
         for (var record : List.of(detail, summary)) {
             assertEquals("approved", record.path("postedVerdict").asText(), record.toString());
             assertEquals("https://x/TEST-review-9", record.path("reviewUrl").asText(), record.toString());
@@ -172,8 +172,7 @@ class ReviewProjectionTest {
                 ReviewProjection.STAGE_DIFF);
         projection.appendEvent(id, "integration", "PullRequestEventReceived", "opened");
 
-        ReviewSummary found = projection.listSummaries(false).stream()
-                .filter(s -> s.id().equals(id)).findFirst().orElseThrow();
+        ReviewSummary found = projection.summaryOf(id).orElseThrow();
         assertEquals("acme", found.workspace());
         assertEquals("web", found.slug());
         assertEquals(pr, found.pr());
@@ -605,14 +604,12 @@ class ReviewProjectionTest {
                 "github", "reviewing", ReviewProjection.STAGE_DIFF);
         projection.recordOutcome(id, degradedResult(), ReviewProjection.STAGE_COMMENTS);
 
-        ReviewSummary row = projection.listSummaries(true).stream()
-                .filter(r -> r.id().equals(id)).findFirst().orElseThrow();
+        ReviewSummary row = projection.summaryOf(id).orElseThrow();
         assertTrue(row.degraded(), "the list row must be able to tell this apart from a clean pass");
 
         projection.recordOutcome(id, new ReviewResult(List.of(), "clean", ModelUsage.of("m", 1, 1)),
                 ReviewProjection.STAGE_COMMENTS);
-        ReviewSummary after = projection.listSummaries(true).stream()
-                .filter(r -> r.id().equals(id)).findFirst().orElseThrow();
+        ReviewSummary after = projection.summaryOf(id).orElseThrow();
         assertFalse(after.degraded(), "a later good run clears it on the list too");
     }
 

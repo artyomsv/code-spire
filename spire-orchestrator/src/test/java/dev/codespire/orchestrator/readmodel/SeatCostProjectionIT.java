@@ -18,6 +18,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** A review's seat figures travel beside its real cost, on the list and on the live frame, and never inside it. */
 @QuarkusTest
@@ -43,7 +44,7 @@ class SeatCostProjectionIT {
     }
 
     private ReviewSummary row(long pr) {
-        return projection.listSummaries(false).stream().filter(r -> r.pr() == pr).findFirst().orElseThrow();
+        return projection.summaryOf(ReviewFixtures.reviewIdFor(pr)).orElseThrow();
     }
 
     private static long newReview(ReviewProjection projection) {
@@ -63,10 +64,8 @@ class SeatCostProjectionIT {
 
         assertEquals(new SeatCost(1, 1, 500, 0, 0), row(pr).seatCost());
         assertEquals(700, row(pr).costMillicents(), "a seat's list price is not spend");
-        assertFalse(frames.isEmpty());
-        JsonNode frame = mapper.readTree(frames.getLast());
-        assertEquals(new SeatCost(1, 1, 500, 0, 0), mapper.treeToValue(frame.get("seatCost"), SeatCost.class));
-        assertEquals(700, frame.get("costMillicents").asLong());
+        assertTrue(frames.contains(ReviewFixtures.reviewIdFor(pr)),
+                "a charge tells an open list that the review changed: " + frames);
     }
 
     @Test
