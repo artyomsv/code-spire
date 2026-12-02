@@ -2,9 +2,11 @@ package dev.codespire.orchestrator.pipeline;
 
 import dev.codespire.contract.command.ActionCommand;
 import dev.codespire.contract.command.RecordCommand;
+import dev.codespire.contract.event.DomainEvent;
 import dev.codespire.contract.event.IntegrationEvent.HarnessReviewGenerated;
 import dev.codespire.contract.event.IntegrationEvent.HarnessReviewPrepared;
 import dev.codespire.contract.event.IntegrationEvent.ReviewGenerated;
+import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.contract.review.Finding;
 import dev.codespire.contract.review.FindingVerdict;
 import dev.codespire.contract.review.HarnessReviewInputs;
@@ -15,6 +17,8 @@ import dev.codespire.contract.review.PriorRun;
 import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.review.ReviewRunBinding;
 import dev.codespire.contract.review.Severity;
+import dev.codespire.orchestrator.factory.FixTargets;
+import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.review.run.HarnessReviewLaunch;
 import dev.codespire.orchestrator.review.run.HarnessReviewStart;
 import dev.codespire.orchestrator.review.run.RealHarnessResults;
@@ -22,7 +26,9 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
 
 import static dev.codespire.orchestrator.pipeline.HarnessSagaFakes.COMMIT;
@@ -50,6 +56,9 @@ class ResultSagaHarnessRunTest {
     private HarnessReviewStart.Decision launchDecision = new HarnessReviewStart.Started("TEST-run-1", "TEST-harness");
 
     private final List<HarnessReviewPrepared> launched = new ArrayList<>();
+
+    /** What the review row says about the pull request; null makes the read fail. */
+    private String prState = "OPEN";
 
     private final HarnessSagaProjection projection = new HarnessSagaProjection();
     private final List<ActionCommand> emitted = new ArrayList<>();
@@ -101,6 +110,35 @@ class ResultSagaHarnessRunTest {
     }
 
     /**
+     * A re-run of a merged pull request is cancelled at dispatch, so its launch is dropped; no round follows, and the
+     * review is ended as a close ends it, never left "reviewing" with no run (live on spired.dev #468).
+     */
+    @Test
+    void aDroppedLaunchOfAMergedPullRequestEndsTheReview() {
+        launchDecision = new HarnessReviewStart.Dropped("round ended or pull request closed");
+        prState = "MERGED";
+
+        saga().on(prepared(COMMIT));
+
+        assertTrue(timelineLines.contains("dropped:HarnessReviewPrepared"), timelineLines.toString());
+        RecordCommand.CancelReview cancel = assertInstanceOf(RecordCommand.CancelReview.class, recorded.getLast());
+        assertEquals("MERGED", cancel.reason());
+        assertTrue(projection.notes.getLast().contains("merged"), projection.notes.toString());
+    }
+
+    /** Fail-open: an unreadable pull request state applies the drop as a supersede, and the message is not failed. */
+    @Test
+    void aDroppedLaunchWithAnUnreadableStateEndsNothing() {
+        launchDecision = new HarnessReviewStart.Dropped("round ended or pull request closed");
+        prState = null;
+
+        saga().on(prepared(COMMIT));
+
+        assertTrue(timelineLines.contains("dropped:HarnessReviewPrepared"), timelineLines.toString());
+        assertTrue(recorded.isEmpty(), recorded.toString());
+    }
+
+    /**
      * The worker's finished answer is applied with no charge: ReviewRunCharges charged the run. The same outcome as a
      * worker's ReviewGenerated is charged, which proves the fake would have seen one.
      */
@@ -137,6 +175,46 @@ class ResultSagaHarnessRunTest {
         assertTrue(emitted.isEmpty(), "a superseded commit's answer is never posted: " + emitted);
     }
 
+    /**
+     * Stop review (spired.dev #468): a late answer of the stopped round, harness or API, changes nothing. The control is
+     * {@link #aHarnessReviewGeneratedIsNeverCharged}, where the same answers are posted while the review is in progress.
+     */
+    @Test
+    void aLateAnswerOfAStoppedRoundIsDropped() {
+        ResultSaga saga = saga();
+        saga.lifecycle = stoppableLifecycle();
+        ReviewStopFakes.service(saga.lifecycle,
+                new ReviewStopFakes.Written(new ArrayList<>(), new ArrayList<>(), new ArrayList<>()))
+                .stop(HarnessSagaFakes.REPO, PR, new ReviewStopService.Operator("TEST-actor", "TEST-Operator"));
+
+        saga.on(harnessGenerated(COMMIT, List.of()));
+        saga.on(generated(COMMIT));
+
+        assertTrue(emitted.stream().noneMatch(ActionCommand.PostComments.class::isInstance), emitted.toString());
+        assertEquals(List.of(new RecordCommand.CancelReview(ReviewStopService.STOPPED)), recorded);
+    }
+
+    /** In progress on round 1 until a {@code CancelReview} is handled, then cancelled, as the aggregate folds it. */
+    private ReviewLifecycleService stoppableLifecycle() {
+        return new ReviewLifecycleService() {
+            private boolean stopped;
+
+            @Override
+            public List<DomainEvent> handle(String reviewId, RecordCommand command) {
+                recorded.add(command);
+                stopped |= command instanceof RecordCommand.CancelReview;
+                return List.of();
+            }
+
+            @Override
+            public ReviewState currentState(String reviewId) {
+                ReviewState.Status status = stopped ? ReviewState.Status.CANCELLED : ReviewState.Status.REVIEWING;
+                return new ReviewState(reviewId, HarnessSagaFakes.REPO, PR, status, COMMIT, Set.of(), null, Map.of(),
+                        Set.of(), 1);
+            }
+        };
+    }
+
     private static HarnessReviewPrepared prepared(String commit) {
         return new HarnessReviewPrepared(REVIEW_ID, PR, commit, 1, ReviewRunBinding.Kind.REVIEW,
                 HarnessReviewInputs.NONE);
@@ -170,9 +248,29 @@ class ResultSagaHarnessRunTest {
         HarnessSagaFakes.wireRepository(saga);
         HarnessSagaFakes.wireCalls(saga);
         saga.harnessLaunch = launch();
+        saga.closedDrops = closedDrops(saga);
         // The real one: it reads round 1, as wireCalls does, and hands the finished answer to this saga.
         saga.harnessResults = RealHarnessResults.results(saga, saga.commands);
         return saga;
+    }
+
+    /** The real collaborator over the saga's fakes; the pull request's state is {@link #prState}, null a read fault. */
+    private ClosedPullRequestDrops closedDrops(ResultSaga saga) {
+        ClosedPullRequestDrops drops = new ClosedPullRequestDrops();
+        drops.lifecycle = saga.lifecycle;
+        drops.projection = projection;
+        drops.timeline = saga.timeline;
+        drops.targets = new FixTargets() {
+            @Override
+            public Optional<PushTarget> forReview(String reviewId) {
+                if (prState == null) {
+                    throw new IllegalStateException("TEST read fault");
+                }
+                return Optional.of(new PushTarget("github", "TEST-WS", "TEST-REPO", PR, "TEST-branch", "main",
+                        COMMIT, prState, false));
+            }
+        };
+        return drops;
     }
 
     /** The real launch funds and dispatches a run; the saga only routes its decision. */

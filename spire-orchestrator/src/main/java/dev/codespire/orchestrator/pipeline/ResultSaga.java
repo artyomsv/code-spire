@@ -156,6 +156,7 @@ public class ResultSaga {
     /** A reply that ended without a model's answer: declined by the worker, or capped (production PR #456). */
     @Inject
     FollowUpEndings followUpEndings;
+    @Inject ClosedPullRequestDrops closedDrops; // a dropped launch, and a closed pull request's end (spired.dev #468)
 
     /** The phase a harness review's refusal and failure are recorded under. */
     public static final String HARNESS_PHASE = "harness-review";
@@ -441,7 +442,7 @@ public class ResultSaga {
             // No commit guard and no round lock: a reply answers a thread, not a round (harness reviews, step 7).
             case HarnessReplyPrepared e -> harnessReplies.launch(e);
             case IntegrationEvent.ChecksFailedLabelled e -> checksFailedLabels.record(e); // round-guarded inside
-            case ReviewFailed e -> onReviewFailed(e);
+            case ReviewFailed e -> ifCurrentRun(e.reviewId(), e.commit(), "ReviewFailed", () -> onReviewFailed(e));
             default -> LOG.debugf("No result reaction for %s", event.getClass().getSimpleName());
         }
     }
@@ -685,8 +686,7 @@ public class ResultSaga {
                 projection.setNote(reviewId, started.note());
             }
             case HarnessReviewStart.Refused refused -> refuseHarness(reviewId, commit, refused);
-            case HarnessReviewStart.Dropped dropped ->
-                    timeline.record("result", "dropped:HarnessReviewPrepared", reviewId, dropped.why());
+            case HarnessReviewStart.Dropped dropped -> closedDrops.apply(reviewId, dropped); // ends a closed PR's review
         }
         return true;
     }

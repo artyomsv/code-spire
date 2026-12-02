@@ -666,6 +666,10 @@ public class IntegrationSaga {
         } catch (jakarta.ws.rs.NotFoundException unknown) {
             timeline.record("integration", "skipped:/review", reviewId,
                     "no registered review for this PR — open/update it first");
+        } catch (jakarta.ws.rs.ClientErrorException refused) {
+            // A merged or closed pull request (the re-run's 409): a reason, never a failed message.
+            timeline.record("integration", "skipped:/review", reviewId,
+                    String.valueOf(refused.getResponse().getEntity()));
         }
     }
 

@@ -853,6 +853,11 @@ refused with `codex: subscription_unavailable` and its attention row, with no ru
 - **A stuck `reviewing` review has no Re-run on the dashboard** (`techdebt/spire-ui/3-2-a-stuck-reviewing-review-cannot-be-re-run.md`).
   #93's first attempt needed a `/review` comment. Its dead-lettered `ContextAssembled` must be discarded, not
   replayed: a replay would start the first review again on a review already posted.
+  A Re-run of a merged or closed pull request is now refused with 409, and a harness launch dropped on one ends the
+  review `cancelled` instead of leaving it `reviewing` with no run (spired.dev #468, 2026-12-02); proven in CI only.
+  A review in progress now has **Stop review** on the dashboard (admin, `POST /api/reviews/{ws}/{slug}/{pr}/stop`): the
+  aggregate cancels the round, its live review runs are sent `CancelRun`, and a late answer of the round is dropped.
+  A stopped review on an open pull request can be re-run. Proven in CI only; no live stop has run.
 - **Some paths no test or planned live run reaches.** These stay unproven after the live proof:
   - **`Uncertain` launch recovery.** A launch whose send outcome is unknown counts as started; the queued row
     exists, and a launch that never arrived is expected to surface as `REVIEW_STUCK`. No test drives that path end to

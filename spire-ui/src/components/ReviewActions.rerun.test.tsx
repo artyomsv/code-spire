@@ -65,7 +65,7 @@ const OFFERS_RERUN: Record<ReviewStatus, boolean> = {
   completed: true,
   failed: true,
   refused: true,
-  cancelled: false,
+  cancelled: true,
   superseded: false,
   observed: false,
   waiting_for_checks: false,
@@ -95,6 +95,33 @@ describe('ReviewActions — which statuses offer Re-run', () => {
     } else {
       expect(rerunButton()).not.toBeInTheDocument();
     }
+  });
+
+  it.each(['MERGED', 'CLOSED'] as const)('withdraws Re-run from a completed review whose pull request is %s', async (prState) => {
+    // The API refuses it with 409: a re-run of a merged pull request once sat "reviewing" for good (spired.dev #468).
+    render(<ReviewActions review={review('completed', { prState })} onChanged={vi.fn()} />);
+    await screen.findByRole('button', { name: /archive review/i });
+
+    expect(rerunButton()).not.toBeInTheDocument();
+  });
+
+  it('keeps Re-run on a completed review whose pull request is open', async () => {
+    render(<ReviewActions review={review('completed', { prState: 'OPEN' })} onChanged={vi.fn()} />);
+    await screen.findByRole('button', { name: /archive review/i });
+
+    expect(rerunButton()).toBeInTheDocument();
+  });
+
+  it('shows the refusal the API gives when the pull request closed after the page loaded', async () => {
+    const reason = 'This pull request is merged, so it cannot be reviewed again. Reopen it on the forge before re-running.';
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(reason, { status: 409 })));
+    await renderActions('completed');
+    fireEvent.click(screen.getByRole('button', { name: /re-run review/i }));
+    const dialog = await screen.findByRole('dialog');
+
+    fireEvent.click(within(dialog).getByRole('button', { name: /^re-run$/i }));
+
+    expect(await within(dialog).findByText(reason)).toBeInTheDocument();
   });
 
   it('withdraws Re-run from an archived refused review, as it does from every other status', async () => {

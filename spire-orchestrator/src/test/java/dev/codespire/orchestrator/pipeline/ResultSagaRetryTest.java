@@ -64,6 +64,9 @@ class ResultSagaRetryTest {
     private final List<String> terminalStatuses = new ArrayList<>();
     private final List<String> terminalErrors = new ArrayList<>();
 
+    /** Set when the saga's lifecycle handles a stop's {@code CancelReview}. */
+    private boolean stopped;
+
     private ResultSaga sagaWith(int storedAttempt, int maxAttempts, Optional<String> credential) {
         ResultSaga saga = new ResultSaga();
         saga.findings = SILENT_FINDINGS;
@@ -86,7 +89,16 @@ class ResultSagaRetryTest {
             @Override
             public List<DomainEvent> handle(String reviewId, RecordCommand command) {
                 recorded.add(command);
+                stopped |= command instanceof RecordCommand.CancelReview;
                 return List.of();
+            }
+
+            /** In progress on {@link #COMMIT} until a stop's {@code CancelReview}, as the aggregate folds it. */
+            @Override
+            public ReviewState currentState(String reviewId) {
+                ReviewState.Status status = stopped ? ReviewState.Status.CANCELLED : ReviewState.Status.REVIEWING;
+                return new ReviewState(reviewId, REPO, 412L, status, COMMIT, java.util.Set.of(), null,
+                        java.util.Map.of(), java.util.Set.of(), 1);
             }
         };
         saga.commands = new CommandsEmitter() {
@@ -250,6 +262,25 @@ class ResultSagaRetryTest {
         assertTrue(scheduledFor.get(0).isAfter(before), "scheduled in the future, not immediately");
         assertTrue(recorded.isEmpty(), "no terminal RecordFailure while retrying");
         assertTrue(terminalStatuses.isEmpty(), "status not flipped to failed on a retry");
+    }
+
+    /**
+     * A late retryable failure after Stop review (spired.dev #468) schedules no retry and leaves the cancelled review
+     * alone: a retry would put it back to "reviewing". The control is the test above, the same failure in progress.
+     */
+    @Test
+    void aRetryableFailureAfterAStopSchedulesNoRetryAndChangesNothing() {
+        ResultSaga saga = sagaWith(1, 3, Optional.of("packed-cred"));
+        ReviewStopFakes.service(saga.lifecycle,
+                new ReviewStopFakes.Written(new ArrayList<>(), new ArrayList<>(), new ArrayList<>()))
+                .stop(REPO, 412L, new ReviewStopService.Operator("TEST-actor", "TEST-Operator"));
+
+        saga.on(failure(true));
+
+        assertTrue(scheduledFor.isEmpty(), "no retry is scheduled for a stopped review: " + scheduledFor);
+        assertTrue(retryNotes.isEmpty(), retryNotes.toString());
+        assertTrue(terminalStatuses.isEmpty(), "the cancelled review is not relabelled: " + terminalStatuses);
+        assertEquals(List.of(new RecordCommand.CancelReview(ReviewStopService.STOPPED)), recorded);
     }
 
     @Test

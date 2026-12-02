@@ -439,6 +439,16 @@ export async function archiveReview(
   if (!res.ok) await throwResponse(res, 'Failed to archive review');
 }
 
+/** Stop a review in progress: its round is cancelled and its runs are stopped. 409 when nothing is in progress. */
+export async function stopReview(
+  workspace: string,
+  slug: string,
+  pr: string | number,
+): Promise<void> {
+  const res = await apiFetch(`${reviewPath(workspace, slug, pr)}/stop`, { method: 'POST' });
+  if (!res.ok) await throwResponse(res, 'Failed to stop review');
+}
+
 /** Return an archived review to the live list. One statement server-side; archiving stamped nothing. */
 export async function unarchiveReview(
   workspace: string,
