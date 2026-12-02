@@ -398,11 +398,30 @@ Role. **The Role does not grow.** What you do and see:
 
 1. Roll the run worker with the new publisher image first. The sign-in's courier is `spire-courier`, in the publisher
    image; an old image has none, and every sign-in then fails.
-2. Start the sign-in in the dashboard. The run worker makes one pod, `signin-<digest>`, in the run namespace, with a
-   policy of the same name. The pod's seal runs first, then the vendor's sign-in command.
-3. The dashboard shows the vendor's link and a code. Open the link, enter the code and approve. The worker takes the
+2. Roll the orchestrator before the run worker. An old orchestrator cannot read the progress messages and dead-letters
+   them.
+3. Start the sign-in in the dashboard. The run worker makes one pod, `signin-<digest>`, in the run namespace, with a
+   policy of the same name. The pod's seal runs first, then the vendor's sign-in command. The dashboard lists the steps:
+   unit created, placed on a node, checking the network lock, network lock holds, starting the sign-in tool (the node may
+   be downloading its image), waiting for the code, waiting for you to approve, saving the seat.
+4. The dashboard shows the vendor's link and a code. Open the link, enter the code and approve. The worker takes the
    result when the command ends; the pod and its policy are then removed. `kubectl -n <runs> get pods` shows a
    `signin-*` pod only while a sign-in runs.
+
+**If a sign-in fails**, the dashboard names the reason. Start it again after you act:
+
+| Reason | Meaning | What to do |
+|---|---|---|
+| `image_unavailable` | The node could not pull the agent image. | Check the agent image name and the registry; pull it on the node. |
+| `policy_not_enforced` | The network lock did not hold, so nothing started. | The cluster must enforce NetworkPolicy; see the self-check above. |
+| `start_window_spent` | The tool did not start in time (a slow image pull). | Pull the agent image on the node first, then start again. |
+| `sign_in_unit_failed` | The pod or the tool failed after the pod was made. | Read the run worker log for the `reason` field. |
+| `sign_in_not_started` | No run worker showed a code in six minutes. | Check the run worker runs and has the agent image. |
+| `worker_lost` | The run worker sent no sign of life for 90 seconds. | Check the run worker. The row ends 90 to 120 seconds after the last sign; the pod goes when a worker reads the cancel. |
+| `worker_stopped` | The run worker stopped (a deploy, a drain or a restart). | Start the sign-in again. |
+
+**A deploy ends an open sign-in.** Rolling the run worker stops the old pod, and it ends each open sign-in as
+`worker_stopped`. The key is in the old worker's memory and is lost. Roll the run worker when no sign-in is open.
 
 The sign-in pod reaches **DNS and TCP 443 to public addresses, and nothing else**: not port 80, not a private range,
 nothing in the cluster. The result leaves the pod only as ciphertext in the node's log; the key is in the run worker's
@@ -410,7 +429,8 @@ memory, so a run worker that restarts during a sign-in loses it, and you start t
 
 **The first try on a fresh node may time out; try again.** The pod's image is the harness's agent image. A node that has
 not pulled it must pull it before the sign-in command starts, and the dashboard waits four minutes for the prompt. A
-second try finds the image on the node. To avoid the failure, pull the agent image on the node first. Not live-proven
+second try finds the image on the node. To avoid the failure, pull the agent image on the node first. The dashboard now
+names the failure (`start_window_spent` or `image_unavailable`). The progress and recovery are proven in CI, not live
 yet (docs/UNVERIFIED.md, "Seat sign-in on Kubernetes, slice 5").
 
 `helm uninstall` **deletes the run namespace** when the chart made it, and with it every unit still running. Wait

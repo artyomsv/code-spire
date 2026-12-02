@@ -3025,3 +3025,19 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   has no `spire-courier`, so every sign-in on Kubernetes fails and no seat can be signed in; a review on an API key is
   unchanged. A Docker run worker is unchanged. A first sign-in on a node that has not pulled the agent image may time
   out: try again.
+
+- **Seat sign-in progress and recovery (M5 slice 5 fix, 2026-12-02, PR #468, Part of #391).** The first live sign-in on
+  `spired.dev` (2026-12-01) killed the run worker: the sign-in channel had no ack budget, the command stayed unacked
+  past the 60 s default, and the liveness probe restarted the pod. The worker now acks on receipt and runs each sign-in on
+  its own thread; it sends `Progress` with each step and a heartbeat every 20 s; the orchestrator stores them (V123) and
+  ends a silent sign-in `worker_lost` after 90 s; a worker's SIGTERM ends its sign-ins `worker_stopped`; a start the arm
+  owns fails by name (`image_unavailable`, `policy_not_enforced`, `start_window_spent`, `sign_in_unit_failed`); the
+  dashboard shows the steps. Review rounds found and fixed: the wire type id case and golden order, a step consumer that
+  throws ending the start, a deadline skipped for a beating row, a refused "Start again" with no message. Read in CI,
+  with seven, one, three, nine and eleven mutation results across the tasks. **Not live-proven** (docs/UNVERIFIED.md,
+  "Seat sign-in on Kubernetes, slice 5").
+
+  Upgrading: roll the orchestrator before the run worker. An old orchestrator cannot read `Progress`: it dead-letters
+  each one, three a minute for each open sign-in. V123 adds three nullable columns to `harness_sign_in` and nothing else;
+  an old worker sends no progress, and the new orchestrator then behaves as before. Rolling the run worker ends an open
+  sign-in as `worker_stopped`: finish or cancel a sign-in first, or start it again.

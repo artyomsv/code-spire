@@ -710,6 +710,12 @@ Policy signin-<d>   owned by the pod   egress: DNS + TCP 443 to public addresses
   and returns true only when a read finds the pod gone (30 s at most). `discover` finds pods with `role=sign-in` by
   their annotation and age, for the worker's sweep after a restart; the private keys do not survive one.
 - **The pod's own deadline** is the wall clock plus the start timeout plus the seal deadline plus 60 s.
+- **Ack, progress and heartbeat (PR #468).** The worker acks a sign-in command on receipt and runs it on its own thread, so
+  a long wait never holds the Kafka record. It sends `Progress` for each step the arm sees (unit created, placed, seal
+  running, seal passed, tool starting, waiting for the code), then waiting for approval and collecting, and repeats the
+  current step every 20 s while it owns the sign-in. The orchestrator stores the step and the beat; a sign-in with a beat and
+  none for 90 s ends `worker_lost`. On SIGTERM the worker cancels each owned pod and sends `worker_stopped`. A start failure
+  after the pod exists is named: `image_unavailable`, `policy_not_enforced`, `start_window_spent`, `sign_in_unit_failed`.
 
 Read in CI on kind with a script in place of the vendor's tool (docs/UNVERIFIED.md, "Seat sign-in on Kubernetes,
 slice 5"). Not live-proven.
