@@ -83,8 +83,6 @@ public class ReviewStopService {
         if (!state.isReviewing()) {
             return false;
         }
-        lifecycle.handle(reviewId, new RecordCommand.CancelReview(STOPPED));
-        runCancellation.supersede(reviewId, state.round());
         projection.clearScheduledRetry(reviewId);
         projection.setNote(reviewId, "Stopped by " + operator.displayName() + " at "
                 + AT.format(Instant.now(clock).truncatedTo(ChronoUnit.MINUTES)) + ".");
