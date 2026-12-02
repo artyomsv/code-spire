@@ -1595,20 +1595,76 @@ public class ReviewProjection {
      *                        would vanish on every reconnect.
      */
     public List<ReviewSummary> listSummaries(boolean includeArchived) {
-        // The model/vendor badges and lifetime cost now come from the ledger (llm_charge) — the
-        // review_status columns they used to read (model, cost_millicents) were dropped with
-        // review_llm_call (roadmap 11). The ledger is empty until Task 8 starts writing charges, so
-        // these read as honestly zero/uncatalogued until then, not as a stand-in for an unpriced call.
-        // unpriced_calls counts distinct calls the ledger could not price, so the UI can tell "zero
-        // spend" apart from "some calls have no known price yet".
-        //
-        // All four ledger subqueries exclude purged charges, not just the cost SUM: filtering one of
-        // them would leave a dead review's model name and unpriced-call count leaking into the row of
-        // the PR that later reuses its review_id.
-        //
-        // The vendor badge (llm_type) is not a subquery: a model may come from the catalog, which has
-        // no table. It is resolved in Java once per distinct model, after the result set is closed.
-        String sql = """
+        List<UntypedSummary> rows = new ArrayList<>();
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement(SUMMARY_SQL + """
+                 WHERE (? OR rs.archived_at IS NULL)
+                 ORDER BY rs.updated_at DESC
+                """)) {
+            ps.setBoolean(1, includeArchived);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    rows.add(untypedSummary(rs));
+                }
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to list reviews", e);
+        }
+        return typed(rows);
+    }
+
+    /** One page of the reviews list, with counts and tiles over every review in scope. */
+    public ReviewPage listPage(ReviewListQuery query) {
+        return new ReviewListPages(dataSource).read(query, this::summariesOf);
+    }
+
+    /** The summaries of these reviews, in the order given; an id with no review is left out. */
+    List<ReviewSummary> summariesOf(List<String> reviewIds) {
+        if (reviewIds.isEmpty()) {
+            return List.of();
+        }
+        Map<String, UntypedSummary> found = new HashMap<>();
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement(SUMMARY_SQL + " WHERE rs.review_id = ANY(?)")) {
+            ps.setArray(1, c.createArrayOf("text", reviewIds.toArray()));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    UntypedSummary row = untypedSummary(rs);
+                    found.put(row.row().id(), row);
+                }
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to read review summaries", e);
+        }
+        return typed(reviewIds.stream().filter(found::containsKey).map(found::get).toList());
+    }
+
+    /** One review's list row, as a page would show it. */
+    Optional<ReviewSummary> summaryOf(String reviewId) {
+        return summariesOf(List.of(reviewId)).stream().findFirst();
+    }
+
+    private List<ReviewSummary> typed(List<UntypedSummary> rows) {
+        VendorBadges badges = new VendorBadges(catalog);
+        List<ReviewSummary> out = new ArrayList<>();
+        for (UntypedSummary row : rows) {
+            String type = badges.typeOf(row.ledger().model());
+            out.add(row.row().toSummary(row.ledger().withLlmType(type), openCounts(row.row())));
+        }
+        return out;
+    }
+
+    /**
+     * A list row's columns over {@code review_status rs}, with the ledger figures; the caller adds the WHERE.
+     *
+     * <p>The model/vendor badges and lifetime cost come from the ledger (llm_charge). unpriced_calls counts distinct
+     * calls the ledger could not price, so the UI can tell "zero spend" apart from "some calls have no known price
+     * yet". All four ledger subqueries exclude purged charges, not just the cost SUM: filtering one of them would leave
+     * a dead review's model name and unpriced-call count leaking into the row of the PR that later reuses its
+     * review_id. The vendor badge (llm_type) is not a subquery: a model may come from the catalog, which has no table.
+     * It is resolved in Java once per distinct model, after the result set is closed.
+     */
+    private static final String SUMMARY_SQL = """
                 SELECT rs.*,
                        (SELECT model FROM llm_charge c
                          WHERE c.subject_kind = 'REVIEW' AND c.subject_id = rs.review_id
@@ -1629,29 +1685,7 @@ public class ReviewProjection {
                                        FROM llm_charge c
                                       WHERE c.subject_kind = 'REVIEW' AND c.subject_id = rs.review_id
                                         AND c.archived_at IS NULL) seat
-                 WHERE (? OR rs.archived_at IS NULL)
-                 ORDER BY rs.updated_at DESC
                 """;
-        List<UntypedSummary> rows = new ArrayList<>();
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement(sql)) {
-            ps.setBoolean(1, includeArchived);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    rows.add(untypedSummary(rs));
-                }
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("Failed to list reviews", e);
-        }
-        VendorBadges badges = new VendorBadges(catalog);
-        List<ReviewSummary> out = new ArrayList<>();
-        for (UntypedSummary row : rows) {
-            String type = badges.typeOf(row.ledger().model());
-            out.add(row.row().toSummary(row.ledger().withLlmType(type), openCounts(row.row())));
-        }
-        return out;
-    }
 
     /** A list row read before its vendor badge is resolved. */
     private record UntypedSummary(ReviewRow row, LedgerSummary ledger) {
