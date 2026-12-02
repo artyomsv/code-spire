@@ -73,7 +73,7 @@ public class SpendWindow {
                    COUNT(DISTINCT c.call_ref)          AS calls
               FROM llm_charge c
              WHERE c.priced_at >= ?
-            """;
+            """ + NOT_A_SEAT;
 
     @Inject
     DataSource dataSource;
