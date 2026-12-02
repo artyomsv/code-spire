@@ -65,7 +65,7 @@ const OFFERS_RERUN: Record<ReviewStatus, boolean> = {
   completed: true,
   failed: true,
   refused: true,
-  cancelled: false,
+  cancelled: true,
   superseded: false,
   observed: false,
   waiting_for_checks: false,

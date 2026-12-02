@@ -7,6 +7,10 @@ import dev.codespire.contract.scm.ScmApiException;
 import dev.codespire.contract.scm.ThreadMessage;
 import dev.codespire.contract.scm.ThreadRef;
 import dev.codespire.orchestrator.pipeline.ReviewRerunService;
+import dev.codespire.orchestrator.pipeline.ReviewStopService;
+import dev.codespire.orchestrator.security.OidcSubjects;
+import dev.codespire.orchestrator.security.OperatorNames;
+import io.quarkus.security.identity.SecurityIdentity;
 import dev.codespire.orchestrator.provider.ProviderClients;
 import dev.codespire.orchestrator.provider.ReviewProviderResolver;
 import dev.codespire.orchestrator.provider.ScmProvider;
@@ -18,6 +22,7 @@ import jakarta.inject.Inject;
 import jakarta.ws.rs.ClientErrorException;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DefaultValue;
+import jakarta.ws.rs.ForbiddenException;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.NotFoundException;
 import jakarta.ws.rs.POST;
@@ -44,6 +49,12 @@ public class ReviewsResource {
 
     @Inject
     ReviewRerunService rerunService;
+
+    @Inject
+    ReviewStopService stopService;
+
+    @Inject
+    SecurityIdentity identity;
 
     @Inject
     ReviewProviderResolver reviewProviders;
@@ -148,6 +159,27 @@ public class ReviewsResource {
                                      @PathParam("pr") long pr) {
         boolean started = rerunService.rerun(workspace, slug, pr);
         return Map.of("reviewId", ReviewIds.reviewId(new RepoRef(workspace, slug), pr), "started", started);
+    }
+
+    /**
+     * Stop a review in progress (spired.dev #468): its round is cancelled through the aggregate and its live review runs
+     * are sent {@code CancelRun}. 409 when it is not in progress. Any pull request state, a merged one included.
+     */
+    @POST
+    @RolesAllowed("spire-admin")
+    @Path("/{workspace}/{slug}/{pr}/stop")
+    @Consumes(MediaType.WILDCARD) // no request body
+    public Response stop(@PathParam("workspace") String workspace,
+                         @PathParam("slug") String slug,
+                         @PathParam("pr") long pr) {
+        String actorId = OperatorNames.withoutEmail(OidcSubjects.of(identity));
+        if (actorId.isEmpty()) {
+            throw new ForbiddenException("A verified operator identity is required to stop a review.");
+        }
+        String displayName = OperatorNames.displayName(identity);
+        stopService.stop(new RepoRef(workspace, slug), pr,
+                new ReviewStopService.Operator(actorId, displayName.isEmpty() ? actorId : displayName));
+        return Response.noContent().build();
     }
 
     /**

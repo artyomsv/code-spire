@@ -5,6 +5,7 @@ import { openInLabel, safeHttpUrl } from '../render';
 import { canAdminister } from '../auth';
 import { useMe } from '../hooks/useMe';
 import ConfirmDialog from './ConfirmDialog';
+import StopReviewButton from './StopReviewButton';
 import Tooltip from './Tooltip';
 
 interface Props {
@@ -33,7 +34,7 @@ const OFFERS_RERUN: Record<ReviewStatus, boolean> = {
   completed: true,
   failed: true,
   refused: true, // the cap was raised or the window rolled — this IS the retry
-  cancelled: false, // the pull request is closed, so fresh comments land where nobody is reading
+  cancelled: true, // a stopped review restarts; a closed pull request's is withheld by the open check below
   superseded: false, // a newer commit took over, and that run is the one an operator wants
   observed: false, // observe mode posts nothing, so a re-run buys the same silence twice
   waiting_for_checks: false, // the review starts by itself when the checks finish
@@ -81,6 +82,7 @@ export default function ReviewActions({ review, onChanged }: Props) {
             </button>
           </Tooltip>
         )}
+        {admin && !archived && <StopReviewButton review={review} onChanged={onChanged} />}
         {admin && !archived && (
           <Tooltip label="Archive review">
             <button className="icon-btn" aria-label="Archive review" onClick={() => setConfirmArchive(true)}>

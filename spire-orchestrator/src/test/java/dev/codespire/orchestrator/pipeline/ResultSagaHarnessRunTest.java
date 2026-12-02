@@ -2,9 +2,11 @@ package dev.codespire.orchestrator.pipeline;
 
 import dev.codespire.contract.command.ActionCommand;
 import dev.codespire.contract.command.RecordCommand;
+import dev.codespire.contract.event.DomainEvent;
 import dev.codespire.contract.event.IntegrationEvent.HarnessReviewGenerated;
 import dev.codespire.contract.event.IntegrationEvent.HarnessReviewPrepared;
 import dev.codespire.contract.event.IntegrationEvent.ReviewGenerated;
+import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.contract.review.Finding;
 import dev.codespire.contract.review.FindingVerdict;
 import dev.codespire.contract.review.HarnessReviewInputs;
@@ -16,6 +18,7 @@ import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.review.ReviewRunBinding;
 import dev.codespire.contract.review.Severity;
 import dev.codespire.orchestrator.factory.FixTargets;
+import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.review.run.HarnessReviewLaunch;
 import dev.codespire.orchestrator.review.run.HarnessReviewStart;
 import dev.codespire.orchestrator.review.run.RealHarnessResults;
@@ -23,7 +26,9 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
 
 import static dev.codespire.orchestrator.pipeline.HarnessSagaFakes.COMMIT;
@@ -168,6 +173,46 @@ class ResultSagaHarnessRunTest {
         saga().on(harnessGenerated(OLD_COMMIT, List.of()));
 
         assertTrue(emitted.isEmpty(), "a superseded commit's answer is never posted: " + emitted);
+    }
+
+    /**
+     * Stop review (spired.dev #468): a late answer of the stopped round, harness or API, changes nothing. The control is
+     * {@link #aHarnessReviewGeneratedIsNeverCharged}, where the same answers are posted while the review is in progress.
+     */
+    @Test
+    void aLateAnswerOfAStoppedRoundIsDropped() {
+        ResultSaga saga = saga();
+        saga.lifecycle = stoppableLifecycle();
+        ReviewStopFakes.service(saga.lifecycle,
+                new ReviewStopFakes.Written(new ArrayList<>(), new ArrayList<>(), new ArrayList<>()))
+                .stop(HarnessSagaFakes.REPO, PR, new ReviewStopService.Operator("TEST-actor", "TEST-Operator"));
+
+        saga.on(harnessGenerated(COMMIT, List.of()));
+        saga.on(generated(COMMIT));
+
+        assertTrue(emitted.stream().noneMatch(ActionCommand.PostComments.class::isInstance), emitted.toString());
+        assertEquals(List.of(new RecordCommand.CancelReview(ReviewStopService.STOPPED)), recorded);
+    }
+
+    /** In progress on round 1 until a {@code CancelReview} is handled, then cancelled, as the aggregate folds it. */
+    private ReviewLifecycleService stoppableLifecycle() {
+        return new ReviewLifecycleService() {
+            private boolean stopped;
+
+            @Override
+            public List<DomainEvent> handle(String reviewId, RecordCommand command) {
+                recorded.add(command);
+                stopped |= command instanceof RecordCommand.CancelReview;
+                return List.of();
+            }
+
+            @Override
+            public ReviewState currentState(String reviewId) {
+                ReviewState.Status status = stopped ? ReviewState.Status.CANCELLED : ReviewState.Status.REVIEWING;
+                return new ReviewState(reviewId, HarnessSagaFakes.REPO, PR, status, COMMIT, Set.of(), null, Map.of(),
+                        Set.of(), 1);
+            }
+        };
     }
 
     private static HarnessReviewPrepared prepared(String commit) {
