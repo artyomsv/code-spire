@@ -706,7 +706,9 @@
      only thing saying it left something out. */
   .usage-seat { color: var(--blue); }
   /* A total's colour (costDisplay.ts): blue is an API price nobody pays; the rest grade real spend. */
+  .cost { white-space: nowrap; }
   .cost-seat { color: var(--blue); }
+  .usage-total-seat { font-weight: 500; }
   .cost-yellow { color: var(--cost-yellow); }
   .cost-orange { color: var(--cost-orange); }
   .cost-red { color: var(--crit); }
