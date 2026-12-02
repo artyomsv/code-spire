@@ -188,7 +188,9 @@ it('lets the operator rename a sign-in whose name was taken, then start again', 
   const start = vi.spyOn(api, 'startHarnessSignIn').mockResolvedValue(signIn({ step: 'UNIT_CREATED' }));
   watchOne({ state: 'FAILED', reason: 'harness_credential_label_taken' });
 
-  const name = await screen.findByRole('textbox');
+  // The empty start form shows first; wait for the failed screen before reading its field.
+  await screen.findByRole('button', { name: 'Start again' });
+  const name = screen.getByRole('textbox');
   expect(name).toHaveValue('TEST-factory-seat');
   fireEvent.change(name, { target: { value: 'TEST-factory-seat-2' } });
   fireEvent.click(screen.getByRole('button', { name: 'Start again' }));
@@ -199,7 +201,8 @@ it('lets the operator rename a sign-in whose name was taken, then start again', 
 it('cannot start again with an emptied name', async () => {
   watchOne({ state: 'FAILED', reason: 'harness_credential_label_taken' });
 
-  fireEvent.change(await screen.findByRole('textbox'), { target: { value: '  ' } });
+  await screen.findByRole('button', { name: 'Start again' });
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: '  ' } });
 
   expect(screen.getByRole('button', { name: 'Start again' })).toBeDisabled();
 });
