@@ -38,16 +38,17 @@ export default function HarnessSignInSteps({ step, stepAt }: Props) {
     return <p className="prov-note" role="status">Sign-in step: {step}</p>;
   }
   return (
-    <ol className="prov-note" aria-label="Sign-in progress" style={{ listStyle: 'none', padding: 0 }}>
+    <ol role="list" className="prov-note" aria-label="Sign-in progress" style={{ listStyle: 'none', padding: 0 }}>
       {STEPS.map((entry, index) => {
         const state = index < current ? 'done' : index === current ? 'current' : 'later';
+        const time = state === 'current' ? elapsed(stepAt ?? null) : null;
         return (
           <li key={entry.token} data-state={state} aria-current={state === 'current' ? 'step' : undefined}
             style={{ display: 'flex', gap: 8, alignItems: 'center', opacity: state === 'later' ? 0.5 : 1 }}>
             {state === 'done' && <Check size={14} aria-hidden="true" />}
             {state === 'current' && <Loader2 size={14} aria-hidden="true" />}
             {state === 'later' && <Circle size={14} aria-hidden="true" />}
-            <span>{entry.text}{state === 'current' && elapsed(stepAt ?? null) ? ` (${elapsed(stepAt ?? null)})` : ''}</span>
+            <span>{entry.text}{time ? ` (${time})` : ''}</span>
           </li>
         );
       })}

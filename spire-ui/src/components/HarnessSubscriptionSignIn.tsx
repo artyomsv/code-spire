@@ -124,6 +124,7 @@ export default function HarnessSubscriptionSignIn({ harness, done }: Props) {
   if (signIn?.state === 'FAILED') {
     return <>
       <p className="prov-error" role="alert">{sentence(signIn.reason)}</p>
+      {error && <p className="prov-error" role="alert">{error}</p>}
       <div className="prov-actions">
         <button className="btn" type="button" disabled={busy} onClick={() => void start(signIn.label)}>Start again</button>
       </div>

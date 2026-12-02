@@ -174,3 +174,24 @@ it('Start again starts a new sign-in under the same name', async () => {
   await waitFor(() => expect(start).toHaveBeenCalledWith('TEST-factory-seat', 'codex'));
   expect(await screen.findByRole('list', { name: 'Sign-in progress' })).toBeInTheDocument();
 });
+
+it('shows why a refused Start again was refused', async () => {
+  vi.spyOn(api, 'startHarnessSignIn').mockRejectedValue(new Error('sign_in_already_running'));
+  watchOne({ state: 'FAILED', reason: 'worker_lost' });
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Start again' }));
+
+  expect(await screen.findByText(/already open/)).toHaveAttribute('role', 'alert');
+});
+
+it('a double click on Start again starts once', async () => {
+  const start = vi.spyOn(api, 'startHarnessSignIn').mockResolvedValue(signIn({ step: 'UNIT_CREATED' }));
+  watchOne({ state: 'FAILED', reason: 'worker_lost' });
+
+  const button = await screen.findByRole('button', { name: 'Start again' });
+  fireEvent.click(button);
+  fireEvent.click(button);
+
+  await screen.findByRole('list', { name: 'Sign-in progress' });
+  expect(start).toHaveBeenCalledTimes(1);
+});
