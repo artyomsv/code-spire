@@ -85,7 +85,7 @@ public class HarnessSignInWorker {
             // queue keeps it: an ack would throw away a Start or a Cancel and leave nothing to find.
             LOG.warnf("a harness sign-in command could not be read (%s); sent to the dead-letter queue",
                     origin(message));
-            return message.ack(); // MUTATION
+            return message.nack(new IllegalArgumentException("an unreadable harness sign-in command"));
         }
         try {
             switch (command) {
