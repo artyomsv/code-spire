@@ -78,8 +78,9 @@ public final class DockerSignInRuntime implements SignInRuntime {
      */
     @Override
     public Handle start(SignInUnitSpec spec, Consumer<String> lines, Consumer<SignInStep> steps) {
-        String id = create(spec);
         Consumer<SignInStep> reported = SignInStepSink.guarded(steps);
+        reported.accept(SignInStep.UNIT_CREATED);
+        String id = create(spec);
         // Everything after creation is guarded. A failure here used to leave a container with no
         // handle in anyone's hands — the one orphan that can hold a credential and that no finally
         // block anywhere could reach.

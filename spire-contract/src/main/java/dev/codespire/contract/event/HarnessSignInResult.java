@@ -131,7 +131,7 @@ public sealed interface HarnessSignInResult {
     record Progress(String signInId, String step, Instant at) implements HarnessSignInResult {
 
         public static final String UNIT_CREATED = "UNIT_CREATED";
-        public static final String PLACED = "PLACED";
+        public static final String PLACED = "SCHEDULED";
         public static final String SEAL_RUNNING = "SEAL_RUNNING";
         public static final String SEAL_PASSED = "SEAL_PASSED";
         public static final String TOOL_STARTING = "TOOL_STARTING";
