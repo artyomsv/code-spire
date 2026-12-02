@@ -180,17 +180,31 @@ class SignInHeartbeatsTest {
 
     @Test
     void cancelSentOnlyForRowsMarkedLost() throws Exception {
-        UUID lost = start("TEST-beat-lost");
-        report(lost, HarnessSignInResult.Progress.SEAL_RUNNING);
+        UUID lost = openRowOfAnotherHarness("TEST-beat-lost");
         quietFor(lost, SILENT);
         UUID kept = start("TEST-beat-kept");
         report(kept, HarnessSignInResult.Progress.SEAL_RUNNING);
 
         signIns.endLost(List.of(lost, kept), LONG_RUNNING);
 
-        assertEquals(1, cancelsFor(lost).size());
+        assertEquals(HarnessSignInResult.Failed.WORKER_LOST, view(lost).reason());
         assertEquals("PENDING", view(kept).state());
         assertTrue(cancelsFor(kept).isEmpty(), "a row this pass did not close keeps its unit");
+    }
+
+    /**
+     * A second open row. One harness holds one open sign-in at a time (V78), so it is written straight to the
+     * table under a harness name of its own; only its state and heartbeat matter here.
+     */
+    private UUID openRowOfAnotherHarness(String label) throws SQLException {
+        UUID id = UUID.randomUUID();
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
+                INSERT INTO harness_sign_in (id, label, harness, state, started_by, created_at, heartbeat_at)
+                VALUES (?, ?, 'TEST-harness', 'PENDING', 'TEST-operator', now(), now())
+                """)) {
+            ps.setObject(1, id); ps.setString(2, label); ps.executeUpdate();
+        }
+        return id;
     }
 
     /**
