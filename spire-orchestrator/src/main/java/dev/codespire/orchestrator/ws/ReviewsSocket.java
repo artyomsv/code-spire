@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.ws;
 
+import io.quarkus.websockets.next.OnOpen;
 import io.quarkus.websockets.next.WebSocket;
 import jakarta.annotation.security.RolesAllowed;
 
@@ -11,4 +12,9 @@ import jakarta.annotation.security.RolesAllowed;
 @WebSocket(path = "/api/ws/reviews", endpointId = ReviewChangeNotices.ENDPOINT_ID)
 @RolesAllowed({"spire-viewer", "spire-admin"})
 public class ReviewsSocket {
+
+    /** Sends nothing: the client reads over REST when the socket opens. Quarkus needs one handler on an endpoint. */
+    @OnOpen
+    public void onOpen() {
+    }
 }
