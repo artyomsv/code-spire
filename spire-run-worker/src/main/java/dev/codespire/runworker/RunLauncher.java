@@ -188,6 +188,16 @@ public class RunLauncher {
     private record Watchers(RunObserver observer, RunEventStream transcript) {
     }
 
+    /** Tell the caller the vendor's limit line, once, before the terminal result. Never throws: it is bookkeeping. */
+    private static void publishObservation(Live live, SidecarRecords sidecars) {
+        try {
+            sidecars.observation(live.command().runId()).ifPresent(live.watchers().observer()::credentialObserved);
+        } catch (RuntimeException e) {
+            LOG.warnf("run %s: its credential observation could not be published (%s)",
+                    live.command().runId(), e.getClass().getSimpleName());
+        }
+    }
+
     /**
      * Tell the caller the unit exists. Guarded: this is bookkeeping about the run, and a caller
      * that throws here must not cost the run its outcome — the unit exists whether or not anybody
@@ -243,6 +253,7 @@ public class RunLauncher {
         awaitReaders(live.command(), readers);
         // After salvage, when the proxy has seen everything the agent asked for, and before destroy removes it.
         SidecarRecords sidecars = SidecarRecords.read(runtime, live.handle(), failures.scrubFor(live.command()));
+        publishObservation(live, sidecars);
         RunOutcomes.Observed observed = new RunOutcomes.Observed(readers.seen(), readers.outcome(), finalization,
                 sidecars.egress(), sidecars.modelProxy());
         RunResult result = EgressResults.attach(decide(live, observed), sidecars.egress());
@@ -301,6 +312,7 @@ public class RunLauncher {
         awaitBriefly(readers.agent(), readers.publisher());
         LOG.errorf(e, "run %s: salvage failed; the unit is preserved for inspection", live.command().runId());
         SidecarRecords sidecars = SidecarRecords.read(runtime, live.handle(), failures.scrubFor(live.command()));
+        publishObservation(live, sidecars);
         // The SAME rule as an overrun, and for the same reason: nobody observed the agent's
         // exit, so a push the publisher already reported is still a push. This used to build a
         // bare failure that carried the ref in its detail TEXT only, so the run's record had no

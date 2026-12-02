@@ -317,6 +317,11 @@ public class WorkRunWorker {
             results.report(new RunResult.RunStarted(id,unitId));
             if(cancelled(id) || store.revoked(command)) {registry.cancel(id);runtime.cancel(handle);}
         }
+        public void credentialObserved(RunResult.RunCredentialObserved observed){
+            try{results.report(observed);}
+            catch(RuntimeException e){LOG.warnf("run %s: its credential observation could not be published (%s)",
+                    observed.runId(),e.getClass().getSimpleName());}
+        }
         public void unitReleased(){throw new IllegalStateException("A held build must retain its workspace");}
     }
 

@@ -830,6 +830,11 @@ class RunLauncherTest {
         public void unitReleased() {
             released = true;
         }
+
+        @Override
+        public void credentialObserved(dev.codespire.contract.event.RunResult.RunCredentialObserved observed) {
+            // not under test here
+        }
     }
 
     @Test

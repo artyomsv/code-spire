@@ -66,6 +66,11 @@ class ReadOnlyRunLauncherTest {
         public void unitReleased() {
             observed.add("released");
         }
+
+        @Override
+        public void credentialObserved(dev.codespire.contract.event.RunResult.RunCredentialObserved observation) {
+            observed.add("credential");
+        }
     };
 
     @BeforeEach

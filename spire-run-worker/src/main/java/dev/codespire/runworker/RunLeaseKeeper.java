@@ -76,6 +76,16 @@ final class RunLeaseKeeper implements RunObserver {
         stopIfCancelledWhileCreating(unitId, notes);
     }
 
+    @Override
+    public void credentialObserved(RunResult.RunCredentialObserved observed) {
+        try {
+            results.emit(observed);
+        } catch (RuntimeException e) {
+            LOG.warnf("run %s: its credential observation could not be published (%s)", runId,
+                    e.getClass().getSimpleName());
+        }
+    }
+
     /**
      * The second read of {@link RunDispatcher#CANCEL_SLOT}, and the one that closes the window rather
      * than moving it.

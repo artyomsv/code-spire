@@ -262,6 +262,82 @@ class RunLauncherModelProxyTest {
         assertInstanceOf(RunResult.RunFinished.class, launcher.launch(command(), RunObserver.IGNORING));
     }
 
+    /** Records what it was told about the credential, in order. */
+    private static final class ObservingObserver implements RunObserver {
+        final List<dev.codespire.contract.event.RunResult.RunCredentialObserved> observations = new java.util.ArrayList<>();
+
+        @Override
+        public void event(dev.codespire.contract.event.RunEventRecord record) {
+        }
+
+        @Override
+        public void unitCreated(String unitId, RunNotes notes) {
+        }
+
+        @Override
+        public void unitReleased() {
+        }
+
+        @Override
+        public void credentialObserved(dev.codespire.contract.event.RunResult.RunCredentialObserved observed) {
+            observations.add(observed);
+        }
+    }
+
+    private static ModelProxyReport limited(dev.codespire.runtime.ModelLimits limits) {
+        return new ModelProxyReport(2, Map.of(), List.of(), Map.of(MODEL_CALL, 1), limits);
+    }
+
+    private static dev.codespire.runtime.ModelLimits aLimitLine() {
+        return new dev.codespire.runtime.ModelLimits(java.time.Instant.parse("1970-01-01T00:00:00Z"),
+                Map.of("primary-used-percent", 42.0));
+    }
+
+    @Test
+    void aRunThatSucceededAfterALimitIsFinished() {
+        runtime.report = limited(aLimitLine());
+        ObservingObserver observer = new ObservingObserver();
+
+        assertInstanceOf(RunResult.RunFinished.class, launcher.launch(command(), observer));
+
+        assertEquals(1, observer.observations.size());
+    }
+
+    @Test
+    void aFailedRunAfterALimitIsRateLimited() {
+        runtime.report = limited(aLimitLine());
+        runtime.finalization = Finalization.salvaged(1, "exited 1");
+        ObservingObserver observer = new ObservingObserver();
+
+        RunResult.RunFailed failed = assertInstanceOf(RunResult.RunFailed.class,
+                launcher.launch(command(), observer));
+
+        assertEquals(RunFailureCause.CREDENTIAL_RATE_LIMITED.name(), failed.cause());
+        assertTrue(failed.detail().contains("(1 model call(s) answered 429)"), failed.detail());
+        assertEquals(1, observer.observations.size());
+    }
+
+    @Test
+    void theObservationCarriesTheLineAndTheRun() {
+        runtime.report = limited(aLimitLine());
+        ObservingObserver observer = new ObservingObserver();
+
+        launcher.launch(command(), observer);
+
+        assertEquals(command().runId(), observer.observations.getFirst().runId());
+        assertEquals(Map.of("primary-used-percent", 42.0), observer.observations.getFirst().numbers());
+    }
+
+    @Test
+    void noLimitLineNoObservation() {
+        runtime.report = limited(null);
+        ObservingObserver observer = new ObservingObserver();
+
+        launcher.launch(command(), observer);
+
+        assertTrue(observer.observations.isEmpty());
+    }
+
     /** A report that cannot be read is no report: the run is decided without it. */
     @Test
     void anUnreadableReportIsNone() {
