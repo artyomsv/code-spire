@@ -465,6 +465,21 @@ class IntegrationSagaPolicyTest extends IntegrationSagaFixture {
         assertTrue(notes.contains("skipped:/review"), "an unknown PR is recorded as skipped, not fatal");
     }
 
+    /** A /review on a merged pull request is refused by the re-run (409) and recorded, never a failed message. */
+    @Test
+    void reviewCommandOnAMergedPrIsSkippedNotFatal() {
+        IntegrationSaga saga =sagaWith(policyMode(false), provider(List.of()));
+        saga.rerunService = new ReviewRerunService() {
+            @Override
+            public boolean rerun(String workspace, String slug, long pr) {
+                throw new jakarta.ws.rs.ClientErrorException("TEST-merged", 409);
+            }
+        };
+        saga.onRepository(new ManualCommandReceived(new RepoRef("acme", "web"), 412L, "review", "",
+                Author.of("human-1", "alice", "Alice")), dev.codespire.orchestrator.TestRepositoryProjection.REPOSITORY_ID);
+        assertTrue(notes.contains("skipped:/review"), "a merged PR's /review is recorded as skipped, not fatal");
+    }
+
     @Test
     void botAuthoredReviewCommandStaysDropped() {
         var saga = sagaWith(policyMode(false), provider(List.of()));

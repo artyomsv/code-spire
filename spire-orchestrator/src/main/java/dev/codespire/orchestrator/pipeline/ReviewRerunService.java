@@ -4,6 +4,7 @@ import dev.codespire.contract.command.ActionCommand;
 import dev.codespire.contract.command.RecordCommand;
 import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.contract.scm.RepoRef;
+import dev.codespire.orchestrator.factory.FixTargets;
 import dev.codespire.orchestrator.provider.WorkerCredentials;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.review.checks.ReviewStartGate;
@@ -14,6 +15,7 @@ import jakarta.ws.rs.NotFoundException;
 import jakarta.ws.rs.core.Response;
 import org.jboss.logging.Logger;
 
+import java.util.Locale;
 import java.util.Optional;
 
 /**
@@ -33,6 +35,9 @@ public class ReviewRerunService {
 
     private static final Logger LOG = Logger.getLogger(ReviewRerunService.class);
 
+    /** The one pull-request state a re-run may review. */
+    private static final String OPEN = "OPEN";
+
     @Inject
     ReviewProjection projection;
 
@@ -44,7 +49,7 @@ public class ReviewRerunService {
 
     /** Step 8b: an untrusted pull request's worker also reads its comments for link authors. */
     @Inject
-    dev.codespire.orchestrator.factory.FixTargets targets;
+    FixTargets targets;
 
     /** Admits the re-run's round and starts it, at once or after its checks (V121). */
     @Inject
@@ -65,6 +70,7 @@ public class ReviewRerunService {
             throw new ClientErrorException(Response.status(Response.Status.CONFLICT)
                     .entity("This review is archived. Unarchive it before re-running.").build());
         }
+        refuseUnlessOpen(reviewId);
         String commit = projection.commitOf(reviewId)
                 .orElseThrow(() -> new NotFoundException(
                         "No review for " + workspace + "/" + slug + "#" + pr));
@@ -84,6 +90,22 @@ public class ReviewRerunService {
         reviewStart.begin(new ActionCommand.FetchDiff(reviewId, repo, pr, commit, scmCredential, untrusted), run.orElseThrow());
         LOG.infof("Re-run requested for %s on commit %s", reviewId, commit);
         return true;
+    }
+
+    /**
+     * A merged or closed pull request is never reviewed again (live on spired.dev #468): the run its re-run admits is
+     * cancelled at dispatch, as a close cancels every run, and the review was left "reviewing" for good. Refused here,
+     * before the worker claims are cleared, with the reason the dashboard shows. No row is the 404 below, not this.
+     */
+    private void refuseUnlessOpen(String reviewId) {
+        Optional<String> prState = targets.forReview(reviewId).map(FixTargets.PushTarget::prState);
+        if (prState.isEmpty() || OPEN.equals(prState.orElseThrow())) {
+            return;
+        }
+        String state = prState.orElseThrow().toLowerCase(Locale.ROOT);
+        throw new ClientErrorException(Response.status(Response.Status.CONFLICT)
+                .entity("This pull request is " + state + ", so it cannot be reviewed again. "
+                        + "Reopen it on the forge before re-running.").build());
     }
 
     /**

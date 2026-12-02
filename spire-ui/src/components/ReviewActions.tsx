@@ -16,7 +16,7 @@ interface Props {
 /**
  * Which statuses offer Re-run, as a total map rather than a boolean expression.
  *
- * <p>`ReviewRerunService.rerun()` gates on nothing but `archived`, so every answer here is a UI
+ * <p>`ReviewRerunService.rerun()` gates on nothing but `archived` and an open pull request, so every answer here is a UI
  * judgement about spending money, not a mirror of what the API permits. `refused` was missing, and
  * that omission worked against the operator: a cap refusal's recovery path is *raise the limit, then
  * re-run*, which is what the refusal note on the same page tells them to do — so the only way to act
@@ -58,7 +58,10 @@ export default function ReviewActions({ review, onChanged }: Props) {
   const archived = review.archivedAt !== null && review.archivedAt !== undefined;
   // `?? false` is unreachable by the types and deliberate at runtime: the status is JSON, so it can
   // be a value the union above has never heard of.
-  const rerunnable = OFFERS_RERUN[review.status] ?? false;
+  // A merged or closed pull request is never reviewed again: the API answers 409 (spired.dev #468, where a
+  // re-run of a merged pull request sat "reviewing" for good). Missing reads as open, as the column defaults.
+  const prOpen = (review.prState ?? 'OPEN') === 'OPEN';
+  const rerunnable = prOpen && (OFFERS_RERUN[review.status] ?? false);
 
   return (
     <>

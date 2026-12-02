@@ -8,6 +8,7 @@ import dev.codespire.orchestrator.TestRepositoryProjection;
 import dev.codespire.orchestrator.provider.WorkerCredentials;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.review.run.ReviewRoundLock;
+import jakarta.ws.rs.ClientErrorException;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -17,6 +18,7 @@ import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -37,6 +39,11 @@ class ReviewRerunRoundLockTest {
     private boolean untrusted;
 
     private final List<ActionCommand.FetchDiff> fetches = new ArrayList<>();
+
+    /** What the review row says about the pull request; a re-run reviews only an open one (spired.dev #468). */
+    private String prState = "OPEN";
+
+    private final List<String> clearedClaims = new ArrayList<>();
 
     @Test
     void theRoundAndItsRunTokenMoveUnderTheRoundLock() {
@@ -72,6 +79,36 @@ class ReviewRerunRoundLockTest {
         assertEquals(List.of("lock " + REVIEW_ID, "request", "unlock"), steps);
     }
 
+    /**
+     * A merged pull request is refused before anything moves: its admitted run would be cancelled at dispatch and the
+     * review left "reviewing" for good (live on spired.dev #468). The dashboard shows the reason.
+     */
+    @Test
+    void aRerunOfAMergedPullRequestIsRefusedBeforeAnythingMoves() {
+        prState = "MERGED";
+
+        ClientErrorException refused = assertThrows(ClientErrorException.class,
+                () -> service().rerun("TEST-WS", "TEST-REPO", 7L));
+
+        assertEquals(409, refused.getResponse().getStatus());
+        String reason = String.valueOf(refused.getResponse().getEntity());
+        assertTrue(reason.contains("merged"), reason);
+        assertTrue(steps.isEmpty(), "no round is requested: " + steps);
+        assertTrue(clearedClaims.isEmpty(), "the worker claims are kept: " + clearedClaims);
+    }
+
+    @Test
+    void aRerunOfAClosedPullRequestIsRefused() {
+        prState = "CLOSED";
+
+        ClientErrorException refused = assertThrows(ClientErrorException.class,
+                () -> service().rerun("TEST-WS", "TEST-REPO", 7L));
+
+        String reason = String.valueOf(refused.getResponse().getEntity());
+        assertTrue(reason.contains("closed"), reason);
+        assertTrue(fetches.isEmpty(), fetches.toString());
+    }
+
     private ReviewRerunService service() {
         ReviewRerunService service = new ReviewRerunService();
         service.projection = projection();
@@ -102,6 +139,12 @@ class ReviewRerunRoundLockTest {
             public boolean isUntrustedReview(String reviewId) {
                 return untrusted;
             }
+
+            @Override
+            public Optional<PushTarget> forReview(String reviewId) {
+                return Optional.of(new PushTarget("github", "TEST-WS", "TEST-REPO", 7L, "TEST-branch", "main",
+                        "TESTSHA1", prState, false));
+            }
         };
         return service;
     }
@@ -120,6 +163,7 @@ class ReviewRerunRoundLockTest {
 
             @Override
             public void clearWorkerIdempotency(String reviewId) {
+                clearedClaims.add(reviewId);
             }
 
             @Override

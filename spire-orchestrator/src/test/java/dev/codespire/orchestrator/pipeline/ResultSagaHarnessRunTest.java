@@ -15,6 +15,7 @@ import dev.codespire.contract.review.PriorRun;
 import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.review.ReviewRunBinding;
 import dev.codespire.contract.review.Severity;
+import dev.codespire.orchestrator.factory.FixTargets;
 import dev.codespire.orchestrator.review.run.HarnessReviewLaunch;
 import dev.codespire.orchestrator.review.run.HarnessReviewStart;
 import dev.codespire.orchestrator.review.run.RealHarnessResults;
@@ -50,6 +51,9 @@ class ResultSagaHarnessRunTest {
     private HarnessReviewStart.Decision launchDecision = new HarnessReviewStart.Started("TEST-run-1", "TEST-harness");
 
     private final List<HarnessReviewPrepared> launched = new ArrayList<>();
+
+    /** What the review row says about the pull request; null makes the read fail. */
+    private String prState = "OPEN";
 
     private final HarnessSagaProjection projection = new HarnessSagaProjection();
     private final List<ActionCommand> emitted = new ArrayList<>();
@@ -97,6 +101,35 @@ class ResultSagaHarnessRunTest {
 
         assertTrue(timelineLines.contains("dropped:HarnessReviewPrepared"), timelineLines.toString());
         assertTrue(projection.statuses.isEmpty(), projection.statuses.toString());
+        assertTrue(recorded.isEmpty(), recorded.toString());
+    }
+
+    /**
+     * A re-run of a merged pull request is cancelled at dispatch, so its launch is dropped; no round follows, and the
+     * review is ended as a close ends it, never left "reviewing" with no run (live on spired.dev #468).
+     */
+    @Test
+    void aDroppedLaunchOfAMergedPullRequestEndsTheReview() {
+        launchDecision = new HarnessReviewStart.Dropped("round ended or pull request closed");
+        prState = "MERGED";
+
+        saga().on(prepared(COMMIT));
+
+        assertTrue(timelineLines.contains("dropped:HarnessReviewPrepared"), timelineLines.toString());
+        RecordCommand.CancelReview cancel = assertInstanceOf(RecordCommand.CancelReview.class, recorded.getLast());
+        assertEquals("MERGED", cancel.reason());
+        assertTrue(projection.notes.getLast().contains("merged"), projection.notes.toString());
+    }
+
+    /** Fail-open: an unreadable pull request state applies the drop as a supersede, and the message is not failed. */
+    @Test
+    void aDroppedLaunchWithAnUnreadableStateEndsNothing() {
+        launchDecision = new HarnessReviewStart.Dropped("round ended or pull request closed");
+        prState = null;
+
+        saga().on(prepared(COMMIT));
+
+        assertTrue(timelineLines.contains("dropped:HarnessReviewPrepared"), timelineLines.toString());
         assertTrue(recorded.isEmpty(), recorded.toString());
     }
 
@@ -170,9 +203,29 @@ class ResultSagaHarnessRunTest {
         HarnessSagaFakes.wireRepository(saga);
         HarnessSagaFakes.wireCalls(saga);
         saga.harnessLaunch = launch();
+        saga.closedDrops = closedDrops(saga);
         // The real one: it reads round 1, as wireCalls does, and hands the finished answer to this saga.
         saga.harnessResults = RealHarnessResults.results(saga, saga.commands);
         return saga;
+    }
+
+    /** The real collaborator over the saga's fakes; the pull request's state is {@link #prState}, null a read fault. */
+    private ClosedPullRequestDrops closedDrops(ResultSaga saga) {
+        ClosedPullRequestDrops drops = new ClosedPullRequestDrops();
+        drops.lifecycle = saga.lifecycle;
+        drops.projection = projection;
+        drops.timeline = saga.timeline;
+        drops.targets = new FixTargets() {
+            @Override
+            public Optional<PushTarget> forReview(String reviewId) {
+                if (prState == null) {
+                    throw new IllegalStateException("TEST read fault");
+                }
+                return Optional.of(new PushTarget("github", "TEST-WS", "TEST-REPO", PR, "TEST-branch", "main",
+                        COMMIT, prState, false));
+            }
+        };
+        return drops;
     }
 
     /** The real launch funds and dispatches a run; the saga only routes its decision. */
