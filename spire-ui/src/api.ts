@@ -246,6 +246,8 @@ export interface ReviewSummary {
   // Distinct calls the ledger could not price — lets the UI tell "zero spend" apart from "some
   // calls have no known price yet" (never conflated into `costMillicents`).
   unpricedCalls: number;
+  // Seat-paid calls and their API price, never part of `costMillicents`. Absent from an older server.
+  seatCost?: SeatCost | null;
   // ISO-8601 when this review was archived, null while it is live. A third dimension beside `status`
   // and `prState`, not a value of either: an archived review still reports that it completed or
   // failed, which is the statistic the row is retained for.
@@ -352,6 +354,17 @@ export interface ChargeLineView {
   costMillicents: number | null;
   pricingMode: PricingMode;
   pricedAt: string; // ISO-8601
+  // A subscription seat paid this line; listCostMillicents is then its API price, null when no rate is known.
+  seat?: boolean;
+  listCostMillicents?: number | null;
+}
+
+/** What a review's seat-paid calls would have cost on an API key. `unlistedSeatCalls` are missing from that sum. */
+export interface SeatCost {
+  seatCalls: number;
+  apiCalls: number;
+  listCostMillicents: number;
+  unlistedSeatCalls: number;
 }
 
 export interface ReviewEvent {
@@ -371,7 +384,7 @@ export interface ReviewEvent {
 // The detail endpoint's Java record omits the list-only ReviewSummary components named below. Omit<> makes reading one
 // off a detail payload a compile error, not a silent `undefined` (how `unpricedCalls` once shipped).
 export interface ReviewDetail
-  extends Omit<ReviewSummary, 'model' | 'llmType' | 'costMillicents' | 'carriedOverFindings' | 'openBySeverity'> {
+  extends Omit<ReviewSummary, 'model' | 'llmType' | 'costMillicents' | 'carriedOverFindings' | 'openBySeverity' | 'seatCost'> {
   // findings/blockerCount (from ReviewSummary) stay this RUN's raw counts — the findings card's
   // "+ N more" math depends on that meaning. openFindings/openBlockers are the reconciled
   // currently-open counts (this run's new findings + still-open/unchanged reconciliation,
@@ -1326,6 +1339,8 @@ export interface RunListEntry {
   /** stepIndex (0-based) and stepTotal name the plan step a run built (M4 slice 3); null or absent for any other build. */
   publication?: { workItemId: string; checkpointHead: string | null; readyAt: string | null; activeWallSeconds: number | null;
     stepIndex?: number | null; stepTotal?: number | null } | null;
+  /** Present exactly when a seat paid: the API price of its tokens, or a null figure when none is known. */
+  listCost?: RunCost | null;
 }
 
 export interface RunFilter {
@@ -1339,6 +1354,7 @@ export interface RunSpend {
   priced: number;
   unpricedLines: number;
   tokensByType: Record<string, number>;
+  listCost?: RunCost | null;
 }
 
 /** Rich detail read model; the list's common fields retain the same names and meaning. */

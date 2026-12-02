@@ -27,6 +27,7 @@
     --blue: #2f6fed; --blue-soft: rgba(47, 111, 237, 0.11);
     --good: #17915a; --good-soft: rgba(23, 145, 90, 0.12);
     --warn: #b06a12; --warn-soft: rgba(176, 106, 18, 0.13);
+    --cost-yellow: #8a6d00; --cost-orange: #b8500a;
     --crit: #cf3f47; --crit-soft: rgba(207, 63, 71, 0.12);
     --muted: #6c7480; --muted-soft: rgba(108, 116, 128, 0.13);
     --teal: #0d9488;
@@ -52,6 +53,7 @@
       --blue: #5b9bff; --blue-soft: rgba(91, 155, 255, 0.16);
       --good: #46c17f; --good-soft: rgba(70, 193, 127, 0.15);
       --warn: #e0a53c; --warn-soft: rgba(224, 165, 60, 0.15);
+      --cost-yellow: #f2cc3d; --cost-orange: #f0883e;
       --crit: #f0686f; --crit-soft: rgba(240, 104, 111, 0.16);
       --muted: #8a919c; --muted-soft: rgba(138, 145, 156, 0.16);
       --teal: #2dd4bf;
@@ -68,6 +70,7 @@
     --blue: #2f6fed; --blue-soft: rgba(47, 111, 237, 0.11);
     --good: #17915a; --good-soft: rgba(23, 145, 90, 0.12);
     --warn: #b06a12; --warn-soft: rgba(176, 106, 18, 0.13);
+    --cost-yellow: #8a6d00; --cost-orange: #b8500a;
     --crit: #cf3f47; --crit-soft: rgba(207, 63, 71, 0.12);
     --muted: #6c7480; --muted-soft: rgba(108, 116, 128, 0.13);
     --teal: #0d9488;
@@ -83,6 +86,7 @@
     --blue: #5b9bff; --blue-soft: rgba(91, 155, 255, 0.16);
     --good: #46c17f; --good-soft: rgba(70, 193, 127, 0.15);
     --warn: #e0a53c; --warn-soft: rgba(224, 165, 60, 0.15);
+    --cost-yellow: #f2cc3d; --cost-orange: #f0883e;
     --crit: #f0686f; --crit-soft: rgba(240, 104, 111, 0.16);
     --muted: #8a919c; --muted-soft: rgba(138, 145, 156, 0.16);
     --teal: #2dd4bf;
@@ -700,6 +704,12 @@
   .usage-total .accent { font-family: var(--font-mono); color: var(--iris); }
   /* Shown only when unpricedCalls > 0 — the total above sums what COULD be priced, and this is the
      only thing saying it left something out. */
+  .usage-seat { color: var(--blue); }
+  /* A total's colour (costDisplay.ts): blue is an API price nobody pays; the rest grade real spend. */
+  .cost-seat { color: var(--blue); }
+  .cost-yellow { color: var(--cost-yellow); }
+  .cost-orange { color: var(--cost-orange); }
+  .cost-red { color: var(--crit); }
   .usage-partial { margin-top: 6px; font-size: 11px; color: var(--warn); }
 
   .clean { text-align: center; padding: 26px; color: var(--good); font-weight: 600; font-size: 13.5px; }

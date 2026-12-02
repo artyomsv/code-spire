@@ -1,0 +1,134 @@
+import { describe, expect, it } from 'vitest';
+import type { ReviewSummary, SeatCost } from './api';
+import { apiTone, reviewCost, runCost } from './costDisplay';
+
+/** Self-labelling fixture (TEST-* throughout): a row can never be mistaken for a real review. */
+const summary = (over: Partial<ReviewSummary> = {}): ReviewSummary => ({
+  id: 'review::TEST-WS/TEST-REPO#1',
+  workspace: 'TEST-WS',
+  slug: 'TEST-REPO',
+  repo: 'TEST-REPO',
+  pr: 1,
+  title: 'TEST review',
+  author: 'TEST-USER',
+  authorId: 'TEST-1',
+  branch: 'TEST-BRANCH',
+  base: 'TEST-BASE',
+  sha: 'TESTSHA00000',
+  htmlUrl: 'https://example.invalid/pr/1',
+  providerType: 'github',
+  prState: 'OPEN',
+  status: 'completed',
+  stage: 6,
+  findings: 0,
+  blockerCount: 0,
+  carriedOverFindings: 0,
+  costMillicents: 0,
+  model: 'TEST-MODEL',
+  llmType: '',
+  updatedAt: '2026-08-07T00:00:00Z',
+  unpricedCalls: 0,
+  archivedAt: null,
+  degraded: false,
+  ...over,
+});
+
+const seat = (over: Partial<SeatCost> = {}): SeatCost =>
+  ({ seatCalls: 1, apiCalls: 0, listCostMillicents: 0, unlistedSeatCalls: 0, ...over });
+
+describe('apiTone', () => {
+  it.each([
+    [0, 'plain'],
+    [500_000, 'plain'],
+    [500_001, 'yellow'],
+    [2_000_000, 'yellow'],
+    [2_000_001, 'orange'],
+    [5_000_000, 'orange'],
+    [5_000_001, 'red'],
+  ])('colours %d millicents %s', (millicents, tone) => {
+    expect(apiTone(millicents)).toBe(tone);
+  });
+});
+
+/**
+ * `costMillicents` sums to 0 in three situations that must not read the same on the busiest screen
+ * in the app: no charge yet, an asserted UNMETERED zero, and every charge that landed being UNKNOWN.
+ */
+describe('reviewCost', () => {
+  it('reads as no charge at all when no model has ever been charged for this review', () => {
+    expect(reviewCost(summary({ model: '' }))).toEqual({ text: '—', title: 'No charges recorded yet', tone: 'plain' });
+  });
+
+  it('shows the complete total once a charge has landed and nothing is unpriced', () => {
+    expect(reviewCost(summary({ costMillicents: 25_000 }))).toEqual({ text: '$0.250', title: 'Review cost', tone: 'plain' });
+  });
+
+  it('colours a real total by its amount', () => {
+    expect(reviewCost(summary({ costMillicents: 600_000 })).tone).toBe('yellow');
+  });
+
+  it('marks a non-zero total partial, rather than presenting it as complete', () => {
+    const cost = reviewCost(summary({ costMillicents: 25_000, unpricedCalls: 1 }));
+    expect(cost.text).toBe('$0.250*');
+    expect(cost.title).toMatch(/1 call\(s\) could not be priced/i);
+  });
+
+  /** A naive formatCost(0) would print "$0.000*", which at a glance reads as "free". Only the dash fits the column. */
+  it('reads as a dash and no label when every charge is unknown', () => {
+    const cost = reviewCost(summary({ unpricedCalls: 1 }));
+    expect(cost.text).toBe('—');
+    expect(cost.title).toMatch(/could not be priced/);
+  });
+
+  it('shows what a seat review would have cost, in the seat colour', () => {
+    expect(reviewCost(summary({ seatCost: seat({ listCostMillicents: 69_000 }) }))).toEqual({
+      text: '$0.690',
+      title: 'Included in subscription. API price: $0.690',
+      tone: 'seat',
+    });
+  });
+
+  it('never grades a seat price as spend, however high', () => {
+    expect(reviewCost(summary({ seatCost: seat({ listCostMillicents: 9_000_000 }) })).tone).toBe('seat');
+  });
+
+  it('marks a partly listed seat price partial', () => {
+    const cost = reviewCost(summary({ seatCost: seat({ seatCalls: 2, listCostMillicents: 69_000, unlistedSeatCalls: 1 }) }));
+    expect(cost.text).toBe('$0.690*');
+    expect(cost.tone).toBe('seat');
+  });
+
+  it('shows a dash for a seat review with no API price, never a free one', () => {
+    const cost = reviewCost(summary({ unpricedCalls: 1, seatCost: seat({ unlistedSeatCalls: 1 }) }));
+    expect(cost.text).toBe('—');
+    expect(cost.title).toMatch(/Included in subscription/);
+  });
+
+  it('shows real spend for a review paid both ways and keeps the seat part in the tooltip', () => {
+    const cost = reviewCost(summary({ costMillicents: 600_000, seatCost: seat({ apiCalls: 1, listCostMillicents: 69_000 }) }));
+    expect(cost.text).toBe('$6.000');
+    expect(cost.tone).toBe('yellow');
+    expect(cost.title).toContain('API price: $0.690');
+  });
+
+  it('reads an answer with no seat figures from an older server as API cost', () => {
+    expect(reviewCost(summary({ costMillicents: 25_000, seatCost: undefined })).text).toBe('$0.250');
+  });
+});
+
+describe('runCost', () => {
+  it('shows a dash for an unknown cost and a real zero as zero', () => {
+    expect(runCost({ millicents: null }).text).toBe('—');
+    expect(runCost({ millicents: 0 }).text).toBe('$0.000');
+  });
+
+  it('shows a seat run at its API price', () => {
+    expect(runCost({ millicents: 0 }, { millicents: 69_000 })).toMatchObject({ text: '$0.690', tone: 'seat' });
+  });
+
+  it('shows a dash for a seat run with no API price', () => {
+    const cost = runCost({ millicents: 0 }, { millicents: null });
+    expect(cost.text).toBe('—');
+    expect(cost.title).toMatch(/Included in subscription/);
+  });
+});

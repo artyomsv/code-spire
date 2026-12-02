@@ -138,6 +138,71 @@ describe('ReviewCostCard', () => {
     expect(screen.getByText(/1[^0-9]?000 tokens · unmetered/)).toBeInTheDocument();
   });
 
+  it('puts the newest call at the top and the total last', () => {
+    render(
+      <ReviewCostCard
+        lines={[
+          line({ callRef: 'CANARY-OLD', kind: 'REVIEW', pricedAt: '2026-08-06T00:00:00Z' }),
+          line({ callRef: 'CANARY-MID', kind: 'RECONCILE', pricedAt: '2026-08-06T01:00:00Z' }),
+          line({ callRef: 'CANARY-NEW', kind: 'FOLLOWUP', pricedAt: '2026-08-06T02:00:00Z' }),
+        ]}
+        unpricedCalls={0}
+      />,
+    );
+
+    expect([...document.querySelectorAll('.usage-kind')].map((k) => k.textContent)).toEqual(['Follow-up', 'Reconcile', 'Review']);
+    expect(document.querySelector('.usage-calls')?.lastElementChild).toHaveClass('usage-total');
+  });
+
+  it('shows a seat call at its API price and gives a seat-only review no Total', () => {
+    render(
+      <ReviewCostCard
+        lines={[
+          line({ tokenType: 'INPUT', costMillicents: 0, pricingMode: 'UNMETERED', seat: true, listCostMillicents: 60_000 }),
+          line({ tokenType: 'OUTPUT', costMillicents: 0, pricingMode: 'UNMETERED', seat: true, listCostMillicents: 9_000 }),
+        ]}
+        unpricedCalls={0}
+      />,
+    );
+
+    const call = document.querySelector('.usage-call') as HTMLElement;
+    expect(within(call).getByText('$0.690')).toHaveClass('cost-seat');
+    expect(within(call).getByText('Included in subscription')).toBeInTheDocument();
+    expect(document.querySelector('.usage-total-seat')).toHaveTextContent('$0.690');
+    expect(screen.queryByText('Total')).toBeNull();
+    expect(screen.queryByText('unmetered')).toBeNull();
+  });
+
+  /** The Total is money spent; a seat's price is not. */
+  it('keeps the seat price out of the Total of a review paid both ways', () => {
+    render(
+      <ReviewCostCard
+        lines={[
+          line({ callRef: 'CANARY-SEAT', costMillicents: 0, pricingMode: 'UNMETERED', seat: true, listCostMillicents: 69_000 }),
+          line({ callRef: 'CANARY-API', costMillicents: 600_000 }),
+        ]}
+        unpricedCalls={0}
+      />,
+    );
+
+    const [total, seatTotal] = [...document.querySelectorAll('.usage-total')];
+    expect(total).toHaveTextContent(/^Total\$6\.000$/);
+    expect(total.querySelector('.cost')).toHaveClass('cost-yellow');
+    expect(seatTotal).toHaveTextContent(/^Included in subscription\$0\.690$/);
+  });
+
+  it('shows a dash for a seat call with no API price', () => {
+    render(
+      <ReviewCostCard
+        lines={[line({ costMillicents: null, pricingMode: 'UNKNOWN', seat: true, listCostMillicents: null })]}
+        unpricedCalls={1}
+      />,
+    );
+
+    expect(within(document.querySelector('.usage-call') as HTMLElement).getByText('—')).toHaveClass('cost-plain');
+    expect(screen.queryByText('$0.000')).toBeNull();
+  });
+
   it('renders an empty state rather than an empty card when no calls have happened yet', () => {
     render(<ReviewCostCard lines={[]} unpricedCalls={0} />);
 

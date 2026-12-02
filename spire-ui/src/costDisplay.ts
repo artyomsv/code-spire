@@ -1,0 +1,75 @@
+import type { ReviewSummary, RunCost } from './api';
+import { formatCost } from './money';
+
+/** `seat` is a price nobody pays; the other colours grade real API spend. */
+export type CostTone = 'plain' | 'seat' | 'yellow' | 'orange' | 'red';
+
+export interface CostDisplay {
+  text: string;
+  /** The tooltip. It says in words what the colour says, because colour is never the only sign. */
+  title: string;
+  tone: CostTone;
+}
+
+const MILLICENTS_PER_DOLLAR = 100_000;
+const YELLOW_ABOVE = 5 * MILLICENTS_PER_DOLLAR;
+const ORANGE_ABOVE = 20 * MILLICENTS_PER_DOLLAR;
+const RED_ABOVE = 50 * MILLICENTS_PER_DOLLAR;
+
+const UNKNOWN_COST = '—';
+export const INCLUDED = 'Included in subscription';
+
+/** The colour of a real total. Exactly $5, $20 or $50 keeps the lower colour. */
+export function apiTone(millicents: number): CostTone {
+  if (millicents > RED_ABOVE) return 'red';
+  if (millicents > ORANGE_ABOVE) return 'orange';
+  if (millicents > YELLOW_ABOVE) return 'yellow';
+  return 'plain';
+}
+
+/** What seat-paid work would have cost. `unlisted` counts the calls the sum leaves out. */
+export function seatCost(listCostMillicents: number, unlisted: number): CostDisplay {
+  if (unlisted === 0) {
+    const amount = formatCost(listCostMillicents);
+    return { text: amount, title: `${INCLUDED}. API price: ${amount}`, tone: 'seat' };
+  }
+  const reason = `${unlisted} call(s) could not be priced`;
+  if (listCostMillicents === 0) return { text: UNKNOWN_COST, title: `${INCLUDED}. ${reason}`, tone: 'plain' };
+  const amount = formatCost(listCostMillicents);
+  return { text: `${amount}*`, title: `${INCLUDED}. API price: ${amount}; ${reason}, so this is partial`, tone: 'seat' };
+}
+
+/**
+ * Real spend over a review. `costMillicents` sums to 0 when every charge came back unpriced as well as when a model is
+ * really free, so a zero beside unpriced calls is unknown and never "$0.000".
+ */
+function apiCost(r: ReviewSummary): CostDisplay {
+  const tone = apiTone(r.costMillicents);
+  if (r.unpricedCalls === 0) return { text: formatCost(r.costMillicents), title: 'Review cost', tone };
+  const reason = `${r.unpricedCalls} call(s) could not be priced`;
+  if (r.costMillicents === 0) return { text: UNKNOWN_COST, title: reason, tone };
+  return { text: `${formatCost(r.costMillicents)}*`, title: `${reason} — this total is partial`, tone };
+}
+
+/** A review's Cost cell. `model` is blank exactly when no charge has landed yet. */
+export function reviewCost(r: ReviewSummary): CostDisplay {
+  if (!r.model) return { text: UNKNOWN_COST, title: 'No charges recorded yet', tone: 'plain' };
+  const seat = r.seatCost;
+  if (!seat || seat.seatCalls === 0) return apiCost(r);
+  const listed = seatCost(seat.listCostMillicents, seat.unlistedSeatCalls);
+  if (seat.apiCalls === 0) return listed;
+  const real = apiCost(r);
+  return { ...real, title: `${real.title}. Seat calls: ${listed.title}` };
+}
+
+/** A run's total. `listCost` is present exactly when a seat paid; its null figure means no API price is known. */
+export function runCost(cost: RunCost, listCost?: RunCost | null): CostDisplay {
+  if (listCost) {
+    if (listCost.millicents === null) {
+      return { text: UNKNOWN_COST, title: `${INCLUDED}. API price not known`, tone: 'plain' };
+    }
+    return seatCost(listCost.millicents, 0);
+  }
+  if (cost.millicents === null) return { text: UNKNOWN_COST, title: 'Cost not known', tone: 'plain' };
+  return { text: formatCost(cost.millicents), title: 'Run cost', tone: apiTone(cost.millicents) };
+}
