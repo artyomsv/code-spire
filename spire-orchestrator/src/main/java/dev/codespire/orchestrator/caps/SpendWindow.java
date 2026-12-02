@@ -52,7 +52,7 @@ public class SpendWindow {
      * errs toward the cap.
      */
     private static final String NOT_A_SEAT = """
-               AND NOT EXISTS (SELECT 1 FROM harness_credential h
+               AND c.pricing_mode <> 'UNMETERED' AND NOT EXISTS (SELECT 1 FROM harness_credential h
                                 WHERE h.id::text = c.credential_ref AND h.auth_mode = 'SUBSCRIPTION')
             """;
 
