@@ -169,6 +169,7 @@ public class HarnessSignIns {
         closeExpiredPrompts();
         sweepLost();
         for (Unclaimed row : unclaimed(Instant.now().minus(RESEND_AFTER))) {
+            if (row.ownerBeating()) continue;
             String image = config.configuredAgentImages().get(row.harness());
             boolean windowClosed = !row.requestedAt().plus(START_WITHIN).isAfter(Instant.now());
             if (row.requestedAt().plus(UNCLAIMED_DEADLINE).isBefore(Instant.now()) || image == null) {
