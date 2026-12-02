@@ -170,6 +170,25 @@ class MessagingChannelsAreDeclaredTest {
         assertTrue(channelBlock(applicationYaml(), "harness-sign-in-commands-in").contains("reset: earliest"));
     }
 
+    /**
+     * The sign-in channel once held its record for a whole sign-in on the connector's 60s default; the channel failed
+     * and the worker was restarted (2026-12-01). RunAckBudget reads config, and config has defaults, so this asserts
+     * the three lines are written.
+     */
+    @Test
+    void theSignInChannelDoesNotPrefetchAndHasAThreshold() {
+        String signIn = channelBlock(applicationYaml(), "harness-sign-in-commands-in");
+
+        assertTrue(signIn.contains("records: 1"), "max.poll.records must be 1");
+        assertTrue(signIn.contains("max-queue-size-factor: 1"), "no prefetch queue");
+        assertTrue(signIn.contains("ms: 300000"), "an explicit five-minute threshold, checked by RunAckBudget");
+
+        Incoming incoming = method(HarnessSignInWorker.class, "onCommand",
+                org.eclipse.microprofile.reactive.messaging.Message.class).getAnnotation(Incoming.class);
+        assertNotNull(incoming, "without this the sign-in commands are never read");
+        assertEquals("harness-sign-in-commands-in", incoming.value());
+    }
+
     private static Method onControl() {
         return method(RunControlListener.class, "onControl", dev.codespire.contract.command.RunCommand.class);
     }

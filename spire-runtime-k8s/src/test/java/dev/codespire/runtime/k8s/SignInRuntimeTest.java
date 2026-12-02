@@ -14,6 +14,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.codespire.runtime.RuntimeCallFailedException;
 import dev.codespire.runtime.SignInRuntime;
 import dev.codespire.runtime.SignInRuntime.Exit;
+import dev.codespire.runtime.SignInStartFailed;
+import dev.codespire.runtime.SignInStep;
 import dev.codespire.secrets.SealedEnvelope;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.client.KubernetesClient;
@@ -26,6 +28,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
@@ -53,13 +56,36 @@ class SignInRuntimeTest {
         Pod first = mocks.seed(unitId);
         mocks.markRunning(unitId);
 
+        List<SignInStep> steps = new CopyOnWriteArrayList<>();
         SignInRuntime.AlreadyClaimed claimed = assertThrows(SignInRuntime.AlreadyClaimed.class,
-                () -> mocks.runtime().start(spec(unitId), line -> { }));
+                () -> mocks.runtime().start(spec(unitId), line -> { }, steps::add));
 
+        assertTrue(steps.isEmpty(), "a start that lost the claim speaks for nothing: " + steps);
         assertEquals(handle(unitId), claimed.existing());
         assertTrue(claimed.existingIsRunning());
         assertEquals(first.getMetadata().getUid(), mocks.pod(unitId).getMetadata().getUid(), "the first pod stays");
         assertNotNull(mocks.policy(unitId), "the first pod's policy stays");
+    }
+
+    /** A step consumer that throws on the first step does not end the start: it still returns its handle. */
+    @Test
+    void aStepConsumerThatThrowsStillReturnsAHandle() throws Exception {
+        String unitId = "TEST-signin-steps-throw";
+        SignInMocks.allowLogs(server, unitId);
+        List<SignInStep> offered = new CopyOnWriteArrayList<>();
+        KubernetesSignInRuntime starter = mocks.runtime();
+        CompletableFuture<SignInRuntime.Handle> starting = mocks.startInBackground(starter, unitId, step -> {
+            offered.add(step);
+            if (step == SignInStep.UNIT_CREATED) {
+                throw new IllegalStateException("TEST broker down");
+            }
+        });
+        mocks.markRunning(unitId);
+
+        assertEquals(handle(unitId), starting.get(30, TimeUnit.SECONDS));
+        assertEquals(SignInStep.UNIT_CREATED, offered.getFirst(), offered.toString());
+        assertEquals(SignInStep.WAITING_FOR_CODE, offered.getLast(), offered.toString());
+        starter.destroy(handle(unitId));
     }
 
     @Test
@@ -67,9 +93,10 @@ class SignInRuntimeTest {
         String unitId = "TEST-signin-no-policy";
         server.expect().post().withPath(SignInMocks.policiesPath()).andReturn(403, SignInMocks.forbidden()).always();
 
-        RuntimeCallFailedException failed = assertThrows(RuntimeCallFailedException.class,
-                () -> mocks.runtime().start(spec(unitId), line -> { }));
+        SignInStartFailed failed = assertThrows(SignInStartFailed.class,
+                () -> mocks.runtime().start(spec(unitId), line -> { }, step -> { }));
 
+        assertEquals(SignInStartFailed.UNIT_FAILED, failed.reason());
         assertTrue(failed.getMessage().endsWith("the API server answered 403 (Forbidden)"), failed.getMessage());
         assertFalse(failed.getMessage().contains("TEST-raw-reply"), failed.getMessage());
         assertNull(mocks.pod(unitId));
@@ -79,9 +106,10 @@ class SignInRuntimeTest {
     void aPodThatNeverStartsLeavesNothing() {
         String unitId = "TEST-signin-never-starts";
 
-        RuntimeCallFailedException failed = assertThrows(RuntimeCallFailedException.class,
-                () -> mocks.runtime().start(spec(unitId), line -> { }));
+        SignInStartFailed failed = assertThrows(SignInStartFailed.class,
+                () -> mocks.runtime().start(spec(unitId), line -> { }, step -> { }));
 
+        assertEquals(SignInStartFailed.START_WINDOW_SPENT, failed.reason());
         assertTrue(failed.getMessage().contains("did not start within"), failed.getMessage());
         assertNull(mocks.pod(unitId));
         assertNull(mocks.policy(unitId));
@@ -171,6 +199,34 @@ class SignInRuntimeTest {
 
         assertEquals(List.of(handle("TEST-signin-old")), runtime.discover(Duration.ofHours(1)));
         assertEquals(handle("TEST-signin-young"), runtime.find("TEST-signin-young").orElseThrow());
+    }
+
+    /** A stopping worker's removal: the pod and its policy go at once. */
+    @Test
+    void removeNowDeletesThePodAndItsPolicy() {
+        String unitId = "TEST-signin-removed-now";
+        mocks.seed(unitId);
+
+        mocks.runtime().removeNow(handle(unitId));
+
+        assertNull(mocks.pod(unitId));
+        assertNull(mocks.policy(unitId));
+    }
+
+    /** Inside a 30 s grace period: a pod the API server keeps is left to the sweep, never waited for. */
+    @Test
+    void removeNowDoesNotWaitForAPodThatStays() {
+        String unitId = "TEST-signin-remove-refused";
+        mocks.seed(unitId);
+        server.expect().delete().withPath(SignInMocks.podPath(unitId)).andReturn(403, SignInMocks.forbidden())
+                .always();
+        long started = System.nanoTime();
+
+        mocks.runtime().removeNow(handle(unitId));
+
+        Duration took = Duration.ofNanos(System.nanoTime() - started);
+        assertTrue(took.compareTo(KubernetesSignInRuntime.DESTROY_WAIT.dividedBy(3)) < 0, took.toString());
+        assertNotNull(mocks.pod(unitId));
     }
 
     @Test

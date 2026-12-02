@@ -58,7 +58,9 @@ class ContractSchemaSnapshotTest {
      */
     private static final List<Class<?>> ROOTS =
             List.of(IntegrationEvent.class, DomainEvent.class, ActionCommand.class,
-                    RunCommand.class, RunResult.class, dev.codespire.contract.event.RunVerification.class);
+                    RunCommand.class, RunResult.class, dev.codespire.contract.event.RunVerification.class,
+                    dev.codespire.contract.event.HarnessSignInResult.class,
+                    dev.codespire.contract.command.HarnessSignInCommand.class);
 
     /**
      * The roots that MUST carry {@code @JsonSubTypes}, named explicitly rather than discovered.
@@ -68,7 +70,9 @@ class ContractSchemaSnapshotTest {
      */
     private static final List<Class<?>> KAFKA_ROOTS =
             List.of(IntegrationEvent.class, ActionCommand.class,
-                    RunCommand.class, RunResult.class, dev.codespire.contract.event.RunVerification.class);
+                    RunCommand.class, RunResult.class, dev.codespire.contract.event.RunVerification.class,
+                    dev.codespire.contract.event.HarnessSignInResult.class,
+                    dev.codespire.contract.command.HarnessSignInCommand.class);
 
     @Test
     void wireShapeMatchesTheRecordedSnapshot() throws IOException {

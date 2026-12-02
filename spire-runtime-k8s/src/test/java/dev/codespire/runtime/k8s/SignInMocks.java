@@ -5,6 +5,7 @@ import static dev.codespire.runtime.k8s.MockUnits.started;
 
 import dev.codespire.runtime.EnterpriseEnvironment;
 import dev.codespire.runtime.SignInRuntime;
+import dev.codespire.runtime.SignInStep;
 import dev.codespire.runtime.SignInUnitSpec;
 import io.fabric8.kubernetes.api.model.ContainerStatus;
 import io.fabric8.kubernetes.api.model.ContainerStatusBuilder;
@@ -57,8 +58,13 @@ final class SignInMocks {
     }
 
     CompletableFuture<SignInRuntime.Handle> startInBackground(KubernetesSignInRuntime runtime, String unitId) {
+        return startInBackground(runtime, unitId, step -> { });
+    }
+
+    CompletableFuture<SignInRuntime.Handle> startInBackground(KubernetesSignInRuntime runtime, String unitId,
+            Consumer<SignInStep> steps) {
         Consumer<String> ignored = line -> { };
-        return CompletableFuture.supplyAsync(() -> runtime.start(spec(unitId), ignored));
+        return CompletableFuture.supplyAsync(() -> runtime.start(spec(unitId), ignored, steps));
     }
 
     /** A pod and its policy as a start would leave them, owned by a placeholder uid. */

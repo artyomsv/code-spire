@@ -87,6 +87,18 @@ public class RunAckBudget {
             defaultValue = "" + DEFAULT_QUEUE_FACTOR)
     int reviewQueueSizeFactor;
 
+    @ConfigProperty(name = "mp.messaging.incoming.harness-sign-in-commands-in.throttled.unprocessed-record-max-age.ms",
+            defaultValue = "" + DEFAULT_MAX_AGE_MS)
+    long signInMaxAgeMs;
+
+    @ConfigProperty(name = "mp.messaging.incoming.harness-sign-in-commands-in.max.poll.records",
+            defaultValue = "" + DEFAULT_POLL_RECORDS)
+    int signInPollRecords;
+
+    @ConfigProperty(name = "mp.messaging.incoming.harness-sign-in-commands-in.max-queue-size-factor",
+            defaultValue = "" + DEFAULT_QUEUE_FACTOR)
+    int signInQueueSizeFactor;
+
     void check(@Observes StartupEvent event) {
         Duration wallClock = Duration.ofSeconds(maxWallClockSeconds);
         Duration drain = runtime.drainWindow();
@@ -103,7 +115,16 @@ public class RunAckBudget {
         verifyLane(new Budget(wallClock, hold, drain), new LaneSettings(REVIEW_CHANNEL,
                 Duration.ofMillis(reviewMaxAgeMs), reviewPollRecords, reviewQueueSizeFactor));
         verifyControl(Duration.ofMillis(controlMaxAgeMs), controlPollRecords, controlQueueSizeFactor);
+        // The sign-in handler acks on receipt and runs the sign-in on a thread of its own, so its record waits out one
+        // hand-off, not a sign-in. It once held the record for the whole sign-in and the 60s default failed the channel
+        // (2026-12-01); the control floor keeps a deleted line from bringing that back.
+        verifyQuickLane(new LaneSettings(SIGN_IN_CHANNEL, Duration.ofMillis(signInMaxAgeMs), signInPollRecords,
+                signInQueueSizeFactor));
     }
+
+    static final String CONTROL_CHANNEL = "run-control-in";
+
+    static final String SIGN_IN_CHANNEL = "harness-sign-in-commands-in";
 
     static final String WORK_CHANNEL = "run-commands-in";
 
@@ -133,18 +154,23 @@ public class RunAckBudget {
      * it waits out one unresponsive runtime call. {@link #ACK_ALLOWANCE} is that floor.
      */
     static void verifyControl(Duration maxAge, int pollRecords, int queueSizeFactor) {
-        if (pollRecords != 1 || queueSizeFactor != 1) {
-            throw new IllegalStateException("run-control-in must poll one record with no prefetch "
-                    + "(max.poll.records=1, max-queue-size-factor=1); found " + pollRecords + " and "
-                    + queueSizeFactor + ". A prefetched cancel ages behind the one in hand, and the "
-                    + "connector fails the channel on the record that ages out — which would end "
-                    + "cancellation for every run.");
+        verifyQuickLane(new LaneSettings(CONTROL_CHANNEL, maxAge, pollRecords, queueSizeFactor));
+    }
+
+    /** The rule for a lane whose handler holds its record for one runtime call or one hand-off, never a run. */
+    static void verifyQuickLane(LaneSettings lane) {
+        if (lane.pollRecords() != 1 || lane.queueSizeFactor() != 1) {
+            throw new IllegalStateException(lane.channel() + " must poll one record with no prefetch "
+                    + "(max.poll.records=1, max-queue-size-factor=1); found " + lane.pollRecords() + " and "
+                    + lane.queueSizeFactor() + ". A prefetched record ages behind the one in hand, and the "
+                    + "connector fails the channel on the record that ages out — which would end every "
+                    + "command behind it.");
         }
-        if (maxAge.compareTo(ACK_ALLOWANCE) < 0) {
-            throw new IllegalStateException("run-control-in throttled.unprocessed-record-max-age.ms is "
-                    + maxAge.toMillis() + ", under the " + ACK_ALLOWANCE.toSeconds() + "s a control "
-                    + "record may need while the runtime is unresponsive. Below this the channel dies "
-                    + "on a wedged daemon, which is when cancelling matters most.");
+        if (lane.maxAge().compareTo(ACK_ALLOWANCE) < 0) {
+            throw new IllegalStateException(lane.channel() + " throttled.unprocessed-record-max-age.ms is "
+                    + lane.maxAge().toMillis() + ", under the " + ACK_ALLOWANCE.toSeconds() + "s a record "
+                    + "may need while the runtime or the broker is unresponsive. Below this the channel dies "
+                    + "when it is slow, which is when it matters most.");
         }
     }
 

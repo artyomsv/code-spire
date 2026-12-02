@@ -12,7 +12,6 @@ import java.lang.reflect.Proxy;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
@@ -33,6 +32,7 @@ class HarnessSignInStartTimeTest {
                 new Class<?>[] { SignInRuntime.class },
                 (proxy, method, args) -> { throw new AssertionError("no unit may be started: " + method.getName()); });
         worker.ackSeconds = 5;
+        worker.threads = Runnable::run;
         worker.results = new Capturing(sent);
         return worker;
     }
@@ -210,13 +210,10 @@ class HarnessSignInStartTimeTest {
 
     /** A replay of the start for a unit still running here must not fail that unit. */
     @Test
-    void aReplayedStartForAUnitStillRunningIsIgnored() throws Exception {
+    void aReplayedStartForAUnitStillRunningIsIgnored() {
         HarnessSignInWorker worker = worker();
-        var running = HarnessSignInWorker.class.getDeclaredField("running");
-        running.setAccessible(true);
-        @SuppressWarnings("unchecked")
-        Map<String, SignInRuntime.Handle> units = (Map<String, SignInRuntime.Handle>) running.get(worker);
-        units.put("TEST-sign-in", new SignInRuntime.Handle("TEST-unit", "TEST-unit"));
+        worker.units.claim("TEST-sign-in");
+        worker.units.own("TEST-sign-in", new SignInRuntime.Handle("TEST-unit", "TEST-unit"));
 
         worker.onCommand(Message.of(pressed(Instant.now().minusSeconds(900))));
 

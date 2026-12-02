@@ -2030,6 +2030,10 @@ export interface HarnessSignInView {
   expiresAt: string | null;
   reason: string | null;
   credentialId: string | null;
+  /** The current step token, or null before a worker took the sign-in. */
+  step?: string | null;
+  /** When the current step began (server time). */
+  stepAt?: string | null;
 }
 
 export async function startHarnessSignIn(label: string, harness: string): Promise<HarnessSignInView> {

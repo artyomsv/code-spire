@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.codespire.runtime.EnterpriseEnvironment;
 import dev.codespire.runtime.SignInRuntime;
 import dev.codespire.runtime.SignInRuntime.Exit;
+import dev.codespire.runtime.SignInStep;
 import dev.codespire.runtime.SignInUnitSpec;
 import dev.codespire.secrets.SealedEnvelope;
 import io.fabric8.kubernetes.api.model.ContainerStatus;
@@ -58,6 +59,8 @@ class KubernetesSignInRuntimeIT {
 
     private SignInRuntime.Handle handle;
 
+    private final List<SignInStep> steps = new CopyOnWriteArrayList<>();
+
     @AfterEach
     void removeEverything() {
         if (handle != null) {
@@ -73,7 +76,7 @@ class KubernetesSignInRuntimeIT {
         namespace = KindCluster.newNamespace("test-signin");
         impersonating = ChartRoleIT.impersonatingTheChartRole(namespace);
         runtime = new KubernetesSignInRuntime(impersonating, ClusterUnits.config(namespace));
-        handle = runtime.start(spec(script), lines::add);
+        handle = runtime.start(spec(script), lines::add, steps::add);
     }
 
     static SignInUnitSpec spec(String script) {
@@ -87,6 +90,10 @@ class KubernetesSignInRuntimeIT {
         List<String> lines = new CopyOnWriteArrayList<>();
         start(PROMPT_AND_FILE, lines);
 
+        assertEquals(SignInStep.UNIT_CREATED, steps.getFirst(), steps.toString());
+        assertTrue(steps.indexOf(SignInStep.SEAL_PASSED) > 0, steps.toString());
+        assertEquals(SignInStep.WAITING_FOR_CODE, steps.getLast(), steps.toString());
+        assertEquals(steps.stream().distinct().sorted().toList(), steps, "in order, each once");
         assertEquals(new Exit.Observed(0), runtime.awaitExit(handle, EXIT_WAIT));
         awaitLines(lines, List.of("TEST-https://test-vendor.example/device", "Enter TEST-CODE-1234"));
         byte[] written = runtime.result(handle, RESULT_PATH).orElseThrow(() -> new AssertionError("no result"));
@@ -131,7 +138,7 @@ class KubernetesSignInRuntimeIT {
         script.append("exit 0");
         impersonating = ChartRoleIT.impersonatingTheChartRole(namespace);
         runtime = new KubernetesSignInRuntime(impersonating, ClusterUnits.config(namespace));
-        handle = runtime.start(spec(script.toString()), line -> { });
+        handle = runtime.start(spec(script.toString()), line -> { }, step -> { });
 
         assertEquals(new Exit.Observed(0), runtime.awaitExit(handle, EXIT_WAIT), "targets " + targets);
     }

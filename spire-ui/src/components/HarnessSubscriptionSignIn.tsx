@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { cancelHarnessSignIn, fetchHarnessSignIn, fetchHarnessSignInProgress, startHarnessSignIn, type HarnessSignInView } from '../api';
 import HarnessSignInCode from './HarnessSignInCode';
+import HarnessSignInSteps from './HarnessSignInSteps';
 import SettingField from './SettingField';
 
 /** How often the screen asks. The operator is walking to another device; this is not a race. */
@@ -17,6 +18,11 @@ const REASONS: Record<string, string> = {
   sign_in_wrong_mode: 'That signed in as an API key, not a subscription. Add it as an API key instead.',
   subscription_unidentified: 'The sign-in did not say which account it belongs to, so it was not stored. Start again.',
   sign_in_not_started: 'No run worker showed a code within six minutes. Check that the run worker is running and has the agent image, then start again.',
+  worker_lost: 'The run worker stopped answering during the sign-in. Start it again.',
+  worker_stopped: 'The run worker stopped during the sign-in. Start it again.',
+  image_unavailable: 'The sign-in image could not be pulled. Check the agent image, then start again.',
+  policy_not_enforced: 'The network lock did not hold, so the sign-in did not start.',
+  start_window_spent: 'The sign-in took too long to start (the image may still be downloading). Start it again.',
 };
 
 const sentence = (reason: string | null) =>
@@ -51,6 +57,8 @@ interface Props {
 export default function HarnessSubscriptionSignIn({ harness, done }: Props) {
   const [label, setLabel] = useState('');
   const [signIn, setSignIn] = useState<HarnessSignInView | null>(null);
+  /** The name for Start again after a failure; null until the operator edits it, so the failed one is used. */
+  const [retryName, setRetryName] = useState<string | null>(null);
   const [error, setError] = useState(''), [busy, setBusy] = useState(false);
   // Only re-renders the countdown between polls; the value itself is never read.
   const [, setTick] = useState(0);
@@ -98,10 +106,10 @@ export default function HarnessSubscriptionSignIn({ harness, done }: Props) {
     return () => clearInterval(timer);
   }, [watching, signIn, done]);
 
-  async function start() {
+  async function start(name: string = label) {
     setBusy(true); setError('');
     generation.current += 1;
-    try { setSignIn(await startHarnessSignIn(label.trim(), harness)); }
+    try { setSignIn(await startHarnessSignIn(name.trim(), harness)); setRetryName(null); }
     catch (failure) { setError(sentence(failure instanceof Error ? failure.message : null)); }
     finally { if (active.current) setBusy(false); }
   }
@@ -116,17 +124,28 @@ export default function HarnessSubscriptionSignIn({ harness, done }: Props) {
   }
 
   if (signIn?.state === 'FAILED') {
+    // The failed name is kept, so Start again is one click; it stays editable, since a refusal such as a taken
+    // name can only be answered by changing it.
+    const name = retryName ?? signIn.label;
     return <>
       <p className="prov-error" role="alert">{sentence(signIn.reason)}</p>
+      <SettingField label="Name" scope="credential pool" hint="Change it if the name was the problem.">
+        <input value={name} onChange={event => setRetryName(event.target.value)} />
+      </SettingField>
+      {error && <p className="prov-error" role="alert">{error}</p>}
       <div className="prov-actions">
-        <button className="btn" type="button" onClick={() => { setSignIn(null); setError(''); }}>Start again</button>
+        <button className="btn" type="button" disabled={busy || !name.trim()} onClick={() => void start(name)}>
+          Start again
+        </button>
       </div>
     </>;
   }
 
   if (watching && signIn) {
     return <>
-      {signIn.state === 'PENDING' && <p className="prov-note" role="status">Starting the sign-in. This takes a few seconds.</p>}
+      {/* A code with no step comes from a worker that reports no steps (one older than this screen), so there is
+          no list to show, and "waiting for a run worker" would contradict the code below it. */}
+      {(signIn.step || signIn.state === 'PENDING') && <HarnessSignInSteps step={signIn.step} stepAt={signIn.stepAt} />}
       {signIn.state === 'PROMPTED' && signIn.verificationUri && signIn.userCode &&
         <HarnessSignInCode verificationUri={signIn.verificationUri} userCode={signIn.userCode}
           remaining={remaining(signIn.expiresAt)} />}

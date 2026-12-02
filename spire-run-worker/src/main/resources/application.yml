@@ -332,6 +332,17 @@ mp:
           id: spire-run-worker-sign-in
         value:
           deserializer: dev.codespire.runworker.HarnessSignInCommandDeserializer
+        # The handler acks on receipt and runs the sign-in on its own thread. It once held the record for the
+        # whole sign-in, the 60s default aged it out, the channel failed and the worker was restarted
+        # (2026-12-01). No prefetch and an explicit threshold anyway, because a record's age is stamped when
+        # it is POLLED; RunAckBudget refuses to start without these three.
+        max:
+          poll:
+            records: 1
+        max-queue-size-factor: 1
+        throttled:
+          unprocessed-record-max-age:
+            ms: 300000
         # Earliest (was latest). Under latest a start sent while this group was being assigned its
         # partition was never read, and the sign-in sat PENDING for ever (review of PR #168). What
         # latest protected against is now held by the start itself: it carries the operator's press

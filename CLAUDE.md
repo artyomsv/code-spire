@@ -315,6 +315,10 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   roll the run worker with the new publisher image (`spire-courier`). Not proven: the vendor's device flow inside a pod, a first sign-in on a
   node that must pull the agent image inside the orchestrator's 4-minute window (a second try may be needed), seat renewal in a cluster, two
   run workers (docs/UNVERIFIED.md, "Seat sign-in on Kubernetes, slice 5"; deploy/README.md, "Signing a Codex seat in on Kubernetes").
+  The first live try (2026-12-01, `spired.dev`) killed the worker: the sign-in channel had no ack budget and the liveness probe
+  restarted the pod. **PR #468 (built and proven in CI, not live-proven)** acks on receipt, sends step progress and a 20 s heartbeat
+  (V123), ends a silent sign-in `worker_lost` after 90 s and a stopped worker's `worker_stopped`, names an owned start failure, and
+  shows the steps on screen. Upgrade: roll the orchestrator before the run worker; a run worker deploy ends an open sign-in.
 
 **Limits that remain:**
 

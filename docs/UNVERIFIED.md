@@ -187,12 +187,14 @@ model proxy's log and the seal's arguments read during a run. Then the same inst
 
 ---
 
-## Seat sign-in on Kubernetes, slice 5 (M5, ADR-052 amended 2026-12-01, PR #467)
+## Seat sign-in on Kubernetes, slice 5 (M5, ADR-052 amended 2026-12-01, PR #467, PR #468)
 
 **The claim.** An operator signs a Codex seat in from the dashboard on a Kubernetes run worker: one pod runs the vendor's
 sign-in, a courier seals the result file to a one-time key, the worker opens it in memory, and the seat then pays for a
-harness review. **Not live-proven.** The live proof is the plan's Task 6 (a sign-in on `spired.dev`, then a seat review);
-nothing below has run there.
+harness review. **Not live-proven end to end.** The first live try (2026-12-01, `spired.dev`) did not finish: the sign-in channel had no
+ack budget, so the record stayed unacked past the 60 s default, the channel failed, and the liveness probe (three
+reads, 15 s apart) restarted the run worker. PR #468 fixes that and adds progress and recovery; it is proven in CI
+only (see "Progress, heartbeat and recovery" at the end of this entry). No sign-in has run live since.
 
 **What CI read** (PR #467; kind with Calico for the arm, kind with flannel for the open cluster; a shell script stands in
 for the vendor's tool). `SealedEnvelopeTest` and `CourierTest` (fast tests); `SignInPodTest`; on the fabric8 mock
@@ -223,9 +225,9 @@ in the request the mock server received; no kind case makes a second start's pod
   courier's log is tried again on a transient fault (no answer, 429, 5xx, a broken stream) until the courier wait
   (45 s) ends; a refusal is final at once. fabric8 retries first on its own. A longer outage still loses the sign-in
   the person approved. Proven against the mock server only.
-- **The reason a start failed, in the run worker's log.** A failed start is not reported to the dashboard (another worker
-  may hold the sign-in, PR #168); the worker logs the arm's reason as the `reason` field. Only the fields are tested
-  (`SignInStartFailureTest`); no deliberately failed start on a cluster has been read in the log.
+- **The reason a start failed.** Since PR #468 a failure after the arm made the unit is reported to the dashboard by
+  name (see below). A failure before that, or one where another worker may hold the sign-in (PR #168), is only logged
+  as the `reason` field (`SignInStartFailureTest`); no deliberately failed start on a cluster has been read in the log.
 - **Seat renewal by an orchestrator in a cluster.** The orchestrator renews a seat's file; a renewal on Kubernetes ran
   against nothing.
 - **Two run workers.** The private key is in one process, so a second replica cannot open a result. The chart runs one;
@@ -239,6 +241,60 @@ in the request the mock server received; no kind case makes a second start's pod
   at once while the kubelet stops containers afterwards. Not measured.
 - **`TERM` reaching the courier.** The kind tests show the courier printing after the command exits; no test measures
   how long a slow node takes.
+
+**Progress, heartbeat and recovery (PR #468, Part of #391).** Built after the first live try. The worker now acks a
+sign-in command on receipt and runs it on its own thread (4 starts at a time; a Cancel never waits for them); the sign-in
+channel has an ack budget that `RunAckBudget` checks at startup. The worker sends `Progress` with each step (unit
+created, placed, seal running, seal passed, tool starting, waiting for the code, waiting for approval, collecting) and
+repeats the current step every 20 s while it owns the sign-in. The orchestrator stores the step (V123: `step`,
+`step_at`, `heartbeat_at`, `cancel_sent_at`, all nullable); a sign-in with a heartbeat and no beat for 90 s ends
+`worker_lost`, and its Cancel is sent again on every pass until the broker takes it, for 30 minutes. A worker's
+SIGTERM stops and removes each owned unit and ends its sign-in `worker_stopped`. An unreadable sign-in command or
+result is nacked to `cs.dlq`. A failed start the arm owns is named: `image_unavailable`,
+`policy_not_enforced`, `start_window_spent`, `sign_in_unit_failed`. The dashboard shows the step list.
+**What CI read:** the wire round trip and the schema snapshot; the step order on the mock API server and on kind;
+`HarnessSignInWorkerTest`, `HarnessSignInShutdownTest` and `HarnessSignInHeartbeatTest` (ack before the sign-in ends, a
+Cancel that does not wait, a non-owner that sends nothing,
+shutdown, the heartbeat); `SignInHeartbeatsTest` on a real Postgres and broker (a silent owner, a restarted
+orchestrator, a prompted row with no beat, a late beat, a beat between the read and the write); the dashboard cases.
+Mutation-checked: seven recovery guards in one round (exactly seven tests failed), the ack before the work (one test),
+the heartbeat and late-start stop (three), the heartbeat and worker-lost guards (nine tests, five named and four old
+retry tests), the deadline for a beating row (one), and the step list and new reasons (eleven UI cases).
+**What stays against fakes or unobserved:**
+- **A live sign-in with a wait over 60 s.** The approval after more than two minutes, with `/q/health/live` up the
+  whole time, is the live check that has not run.
+- **Two run workers.** One worker holds the key; a second would see the same Start and the same sign-in's beats. No test
+  starts two.
+- **A broker outage longer than 90 s while a sign-in is open.** The worker's beats stop reaching the orchestrator, and
+  the row ends `worker_lost` although the worker is alive. Tested by moving the beat back on the database clock, not by
+  a broker outage.
+- **The shutdown emit.** `ShutdownEvent` sends `worker_stopped` for each owned unit; whether the messaging connector
+  still delivers then is tested with a fake emitter only. If it does not, the heartbeat ends the row (90 to 120 s).
+- **A failed Cancel for a lost row is sent again** on each 30 s pass while `cancel_sent_at` is empty and the row ended
+  less than 30 minutes ago (`SignInSweepsTest`, with a broker the test takes down). An orchestrator that stays down for
+  those 30 minutes sends it no more; the unit then waits for a worker's 30-minute sweep.
+- **A sign-in still inside `start` at shutdown** (claimed, no handle yet): a start that returns during the shutdown's
+  grace period stops its own unit and sends `worker_stopped` (tested with fakes); one still inside `start` when the
+  process ends sends nothing and ends `worker_lost` 90 to 120 s later.
+- **The restart floor is the orchestrator's JVM start plus 90 s.** After a restart, a beat is counted from no earlier
+  than the JVM start, so a results consumer that needs more than 90 s after it to read the beats sent meanwhile (a
+  slow partition assignment, a backlog) can still end a healthy sign-in `worker_lost`. The wiring is tested
+  (`SignInHeartbeatsTest.theScheduledSweepCountsFromProcessStart`); the time from pod start to the first stored beat
+  has not been measured live.
+- **The shutdown's removal is not waited for.** On SIGTERM each owned unit is stopped and then removed at once
+  (`removeNow`: a forced remove on Docker, a pod and policy delete with no grace on Kubernetes), and a late start that
+  meets a stop does the same. Nothing confirms the removal inside the 30 s grace period: a removal that fails is logged
+  and left to the 30-minute sweep. Tested with fakes, on the mock API server and on a real Docker daemon
+  (`DockerSignInStartIT.removeNowRemovesARunningUnit`); a live SIGTERM during a sign-in has not been observed.
+- **A Docker worker's channel failing after 60 s, before this fix.** Review of the first live try reasons that the
+  connector fails the channel on Docker too, with no probe to restart it. Not observed.
+- **A row stays `worker_lost` 90 to 120 s after the last beat, not at once** (20 s beat, 90 s threshold, 30 s sweep).
+  The pod goes when a worker reads the Cancel, and a restarted Kubernetes worker runs its cluster self-check first
+  (`runWorker.startupSeconds` 480). A "Start again" right after `worker_lost` can itself end `sign_in_not_started`
+  if no worker is ready within 3 minutes of the press.
+- **Two Docker workers on separate daemons** cannot cancel each other's units (unchanged).
+- **A beat late after the row ended** changes nothing (tested); a beat that arrives from an old worker that sends none
+  leaves today's behaviour (no beat, no `worker_lost`).
 
 ## Review input limit: the whole diff up to the model's window (2026-11-26, Part of #391)
 

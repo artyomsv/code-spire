@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.factory;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.contract.event.HarnessSignInResult;
+import io.quarkus.test.junit.QuarkusMock;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
@@ -153,7 +154,7 @@ class HarnessSignInRetriesTest {
     void aPromptWhoseCodeRanOutIsClosedOnceTheGraceHasPassed() {
         UUID expired = start("TEST-retry-prompt-old");
         signIns.prompted(new HarnessSignInResult.Prompted(expired.toString(), "https://auth.example.test/device",
-                "ABCD-12345", Instant.now().minus(HarnessSignIns.EXPIRY_GRACE).minusSeconds(30)));
+                "ABCD-12345", Instant.now().minus(SignInSweeps.EXPIRY_GRACE).minusSeconds(30)));
 
         signIns.resendUnclaimed();
 
@@ -171,5 +172,52 @@ class HarnessSignInRetriesTest {
         signIns.resendUnclaimed();
 
         assertEquals("PROMPTED", signIns.get(recent).orElseThrow().state());
+    }
+
+    /** A live owner skips the re-send, never the deadline: a unit that beats but never prompts still ends. */
+    @Test
+    void aBeatingSignInPastItsDeadlineEndsNotStartedWithoutAReSend() throws Exception {
+        UUID id = start("TEST-retry-beating-late");
+        pressedAgo(id, HarnessSignIns.UNCLAIMED_DEADLINE.plusSeconds(30));
+        signIns.progress(new HarnessSignInResult.Progress(id.toString(),
+                HarnessSignInResult.Progress.SEAL_RUNNING, Instant.EPOCH));
+
+        signIns.resendUnclaimed();
+
+        HarnessSignIns.View view = signIns.get(id).orElseThrow();
+        assertEquals("FAILED", view.state());
+        assertEquals(HarnessSignInResult.Failed.NOT_STARTED, view.reason());
+        assertEquals(1, startsFor(id, 1).size(), "no re-send for a sign-in whose owner is beating");
+    }
+
+    /** A failing worker-lost sweep is logged; the re-sends after it still run. */
+    @Test
+    void aFailingLostSweepDoesNotStopTheReSends() throws Exception {
+        UUID id = start("TEST-retry-sweep-fails");
+        pressedAgo(id, Duration.ofSeconds(60));
+        QuarkusMock.installMockForType(new FailingHeartbeats(dataSource), SignInHeartbeats.class);
+
+        signIns.resendUnclaimed();
+
+        assertEquals(2, startsFor(id, 2).size(), "the original start and one re-send");
+        assertEquals("PENDING", signIns.get(id).orElseThrow().state());
+    }
+
+    /**
+     * A sweep whose database read fails. Every method is overridden, including the ones this path does not reach
+     * today (CLAUDE.md, saga test fakes), except the unclaimed read: that is the re-send's own, so it reads the real
+     * database on purpose.
+     */
+    private static final class FailingHeartbeats extends SignInHeartbeats {
+        FailingHeartbeats(DataSource dataSource) {
+            this.dataSource = dataSource;
+        }
+
+        @Override Instant processStartedAt() { return Instant.EPOCH; }
+        @Override List<UUID> quiet(Instant floor) { throw new IllegalStateException("TEST-quiet-read-failed"); }
+        @Override boolean markLost(UUID id, Instant floor) { throw new IllegalStateException("TEST-not-reached"); }
+        @Override public void record(HarnessSignInResult.Progress progress) {
+            throw new IllegalStateException("TEST-not-reached");
+        }
     }
 }
