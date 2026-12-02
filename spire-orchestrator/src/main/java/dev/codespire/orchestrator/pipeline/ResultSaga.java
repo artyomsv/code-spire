@@ -858,7 +858,7 @@ public class ResultSaga {
     /** ADR-013: a superseded/cancelled run's results never trigger the next command. */
     private void ifCurrentRun(String reviewId, String commit, String phase, Runnable action) {
         ReviewState state = lifecycle.currentState(reviewId);
-        if (Objects.equals(commit, state.currentCommit())) {
+        if (state.isReviewing() && Objects.equals(commit, state.currentCommit())) {
             action.run();
         } else {
             timeline.record("result", "dropped:" + phase, reviewId, "stale run — superseded or cancelled");
