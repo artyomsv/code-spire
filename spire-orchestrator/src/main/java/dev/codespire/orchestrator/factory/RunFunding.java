@@ -77,7 +77,7 @@ public class RunFunding {
             if (!unpriced.isEmpty()) throw new IllegalStateException("model_pricing_incomplete:"
                     + unpriced.stream().map(Enum::name).collect(Collectors.joining(",")));
         }
-        refuseOverTheCaps();
+        if (!choice.subscription()) refuseOverTheCaps();
         HarnessCredentialPool.PoolMember member = choice.subscription() ? pickSeat(choice.harness()) : pickKey(choice.harness());
         // The agent gets the sign-in with its refresh token emptied; the whole file stays here, encrypted.
         String handedOver = choice.subscription() ? SignInFiles.forAgent(member.apiKey()) : member.apiKey();
