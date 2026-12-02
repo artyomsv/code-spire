@@ -96,7 +96,7 @@ public class SignInSweeps {
                     undelivered.getClass().getSimpleName());
             return;
         }
-        execute("UPDATE harness_sign_in SET cancel_sent_at=now() WHERE id=?", ps -> ps.setObject(1, id));
+        // MUTATION execute cancel_sent_at
     }
 
     private List<UUID> unsentCancels() {

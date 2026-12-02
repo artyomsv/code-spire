@@ -252,7 +252,7 @@ final class SignInSession {
             LOG.errorf(failure, "sign-in %s: its unit could not be cancelled on shutdown", signInId);
         }
         try {
-            parts.runtime().removeNow(handle);
+            // MUTATION parts.runtime().removeNow(handle);
         } catch (RuntimeException failure) {
             LOG.errorf(failure, "sign-in %s: its unit could not be removed on shutdown; the sweep removes it",
                     signInId);
