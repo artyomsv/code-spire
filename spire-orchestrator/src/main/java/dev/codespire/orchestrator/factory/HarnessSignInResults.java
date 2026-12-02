@@ -31,7 +31,7 @@ public class HarnessSignInResults {
             // channel's dead-letter queue keeps it: an ack threw it away. A result type this build does not know
             // is kept out by the roll order (this service first), so what reaches here is a corrupt record.
             LOG.warnf("a sign-in result could not be read (%s); sent to the dead-letter queue", origin(message));
-            return message.ack(); // MUTATION
+            return message.nack(new IllegalArgumentException("an unreadable sign-in result"));
         }
         try {
             switch (result) {
