@@ -320,6 +320,11 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   (V123), ends a silent sign-in `worker_lost` after 90 s and a stopped worker's `worker_stopped`, names an owned start failure, and
   shows the steps on screen. Upgrade: roll the orchestrator before the run worker; a run worker deploy ends an open sign-in.
 
+- **Seat costs on the dashboard** (V124, ADR-023 amended 2026-12-02; built, not live-proven). A seat's charge keeps its
+  asserted zero and carries `paid_by` and `list_cost_millicents`, its API price, which is shown in blue and is never part
+  of a total, a cap or a budget. Real spend is yellow above $5, orange above $20, red above $50 (`costDisplay.ts`). A
+  review run reads its spend from its review's charge (`RunSpendReader.CHARGES_OF_RUN`) (docs/UNVERIFIED.md).
+
 **Limits that remain:**
 
 - **The model catalog and the provider/model split are on branch `feat/ai-catalog` (PR #442), not on master.**

@@ -1621,8 +1621,14 @@ public class ReviewProjection {
                        COALESCE((SELECT COUNT(DISTINCT c.call_ref) FROM llm_charge c
                                   WHERE c.subject_kind = 'REVIEW' AND c.subject_id = rs.review_id
                                     AND c.archived_at IS NULL
-                                    AND c.pricing_mode = 'UNKNOWN'), 0)                          AS unpriced_calls
+                                    AND c.pricing_mode = 'UNKNOWN'), 0)                          AS unpriced_calls,
+                       seat.*
                   FROM review_status rs
+                 CROSS JOIN LATERAL (SELECT
+                """ + SeatCost.COLUMNS + """
+                                       FROM llm_charge c
+                                      WHERE c.subject_kind = 'REVIEW' AND c.subject_id = rs.review_id
+                                        AND c.archived_at IS NULL) seat
                  WHERE (? OR rs.archived_at IS NULL)
                  ORDER BY rs.updated_at DESC
                 """;
@@ -1883,7 +1889,7 @@ public class ReviewProjection {
         // out of the record, keeps the omission from being undone by an autocompleted constructor arg.
         String sql = """
                 SELECT call_ref, kind, model, token_type, tokens,
-                       cost_millicents, pricing_mode, priced_at
+                       cost_millicents, pricing_mode, priced_at, paid_by, list_cost_millicents
                   FROM llm_charge WHERE subject_kind = 'REVIEW' AND subject_id = ? AND archived_at IS NULL
                  ORDER BY priced_at, token_type
                 """;
@@ -1896,7 +1902,8 @@ public class ReviewProjection {
                     Long cost = rs.getObject("cost_millicents", Long.class);
                     out.add(new ReviewDetail.ChargeLineView(rs.getString("call_ref"), rs.getString("kind"),
                             rs.getString("model"), rs.getString("token_type"), rs.getInt("tokens"), cost,
-                            rs.getString("pricing_mode"), rs.getTimestamp("priced_at").toInstant().toString()));
+                            rs.getString("pricing_mode"), rs.getTimestamp("priced_at").toInstant().toString(),
+                            rs.getString("paid_by") != null, rs.getObject("list_cost_millicents", Long.class)));
                 }
             }
         } catch (SQLException e) {
@@ -1926,8 +1933,8 @@ public class ReviewProjection {
         String sql = """
                 INSERT INTO llm_charge (id, subject_id, subject_kind, capability, call_ref, kind, model,
                         pricing_mode, token_type, tokens, rate_millicents_per_million, cost_millicents,
-                        credential_ref)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        credential_ref, paid_by, list_cost_millicents)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (call_ref, token_type) DO NOTHING
                 """;
         try (Connection c = dataSource.getConnection()) {
@@ -1995,6 +2002,8 @@ public class ReviewProjection {
         // review call and for a run dispatched before the pool existed -- both genuinely have no
         // pool member -- so the column stays nullable and the caller supplies the fact.
         ps.setString(13, call.credentialRef());
+        ps.setString(14, line.paidBy());
+        setNullableLong(ps, 15, line.listCostMillicents());
     }
 
     /**
@@ -2075,7 +2084,7 @@ public class ReviewProjection {
             // path loads one row outside that query (plain SELECT * FROM review_status).
             String model = latestModelFor(c, reviewId);
             LedgerSummary ledger = new LedgerSummary(model, new VendorBadges(catalog).typeOf(model),
-                    cumulativeCost(c, reviewId), unpricedCallsFor(c, reviewId));
+                    cumulativeCost(c, reviewId), unpricedCallsFor(c, reviewId), seatCostFor(c, reviewId));
             summary = row.toSummary(ledger, openCounts(row));
         } catch (SQLException e) {
             LOG.debugf("broadcast load failed for %s: %s", reviewId, e.getMessage());
@@ -2120,9 +2129,10 @@ public class ReviewProjection {
      * @param unpricedCalls distinct calls the ledger could not price — lets the UI tell "zero
      *                      spend" apart from "some calls have no known price yet"
      */
-    private record LedgerSummary(String model, String llmType, long totalCostMillicents, int unpricedCalls) {
+    private record LedgerSummary(String model, String llmType, long totalCostMillicents, int unpricedCalls,
+                                 SeatCost seatCost) {
         LedgerSummary withLlmType(String type) {
-            return new LedgerSummary(model, type, totalCostMillicents, unpricedCalls);
+            return new LedgerSummary(model, type, totalCostMillicents, unpricedCalls, seatCost);
         }
     }
 
@@ -2139,7 +2149,8 @@ public class ReviewProjection {
                     openCounts.carriedOver(), openCounts.bySeverity(), ledger.totalCostMillicents(),
                     ledger.model() == null ? "" : ledger.model(),
                     ledger.llmType() == null ? "" : ledger.llmType(), updatedAt, answering, prState,
-                    ledger.unpricedCalls(), archivedAt, degraded, verdictSlug(postedVerdict), reviewUrl(this));
+                    ledger.unpricedCalls(), archivedAt, degraded, verdictSlug(postedVerdict), reviewUrl(this),
+                    ledger.seatCost());
         }
     }
 
@@ -2171,7 +2182,7 @@ public class ReviewProjection {
 
     private UntypedSummary untypedSummary(ResultSet rs) throws SQLException {
         LedgerSummary ledger = new LedgerSummary(rs.getString("model"), null,
-                rs.getLong("total_cost_millicents"), rs.getInt("unpriced_calls"));
+                rs.getLong("total_cost_millicents"), rs.getInt("unpriced_calls"), SeatCost.read(rs));
         return new UntypedSummary(readRow(rs), ledger);
     }
 
@@ -2299,6 +2310,18 @@ public class ReviewProjection {
             ps.setString(1, reviewId);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? rs.getLong(1) : 0L;
+            }
+        }
+    }
+
+    /** The seat figures of one row, by the same aggregates as {@link #listSummaries}. */
+    private static SeatCost seatCostFor(Connection c, String reviewId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT " + SeatCost.COLUMNS + " FROM llm_charge c"
+                + " WHERE c.subject_kind = 'REVIEW' AND c.subject_id = ? AND c.archived_at IS NULL")) {
+            ps.setString(1, reviewId);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next(); // an aggregate with no GROUP BY always answers one row
+                return SeatCost.read(rs);
             }
         }
     }

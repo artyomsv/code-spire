@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.llm;
 
 import dev.codespire.contract.review.TokenType;
+import dev.codespire.contract.work.PayWith;
 
 /**
  * One token dimension of one LLM call, priced.
@@ -11,9 +12,12 @@ import dev.codespire.contract.review.TokenType;
  * @param rateMillicentsPerMillion null exactly when {@code mode} is {@link PricingMode#UNKNOWN}
  * @param costMillicents           null exactly when {@code mode} is {@link PricingMode#UNKNOWN} —
  *                                 never 0, which would be indistinguishable from an asserted zero
+ * @param paidBy                   {@link PayWith#SUBSCRIPTION} for a seat's line, else null
+ * @param listCostMillicents       what a seat's line would have cost on an API key; null when no seat paid or no rate
+ *                                 is known. Display only: it is never part of any total that is money
  */
 public record ChargeLine(TokenType tokenType, int tokens, Long rateMillicentsPerMillion,
-                         Long costMillicents, PricingMode mode) {
+                         Long costMillicents, PricingMode mode, String paidBy, Long listCostMillicents) {
 
     /**
      * A priced line: {@code tokens × rate ÷ 1e6}, truncated to whole millicents.
@@ -37,14 +41,24 @@ public record ChargeLine(TokenType tokenType, int tokens, Long rateMillicentsPer
      */
     public static ChargeLine metered(TokenType type, int tokens, long rate) {
         long cost = Math.multiplyExact((long) tokens, rate) / 1_000_000L;
-        return new ChargeLine(type, tokens, rate, cost, PricingMode.METERED);
+        return new ChargeLine(type, tokens, rate, cost, PricingMode.METERED, null, null);
     }
 
     public static ChargeLine unmetered(TokenType type, int tokens) {
-        return new ChargeLine(type, tokens, 0L, 0L, PricingMode.UNMETERED);
+        return new ChargeLine(type, tokens, 0L, 0L, PricingMode.UNMETERED, null, null);
     }
 
     public static ChargeLine unknown(TokenType type, int tokens) {
-        return new ChargeLine(type, tokens, null, null, PricingMode.UNKNOWN);
+        return new ChargeLine(type, tokens, null, null, PricingMode.UNKNOWN, null, null);
+    }
+
+    /** A seat's line: the same asserted zero as {@link #unmetered}, with its list price beside it. */
+    public static ChargeLine seat(TokenType type, int tokens, Long listCostMillicents) {
+        return new ChargeLine(type, tokens, 0L, 0L, PricingMode.UNMETERED, PayWith.SUBSCRIPTION, listCostMillicents);
+    }
+
+    /** A seat's call that reported no usage: unknown, not free. */
+    public static ChargeLine seatUnreported() {
+        return new ChargeLine(TokenType.TOTAL, 0, null, null, PricingMode.UNKNOWN, PayWith.SUBSCRIPTION, null);
     }
 }

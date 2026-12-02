@@ -42,6 +42,7 @@ class ReviewRunChargesTest {
 
     private final List<ChargeCall> recorded = new ArrayList<>();
     private final List<String> pricedAs = new ArrayList<>();
+    private final List<String> order = new ArrayList<>();
     private String paidBy = "SUBSCRIPTION";
 
     private ReviewRunCharges charges() {
@@ -50,6 +51,7 @@ class ReviewRunChargesTest {
             @Override
             public void recordCharges(ChargeCall call) {
                 recorded.add(call);
+                order.add("charge");
             }
         };
         charges.runs = runs();
@@ -61,9 +63,9 @@ class ReviewRunChargesTest {
             }
 
             @Override
-            public List<ChargeLine> priceUnmetered(ModelUsage usage) {
-                pricedAs.add("unmetered");
-                return usage.counts().stream().map(count -> ChargeLine.unmetered(count.type(), count.tokens())).toList();
+            public List<ChargeLine> priceSeat(String model, ModelUsage usage) {
+                pricedAs.add("seat:" + model);
+                return usage.counts().stream().map(count -> ChargeLine.seat(count.type(), count.tokens(), 7L)).toList();
             }
         };
         charges.maxReportedTokens = -1;
@@ -77,7 +79,7 @@ class ReviewRunChargesTest {
             @Override public Optional<UUID> harnessCredentialOf(String runId) { return Optional.of(SEAT); }
             @Override public Optional<RunKind> kindOf(String runId) { return Optional.of(RunKind.REVIEW); }
             @Override public Optional<ReviewRunBinding> reviewBindingOf(String runId) { return Optional.of(CALL); }
-            @Override protected void push(String runId) { /* nothing: no live feed from a unit test */ }
+            @Override protected void push(String runId) { order.add("push:" + runId); }
         };
     }
 
@@ -97,9 +99,17 @@ class ReviewRunChargesTest {
         assertEquals(CallRefs.of(CALL.reviewId(), CALL.callSlot(), ChargeKind.REVIEW), call.callRef());
         assertEquals(ChargeKind.REVIEW, call.kind());
         assertEquals(SEAT.toString(), call.credentialRef());
-        assertEquals(List.of("unmetered"), pricedAs, "a seat's tokens cost nothing per token");
-        assertTrue(call.lines().contains(ChargeLine.unmetered(TokenType.INPUT, 1200)), call.lines().toString());
-        assertTrue(call.lines().contains(ChargeLine.unmetered(TokenType.OUTPUT, 340)), call.lines().toString());
+        assertEquals(List.of("seat:TEST-model"), pricedAs, "a seat's tokens cost nothing per token");
+        assertTrue(call.lines().contains(ChargeLine.seat(TokenType.INPUT, 1200, 7L)), call.lines().toString());
+        assertTrue(call.lines().contains(ChargeLine.seat(TokenType.OUTPUT, 340, 7L)), call.lines().toString());
+    }
+
+    /** The terminal push precedes the charge, so without this one an open run page keeps an empty Spend card. */
+    @Test
+    void theRunIsPushedAfterItsCharge() {
+        charges().record(artifact(Map.of("INPUT", 1200L)), CALL);
+
+        assertEquals(List.of("charge", "push:" + RUN_ID), order);
     }
 
     @Test

@@ -6,38 +6,14 @@ import { PrStateIcon, ProviderIcon } from './ReviewIcons';
 import { findCell, miniPipeline } from './ReviewRowCells';
 import { listStatusCell } from './ReviewStatusIcon';
 import RowFocusSummary from './RowFocusSummary';
-import { formatCost } from '../money';
+import { reviewCost } from '../costDisplay';
+import CostText from './CostText';
 import ReviewsFilters, { matchesChip, needsAttention as wantsAttention, type ChipFilter } from './ReviewsFilters';
 
 function isSameDay(iso: string, now: number): boolean {
   const d = new Date(Date.parse(iso));
   const n = new Date(now);
   return d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate();
-}
-
-/** The Cost cell's text + tooltip, computed once per row (it's read twice in the row markup). */
-interface CostCell {
-  text: string;
-  title: string;
-}
-
-/**
- * `costMillicents` sums to 0 in three different situations that must not all render the same way:
- * no charge has landed yet, every priced charge was an asserted UNMETERED zero, and every charge
- * that landed came back UNKNOWN (so there is nothing to sum in the first place). `model` is blank
- * exactly when no charge line has landed for this review yet (derived from the ledger's most recent
- * charge, per its own contract above), telling "nothing to show" apart from "a real, possibly-zero,
- * total". `unpricedCalls` marks a real total partial — but when the total is ALSO zero, a dollar
- * figure would read as "confirmed free", which is exactly the state this branch exists to flag.
- */
-export function costCell(r: ReviewSummary): CostCell {
-  if (!r.model) return { text: '—', title: 'No charges recorded yet' };
-  if (r.unpricedCalls > 0) {
-    const reason = `${r.unpricedCalls} call(s) could not be priced`;
-    if (r.costMillicents === 0) return { text: '— (unpriced)', title: reason };
-    return { text: `${formatCost(r.costMillicents)}*`, title: `${reason} — this total is partial` };
-  }
-  return { text: formatCost(r.costMillicents), title: 'Review cost' };
 }
 
 interface Props {
@@ -170,7 +146,6 @@ export default function ReviewsList({ reviews, loading, error, showArchived, onS
             <div style={{ padding: '26px 18px', color: 'var(--text-3)', fontSize: 13 }}>Loading…</div>
           ) : (
             rows.map((r) => {
-              const cost = costCell(r);
               return (
                 // The row is the one keyboard stop: its marks are not. Its accessible name (from its content, the
                 // marks' and the pipeline's labels included) carries the words they dropped, and on keyboard focus
@@ -219,7 +194,7 @@ export default function ReviewsList({ reviews, loading, error, showArchived, onS
                   <div className="cell-r">{findCell(r)}</div>
                   <div className="model-cell">{llmIcon(r.model, r.llmType)}</div>
                   <div className="cell-r">
-                    <span className="mono" title={cost.title}>{cost.text}</span>
+                    <span className="mono"><CostText cost={reviewCost(r)} /></span>
                   </div>
                   <div className="cell-r">
                     <span className="time">{ago(r.updatedAt)}</span>

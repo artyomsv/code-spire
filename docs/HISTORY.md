@@ -3041,3 +3041,14 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   each one, three a minute for each open sign-in. V123 adds three nullable columns to `harness_sign_in` and nothing else;
   an old worker sends no progress, and the new orchestrator then behaves as before. Rolling the run worker ends an open
   sign-in as `worker_stopped`: finish or cancel a sign-in first, or start it again.
+
+- **Seat costs on the dashboard (2026-12-02).** A seat's charge lines carry their API list price beside the zero charge
+  (V124, ADR-023 amended). The Reviews and Runs lists, the Model usage card and a run's Spend card show it in blue with
+  "Included in subscription"; real API spend is yellow above $5, orange above $20 and red above $50. A review run's Spend
+  card and row now read the charge its review holds, and the row is pushed again after that charge. Model usage lists the
+  newest call first. **Not live-proven** (docs/UNVERIFIED.md, "Seat costs on the dashboard").
+
+  Upgrading: V124 runs at orchestrator start, adds two nullable columns to `llm_charge` and marks the earlier seat
+  charges; `SeatListCostBackfill` then fills their list price from the catalog. A line whose model has no rate stays
+  `—` and is asked about again at the next start. An old orchestrator beside a new one writes seat charges with no mark:
+  they show `$0.000` and are not filled, so stop the old one first.

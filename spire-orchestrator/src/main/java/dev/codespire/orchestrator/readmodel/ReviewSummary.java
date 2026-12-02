@@ -52,5 +52,8 @@ public record ReviewSummary(
          *  {@code changes_requested}, {@code commented}, or null on the legacy path and other forges. */
         String postedVerdict,
         /** The forge's link to that review, or null. */
-        String reviewUrl) {
+        String reviewUrl,
+        /** Seat-paid work and its API list price, never part of {@code costMillicents}. List only: the detail page
+         *  works it out from its charge lines. */
+        SeatCost seatCost) {
 }

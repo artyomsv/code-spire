@@ -61,11 +61,13 @@ public class ReviewRunCharges {
             ModelUsage usage = RunTokenUsage.of(result, model, maxReportedTokens);
             // Priced by how the run PAID: a seat's tokens cost nothing per token, and keep their real counts.
             boolean seat = runs.paidByOf(runId).filter(PayWith.SUBSCRIPTION::equals).isPresent();
-            List<ChargeLine> lines = seat ? pricer.priceUnmetered(usage) : pricer.priceCall(model, usage);
+            List<ChargeLine> lines = seat ? pricer.priceSeat(model, usage) : pricer.priceCall(model, usage);
             ChargeKind kind = ChargeKind.valueOf(binding.kind().name());
             String credentialRef = runs.harnessCredentialOf(runId).map(UUID::toString).orElse(null);
             ledger.recordCharges(ChargeCall.forReview(new ReviewSpend(binding.reviewId(),
                     CallRefs.of(binding.reviewId(), binding.callSlot(), kind), kind, credentialRef), model, lines));
+            // The terminal-status push preceded this charge, and an open run page reads it as the run's spend.
+            runs.pushAfterCharge(runId);
         } catch (RuntimeException e) {
             // The projection has already written the run's terminal status. Throwing would dead-letter the result and
             // replay it, so a ledger outage would become a redelivery loop; the spend is lost and said out loud.

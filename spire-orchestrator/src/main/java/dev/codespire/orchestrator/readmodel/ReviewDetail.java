@@ -142,9 +142,13 @@ public record ReviewDetail(
      * typo'd literal costs a lost charge; a display type has nothing to lose by carrying the stored
      * value verbatim, and typing it would force this record to be defined after the enums rather than
      * alongside the query that fills it.
+     *
+     * <p>{@code seat} says a subscription seat paid the line; {@code listCostMillicents} is then what it would have
+     * cost on an API key, null when no rate is known. It is a cost and not a rate, like {@code costMillicents}.
      */
     public record ChargeLineView(String callRef, String kind, String model, String tokenType, int tokens,
-                                 Long costMillicents, String pricingMode, String pricedAt) {
+                                 Long costMillicents, String pricingMode, String pricedAt,
+                                 boolean seat, Long listCostMillicents) {
     }
 
     /**

@@ -116,7 +116,7 @@ public class RunCharges {
             // Read from the run, not through its credential: a re-armed dispatch clears the credential.
             boolean subscription = runs.paidByOf(runId)
                     .filter(dev.codespire.contract.work.PayWith.SUBSCRIPTION::equals).isPresent();
-            List<ChargeLine> lines = subscription ? pricer.priceUnmetered(usage) : pricer.priceCall(model, usage);
+            List<ChargeLine> lines = subscription ? pricer.priceSeat(model, usage) : pricer.priceCall(model, usage);
             String credentialRef = credential.map(UUID::toString).orElse(null);
             // The run's own kind, from its row: a fix run is FIX and a specification run SPEC. A run with
             // no row is charged as a build, as every run was before the ledger read the kind.
