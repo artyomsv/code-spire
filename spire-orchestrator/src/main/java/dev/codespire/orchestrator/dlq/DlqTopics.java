@@ -55,7 +55,8 @@ final class DlqTopics {
 
     private static final Set<String> RUN_CONTROL_TYPES = Set.of("CancelRun", "SteerRun");
 
-    private static final Set<String> RUN_RESULT_TYPES = Set.of("RunStarted", "RunFinished", "RunFailed", "RunReviewArtifact");
+    private static final Set<String> RUN_RESULT_TYPES = Set.of("RunStarted", "RunFinished", "RunFailed", "RunReviewArtifact",
+            "RunCredentialObserved");
 
     /**
      * The harness side channels (M3.5 parts F and M). Without these a dead-lettered model-list or
