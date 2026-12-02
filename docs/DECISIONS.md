@@ -1798,6 +1798,14 @@ inert for it. ADR-025 wrote this down in advance: *"a money-denominated cap will
 on an `UNMETERED` deployment, so the eventual cap needs a token- or call-count axis regardless of
 pricing mode."* The call-count axis becomes the live control, joined by a third: quota headroom.
 
+*Amended 2026-12-02 (operator decision).* The deployment caps (spend and calls) bind API-paid work only: a
+harness run on an API key and the plain API review path. A run on a subscription seat is never refused by them
+(`RunFunding.fund`), and a charge a seat paid (`UNMETERED`, paid by a `SUBSCRIPTION` pool member) is in neither
+axis of the window (`SpendWindow`). An `UNMETERED` API provider still counts on the call axis. Seen live that
+day: a seat's zero-cost calls helped fill a 40-call cap and every seat review was refused. A seat's own vendor
+limits (quota headroom) are the separate control. A refusal now names its axis: `deployment_call_cap_reached`
+or `deployment_spend_cap_reached`.
+
 **Consequence, unforeseen.** OpenAI states in its own terms that generated code may carry third-party
 licences. A factory merges such code at volume, so licence provenance is a real pipeline concern
 (NFR-F10) rather than a footnote.

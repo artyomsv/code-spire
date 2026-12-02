@@ -21,6 +21,8 @@ final class WorkRunAssemblyRefusals {
     /** Reasons the dashboard has a sentence for, and which carry no payload at all. */
     private static final Set<String> NAMED = Set.of(
             "factory_account_unavailable", "harness_credential_unavailable", "deployment_spend_cap_reached",
+            // Its own token since 2026-12-02: a call cap reported as the spend cap sent the operator to the wrong field.
+            "deployment_call_cap_reached",
             "model_pricing_unavailable", "model_disabled", "catalogue_unavailable",
             "model_not_run_by_harness", "effort_not_offered", "effort_unverifiable",
             "subscription_unavailable", "subscription_unreadable",

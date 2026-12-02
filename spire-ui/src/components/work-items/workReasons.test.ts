@@ -27,6 +27,12 @@ describe('workReason', () => {
     expect(workReason('TEST-reason-nobody-wrote')).toBe('TEST-reason-nobody-wrote');
   });
 
+  it('names the cap that fired and the field that raises it (2026-12-02)', () => {
+    expect(workReason('deployment_call_cap_reached')).toContain('Call cap (calls per window) in Settings → General');
+    expect(workReason('deployment_spend_cap_reached')).toContain('Spend cap in Settings → General');
+    expect(workReason('deployment_spend_cap_reached')).not.toContain('Call cap');
+  });
+
   it('prefers the rule a refusal names over its coarse reason', () => {
     expect(workRefusal('single_step_plan_required', 'plan_step_count')).toContain('exactly one step');
     expect(workRefusal('single_step_plan_required', null)).toContain('one step and reference');

@@ -40,6 +40,23 @@ public class SpendWindow {
     }
 
     /**
+     * A charge a subscription seat paid is not the deployment's spend, so neither axis counts it (operator decision
+     * 2026-12-02: the caps bind API-paid work only). A seat's zero-cost calls once filled the call cap and refused
+     * every seat review.
+     *
+     * <p>A seat charge is told apart by BOTH halves: it is {@code UNMETERED} (a seat run is priced unmetered,
+     * {@code RunCharges} and {@code ReviewRunCharges}) and the pool member that paid is a {@code SUBSCRIPTION}. Not by
+     * {@code UNMETERED} alone: an unmetered API provider (a self-hosted model) charges zero too, and the call cap is
+     * exactly what bounds it (ADR-023). An erased seat keeps its row (V86), so its past charges stay excluded. A seat
+     * charge whose {@code credential_ref} is empty still counts: the uncertain case errs toward the cap.
+     */
+    private static final String NOT_A_SEAT = """
+               AND NOT (c.pricing_mode = 'UNMETERED' AND EXISTS (
+                        SELECT 1 FROM harness_credential h
+                         WHERE h.id::text = c.credential_ref AND h.auth_mode = 'SUBSCRIPTION'))
+            """;
+
+    /**
      * Deliberately NO {@code archived_at} filter. Ten ledger reads beside this one have one, and every
      * one of them is right to: they answer "what does this review's page show", and a purged review has
      * no page. This one answers "what has already been spent", and money spent is not un-spent by a row
@@ -52,11 +69,11 @@ public class SpendWindow {
      * and the call count catches it anyway.
      */
     private static final String USAGE_SINCE = """
-            SELECT COALESCE(SUM(cost_millicents), 0) AS spent,
-                   COUNT(DISTINCT call_ref)          AS calls
-              FROM llm_charge
-             WHERE priced_at >= ?
-            """;
+            SELECT COALESCE(SUM(c.cost_millicents), 0) AS spent,
+                   COUNT(DISTINCT c.call_ref)          AS calls
+              FROM llm_charge c
+             WHERE c.priced_at >= ?
+            """ + NOT_A_SEAT;
 
     @Inject
     DataSource dataSource;
@@ -106,7 +123,8 @@ public class SpendWindow {
      * change because the row was tidied away.
      */
     public Optional<Instant> oldestChargeAt(Instant from) {
-        String sql = "SELECT MIN(priced_at) AS oldest FROM llm_charge WHERE priced_at >= ?";
+        // The same rows the usage counts: a seat's charge never held capacity, so it is not what capacity waits on.
+        String sql = "SELECT MIN(c.priced_at) AS oldest FROM llm_charge c WHERE c.priced_at >= ?\n" + NOT_A_SEAT;
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setTimestamp(1, Timestamp.from(from));
             try (ResultSet rs = ps.executeQuery()) {

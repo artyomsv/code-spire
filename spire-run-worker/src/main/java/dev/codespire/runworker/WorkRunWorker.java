@@ -136,7 +136,7 @@ public class WorkRunWorker {
         }
     }
 
-    @Scheduled(every="${spire.run.work-recovery:5s}",concurrentExecution=Scheduled.ConcurrentExecution.SKIP)
+    @Scheduled(every="${spire.run.work-recovery:5s}",concurrentExecution=Scheduled.ConcurrentExecution.SKIP,skipExecutionIf=Scheduled.ApplicationNotRunning.class)
     public void recover() {
         flushResults();
         if(!(runtime instanceof PublicationRuntime publication))return;

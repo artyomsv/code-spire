@@ -51,6 +51,18 @@ class ReviewRunDispatchTest extends ReviewRunDispatchFixture {
         assertTrue(reviewLane.isEmpty() && buildLane.isEmpty(), "and sends nothing");
     }
 
+    /** The note and attention row name the cap that fired, its figure and the field to raise (2026-12-02). */
+    @Test
+    void aCapRefusalNamesItsAxisAndFigure() {
+        fundingCap = dev.codespire.orchestrator.caps.CapRefusal.callCapReached(41, 40);
+
+        ReviewRunDispatch.Outcome outcome = dispatch().dispatch(REQUEST);
+
+        assertEquals(new ReviewRunDispatch.Refused("deployment_call_cap_reached: call cap reached — 41 calls in the"
+                + " current window; raise the Call cap (calls per window) in Settings -> General"), outcome);
+        assertTrue(rows.isEmpty(), "a refusal writes no row");
+    }
+
     /** The id is deterministic, so a redelivered dispatch matches the row the first one wrote and sends nothing. */
     @Test
     void aCallAlreadyQueuedIsNotSentAgain() {

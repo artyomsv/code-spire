@@ -5,6 +5,7 @@ import dev.codespire.contract.port.ScmType;
 import dev.codespire.contract.review.PullRefs;
 import dev.codespire.contract.review.ReviewRunBinding;
 import dev.codespire.contract.scm.RepoRef;
+import dev.codespire.orchestrator.caps.CapReachedException;
 import dev.codespire.orchestrator.factory.FactoryCloneUrls;
 import dev.codespire.orchestrator.factory.FactoryConfig;
 import dev.codespire.orchestrator.factory.FactoryRunProjection;
@@ -106,6 +107,9 @@ public class ReviewRunDispatch {
         RunFunding.Funded funded;
         try {
             funded = funding.fund(request.choice());
+        } catch (CapReachedException capped) {
+            // The axis, the measured figure and the field to raise, on the review's note and attention row.
+            return new Refused(capped.refusal().runRefusal());
         } catch (IllegalStateException refusal) {
             return new Refused(refusal.getMessage());
         }
