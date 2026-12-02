@@ -212,7 +212,7 @@ public class HarnessSignIns {
      */
     private void sweepLost() {
         try {
-            Instant floor = Instant.EPOCH;
+            Instant floor = heartbeats.processStartedAt();
             endLost(heartbeats.quiet(floor), floor);
         } catch (RuntimeException failure) {
             LOG.warnf("the worker-lost sweep failed and is tried again on the next pass (%s: %s)",

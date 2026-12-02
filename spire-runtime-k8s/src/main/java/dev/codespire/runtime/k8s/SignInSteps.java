@@ -30,6 +30,9 @@ final class SignInSteps {
 
     /** Reports {@code step} when it is past every step reported so far; a sink that throws is logged and ignored. */
     void report(SignInStep step) {
+        if (step.ordinal() <= reached) {
+            return;
+        }
         reached = step.ordinal();
         sink.accept(step);
     }

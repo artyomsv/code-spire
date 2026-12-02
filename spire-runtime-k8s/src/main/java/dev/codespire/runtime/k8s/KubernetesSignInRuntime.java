@@ -96,10 +96,9 @@ public final class KubernetesSignInRuntime implements SignInRuntime {
         });
         Instant deadline = clock.instant().plus(startLimit(spec, config));
         KeyPair pair = SealedEnvelope.newKeyPair();
-        SignInSteps reported = new SignInSteps(steps);
-        reported.report(SignInStep.UNIT_CREATED);
         Pod created = createPod(spec, pair);
         String unitId = spec.unitId();
+        SignInSteps reported = new SignInSteps(steps);
         NetworkPolicy policy = null;
         try {
             reported.report(SignInStep.UNIT_CREATED);
