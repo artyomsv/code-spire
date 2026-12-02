@@ -11,6 +11,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
@@ -38,6 +39,39 @@ class ReviewChangeNoticesTest {
     @AfterEach
     void releaseTheTimer() {
         neverInTime.shutdownNow();
+    }
+
+    /** A notice comes after a committed write; a stopped timer must not turn into a failed write. */
+    @Test
+    void aStoppedTimerNeitherThrowsNorBlocksTheNextWindow() {
+        ScheduledExecutorService stopped = Executors.newSingleThreadScheduledExecutor();
+        stopped.shutdownNow();
+        ReviewChangeNotices stopping = new ReviewChangeNotices(frames::add, stopped);
+
+        assertDoesNotThrow(() -> stopping.changed("review::TEST-WS/a#1"));
+        stopping.flush();
+
+        assertEquals(List.of("{\"changed\":[\"review::TEST-WS/a#1\"]}"), frames);
+    }
+
+    /** One send that fails is logged; the timer thread lives on and the next window still goes out. */
+    @Test
+    void aFailedSendDoesNotStopLaterWindows() {
+        List<String> sent = new ArrayList<>();
+        ReviewChangeNotices flaky = new ReviewChangeNotices(frame -> {
+            if (sent.isEmpty() && frame.contains("a#1")) {
+                sent.add("TEST-refused");
+                throw new IllegalStateException("TEST-connection gone");
+            }
+            sent.add(frame);
+        }, neverInTime);
+
+        flaky.changed("review::TEST-WS/a#1");
+        assertDoesNotThrow(flaky::flush);
+        flaky.changed("review::TEST-WS/b#2");
+        flaky.flush();
+
+        assertEquals(List.of("TEST-refused", "{\"changed\":[\"review::TEST-WS/b#2\"]}"), sent);
     }
 
     @Test

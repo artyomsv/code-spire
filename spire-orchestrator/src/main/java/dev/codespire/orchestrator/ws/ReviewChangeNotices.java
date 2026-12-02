@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
@@ -62,7 +63,10 @@ public class ReviewChangeNotices {
         scheduler.shutdownNow();
     }
 
-    /** Names a review whose list row may have changed; the first name in a window starts the window. */
+    /**
+     * Names a review whose list row may have changed; the first name in a window starts the window. Never throws: it
+     * runs after a committed write, and a notice that cannot go out (the app is stopping) must not fail that write.
+     */
     public void changed(String reviewId) {
         synchronized (lock) {
             pending.add(reviewId);
@@ -71,7 +75,14 @@ public class ReviewChangeNotices {
             }
             scheduled = true;
         }
-        scheduler.schedule(this::flush, BATCH_MS, TimeUnit.MILLISECONDS);
+        try {
+            scheduler.schedule(this::flush, BATCH_MS, TimeUnit.MILLISECONDS);
+        } catch (RejectedExecutionException stopping) {
+            synchronized (lock) {
+                scheduled = false;
+            }
+            LOG.debugf("Review notice for %s not scheduled: the notice timer has stopped", reviewId);
+        }
     }
 
     void flush() {
@@ -81,8 +92,15 @@ public class ReviewChangeNotices {
             pending = new TreeSet<>();
             scheduled = false;
         }
-        if (!batch.isEmpty()) {
+        if (batch.isEmpty()) {
+            return;
+        }
+        try {
             sender.accept(frame(batch));
+        } catch (RuntimeException failed) {
+            // The timer thread must outlive one bad send, or every later window is lost; an open list re-reads on its
+            // next notice or reconnect.
+            LOG.warnf(failed, "Review notices for %d reviews not sent", batch.size());
         }
     }
 

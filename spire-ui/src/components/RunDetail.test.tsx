@@ -58,7 +58,7 @@ it('does not decode an already-decoded literal percent sequence a second time', 
 it('reports an unknown id as no such run', async () => {
   show();
   vi.mocked(api.getRun).mockResolvedValue(null);
-  pushRun([]);
+  pushRun(runView());
   expect(await screen.findByText('No such run')).toBeInTheDocument();
 });
 
