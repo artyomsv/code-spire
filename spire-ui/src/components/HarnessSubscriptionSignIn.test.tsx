@@ -104,3 +104,73 @@ it('stops a sign-in the operator gave up on', async () => {
   await waitFor(() => expect(cancel).toHaveBeenCalledWith('TEST-sign-in'));
   expect(await screen.findByRole('button', { name: 'Start sign-in' })).toBeInTheDocument();
 });
+
+function watchOne(over: Partial<HarnessSignInView>) {
+  vi.spyOn(api, 'fetchHarnessSignInProgress').mockResolvedValue(signIn(over));
+  render(<HarnessSubscriptionSignIn harness="codex" done={() => { }} />);
+}
+
+it('says it waits for a run worker when no step is known yet', async () => {
+  watchOne({ step: null, stepAt: null });
+  expect(await screen.findByText('Waiting for a run worker to take the sign-in')).toBeInTheDocument();
+  expect(screen.queryByText(/This takes a few seconds/)).not.toBeInTheDocument();
+});
+
+it('ticks earlier steps, shows time on the current one and dims later ones', async () => {
+  watchOne({ step: 'SEAL_PASSED', stepAt: new Date(Date.now() - 75 * 1000).toISOString() });
+  const items = await screen.findAllByRole('listitem');
+  const states = items.map(item => item.getAttribute('data-state'));
+  expect(states).toEqual(['done', 'done', 'done', 'current', 'later', 'later', 'later', 'later']);
+  expect(items[3]).toHaveTextContent(/Network lock holds \(1m \d{2}s\)/);
+  expect(items[0]).toHaveTextContent('Sign-in unit created');
+  expect(items[0]).not.toHaveTextContent(/\(\d/);
+});
+
+it('reads fine when a runtime reports only the first and the code step', async () => {
+  watchOne({ state: 'PROMPTED', step: 'WAITING_FOR_CODE', stepAt: new Date().toISOString(),
+    verificationUri: 'https://auth.example.test/device', userCode: 'ABCD-12345',
+    expiresAt: new Date(Date.now() + 14 * 60 * 1000).toISOString() });
+  const items = await screen.findAllByRole('listitem');
+  expect(items[5]).toHaveAttribute('data-state', 'current');
+  expect(items[5]).toHaveTextContent('Waiting for the code');
+  expect(items[7]).toHaveAttribute('data-state', 'later');
+});
+
+it('shows the last steps with their copy', async () => {
+  watchOne({ state: 'PROMPTED', step: 'COLLECTING', stepAt: new Date().toISOString() });
+  const items = await screen.findAllByRole('listitem');
+  expect(items[6]).toHaveTextContent('Waiting for you to approve the code');
+  expect(items[6]).toHaveAttribute('data-state', 'done');
+  expect(items[7]).toHaveTextContent('Saving the seat');
+  expect(items[7]).toHaveAttribute('data-state', 'current');
+});
+
+it('shows an unknown step as a neutral line with its raw token', async () => {
+  watchOne({ step: 'FROM_THE_FUTURE', stepAt: new Date().toISOString() });
+  expect(await screen.findByText('Sign-in step: FROM_THE_FUTURE')).toBeInTheDocument();
+  expect(screen.queryAllByRole('listitem')).toHaveLength(0);
+});
+
+const NEW_REASONS: Array<[string, RegExp]> = [
+  ['worker_lost', /run worker stopped answering/],
+  ['worker_stopped', /run worker stopped during the sign-in/],
+  ['image_unavailable', /image could not be pulled/],
+  ['policy_not_enforced', /network lock did not hold/],
+  ['start_window_spent', /took too long to start/],
+];
+
+it.each(NEW_REASONS)('names the reason %s in a sentence', async (reason, pattern) => {
+  watchOne({ state: 'FAILED', reason });
+  expect(await screen.findByRole('alert')).toHaveTextContent(pattern);
+  expect(screen.getByRole('button', { name: 'Start again' })).toBeInTheDocument();
+});
+
+it('Start again starts a new sign-in under the same name', async () => {
+  const start = vi.spyOn(api, 'startHarnessSignIn').mockResolvedValue(signIn({ step: 'UNIT_CREATED' }));
+  watchOne({ state: 'FAILED', reason: 'worker_lost' });
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Start again' }));
+
+  await waitFor(() => expect(start).toHaveBeenCalledWith('TEST-factory-seat', 'codex'));
+  expect(await screen.findByRole('list', { name: 'Sign-in progress' })).toBeInTheDocument();
+});
