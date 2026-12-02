@@ -44,7 +44,7 @@ class ReviewListPageIT {
         Set<String> seen = new HashSet<>();
         int[] sizes = {50, 50, 20};
         for (int page = 0; page < sizes.length; page++) {
-            ReviewPage answer = read(new PageParams(page * 50, 50), null, marker, false);
+            ReviewPage answer = live(new PageParams(page * 50, 50), null, marker);
             assertEquals(sizes[page], answer.items().size());
             assertEquals(120, answer.total());
             answer.items().forEach(row -> assertTrue(seen.add(row.id()), "a row on two pages: " + row.id()));
@@ -61,15 +61,15 @@ class ReviewListPageIT {
         }
         sql("UPDATE review_status SET updated_at = ? WHERE title LIKE ?", Instant.parse("2026-01-01T00:00:00Z"), marker + "%");
         List<String> expected = ids.stream().sorted((a, b) -> b.compareTo(a)).toList();
-        assertEquals(expected, idsOf(read(new PageParams(0, 50), null, marker, false)));
-        assertEquals(expected, idsOf(read(new PageParams(0, 50), null, marker, false)));
-        assertEquals(expected.subList(1, 3), idsOf(read(new PageParams(1, 50), null, marker, false)));
+        assertEquals(expected, idsOf(live(new PageParams(0, 50), null, marker)));
+        assertEquals(expected, idsOf(live(new PageParams(0, 50), null, marker)));
+        assertEquals(expected.subList(1, 3), idsOf(live(new PageParams(1, 50), null, marker)));
     }
 
     @Test
     void eachChipFiltersAndCountsCoverEveryChip() throws Exception {
         String marker = marker();
-        Map<String, Long> before = read(new PageParams(0, 1), null, null, false).counts();
+        Map<String, Long> before = live(new PageParams(0, 1), null, null).counts();
         for (String status : ReviewChip.KNOWN_STATUSES) {
             seed(marker, status);
         }
@@ -79,9 +79,9 @@ class ReviewListPageIT {
 
         Map<String, Long> expected = Map.of("reviewing", 3L, "completed", 1L, "failed", 3L, "closed", 4L, "all", 11L);
         for (ReviewChip chip : ReviewChip.values()) {
-            assertEquals(expected.get(chip.id()), read(new PageParams(0, 50), chip, marker, false).total(), chip.id());
+            assertEquals(expected.get(chip.id()), live(new PageParams(0, 50), chip, marker).total(), chip.id());
         }
-        ReviewPage everything = read(new PageParams(0, 50), null, marker, false);
+        ReviewPage everything = live(new PageParams(0, 50), null, marker);
         assertEquals(11, everything.total());
         expected.forEach((chip, added) -> assertEquals(before.get(chip) + added, everything.counts().get(chip), chip));
     }
@@ -93,11 +93,11 @@ class ReviewListPageIT {
         String unique = "CANARY-" + UUID.randomUUID().toString().substring(0, 8);
         for (String field : List.of("slug", "author", "commit_sha", "source_branch")) {
             sql("UPDATE review_status SET " + field + " = ? WHERE review_id = ?", unique + "-" + field, id);
-            assertEquals(List.of(id), idsOf(read(new PageParams(0, 50), null, unique + "-" + field, false)), field);
+            assertEquals(List.of(id), idsOf(live(new PageParams(0, 50), null, unique + "-" + field)), field);
         }
-        assertEquals(List.of(id), idsOf(read(new PageParams(0, 50), null, marker.toLowerCase(), false)), "title, any case");
+        assertEquals(List.of(id), idsOf(live(new PageParams(0, 50), null, marker.toLowerCase())), "title, any case");
         long pr = Long.parseLong(id.substring(id.lastIndexOf('#') + 1));
-        assertTrue(idsOf(read(new PageParams(0, 200), null, Long.toString(pr), false)).contains(id), "pr number");
+        assertTrue(idsOf(live(new PageParams(0, 200), null, Long.toString(pr))).contains(id), "pr number");
     }
 
     @Test
@@ -108,20 +108,20 @@ class ReviewListPageIT {
         String underscore = seed(marker + " a_b", "completed");
         seed(marker + " axb", "completed");
 
-        assertEquals(List.of(percent), idsOf(read(new PageParams(0, 50), null, marker + " 50%", false)));
-        assertEquals(List.of(underscore), idsOf(read(new PageParams(0, 50), null, marker + " a_b", false)));
+        assertEquals(List.of(percent), idsOf(live(new PageParams(0, 50), null, marker + " 50%")));
+        assertEquals(List.of(underscore), idsOf(live(new PageParams(0, 50), null, marker + " a_b")));
     }
 
     @Test
     void archivedReviewsAreInScopeOnlyWhenAsked() throws Exception {
         String marker = marker();
-        Map<String, Long> before = read(new PageParams(0, 1), null, null, true).counts();
+        Map<String, Long> before = withArchived(new PageParams(0, 1), null, null).counts();
         String live = seed(marker, "completed");
         String archived = seed(marker, "completed");
         sql("UPDATE review_status SET archived_at = now() WHERE review_id = ?", archived);
 
-        assertEquals(List.of(live), idsOf(read(new PageParams(0, 50), null, marker, false)));
-        ReviewPage withArchived = read(new PageParams(0, 50), null, marker, true);
+        assertEquals(List.of(live), idsOf(live(new PageParams(0, 50), null, marker)));
+        ReviewPage withArchived = withArchived(new PageParams(0, 50), null, marker);
         assertEquals(2, withArchived.total());
         assertEquals(before.get("all") + 2, withArchived.counts().get("all"));
     }
@@ -130,14 +130,16 @@ class ReviewListPageIT {
     void tilesCoverTheScopeWhateverTheChipAndSearch() throws Exception {
         String marker = marker();
         Instant todayFrom = Instant.now().minus(1, ChronoUnit.HOURS);
-        ReviewPage.Tiles before = projection.listPage(query(new PageParams(0, 1), null, null, todayFrom)).tiles();
+        ReviewPage.Tiles before = projection.listPage(
+                new ReviewListQuery(new PageParams(0, 1), null, null, false, todayFrom)).tiles();
         seed(marker, "completed");
         sql("UPDATE review_status SET updated_at = ? WHERE review_id = ?", todayFrom.minus(1, ChronoUnit.HOURS),
                 seed(marker, "completed"));
         seed(marker, "reviewing");
         seed(marker, "failed");
 
-        ReviewPage.Tiles after = projection.listPage(query(new PageParams(0, 1), ReviewChip.CLOSED, "CANARY-none", todayFrom)).tiles();
+        ReviewPage.Tiles after = projection.listPage(
+                new ReviewListQuery(new PageParams(0, 1), ReviewChip.CLOSED, "CANARY-none", false, todayFrom)).tiles();
         assertEquals(before.completedToday() + 1, after.completedToday());
         assertEquals(before.inFlight() + 1, after.inFlight());
         assertEquals(before.needsAttention() + 1, after.needsAttention());
@@ -147,17 +149,19 @@ class ReviewListPageIT {
     void aPagePastTheEndIsEmptyAndKeepsTheRealTotal() throws Exception {
         String marker = marker();
         seed(marker, "completed");
-        ReviewPage answer = read(new PageParams(200, 50), null, marker, false);
+        ReviewPage answer = live(new PageParams(200, 50), null, marker);
         assertTrue(answer.items().isEmpty());
         assertEquals(1, answer.total());
     }
 
-    private ReviewPage read(PageParams page, ReviewChip chip, String search, boolean includeArchived) {
-        return projection.listPage(new ReviewListQuery(page, chip, search, includeArchived, LONG_AGO));
+    /** A page of live reviews only, as the list asks by default. */
+    private ReviewPage live(PageParams page, ReviewChip chip, String search) {
+        return projection.listPage(new ReviewListQuery(page, chip, search, false, LONG_AGO));
     }
 
-    private static ReviewListQuery query(PageParams page, ReviewChip chip, String search, Instant todayFrom) {
-        return new ReviewListQuery(page, chip, search, false, todayFrom);
+    /** A page that includes archived reviews, as Show archived asks. */
+    private ReviewPage withArchived(PageParams page, ReviewChip chip, String search) {
+        return projection.listPage(new ReviewListQuery(page, chip, search, true, LONG_AGO));
     }
 
     private static String marker() {

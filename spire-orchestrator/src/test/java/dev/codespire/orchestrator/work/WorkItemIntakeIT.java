@@ -2,7 +2,6 @@ package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.WorkSourceDelivery;
 import dev.codespire.worksource.WorkSourceType;
-import dev.codespire.orchestrator.web.PageParams;
 import io.quarkus.test.junit.QuarkusTest;
 import org.junit.jupiter.api.Test;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
@@ -32,9 +31,9 @@ class WorkItemIntakeIT extends WorkSourceParityCases {
         assertTrue(page.counts().getOrDefault(status,0L)>=1,"counts cover every page, not just this one");
         assertThrows(jakarta.ws.rs.BadRequestException.class,()->resource.list("0","100"," , "));
     }
-    /** One paging rule for every list: up to 200 rows a page, and a larger ask is refused rather than cut down. */
-    @Test void aLimitAbove200IsRefused() {
-        assertEquals(new PageParams(0,200),PageParams.parse("0","200"));
+    /** One paging rule for every list: the endpoint answers a page of 200, and a larger ask is refused rather than cut down. */
+    @Test void aLimitOf200IsAnsweredAndAbove200IsRefused() {
+        assertEquals(200,resource.list("0","200",null).limit(),"the old 100-row ceiling is gone");
         assertThrows(jakarta.ws.rs.BadRequestException.class,()->resource.list("0","201",null));
     }
     @Test void aRescanUsesTheSamePolicyAndDoesNotDuplicateTheItem() throws Exception {
