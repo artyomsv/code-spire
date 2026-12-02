@@ -60,6 +60,8 @@ final class SignInSession {
         try {
             admit().ifPresent(this::startAndFollow);
         } finally {
+            // The only release, after the unit is destroyed: a second one earlier let a duplicate Start claim the id
+            // while the unit was being removed, and this one then wiped that claim.
             parts.units().release(signInId);
         }
     }
@@ -139,7 +141,6 @@ final class SignInSession {
         try {
             if (showCode(prompt)) awaitApproval(handle, resultPath);
         } finally {
-            parts.units().release(signInId);
             LiveSecrets.forget(SIGN_IN_SECRETS + signInId);
             // ALWAYS, including after a failure: what this removes is a credential the operator just created.
             if (!parts.runtime().destroy(handle)) {

@@ -30,6 +30,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -132,6 +133,35 @@ class HarnessSignInWorkerTest {
         assertEquals(List.of("Progress UNIT_CREATED", "Progress WAITING_FOR_CODE", "Prompted",
                 "Progress WAITING_FOR_APPROVAL", "Progress COLLECTING", "Failed"), sent.stream()
                 .map(HarnessSignInWorkerTest::described).toList());
+    }
+
+    /**
+     * The sign-in stays held while its unit is destroyed, so a duplicate Start loses the claim; once the session ends
+     * nothing is held. A release before the destroy let the duplicate claim and then lost that claim to the next one.
+     */
+    @Test
+    void theSignInStaysHeldUntilItsUnitIsDestroyed() {
+        runtime.onStart = steps -> runtime.printCode();
+        HarnessSignInWorker worker = worker();
+        worker.threads = Runnable::run;
+        List<Boolean> duplicateClaimed = new CopyOnWriteArrayList<>();
+        runtime.onDestroy = () -> duplicateClaimed.add(worker.units.claim(SIGN_IN));
+
+        worker.onCommand(Message.of(start(SIGN_IN)));
+
+        assertEquals(List.of(false), duplicateClaimed, "a Start during the destroy finds the sign-in held");
+        assertFalse(worker.units.holds(SIGN_IN), "the session released it when it ended");
+    }
+
+    /** Every runtime step is a wire step, in the wire's order, so a renamed or added step cannot be dropped unseen. */
+    @Test
+    void everyRuntimeStepIsAWireStepInOrder() {
+        List<String> runtimeSteps = java.util.Arrays.stream(SignInStep.values()).map(SignInStep::name).toList();
+        List<String> wireOrder = HarnessSignInResult.Progress.ORDER;
+
+        assertTrue(wireOrder.containsAll(runtimeSteps), "unknown to the wire: " + runtimeSteps);
+        List<String> wireSubsequence = wireOrder.stream().filter(runtimeSteps::contains).toList();
+        assertEquals(runtimeSteps, wireSubsequence, "the runtime's steps are in the wire's order");
     }
 
     /** A unit this worker created and that failed is a fact about the sign-in, so it is named at once (§6a). */
@@ -332,6 +362,7 @@ class HarnessSignInWorkerTest {
                 steps -> { throw new AssertionError("no start expected"); };
         Optional<Handle> found = Optional.empty();
         RuntimeException findFailure;
+        Runnable onDestroy = () -> { };
         private Consumer<String> lines;
 
         void blockStarts() {
@@ -370,6 +401,7 @@ class HarnessSignInWorkerTest {
         @Override
         public boolean destroy(Handle handle) {
             calls.add("destroy " + handle.reference());
+            onDestroy.run();
             return true;
         }
 

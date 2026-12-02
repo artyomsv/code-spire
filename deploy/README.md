@@ -396,15 +396,25 @@ another target is a policy that does not hold; do not use `none` for it. Also un
 → sign in). Nothing new is installed: the run worker you deployed does it, with the same ServiceAccount and the same
 Role. **The Role does not grow.** What you do and see:
 
-1. Roll the run worker with the new publisher image first. The sign-in's courier is `spire-courier`, in the publisher
-   image; an old image has none, and every sign-in then fails.
-2. Roll the orchestrator before the run worker. An old orchestrator cannot read the progress messages and dead-letters
-   them.
-3. Start the sign-in in the dashboard. The run worker makes one pod, `signin-<digest>`, in the run namespace, with a
+1. Upgrade the orchestrator first, then the run worker. An old orchestrator cannot read the run worker's progress
+   messages and dead-letters them. The run worker takes the new publisher image with it: the sign-in's courier is
+   `spire-courier`, in the publisher image; an old image has none, and every sign-in then fails. One `helm upgrade`
+   rolls both at once (they share `image.tag`), so hold the run worker back while the orchestrator rolls:
+
+   ```bash
+   kubectl -n <release-namespace> rollout pause deployment/spire-run-worker
+   helm upgrade <release> <chart> -n <release-namespace> -f <your-values>   # no --wait
+   kubectl -n <release-namespace> rollout status deployment/spire-orchestrator
+   kubectl -n <release-namespace> rollout resume deployment/spire-run-worker
+   ```
+
+   A paused Deployment takes the new spec but starts no new pod until it is resumed. Do not pass `--wait` to this
+   upgrade; wait on the orchestrator with `rollout status` instead.
+2. Start the sign-in in the dashboard. The run worker makes one pod, `signin-<digest>`, in the run namespace, with a
    policy of the same name. The pod's seal runs first, then the vendor's sign-in command. The dashboard lists the steps:
    unit created, placed on a node, checking the network lock, network lock holds, starting the sign-in tool (the node may
    be downloading its image), waiting for the code, waiting for you to approve, saving the seat.
-4. The dashboard shows the vendor's link and a code. Open the link, enter the code and approve. The worker takes the
+3. The dashboard shows the vendor's link and a code. Open the link, enter the code and approve. The worker takes the
    result when the command ends; the pod and its policy are then removed. `kubectl -n <runs> get pods` shows a
    `signin-*` pod only while a sign-in runs.
 

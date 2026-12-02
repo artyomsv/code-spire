@@ -184,6 +184,37 @@ it('shows why a refused Start again was refused', async () => {
   expect(await screen.findByText(/already open/)).toHaveAttribute('role', 'alert');
 });
 
+it('lets the operator rename a sign-in whose name was taken, then start again', async () => {
+  const start = vi.spyOn(api, 'startHarnessSignIn').mockResolvedValue(signIn({ step: 'UNIT_CREATED' }));
+  watchOne({ state: 'FAILED', reason: 'harness_credential_label_taken' });
+
+  const name = await screen.findByRole('textbox');
+  expect(name).toHaveValue('TEST-factory-seat');
+  fireEvent.change(name, { target: { value: 'TEST-factory-seat-2' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Start again' }));
+
+  await waitFor(() => expect(start).toHaveBeenCalledWith('TEST-factory-seat-2', 'codex'));
+});
+
+it('cannot start again with an emptied name', async () => {
+  watchOne({ state: 'FAILED', reason: 'harness_credential_label_taken' });
+
+  fireEvent.change(await screen.findByRole('textbox'), { target: { value: '  ' } });
+
+  expect(screen.getByRole('button', { name: 'Start again' })).toBeDisabled();
+});
+
+// An old run worker during the roll prompts without reporting steps; the code is the whole story then.
+it('shows the code and no step list when a prompted sign-in has no step', async () => {
+  watchOne({ state: 'PROMPTED', step: null, stepAt: null,
+    verificationUri: 'https://auth.example.test/device', userCode: 'ABCD-12345',
+    expiresAt: new Date(Date.now() + 14 * 60 * 1000).toISOString() });
+
+  expect(await screen.findByLabelText('One-time code')).toHaveTextContent('ABCD-12345');
+  expect(screen.queryByText('Waiting for a run worker to take the sign-in')).not.toBeInTheDocument();
+  expect(screen.queryByRole('list', { name: 'Sign-in progress' })).not.toBeInTheDocument();
+});
+
 it('a double click on Start again starts once', async () => {
   const start = vi.spyOn(api, 'startHarnessSignIn').mockResolvedValue(signIn({ step: 'UNIT_CREATED' }));
   watchOne({ state: 'FAILED', reason: 'worker_lost' });

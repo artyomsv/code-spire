@@ -269,7 +269,14 @@ retry tests), the deadline for a beating row (one), and the step list and new re
   still delivers then is tested with a fake emitter only. If it does not, the heartbeat ends the row (90 to 120 s).
 - **A failed Cancel for a lost row is not sent again.** The row is already `worker_lost`; the pod waits for a worker's
   30-minute sweep.
-- **A sign-in still inside `start` at shutdown** (claimed, no handle yet) ends `worker_lost`, not `worker_stopped`.
+- **A sign-in still inside `start` at shutdown** (claimed, no handle yet): a start that returns during the shutdown's
+  grace period stops its own unit and sends `worker_stopped` (tested with fakes); one still inside `start` when the
+  process ends sends nothing and ends `worker_lost` 90 to 120 s later.
+- **The restart floor is the orchestrator's JVM start plus 90 s.** After a restart, a beat is counted from no earlier
+  than the JVM start, so a results consumer that needs more than 90 s after it to read the beats sent meanwhile (a
+  slow partition assignment, a backlog) can still end a healthy sign-in `worker_lost`. The wiring is tested
+  (`SignInHeartbeatsTest.theScheduledSweepCountsFromProcessStart`); the time from pod start to the first stored beat
+  has not been measured live.
 - **A Docker unit stays stopped after a shutdown** until a Cancel or the sweep; the shutdown cancels, it does not wait
   for the destroy. A late start that meets a stop cancels its unit and does not destroy it (it holds no credential).
 - **A Docker worker's channel failing after 60 s, before this fix.** Review of the first live try reasons that the

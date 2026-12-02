@@ -57,6 +57,8 @@ interface Props {
 export default function HarnessSubscriptionSignIn({ harness, done }: Props) {
   const [label, setLabel] = useState('');
   const [signIn, setSignIn] = useState<HarnessSignInView | null>(null);
+  /** The name for Start again after a failure; null until the operator edits it, so the failed one is used. */
+  const [retryName, setRetryName] = useState<string | null>(null);
   const [error, setError] = useState(''), [busy, setBusy] = useState(false);
   // Only re-renders the countdown between polls; the value itself is never read.
   const [, setTick] = useState(0);
@@ -107,7 +109,7 @@ export default function HarnessSubscriptionSignIn({ harness, done }: Props) {
   async function start(name: string = label) {
     setBusy(true); setError('');
     generation.current += 1;
-    try { setSignIn(await startHarnessSignIn(name.trim(), harness)); }
+    try { setSignIn(await startHarnessSignIn(name.trim(), harness)); setRetryName(null); }
     catch (failure) { setError(sentence(failure instanceof Error ? failure.message : null)); }
     finally { if (active.current) setBusy(false); }
   }
@@ -122,18 +124,28 @@ export default function HarnessSubscriptionSignIn({ harness, done }: Props) {
   }
 
   if (signIn?.state === 'FAILED') {
+    // The failed name is kept, so Start again is one click; it stays editable, since a refusal such as a taken
+    // name can only be answered by changing it.
+    const name = retryName ?? signIn.label;
     return <>
       <p className="prov-error" role="alert">{sentence(signIn.reason)}</p>
+      <SettingField label="Name" scope="credential pool" hint="Change it if the name was the problem.">
+        <input value={name} onChange={event => setRetryName(event.target.value)} />
+      </SettingField>
       {error && <p className="prov-error" role="alert">{error}</p>}
       <div className="prov-actions">
-        <button className="btn" type="button" disabled={busy} onClick={() => void start(signIn.label)}>Start again</button>
+        <button className="btn" type="button" disabled={busy || !name.trim()} onClick={() => void start(name)}>
+          Start again
+        </button>
       </div>
     </>;
   }
 
   if (watching && signIn) {
     return <>
-      <HarnessSignInSteps step={signIn.step} stepAt={signIn.stepAt} />
+      {/* A code with no step comes from a worker that reports no steps (one older than this screen), so there is
+          no list to show, and "waiting for a run worker" would contradict the code below it. */}
+      {(signIn.step || signIn.state === 'PENDING') && <HarnessSignInSteps step={signIn.step} stepAt={signIn.stepAt} />}
       {signIn.state === 'PROMPTED' && signIn.verificationUri && signIn.userCode &&
         <HarnessSignInCode verificationUri={signIn.verificationUri} userCode={signIn.userCode}
           remaining={remaining(signIn.expiresAt)} />}

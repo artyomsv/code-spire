@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.factory;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.contract.event.HarnessSignInResult;
+import io.quarkus.test.junit.QuarkusMock;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
@@ -14,6 +15,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import javax.sql.DataSource;
+import java.lang.management.ManagementFactory;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
@@ -107,6 +109,45 @@ class SignInHeartbeatsTest {
         assertEquals("PENDING", view(id).state());
         assertFalse(heartbeats.markLost(id, justStarted), "the write holds the same floor as the read");
         assertTrue(cancelsFor(id).isEmpty());
+    }
+
+    /**
+     * §3b through the scheduled pass: the sweep itself must count from this process's start. The test above passes
+     * its own floor, so only this one fails if the pass stops using {@link SignInHeartbeats#processStartedAt()}.
+     */
+    @Test
+    void theScheduledSweepCountsFromProcessStart() throws Exception {
+        // Installed first, so a scheduled pass that runs meanwhile uses the same floor as the one called here.
+        QuarkusMock.installMockForType(new JustStartedHeartbeats(dataSource), SignInHeartbeats.class);
+        UUID id = start("TEST-beat-restart-sweep");
+        report(id, HarnessSignInResult.Progress.WAITING_FOR_CODE);
+        quietFor(id, Duration.ofSeconds(120));
+
+        signIns.resendUnclaimed();
+
+        assertEquals("PENDING", view(id).state());
+        assertTrue(cancelsFor(id).isEmpty());
+    }
+
+    /** The floor the sweep uses is the JVM's own start, not this bean's creation or the first sweep. */
+    @Test
+    void processStartIsTheJvmStart() {
+        assertEquals(Instant.ofEpochMilli(ManagementFactory.getRuntimeMXBean().getStartTime()),
+                heartbeats.processStartedAt());
+    }
+
+    /**
+     * A process that started ten seconds ago. Only the start time is faked: the reads and writes are the real ones,
+     * on the real database, because they are what the sweep's floor is applied to.
+     */
+    private static final class JustStartedHeartbeats extends SignInHeartbeats {
+        private final Instant startedAt = Instant.now().minusSeconds(10);
+
+        JustStartedHeartbeats(DataSource dataSource) {
+            this.dataSource = dataSource;
+        }
+
+        @Override Instant processStartedAt() { return startedAt; }
     }
 
     /** §5b: an older worker sends no progress, so a prompt alone must keep today's rules. */
