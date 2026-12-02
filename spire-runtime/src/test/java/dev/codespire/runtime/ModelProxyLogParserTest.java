@@ -148,16 +148,36 @@ class ModelProxyLogParserTest {
         for (int i = 0; i < 17; i++) {
             many.append(" n").append(i).append("=1");
         }
-        String tooLong = "spire-limit /TEST/model 429 at=1 x=1 " + "a".repeat(ModelProxyLogParser.MAX_LINE_CHARS);
+        String longRoute = "spire-limit /" + "a".repeat(256) + " 429 at=1 x=1";
 
         for (String line : List.of(
                 "spire-limit /TEST/model 429 at=1 x=1 trailing",
                 many.toString(),
                 "spire-limit /TEST/model 429 at=1 x=1e5",
                 "spire-limit /TEST/model 429 at=1 X-Codex=1",
-                tooLong)) {
+                longRoute)) {
             assertNull(ModelProxyLogParser.parse(List.of(line)).lastLimits(), line);
         }
+    }
+
+    @Test
+    void aRejectedLimitLineKeepsTheEarlierOne() {
+        ModelProxyReport report = ModelProxyLogParser.parse(List.of(
+                "spire-limit /TEST/model 200 at=1000 x=1",
+                "spire-limit /TEST/model 429 at=2000 x=1 x=2"));
+
+        assertEquals(new ModelLimits(Instant.ofEpochSecond(1000), Map.of("x", 1.0)), report.lastLimits());
+    }
+
+    /** The longest line the pattern allows is far under MAX_LINE_CHARS, so that bound never decides a limit line. */
+    @Test
+    void theLongestValidLimitLineIsRead() {
+        StringBuilder line = new StringBuilder("spire-limit /" + "a".repeat(255) + " 429 at=999999999999");
+        for (int i = 0; i < 16; i++) {
+            line.append(' ').append("n".repeat(62)).append(String.format("%02d", i)).append("=999999999999.9999");
+        }
+
+        assertEquals(16, ModelProxyLogParser.parse(List.of(line.toString())).lastLimits().numbers().size());
     }
 
     @Test

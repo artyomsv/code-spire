@@ -61,7 +61,10 @@ public final class ModelProxyLogParser {
             if (line.length() > MAX_LINE_CHARS) continue;
             Matcher limit = LIMIT.matcher(line);
             if (limit.matches()) {
-                lastLimits = limits(limit);
+                ModelLimits parsed = limits(limit);
+                if (parsed != null) {
+                    lastLimits = parsed;
+                }
                 continue;
             }
             Matcher request = LINE.matcher(line);
