@@ -395,4 +395,23 @@ class HarnessCredentialPoolTest {
             throw new IllegalStateException("setup failed: " + statement, e);
         }
     }
+
+    /** A seat resting on a vendor limit is passed over for the next seat. */
+    @Test
+    void aRestingSeatIsSkippedForTheNextSeat() throws SQLException {
+        UUID first;
+        UUID second;
+        try (Connection c = dataSource.getConnection()) {
+            first = pool.addSubscription(c, "TEST-pool-seat-1-" + UUID.randomUUID(), "codex", seatFile());
+            second = pool.addSubscription(c, "TEST-pool-seat-2-" + UUID.randomUUID(), "codex", seatFile());
+        }
+        pool.markRateLimited(first, Instant.now().plus(1, ChronoUnit.HOURS));
+
+        assertEquals(second, pool.selectSubscription("codex").orElseThrow().id());
+        assertEquals(second, pool.selectSubscription("codex").orElseThrow().id());
+    }
+
+    private static String seatFile() {
+        return "{\"auth_mode\":\"TEST\",\"tokens\":{\"account_id\":\"TEST-account-" + UUID.randomUUID() + "\"}}";
+    }
 }
