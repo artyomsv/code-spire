@@ -1,0 +1,23 @@
+OpenAI Codex v0.156.1
+--------
+workdir: /workspace
+model: gpt-6-astra
+provider: openai
+approval: never
+sandbox: danger-full-access
+reasoning effort: low
+reasoning summaries: none
+session id: TEST-session
+--------
+user
+Run the command `git log -1 --oneline` in your working directory, then reply with exactly: DONE
+codex
+I’ll run the command in the working directory.
+exec
+/bin/bash -lc 'git log -1 --oneline' in /workspace
+ succeeded in 0ms:
+8683d24 TEST probe
+codex
+DONE
+tokens used
+4,182

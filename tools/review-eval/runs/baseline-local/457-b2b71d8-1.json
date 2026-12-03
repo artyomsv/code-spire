@@ -1,0 +1,14 @@
+{
+  "summary": "The per-reply tracking and compact list changes include focused coverage, but the new conversation pending-state calculation can retain completed requests indefinitely. Builds and tests were inspected, not run.",
+  "findings": [
+    {
+      "path": "spire-ui/src/components/ConversationDecline.tsx",
+      "line": 59,
+      "endLine": 60,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "Every AuthorReplied enters the waiting set, including replies that ReplyDispatch handles with NotifyTurnCap. Those receive neither FollowUpGenerated nor FollowUpDeclined. After capped comment A, a user can mention the bot in comment B and receive an answer, but only B leaves the set: the thread now shows “responding…” indefinitely despite answering=false. Previously, B's answer cleared the indicator. Record a comment-correlated terminal outcome for capped requests and consume it here, keeping terminal outcomes out of the displayed message count.",
+      "suggestion": null
+    }
+  ]
+}

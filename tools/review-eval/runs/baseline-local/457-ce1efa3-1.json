@@ -1,0 +1,14 @@
+{
+  "summary": "The per-reply tracking and compact list changes contain one correctness regression: failed or refused harness replies can leave the conversation permanently marked as responding, even after subsequent successful answers. Builds and tests were inspected but not run.",
+  "findings": [
+    {
+      "path": "spire-ui/src/components/ConversationDecline.tsx",
+      "line": 60,
+      "endLine": 60,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "The pending set never consumes FollowUpFailed or FollowUpRefused. If reply A's harness run fails and a later reply B is successfully answered, A remains in waiting forever, although the backend removed its answering mark. Previously B's answer cleared the conversation indicator; now the thread continues showing “responding” and suppresses subsequent decline notes. Persist the triggering comment ID on harness failure/refusal event lines and process those events as endings for their own replies, while excluding them from message counts.",
+      "suggestion": null
+    }
+  ]
+}

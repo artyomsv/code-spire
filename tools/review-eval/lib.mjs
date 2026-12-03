@@ -125,14 +125,20 @@ export function validateMatches(matches, findingCount, eligibleIssueIds) {
 }
 
 const normalise = (path) => path.replaceAll('\\', '/').replace(/\/+/g, '/').toLowerCase();
-const COMMAND = /^exec\r?\n([\s\S]*?) in ([A-Za-z]:[\\/]\S*|\/\S*)\r?$/gm;
+// Codex prints `exec`, then the command and ` in <dir>`, and the status (` succeeded in 51ms:`) on the same line or
+// the next. The directory may hold spaces, so it runs to the status or the line's end.
+const COMMAND = /^exec\r?\n([\s\S]*?) in ((?:[A-Za-z]:[\\/]|\/).*?)(?: (?:succeeded|failed|exited -?\d+) in [\d.]+m?s:)?\r?$/gm;
 const COMMAND_START = /^exec\r?$/gm;
 // The operator's own agent setup lives under the home folder; a repository's own .claude/ folder is reviewed code.
 const OPERATOR_FILES = [/projects\/stukans\//, /review-eval\/set\//, /(^|[\s'"])(~|[a-z]:\/users\/[^/]+|\/home\/[^/]+)\/\.(codex|claude)\//];
+// The container reaches the model's host, so the network is open: a command that fetches code could read a later fix.
+// A URL alone is not flagged: searching the code for "https://" is reviewing, not fetching.
+const NETWORK = /\bcurl\b|\bwget\b|invoke-webrequest|invoke-restmethod|\bgit\s+(fetch|clone|pull|ls-remote|remote)\b/;
 
 /**
- * What a replay's agent did that a fair replay must not: run a command outside its checkout or inputs, or name the
- * full repository it was cut from, the operator's projects, the answer set or the operator's own agent setup.
+ * What a replay's agent did that a fair replay must not: run a command outside its checkout or inputs, reach the
+ * network, or name the full repository it was cut from, the operator's projects, the answer set or the operator's
+ * own agent setup. The container is the filesystem boundary; this audit is the second line.
  */
 export function auditTranscript(transcript, allowedRoots, forbiddenPaths) {
   const roots = allowedRoots.map(normalise);
@@ -149,6 +155,7 @@ export function auditTranscript(transcript, allowedRoots, forbiddenPaths) {
     if (forbidden.some((path) => text.includes(path)) || OPERATOR_FILES.some((pattern) => pattern.test(text))) {
       problems.push(`touched a forbidden path: ${command.slice(0, 160)}`);
     }
+    if (NETWORK.test(text)) problems.push(`reached the network: ${command.slice(0, 160)}`);
   }
   return problems;
 }
@@ -206,21 +213,32 @@ export function fillPrompt(template, target) {
     .replace(ARTIFACT_MAPPING, "'respond' means your final message");
 }
 
-const FORGE_TOKENS = ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN'];
+/**
+ * The `docker run` arguments of one replay. The container is the boundary: it sees only the head's checkout, the
+ * inputs (read-only), its own Codex home (a sign-in copy) and an output folder; no host folder, no forge token, no
+ * Docker socket. Inside it, Codex runs without its own sandbox, as the product's review unit does.
+ */
+export function containerArguments({ image, checkout, inputs, codexHome, outDir, model, effort }) {
+  return ['run', '--rm', '-i', '--entrypoint', 'codex',
+    '-v', `${checkout}:/workspace`, '-v', `${inputs}:/inputs:ro`, '-v', `${codexHome}:/home/agent/.codex`,
+    '-v', `${outDir}:/out`, '-w', '/workspace',
+    '-e', 'CODEX_HOME=/home/agent/.codex',
+    // The checkout belongs to the host user; git refuses a repository owned by another uid without this.
+    '-e', 'GIT_CONFIG_COUNT=1', '-e', 'GIT_CONFIG_KEY_0=safe.directory', '-e', 'GIT_CONFIG_VALUE_0=*',
+    image, 'exec', '--dangerously-bypass-approvals-and-sandbox', '--skip-git-repo-check',
+    '--output-last-message', '/out/last-message.txt', '--model', model, '-c', `model_reasoning_effort="${effort}"`, '-'];
+}
 
 /**
- * The environment a replay agent runs in. The operator's own Codex home (global instructions and skills), gh
- * sign-in and git credentials are replaced by empty ones, so the replay reviews like the product does and cannot
- * reach a forge. A copy, the caller's environment is not changed.
+ * Records a validated answer. An answer that needs a person's check gets its mark first: if writing the mark fails,
+ * no answer file exists, so the head stays pending and nothing unchecked can be scored.
  */
-export function isolatedEnvironment(baseEnv, { codexHome, ghConfig, gitConfig }) {
-  const env = { ...baseEnv };
-  for (const key of FORGE_TOKENS) delete env[key];
-  env.CODEX_HOME = codexHome;
-  env.GH_CONFIG_DIR = ghConfig;
-  env.GIT_CONFIG_GLOBAL = gitConfig;
-  env.GIT_CONFIG_NOSYSTEM = '1';
-  return env;
+export function recordAnswer({ outputFile, answer, write }) {
+  const checkFile = outputFile.replace(/\.json$/, '.check');
+  const needsCheck = needsOperatorCheck(answer);
+  if (needsCheck) write(checkFile, `${answer.summary}\n`);
+  write(outputFile, `${JSON.stringify(answer, null, 2)}\n`);
+  return needsCheck ? checkFile : null;
 }
 
 /** Reads severity and title from a bot comment's first line, for either bot's format. */

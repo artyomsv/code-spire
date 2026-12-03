@@ -34,20 +34,25 @@ node tools/review-eval/replay.mjs --pr 485 --run 1 --tag baseline --yes-spend
 node tools/review-eval/score.mjs --tag baseline
 ```
 
-- `replay.mjs` runs `codex exec` read-only, once per head, with model `gpt-6-astra` and effort `high` unless
-  `--model` / `--effort` say otherwise. It writes `runs/<tag>/<pr>-<head7>-<run>.json` and skips a head whose
+- `replay.mjs` runs `codex exec` once per head inside a container of the product's Codex agent image
+  (`ghcr.io/artyomsv/spire-agent-codex:0.1.4`, Codex CLI 0.156.1; needs Docker), with model `gpt-6-astra` and
+  effort `high` unless `--image` / `--model` / `--effort` say otherwise. It writes `runs/<tag>/<pr>-<head7>-<run>.json` and skips a head whose
   file exists, so a stopped run resumes. **It spends seat or key usage**, so it refuses to start without
   `--yes-spend` (`replay.cli.test.mjs` holds that refusal). `--head <sha>` replays one head.
 - **What the agent can see.** Each head runs in its own repository with only that head and its base, as
   `refs/spire-base/<target>`: no remote, no other branch, no later commit, so no later fix and no answer set
-  (`checkout.mjs`, `checkout.test.mjs`). The agent gets its own Codex home (a sign-in copy with no refresh
-  token), no gh sign-in and no git credentials, so it reviews like the product and cannot post.
+  (`checkout.mjs`, `checkout.test.mjs`). The container mounts only that checkout at `/workspace`, the inputs
+  read-only at `/inputs`, its own Codex home (a sign-in copy with no refresh token) and an output folder
+  (`containerArguments`): no host folder, no other clone, no forge token, no Docker socket. That is the filesystem
+  boundary. The network stays open, because the model is reached over it.
 - **What counts as done.** The transcript is kept beside the answer (`.log`, not committed). A head whose agent
-  ran a command outside its checkout or inputs, or named the operator's projects, the answer set or the
-  operator's own agent setup, records nothing (`auditTranscript`). So does an answer without the review
+  ran a command outside `/workspace` or `/inputs`, fetched over the network (`curl`, `wget`, `git fetch`,
+  `clone`, `pull`, `ls-remote`, `remote`), or named the operator's projects, the answer set or the operator's own
+  agent setup records nothing (`auditTranscript`). So does an answer without the review
   contract's shape: no summary, no findings array, or a bad finding (`validateAnswer`). Such a head stays
   retryable. Summary words never discard a paid answer: an empty answer whose summary may say the review was not
-  done ("could not", "blocked") is kept with a `.check` file beside it (`needsOperatorCheck`). `score.mjs` skips
+  done ("could not", "blocked") is kept with a `.check` file beside it (`needsOperatorCheck`), written before
+  the answer, so a failed write leaves the head pending rather than unchecked (`recordAnswer`). `score.mjs` skips
   that head until a person reads it and deletes the `.check` file to keep it, or deletes both to replay it.
 - The replay's `context.md` holds the pull request's title and body only, the same for every prompt version.
 - `prompt.txt` is the default first-review harness prompt. `ReviewEvalPromptFileTest` fails in CI when it no
@@ -84,4 +89,9 @@ Issues per class: correctness 58, docs 16, rules 34, security 8, tests 8.
 
 ## Results
 
-Not measured yet. The baseline is two runs of the current prompt (tag `baseline`) over all 59 heads.
+Not measured yet. The baseline (tag `baseline`) is one run of the current prompt over all 59 heads, in the
+container, plus a second run of #458, #485 and #486 to show the run-to-run spread.
+
+`runs/baseline-local` holds 39 earlier answers from the host's Codex CLI (0.166.0) before the container. Their
+transcripts pass the audit, but they ran outside a filesystem boundary and on another CLI version, so they are
+kept for reference only and never mixed into the baseline.

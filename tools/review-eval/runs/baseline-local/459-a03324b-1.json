@@ -1,0 +1,14 @@
+{
+  "summary": "The change distinguishes clipped background inputs from an incomplete diff and adds compatibility coverage, but introduces a compilation error in the orchestrator. Review was static; no builds or tests were run.",
+  "findings": [
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/pipeline/ReviewVerdictDecision.java",
+      "line": 1,
+      "endLine": 8,
+      "severity": "BLOCKER",
+      "category": "CORRECTNESS",
+      "message": "A duplicate isPartial method appears before the package declaration, outside ReviewVerdictDecision. This is invalid Java and prevents the orchestrator from compiling. Remove this leading duplicate and retain the updated method already inside the class.",
+      "suggestion": "package dev.codespire.orchestrator.pipeline;"
+    }
+  ]
+}

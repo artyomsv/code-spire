@@ -1,0 +1,14 @@
+{
+  "summary": "The per-reply tracking and compact list changes introduce one conversation-state regression: a failed or refused harness reply can keep the thread marked as responding even after subsequent replies succeed. Tests and build configuration were inspected; nothing was executed or modified.",
+  "findings": [
+    {
+      "path": "spire-ui/src/components/ConversationDecline.tsx",
+      "line": 60,
+      "endLine": 60,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "The pending set consumes only answers and declines, while harness replies also end with FollowUpFailed or FollowUpRefused. If reply A fails and a later reply B is successfully answered, A remains in waiting forever, so the conversation still displays “responding…” despite no outstanding work. Previously, B's answer cleared the indicator. Persist the triggering comment ID on harness failure/refusal events and consume those events as non-message endings, including them in threadEventsOf.",
+      "suggestion": null
+    }
+  ]
+}

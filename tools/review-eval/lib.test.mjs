@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   candidateMatches, extractJson, fillPrompt, headline, hunkTouches, issuesAtHead, labelFinding, meanRecall,
-  auditTranscript, isolatedEnvironment, needsOperatorCheck, reviewedHeads, scorePullRequest, touchedAfter, validateAnswer, validateMatches,
+  auditTranscript, containerArguments, needsOperatorCheck, recordAnswer, reviewedHeads, scorePullRequest, touchedAfter, validateAnswer, validateMatches,
 } from './lib.mjs';
 
 test('a resolved finding whose lines changed is fixed', () => {
@@ -168,20 +169,55 @@ test('a filled prompt keeps no token, artifact or /inputs path', () => {
   assert.match(filled, /\/tmp\/TEST-inputs\/context\.md/);
 });
 
-test("the replay agent's environment holds no forge token and none of the operator's own setup", () => {
-  const base = {
-    PATH: 'TEST-path', GH_TOKEN: 'TEST-token', GITHUB_TOKEN: 'TEST-token', CODEX_HOME: 'TEST-own-codex',
-    GH_CONFIG_DIR: 'TEST-own-gh', GIT_CONFIG_GLOBAL: 'TEST-own-gitconfig',
+test('the replay container mounts only the checkout, the inputs, its own Codex home and its output', () => {
+  const args = containerArguments({
+    image: 'TEST-image', checkout: 'C:\\TEST work\\head-abc', inputs: 'C:\\TEST work\\inputs',
+    codexHome: 'C:\\TEST home\\codex', outDir: 'C:\\TEST work\\out', model: 'TEST-model', effort: 'high',
+  });
+  const mounts = args.flatMap((arg, index) => (args[index - 1] === '-v' ? [arg] : []));
+  assert.deepEqual(mounts, [
+    'C:\\TEST work\\head-abc:/workspace', 'C:\\TEST work\\inputs:/inputs:ro',
+    'C:\\TEST home\\codex:/home/agent/.codex', 'C:\\TEST work\\out:/out',
+  ]);
+  assert.equal(args.includes('--rm'), true);
+  assert.equal(args[args.indexOf('--entrypoint') + 1], 'codex');
+  assert.equal(args.some((arg) => /GH_TOKEN|GITHUB_TOKEN|--privileged|docker\.sock|--network=host/.test(arg)), false);
+  assert.equal(args.at(-1), '-', 'the prompt comes on stdin');
+});
+
+test('a captured Codex transcript is read, and paths with spaces or a same-line status are too', () => {
+  const captured = readFileSync(new URL('./fixtures/codex-0.156.1-exec.txt', import.meta.url), 'utf8');
+  assert.deepEqual(auditTranscript(captured, ['/workspace', '/inputs'], []), []);
+  const spaced = "exec\n/bin/bash -lc 'git diff HEAD' in /tmp/TEST work/head-abc succeeded in 51ms:\n";
+  assert.deepEqual(auditTranscript(spaced, ['/tmp/TEST work/head-abc'], []), []);
+  const spacedOutside = "exec\n/bin/bash -lc 'git log' in /tmp/TEST work/elsewhere\n exited 1 in 3ms:\n";
+  assert.notDeepEqual(auditTranscript(spacedOutside, ['/tmp/TEST work/head-abc'], []), []);
+  const windowsSpaced = "exec\n\"pwsh\" -Command 'git diff' in C:\\Users\\TEST User\\Temp\\head-abc\n";
+  assert.deepEqual(auditTranscript(windowsSpaced, ['C:\\Users\\TEST User\\Temp\\head-abc'], []), []);
+});
+
+test('a replay that reaches the network is flagged', () => {
+  for (const command of ["curl -s https://github.com/TEST/raw", "git fetch origin", "git clone https://TEST", 'wget TEST']) {
+    const transcript = `exec\n/bin/bash -lc '${command}' in /workspace\n succeeded in 1ms:\n`;
+    assert.notDeepEqual(auditTranscript(transcript, ['/workspace'], []), [], command);
+  }
+});
+
+test('the operator-check mark is written before the answer, so a failed mark leaves nothing scorable', () => {
+  const written = [];
+  const failingMark = (path, text) => {
+    if (path.endsWith('.check')) throw new Error('TEST no space left');
+    written.push(path);
   };
-  const env = isolatedEnvironment(base, { codexHome: 'TEST-codex', ghConfig: 'TEST-gh', gitConfig: 'TEST-gitconfig' });
-  assert.equal(env.GH_TOKEN, undefined);
-  assert.equal(env.GITHUB_TOKEN, undefined);
-  assert.equal(env.CODEX_HOME, 'TEST-codex');
-  assert.equal(env.GH_CONFIG_DIR, 'TEST-gh');
-  assert.equal(env.GIT_CONFIG_GLOBAL, 'TEST-gitconfig');
-  assert.equal(env.GIT_CONFIG_NOSYSTEM, '1');
-  assert.equal(env.PATH, 'TEST-path');
-  assert.equal(base.CODEX_HOME, 'TEST-own-codex', 'the caller environment is not changed');
+  const empty = { summary: 'The review could not be completed.', findings: [] };
+  assert.throws(() => recordAnswer({ outputFile: 'runs/TEST/1-abc-1.json', answer: empty, write: failingMark }), /TEST no space/);
+  assert.deepEqual(written, [], 'no answer file without its mark');
+  const all = [];
+  recordAnswer({ outputFile: 'runs/TEST/1-abc-1.json', answer: empty, write: (path) => all.push(path) });
+  assert.deepEqual(all, ['runs/TEST/1-abc-1.check', 'runs/TEST/1-abc-1.json']);
+  const plain = [];
+  recordAnswer({ outputFile: 'runs/TEST/1-abc-1.json', answer: { summary: 'TEST', findings: [] }, write: (path) => plain.push(path) });
+  assert.deepEqual(plain, ['runs/TEST/1-abc-1.json']);
 });
 
 test('headline reads either bot format', () => {
