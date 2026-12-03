@@ -16,8 +16,8 @@ import java.util.regex.Pattern;
  * {@code x-codex-*}. A pair is kept only when its lower-cased name is {@code [a-z0-9-]{1,64}}, its value a plain
  * non-negative number of at most twelve digits and four decimals, and neither the secret nor the account id appears in
  * it; at most sixteen pairs, sorted by name. No body is read. A 429 is always written; any other status only when a
- * Codex pair survives and the pairs differ from the last non-429 line written, so a stream of identical successes is
- * one line.
+ * Codex pair survives and the pairs differ from those of the last line written, a 429 included (200, 429, 200 with one usage is three
+ * lines), so a stream of identical successes is one line.
  */
 final class LimitLine {
 
@@ -31,7 +31,7 @@ final class LimitLine {
     private final PrintStream log;
     private final Credential credential;
     private final Clock clock;
-    private String lastUsage;
+    private String lastWritten;
 
     LimitLine(PrintStream log, Credential credential, Clock clock) {
         this.log = log;
@@ -42,6 +42,18 @@ final class LimitLine {
     /** Writes the line for one answer, or nothing; {@code route} is {@link RequestLine#route()}. */
     synchronized void record(String route, int status, Map<String, List<String>> headers) {
         Map<String, String> pairs = new TreeMap<>();
+        boolean codex = readPairs(headers, pairs);
+        String joined = join(pairs);
+        if (status != 429 && (!codex || joined.equals(lastWritten))) {
+            return;
+        }
+        lastWritten = joined;
+        log.println("spire-limit " + route + " " + status + " at=" + clock.instant().getEpochSecond() + joined);
+        log.flush();
+    }
+
+    /** Puts the kept pairs of {@code headers} into {@code pairs}; true when one of them is an {@code x-codex-} pair. */
+    private boolean readPairs(Map<String, List<String>> headers, Map<String, String> pairs) {
         boolean codex = false;
         for (Map.Entry<String, List<String>> header : headers.entrySet()) {
             String name = header.getKey() == null ? "" : header.getKey().toLowerCase(Locale.ROOT);
@@ -58,6 +70,11 @@ final class LimitLine {
             pairs.putIfAbsent(name, value);
             codex |= isCodex;
         }
+        return codex;
+    }
+
+    /** The first {@link #MAX_PAIRS} pairs, each as {@code " name=value"}. */
+    private static String join(Map<String, String> pairs) {
         StringBuilder joined = new StringBuilder();
         int kept = 0;
         for (Map.Entry<String, String> pair : pairs.entrySet()) {
@@ -66,13 +83,6 @@ final class LimitLine {
             }
             joined.append(' ').append(pair.getKey()).append('=').append(pair.getValue());
         }
-        if (status != 429) {
-            if (!codex || joined.toString().equals(lastUsage)) {
-                return;
-            }
-            lastUsage = joined.toString();
-        }
-        log.println("spire-limit " + route + " " + status + " at=" + clock.instant().getEpochSecond() + joined);
-        log.flush();
+        return joined.toString();
     }
 }

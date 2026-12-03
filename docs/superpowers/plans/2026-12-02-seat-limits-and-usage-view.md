@@ -36,7 +36,7 @@
 
 | File | Responsibility |
 |---|---|
-| `spire-model-proxy/.../LimitLine.java` (new) | Writes `spire-limit` lines; shared per proxy, thread-safe, remembers the last non-429 line |
+| `spire-model-proxy/.../LimitLine.java` (new) | Writes `spire-limit` lines; shared per proxy, thread-safe, remembers the pairs of the last line written |
 | `spire-model-proxy/.../ResponseRelay.java`, `ModelProxy.java`, `RequestLine.java` | Call it; expose the route |
 | `spire-runtime/.../ModelLimits.java` (new), `ModelProxyReport.java`, `ModelProxyLogParser.java` | Report the 429 counts and the last limit line |
 | `spire-contract/.../RunFailureCause.java`, `RunResult.java` | `CREDENTIAL_RATE_LIMITED`; `RunCredentialObserved` |
@@ -86,7 +86,7 @@
 
 - [ ] **Step 2: Push and read CI.** Selector: `:spire-model-proxy:test --tests '*LimitLineTest'`. Expected: FAIL (class missing).
 
-- [ ] **Step 3: Implement `LimitLine`.** Kept names: exactly `retry-after`, `retry-after-ms`, and the prefix `x-codex-` (lower-cased). First value of each header only. A pair is dropped when its name or value fails the pattern or `credential.appearsIn(value)`. A 429 is always written; any other status only when at least one `x-codex-` pair survives and the joined pairs differ from the last non-429 pairs written (`synchronized` on the instance; the proxy serves concurrent requests). Use `clock.instant().getEpochSecond()`. `ResponseRelay.relay` calls `limits.record(line.route(), status, response.headers().map())` before any branch. No body is read.
+- [ ] **Step 3: Implement `LimitLine`.** Kept names: exactly `retry-after`, `retry-after-ms`, and the prefix `x-codex-` (lower-cased). First value of each header only. A pair is dropped when its name or value fails the pattern or `credential.appearsIn(value)`. A 429 is always written; any other status only when at least one `x-codex-` pair survives and the joined pairs differ from the pairs of the last line written, a 429 included, so 200, 429, 200 with one usage writes three lines (`synchronized` on the instance; the proxy serves concurrent requests). Use `clock.instant().getEpochSecond()`. `ResponseRelay.relay` calls `limits.record(line.route(), status, response.headers().map())` before any branch. No body is read.
 
 - [ ] **Step 4: Push and read CI.** Same selector plus `--tests '*ModelProxyLogTest'`. Expected: PASS.
 
@@ -105,12 +105,12 @@
 - Produces: `public record ModelLimits(Instant observedAt, Map<String, Double> numbers)` — compact ctor: non-null, `Map.copyOf`, `numbers.size() <= 16`.
 - Produces: `public record ModelProxyReport(int requests, Map<String, Integer> unauthorized, List<String> refusedPaths, Map<String, Integer> rateLimited, ModelLimits lastLimits)` — `lastLimits` nullable; same count invariants for `rateLimited` as for `unauthorized` (each >= 1; `unauthorized + rateLimited <= requests`). Keep a 3-argument constructor delegating with `Map.of()` and `null` (only `NONE` and tests use it; the parser uses the 5-argument one). `NONE` unchanged in meaning.
 - Produces: `public int rateLimitedOn(Set<String> modelCallPaths)` (twin of `rejectedOn`).
-- Decision: the 429 count is read from the **request line** (`spire-model … -> 429`), which every proxy version writes; the `spire-limit` line gives only `lastLimits`. So detection does not depend on the new line.
+- Decision: the 429 count is read from the **`spire-limit` line's status** (written for every 429 at header time, before the body, so an aborted or 502 reply still counts); the request line's `-> 429` is a request and is not counted again. A limit line with no matching request line is clamped so that 401s plus 429s never exceed `requests`. `lastLimits` is the last limit line.
 
 - [ ] **Step 1: Write the failing tests**
 
 ```java
-@Test void countsLimitedAnswersByRoute()      // 3 request lines "-> 429" on /TEST/model, 1 on /TEST/other
+@Test void countsLimitedAnswersByRoute()      // 3 limit lines "429" (each with its request line) on /TEST/model, 1 on /TEST/other
     // assertEquals(Map.of("/TEST/model", 3, "/TEST/other", 1), report.rateLimited())
 @Test void keepsTheLastLimitLine()            // two spire-limit lines; second "at=2000 x-codex-primary-used-percent=100"
     // assertEquals(new ModelLimits(Instant.ofEpochSecond(2000), Map.of("x-codex-primary-used-percent", 100.0)), report.lastLimits())

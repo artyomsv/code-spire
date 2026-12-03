@@ -66,8 +66,9 @@ public final class ModelProxy {
         Forwarder forwarder = Forwarder.fromEnvironment(start.env(), start.limits());
         ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(
                 Thread.ofPlatform().daemon().name("spire-model-deadlines").factory());
-        ResponseRelay relay = new ResponseRelay(forwarder.credential(), start.limits(),
-                new LimitLine(start.log(), forwarder.credential(), Clock.systemUTC()), timer);
+        ResponseRelay relay = new ResponseRelay(forwarder.credential(),
+                new LimitLine(start.log(), forwarder.credential(), Clock.systemUTC()),
+                new ResponseRelay.StreamBounds(start.limits(), timer));
         HttpServer server = HttpServer.create(start.address(), 0);
         ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
         server.setExecutor(executor);

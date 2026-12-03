@@ -69,6 +69,19 @@ class LimitLineTest {
     }
 
     @Test
+    void aLimitedAnswerMovesTheBaselineSoTheSameUsageAfterItIsWrittenAgain() {
+        LimitLine limitLine = limitLine();
+        limitLine.record(ROUTE, 200, headers("x-codex-primary-used-percent", "40"));
+        limitLine.record(ROUTE, 429, headers("retry-after", "60"));
+        limitLine.record(ROUTE, 200, headers("x-codex-primary-used-percent", "40"));
+
+        assertEquals(List.of(
+                "spire-limit /TEST/model 200 at=1000 x-codex-primary-used-percent=40",
+                "spire-limit /TEST/model 429 at=1000 retry-after=60",
+                "spire-limit /TEST/model 200 at=1000 x-codex-primary-used-percent=40"), lines());
+    }
+
+    @Test
     void aSuccessWithNoCodexPairIsNotWritten() {
         limitLine().record(ROUTE, 200, headers("retry-after", "5"));
 

@@ -16,7 +16,7 @@ import java.util.regex.Pattern;
  * <p>The proxy writes one line per request, {@code spire-model <METHOD> <route> -> <status|refused|aborted>}
  * (spire-model-proxy's {@code RequestLine}). The route is never the agent's path: it is an exact path the route
  * declares, a declared prefix and {@code *}, or {@code <refused>} for every refused request, so a refused "path" in the
- * report is that token. Every 401 is counted under its route; which routes are model calls is the harness's knowledge,
+ * report is that token. Every 401 is counted under its route, and every 429 from its {@code spire-limit} line (written for each 429 at header time, so a body that never arrives still counts); which routes are model calls is the harness's knowledge,
  * not the arm's, and the run worker asks the report about those ({@link ModelProxyReport#rejectedOn}). The method stays
  * the agent's, reduced to visible ASCII and 16 characters, so the line is matched whole and strictly, anything else in
  * the log (the proxy's own startup refusal, a JVM message) is ignored, and what reading the log costs is bounded like
@@ -49,38 +49,79 @@ public final class ModelProxyLogParser {
     }
 
     public static ModelProxyReport parse(List<String> lines) {
-        int requests = 0;
-        Map<String, Integer> unauthorized = new LinkedHashMap<>();
-        Map<String, Integer> rateLimited = new LinkedHashMap<>();
-        ModelLimits lastLimits = null;
-        Set<String> refused = new LinkedHashSet<>();
+        Tally tally = new Tally();
         long read = 0;
         for (String line : lines) {
             read += line.length() + 1L;
             if (read > MAX_LOG_CHARS) break;
-            if (line.length() > MAX_LINE_CHARS) continue;
+            if (line.length() <= MAX_LINE_CHARS) {
+                tally.add(line);
+            }
+        }
+        return tally.report();
+    }
+
+    /** What the lines read so far add up to. */
+    private static final class Tally {
+        private int requests;
+        private final Map<String, Integer> unauthorized = new LinkedHashMap<>();
+        private final Map<String, Integer> limited = new LinkedHashMap<>();
+        private final Set<String> refused = new LinkedHashSet<>();
+        private ModelLimits lastLimits;
+
+        void add(String line) {
             Matcher limit = LIMIT.matcher(line);
             if (limit.matches()) {
-                ModelLimits parsed = limits(limit);
-                if (parsed != null) {
-                    lastLimits = parsed;
-                }
-                continue;
+                addLimit(limit);
+                return;
             }
             Matcher request = LINE.matcher(line);
-            if (!request.matches()) continue;
+            if (request.matches()) {
+                addRequest(request.group(2), request.group(3));
+            }
+        }
+
+        /** A 429 is counted here, not on its request line: this line is written for every 429, before the body. */
+        private void addLimit(Matcher limit) {
+            if (RATE_LIMITED.equals(limit.group(2))) {
+                count(limited, limit.group(1));
+            }
+            ModelLimits parsed = limits(limit);
+            if (parsed != null) {
+                lastLimits = parsed;
+            }
+        }
+
+        private void addRequest(String route, String outcome) {
             requests++;
-            String route = request.group(2);
-            String outcome = request.group(3);
             if (UNAUTHORIZED.equals(outcome)) {
                 count(unauthorized, route);
-            } else if (RATE_LIMITED.equals(outcome)) {
-                count(rateLimited, route);
             } else if (REFUSED.equals(outcome) && refused.size() < MAX_REFUSED_PATHS) {
                 refused.add(route);
             }
         }
-        return new ModelProxyReport(requests, unauthorized, List.copyOf(refused), rateLimited, lastLimits);
+
+        ModelProxyReport report() {
+            return new ModelProxyReport(requests, unauthorized, List.copyOf(refused), clamped(), lastLimits);
+        }
+
+        /**
+         * The 429s that fit: a limit line whose request line is missing (a log cut at the bound) must not make the
+         * answers outnumber the requests, so counts are kept in log order while 401s and 429s together stay within
+         * {@code requests}.
+         */
+        private Map<String, Integer> clamped() {
+            int room = requests - unauthorized.values().stream().mapToInt(Integer::intValue).sum();
+            Map<String, Integer> kept = new LinkedHashMap<>();
+            for (Map.Entry<String, Integer> route : limited.entrySet()) {
+                int take = Math.min(route.getValue(), Math.max(room, 0));
+                if (take > 0) {
+                    kept.put(route.getKey(), take);
+                    room -= take;
+                }
+            }
+            return kept;
+        }
     }
 
     /** A route already counted keeps counting; a new one is kept while fewer than {@link #MAX_ROUTES} are. */

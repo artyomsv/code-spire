@@ -31,16 +31,18 @@ final class ResponseRelay {
             "{\"error\":{\"message\":\"spire-model: the vendor refused the credential\"}}"
                     .getBytes(StandardCharsets.UTF_8);
 
-    private final Credential credential;
-    private final Limits limits;
-    private final LimitLine limitLine;
-    private final ScheduledExecutorService timer;
+    /** What bounds a streamed body: the vendor's limits, and the timer that enforces them. */
+    record StreamBounds(Limits limits, ScheduledExecutorService timer) {
+    }
 
-    ResponseRelay(Credential credential, Limits limits, LimitLine limitLine, ScheduledExecutorService timer) {
+    private final Credential credential;
+    private final LimitLine limitLine;
+    private final StreamBounds bounds;
+
+    ResponseRelay(Credential credential, LimitLine limitLine, StreamBounds bounds) {
         this.credential = credential;
-        this.limits = limits;
         this.limitLine = limitLine;
-        this.timer = timer;
+        this.bounds = bounds;
     }
 
     void relay(HttpResponse<InputStream> response, HttpExchange exchange, RequestLine line) throws IOException {
@@ -86,7 +88,7 @@ final class ResponseRelay {
         OutputStream out = response.exchange().getResponseBody();
         EchoMask mask = new EchoMask(credential.echoes());
         byte[] chunk = new byte[CHUNK_BYTES];
-        try (StallGuard guard = StallGuard.watch(response.body(), limits, timer)) {
+        try (StallGuard guard = StallGuard.watch(response.body(), bounds.limits(), bounds.timer())) {
             for (int read = response.body().read(chunk); read != -1; read = response.body().read(chunk)) {
                 guard.progressed();
                 send(out, mask.next(chunk, read));
