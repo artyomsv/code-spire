@@ -110,9 +110,13 @@ class ModelProxyDeadlineTest extends ProxyTestSupport {
     }
 
     private InputStream stream(ModelProxy proxy) throws Exception {
+        return stream(proxy, 200);
+    }
+
+    private InputStream stream(ModelProxy proxy, int expectedStatus) throws Exception {
         HttpResponse<InputStream> response = client.send(HttpRequest.newBuilder(at(proxy, "/v1/responses"))
                 .POST(HttpRequest.BodyPublishers.ofString("{}")).build(), HttpResponse.BodyHandlers.ofInputStream());
-        assertEquals(200, response.statusCode());
+        assertEquals(expectedStatus, response.statusCode());
         return response.body();
     }
 
