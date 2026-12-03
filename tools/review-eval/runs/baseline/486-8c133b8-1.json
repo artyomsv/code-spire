@@ -1,0 +1,14 @@
+{
+  "summary": "The shared URL fields and copy controls are consistent across the reveal dialogs. One correctness issue remains: the generated payload URL assumes routing that exists in packaged deployments but is missing from the development server. Tests and build configuration were inspected; nothing was executed.",
+  "findings": [
+    {
+      "path": "spire-ui/src/components/SettingsWebhookRepos.tsx",
+      "line": 49,
+      "endLine": 49,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "The dashboard origin is not a webhook endpoint in the supported Vite development stack: spire-ui/vite.config.ts proxies only /gw, /wk and /api. Copying this new Payload URL into a forge that can reach the development dashboard therefore sends deliveries to Vite without reaching the gateway. Add '/webhooks': { target: gateway } to the Vite proxy configuration so the generated same-origin URL works as intended.",
+      "suggestion": null
+    }
+  ]
+}

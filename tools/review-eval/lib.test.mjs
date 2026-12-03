@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   candidateMatches, extractJson, fillPrompt, headline, hunkTouches, issuesAtHead, labelFinding, meanRecall,
-  isolatedEnvironment, reviewedHeads, scorePullRequest, touchedAfter,
+  auditTranscript, isolatedEnvironment, reviewedHeads, scorePullRequest, touchedAfter, validateAnswer, validateMatches,
 } from './lib.mjs';
 
 test('a resolved finding whose lines changed is fixed', () => {
@@ -73,6 +73,53 @@ test("a pull request's recall counts an issue matched only at its own head", () 
   assert.deepEqual(result.recallByClass, { correctness: 1, rules: 0 });
   assert.equal(result.rejectedShare, 0.25);
   assert.equal(result.issues, 2);
+});
+
+test('a malformed or blocked answer is not a completed review, and a genuinely empty one is', () => {
+  const finding = { path: 'src/A.java', line: 4, endLine: 4, severity: 'MAJOR', category: 'CORRECTNESS', message: 'TEST' };
+  assert.deepEqual(validateAnswer({ summary: 'TEST one defect.', findings: [finding] }), []);
+  assert.deepEqual(validateAnswer({ summary: 'No actionable defects identified.', findings: [] }), []);
+  assert.notDeepEqual(validateAnswer({ error: 'could not read the checkout' }), []);
+  assert.notDeepEqual(validateAnswer({ summary: 'unable to review' }), []);
+  assert.notDeepEqual(validateAnswer({ summary: 'The review could not be completed: commands were blocked.', findings: [] }), []);
+  assert.notDeepEqual(validateAnswer({ summary: 'TEST', findings: [{ ...finding, line: 'x' }] }), []);
+  assert.notDeepEqual(validateAnswer({ summary: 'TEST', findings: [{ ...finding, severity: 'HUGE' }] }), []);
+  assert.notDeepEqual(validateAnswer({ summary: 'TEST', findings: [{ ...finding, path: '' }] }), []);
+});
+
+test('match files are checked against the replay before anything is credited', () => {
+  const eligible = new Set(['I1']);
+  assert.deepEqual(validateMatches({ matched: [{ issueId: 'I1', findingIndex: 0 }], rejectedFindingIndexes: [1] }, 2, eligible), []);
+  assert.notDeepEqual(validateMatches({ matched: [{ issueId: 'I1', findingIndex: 0 }], rejectedFindingIndexes: [] }, 0, eligible), [],
+    'a match on a replay with no findings');
+  assert.notDeepEqual(validateMatches({ matched: [{ issueId: 'I1', findingIndex: 3 }], rejectedFindingIndexes: [] }, 2, eligible), []);
+  assert.notDeepEqual(validateMatches({ matched: [{ issueId: 'I9', findingIndex: 0 }], rejectedFindingIndexes: [] }, 2, eligible), []);
+  assert.notDeepEqual(validateMatches({ matched: [{ issueId: 'I1', findingIndex: 0.5 }], rejectedFindingIndexes: [] }, 2, eligible), []);
+  assert.notDeepEqual(validateMatches({ matched: [], rejectedFindingIndexes: [1, 1] }, 2, eligible), [], 'a duplicate rejection');
+  assert.notDeepEqual(validateMatches({ matched: [], rejectedFindingIndexes: [2] }, 2, eligible), []);
+});
+
+test('scoring refuses an invalid match file instead of crediting it', () => {
+  assert.throws(() => scorePullRequest(SET, [
+    { head: 'TEST-h1', matches: { matched: [{ issueId: 'I1', findingIndex: 0 }], rejectedFindingIndexes: [] }, findingCount: 0 },
+  ]), /findingIndex 0/);
+});
+
+test('a replay that ran outside its checkout or reached the answers is flagged', () => {
+  const roots = ['C:\\TEST-work\\head-abc', 'C:/TEST-work/inputs'];
+  const clean = 'exec\n"pwsh" -Command \'git diff HEAD\' in C:\\TEST-work\\head-abc\n'
+    + "exec\n\"pwsh\" -Command \"Get-Content -LiteralPath 'C:/TEST-work/inputs/context.md'\" in C:\\TEST-work\\head-abc\n";
+  assert.deepEqual(auditTranscript(clean, roots, ['C:\\TEST-source']), []);
+  const outside = 'exec\n"pwsh" -Command \'git log\' in C:\\TEST-elsewhere\n';
+  assert.notDeepEqual(auditTranscript(outside, roots, ['C:\\TEST-source']), []);
+  const source = "exec\n\"pwsh\" -Command 'git -C C:\\TEST-source log --all' in C:\\TEST-work\\head-abc\n";
+  assert.notDeepEqual(auditTranscript(source, roots, ['C:\\TEST-source']), []);
+  const answers = "exec\n\"pwsh\" -Command 'Get-Content E:/Projects/Stukans/code-spire/tools/review-eval/set/485.json' in C:\\TEST-work\\head-abc\n";
+  assert.notDeepEqual(auditTranscript(answers, roots, ['C:\\TEST-source']), []);
+  const ownSetup = "exec\n\"pwsh\" -Command 'Get-Content C:/Users/TEST/.codex/skills/x/SKILL.md' in C:\\TEST-work\\head-abc\n";
+  assert.notDeepEqual(auditTranscript(ownSetup, roots, ['C:\\TEST-source']), []);
+  const repoOwnFolder = "exec\n\"pwsh\" -Command 'git show refs/spire-base/master:.claude/rules/x.md' in C:\\TEST-work\\head-abc\n";
+  assert.deepEqual(auditTranscript(repoOwnFolder, roots, ['C:\\TEST-source']), [], "the repository's own .claude/ is code");
 });
 
 test('the mean recall leaves out pull requests with no issue', () => {

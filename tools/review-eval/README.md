@@ -34,17 +34,28 @@ node tools/review-eval/replay.mjs --pr 485 --run 1 --tag baseline --yes-spend
 node tools/review-eval/score.mjs --tag baseline
 ```
 
-- `replay.mjs` runs `codex exec` read-only in a scratch clone, once per head, with the target branch kept as
-  `refs/spire-base/<target>`. It writes `runs/<tag>/<pr>-<head7>-<run>.json` and skips a head whose file
-  exists, so a stopped run resumes. **It spends seat or key usage**, so it refuses to start without
-  `--yes-spend`. It never posts: the child gets no forge token. `--head <sha>` replays one head.
+- `replay.mjs` runs `codex exec` read-only, once per head, with model `gpt-6-astra` and effort `high` unless
+  `--model` / `--effort` say otherwise. It writes `runs/<tag>/<pr>-<head7>-<run>.json` and skips a head whose
+  file exists, so a stopped run resumes. **It spends seat or key usage**, so it refuses to start without
+  `--yes-spend` (`replay.cli.test.mjs` holds that refusal). `--head <sha>` replays one head.
+- **What the agent can see.** Each head runs in its own repository with only that head and its base, as
+  `refs/spire-base/<target>`: no remote, no other branch, no later commit, so no later fix and no answer set
+  (`checkout.mjs`, `checkout.test.mjs`). The agent gets its own Codex home (a sign-in copy with no refresh
+  token), no gh sign-in and no git credentials, so it reviews like the product and cannot post.
+- **What counts as done.** The transcript is kept beside the answer (`.log`, not committed). A head whose agent
+  ran a command outside its checkout or inputs, or named the operator's projects, the answer set or the
+  operator's own agent setup, records nothing (`auditTranscript`). So does an answer that is not a completed
+  review: no findings array, a bad finding, or an empty array whose summary says the review was not done
+  (`validateAnswer`). Such a head stays retryable.
 - The replay's `context.md` holds the pull request's title and body only, the same for every prompt version.
 - `prompt.txt` is the default first-review harness prompt. `ReviewEvalPromptFileTest` fails in CI when it no
   longer matches the Java that composes it; replace the file with the expected text from that failure.
 - `score.mjs` prints candidate matches (same file, within 10 lines of a finding raised on that head) for each
   head replay without a `<pr>-<head7>-<run>.matches.json`. A person confirms them in that file:
   `{ "matched": [{ "issueId": "I1", "findingIndex": 0 }], "rejectedFindingIndexes": [] }`.
-  A pull request is scored for a run once all its heads have a match file.
+  A pull request is scored for a run once all its heads have a match file. A match file is checked against its
+  replay first (`validateMatches`): an index outside the findings, an issue not raised on that head, or a
+  repeated rejection stops the pull request's score with the file's problem named.
 
 ## The set today
 

@@ -72,14 +72,87 @@ export function candidateMatches(set, head, replayFindings, lines) {
   return pairs;
 }
 
+const SEVERITIES = new Set(['BLOCKER', 'MAJOR', 'MINOR', 'INFO', 'NIT']);
+const INCOMPLETE_REVIEW = /could not|unable to|not (be )?completed|incomplete|blocked|failed to (read|run|access)/i;
+
+/**
+ * Why an answer is not a completed review, or [] when it is. An empty findings array counts only when the summary
+ * does not say the review could not be done: a blocked run must stay retryable, not score as a clean diff.
+ */
+export function validateAnswer(answer) {
+  if (answer === null || typeof answer !== 'object') return ['the answer is not a JSON object'];
+  if (typeof answer.summary !== 'string') return ['the answer has no summary'];
+  if (!Array.isArray(answer.findings)) return ['the answer has no findings array'];
+  if (answer.findings.length === 0 && INCOMPLETE_REVIEW.test(answer.summary)) {
+    return [`the summary says the review was not done: ${answer.summary.slice(0, 120)}`];
+  }
+  const errors = [];
+  answer.findings.forEach((finding, index) => {
+    if (typeof finding?.path !== 'string' || finding.path.length === 0) errors.push(`finding ${index}: no path`);
+    if (!Number.isInteger(finding?.line) || finding.line < 1) errors.push(`finding ${index}: line is not a positive integer`);
+    if (!SEVERITIES.has(finding?.severity)) errors.push(`finding ${index}: unknown severity ${finding?.severity}`);
+    if (typeof finding?.message !== 'string' || finding.message.length === 0) errors.push(`finding ${index}: no message`);
+  });
+  return errors;
+}
+
+/** Why a hand-written match file does not fit its replay, or [] when it does. */
+export function validateMatches(matches, findingCount, eligibleIssueIds) {
+  const isIndex = (value) => Number.isInteger(value) && value >= 0 && value < findingCount;
+  const errors = [];
+  if (!Array.isArray(matches?.matched) || !Array.isArray(matches?.rejectedFindingIndexes)) {
+    return ['a match file needs "matched" and "rejectedFindingIndexes" arrays'];
+  }
+  for (const pair of matches.matched) {
+    if (!eligibleIssueIds.has(pair.issueId)) errors.push(`match ${pair.issueId}: not an issue raised on this head`);
+    if (!isIndex(pair.findingIndex)) {
+      errors.push(`match ${pair.issueId}: findingIndex ${pair.findingIndex} is not a finding of this replay (${findingCount} findings)`);
+    }
+  }
+  const seen = new Set();
+  for (const index of matches.rejectedFindingIndexes) {
+    if (!isIndex(index)) errors.push(`rejected index ${index} is not a finding of this replay (${findingCount} findings)`);
+    if (seen.has(index)) errors.push(`rejected index ${index} is listed twice`);
+    seen.add(index);
+  }
+  return errors;
+}
+
+const normalise = (path) => path.replaceAll('\\', '/').replace(/\/+/g, '/').toLowerCase();
+const COMMAND = /^exec\r?\n([\s\S]*?) in ([A-Za-z]:[\\/]\S*)\r?$/gm;
+// The operator's own agent setup lives under the home folder; a repository's own .claude/ folder is reviewed code.
+const OPERATOR_FILES = [/projects\/stukans\//, /review-eval\/set\//, /(^|[\s'"])(~|[a-z]:\/users\/[^/]+|\/home\/[^/]+)\/\.(codex|claude)\//];
+
+/**
+ * What a replay's agent did that a fair replay must not: run a command outside its checkout or inputs, or name the
+ * full repository it was cut from, the operator's projects, the answer set or the operator's own agent setup.
+ */
+export function auditTranscript(transcript, allowedRoots, forbiddenPaths) {
+  const roots = allowedRoots.map(normalise);
+  const forbidden = forbiddenPaths.map(normalise);
+  const problems = [];
+  for (const [, command, cwd] of transcript.matchAll(COMMAND)) {
+    const text = normalise(command);
+    const where = normalise(cwd);
+    if (!roots.some((root) => where.startsWith(root))) problems.push(`ran in ${cwd}`);
+    if (forbidden.some((path) => text.includes(path)) || OPERATOR_FILES.some((pattern) => pattern.test(text))) {
+      problems.push(`touched a forbidden path: ${command.slice(0, 160)}`);
+    }
+  }
+  return problems;
+}
+
 /**
  * Scores one run over every head of a pull request. An issue counts as found only when it is matched in the replay
  * of a head it was raised on. rejectedShare: the share of all replay findings that match a rejected finding.
+ * An invalid match file throws, naming the head and the problem.
  */
 export function scorePullRequest(set, headRuns) {
   const found = new Set();
-  for (const { head, matches } of headRuns) {
+  for (const { head, matches, findingCount } of headRuns) {
     const eligible = new Set(issuesAtHead(set, head).map((issue) => issue.id));
+    const errors = validateMatches(matches, findingCount, eligible);
+    if (errors.length > 0) throw new Error(`#${set.pr ?? '?'} head ${head}: ${errors.join('; ')}`);
     matches.matched.filter((pair) => eligible.has(pair.issueId)).forEach((pair) => found.add(pair.issueId));
   }
   const isFound = (issue) => found.has(issue.id);

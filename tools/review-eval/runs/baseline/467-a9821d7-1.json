@@ -1,0 +1,23 @@
+{
+  "summary": "Two reliability issues remain: transient result-read failures discard completed sign-ins, and the start timeout excludes time spent creating Kubernetes resources. The diff, callers, tests and build configuration were reviewed without running builds or tests.",
+  "findings": [
+    {
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/SignInWatch.java",
+      "line": 110,
+      "endLine": 111,
+      "severity": "MAJOR",
+      "category": "ERROR_HANDLING",
+      "message": "A transient failure reading the courier log or pod status immediately aborts result collection, even after the operator successfully approved the sign-in. HarnessSignInWorker then destroys the pod and drops its private key in finally, permanently losing the completed credential. The pod reads inside awaitCourierEnd have the same problem. Retry transient API and stream failures across these reads within one COURIER_WAIT deadline, while keeping permanent refusals terminal.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/KubernetesSignInRuntime.java",
+      "line": 106,
+      "endLine": 106,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "The full startWithin budget is passed to awaitSignIn after key generation and both create calls have completed. For example, with 60 seconds remaining and 20 seconds spent creating resources, a pending pod can remain another 60 seconds, exceeding the caller's prompt deadline; the worker subsequently discards its prompt. Establish the deadline when start begins, pass only the remaining budget to subsequent waits, and run the existing cleanup when that budget is exhausted.",
+      "suggestion": null
+    }
+  ]
+}

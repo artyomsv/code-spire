@@ -1,0 +1,23 @@
+{
+  "summary": "Two failure-handling defects remain: large timed-out requests can still be retried inside the SDK, and a failed settings read removes the operator’s diff cap. Tests and build configuration were inspected without running builds or tests.",
+  "findings": [
+    {
+      "path": "spire-review-worker/src/main/java/dev/codespire/worker/pipeline/PaidCalls.java",
+      "line": 21,
+      "endLine": 25,
+      "severity": "MAJOR",
+      "category": "ERROR_HANDLING",
+      "message": "This timeout guard runs after the SDK has already retried. LangChain4j’s OpenAI client defaults to two internal retries, and LangChain4jLlmProvider leaves that default enabled ([versioned source](https://raw.githubusercontent.com/langchain4j/langchain4j/1.23.0/langchain4j-open-ai/src/main/java/dev/langchain4j/model/openai/OpenAiChatModel.java)). A large request that repeatedly times out is therefore sent three times before this guard executes, risking repeated charges and exhausting the 1,800-second Kafka acknowledgement budget at the new 600-second timeout. Configure large calls to disable SDK retries and handle retry decisions outside the SDK; verify request counts with a delayed HTTP endpoint, since the current fake bypasses these retries.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/settings/ReviewDiffLimit.java",
+      "line": 33,
+      "endLine": 42,
+      "severity": "MAJOR",
+      "category": "ERROR_HANDLING",
+      "message": "AppSettingRepository.get() returns Optional.empty() on SQLException, so a failed read here becomes an unset cap. Invalid stored values also return empty. WorkerLlmCredentials then packs null, allowing a catalog model to receive hundreds of thousands of diff tokens despite an operator-configured 24,000-token limit. This bypasses the cost control precisely when its value cannot be trusted. Distinguish a missing row from a failed read, and use the stated 24,000-token fallback with a warning for read failures and invalid values; reserve empty for a successfully confirmed absent setting.",
+      "suggestion": null
+    }
+  ]
+}

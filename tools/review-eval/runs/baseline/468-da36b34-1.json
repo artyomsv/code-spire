@@ -1,0 +1,59 @@
+{
+  "summary": "The asynchronous handoff removes the long-running sign-in from the Kafka handler, but six concrete defects remain in cancellation, duplicate handling, cleanup, shutdown, failure reporting, and configuration validation. Review was limited to the specified head commit; builds and tests were read but not run.",
+  "findings": [
+    {
+      "path": "spire-run-worker/src/main/java/dev/codespire/runworker/HarnessSignInWorker.java",
+      "line": 94,
+      "endLine": 94,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "Cancels acquire a start permit but never release it. After four processed cancels, this worker permanently refuses subsequent starts until restarted. When all permits are already occupied, a cancel is silently skipped and acknowledged, leaving its unit running. Submit cancels independently of the start semaphore.",
+      "suggestion": "case HarnessSignInCommand.Cancel cancel -> threads.execute(reporting(cancel.signInId(), () -> cancel(cancel)));"
+    },
+    {
+      "path": "spire-run-worker/src/main/java/dev/codespire/runworker/SignInSession.java",
+      "line": 113,
+      "endLine": 113,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "AlreadyClaimed means another worker may be running this sign-in successfully. If a resent Start reaches another replica during startup, this failure closes the shared row; HarnessSignIns.completed then discards the real owner's eventual credential. This violates the repository's duplicate-handler safety rule. Remove this report and leave the existing owner's sign-in untouched.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-run-worker/src/main/java/dev/codespire/runworker/HarnessSignInWorker.java",
+      "line": 178,
+      "endLine": 178,
+      "severity": "MAJOR",
+      "category": "SECURITY",
+      "message": "The constant false prevents runtime.destroy from ever executing. On Docker, cancel only stops the container. If its owner has died, nobody runs the owner's cleanup, so a cancelled container can retain the account credential until the age-based sweep. Remove the false condition so foreign-unit cancellation actually removes the container.",
+      "suggestion": "if (!runtime.destroy(found.get())) {"
+    },
+    {
+      "path": "spire-run-worker/src/main/java/dev/codespire/runworker/HarnessSignInWorker.java",
+      "line": 189,
+      "endLine": 189,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "stopping.get() only reads the flag, leaving it false throughout shutdown. A Start delivered after the shutdown snapshot is still accepted and acknowledged, and its new unit is absent from the cancellation pass. The process can then exit leaving that sign-in orphaned. Set the flag before enumerating owned units.",
+      "suggestion": "stopping.set(true);"
+    },
+    {
+      "path": "spire-run-worker/src/main/java/dev/codespire/runworker/SignInSession.java",
+      "line": 118,
+      "endLine": 118,
+      "severity": "MAJOR",
+      "category": "ERROR_HANDLING",
+      "message": "An owned startup failure is only logged. For example, ErrImagePull produces SignInStartFailed(image_unavailable), but no Failed result reaches the orchestrator. It keeps retrying the broken start and eventually reports sign_in_not_started after six minutes, losing the actionable reason. Report the typed failure using OwnedStartFailure.sentence.",
+      "suggestion": "report(new HarnessSignInResult.Failed(signInId, owned.reason(), OwnedStartFailure.sentence(owned.reason())));"
+    },
+    {
+      "path": "spire-run-worker/src/main/java/dev/codespire/runworker/RunAckBudget.java",
+      "line": 121,
+      "endLine": 122,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "Math.max raises the value being validated without changing the connector's actual configuration. A missing threshold therefore remains 60000 ms in Kafka while the startup guard validates 300000 ms and accepts it. This defeats the new minimum-budget check and contradicts refusesAMissingSignInThreshold. Validate signInMaxAgeMs directly.",
+      "suggestion": "verifyQuickLane(new LaneSettings(SIGN_IN_CHANNEL, Duration.ofMillis(signInMaxAgeMs), signInPollRecords,\n        signInQueueSizeFactor));"
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "summary": "Reviewed the diff, affected callers, target-branch rules, and test sources without building or running tests. One concrete UI recovery regression was found: retrying after a credential-name collision no longer lets the operator correct the name.",
+  "findings": [
+    {
+      "path": "spire-ui/src/components/HarnessSubscriptionSignIn.tsx",
+      "line": 129,
+      "endLine": 129,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "If another credential takes the chosen name while approval is pending, the backend fails the sign-in with harness_credential_label_taken. “Start again” now always resubmits signIn.label, so every retry receives the same refusal while the name field remains hidden. Previously this button reopened the form. Restore access to the editable name when this refusal occurs, so the operator can recover without closing and reopening the panel.",
+      "suggestion": null
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "summary": "One error-handling defect can leave reviews stuck when the new setting lookup fails. Tests and build configuration were inspected; nothing was built, tested, installed, or edited.",
+  "findings": [
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/llm/WorkerLlmCredentials.java",
+      "line": 137,
+      "endLine": 137,
+      "severity": "MAJOR",
+      "category": "ERROR_HANDLING",
+      "message": "A failed setting read throws ReadFailed here, but the pack is not retried as the preceding comment claims. This exception escapes ResultSaga's ContextAssembled handler, whose results-in channel uses dead-letter-queue. No ReviewFailed event or scheduled retry is produced, leaving the review in REVIEWING until manual intervention—even after the database recovers. An invalid stored limit takes the same path. Handle these failures at the dispatch boundary: route transient read failures through the existing retry mechanism and invalid settings through a visible terminal refusal, while preserving the cap.",
+      "suggestion": null
+    }
+  ]
+}

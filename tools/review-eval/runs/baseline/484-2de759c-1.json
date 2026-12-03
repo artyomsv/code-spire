@@ -1,0 +1,14 @@
+{
+  "summary": "Found one pagination correctness issue affecting cached pages and browser history. Builds and tests were reviewed but not run.",
+  "findings": [
+    {
+      "path": "spire-ui/src/components/ReviewsList.tsx",
+      "line": 71,
+      "endLine": 71,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "Clamping runs only when the total changes. After page 3 becomes empty with total 100 and is cached, returning to it through browser history from page 2 leaves settledTotal unchanged. The cached response is not placeholder data, and a re-read returning 100 also leaves this effect idle, so the list stays empty with “101–100 of 100”. Include the current offset in the dependencies. Apply the same correction to the equivalent effects in Runs and WorkItems.",
+      "suggestion": "useEffect(() => { if (settledTotal !== undefined) list.clampTo(settledTotal); }, [settledTotal, list.offset]);"
+    }
+  ]
+}

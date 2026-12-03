@@ -5,7 +5,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { candidateMatches, meanRecall, scorePullRequest } from './lib.mjs';
+import { candidateMatches, meanRecall, scorePullRequest, validateAnswer } from './lib.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const MATCH_WINDOW_LINES = 10;
@@ -33,7 +33,13 @@ for (const file of readdirSync(runsDir).filter((entry) => REPLAY_FILE.test(entry
   const [, pr, shortHead, run] = REPLAY_FILE.exec(file);
   const set = readJson(join(HERE, 'set', `${pr}.json`));
   const head = set.heads.find((candidate) => candidate.startsWith(shortHead));
-  const findings = readJson(join(runsDir, file)).findings ?? [];
+  const answer = readJson(join(runsDir, file));
+  const invalid = validateAnswer(answer);
+  if (invalid.length > 0) {
+    console.log(`#${pr} ${shortHead} run ${run}: ${file} is not a completed review, not scored: ${invalid.join('; ')}`);
+    continue;
+  }
+  const { findings } = answer;
   const matchFile = join(runsDir, file.replace('.json', '.matches.json'));
   if (!existsSync(matchFile)) {
     console.log(`#${pr} ${shortHead} run ${run}: no match file yet. Candidates:`);
@@ -55,7 +61,13 @@ for (const [key, runs] of headRuns) {
     console.log(`#${pr} run ${run}: ${runs.length} of ${set.heads.length} heads matched, not scored yet.`);
     continue;
   }
-  const result = scorePullRequest(set, runs);
+  let result;
+  try {
+    result = scorePullRequest(set, runs);
+  } catch (error) {
+    console.log(`#${pr} run ${run}: a match file in runs/${tag} is invalid, not scored: ${error.message}`);
+    continue;
+  }
   console.log(`#${pr} run ${run}: recall ${result.recall.toFixed(2)} rejected ${result.rejectedShare.toFixed(2)} `
     + `findings ${result.findings} issues ${result.issues} ${JSON.stringify(result.recallByClass)}`);
   byRun.set(run, [...(byRun.get(run) ?? []), result]);

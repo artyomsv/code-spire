@@ -1,0 +1,14 @@
+{
+  "summary": "The review found one error-handling defect: an unreadable or invalid Review diff limit removes the cap instead of applying the documented conservative fallback. Tests and build configuration were inspected; nothing was executed.",
+  "findings": [
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/settings/ReviewDiffLimit.java",
+      "line": 35,
+      "endLine": 43,
+      "severity": "MAJOR",
+      "category": "ERROR_HANDLING",
+      "message": "AppSettingRepository.get() returns Optional.empty() on SQLException, so a failed settings read is indistinguishable from an intentionally unset limit. Invalid stored values also return empty here. WorkerLlmCredentials consequently packs a null diffTokenCap, allowing a large-window model to receive hundreds of thousands of tokens despite an operator's configured cap, increasing spend and timeout risk. Use a read that distinguishes absence from failure, and return the documented 24,000-token fallback with a warning for failed reads and invalid values; reserve empty for a successfully confirmed absent setting.",
+      "suggestion": null
+    }
+  ]
+}
