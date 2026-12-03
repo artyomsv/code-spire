@@ -1,0 +1,41 @@
+{
+  "summary": "Found four defects affecting fetch isolation, startup ordering, cancellation, and publisher lifecycle. Tests and build configuration were inspected only; no builds or tests were run.",
+  "findings": [
+    {
+      "path": "spire-publisher/src/main/java/dev/codespire/publisher/FetchClosed.java",
+      "line": 49,
+      "endLine": 54,
+      "severity": "MAJOR",
+      "category": "SECURITY",
+      "message": "Seal.SocketConnector returns false for timeouts and other connection errors as well as refusals. If a temporary network outage drops the close request and the next three probes, this check succeeds while the fetch proxy remains running. Once connectivity returns, the agent can reach the forge through it, violating the isolation boundary. Distinguish explicit connection refusals from inconclusive failures and count only refusals toward closure.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/UnitStart.java",
+      "line": 56,
+      "endLine": 58,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "The startup gate checks only the model and egress proxies, although the unit's fetch container immediately needs the separate fetch proxy. If that container starts slowly, the unit can begin cloning before port 8889 listens and fail an otherwise valid review with a connection refusal. Give the fetch proxy a startup probe and require it to pass here before creating the unit pod.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/KubernetesRunRuntime.java",
+      "line": 207,
+      "endLine": 210,
+      "severity": "MAJOR",
+      "category": "ERROR_HANDLING",
+      "message": "Cancellation aborts at the first API failure. For example, a failed anchor read or patch prevents either pod deletion from being attempted, leaving the cancelled agent spending and its credentials present even when deletion is authorized. Likewise, one failed pod deletion skips the remaining cleanup. Attempt the cancellation mark, both pod deletions, and every Secret deletion independently, then report accumulated failures.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-publisher/src/main/java/dev/codespire/publisher/ReadOnlyPublisherMain.java",
+      "line": 62,
+      "endLine": 64,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "Stay mode halts immediately when run() returns a failure, such as an invalid SPIRE_ARTIFACT_MAX_BYTES or an IOException while listing the handoff directory. Because UnitPod configures this publisher with restartPolicy Always, Kubernetes repeatedly restarts it while the agent runs, and the existing log attachment ends with the first instance. Preserve the failure exit code and wait for TERM on failure paths too, so the sidecar reports once and stays alive until shutdown.",
+      "suggestion": null
+    }
+  ]
+}

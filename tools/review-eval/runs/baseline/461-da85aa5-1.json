@@ -1,0 +1,32 @@
+{
+  "summary": "Found three defects in the startup and shutdown gates: the fetch-closure check can fail open, unit startup does not wait for the fetch proxy, and publisher failures bypass stay-until-TERM behavior. Build configuration and tests were reviewed by reading only; nothing was built or tested.",
+  "findings": [
+    {
+      "path": "spire-publisher/src/main/java/dev/codespire/publisher/FetchClosed.java",
+      "line": 49,
+      "endLine": 54,
+      "severity": "MAJOR",
+      "category": "SECURITY",
+      "message": "Every unsuccessful connection counts as a refusal, but Seal.SocketConnector also returns false for timeouts and other I/O errors. If connectivity to the proxy pod briefly drops during the close request and three probes, this check succeeds without stopping tinyproxy. When connectivity returns, the agent can reach the forge through the still-running fetch proxy, bypassing the intended isolation. Distinguish explicit connection refusals from timeouts and other failures, and count only refusals toward closure.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/UnitStart.java",
+      "line": 56,
+      "endLine": 58,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "awaitProxies returns after only the model and egress proxies start. The fetch-proxy container can still be starting or have failed while those two keep the pod running. create then starts the unit, whose seal checks only the model proxy, so the clone can hit an unopened fetch port and fail unnecessarily. Give the fetch proxy a startup probe on port 8889 and require it to pass before creating the unit pod; do not probe the close port.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-publisher/src/main/java/dev/codespire/publisher/ReadOnlyPublisherMain.java",
+      "line": 62,
+      "endLine": 64,
+      "severity": "MAJOR",
+      "category": "ERROR_HANDLING",
+      "message": "Stay mode halts immediately whenever run returns, but its exception handlers return 1 without waiting for TERM. For example, an invalid SPIRE_ARTIFACT_MAX_BYTES value causes the native sidecar to exit and repeatedly restart under restartPolicy Always, ending the attached log stream before the agent finishes. Preserve the failure exit code and wait for the TERM latch on failure paths too, then halt with that code.",
+      "suggestion": null
+    }
+  ]
+}

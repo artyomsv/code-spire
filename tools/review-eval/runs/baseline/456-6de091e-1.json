@@ -1,0 +1,4 @@
+{
+  "summary": "Reviewed the diff, relevant callers, target-branch rules, and tests. No defects or materially valuable improvements met the reporting threshold. Assessment was static; no builds or tests were run, and no files were modified.",
+  "findings": []
+}

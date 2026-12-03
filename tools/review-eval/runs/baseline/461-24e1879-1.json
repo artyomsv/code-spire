@@ -1,0 +1,23 @@
+{
+  "summary": "The review found two defects in the new publisher commands: the fetch-close check can falsely report success, and stay mode can exit before TERM on errors. Tests and build configuration were inspected; nothing was built or run.",
+  "findings": [
+    {
+      "path": "spire-publisher/src/main/java/dev/codespire/publisher/FetchClosed.java",
+      "line": 49,
+      "endLine": 54,
+      "severity": "MAJOR",
+      "category": "SECURITY",
+      "message": "Every failed connection counts as proof that the fetch proxy closed. Seal.SocketConnector also returns false for timeouts and resolution errors; a timeout only means the connection was not established within the limit ([Socket documentation](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/net/Socket.html#connect(java.net.SocketAddress,int))). If connectivity drops during the close request and three probes, this command exits successfully although the proxy never received the close. When connectivity returns, the agent can still reach the forge through it. Distinguish explicit connection refusal from inconclusive failures, count only refusals, and test that repeated timeouts never produce success.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-publisher/src/main/java/dev/codespire/publisher/ReadOnlyPublisherMain.java",
+      "line": 62,
+      "endLine": 64,
+      "severity": "MAJOR",
+      "category": "ERROR_HANDLING",
+      "message": "stay() halts immediately whenever run() returns, but its error handlers return 1 without waiting for TERM. For example, an invalid SPIRE_ARTIFACT_MAX_BYTES or an IOException listing the handoff directory exits while the agent is still running. The intended native sidecar uses restartPolicy Always, so Kubernetes restarts it, causing repeated failures and breaking the no-restart contract ([sidecar lifecycle](https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/#sidecar-containers-and-pod-lifecycle)). Preserve the failure exit code and wait for the TERM latch before halting on these paths; add a stay-mode failure test.",
+      "suggestion": null
+    }
+  ]
+}

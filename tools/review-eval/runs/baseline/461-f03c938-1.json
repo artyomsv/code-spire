@@ -1,0 +1,14 @@
+{
+  "summary": "Static review identified one startup timing defect that can interrupt cloning even when startup and clone durations remain within their configured limits. Builds and tests were not run, as requested.",
+  "findings": [
+    {
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/ProxyPod.java",
+      "line": 75,
+      "endLine": 76,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "The fetch proxy's shutdown timer starts while awaitProxies may still be waiting for the model proxy, but this budget covers only the subsequent unit startup, seal and clone. With defaults, 100 seconds waiting for the model proxy, 290 seconds starting the unit, 6 seconds sealing and a 290-second clone fit both worker wait limits, yet the fetch proxy closes at 660 seconds, interrupting the clone. Include the proxy-readiness window as well so slow startup does not prematurely fail an otherwise valid review.",
+      "suggestion": "        return config.initTimeout().toSeconds() + config.unitStartTimeout().multipliedBy(2).toSeconds()\n                + config.sealDeadline().toSeconds();"
+    }
+  ]
+}

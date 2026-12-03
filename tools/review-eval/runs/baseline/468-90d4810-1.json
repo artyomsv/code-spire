@@ -1,0 +1,4 @@
+{
+  "summary": "The diff adds the Progress wire contract, schema coverage, null-payload handling, and design documents. Progress persistence remains an explicit stub, and the described worker recovery and UI changes are not implemented here. No concrete defects were identified in the changed code. Tests and build configuration were inspected without execution.",
+  "findings": []
+}

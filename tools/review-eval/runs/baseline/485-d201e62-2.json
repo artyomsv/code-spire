@@ -1,0 +1,14 @@
+{
+  "summary": "Found one correctness defect: rate-limit feedback is not idempotent, so replaying a completed run's failure can rest a recovered seat again. Tests and build configuration were inspected only; nothing was executed.",
+  "findings": [
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/factory/SeatRestClaims.java",
+      "line": 42,
+      "endLine": 42,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "restOnce never calls claim(c, runId), leaving credential_feedback_at unset and updating the seat on every redelivery. Replaying CREDENTIAL_RATE_LIMITED after the vendor reset makes SeatLimitReset return null and starts a fresh default rest, refusing reviews on a recovered seat; replaying a headerless failure during its rest extends it. This violates .codespire's idempotent-message-handler rule and contradicts the two replay tests in SeatRestOncePerRunTest. Call the existing claim method before resting, in the same transaction, and return false when already claimed.",
+      "suggestion": "if (!claim(c, runId)) {\n    c.commit();\n    return false;\n}\nboolean rested = pool.markRateLimitedKeepingLonger(c, seat, until);"
+    }
+  ]
+}

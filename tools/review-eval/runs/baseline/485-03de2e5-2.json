@@ -1,0 +1,14 @@
+{
+  "summary": "Static review found a migration-version collision with the target branch that would prevent orchestrator startup after merge. Builds and tests were not run.",
+  "findings": [
+    {
+      "path": "spire-orchestrator/src/main/resources/db/migration/V125__seat_limits.sql",
+      "line": 1,
+      "endLine": 2,
+      "severity": "BLOCKER",
+      "category": "CORRECTNESS",
+      "message": "The target branch already contains V125__list_page_order.sql. Merging this migration creates two migrations with version 125, which Flyway rejects. Because the orchestrator enables migrate-at-start, the merged application cannot start. Rename this migration to V126__seat_limits.sql, the next unused version on the supplied target branch.",
+      "suggestion": null
+    }
+  ]
+}

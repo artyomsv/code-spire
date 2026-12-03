@@ -1,0 +1,14 @@
+{
+  "summary": "The URL fields and copy controls fit the existing components, but the generated URL is unusable on the Vite development dashboard because its webhook proxy is missing. Tests and build configuration were reviewed without executing them.",
+  "findings": [
+    {
+      "path": "spire-ui/src/components/SettingsWebhookRepos.tsx",
+      "line": 47,
+      "endLine": 49,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "Using the dashboard origin assumes every dashboard server proxies /webhooks, but spire-ui/vite.config.ts only proxies /gw, /wk and /api. When a reachable development dashboard's new Payload URL is copied into a self-hosted forge, deliveries hit Vite instead of the gateway and never trigger processing. Add '/webhooks': { target: gateway } to the Vite proxy configuration so the advertised URL works in development as it does behind nginx.",
+      "suggestion": null
+    }
+  ]
+}

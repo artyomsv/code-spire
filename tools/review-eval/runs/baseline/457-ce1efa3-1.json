@@ -1,0 +1,23 @@
+{
+  "summary": "Two correctness issues remain in reply-state handling: terminal harness outcomes can leave conversations permanently pending, and replayed comments can acquire false decline records. Tests and build configuration were reviewed without running builds or tests.",
+  "findings": [
+    {
+      "path": "spire-ui/src/components/ConversationDecline.tsx",
+      "line": 60,
+      "endLine": 60,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "The new pending set never consumes FollowUpFailed or FollowUpRefused. If harness reply A fails and a later reply B succeeds, B's answer removes only B, leaving A pending forever. Previously, the later answer cleared the conversation's responding indicator. Carry the triggering comment ID on harness failure/refusal events and handle those as endings here and in threadEventsOf, while excluding them from message counts.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-review-worker/src/main/java/dev/codespire/worker/pipeline/ReplyGate.java",
+      "line": 54,
+      "endLine": 58,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "The participant gate runs before checking whether this comment was already answered. If an unmentioned comment was answered in a one-human thread, another human subsequently joins, and the original AuthorReplied is redelivered, ReplyDispatch recreates its outstanding row and this gate emits MULTI_PARTY_NO_MENTION. FollowUpEndings then records and displays 'Not answered' for a comment that was answered. Check the existing posted receipt before applying the participant gate, using a read-only lookup so genuinely declined comments remain unclaimed.",
+      "suggestion": null
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "summary": "The change adds asynchronous sign-in handling, progress reporting, and worker-loss recovery. Two UI correctness issues remain: retries can trap users on a rejected name, and Docker progress falsely reports a passed network lock. Tests and build configuration were inspected without executing them.",
+  "findings": [
+    {
+      "path": "spire-ui/src/components/HarnessSubscriptionSignIn.tsx",
+      "line": 129,
+      "endLine": 129,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "If another credential takes the name while approval is pending, the backend ends the sign-in with harness_credential_label_taken. Start again now resubmits that same name, and the failed-state screen provides no name field, so every retry is refused despite instructing the user to pick another name. Restore access to the editable start form, at least for name collisions.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-ui/src/components/HarnessSignInSteps.tsx",
+      "line": 43,
+      "endLine": 43,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "Every Docker sign-in jumps from UNIT_CREATED to WAITING_FOR_CODE without performing a network seal check. Marking every earlier token as done therefore displays a checked 'Network lock holds' for a runtime that established no such protection. Render a runtime-appropriate step list so omitted security checks are not presented as successful.",
+      "suggestion": null
+    }
+  ]
+}

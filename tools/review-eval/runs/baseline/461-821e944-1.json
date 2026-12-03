@@ -1,0 +1,32 @@
+{
+  "summary": "Found three failure-path defects: fetch-close verification can accept a temporary network outage as closure, cancellation can skip cleanup after a bookkeeping error, and publisher failures bypass stay mode. Review was static; no builds or tests were run.",
+  "findings": [
+    {
+      "path": "spire-publisher/src/main/java/dev/codespire/publisher/FetchClosed.java",
+      "line": 49,
+      "endLine": 54,
+      "severity": "MAJOR",
+      "category": "SECURITY",
+      "message": "The connector returns false for timeouts and other connection errors as well as refusals, but every false result counts as proof of closure. If connectivity to the proxy drops during the close request and the next three probes, this returns success while tinyproxy remains alive. When connectivity recovers, the agent can reach the forge through it. Distinguish explicit connection refusals from inconclusive failures; timeouts and other transport errors must not advance the refusal count.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/KubernetesRunRuntime.java",
+      "line": 201,
+      "endLine": 204,
+      "severity": "MAJOR",
+      "category": "ERROR_HANDLING",
+      "message": "Cancellation stops at the first exception. For example, a refused ConfigMap read or update in markCancelled prevents either pod or any Secret from being deleted, even when those delete operations are permitted. The cancelled agent can continue spending and its credentials remain present. Attempt the cancellation mark first, but independently attempt attachment closure, both pod deletions, and every Secret deletion, then report accumulated failures.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-publisher/src/main/java/dev/codespire/publisher/ReadOnlyPublisherMain.java",
+      "line": 62,
+      "endLine": 64,
+      "severity": "MINOR",
+      "category": "ERROR_HANDLING",
+      "message": "Only the successful publisher path waits for TERM. If run returns 1—for example because SPIRE_ARTIFACT_MAX_BYTES is malformed—stay immediately halts the JVM. UnitPod configures this container with restartPolicy Always, so it repeatedly restarts while the agent runs and breaks the log attachment's continuity. Preserve the failure exit code and wait for TERM before halting on failure paths too.",
+      "suggestion": null
+    }
+  ]
+}

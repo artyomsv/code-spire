@@ -1,0 +1,32 @@
+{
+  "summary": "Found a dead-letter recovery gap for the new event and two defects in conversation pending-state tracking. The diff, callers, migration and tests were reviewed without running builds or tests.",
+  "findings": [
+    {
+      "path": "spire-review-worker/src/main/java/dev/codespire/worker/pipeline/ReplyGate.java",
+      "line": 65,
+      "endLine": 65,
+      "severity": "MAJOR",
+      "category": "ERROR_HANDLING",
+      "message": "FollowUpDeclined is emitted on cs.results but is missing from DlqTopics.RESULT_EVENT_TYPES. If its handler encounters a database failure, DlqConsumer records cs.commands as its replay destination. Replaying then sends the event to the worker's ActionCommand deserializer instead of ResultSaga, so the decline cannot be recovered and the answering mark remains outstanding. Add FollowUpDeclined to the result-topic mapping and its routing test.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-ui/src/components/ConversationDecline.tsx",
+      "line": 56,
+      "endLine": 57,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "The new per-comment waiting set never ends replies that receive FollowUpFailed, FollowUpRefused or a turn-cap decision. For example, after harness reply A fails and a later reply B is successfully answered, A remains in waiting forever; the previous last-turn check cleared the indicator when B's answer arrived. Record comment-keyed terminal outcomes for these paths and consume them here without counting them as conversation messages, otherwise the thread permanently shows 'responding…' despite no outstanding work.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-ui/src/render.tsx",
+      "line": 741,
+      "endLine": 741,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "Removing the opener also removes it from pending-reply tracking. In a general discussion, if opener A is still being answered by a harness run and reply B is declined, afterOpener contains only B and its decline. The panel consequently hides 'responding…' and displays 'Not answered' while A is still outstanding. Use the full thread history to compute pending state and decline-note visibility; exclude the opener only from the displayed reply count and messages.",
+      "suggestion": null
+    }
+  ]
+}

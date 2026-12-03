@@ -1,0 +1,14 @@
+{
+  "summary": "Found one concrete error-handling defect in the Kubernetes proxy-log reader. The route propagation and builder refactor revealed no additional actionable defects. Tests and build configuration were inspected, not executed.",
+  "findings": [
+    {
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/ProxyRecords.java",
+      "line": 60,
+      "endLine": 60,
+      "severity": "MAJOR",
+      "category": "ERROR_HANDLING",
+      "message": "This condition requires the status code to equal 404 and simultaneously differ from 404, so the missing-pod branch never runs. After cancellation deletes the proxy pod, egressOf and modelProxyOf throw RuntimeCallFailedException instead of returning empty records. This violates their documented contract, produces misleading worker warnings, and contradicts aMissingProxyPodIsNoRecord and afterCancelThereIsNoRecordAndNoError. Remove the contradictory second comparison.",
+      "suggestion": "            if (refused.getCode() == HttpURLConnection.HTTP_NOT_FOUND) {"
+    }
+  ]
+}

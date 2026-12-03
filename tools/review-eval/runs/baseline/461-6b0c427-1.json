@@ -1,0 +1,23 @@
+{
+  "summary": "Found two defects in the new lifecycle helpers: fetch closure can falsely succeed during a network failure, and publisher failures bypass stay-until-TERM behavior. Reviewed the diff, surrounding code, callers, and tests without building or running tests.",
+  "findings": [
+    {
+      "path": "spire-publisher/src/main/java/dev/codespire/publisher/FetchClosed.java",
+      "line": 49,
+      "endLine": 54,
+      "severity": "MAJOR",
+      "category": "SECURITY",
+      "message": "Every failed connection counts as a refusal, but Seal.SocketConnector also returns false for timeouts and other connection errors. If a temporary network interruption drops the close request and the next three probes, this command exits successfully while the fetch proxy remains running. When connectivity returns, the agent can reach the forge through that proxy, defeating the isolation check. Distinguish explicit connection refusals from timeouts and other errors, and count only refusals toward closure.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-publisher/src/main/java/dev/codespire/publisher/ReadOnlyPublisherMain.java",
+      "line": 62,
+      "endLine": 64,
+      "severity": "MAJOR",
+      "category": "ERROR_HANDLING",
+      "message": "stay() halts immediately when run() returns an error, without waiting for TERM. For example, an invalid SPIRE_ARTIFACT_MAX_BYTES or an IOException listing the handoff directory returns 1 through the existing catch block. A native sidecar with restartPolicy Always is then restarted while the agent continues, causing repeated failures and interrupting the publisher log stream. [Kubernetes documents this independent sidecar lifecycle](https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/). Preserve the failure exit code and wait for the TERM latch on error paths too; add a test that triggers an error while the latch remains pending.",
+      "suggestion": null
+    }
+  ]
+}

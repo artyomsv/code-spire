@@ -1,0 +1,23 @@
+{
+  "summary": "Two reply-state defects remain: terminal failures can leave conversations permanently pending, and replaying an answered comment can incorrectly record it as declined. Tests and build configuration were inspected; no builds or tests were run.",
+  "findings": [
+    {
+      "path": "spire-ui/src/components/ConversationDecline.tsx",
+      "line": 60,
+      "endLine": 60,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "The new pending set never consumes FollowUpFailed or FollowUpRefused. If harness reply A fails and a later reply B in the same thread succeeds, A remains pending forever, so the conversation still shows “responding…” although the backend has cleared both marks. Previously B's answer cleared that indicator. Include these terminal events in threadEventsOf, persist their triggering comment IDs, and consume their matching pending replies without counting them as messages.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-review-worker/src/main/java/dev/codespire/worker/pipeline/ReplyGate.java",
+      "line": 54,
+      "endLine": 58,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "The participant check runs before the already-answered check. If an unmentioned comment was answered, another human subsequently joins, and the original AuthorReplied is redelivered, ReplyDispatch recreates its mark and this gate emits MULTI_PARTY_NO_MENTION. FollowUpEndings then records a false decline and the UI says “Not answered” for an answered comment. This violates the repository's redelivery rule. Check the existing posted receipt before emitting a scope decline, using a read-only lookup so genuinely declined comments remain unclaimed.",
+      "suggestion": null
+    }
+  ]
+}

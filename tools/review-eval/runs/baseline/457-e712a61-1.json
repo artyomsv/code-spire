@@ -1,0 +1,32 @@
+{
+  "summary": "The new decline event handles the worker’s quiet exits, but overlapping replies and redelivery still produce incorrect or stale dashboard state. Three defects are identified below. Tests and build configuration were inspected; nothing was built or executed.",
+  "findings": [
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/readmodel/AnsweringMarks.java",
+      "line": 28,
+      "endLine": 29,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "The single answering_comment slot loses outstanding replies. If harness reply A is running, reply B replaces its mark, and B is declined, this UPDATE clears answering even though A is still running. Track outstanding replies separately by comment ID, remove only the finished reply, and clear answering only when none remain. Add coverage where B finishes before A.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/pipeline/FollowUpEndings.java",
+      "line": 42,
+      "endLine": 44,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "Every redelivered decline appends another history entry, even when its answering mark was already cleared. A restart before acknowledgement duplicates the line; a delayed replay after a later answer also makes DeclinedNote incorrectly show the thread as unanswered. This violates .codespire’s requirement that message handlers be safe to run twice. Deduplicate by triggering comment with a durable receipt, committing the receipt, history entry and reply completion in one transaction.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/readmodel/AnsweringMarks.java",
+      "line": 49,
+      "endLine": 50,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "A decline can change the conversation without triggering a dashboard refresh. If reply B has replaced A’s mark before A’s decline arrives, FollowUpEndings appends A’s decline, but this UPDATE affects zero rows and skips touch(). ReviewDetail refreshes only when the summary’s updatedAt changes, so A keeps showing 'responding…' until unrelated activity occurs. Broadcast after a newly recorded decline even when the review’s answering flag stays unchanged.",
+      "suggestion": null
+    }
+  ]
+}

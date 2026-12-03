@@ -1,0 +1,14 @@
+{
+  "summary": "The head and round guards cover normal delivery, but interrupted label attempts can bypass the promised once-per-run protection. Tests and build configuration were inspected without running builds or tests.",
+  "findings": [
+    {
+      "path": "spire-review-worker/src/main/java/dev/codespire/worker/pipeline/ChecksFailedLabel.java",
+      "line": 66,
+      "endLine": 66,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "The forge write happens before its outcome is stored, while CommentIdempotencyStore.claim explicitly reclaims rows whose posted_ref is NULL. If the worker crashes after setting the label but before markPosted, redelivery calls the forge again. Any review: label installed meanwhile is removed, even though this skipped run already labelled once; preserving the unfinished receipt across Re-run does not prevent this. This violates .codespire's redelivery rule. Use an atomic, non-reclaimable attempt claim specifically for CI-failed labels before calling the forge, and report an interrupted attempt as uncertain without repeating the write.",
+      "suggestion": null
+    }
+  ]
+}

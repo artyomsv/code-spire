@@ -1,0 +1,23 @@
+{
+  "summary": "Static review identified two defects in the Kubernetes runtime: the fetch-proxy shutdown gate can pass during a network outage, and cancellation can skip all cleanup when marking the anchor fails. Tests and build configuration were inspected; nothing was built, tested, installed, or edited.",
+  "findings": [
+    {
+      "path": "spire-publisher/src/main/java/dev/codespire/publisher/FetchClosed.java",
+      "line": 49,
+      "endLine": 54,
+      "severity": "MAJOR",
+      "category": "SECURITY",
+      "message": "The connector returns false for timeouts and other connection errors as well as refusals, but every false result counts as proof that the fetch proxy stopped. If connectivity drops during the close request and subsequent probes, this gate succeeds while the proxy remains running. When connectivity recovers, the agent can reach the forge through the still-allowed fetch port, defeating its network isolation. Distinguish explicit connection refusals from inconclusive failures, count only refusals, and fail closed when shutdown cannot be established before the deadline.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/KubernetesRunRuntime.java",
+      "line": 220,
+      "endLine": 223,
+      "severity": "MAJOR",
+      "category": "ERROR_HANDLING",
+      "message": "A failed anchor read or patch in markCancelled aborts cancellation before either pod or any Secret is deleted. For an already-running review, even a transient failure leaves the agent and credential-bearing proxy running until their deadlines: RunControlListener logs the exception without retrying. Keep the cancellation mark first, but retain its failure and independently attempt attachment closure, both pod deletions, and every Secret deletion before reporting accumulated errors.",
+      "suggestion": null
+    }
+  ]
+}

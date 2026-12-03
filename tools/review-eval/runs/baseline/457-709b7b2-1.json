@@ -1,0 +1,32 @@
+{
+  "summary": "Found one recovery-path defect and two conversation-status defects. The new decline event cannot be replayed correctly from the dead-letter queue, and the UI can both hide outstanding work and retain completed work as pending. Tests and build configuration were inspected; nothing was executed.",
+  "findings": [
+    {
+      "path": "spire-contract/src/main/java/dev/codespire/contract/event/IntegrationEvent.java",
+      "line": 414,
+      "endLine": 415,
+      "severity": "MAJOR",
+      "category": "ERROR_HANDLING",
+      "message": "FollowUpDeclined is missing from DlqTopics.RESULT_EVENT_TYPES. If handling a decline fails, DlqConsumer records its destination as the default cs.commands. Replaying then sends this integration event to the worker's command deserializer, which drops it, while the entry is marked replayed. The outstanding reply remains uncleared. Register FollowUpDeclined as a cs.results event and add a routing assertion.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-ui/src/components/ConversationDecline.tsx",
+      "line": 59,
+      "endLine": 60,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "The per-comment pending set never consumes FollowUpFailed or FollowUpRefused. If harness reply A fails and a later reply B succeeds, A remains pending forever: B's answer now removes only B, whereas the previous last-turn check cleared the indicator. Persist the triggering comment ID on those terminal events and include them in pending-state processing, while excluding them from message counts.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-ui/src/render.tsx",
+      "line": 741,
+      "endLine": 741,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "Removing the opener also removes it from pending-reply tracking. When opening request A is still running, request B arrives, and B is declined, FindingConversation receives only B and its decline. It hides 'responding…' and displays 'Not answered' although A remains outstanding. Calculate pending state from the complete thread history; omit the opener only from the displayed messages and reply count.",
+      "suggestion": null
+    }
+  ]
+}

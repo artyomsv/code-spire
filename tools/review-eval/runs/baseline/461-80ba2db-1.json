@@ -1,0 +1,32 @@
+{
+  "summary": "Found three defects in fetch-proxy isolation, startup ordering, and cancellation cleanup. Tests and build configuration were inspected; no builds, tests, or installations were run.",
+  "findings": [
+    {
+      "path": "spire-publisher/src/main/java/dev/codespire/publisher/FetchClosed.java",
+      "line": 49,
+      "endLine": 54,
+      "severity": "MAJOR",
+      "category": "SECURITY",
+      "message": "The connector returns false for timeouts and other I/O failures, so these are counted as connection refusals. If connectivity drops during the close request and the next three probes, this check succeeds while the fetch proxy remains running. When connectivity returns, the agent can reach the forge through that proxy. Distinguish explicit connection refusal from timeout/error, and count only explicit refusals toward closure.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/UnitStart.java",
+      "line": 56,
+      "endLine": 58,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "The startup gate waits for the model and egress proxies but never checks the fetch proxy. If its container starts slowly or is still waiting for configuration, the unit proceeds to cloning against a port that is not listening, failing an otherwise valid review. Add a TCP startup probe to the fetch proxy and require it to pass before creating the unit pod.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/KubernetesRunRuntime.java",
+      "line": 207,
+      "endLine": 210,
+      "severity": "MAJOR",
+      "category": "ERROR_HANDLING",
+      "message": "Cancellation stops at the first API failure. For example, a failed anchor read or annotation update prevents either pod or any Secret from being deleted, even when those deletes remain available. Likewise, one failed pod deletion skips all remaining cleanup, leaving cancelled compute and credentials alive. Preserve errors while independently attempting the anchor mark, attachment closure, both pod deletions, and every Secret deletion; report failures after cleanup.",
+      "suggestion": null
+    }
+  ]
+}

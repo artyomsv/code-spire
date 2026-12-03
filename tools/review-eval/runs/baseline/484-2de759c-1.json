@@ -1,0 +1,4 @@
+{
+  "summary": "Reviewed the pagination queries, API callers, live updates, URL state, migrations, and test changes against the target-branch rules. No high-confidence defects or materially valuable improvements identified. Builds and tests were not run, as requested.",
+  "findings": []
+}

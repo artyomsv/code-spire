@@ -1,0 +1,14 @@
+{
+  "summary": "The Kubernetes creation path bypasses the error sanitization already used for API reads, allowing raw server responses into persisted run details. Tests and build configuration were reviewed statically; no builds or tests were run.",
+  "findings": [
+    {
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/KubernetesRunRuntime.java",
+      "line": 106,
+      "endLine": 106,
+      "severity": "MAJOR",
+      "category": "SECURITY",
+      "message": "Failed object creates rethrow raw KubernetesClientException messages, which RunFailures.ofCreateFailure copies into stored, user-visible failure details. For example, an admission rejection that quotes a Secret's base64 data exposes that value: SecretScrub handles plaintext and Basic-auth encodings, not Kubernetes Secret encodings. This violates the repository's prohibition on credential-bearing error messages and bypasses ApiServerFault. Convert API creation failures, including anchor creation outside this try block, into UnitNotStartedException using ApiServerFault.describe; preserve cleanup and the existing no-adoption behavior for anchor conflicts.",
+      "suggestion": null
+    }
+  ]
+}

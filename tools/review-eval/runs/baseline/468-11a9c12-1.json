@@ -1,0 +1,23 @@
+{
+  "summary": "The runtime progress and failure APIs are added, but their production consumers remain incomplete: progress never reaches the screen, and owned startup failures are still discarded. Tests and build configuration were reviewed without executing builds or tests.",
+  "findings": [
+    {
+      "path": "spire-run-worker/src/main/java/dev/codespire/runworker/HarnessSignInWorker.java",
+      "line": 163,
+      "endLine": 163,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "The empty callback discards every runtime step, so a cold image pull still leaves the operator seeing only the existing starting message. The receiving HarnessSignIns.progress method is also empty, and the view exposes no steps. Complete the progress path by publishing Progress from this callback, persisting it with monotonic and terminal-state guards, and exposing it to the sign-in screen.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/KubernetesSignInRuntime.java",
+      "line": 243,
+      "endLine": 250,
+      "severity": "MAJOR",
+      "category": "ERROR_HANDLING",
+      "message": "The new SignInStartFailed exceptions have no corresponding worker handler. An image-pull or seal failure still enters HarnessSignInWorker's generic catch, which drops it and allows repeated starts until the six-minute not-started deadline. This change also removes the actionable log detail because SignInStartFailure.reasonOf does not recognize the new exception type. Catch SignInStartFailed before RuntimeException in the worker and publish Failed with its reason and sanitized detail; preserve that detail in logging as well.",
+      "suggestion": null
+    }
+  ]
+}

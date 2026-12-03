@@ -1,0 +1,14 @@
+{
+  "summary": "The Kubernetes runtime’s eviction handling misclassifies infrastructure loss as an agent failure, affecting diagnostics and retry behavior. Build configuration and tests were reviewed without execution.",
+  "findings": [
+    {
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/UnitOutcome.java",
+      "line": 65,
+      "endLine": 66,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "Handle Evicted before interpreting the agent’s exit code. Kubernetes marks node-pressure evictions Failed ([documentation](https://kubernetes.io/docs/concepts/scheduling-eviction/node-pressure-eviction/)), so an evicted unit with agent exit 137 reaches this salvaged return. For a Codex run that already emitted output, RunLauncher consequently reports non-retryable AGENT_FAILED instead of retryable SANDBOX_LOST, and loses the eviction reason. Map an evicted unit to the lost-sandbox outcome, preserve its reason, and add a Failed/Evicted unit regression test.",
+      "suggestion": null
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+{
+  "summary": "Reviewed the diff, surrounding code and callers, target-branch rules, tests, build configuration, and deployment changes. No high-confidence defects or materially valuable improvements identified. Builds and tests were inspected but not executed.",
+  "findings": []
+}

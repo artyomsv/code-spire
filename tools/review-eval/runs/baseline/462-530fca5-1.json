@@ -1,0 +1,14 @@
+{
+  "summary": "The route-specific credential reporting and builder refactoring show no concrete production defect. One refactored test loses its deployment-image regression coverage. Builds and tests were inspected but not run.",
+  "findings": [
+    {
+      "path": "spire-run-worker/src/test/java/dev/codespire/runworker/HeldRunUnitBuilderTest.java",
+      "line": 71,
+      "endLine": 71,
+      "severity": "MINOR",
+      "category": "TEST_COVERAGE",
+      "message": "The test still changes builder.publisherImage, but publication now runs through successors, whose publisherImage retains TEST-original-publisher. Consequently, replacing the retained publisher image with the current configured image in HeldUnitSuccessors.publication would still pass this test. Set successors.publisherImage to TEST-new-deployment-image so the test continues to protect publication across deployment changes, as required by .codespire's discriminating-test rule.",
+      "suggestion": "        var original=command(\"TEST-run\",null);var held=builder.builtHeld(original,new CodexAdapter()).unit();successors.publisherImage=\"TEST-new-deployment-image\";"
+    }
+  ]
+}

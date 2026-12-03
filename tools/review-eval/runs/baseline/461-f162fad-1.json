@@ -1,0 +1,14 @@
+{
+  "summary": "Found one security defect in the proxy pod’s isolation check: losing the worker canary can permit credential-bearing proxies to start without network isolation. Tests and build configuration were inspected; no builds or tests were run.",
+  "findings": [
+    {
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/ProxyPod.java",
+      "line": 81,
+      "endLine": 81,
+      "severity": "MAJOR",
+      "category": "SECURITY",
+      "message": "By default, P’s only canary is the creating worker’s listener. If that worker dies while P is pending or sealing on a cluster without policy enforcement, canary connections fail while DNS still answers, so the seal passes. The model proxy then starts with the real credential and accepts unauthenticated requests from other pods until cleanup or its deadline. Use a worker-independent denied canary, verify its liveness separately, and refuse credential-bearing startup when that proof is unavailable.",
+      "suggestion": null
+    }
+  ]
+}

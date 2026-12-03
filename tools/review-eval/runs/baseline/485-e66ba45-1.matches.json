@@ -1,0 +1,11 @@
+{
+  "matched": [
+    {
+      "issueId": "I5",
+      "findingIndex": 0
+    }
+  ],
+  "rejectedFindingIndexes": [
+    2
+  ]
+}

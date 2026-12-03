@@ -1,0 +1,23 @@
+{
+  "summary": "The change adds encrypted courier delivery and Kubernetes sign-in lifecycle management. Two reliability defects remain: transient result-read failures discard completed sign-ins, and startup does not count resource creation against its timeout. Tests and build configuration were reviewed without execution.",
+  "findings": [
+    {
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/SignInWatch.java",
+      "line": 110,
+      "endLine": 111,
+      "severity": "MAJOR",
+      "category": "ERROR_HANDLING",
+      "message": "A transient failure in the courier log read or either pod-status read immediately escapes result(). For example, a broken log stream after the operator successfully approves causes HarnessSignInWorker's finally block to destroy the pod and forget its private key, permanently discarding the completed sign-in. Retry transient API and stream failures across all three reads within one shared COURIER_WAIT deadline; permanent refusals should still fail immediately.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/KubernetesSignInRuntime.java",
+      "line": 106,
+      "endLine": 106,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "The full startWithin budget is passed to awaitSignIn after key generation and both resource creates, which starts a fresh timer. With 60 seconds remaining and 20 seconds spent creating resources, startup can wait 80 seconds before cleanup, keeping the pod and worker occupied after the dashboard's prompt deadline. Measure elapsed time from entry to start(), pass only the remaining budget, and use the existing UID-based cleanup when creation exhausts it.",
+      "suggestion": null
+    }
+  ]
+}

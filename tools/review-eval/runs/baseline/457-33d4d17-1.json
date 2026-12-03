@@ -1,0 +1,32 @@
+{
+  "summary": "The reply-tracking changes leave three correctness gaps involving live updates, redelivery, and overlapping replies in one thread. Tests and build configuration were reviewed without executing builds or tests.",
+  "findings": [
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/readmodel/AnsweringMarks.java",
+      "line": 56,
+      "endLine": 57,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "write() returns only the number of answering flags flipped. If replies A and B are outstanding and B is declined or fails, removing B leaves answering=true and returns zero, so no dashboard update is sent. appendEvent() does not broadcast either, and ReviewDetail refreshes only when the summary's updatedAt changes. B therefore remains visibly pending until unrelated activity occurs, potentially indefinitely if A stalls. Track whether a reply row was removed and broadcast after that change even when answering stays true.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/pipeline/FollowUpEndings.java",
+      "line": 56,
+      "endLine": 58,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "Every redelivered decline appends another history entry before checking whether its reply is still outstanding. Replaying A's decline after a newer reply or answer puts an obsolete decline at the end of the conversation, making the UI report 'Not answered' for newer activity. This violates the repository's rule that message handlers must be safe to run twice. Append the decline only when its outstanding row is removed, with both operations in the same transaction so an insertion failure cannot lose the ending.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-ui/src/components/FindingConversation.tsx",
+      "line": 55,
+      "endLine": 56,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "The latest event cannot determine whether all replies in a thread have ended. For the valid sequence AuthorReplied(A), AuthorReplied(B), FollowUpDeclined(A), this returns false and displays a decline note while B is still awaiting an answer. The backend preserves B's outstanding mark, so the conversation contradicts the review header. Persist and expose the triggering comment ID on conversation events, then match each decline or answer to its own reply and retain the pending indicator while another reply remains outstanding.",
+      "suggestion": null
+    }
+  ]
+}
