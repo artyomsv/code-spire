@@ -1,0 +1,14 @@
+{
+  "summary": "The change adds CI-failure labels, stale-head checks, preserved receipts, and failure reporting. One recovery gap undermines the promised at-most-once label write. Tests and build configuration were inspected without execution.",
+  "findings": [
+    {
+      "path": "spire-review-worker/src/main/java/dev/codespire/worker/pipeline/ChecksFailedLabel.java",
+      "line": 56,
+      "endLine": 56,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "CommentIdempotencyStore.claim reclaims existing rows whose posted_ref is NULL. If the worker crashes after setting the label but before markPosted, redelivery therefore writes the label again. A different review label applied while the worker was down is then removed, even though the per-run receipt survived. This violates the promised at-most-once behavior and .codespire's redelivery rule. Add a non-reclaimable per-run attempt claim before the forge call; an unfinished attempt should report an unknown/failed outcome without repeating the write.",
+      "suggestion": null
+    }
+  ]
+}

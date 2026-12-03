@@ -1,0 +1,32 @@
+{
+  "summary": "The automatic seat-rest path has two correctness defects involving replayed results and overlapping limits. The new attention action also links to a missing page. Tests and build configuration were inspected; nothing was built or run.",
+  "findings": [
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/factory/RunCredentialFeedback.java",
+      "line": 80,
+      "endLine": 80,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "Every redelivery rests the seat again. RunResultSaga calls this even when the projection ignores an already-terminal run. Replaying a failure after its vendor reset makes SeatLimitReset return null, so markRateLimited starts another default 900-second rest and refuses reviews on a recovered seat. This violates the repository's idempotent-handler rule. Persist a per-run claim atomically with the rest update so each failure can rest its seat only once.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/factory/RunCredentialFeedback.java",
+      "line": 127,
+      "endLine": 127,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "The automatic feedback calls markRateLimited, which unconditionally replaces rate_limited_until. If one concurrent run records a weekly reset and another subsequently reports a 429 without reset headers, the latter replaces that rest with the 900-second default. The selector then hands out the still-exhausted seat prematurely. Use an atomic update that preserves the later of the existing rest and the newly calculated deadline for automatic feedback.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/attention/RunAttentionRows.java",
+      "line": 133,
+      "endLine": 133,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "The new attention action navigates to /usage, but this head contains neither that route in App.tsx nor the Usage and limits page. Clicking the warning therefore opens an unmatched route, and the new work-item message also directs users to an unavailable screen. Add the intended page and route before exposing this action.",
+      "suggestion": null
+    }
+  ]
+}

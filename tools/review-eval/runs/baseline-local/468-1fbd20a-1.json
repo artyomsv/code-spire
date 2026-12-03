@@ -1,0 +1,14 @@
+{
+  "summary": "The diff adds only design and planning documents; runtime behavior is unchanged. One inconsistency in the specified progress ordering would prevent the planned saving step from appearing. Builds and tests were not run.",
+  "findings": [
+    {
+      "path": "docs/superpowers/plans/2026-12-01-m5-signin-progress-recovery.md",
+      "line": 102,
+      "endLine": 102,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "Placing WAITING_FOR_APPROVAL last puts it after COLLECTING, which Task 1 already includes. Once an approval heartbeat is stored, the required monotonic guard would reject the subsequent COLLECTING event, leaving the screen showing 'Waiting for you to approve the code' while the credential is being collected. Specify WAITING_FOR_CODE → WAITING_FOR_APPROVAL → COLLECTING, matching Task 6, and test that transition.",
+      "suggestion": null
+    }
+  ]
+}

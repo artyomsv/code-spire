@@ -1,0 +1,4 @@
+{
+  "summary": "Reviewed all changed hunks, affected methods and callers, target-branch rules, migrations, and tests. No sufficiently substantiated defects or materially valuable improvements were identified. Builds and tests were inspected but not executed.",
+  "findings": []
+}

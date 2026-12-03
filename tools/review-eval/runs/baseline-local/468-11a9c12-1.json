@@ -1,0 +1,23 @@
+{
+  "summary": "The runtime callbacks and wire contract are added, but progress never reaches the operator, and the new startup exception loses diagnostics that were previously logged. Tests and build configuration were reviewed without executing them.",
+  "findings": [
+    {
+      "path": "spire-run-worker/src/main/java/dev/codespire/runworker/HarnessSignInWorker.java",
+      "line": 163,
+      "endLine": 163,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "The only production caller discards every progress callback. During a cold image pull or network-seal check, no Progress event is emitted, so the operator still sees only the original starting message. HarnessSignIns.progress is also empty, and the view/UI expose no steps. Complete the progress path by publishing the callbacks, persisting monotonic progress for open sign-ins, and exposing it to the screen.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-runtime/src/main/java/dev/codespire/runtime/SignInStartFailed.java",
+      "line": 13,
+      "endLine": 13,
+      "severity": "MINOR",
+      "category": "ERROR_HANDLING",
+      "message": "Replacing RuntimeCallFailedException with this unrelated exception removes existing startup diagnostics. HarnessSignInWorker still catches and drops it, while SignInStartFailure.reasonOf only accepts RuntimeCallFailedException and UnsupportedOperationException. An image-pull failure, failed seal, or policy-creation refusal now logs only SignInStartFailed, losing the reason needed to diagnose it. Update the worker's exception handling to report owned failures by reason and allow this sanitized exception through the logging helper; cover it in SignInStartFailureTest.",
+      "suggestion": null
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "summary": "The new label path has a replay-safety defect: dashboard Re-run deletes the receipt protecting a skipped run, allowing an older command to overwrite a newer verdict. Review was static; no builds or tests were run.",
+  "findings": [
+    {
+      "path": "spire-review-worker/src/main/java/dev/codespire/worker/pipeline/ChecksFailedLabel.java",
+      "line": 54,
+      "endLine": 54,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "This receipt does not survive dashboard Re-run: ReviewRerunService calls clearWorkerIdempotency, which deletes every worker claim for the review, including LABEL_CI_FAILED#<round>. If labeling succeeds but publishing its result fails, the command enters the DLQ. After CI turns green and a Re-run approves the same commit, replaying that command finds no receipt, passes the unchanged-head check, and replaces review: approved with review: ci-failed. No concurrent write is required. Preserve these round-specific receipts during Re-run cleanup and add a cleanup-then-replay regression test. This violates the .codespire reliability rule against redelivery overwriting newer state.",
+      "suggestion": null
+    }
+  ]
+}

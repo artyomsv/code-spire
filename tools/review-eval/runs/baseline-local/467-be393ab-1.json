@@ -1,0 +1,23 @@
+{
+  "summary": "The change adds Kubernetes sign-in pods and encrypted credential delivery. Two reliability gaps remain: transient result-read failures discard completed sign-ins, and startup excludes creation time from its deadline. Tests and build configuration were inspected; nothing was executed.",
+  "findings": [
+    {
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/SignInWatch.java",
+      "line": 110,
+      "endLine": 111,
+      "severity": "MAJOR",
+      "category": "ERROR_HANDLING",
+      "message": "A transient failure while reading the courier log or either surrounding pod status immediately escapes result collection. For example, a broken log stream after successful approval causes HarnessSignInWorker's finally block to destroy the pod and discard its private key, losing the completed sign-in and forcing the operator to repeat it. Retry transient pod/log failures within one shared COURIER_WAIT deadline, while keeping permanent refusals final.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/KubernetesSignInRuntime.java",
+      "line": 105,
+      "endLine": 106,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "The full startWithin budget is passed to awaitSignIn after key generation and both API creates have already consumed time. With 30 seconds remaining and creates taking 20 seconds, the runtime can wait until 50 seconds after invocation, keeping a pod and worker occupied beyond the prompt deadline even though the caller will discard its code. Measure elapsed time from start entry, pass only the remaining budget, and use the existing cleanup path immediately when that budget is exhausted.",
+      "suggestion": null
+    }
+  ]
+}

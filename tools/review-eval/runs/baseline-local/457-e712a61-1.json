@@ -1,0 +1,41 @@
+{
+  "summary": "The decline event covers the worker’s quiet exits, but overlapping replies and redelivery can still produce incorrect responding indicators and conversation history. Some recorded endings also fail to reach live clients. Tests and build configuration were inspected; nothing was built or run.",
+  "findings": [
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/readmodel/AnsweringMarks.java",
+      "line": 25,
+      "endLine": 29,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "Starting reply B overwrites the only record of outstanding reply A. If A is running on a harness and B is declined during preparation, finish(B) clears answering even though A is still running. The comparison protects only the opposite completion order. Track outstanding replies separately and clear answering only when none remain; cover B finishing before A.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/pipeline/FollowUpEndings.java",
+      "line": 42,
+      "endLine": 44,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "Every delivery appends a decline before checking whether that reply is still outstanding. Replaying an earlier decline after a later exchange therefore adds a new terminal conversation event, making an answered or pending thread display “Not answered.” This violates the repository’s idempotent-handler rule. Deduplicate by review, thread and triggering comment, and commit the receipt, history entry and mark update atomically.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-ui/src/components/FindingConversation.tsx",
+      "line": 55,
+      "endLine": 56,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "A decline ends the entire thread’s wait based solely on arrival order. For AuthorReplied(A), AuthorReplied(B), FollowUpDeclined(A), this returns false although B still awaits an answer; DeclinedNote also presents A’s reason as the latest reply’s outcome. Persist and expose the triggering comment ID on conversation events, then match declines to their own replies when deriving pending state.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/readmodel/AnsweringMarks.java",
+      "line": 49,
+      "endLine": 50,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "Broadcasting only when the flag changes loses live updates for endings belonging to an older reply. If B owns the mark when A is declined or its harness fails, the caller appends A’s history entry but this UPDATE matches nothing. appendEvent does not broadcast, and ReviewDetail reloads only when summary.updatedAt changes, so A’s ending stays invisible until unrelated activity or a reload. Touch the review whenever an ending is newly recorded, even if another reply keeps answering set.",
+      "suggestion": null
+    }
+  ]
+}

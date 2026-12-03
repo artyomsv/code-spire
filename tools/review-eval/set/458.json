@@ -1,0 +1,116 @@
+{
+  "pr": 458,
+  "baseRefName": "master",
+  "base": "664c28642f259afa67a6350f3a7115aecd628a6b",
+  "mergedHead": "69998b25a6d2f62fa569a72373abe80b1d4e5418",
+  "heads": [
+    "44330a19c6c92a9ce5aa1f6bd95654f733df5c42",
+    "91873daf81146100a4028c251c72705266db26b9"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "bot": "beaver",
+      "path": "spire-review-worker/src/main/java/dev/codespire/worker/pipeline/ChecksFailedLabel.java",
+      "line": 54,
+      "commit": "44330a19c6c92a9ce5aa1f6bd95654f733df5c42",
+      "severity": "HIGH",
+      "title": "Preserve completed ci-failed receipts across a dashboard Re-run",
+      "label": "rejected",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/458#discussion_r4715093609"
+    },
+    {
+      "id": "F2",
+      "bot": "beaver",
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/pipeline/ResultSaga.java",
+      "line": 454,
+      "commit": "44330a19c6c92a9ce5aa1f6bd95654f733df5c42",
+      "severity": "HIGH",
+      "title": "Extract result handlers instead of growing the oversized method",
+      "label": "rejected",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/458#discussion_r4715093614"
+    },
+    {
+      "id": "F3",
+      "bot": "beaver",
+      "path": "CLAUDE.md",
+      "line": 264,
+      "commit": "44330a19c6c92a9ce5aa1f6bd95654f733df5c42",
+      "severity": "HIGH",
+      "title": "Update the data model for skipped-run labels and receipts",
+      "label": "rejected",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/458#discussion_r4715093617"
+    },
+    {
+      "id": "F4",
+      "bot": "beaver",
+      "path": "spire-review-worker/src/main/java/dev/codespire/worker/pipeline/ChecksFailedLabel.java",
+      "line": 85,
+      "commit": "44330a19c6c92a9ce5aa1f6bd95654f733df5c42",
+      "severity": "MEDIUM",
+      "title": "Sanitize label failures before logging or publishing them",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/458#discussion_r4715093622"
+    },
+    {
+      "id": "F5",
+      "bot": "beaver",
+      "path": "spire-review-worker/src/main/java/dev/codespire/worker/pipeline/ChecksFailedLabel.java",
+      "line": 72,
+      "commit": "44330a19c6c92a9ce5aa1f6bd95654f733df5c42",
+      "severity": "MEDIUM",
+      "title": "Refuse a label write when the head cannot be established",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/458#discussion_r4715093628"
+    },
+    {
+      "id": "F6",
+      "bot": "beaver",
+      "path": "spire-review-worker/src/main/java/dev/codespire/worker/pipeline/ChecksFailedLabel.java",
+      "line": 77,
+      "commit": "91873daf81146100a4028c251c72705266db26b9",
+      "severity": "LOW",
+      "title": "Report an unknown head as a failure, not as a moved head",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/458#discussion_r4716602077"
+    },
+    {
+      "id": "F7",
+      "bot": "beaver",
+      "path": "spire-review-worker/src/test/java/dev/codespire/worker/pipeline/ChecksFailedLabelTest.java",
+      "line": 131,
+      "commit": "91873daf81146100a4028c251c72705266db26b9",
+      "severity": "LOW",
+      "title": "Assert the canary is absent from the log line and the stored receipt too",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/458#discussion_r4716602090"
+    }
+  ],
+  "issues": [
+    {
+      "id": "I1",
+      "class": "security",
+      "summary": "Sanitize label failures before logging or publishing them",
+      "findingIds": [
+        "F4"
+      ]
+    },
+    {
+      "id": "I2",
+      "class": "correctness",
+      "summary": "Refuse a label write when the head cannot be established",
+      "findingIds": [
+        "F5",
+        "F6"
+      ]
+    },
+    {
+      "id": "I3",
+      "class": "tests",
+      "summary": "Assert the canary is absent from the log line and the stored receipt too",
+      "findingIds": [
+        "F7"
+      ]
+    }
+  ]
+}

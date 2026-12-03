@@ -1,0 +1,437 @@
+{
+  "pr": 457,
+  "baseRefName": "master",
+  "base": "857260ffc4acecfb3a1a96b5123e3eca67c16890",
+  "mergedHead": "adacf930d82004fd005c497465a448c3c3977789",
+  "heads": [
+    "a2d848d369297f3498c0a674ad4e1c591d5d1f1a",
+    "e712a61783bfd4525b24b9ff7b1b007fad5cad33",
+    "f69646c90fa350a5a7583b50f2e9c74bf4665126",
+    "33d4d17dfff0aa49594b47d45b27c197bc0a6262",
+    "2a3f88415f5e3c78dbba2adc152032ca2665c57d",
+    "4872a0947bd8ac594202cbeea34efa55ea5f9e7d",
+    "9d0258f45831b73a390daf31a686d18fcf3eccfe",
+    "a7193e473766c7d70f049b5e0af269d0982bb7f8",
+    "b2b71d8007135e678fee9823f0fd189a1d10d315",
+    "709b7b2a2dadc604c3419969a82722cfb0cd99b4",
+    "ce1efa3e2585c1ae7e2101607d4f5f15281d3608",
+    "d92316e297dc1e11fc0bf9453c2a349208b091b1"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "bot": "mole",
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/pipeline/FollowUpDeclines.java",
+      "line": 31,
+      "commit": "a2d848d369297f3498c0a674ad4e1c591d5d1f1a",
+      "severity": "MINOR",
+      "title": "MINOR `answering` is a single flag per review, but a decline is about one specific comment. Example: a mentioned reply on thread A is still being composed when a third person comments on thread B without a mention. B's `MULTI_PARTY_NO_MENTION` decline clears the flag, so the dashboard drops \"responding…\" while A's answer is still in progress. Declines are frequent and cheap (no model call), which makes this much more likely than the same race with `FollowUpPosted`. Either accept the under-report and document it, or only clear the flag when no other ask is outstanding.",
+      "label": "unclear",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/457#discussion_r4709268364"
+    },
+    {
+      "id": "F2",
+      "bot": "mole",
+      "path": "spire-review-worker/src/main/java/dev/codespire/worker/pipeline/FollowUpWorker.java",
+      "line": 116,
+      "commit": "a2d848d369297f3498c0a674ad4e1c591d5d1f1a",
+      "severity": "MINOR",
+      "title": "MINOR `ALREADY_ANSWERED` fires on a redelivery of a comment the bot did answer. Each redelivery then files \"reply not answered: this comment was answered already\" under the thread. The event history therefore says the reply was not answered when it was, and repeats that line on every redelivery. The same applies to `HarnessReplyWorker` (line 103). Consider either clearing `answering` without appending an event for this reason, or rewording the detail so it does not claim the reply went unanswered.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/457#discussion_r4709268377"
+    },
+    {
+      "id": "F3",
+      "bot": "mole",
+      "path": "spire-ui/src/components/ReviewIcons.tsx",
+      "line": 10,
+      "commit": "a2d848d369297f3498c0a674ad4e1c591d5d1f1a",
+      "severity": "NIT",
+      "title": "NIT The doc calls each mark \"focusable\" so that \"a keyboard user reads what a mouse user hovers\". The span has no `tabIndex`, and the PR states the marks are deliberately not tab stops. A keyboard user can never trigger these tooltips; the tests' `fireEvent.focus` on a non-focusable span hides that. Fix the comment so nobody relies on keyboard-reachable tooltips.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/457#discussion_r4709268388"
+    },
+    {
+      "id": "F4",
+      "bot": "beaver",
+      "path": "spire-review-worker/src/main/java/dev/codespire/worker/pipeline/FollowUpWorker.java",
+      "line": 133,
+      "commit": "a2d848d369297f3498c0a674ad4e1c591d5d1f1a",
+      "severity": "HIGH",
+      "title": "Extract code instead of growing the files already over their limits",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/457#discussion_r4709313422"
+    },
+    {
+      "id": "F5",
+      "bot": "beaver",
+      "path": "spire-review-worker/src/test/java/dev/codespire/worker/pipeline/FollowUpWorkerDeclineTest.java",
+      "line": 71,
+      "commit": "a2d848d369297f3498c0a674ad4e1c591d5d1f1a",
+      "severity": "HIGH",
+      "title": "Replace the new boolean flag helpers with named cases",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/457#discussion_r4709313431"
+    },
+    {
+      "id": "F6",
+      "bot": "beaver",
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/pipeline/FollowUpDeclines.java",
+      "line": 30,
+      "commit": "a2d848d369297f3498c0a674ad4e1c591d5d1f1a",
+      "severity": "MEDIUM",
+      "title": "Apply a decline only to its own outstanding reply",
+      "label": "unclear",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/457#discussion_r4709313437"
+    },
+    {
+      "id": "F7",
+      "bot": "beaver",
+      "path": "spire-ui/src/render.tsx",
+      "line": 263,
+      "commit": "a2d848d369297f3498c0a674ad4e1c591d5d1f1a",
+      "severity": "MEDIUM",
+      "title": "Handle declined replies in the conversation's responding state",
+      "label": "rejected",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/457#discussion_r4709313443"
+    },
+    {
+      "id": "F8",
+      "bot": "beaver",
+      "path": "spire-ui/src/components/ReviewIcons.tsx",
+      "line": 21,
+      "commit": "a2d848d369297f3498c0a674ad4e1c591d5d1f1a",
+      "severity": "MEDIUM",
+      "title": "Expose the removed explanations through a reachable keyboard interaction",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/457#discussion_r4709313447"
+    },
+    {
+      "id": "F9",
+      "bot": "mole",
+      "path": "spire-ui/src/components/FindingConversation.tsx",
+      "line": 141,
+      "commit": "e712a61783bfd4525b24b9ff7b1b007fad5cad33",
+      "severity": "MINOR",
+      "title": "MINOR `DeclinedNote` is rendered inside the `<details>` element but outside its `<summary>`. The panel starts closed (`useState(false)`), so the browser hides the note until the user expands the conversation. After a decline, `isAwaitingReply` turns false and the \"responding…\" cue disappears, but nothing visible says why no answer came. That undercuts the note's stated purpose (\"so the reader sees why no answer came\"). The general-discussion path renders its note outside the panel (`replies.length === 0`), so the two thread kinds behave differently. The tests use `renderToStaticMarkup`, which emits closed `<details>` content and so hides this. Render the note after `</details>` (wrap both in a fragment) so it shows while the panel is collapsed.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/457#discussion_r4709995740"
+    },
+    {
+      "id": "F10",
+      "bot": "beaver",
+      "path": "docs/CONTRACT.md",
+      "line": 432,
+      "commit": "f69646c90fa350a5a7583b50f2e9c74bf4665126",
+      "severity": "LOW",
+      "title": "Align the remaining reply and upgrade documentation with V122",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/457#discussion_r4710118086"
+    },
+    {
+      "id": "F11",
+      "bot": "mole",
+      "path": "spire-ui/src/render.tsx",
+      "line": 234,
+      "commit": "f69646c90fa350a5a7583b50f2e9c74bf4665126",
+      "severity": "MINOR",
+      "title": "MINOR The shortened badge puts `aria-label={full}` on a plain `<span>` with no role. ARIA 1.2 prohibits naming the generic role, and screen readers commonly ignore the label. The list row (a `role=\"button\"` named from its content) and the badge would then announce only \"Skipped\" or \"Waiting\". That drops the \"checks failed\" meaning this PR promises keyboard and screen-reader users. jsdom/Testing Library may still compute the name, so the tests would not catch this. Carrying the full label in `sr-only` text, as `findCell` already does, keeps it in the accessible name reliably.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/457#discussion_r4710200814"
+    },
+    {
+      "id": "F12",
+      "bot": "beaver",
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/readmodel/AnsweringMarks.java",
+      "line": 78,
+      "commit": "33d4d17dfff0aa49594b47d45b27c197bc0a6262",
+      "severity": "HIGH",
+      "title": "Keep the new SQL helper within the three-parameter limit",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/457#discussion_r4711838695"
+    },
+    {
+      "id": "F13",
+      "bot": "beaver",
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/readmodel/AnsweringMarks.java",
+      "line": 56,
+      "commit": "33d4d17dfff0aa49594b47d45b27c197bc0a6262",
+      "severity": "MEDIUM",
+      "title": "Broadcast a completed reply even while another reply keeps answering true",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/457#discussion_r4711838706"
+    },
+    {
+      "id": "F14",
+      "bot": "beaver",
+      "path": "spire-ui/src/index.css",
+      "line": 403,
+      "commit": "33d4d17dfff0aa49594b47d45b27c197bc0a6262",
+      "severity": "MEDIUM",
+      "title": "Give the small severity counts sufficient text contrast",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/457#discussion_r4711838710"
+    },
+    {
+      "id": "F15",
+      "bot": "beaver",
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/readmodel/AnsweringMarks.java",
+      "line": 76,
+      "commit": "2a3f88415f5e3c78dbba2adc152032ca2665c57d",
+      "severity": "MEDIUM",
+      "title": "Commit the decline history with consumption of its reply",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/457#discussion_r4712161712"
+    },
+    {
+      "id": "F16",
+      "bot": "beaver",
+      "path": "spire-ui/src/components/ConversationDecline.tsx",
+      "line": 41,
+      "commit": "4872a0947bd8ac594202cbeea34efa55ea5f9e7d",
+      "severity": "MEDIUM",
+      "title": "Apply the legacy fallback even when an answer matches a named reply",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/457#discussion_r4712411109"
+    },
+    {
+      "id": "F17",
+      "bot": "mole",
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/pipeline/FollowUpEndings.java",
+      "line": 44,
+      "commit": "9d0258f45831b73a390daf31a686d18fcf3eccfe",
+      "severity": "MINOR",
+      "title": "MINOR Before this change, `FollowUpPosted` always broadcast the review through `setAnswering(false)`, which replaced the plain `touch()` that sat here. That broadcast is what pushed the answer's `FollowUpGenerated` line and the bumped turn count to an open dashboard.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/457#discussion_r4712930352"
+    },
+    {
+      "id": "F18",
+      "bot": "beaver",
+      "path": "spire-ui/src/components/FindingConversation.test.ts",
+      "line": 219,
+      "commit": "9d0258f45831b73a390daf31a686d18fcf3eccfe",
+      "severity": "LOW",
+      "title": "Keep the legacy reply pending until the named answer in this test",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/457#discussion_r4712958963"
+    },
+    {
+      "id": "F19",
+      "bot": "beaver",
+      "path": "spire-orchestrator/src/test/java/dev/codespire/orchestrator/pipeline/ResultSagaRetryTest.java",
+      "line": 635,
+      "commit": "a7193e473766c7d70f049b5e0af269d0982bb7f8",
+      "severity": "HIGH",
+      "title": "Extract the ownership test fixture instead of growing its oversized method",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/457#discussion_r4713225688"
+    },
+    {
+      "id": "F20",
+      "bot": "mole",
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/pipeline/FollowUpEndings.java",
+      "line": 47,
+      "commit": "b2b71d8007135e678fee9823f0fd189a1d10d315",
+      "severity": "MINOR",
+      "title": "MINOR `answering.finish(reply)` already calls `projection.touch()` whenever it removed the row or flipped the flag, which is the normal case for a posted answer. The unconditional `projection.touch()` that follows then bumps `updated_at` and broadcasts a second time. `ReviewProjection.setAnswering` documents that callers must avoid exactly this double-broadcast. `HarnessReplyLaunch.said` and `HarnessReplyResults.refuse/fail` repeat the pattern. Each answer or ending therefore pushes two full review frames to every open dashboard. The best fix is to have `finish` report whether it broadcast, and touch only when it did not. That keeps the guarantee that the new line is always broadcast, with exactly one frame.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/457#discussion_r4713354745"
+    },
+    {
+      "id": "F21",
+      "bot": "beaver",
+      "path": "spire-orchestrator/src/test/java/dev/codespire/orchestrator/review/run/HarnessReplyLaunchTest.java",
+      "line": 254,
+      "commit": "709b7b2a2dadc604c3419969a82722cfb0cd99b4",
+      "severity": "MEDIUM",
+      "title": "Exercise the real ending when asserting one broadcast",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/457#discussion_r4713486090"
+    },
+    {
+      "id": "F22",
+      "bot": "beaver",
+      "path": "spire-orchestrator/src/test/java/dev/codespire/orchestrator/review/run/ReplyEndingBroadcastsIT.java",
+      "line": 205,
+      "commit": "ce1efa3e2585c1ae7e2101607d4f5f15281d3608",
+      "severity": "HIGH",
+      "title": "Reuse the existing timeline fake instead of adding a four-parameter override",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/457#discussion_r4713828425"
+    },
+    {
+      "id": "F23",
+      "bot": "beaver",
+      "path": "docs/DECISIONS.md",
+      "line": 293,
+      "commit": "d92316e297dc1e11fc0bf9453c2a349208b091b1",
+      "severity": "LOW",
+      "title": "Limit reconnect recovery to the live summary it actually reloads",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/457#discussion_r4714073919"
+    }
+  ],
+  "issues": [
+    {
+      "id": "I2",
+      "class": "correctness",
+      "summary": "MINOR `ALREADY_ANSWERED` fires on a redelivery of a comment the bot did answer. Each redelivery then files...",
+      "findingIds": [
+        "F2"
+      ]
+    },
+    {
+      "id": "I3",
+      "class": "docs",
+      "summary": "NIT The doc calls each mark \"focusable\" so that \"a keyboard user reads what a mouse user hovers\". The span...",
+      "findingIds": [
+        "F3"
+      ]
+    },
+    {
+      "id": "I4",
+      "class": "rules",
+      "summary": "Extract code instead of growing the files already over their limits",
+      "findingIds": [
+        "F4"
+      ]
+    },
+    {
+      "id": "I5",
+      "class": "rules",
+      "summary": "Replace the new boolean flag helpers with named cases",
+      "findingIds": [
+        "F5"
+      ]
+    },
+    {
+      "id": "I6",
+      "class": "correctness",
+      "summary": "Expose the removed explanations through a reachable keyboard interaction",
+      "findingIds": [
+        "F8"
+      ]
+    },
+    {
+      "id": "I7",
+      "class": "correctness",
+      "summary": "MINOR `DeclinedNote` is rendered inside the `<details>` element but outside its `<summary>`. The panel...",
+      "findingIds": [
+        "F9"
+      ]
+    },
+    {
+      "id": "I8",
+      "class": "docs",
+      "summary": "Align the remaining reply and upgrade documentation with V122",
+      "findingIds": [
+        "F10"
+      ]
+    },
+    {
+      "id": "I9",
+      "class": "correctness",
+      "summary": "MINOR The shortened badge puts `aria-label={full}` on a plain `<span>` with no role. ARIA 1.2 prohibits...",
+      "findingIds": [
+        "F11"
+      ]
+    },
+    {
+      "id": "I10",
+      "class": "rules",
+      "summary": "Keep the new SQL helper within the three-parameter limit",
+      "findingIds": [
+        "F12"
+      ]
+    },
+    {
+      "id": "I11",
+      "class": "correctness",
+      "summary": "Broadcast a completed reply even while another reply keeps answering true",
+      "findingIds": [
+        "F13"
+      ]
+    },
+    {
+      "id": "I12",
+      "class": "correctness",
+      "summary": "Give the small severity counts sufficient text contrast",
+      "findingIds": [
+        "F14"
+      ]
+    },
+    {
+      "id": "I13",
+      "class": "correctness",
+      "summary": "Commit the decline history with consumption of its reply",
+      "findingIds": [
+        "F15"
+      ]
+    },
+    {
+      "id": "I14",
+      "class": "correctness",
+      "summary": "Apply the legacy fallback even when an answer matches a named reply",
+      "findingIds": [
+        "F16"
+      ]
+    },
+    {
+      "id": "I15",
+      "class": "correctness",
+      "summary": "MINOR Before this change, `FollowUpPosted` always broadcast the review through `setAnswering(false)`, which re",
+      "findingIds": [
+        "F17"
+      ]
+    },
+    {
+      "id": "I21",
+      "class": "correctness",
+      "summary": "MINOR `answering.finish(reply)` already calls `projection.touch()` whenever it removed the row or flipped the ",
+      "findingIds": [
+        "F20"
+      ]
+    },
+    {
+      "id": "I16",
+      "class": "tests",
+      "summary": "Keep the legacy reply pending until the named answer in this test",
+      "findingIds": [
+        "F18"
+      ]
+    },
+    {
+      "id": "I17",
+      "class": "rules",
+      "summary": "Extract the ownership test fixture instead of growing its oversized method",
+      "findingIds": [
+        "F19"
+      ]
+    },
+    {
+      "id": "I18",
+      "class": "tests",
+      "summary": "Exercise the real ending when asserting one broadcast",
+      "findingIds": [
+        "F21"
+      ]
+    },
+    {
+      "id": "I19",
+      "class": "rules",
+      "summary": "Reuse the existing timeline fake instead of adding a four-parameter override",
+      "findingIds": [
+        "F22"
+      ]
+    },
+    {
+      "id": "I20",
+      "class": "docs",
+      "summary": "Limit reconnect recovery to the live summary it actually reloads",
+      "findingIds": [
+        "F23"
+      ]
+    }
+  ]
+}

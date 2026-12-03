@@ -1,0 +1,32 @@
+{
+  "summary": "The per-reply tracking improves the original stuck-state path, but three correctness gaps remain in decline redelivery, live updates, and overlapping replies. Tests and build configuration were inspected only; nothing was executed or modified.",
+  "findings": [
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/pipeline/FollowUpEndings.java",
+      "line": 55,
+      "endLine": 57,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "A decline is appended before checking whether its reply is still outstanding. Redelivering decline A after a newer reply B therefore adds another decline at the end of the thread, making the dashboard show B as unanswered even while B is being processed. This violates the repository's idempotent-handler rule. Insert the decline only when finishing its outstanding reply, and commit the insertion and removal in one transaction so retries cannot duplicate or lose the event.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/readmodel/AnsweringMarks.java",
+      "line": 55,
+      "endLine": 57,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "finish() broadcasts only when MATCH flips the aggregate answering flag. With replies A and B outstanding, declining B removes its row and records its explanation, but answering remains true for A, so no update reaches the dashboard. ReviewDetail refreshes from the summary's updatedAt, leaving B visibly responding until another event arrives—indefinitely if A dead-letters. Track row removal as well as flag changes and touch the review when either changes.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-ui/src/components/FindingConversation.tsx",
+      "line": 54,
+      "endLine": 57,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "The last event cannot determine whether every reply in a thread has finished. For AuthorReplied(A), AuthorReplied(B), FollowUpDeclined(A), this returns false and displays a decline note although B is still awaiting an answer. This occurs without redelivery when the integration consumer records B before A's decline arrives. Persist and expose the triggering comment ID on conversation events, then match each ending to its own reply and retain the pending indicator while any reply remains outstanding.",
+      "suggestion": null
+    }
+  ]
+}

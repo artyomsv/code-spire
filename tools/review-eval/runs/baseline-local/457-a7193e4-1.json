@@ -1,0 +1,23 @@
+{
+  "summary": "Two conversation-state defects remain: failed replies can keep a thread permanently pending, and a declined reply can hide an opening reply still being answered. Tests and build configuration were inspected; nothing was built or executed.",
+  "findings": [
+    {
+      "path": "spire-ui/src/components/ConversationDecline.tsx",
+      "line": 60,
+      "endLine": 60,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "A named reply is never removed from waiting when its harness emits FollowUpFailed or FollowUpRefused. If reply A fails and a later reply B succeeds, B's answer now clears only B, leaving the conversation showing “responding” indefinitely despite no outstanding work. Previously, the later answer cleared this indication. Carry the triggering comment ID on these terminal events and process them as endings, excluding them from message counts.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-ui/src/render.tsx",
+      "line": 741,
+      "endLine": 741,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "Removing the opener also removes it from pending-reply tracking. When a harness is still answering opening comment A and a subsequent comment B is declined, FindingConversation receives only B and its decline: it hides “responding” and shows “Not answered” while A remains outstanding. Compute pending state and decline-note visibility from the full thread history; exclude the opener only from displayed replies, counts, and transcript pairing.",
+      "suggestion": null
+    }
+  ]
+}

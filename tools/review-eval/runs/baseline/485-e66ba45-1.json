@@ -1,0 +1,32 @@
+{
+  "summary": "The diff adds vendor-limit reporting, seat resting and refusal messages. Three defects remain: replayed results can rest recovered seats again, subsequent failures can shorten an existing rest, and the new attention action targets an unimplemented page. Builds and tests were reviewed statically, not executed.",
+  "findings": [
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/factory/RunCredentialFeedback.java",
+      "line": 124,
+      "endLine": 127,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "Every redelivery applies the rest again. If a previously handled RunFailed is replayed after its reset expires, SeatLimitReset returns null and markRateLimited starts another default 900-second rest, refusing reviews on a recovered seat. RunResultSaga calls this even when the projection ignores an already-terminal result. Make the rest once per run using a durable claim committed atomically with the seat update, as required by the repository's message-handler idempotency rule.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/factory/RunCredentialFeedback.java",
+      "line": 127,
+      "endLine": 127,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "The existing markRateLimited method unconditionally replaces rate_limited_until. Two runs can share a seat: after one records a multi-day reset, another 429 with no reset headers replaces it with the 900-second fallback. The selector then admits reviews before the known vendor reset. Use an automatic-rest update that atomically preserves the later of the existing and proposed deadlines.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/attention/RunAttentionRows.java",
+      "line": 133,
+      "endLine": 133,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "The new attention action navigates to /usage, but this head contains neither that App route nor the Usage page or its backend endpoint. Clicking Open when all seats rest therefore renders no page; the new work-item refusal also directs operators to this missing screen. Add the planned Usage page, route and backing endpoint before exposing these references.",
+      "suggestion": null
+    }
+  ]
+}

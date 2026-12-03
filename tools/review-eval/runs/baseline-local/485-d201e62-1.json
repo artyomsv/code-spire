@@ -1,0 +1,14 @@
+{
+  "summary": "Found one correctness defect in seat-rest replay handling: the per-run claim is never acquired, so duplicate failures can extend rests or rest recovered seats again. Tests and build configuration were reviewed without executing them.",
+  "findings": [
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/factory/SeatRestClaims.java",
+      "line": 42,
+      "endLine": 42,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "restOnce never calls claim(c, runId), leaving credential_feedback_at unset and updating the seat on every redelivery. Replaying a CREDENTIAL_RATE_LIMITED result after its reset has expired makes SeatLimitReset return null, starting another default rest and refusing reviews on a recovered seat. Replays without reset headers also extend an active rest. This violates .codespire's idempotent-handler rule and the added replay tests. Gate the rest update on the existing claim within this transaction so the claim and rest commit or roll back together.",
+      "suggestion": "boolean rested = claim(c, runId)\n        && pool.markRateLimitedKeepingLonger(c, seat, until);"
+    }
+  ]
+}

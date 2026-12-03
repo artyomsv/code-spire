@@ -1,0 +1,41 @@
+{
+  "summary": "The change reports previously silent reply declines, but overlapping replies and redeliveries still produce incorrect pending state and history. Some persisted endings do not refresh the dashboard, and collapsed threads hide the new decline explanation. Tests and build configuration were inspected; nothing was executed or modified.",
+  "findings": [
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/readmodel/AnsweringMarks.java",
+      "line": 25,
+      "endLine": 29,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "The single answering_comment loses earlier outstanding replies. If harness reply A is running, reply B overwrites the column, and B is declined, finish(B) clears answering even though A is still running. Track outstanding replies individually and clear the review flag only when none remain; the current test covers A finishing before B, but not this reverse order.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/pipeline/FollowUpEndings.java",
+      "line": 38,
+      "endLine": 44,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "Every delivery appends the decline before checking whether that reply is still outstanding. Redelivering A's decline after a later reply B was answered adds another terminal decline, causing the conversation to show 'Not answered' after a successful answer. This violates .codespire's idempotent-message-handler rule. Deduplicate by review, thread and triggering comment, and commit the first decline record and its completion atomically.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/readmodel/AnsweringMarks.java",
+      "line": 48,
+      "endLine": 50,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "The dashboard refresh happens only when FINISH changes the flag. When A declines or fails after B has taken the mark, callers persist A's ending but this UPDATE matches nothing. appendEvent does not broadcast, and ReviewDetail refreshes only when the summary's updatedAt changes, so A's ending remains invisible until another update. Ensure a newly persisted ending touches the review even when another reply keeps answering set.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-ui/src/components/FindingConversation.tsx",
+      "line": 141,
+      "endLine": 141,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "DeclinedNote is inside the details element, outside its summary, so the browser hides it while the conversation is collapsed—the default state. The responding indicator disappears without showing why no answer came, contrary to the requested collapsed-thread explanation. Render the note outside details so it remains visible in both states; the static-markup tests only establish that its text exists.",
+      "suggestion": null
+    }
+  ]
+}

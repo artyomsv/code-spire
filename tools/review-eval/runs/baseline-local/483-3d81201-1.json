@@ -1,0 +1,4 @@
+{
+  "summary": "Reviewed the migration, pricing, ledger writes, read models, live updates, UI changes, and tests. No concrete defects warranting a finding were identified. Builds and tests were not run, as requested.",
+  "findings": []
+}

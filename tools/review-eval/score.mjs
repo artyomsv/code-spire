@@ -1,0 +1,85 @@
+// Scores the replays of one prompt tag against the labelled set.
+// Usage: node tools/review-eval/score.mjs --tag baseline
+// A head replay with no <pr>-<head>-<run>.matches.json yet gets its candidate matches printed for a person to confirm.
+// A pull request is scored for a run once every one of its heads has a match file.
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { candidateMatches, meanRecall, scorePullRequest, validateAnswer } from './lib.mjs';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const MATCH_WINDOW_LINES = 10;
+const REPLAY_FILE = /^(\d+)-([0-9a-f]+)-(\d+)\.json$/;
+
+function argument(name) {
+  const index = process.argv.indexOf(`--${name}`);
+  return index > 0 ? process.argv[index + 1] : undefined;
+}
+
+function readJson(path) {
+  return JSON.parse(readFileSync(path, 'utf8'));
+}
+
+function mean(values) {
+  return values.length === 0 ? 0 : values.reduce((sum, value) => sum + value, 0) / values.length;
+}
+
+const tag = argument('tag');
+if (!tag) throw new Error('Pass --tag <prompt tag>.');
+const runsDir = join(HERE, 'runs', tag);
+const headRuns = new Map(); // "<pr>|<run>" -> [{ head, matches, findingCount }]
+
+for (const file of readdirSync(runsDir).filter((entry) => REPLAY_FILE.test(entry))) {
+  const [, pr, shortHead, run] = REPLAY_FILE.exec(file);
+  const set = readJson(join(HERE, 'set', `${pr}.json`));
+  const head = set.heads.find((candidate) => candidate.startsWith(shortHead));
+  const answer = readJson(join(runsDir, file));
+  const invalid = validateAnswer(answer);
+  if (invalid.length > 0) {
+    console.log(`#${pr} ${shortHead} run ${run}: ${file} is not a completed review, not scored: ${invalid.join('; ')}`);
+    continue;
+  }
+  if (existsSync(join(runsDir, file.replace(/\.json$/, '.check')))) {
+    console.log(`#${pr} ${shortHead} run ${run}: an empty answer waits for a person (${file.replace(/\.json$/, '.check')}), not scored`);
+    continue;
+  }
+  const { findings } = answer;
+  const matchFile = join(runsDir, file.replace('.json', '.matches.json'));
+  if (!existsSync(matchFile)) {
+    console.log(`#${pr} ${shortHead} run ${run}: no match file yet. Candidates:`);
+    for (const pair of candidateMatches(set, head, findings, MATCH_WINDOW_LINES)) {
+      const finding = findings[pair.findingIndex];
+      console.log(`  ${pair.issueId} <- [${pair.findingIndex}] ${finding.path}:${finding.line} ${finding.message?.slice(0, 100)}`);
+    }
+    continue;
+  }
+  const key = `${pr}|${run}`;
+  headRuns.set(key, [...(headRuns.get(key) ?? []), { head, matches: readJson(matchFile), findingCount: findings.length }]);
+}
+
+const byRun = new Map();
+for (const [key, runs] of headRuns) {
+  const [pr, run] = key.split('|');
+  const set = readJson(join(HERE, 'set', `${pr}.json`));
+  if (runs.length < set.heads.length) {
+    console.log(`#${pr} run ${run}: ${runs.length} of ${set.heads.length} heads matched, not scored yet.`);
+    continue;
+  }
+  let result;
+  try {
+    result = scorePullRequest(set, runs);
+  } catch (error) {
+    console.log(`#${pr} run ${run}: a match file in runs/${tag} is invalid, not scored: ${error.message}`);
+    continue;
+  }
+  console.log(`#${pr} run ${run}: recall ${result.recall.toFixed(2)} rejected ${result.rejectedShare.toFixed(2)} `
+    + `findings ${result.findings} issues ${result.issues} ${JSON.stringify(result.recallByClass)}`);
+  byRun.set(run, [...(byRun.get(run) ?? []), result]);
+}
+
+for (const [run, results] of byRun) {
+  const recall = meanRecall(results);
+  const scored = results.filter((r) => r.issues > 0).length;
+  console.log(`run ${run}: mean recall ${recall === null ? 'n/a' : recall.toFixed(3)} over ${scored} PRs; `
+    + `mean rejected ${mean(results.map((r) => r.rejectedShare)).toFixed(3)} over ${results.length} PRs`);
+}

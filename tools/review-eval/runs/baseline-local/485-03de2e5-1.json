@@ -1,0 +1,23 @@
+{
+  "summary": "Two correctness defects affect the new limit reports: interrupted responses can hide vendor 429s, and deduplication can preserve stale usage after recovery. Tests and build configuration were inspected; nothing was built or run.",
+  "findings": [
+    {
+      "path": "spire-runtime/src/main/java/dev/codespire/runtime/ModelProxyLogParser.java",
+      "line": 77,
+      "endLine": 78,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "Count vendor 429s from the spire-limit lines. ResponseRelay writes that line when headers arrive, but writes the spire-model 429 only after the body finishes. An interrupted body produces 'aborted', and an encoded body produces 502, so this parser reports zero rate limits despite having recorded the vendor's 429. Count the limit-line status without double-counting the request line, and adjust ModelProxyReport's count invariant to allow a limit whose request completion was not logged.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-model-proxy/src/main/java/dev/codespire/modelproxy/LimitLine.java",
+      "line": 69,
+      "endLine": 74,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "A 429 does not update lastUsage, so recovery can be suppressed as a duplicate. For example, a 200 reporting 40% usage, a 429 containing only retry-after, and another 200 reporting 40% logs only the first two observations. ModelProxyLogParser.lastLimits consequently retains the obsolete retry-after report instead of the recovered usage. Compare against the last emitted pairs, including 429s, while continuing to emit every 429.",
+      "suggestion": "        if (status != 429 && (!codex || joined.toString().equals(lastUsage))) {\n            return;\n        }\n        lastUsage = joined.toString();"
+    }
+  ]
+}

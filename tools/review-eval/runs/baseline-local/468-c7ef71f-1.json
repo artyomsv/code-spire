@@ -1,0 +1,32 @@
+{
+  "summary": "The worker now acknowledges sign-in commands promptly, but progress and heartbeat recovery remain unimplemented in the orchestrator, and two shutdown paths leave units behind. Review was read-only; no builds or tests were run.",
+  "findings": [
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/factory/HarnessSignIns.java",
+      "line": 233,
+      "endLine": 235,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "Every Progress event is acknowledged and discarded here. Consequently, no steps reach the screen and no heartbeat is recorded: killing a worker after it shows a code leaves the sign-in open until expiry and its pod until the age sweep, without worker_lost or a recovery Cancel. Implement progress persistence, expose it through the view/UI, and add the guarded stale-heartbeat transition and Cancel dispatch before treating this recovery path as complete.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-run-worker/src/main/java/dev/codespire/runworker/HarnessSignInWorker.java",
+      "line": 189,
+      "endLine": 190,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "Shutdown skips units whose runtime.start call is still waiting for an image or seal. SignInSession records the handle only after start returns, so ownedUnits excludes these already-created pods. On SIGTERM during a cold pull, this observer returns without cancelling the pod or reporting worker_stopped; the unmanaged virtual thread cannot be relied on to finish before JVM exit. Track ownership from UNIT_CREATED and resolve/cancel those starting units during shutdown, while continuing to exclude starts that have not won ownership.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-run-worker/src/main/java/dev/codespire/runworker/SignInSession.java",
+      "line": 109,
+      "endLine": 112,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "When start returns after shutdown begins, this branch calls stopOwned and returns empty, bypassing follow's destruction finally block. stopOwned only calls cancel, which stops a Docker container without removing it. The container and any credential it wrote therefore remain until the abandonment sweep. Ensure this branch also performs bounded destruction of the returned handle, and make the shutdown-during-start test assert removal rather than only cancellation.",
+      "suggestion": null
+    }
+  ]
+}
