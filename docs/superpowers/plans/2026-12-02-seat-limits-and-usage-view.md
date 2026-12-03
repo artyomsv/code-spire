@@ -4,7 +4,7 @@
 
 **Goal:** When a vendor limits a Codex seat (a 429 on its model call path), rest that seat until the vendor's reset, refuse reviews with the reset time when no seat is free (never fall back to a key), and show caps, spending and seat usage on a new `/usage` page.
 
-**Architecture:** The model proxy writes a `spire-limit` line with the vendor's numeric limit headers. Both arms already read the proxy log through `ModelProxyLogParser`, which now also counts 429s and keeps the last limit line. The run worker turns a failed run with a 429 on a model call path into `CREDENTIAL_RATE_LIMITED` and publishes a new `RunCredentialObserved` result before the terminal one. The orchestrator stores the numbers on the pool member (V125), rests a seat until `SeatLimitReset` says, and refuses with a sentence that names the time. `GET /api/usage` serves one read-once page.
+**Architecture:** The model proxy writes a `spire-limit` line with the vendor's numeric limit headers. Both arms already read the proxy log through `ModelProxyLogParser`, which now also counts 429s and keeps the last limit line. The run worker turns a failed run with a 429 on a model call path into `CREDENTIAL_RATE_LIMITED` and publishes a new `RunCredentialObserved` result before the terminal one. The orchestrator stores the numbers on the pool member (V126), rests a seat until `SeatLimitReset` says, and refuses with a sentence that names the time. `GET /api/usage` serves one read-once page.
 
 **Tech Stack:** Java 25, Quarkus 3.38.3, PostgreSQL (Flyway), Kafka (SmallRye), React + React Query + vitest, lucide-react.
 
@@ -16,7 +16,7 @@
 - Java: 4-space indent, explicit types (no `var`). TypeScript: 2-space indent, `interface` over `type` for object shapes. Icons: lucide-react only, never emoji.
 - Commits: subject <= 72 chars, imperative; body ends with `Part of #391`; no closing keyword before an issue number; no AI attribution and no `Co-Authored-By` lines.
 - Test data: `TEST-` placeholders only (labels `TEST-seat-1`, routes `/TEST/model`, runs `TEST-run-1`). No plausible invented figures. Header values in tests are obviously synthetic (`100`, `0`, `60`).
-- Migration is **V125** (master ends at V124, PR #483).
+- Migration is **V126** (master ends at V125, PR #484).
 - Every guard is mutation-checked (spec §7). Done as **one final task** (Task 13): one `MUTATION:` commit per guard, pushed, CI read, reverted.
 - CLAUDE.md Gotchas that apply here: (1) a saga test fake must override every method a new path reaches — every new collaborator call below names the fakes to update; (2) a component added to a wire record is silently dropped at rebuild sites — so this plan adds a **new** `RunResult` type rather than a component; (3) `ContractSchemaSnapshotTest` does not recurse into nested types — the new record holds only JDK types; (4) a new backend status/code must be added to the UI's unions and maps in the same commit.
 - Header names `x-codex-primary-*` / `x-codex-secondary-*` are recalled, not measured (spec §3.7). Code must store unknown names raw and fall back as §3.4 says.
@@ -26,7 +26,7 @@
 
 1. **A seat 429 whose run Codex survives** (wait-and-retry, exit 0): the run is a success, nothing is rested, but the observation is still stored. Pinned in Task 4 (`aRunThatSucceededAfterALimitIsFinished`) and Task 6 (`anObservationAloneRestsNothing`).
 2. **`RunCredentialObserved` reaching a consumer written for terminal results** (projection, charges, work-item bridge, review port): it must stop in `RunResultSaga` before any of them. Pinned in Task 3 (`anObservationIsNeitherProjectedNorCharged`).
-3. **The new cause rejected by the database CHECK** (`factory_run_failure_cause_closed`): the first rate-limited run would fail its projection. Pinned in Task 3 by the existing `RunFailureCauseTest` once V125 replaces the CHECK.
+3. **The new cause rejected by the database CHECK** (`factory_run_failure_cause_closed`): the first rate-limited run would fail its projection. Pinned in Task 3 by the existing `RunFailureCauseTest` once V126 replaces the CHECK.
 4. **A header value that is a vendor-side oddity** (`retry-after: Wed, 21 Oct …` HTTP date, negative, `NaN`, 13+ digits): dropped, never parsed into a wrong time. Pinned in Task 1 and Task 6 (`aPastOrFarTimeFallsBack`).
 5. **Two runs reporting out of order** (an older observation arriving after a newer one): the newer stays. Pinned in Task 5 (`anOlderReportIsNotStored`).
 
@@ -40,7 +40,7 @@
 | `spire-model-proxy/.../ResponseRelay.java`, `ModelProxy.java`, `RequestLine.java` | Call it; expose the route |
 | `spire-runtime/.../ModelLimits.java` (new), `ModelProxyReport.java`, `ModelProxyLogParser.java` | Report the 429 counts and the last limit line |
 | `spire-contract/.../RunFailureCause.java`, `RunResult.java` | `CREDENTIAL_RATE_LIMITED`; `RunCredentialObserved` |
-| `spire-orchestrator/.../db/migration/V125__seat_limits.sql` (new) | CHECK with the new cause; `usage_observed_at`, `usage_numbers` |
+| `spire-orchestrator/.../db/migration/V126__seat_limits.sql` (new) | CHECK with the new cause; `usage_observed_at`, `usage_numbers` |
 | `spire-run-worker/.../ModelProxyResults.java`, `RunObserver.java`, `RunLeaseKeeper.java`, `WorkRunWorker.java`, `RunLauncher.java`, `SidecarRecords.java` | Explain the 429; publish the observation |
 | `spire-orchestrator/.../factory/SeatLimitReset.java` (new, pure) | Reset time from the numbers |
 | `spire-orchestrator/.../factory/HarnessCredentialPool.java`, `PoolHealth.java` | Usage storage, seat reads, seat health |
@@ -130,20 +130,20 @@
 
 ---
 
-### Task 3: Contract — the new cause, the observation result, V125
+### Task 3: Contract — the new cause, the observation result, V126
 
 **Files:**
 - Modify: `spire-contract/src/main/java/dev/codespire/contract/event/RunFailureCause.java:50-56` — add `CREDENTIAL_RATE_LIMITED(false, true)` after `CREDENTIAL_REJECTED`, javadoc: "The model vendor limited the run's credential (a 429 on a model call). A seat rests until the vendor's reset; a key is not rested."
 - Modify: `spire-contract/src/main/java/dev/codespire/contract/event/RunResult.java` — add `@JsonSubTypes.Type(value = RunResult.RunCredentialObserved.class, name = "RunCredentialObserved")`, add to `permits`
 - Modify: `spire-contract/src/test/resources/contract-schema.txt` (regenerated line for the new type)
-- Create: `spire-orchestrator/src/main/resources/db/migration/V125__seat_limits.sql`
+- Create: `spire-orchestrator/src/main/resources/db/migration/V126__seat_limits.sql`
 - Modify (compile only, exhaustive switches): `spire-orchestrator/.../factory/FactoryRunProjection.java:983,1010`, `.../factory/RunTokenUsage.java:198`, `spire-run-worker/.../EgressResults.java:78`, `.../HeldCancellation.java:33`
 - Modify: `spire-orchestrator/.../factory/RunResultSaga.java:53` — early return for the new type (wired to feedback in Task 6)
 - Test: `RunFailureCauseTest` (existing, reads the newest CHECK), `ContractSchemaSnapshotTest`, new `RunCredentialObservedTest` (contract), `RunResultSagaTest`
 
 **Interfaces:**
 - Produces: `record RunCredentialObserved(String runId, Instant observedAt, Map<String, Double> numbers) implements RunResult` — compact ctor: `runId`, `observedAt` non-null; `numbers` `Map.copyOf`, size <= 16, every key matches `[a-z0-9-]{1,64}`, every value finite and >= 0, else `IllegalArgumentException`.
-- Produces: V125 SQL:
+- Produces: V126 SQL:
 
 ```sql
 -- CREDENTIAL_RATE_LIMITED joins V103's closed set; RunFailureCauseTest reads the newest CHECK.
@@ -165,7 +165,7 @@ ALTER TABLE harness_credential ADD COLUMN usage_observed_at TIMESTAMPTZ, ADD COL
     // the projection, charges, workItems, drafts and reviewRuns fakes record zero calls
 ```
 
-- [ ] **Step 2: Push and read CI.** Selectors: `:spire-contract:test`, `:spire-orchestrator:test --tests '*RunResultSagaTest'`. Expected: FAIL (`RunFailureCauseTest` fails on the enum without the CHECK until V125 is in; snapshot fails until regenerated).
+- [ ] **Step 2: Push and read CI.** Selectors: `:spire-contract:test`, `:spire-orchestrator:test --tests '*RunResultSagaTest'`. Expected: FAIL (`RunFailureCauseTest` fails on the enum without the CHECK until V126 is in; snapshot fails until regenerated).
 
 - [ ] **Step 3: Implement.** The new switch cases are no-ops (`case RunResult.RunCredentialObserved ignored -> {}` / `List.of()` / `null`). In `RunResultSaga.on`, directly after the null check: `if (result instanceof RunResult.RunCredentialObserved) { LOG.debugf(...); return; }` — Task 6 replaces the body with `credentials.observed(...)`. Regenerate the snapshot line by hand to the format the test prints (see its failure message in CI).
 
@@ -508,7 +508,7 @@ it('opens Usage and limits from the rail')          // header "Usage and limits"
 - Modify: `docs/UNVERIFIED.md` — new entry under "B. Works in tests, never proven on a live deployment": "Seat limit detection (2026-12-02)": proven against fakes only; header names recalled from codex-cli, not measured; whether a seat limit is a 429, carries `retry-after`, or makes Codex exit non-zero is unknown; whether a 200 carries `x-codex-*` is unknown; the reset may be only in the body, which the proxy does not read. Live checks = spec §8 steps 1–5.
 - Modify: `techdebt/spire-orchestrator/4-2-no-harness-reports-a-rate-limit-so-the-pool-only-heals-by-hand.md` — **narrow, not close**: the rate-limit half now has a producer for proxied seat units; still open: an API key's 429 is not rested (decision B), unproxied units have no producer, detection is unproven live. Update the title only if its claim is now false ("…heals by hand for keys and unproxied units").
 - Modify: `docs/CONTRACT.md` — `cs.run-results` row (`:646`) adds `RunCredentialObserved`; a paragraph near the harness-review run results (`:123-131`): the new type, its bounds, "an old orchestrator drops it", `CREDENTIAL_RATE_LIMITED` and what each side does; the `subscription_resting` funding token.
-- Modify: `docs/DATA-MODEL.md` — V125: the CHECK replacement and `harness_credential.usage_observed_at`/`usage_numbers` (plain text, numbers only, last report, newer wins, erased with the secret).
+- Modify: `docs/DATA-MODEL.md` — V126: the CHECK replacement and `harness_credential.usage_observed_at`/`usage_numbers` (plain text, numbers only, last report, newer wins, erased with the secret).
 - Modify: `docs/DECISIONS.md` — an "amended 2026-12-02" line on the ADR that owns the credential pool (FR-F12 / ADR-050 step 3): seats rest on a vendor limit; keys do not.
 - Modify: `spire-ui/docs/WIDGETS.md` — the `/usage` page as a read-once page with Refresh; the per-window usage cell, if new.
 - Modify: `docs/HISTORY.md` — milestone entry; `CLAUDE.md` Status — one bullet "Seat limits and Usage (built, not live-proven)".

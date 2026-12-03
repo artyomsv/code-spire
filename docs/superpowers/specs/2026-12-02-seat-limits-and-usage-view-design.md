@@ -196,7 +196,7 @@ No key, no sign-in file, no `account_ref` is in the answer. `MemberView` has no 
 
 ### 4.4 Storage
 
-`V125__harness_credential_usage.sql` (the next free number at merge; master ends at V123):
+`V126__harness_credential_usage.sql` (the next free number at merge; master ends at V123):
 
 ```sql
 ALTER TABLE harness_credential ADD COLUMN usage_observed_at TIMESTAMPTZ, ADD COLUMN usage_numbers JSONB;
@@ -272,4 +272,4 @@ change feed covers `llm_charge`; a feed for one page is not worth its cost now.
 - **B. An API key that answers 429:** seats only in this PR; a key's 429 is not rested.
 - **C. Where the view lives:** its own page `/usage` in the rail, for viewers and admins.
 
-> Note 2026-12-02: master took V124 in PR #483 (seat costs: llm_charge.paid_by, list_cost_millicents). This design uses V125, and its spend split should read llm_charge.paid_by from #483.
+> Note 2026-12-02: master took V124 in PR #483 (seat costs: llm_charge.paid_by, list_cost_millicents). This design uses V126, and its spend split should read llm_charge.paid_by from #483.
