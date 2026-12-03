@@ -106,6 +106,11 @@ issues:
 Rules sit alongside ticket context rather than replacing it, and the two compose. A finding can cite
 both — a rule for the standard being broken, and an issue for why it matters here.
 
+The reviewer checks the change against each rule through its rules lens and reports a break with the
+category `RULES`. A rule break alone is MINOR; it is MAJOR only when the rule says it blocks, and never
+BLOCKER, so a rule alone cannot outrank a real defect. Today that is an instruction in the prompt only; a
+later increment of the review quality work (`.codespire.d/`, a `blocking` header) enforces it in code.
+
 ## Writing rules that work
 
 Nothing validates the file, so its usefulness is entirely down to what you write.

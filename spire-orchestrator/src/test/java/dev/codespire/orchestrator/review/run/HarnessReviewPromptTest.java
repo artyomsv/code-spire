@@ -74,9 +74,37 @@ class HarnessReviewPromptTest {
     void aReReviewPromptCarriesBothSystemTexts() {
         String prompt = HarnessReviewPrompt.composeReReview(REVIEW, RECONCILE, TARGET);
 
-        assertTrue(prompt.startsWith("TEST-system: review like the repository asks.\n\nTEST-reconcile-system: judge each one."),
-                prompt);
+        assertTrue(prompt.startsWith("TEST-system: review like the repository asks.\n\n"), prompt);
+        assertTrue(prompt.contains("\n\nTEST-reconcile-system: judge each one."), prompt);
         assertFalse(prompt.contains("TEST-reconcile-body"), "the reconcile body frames a pasted diff too");
+    }
+
+    /** The locked lens bases follow the repository's system text, so an override cannot drop one (design §1). */
+    @Test
+    void theLensBasesFollowTheRepositorySystemText() {
+        String prompt = HarnessReviewPrompt.compose(REVIEW, TARGET);
+
+        assertTrue(prompt.startsWith(REVIEW.system() + "\n\n" + PromptCatalog.reviewLenses() + "\n\n"), prompt);
+    }
+
+    /** A re-review keeps the order persona, lenses, RECONCILE text, preamble (design §1). */
+    @Test
+    void aReReviewPutsTheLensesBeforeTheReconcileText() {
+        String prompt = HarnessReviewPrompt.composeReReview(REVIEW, RECONCILE, TARGET);
+
+        assertTrue(prompt.startsWith(REVIEW.system() + "\n\n" + PromptCatalog.reviewLenses() + "\n\n"
+                + RECONCILE.system() + "\n\n"), prompt);
+    }
+
+    /** The one-sentence lens summary is replaced by the lens bases above it; the agent keeps going after a finding. */
+    @Test
+    void thePreambleNoLongerSummarisesTheLensesInOneSentence() {
+        String prompt = HarnessReviewPrompt.compose(REVIEW, TARGET);
+
+        assertFalse(prompt.contains("Check four lenses:"), prompt);
+        assertTrue(prompt.contains("3. Apply every lens above to every changed hunk, and keep going after the first "
+                + "finding."), prompt);
+        assertTrue(prompt.contains("Never build, test or install anything."), prompt);
     }
 
     @Test

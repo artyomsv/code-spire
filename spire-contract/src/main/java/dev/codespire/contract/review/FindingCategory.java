@@ -1,5 +1,7 @@
 package dev.codespire.contract.review;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
+
 import java.util.Locale;
 
 /**
@@ -11,8 +13,8 @@ import java.util.Locale;
  * anyone would recognise as theirs. "The team dismissed 40 MINORs" is not actionable; "the team
  * dismisses naming findings in test files" is.
  *
- * <p>{@link #OTHER} exists so the model always has a valid answer and never has to invent an
- * eleventh label.
+ * <p>{@link #OTHER} exists so the model always has a valid answer and never has to invent a
+ * twelfth label.
  */
 public enum FindingCategory {
 
@@ -25,6 +27,7 @@ public enum FindingCategory {
     STYLE,
     DOCS,
     COMPLEXITY,
+    RULES,
     OTHER;
 
     /**
@@ -39,7 +42,11 @@ public enum FindingCategory {
      *
      * <p>Null is also what every value predating this enum parses to — old encrypted
      * {@code findings_json} blobs and command-carried prior runs have no category at all.
+     *
+     * <p>It is also how Jackson reads a category off the bus and out of stored findings, so a label a newer version
+     * added is unknown here rather than a failed message.
      */
+    @JsonCreator
     public static FindingCategory parse(String raw) {
         if (raw == null || raw.isBlank()) {
             return null;

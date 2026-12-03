@@ -44,4 +44,12 @@ class PromptValidationTest {
         assertTrue(p.system().contains("you are a reviewer"));
         assertTrue(p.system().contains("BEGIN_UNTRUSTED_DATA"), "locked suffix in system");
     }
+
+    /** The preview shows what the model gets: the lens bases follow the edited persona. */
+    @Test
+    void theReviewPreviewShowsTheLensBases() {
+        PromptValidation.PromptPreview p = PromptValidation.preview(PromptKind.REVIEW,
+                "TEST-persona", "review {{diff}}");
+        assertTrue(p.system().contains(PromptCatalog.reviewLenses()), p.system());
+    }
 }

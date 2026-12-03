@@ -3084,3 +3084,22 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   line; parallel agents in one worktree mixed two tasks into one commit. Upgrading: V126 runs at orchestrator start and
   adds two nullable columns and one cause to a CHECK; roll any order (an old orchestrator drops the observation, an
   old proxy writes no limit line, an old worker ignores it), but an old proxy image under a new worker counts no 429.
+
+- **Review quality, increments 1 and 2a (2026-12-03, PR #487 and the 2a PR, Part of #391).** Increment 1 (#487) adds
+  `tools/review-eval/`: 12 merged pull requests with 124 issues the authors fixed, a replay of the review prompt on
+  every reviewed head inside the product's Codex agent image behind its egress proxy, and a score that a person
+  confirms by hand. Increment 2a rewrites the REVIEW persona: it no longer trades recall for precision or says
+  "leave it out"; every finding names a concrete failure scenario instead, and the reviewer keeps going after the
+  first finding. Four locked lens bases (security, correctness and design, rules, tests and docs,
+  `PromptCatalog.reviewLenses()`) follow the persona on both paths (`lockedText` on the API path, `HarnessReviewPrompt`
+  on a harness), so a stored persona override cannot drop one. The review contract gains the category `RULES` and
+  accepts an empty findings array only when no lens found anything. A rule break alone is MINOR, MAJOR when the rule
+  says it blocks, never BLOCKER; this is prompt text only until increment 5 caps it in code. Design
+  `docs/superpowers/specs/2026-12-03-review-quality-design.md`.
+
+  Upgrading: no migration. Every stored REVIEW override (global or per repository) now shows "default changed" in
+  Settings → Prompts. An override keeps working as the persona only, and the lens bases are appended after it; remove
+  "precision over recall" and "when unsure a finding is real, leave it out" from it, or it contradicts the lenses.
+  Roll the orchestrator before the review worker: an orchestrator older than this version fails to read a finding
+  whose category is `RULES`, and a rollback past this version has the same limit for stored findings. From this
+  version on, a category that a newer version adds reads as unknown (`FindingCategory.parse` is the Jackson creator).

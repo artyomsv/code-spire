@@ -272,8 +272,10 @@ review behind an hour-long build would wait an hour.
   answer; one that threw before publishing has no answer coming and shows as `REVIEW_STUCK` beside its dead-letter
   row. `939a1277` refused both; `de7a905f` narrowed it (review of PR #368, code-quality/M-2), and
   `HarnessDispatchFailureTest` holds it.
-- **The prompt.** The repository's REVIEW prompt's system text, then a preamble (the pull request, the checkout of
-  its head, the diff command against the target branch, five working rules, and the artifact as the answer), then
+- **The prompt.** The repository's REVIEW prompt's system text, then the four locked lens bases
+  (`PromptCatalog.reviewLenses()`, added 2026-12-03 by review quality increment 2a; a re-review puts the RECONCILE
+  system text after them), then a preamble (the pull request, the checkout of its head, the diff command against
+  the target branch, five working rules, and the artifact as the answer), then
   `PromptCatalog.lockedSystemSuffix(REVIEW)` (the security clause and the findings contract), a line that maps the
   contract's "respond" and "diff hunks" onto the run, and a last line that asks for no verdict: the verdict is
   decided from the findings, as for an API review. The template's body is not used, and the run command carries no

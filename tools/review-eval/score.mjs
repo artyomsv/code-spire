@@ -72,7 +72,7 @@ for (const [key, runs] of headRuns) {
     console.log(`#${pr} run ${run}: a match file in runs/${tag} is invalid, not scored: ${error.message}`);
     continue;
   }
-  console.log(`#${pr} run ${run}: recall ${result.recall.toFixed(2)} rejected ${result.rejectedShare.toFixed(2)} `
+  console.log(`#${pr} run ${run}: recall ${result.issues > 0 ? result.recall.toFixed(2) : 'n/a'} rejected ${result.rejectedShare.toFixed(2)} `
     + `findings ${result.findings} issues ${result.issues} ${JSON.stringify(result.recallByClass)}`);
   byRun.set(run, [...(byRun.get(run) ?? []), result]);
 }

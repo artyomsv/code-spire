@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.prompt;
 
 import io.quarkus.test.security.TestSecurity;
+import dev.codespire.contract.llm.PromptCatalog;
 import dev.codespire.contract.llm.PromptKind;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
@@ -24,6 +25,14 @@ class PromptRegistryTest {
         assertFalse(view.customized());
         assertFalse(view.body().isBlank());
         assertTrue(view.lockedSuffixPreview().contains("\"verdicts\""));
+    }
+
+    /** Settings → Prompts shows the locked lens bases read-only, under the editable persona. */
+    @Test
+    void theReviewViewShowsTheLensBasesAsLockedText() {
+        PromptView view = registry.effective(PromptKind.REVIEW);
+        assertEquals(PromptCatalog.lockedText(PromptKind.REVIEW), view.lockedSuffixPreview());
+        assertTrue(view.lockedSuffixPreview().contains(PromptCatalog.reviewLenses()));
     }
 
     @Test
