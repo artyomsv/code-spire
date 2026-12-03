@@ -961,6 +961,11 @@
   .wh-step .chips { margin-top: 7px; gap: 5px; }
   /* Compact so a provider's full event list fits on one line in the reveal. */
   .wh-step .chip { cursor: default; padding: 3px 8px; font-size: 11px; gap: 4px; }
+  /* The chip stays as it is; a small always-visible copy button sits at its end. */
+  .wh-step .chip .copybtn { width: 16px; height: 16px; margin-right: -4px; opacity: 0.6; color: inherit; }
+  .wh-step .chip .copybtn:hover, .wh-step .chip .copybtn:focus-visible { opacity: 1; }
+  .wh-step .chip .copybtn.copied { opacity: 1; color: var(--good); }
+  .wh-step .chip .copybtn svg { width: 11px; height: 11px; }
 
   /* Fixed-owner repo input: read-only owner prefix + the repo-name field. */
   .wh-repo-input { display: flex; align-items: center; gap: 6px; }

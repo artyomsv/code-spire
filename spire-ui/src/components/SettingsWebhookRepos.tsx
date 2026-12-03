@@ -16,6 +16,7 @@ import IconButton from './IconButton';
 import ServingCell from './ServingCell';
 import Tooltip from './Tooltip';
 import WebhookSetupChecklist from './WebhookSetupChecklist';
+import WebhookUrlFields from './WebhookUrlFields';
 import { useEditDeepLink } from '../hooks/useEditDeepLink';
 import { useServingAccounts } from '../hooks/useServingAccounts';
 import { invalidateLive } from '../liveCache';
@@ -34,6 +35,18 @@ const CELL_TARGET = { fontSize: 12.5 } as const;
 /** The gateway path a delivery is routed on. Prefix with the public webhook base to build the payload URL. */
 export function webhookPath(w: Pick<WebhookRepoView, 'providerType' | 'webhookKey'>): string {
   return `/webhooks/${w.providerType}/${w.webhookKey}`;
+}
+
+/**
+ * The full payload URL on this dashboard's own address. The dashboard reverse-proxies /webhooks to
+ * the gateway (deploy/README.md), so its origin is the webhook base unless forges reach the product
+ * on another address, such as a tunnel; the path alone stays on offer for that case.
+ */
+export function webhookUrl(
+  w: Pick<WebhookRepoView, 'providerType' | 'webhookKey'>,
+  origin: string = window.location.origin,
+): string {
+  return `${origin.replace(/\/+$/, '')}${webhookPath(w)}`;
 }
 
 /** One array while nothing is read, so the deep link's effect does not re-run on every render. */
@@ -277,7 +290,6 @@ function SecretRevealModal({
   rotated: boolean;
   onDone: () => void;
 }) {
-  const path = webhookPath(result.repo);
   return (
     <div className="modal-overlay">
       <div className="modal wide" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
@@ -288,11 +300,7 @@ function SecretRevealModal({
           </button>
         </div>
         <div className="modal-body scroll">
-          <CopyField
-            label="Payload URL (path)"
-            value={path}
-            hint="Prefix with your public webhook base (e.g. your Cloudflare tunnel URL)."
-          />
+          <WebhookUrlFields repo={result.repo} />
           <CopyField label="Secret" value={result.secret} hint="Copy it now — it won’t be shown again." />
 
           <WebhookSetupChecklist providerType={result.repo.providerType} eventKind={result.repo.eventKind} rotated={rotated} />

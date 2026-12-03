@@ -14,6 +14,8 @@ export interface WebhookSetupStep {
   detail?: string;
   /** Optional list of events/triggers to enable, rendered as chips. */
   events?: string[];
+  /** Optional literal values to set on the portal, rendered as copyable code. */
+  values?: string[];
 }
 
 export interface WebhookSetupGuide {
@@ -51,7 +53,12 @@ const GUIDES: Record<string, ProviderGuide> = {
     },
     steps: (eventSteps) => [
       { title: 'Open your repo → Settings → Webhooks → Add webhook' },
-      { title: 'Paste the Payload URL above', detail: 'Content type: application/json. Keep SSL verification on.' },
+      { title: 'Paste the Payload URL above', detail: 'Keep SSL verification on.' },
+      {
+        title: 'Set Content type to:',
+        detail: 'GitHub offers application/x-www-form-urlencoded first; the gateway reads JSON only.',
+        values: ['application/json'],
+      },
       { title: 'Paste the secret above into Secret', detail: 'GitHub signs each delivery (X-Hub-Signature-256).' },
       ...eventSteps,
       { title: 'Add webhook', detail: 'GitHub sends a test ping — expect a 204.' },

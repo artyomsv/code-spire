@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import WebhookSecretReveal from './WebhookSecretReveal';
 import type { WebhookRepoSecret, WebhookEventKind } from '../../api';
@@ -38,10 +38,24 @@ describe('WebhookSecretReveal', () => {
     expect(within(dialog).getByText('TEST-secret')).toBeInTheDocument();
   });
 
-  it('names the path the way the steps refer to it', () => {
+  it('names the payload URL the way the steps refer to it, whole and as the path alone', () => {
     render(<WebhookSecretReveal revealed={revealed('REVIEWER')} onDone={vi.fn()} />);
-    expect(screen.getByText('Payload URL (path)')).toBeInTheDocument();
+    expect(screen.getByText('Payload URL')).toBeInTheDocument();
+    expect(screen.getByText(`${window.location.origin}/webhooks/github/TEST-key-REVIEWER`)).toBeInTheDocument();
+    expect(screen.getByText('Path only')).toBeInTheDocument();
+    expect(screen.getByText('/webhooks/github/TEST-key-REVIEWER')).toBeInTheDocument();
     expect(screen.getByText(/Paste the Payload URL above/)).toBeInTheDocument();
+  });
+
+  it('copies one event name from its chip, and names the JSON content type GitHub needs', () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    render(<WebhookSecretReveal revealed={revealed('REVIEWER')} onDone={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy “Check suites”' }));
+    expect(writeText).toHaveBeenCalledWith('Check suites');
+    expect(screen.getByText(/Set Content type to/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy “application/json”' }));
+    expect(writeText).toHaveBeenLastCalledWith('application/json');
   });
 
   it('shows no steps for a forge without a guide', () => {
