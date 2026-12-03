@@ -78,7 +78,7 @@ class ModelProxyDeadlineTest extends ProxyTestSupport {
         };
         ModelProxy proxy = start(apiKeyRoute(upstreamOrigin()), SHORT);
 
-        try (InputStream body = stream(proxy)) {
+        try (InputStream body = stream(proxy, 429)) {
             assertEquals("data: TEST-1\n\n", RawSockets.readEvent(body));
             assertThrows(IOException.class, body::readAllBytes);
         } finally {
