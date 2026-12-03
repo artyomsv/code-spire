@@ -54,7 +54,7 @@ grouped from the finding titles, and from the threads where two findings might b
 | PR | mole | beaver | fixed | rejected | unclear | issues | heads |
 |---|---|---|---|---|---|---|---|
 | #456 | 5 | 21 | 24 | 2 | 0 | 23 | 7 |
-| #457 | 7 | 16 | 20 | 1 | 2 | 19 | 12 |
+| #457 | 7 | 16 | 20 | 1 | 2 | 20 | 12 |
 | #458 | 0 | 7 | 4 | 3 | 0 | 3 | 2 |
 | #459 | 0 | 3 | 2 | 1 | 0 | 2 | 1 |
 | #461 | 28 | 29 | 48 | 9 | 0 | 44 | 19 |
@@ -65,9 +65,9 @@ grouped from the finding titles, and from the threads where two findings might b
 | #484 | 0 | 2 | 2 | 0 | 0 | 2 | 1 |
 | #485 | 2 | 5 | 6 | 1 | 0 | 6 | 3 |
 | #486 | 1 | 2 | 3 | 0 | 0 | 2 | 1 |
-| **all** | | | 131 | 20 | 2 | 123 | 59 |
+| **all** | | | 131 | 20 | 2 | 124 | 59 |
 
-Issues per class: correctness 57, docs 16, rules 34, security 8, tests 8.
+Issues per class: correctness 58, docs 16, rules 34, security 8, tests 8.
 
 ## Results
 

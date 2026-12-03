@@ -380,9 +380,16 @@
     {
       "id": "I15",
       "class": "correctness",
-      "summary": "MINOR Before this change, `FollowUpPosted` always broadcast the review through `setAnswering(false)`,...",
+      "summary": "MINOR Before this change, `FollowUpPosted` always broadcast the review through `setAnswering(false)`, which re",
       "findingIds": [
-        "F17",
+        "F17"
+      ]
+    },
+    {
+      "id": "I21",
+      "class": "correctness",
+      "summary": "MINOR `answering.finish(reply)` already calls `projection.touch()` whenever it removed the row or flipped the ",
+      "findingIds": [
         "F20"
       ]
     },
