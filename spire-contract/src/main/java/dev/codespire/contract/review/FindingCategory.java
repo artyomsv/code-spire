@@ -1,5 +1,7 @@
 package dev.codespire.contract.review;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
+
 import java.util.Locale;
 
 /**
@@ -40,7 +42,11 @@ public enum FindingCategory {
      *
      * <p>Null is also what every value predating this enum parses to — old encrypted
      * {@code findings_json} blobs and command-carried prior runs have no category at all.
+     *
+     * <p>It is also how Jackson reads a category off the bus and out of stored findings, so a label a newer version
+     * added is unknown here rather than a failed message.
      */
+    @JsonCreator
     public static FindingCategory parse(String raw) {
         if (raw == null || raw.isBlank()) {
             return null;

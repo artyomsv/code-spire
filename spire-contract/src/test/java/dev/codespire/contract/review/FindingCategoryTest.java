@@ -1,5 +1,6 @@
 package dev.codespire.contract.review;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -87,5 +88,19 @@ class FindingCategoryTest {
         for (FindingCategory category : FindingCategory.values()) {
             assertSame(category, FindingCategory.parse(category.name()));
         }
+    }
+
+    /**
+     * A category travels inside every finding on the bus and in stored findings. A service that does not know a
+     * newer label (a worker rolled before the orchestrator, or a rollback) must read it as unknown, never fail the
+     * whole message: the same rule {@link FindingCategory#parse} keeps for a model answer.
+     */
+    @Test
+    void aLabelThisVersionDoesNotKnowReadsAsUnknownOffTheWire() throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+
+        assertNull(mapper.readValue("\"TEST_NEWER_CATEGORY\"", FindingCategory.class));
+        assertSame(FindingCategory.RULES, mapper.readValue("\"RULES\"", FindingCategory.class));
+        assertEquals("\"RULES\"", mapper.writeValueAsString(FindingCategory.RULES));
     }
 }
