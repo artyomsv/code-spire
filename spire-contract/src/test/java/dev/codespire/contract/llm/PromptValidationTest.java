@@ -45,6 +45,26 @@ class PromptValidationTest {
         assertTrue(p.system().contains("BEGIN_UNTRUSTED_DATA"), "locked suffix in system");
     }
 
+    /** A lens addition is plain lines: no variables, no body, and a length an addition cannot exceed. */
+    @Test
+    void aLensAdditionTakesNoVariablesAndNoBody() {
+        assertEquals(List.of(), PromptValidation.validate(PromptKind.LENS_SECURITY, "- TEST-check this", ""));
+        assertEquals(List.of("A lens addition has no body."),
+                PromptValidation.validate(PromptKind.LENS_SECURITY, "- TEST-check this", "TEST-body"));
+        assertTrue(PromptValidation.validate(PromptKind.LENS_RULES, "- TEST {{diff}}", "").getFirst()
+                .contains("{{diff}}"));
+        assertEquals(List.of(), PromptValidation.validate(PromptKind.LENS_TESTS,
+                "x".repeat(PromptValidation.LENS_ADDITION_MAX_CHARS), ""));
+        assertEquals(List.of("A lens addition is at most 2000 characters."), PromptValidation.validate(
+                PromptKind.LENS_TESTS, "x".repeat(PromptValidation.LENS_ADDITION_MAX_CHARS + 1), ""));
+    }
+
+    @Test
+    void aLensPreviewShowsTheAdditionUnderItsBase() {
+        PromptValidation.PromptPreview p = PromptValidation.preview(PromptKind.LENS_CORRECTNESS, "- TEST-line", "");
+        assertEquals(PromptCatalog.lensBase(PromptKind.LENS_CORRECTNESS) + "\n- TEST-line", p.system());
+    }
+
     /** The preview shows what the model gets: the lens bases follow the edited persona. */
     @Test
     void theReviewPreviewShowsTheLensBases() {

@@ -12,6 +12,9 @@ public final class PromptValidation {
 
     private static final Pattern TOKEN = Pattern.compile("\\{\\{\\s*([a-zA-Z_][a-zA-Z0-9_]*)\\s*}}");
 
+    /** The longest lens addition a save accepts: an addition must not crowd the diff out of the model's window. */
+    public static final int LENS_ADDITION_MAX_CHARS = 2_000;
+
     private PromptValidation() {
     }
 
@@ -43,6 +46,14 @@ public final class PromptValidation {
             errors.add("Variable {{" + inSystem + "}} is not allowed in the system instructions — "
                     + "variables may only appear in the body.");
         }
+        if (kind.isLensAddition()) {
+            if (body != null && !body.isBlank()) {
+                errors.add("A lens addition has no body.");
+            }
+            if (system != null && system.length() > LENS_ADDITION_MAX_CHARS) {
+                errors.add("A lens addition is at most " + LENS_ADDITION_MAX_CHARS + " characters.");
+            }
+        }
         List<String> inBody = referencedVariables(body);
         for (String name : inBody) {
             if (!known.contains(name)) {
@@ -62,7 +73,11 @@ public final class PromptValidation {
     public static PromptPreview preview(PromptKind kind, String system, String body) {
         String annotatedBody = TOKEN.matcher(body == null ? "" : body)
                 .replaceAll(mr -> Matcher.quoteReplacement("«" + mr.group(1) + " inserted here»"));
-        String fullSystem = (system == null ? "" : system) + "\n\n" + PromptCatalog.lockedText(kind);
+        String own = system == null ? "" : system;
+        // A lens addition goes under its locked base, so the preview shows it there.
+        String fullSystem = kind.isLensAddition()
+                ? PromptCatalog.lensBase(kind) + (own.isBlank() ? "" : "\n" + own.strip())
+                : own + "\n\n" + PromptCatalog.lockedText(kind);
         return new PromptPreview(fullSystem, annotatedBody);
     }
 }

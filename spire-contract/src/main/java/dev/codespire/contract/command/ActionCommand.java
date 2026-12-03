@@ -2,6 +2,7 @@ package dev.codespire.contract.command;
 
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import dev.codespire.contract.llm.LensAdditions;
 import dev.codespire.contract.llm.PromptTemplate;
 import dev.codespire.contract.port.ScmType;
 import dev.codespire.contract.review.CodeReferences;
@@ -133,12 +134,23 @@ public sealed interface ActionCommand {
     /**
      * providerOverride is set by the fallback saga on retry; worker re-fetches the diff by commit.
      * priorRun (ADR-019) is non-null only on a follow-up review of an already-posted PR — it
-     * switches the worker into the reconcile + review two-call flow.
+     * switches the worker into the reconcile + review two-call flow. lensAdditions (review quality increment 2b) are
+     * the repository's lines under the REVIEW lens bases; null (an older orchestrator) is none.
      */
     record GenerateReview(String reviewId, RepoRef repo, long prId, String commit, String contextRef,
                           int attempt, String providerOverride, String scmCredential,
                           String llmCredential, PriorRun priorRun,
-                          PromptTemplate reviewPrompt, PromptTemplate reconcilePrompt) implements ActionCommand {
+                          PromptTemplate reviewPrompt, PromptTemplate reconcilePrompt,
+                          LensAdditions lensAdditions) implements ActionCommand {
+
+        // 12-arg: prompt overrides without lens additions.
+        public GenerateReview(String reviewId, RepoRef repo, long prId, String commit, String contextRef,
+                              int attempt, String providerOverride, String scmCredential,
+                              String llmCredential, PriorRun priorRun,
+                              PromptTemplate reviewPrompt, PromptTemplate reconcilePrompt) {
+            this(reviewId, repo, prId, commit, contextRef, attempt, providerOverride,
+                    scmCredential, llmCredential, priorRun, reviewPrompt, reconcilePrompt, null);
+        }
 
         // 10-arg: prior-run flow without prompt overrides (built-in defaults).
         public GenerateReview(String reviewId, RepoRef repo, long prId, String commit, String contextRef,
@@ -154,6 +166,12 @@ public sealed interface ActionCommand {
                               String llmCredential) {
             this(reviewId, repo, prId, commit, contextRef, attempt, providerOverride,
                     scmCredential, llmCredential, null, null, null);
+        }
+
+        /** The same command with other lens additions; every other component carried through (the wither rule). */
+        public GenerateReview withLensAdditions(LensAdditions replacement) {
+            return new GenerateReview(reviewId, repo, prId, commit, contextRef, attempt, providerOverride,
+                    scmCredential, llmCredential, priorRun, reviewPrompt, reconcilePrompt, replacement);
         }
     }
 

@@ -87,6 +87,16 @@ class PromptSampleRendererTest {
         providerRegistered = true;
     }
 
+    /** A lens addition has no variables, so its sample preview needs no review and shows it under its base. */
+    @Test
+    void aLensAdditionPreviewsWithoutReadingTheReview() {
+        PromptValidation.PromptPreview preview = renderer.render(PromptKind.LENS_SECURITY, "- TEST-line", "",
+                "TEST-review-that-does-not-exist");
+
+        assertTrue(preview.system().startsWith("Security lens:"), preview.system());
+        assertTrue(preview.system().endsWith("\n- TEST-line"), preview.system());
+    }
+
     @Test
     void rendersTheCandidateTemplateAgainstTheReviewsRealDiff() {
         String reviewId = registerReviewWithDiff("src/Foo.java", "TESTUSDT placeholder line");

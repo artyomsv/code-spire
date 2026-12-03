@@ -65,6 +65,10 @@ public class PromptSampleRenderer {
     ProviderClients clients;
 
     public PromptValidation.PromptPreview render(PromptKind kind, String system, String body, String reviewId) {
+        if (kind.isLensAddition()) {
+            // A lens addition has no variables: a review's data changes nothing, so its preview is the plain one.
+            return PromptValidation.preview(kind, system, body);
+        }
         ReviewDetail review = loadReview(reviewId);
         RepoRef repo = new RepoRef(review.workspace(), review.slug());
         ScmProvider provider = reviewProviders.resolveForReview(reviewId)
@@ -135,6 +139,9 @@ public class PromptSampleRenderer {
                 values.put("other_threads", renderFindings(openFindings));
                 values.put("diff", diffText);
                 values.put("thread", NONE);
+            }
+            case LENS_SECURITY, LENS_CORRECTNESS, LENS_RULES, LENS_TESTS -> {
+                // No variables; render returns before it reaches here.
             }
         }
         return values;
