@@ -7,7 +7,7 @@
 // The agent runs isolated from the operator's own setup (isolatedEnvironment): its own Codex home holding only a
 // copy of the sign-in with the refresh token removed (as Code Spire does for seats, so a renewal can never rotate
 // the operator's own sign-in), an empty gh config and an empty git config. It never posts to a pull request.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -65,9 +65,14 @@ function replayHead({ clone, work, head, prompt, codexArgs, env }) {
   const lastMessage = join(work, `last-message-${short}.txt`);
   const args = ['exec', '--sandbox', 'read-only', '--skip-git-repo-check', '--output-last-message', lastMessage,
     ...codexArgs, '-'];
-  const transcript = execFileSync('codex', args, { cwd: clone, input: prompt, env, encoding: 'utf8',
-    maxBuffer: 256 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] });
-  writeFileSync(join(work, `transcript-${short}.log`), transcript);
+  // codex exec prints its progress (the commands it ran) on stderr and the final message on stdout; keep both.
+  const result = spawnSync('codex', args, { cwd: clone, input: prompt, env, encoding: 'utf8',
+    maxBuffer: 256 * 1024 * 1024 });
+  if (result.status !== 0) throw new Error(`codex exited ${result.status} on head ${head}: ${result.stderr.slice(-300)}`);
+  return { transcript: `${result.stderr}\n--- final message ---\n${result.stdout}`, lastMessage };
+}
+
+function answerOf(head, { lastMessage }) {
   const answer = extractJson(readFileSync(lastMessage, 'utf8'));
   if (!answer) throw new Error(`The replay of head ${head} gave no JSON object; see ${lastMessage}.`);
   return answer;
@@ -98,13 +103,19 @@ const work = mkdtempSync(join(tmpdir(), `review-eval-${pr}-`));
 const sandboxDir = mkdtempSync(join(tmpdir(), `review-eval-home-${pr}-`));
 try {
   const env = isolatedEnvironment(process.env, isolation(sandboxDir));
-  const codexArgs = ['--model', model, '-c', `model_reasoning_effort="${effort}"`];
+  // The isolated home has no config.toml: name the read-only run's policy here. On Windows the read-only
+  // sandbox runs unelevated: the elevated mode needs a one-time admin setup per Codex home, which an isolated home lacks.
+  const codexArgs = ['--model', model, '-c', `model_reasoning_effort="${effort}"`, '-c', 'approval_policy="never"'];
+  if (process.platform === 'win32') codexArgs.push('-c', 'windows.sandbox="unelevated"');
   const clone = prepareClone(set, `https://github.com/${owner}/${name}.git`, work);
   const inputsDir = writeInputs(work, pr);
   for (const head of pending) {
     const prompt = fillPrompt(template, { pr, workspace: owner, slug: name, head, target: set.baseRefName, inputsDir });
-    const answer = replayHead({ clone, work, head, prompt, codexArgs, env });
+    const result = replayHead({ clone, work, head, prompt, codexArgs, env });
     mkdirSync(dirname(outputOf(head)), { recursive: true });
+    // Kept for audit (what the agent ran and read), never committed: runs/**/*.log is ignored.
+    writeFileSync(outputOf(head).replace(/\.json$/, '.log'), result.transcript);
+    const answer = answerOf(head, result);
     writeFileSync(outputOf(head), `${JSON.stringify(answer, null, 2)}\n`);
     console.log(`#${pr} ${head.slice(0, SHORT_SHA)} run ${run}: ${answer.findings?.length ?? 0} findings`);
   }
