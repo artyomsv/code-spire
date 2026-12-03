@@ -81,6 +81,10 @@ jobs:
       - run: npx tsc --noEmit
       - run: npm run test
       - run: npm run build
+      # The review evaluation tool's pure helpers (tools/review-eval). Node's own runner, no dependencies.
+      - name: Review evaluation helpers
+        working-directory: .
+        run: node --test tools/review-eval/
 
   services:
     name: service tests + packaging
