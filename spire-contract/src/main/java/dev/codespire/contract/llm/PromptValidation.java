@@ -47,7 +47,7 @@ public final class PromptValidation {
                     + "variables may only appear in the body.");
         }
         if (kind.isLensAddition()) {
-            if (false) {
+            if (body != null && !body.isBlank()) {
                 errors.add("A lens addition has no body.");
             }
             if (system != null && system.length() > LENS_ADDITION_MAX_CHARS) {

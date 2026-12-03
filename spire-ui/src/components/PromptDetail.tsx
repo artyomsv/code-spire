@@ -260,7 +260,7 @@ function PromptEditor({ initial }: { initial: PromptView }) {
           <button
             type="button"
             className="btn"
-            disabled={busy !== null || missingRequired.length > 0 || (lens && system.length > LENS_ADDITION_MAX_CHARS * 2)}
+            disabled={busy !== null || missingRequired.length > 0 || (lens && system.length > LENS_ADDITION_MAX_CHARS)}
             onClick={() => void onSave()}
           >
             {busy === 'save' ? 'Saving…' : 'Save'}
