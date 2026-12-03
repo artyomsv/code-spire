@@ -43,7 +43,7 @@ public class WorkerPromptTemplates {
     public CommandPrompts forReviewCommand(RepoRef repo) {
         LensAdditions additions = lensAdditions(repo);
         return new CommandPrompts(forKind(PromptKind.REVIEW, repo), forKind(PromptKind.RECONCILE, repo),
-                LensAdditions.NONE.equals(additions) ? null : additions);
+                additions);
     }
 
     public LensAdditions lensAdditions(RepoRef repo) {

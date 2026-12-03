@@ -237,7 +237,7 @@ public final class PromptCatalog {
                     + "check above):";
 
     private static String withAddition(String base, String addition) {
-        return addition.isEmpty() ? base : base + "\n" + ADDITION_LEAD + "\n" + addition;
+        return addition.isEmpty() ? base : base + "\n" + addition;
     }
 
     /** One lens's base with an addition under it, as a review shows it (a blank addition adds nothing). */

@@ -291,7 +291,7 @@ public class ResultSaga {
                         promptTemplates.forReviewCommand(repo);
                 emitWithCredential(e.reviewId(), "GenerateReview", scmCred -> new ActionCommand.GenerateReview(
                         e.reviewId(), repo, e.prId(), e.commit(), e.contextRef(), 1, null, scmCred, llm.packed(),
-                        prior, prompts.review(), prompts.reconcile(), prompts.lensAdditions()));
+                        prior, prompts.review(), prompts.reconcile(), null));
             });
             case ReviewGenerated e -> {
                 // OUTSIDE the staleness guard, and first — the same shape FollowUpGenerated has always
