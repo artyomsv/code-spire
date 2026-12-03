@@ -2,6 +2,7 @@ package dev.codespire.runworker;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunFailureCause;
+import dev.codespire.contract.event.RunEventRecord;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.harness.FailureCause;
@@ -76,7 +77,7 @@ class RunLauncherTest {
     static final String MODEL_KEY = "TEST-model-key-9876543210";
 
     /** Exit 0 succeeds; anything else is a harness failure. Usage is whatever the test sets. */
-    static final class FakeAdapter implements HarnessAdapter {
+    static class FakeAdapter implements HarnessAdapter {
 
         /** What this harness reports having spent. Unknown unless a test says otherwise. */
         UsageReport usage = UsageReport.unknown();
@@ -815,7 +816,7 @@ class RunLauncherTest {
         RuntimeException announceFails;
 
         @Override
-        public void event(dev.codespire.contract.event.RunEventRecord record) {
+        public void event(RunEventRecord record) {
         }
 
         @Override
@@ -832,7 +833,7 @@ class RunLauncherTest {
         }
 
         @Override
-        public void credentialObserved(dev.codespire.contract.event.RunResult.RunCredentialObserved observed) {
+        public void credentialObserved(RunResult.RunCredentialObserved observed) {
             // not under test here
         }
     }

@@ -1,6 +1,7 @@
 package dev.codespire.runworker;
 
 import dev.codespire.contract.command.RunCommand;
+import dev.codespire.contract.event.RunEventRecord;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.event.RunWorkArtifact;
 import dev.codespire.contract.scm.RepoRef;
@@ -54,7 +55,7 @@ class ReadOnlyRunLauncherTest {
 
     private final RunObserver observer = new RunObserver() {
         @Override
-        public void event(dev.codespire.contract.event.RunEventRecord record) {
+        public void event(RunEventRecord record) {
         }
 
         @Override
@@ -68,7 +69,7 @@ class ReadOnlyRunLauncherTest {
         }
 
         @Override
-        public void credentialObserved(dev.codespire.contract.event.RunResult.RunCredentialObserved observation) {
+        public void credentialObserved(RunResult.RunCredentialObserved observation) {
             observed.add("credential");
         }
     };

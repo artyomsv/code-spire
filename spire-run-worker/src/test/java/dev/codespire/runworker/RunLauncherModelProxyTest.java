@@ -1,16 +1,22 @@
 package dev.codespire.runworker;
 
 import dev.codespire.contract.command.RunCommand;
+import dev.codespire.contract.event.RunEventRecord;
 import dev.codespire.contract.event.RunFailureCause;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.harness.FailureCause;
+import dev.codespire.harness.RunEventSummary;
+import dev.codespire.harness.TerminalOutcome;
 import dev.codespire.runtime.EgressAttempt;
 import dev.codespire.runtime.Finalization;
+import dev.codespire.runtime.ModelLimits;
 import dev.codespire.runtime.ModelProxyReport;
 import dev.codespire.runtime.RunHandle;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -262,12 +268,18 @@ class RunLauncherModelProxyTest {
         assertInstanceOf(RunResult.RunFinished.class, launcher.launch(command(), RunObserver.IGNORING));
     }
 
-    /** Records what it was told about the credential, in order. */
+    /** Records what it was told about the credential, in order, into the same list the adapter writes to. */
     private static final class ObservingObserver implements RunObserver {
-        final List<dev.codespire.contract.event.RunResult.RunCredentialObserved> observations = new java.util.ArrayList<>();
+        final List<RunResult.RunCredentialObserved> observations = new ArrayList<>();
+        final List<String> order;
+        RuntimeException fails;
+
+        ObservingObserver(List<String> order) {
+            this.order = order;
+        }
 
         @Override
-        public void event(dev.codespire.contract.event.RunEventRecord record) {
+        public void event(RunEventRecord record) {
         }
 
         @Override
@@ -279,24 +291,79 @@ class RunLauncherModelProxyTest {
         }
 
         @Override
-        public void credentialObserved(dev.codespire.contract.event.RunResult.RunCredentialObserved observed) {
+        public void credentialObserved(RunResult.RunCredentialObserved observed) {
+            order.add("observed");
             observations.add(observed);
+            if (fails != null) {
+                throw fails;
+            }
         }
     }
 
-    private static ModelProxyReport limited(dev.codespire.runtime.ModelLimits limits) {
+    /** Writes "decided" when the launcher asks the adapter to classify the exit: the moment the result is decided. */
+    private static final class DecidingAdapter extends RunLauncherTest.FakeAdapter {
+        final List<String> order;
+
+        DecidingAdapter(List<String> order) {
+            this.order = order;
+        }
+
+        @Override
+        public TerminalOutcome classify(int exitCode, RunEventSummary seen) {
+            order.add("decided");
+            return super.classify(exitCode, seen);
+        }
+    }
+
+    private static ModelProxyReport limited(ModelLimits limits) {
         return new ModelProxyReport(2, Map.of(), List.of(), Map.of(MODEL_CALL, 1), limits);
     }
 
-    private static dev.codespire.runtime.ModelLimits aLimitLine() {
-        return new dev.codespire.runtime.ModelLimits(java.time.Instant.parse("1970-01-01T00:00:00Z"),
-                Map.of("primary-used-percent", 42.0));
+    private static ModelLimits aLimitLine() {
+        return new ModelLimits(Instant.parse("1970-01-01T00:00:00Z"), Map.of("primary-used-percent", 42.0));
+    }
+
+    @Test
+    void theObservationIsPublishedBeforeTheResultIsDecided() {
+        runtime.report = limited(aLimitLine());
+        List<String> order = new ArrayList<>();
+        RunLauncher ordered = RunLauncherTest.launcher(runtime, new DecidingAdapter(order));
+        building(ordered, proxiedUnit(), Set.of(MODEL_CALL));
+        ObservingObserver observer = new ObservingObserver(order);
+
+        RunResult result = ordered.launch(command(), observer);
+        order.add(result.getClass().getSimpleName());
+
+        assertEquals(List.of("observed", "decided", "RunFinished"), order);
+    }
+
+    @Test
+    void aFailedSalvageStillPublishesTheObservationOnce() {
+        runtime.report = limited(aLimitLine());
+        runtime.salvageFails = new IllegalStateException("TEST salvage fault");
+        ObservingObserver observer = new ObservingObserver(new ArrayList<>());
+
+        assertInstanceOf(RunResult.RunFailed.class, launcher.launch(command(), observer));
+
+        assertEquals(1, observer.observations.size());
+        assertEquals(List.of("observed"), observer.order);
+    }
+
+    @Test
+    void anObserverThatThrowsStillGetsTheTerminalResult() {
+        runtime.report = limited(aLimitLine());
+        ObservingObserver observer = new ObservingObserver(new ArrayList<>());
+        observer.fails = new IllegalStateException("TEST observer fault");
+
+        assertInstanceOf(RunResult.RunFinished.class, launcher.launch(command(), observer));
+
+        assertEquals(1, observer.observations.size());
     }
 
     @Test
     void aRunThatSucceededAfterALimitIsFinished() {
         runtime.report = limited(aLimitLine());
-        ObservingObserver observer = new ObservingObserver();
+        ObservingObserver observer = new ObservingObserver(new ArrayList<>());
 
         assertInstanceOf(RunResult.RunFinished.class, launcher.launch(command(), observer));
 
@@ -307,7 +374,7 @@ class RunLauncherModelProxyTest {
     void aFailedRunAfterALimitIsRateLimited() {
         runtime.report = limited(aLimitLine());
         runtime.finalization = Finalization.salvaged(1, "exited 1");
-        ObservingObserver observer = new ObservingObserver();
+        ObservingObserver observer = new ObservingObserver(new ArrayList<>());
 
         RunResult.RunFailed failed = assertInstanceOf(RunResult.RunFailed.class,
                 launcher.launch(command(), observer));
@@ -320,7 +387,7 @@ class RunLauncherModelProxyTest {
     @Test
     void theObservationCarriesTheLineAndTheRun() {
         runtime.report = limited(aLimitLine());
-        ObservingObserver observer = new ObservingObserver();
+        ObservingObserver observer = new ObservingObserver(new ArrayList<>());
 
         launcher.launch(command(), observer);
 
@@ -331,7 +398,7 @@ class RunLauncherModelProxyTest {
     @Test
     void noLimitLineNoObservation() {
         runtime.report = limited(null);
-        ObservingObserver observer = new ObservingObserver();
+        ObservingObserver observer = new ObservingObserver(new ArrayList<>());
 
         launcher.launch(command(), observer);
 
