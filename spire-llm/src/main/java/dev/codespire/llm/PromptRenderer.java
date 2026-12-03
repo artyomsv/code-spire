@@ -1,5 +1,6 @@
 package dev.codespire.llm;
 
+import dev.codespire.contract.llm.LensAdditions;
 import dev.codespire.contract.llm.Prompt;
 import dev.codespire.contract.llm.PromptCatalog;
 import dev.codespire.contract.llm.PromptKind;
@@ -62,6 +63,15 @@ public final class PromptRenderer {
      */
     public static Rendered render(PromptTemplate template, Map<String, String> values,
                                   Map<String, Integer> budgetOverrides) {
+        return render(template, LensAdditions.NONE, values, budgetOverrides);
+    }
+
+    /**
+     * The same, with the repository's lens additions under the REVIEW lens bases (review quality increment 2b). Other
+     * kinds ignore them.
+     */
+    public static Rendered render(PromptTemplate template, LensAdditions additions, Map<String, String> values,
+                                  Map<String, Integer> budgetOverrides) {
         PromptKind kind = template.kind();
         Map<String, PromptVariable> palette = new HashMap<>();
         for (PromptVariable variable : PromptCatalog.palette(kind)) {
@@ -84,7 +94,7 @@ public final class PromptRenderer {
         }
         matcher.appendTail(user);
 
-        String system = template.system() + "\n\n" + PromptCatalog.lockedText(kind);
+        String system = template.system() + "\n\n" + PromptCatalog.lockedText(kind, additions);
         return new Rendered(new Prompt(system, user.toString()), clipped);
     }
 

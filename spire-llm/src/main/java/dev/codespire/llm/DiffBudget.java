@@ -1,5 +1,6 @@
 package dev.codespire.llm;
 
+import dev.codespire.contract.llm.LensAdditions;
 import dev.codespire.contract.llm.Prompt;
 import dev.codespire.contract.llm.PromptCatalog;
 import dev.codespire.contract.llm.PromptKind;
@@ -108,9 +109,15 @@ public final class DiffBudget {
     /** The same, with the other variables clipped to {@code backgroundBudgets} where it names them. */
     static int otherTokens(PromptTemplate template, Map<String, String> values,
                            Map<String, Integer> backgroundBudgets) {
+        return otherTokens(template, LensAdditions.NONE, values, backgroundBudgets);
+    }
+
+    /** The same, counting the lens additions the render puts in the system message. */
+    static int otherTokens(PromptTemplate template, LensAdditions additions, Map<String, String> values,
+                           Map<String, Integer> backgroundBudgets) {
         Map<String, String> withoutDiff = new HashMap<>(values);
         withoutDiff.put(DIFF, "");
-        Prompt prompt = PromptRenderer.render(template, withoutDiff, backgroundBudgets).prompt();
+        Prompt prompt = PromptRenderer.render(template, additions, withoutDiff, backgroundBudgets).prompt();
         int fences = PromptRenderer.uses(template, DIFF) * PromptRenderer.fenceTokens();
         return TokenBudget.estimateTokens(prompt.system()) + TokenBudget.estimateTokens(prompt.user()) + fences;
     }
@@ -134,9 +141,15 @@ public final class DiffBudget {
      * {@link InputBudgets#forWindow} gives for the kind and the limits, as the render does.
      */
     static int forTemplate(PromptTemplate template, Map<String, String> otherValues, Limits limits) {
+        return forTemplate(template, LensAdditions.NONE, otherValues, limits);
+    }
+
+    /** The same, for a render that carries lens additions: they take room from the diff like any other text. */
+    static int forTemplate(PromptTemplate template, LensAdditions additions, Map<String, String> otherValues,
+                           Limits limits) {
         Map<String, Integer> background = InputBudgets.forWindow(template.kind(), limits);
         PromptShape shape = new PromptShape(defaultFor(template.kind()),
-                otherTokens(template, otherValues, background), PromptRenderer.uses(template, DIFF));
+                otherTokens(template, additions, otherValues, background), PromptRenderer.uses(template, DIFF));
         return tokens(shape, limits);
     }
 

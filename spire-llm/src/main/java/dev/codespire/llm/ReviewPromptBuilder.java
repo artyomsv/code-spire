@@ -1,5 +1,6 @@
 package dev.codespire.llm;
 
+import dev.codespire.contract.llm.LensAdditions;
 import dev.codespire.contract.llm.Prompt;
 import dev.codespire.contract.llm.PromptCatalog;
 import dev.codespire.contract.llm.PromptKind;
@@ -78,6 +79,15 @@ public final class ReviewPromptBuilder {
      * @throws DiffBudget.NoRoomForDiff when the model's window cannot hold a diff beside the rest of the prompt
      */
     public static Built build(ReviewInput input, PromptTemplate template, DiffBudget.Limits limits) {
+        return build(input, template, LensAdditions.NONE, limits);
+    }
+
+    /**
+     * The same, with the repository's lens additions under the lens bases (review quality increment 2b); null is none.
+     */
+    public static Built build(ReviewInput input, PromptTemplate template, LensAdditions additions,
+                              DiffBudget.Limits limits) {
+        LensAdditions adding = additions == null ? LensAdditions.NONE : additions;
         PromptTemplate effective = template != null ? template : PromptCatalog.defaultTemplate(PromptKind.REVIEW);
         PullRequest pr = input.pr();
         Map<String, String> values = new HashMap<>();
@@ -87,10 +97,10 @@ public final class ReviewPromptBuilder {
         values.put("code_context", renderContext(input.context(), true));
         values.put("prior_findings", renderAlreadyReported(input.alreadyReported()));
         Map<String, Integer> background = InputBudgets.forWindow(PromptKind.REVIEW, limits);
-        int budget = DiffBudget.forTemplate(effective, values, limits);
+        int budget = DiffBudget.forTemplate(effective, adding, values, limits);
         DiffSelection selection = DiffSelection.byFile(input.patches(), budget);
         values.put(DiffBudget.DIFF, selection.text());
-        PromptRenderer.Rendered rendered = PromptRenderer.render(effective, values,
+        PromptRenderer.Rendered rendered = PromptRenderer.render(effective, adding, values,
                 InputBudgets.withDiff(background, budget));
         Set<String> clipped = new LinkedHashSet<>(rendered.clippedVariables());
         if (!selection.omittedFiles().isEmpty()) {
