@@ -2,15 +2,20 @@ package dev.codespire.orchestrator.factory;
 
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -27,18 +32,42 @@ class HarnessCredentialUsageTest {
     @Inject HarnessCredentialPool pool;
     @Inject DataSource dataSource;
 
+    private final List<UUID> disabled = new ArrayList<>();
+    private final List<UUID> added = new ArrayList<>();
+
     /** Only this suite's seats are enabled, so a count is about what this test put in the pool. */
     @BeforeEach
     void onlyOurSeats() throws SQLException {
-        try (Connection c = dataSource.getConnection(); Statement st = c.createStatement()) {
-            st.executeUpdate("UPDATE harness_credential SET enabled = FALSE WHERE auth_mode = 'SUBSCRIPTION'");
+        disabled.clear();
+        added.clear();
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
+                UPDATE harness_credential SET enabled = FALSE
+                 WHERE auth_mode = 'SUBSCRIPTION' AND enabled RETURNING id
+                """); ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                disabled.add(rs.getObject(1, UUID.class));
+            }
+        }
+    }
+
+    /** Leave the pool as found: our seats gone, the seats this test switched off back on. */
+    @AfterEach
+    void restoreThePool() throws SQLException {
+        for (UUID id : added) {
+            pool.remove(id);
+            pool.delete(id);
+        }
+        for (UUID id : disabled) {
+            pool.enable(id);
         }
     }
 
     private UUID seat(String label) throws SQLException {
         try (Connection c = dataSource.getConnection()) {
-            return pool.addSubscription(c, label + "-" + UUID.randomUUID(), "codex",
+            UUID id = pool.addSubscription(c, label + "-" + UUID.randomUUID(), "codex",
                     "{\"auth_mode\":\"TEST\",\"tokens\":{\"account_id\":\"TEST-account-" + UUID.randomUUID() + "\"}}");
+            added.add(id);
+            return id;
         }
     }
 
@@ -122,5 +151,21 @@ class HarnessCredentialUsageTest {
         assertEquals(2, health.members());
         assertEquals(1, health.resting());
         assertEquals(t, health.returnsAt());
+    }
+
+    @Test
+    void anErasedSeatStoresNoReport() throws SQLException {
+        UUID seat = seat("TEST-seat-1");
+        pool.remove(seat);
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
+                "UPDATE harness_credential SET last_used_at = now() WHERE id = ?")) {
+            ps.setObject(1, seat);
+            ps.executeUpdate();
+        }
+        assertEquals(HarnessCredentialPool.Deletion.ERASED, pool.delete(seat));
+
+        assertFalse(pool.recordUsage(seat, Instant.now(), Map.of(USED, 40.0)));
+
+        assertTrue(pool.usageOf(seat).isEmpty());
     }
 }

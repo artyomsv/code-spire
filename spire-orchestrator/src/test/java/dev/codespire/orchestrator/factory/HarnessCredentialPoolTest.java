@@ -405,10 +405,17 @@ class HarnessCredentialPoolTest {
             first = pool.addSubscription(c, "TEST-pool-seat-1-" + UUID.randomUUID(), "codex", seatFile());
             second = pool.addSubscription(c, "TEST-pool-seat-2-" + UUID.randomUUID(), "codex", seatFile());
         }
-        pool.markRateLimited(first, Instant.now().plus(1, ChronoUnit.HOURS));
+        try {
+            pool.markRateLimited(first, Instant.now().plus(1, ChronoUnit.HOURS));
 
-        assertEquals(second, pool.selectSubscription("codex").orElseThrow().id());
-        assertEquals(second, pool.selectSubscription("codex").orElseThrow().id());
+            assertEquals(second, pool.selectSubscription("codex").orElseThrow().id());
+            assertEquals(second, pool.selectSubscription("codex").orElseThrow().id());
+        } finally {
+            for (UUID id : new UUID[] {first, second}) {
+                pool.remove(id);
+                pool.delete(id);
+            }
+        }
     }
 
     private static String seatFile() {

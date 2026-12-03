@@ -54,6 +54,12 @@ public record PoolHealth(int members, int rejected, int resting, Instant returns
                AND (CAST(? AS VARCHAR) IS NULL OR type = CAST(? AS VARCHAR))
             """;
 
+    /** The same counts over the signed-in seats the selector may hand out for one harness. */
+    private static final String SEATS_SQL = COUNTS + """
+             -- The boundary of selectSubscription: a seat whose account is unknown is never handed out.
+             WHERE auth_mode = 'SUBSCRIPTION' AND type = ? AND account_ref IS NOT NULL
+            """;
+
     /**
      * The pool's health for one key kind ({@code harness_credential.type}), or for every API key when
      * the kind is empty.
@@ -66,12 +72,6 @@ public record PoolHealth(int members, int rejected, int resting, Instant returns
             return counts(ps);
         }
     }
-
-    /** The same counts over the signed-in seats the selector may hand out for one harness. */
-    private static final String SEATS_SQL = COUNTS + """
-             -- The boundary of selectSubscription: a seat whose account is unknown is never handed out.
-             WHERE auth_mode = 'SUBSCRIPTION' AND type = ? AND account_ref IS NOT NULL
-            """;
 
     /** The pool's health for the seats of one harness. */
     public static PoolHealth readSeats(Connection c, String harness) throws SQLException {
