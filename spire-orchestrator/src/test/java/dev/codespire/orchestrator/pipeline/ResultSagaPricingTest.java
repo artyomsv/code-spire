@@ -175,13 +175,9 @@ class ResultSagaPricingTest {
     }
 
     /**
-     * The prompt {@link WorkerPromptTemplates} resolves must be the one that actually reaches the
-     * command — not merely resolved and discarded. {@code GenerateReview} has 9-/10-arg convenience
-     * constructors that silently default {@code reviewPrompt}/{@code reconcilePrompt} to null (see
-     * {@code ActionCommand.java}), so a future refactor that switched to either would compile cleanly
-     * and disable every repo-scoped prompt customization with nothing failing; every other test in
-     * this class stubs {@code promptTemplates} to always return null, which cannot tell that apart
-     * from the value never being wired at all.
+     * The prompts and lens additions {@link WorkerPromptTemplates} resolves must reach the command. {@code
+     * GenerateReview}'s shorter constructors default them to null, so a refactor to one would compile and drop every
+     * repo-scoped customization; the other tests here stub {@code promptTemplates} to null and cannot tell.
      */
     @Test
     void contextAssembledCarriesTheResolvedPromptOntoGenerateReview() {
@@ -201,6 +197,7 @@ class ResultSagaPricingTest {
                             kind, "TEST-CANARY-REVIEW-PERSONA", "TEST-CANARY-BODY {{diff}}");
                     case RECONCILE -> new dev.codespire.contract.llm.PromptTemplate(
                             kind, "TEST-CANARY-RECONCILE-PERSONA", "TEST-CANARY-BODY {{diff}}");
+                    case LENS_RULES -> new dev.codespire.contract.llm.PromptTemplate(kind, "- TEST-CANARY-RULE", "");
                     default -> null;
                 };
             }
@@ -215,7 +212,10 @@ class ResultSagaPricingTest {
                 "the review prompt WorkerPromptTemplates resolved must be the one the command carries");
         assertEquals("TEST-CANARY-RECONCILE-PERSONA", command.reconcilePrompt().system(),
                 "the reconcile prompt WorkerPromptTemplates resolved must be the one the command carries");
+        assertEquals(new dev.codespire.contract.llm.LensAdditions("", "", "- TEST-CANARY-RULE", ""),
+                command.lensAdditions(), "the repository's lens additions must be the ones the command carries");
     }
+
 
     @Test
     void reviewGeneratedRecordsChargeLinesUnderADeterministicCallRef() {

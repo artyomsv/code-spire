@@ -1,10 +1,13 @@
 package dev.codespire.orchestrator.review.run;
 
+import dev.codespire.contract.llm.LensAdditions;
 import dev.codespire.contract.llm.PromptCatalog;
 import dev.codespire.contract.llm.PromptKind;
 import dev.codespire.contract.llm.PromptTemplate;
+import dev.codespire.contract.llm.TemplateWithAdditions;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -85,6 +88,22 @@ class HarnessReviewPromptTest {
         String prompt = HarnessReviewPrompt.compose(REVIEW, TARGET);
 
         assertTrue(prompt.startsWith(REVIEW.system() + "\n\n" + PromptCatalog.reviewLenses() + "\n\n"), prompt);
+    }
+
+    /** The repository's additions sit under their lenses on both prompts; none leaves the 2a prompt as it was. */
+    @Test
+    void lensAdditionsGoUnderTheirLensOnBothPrompts() {
+        LensAdditions additions = new LensAdditions("- TEST-security-line", "", "", "");
+        String first = HarnessReviewPrompt.compose(new TemplateWithAdditions(REVIEW, additions), TARGET);
+        String again = HarnessReviewPrompt.composeReReview(new TemplateWithAdditions(REVIEW, additions), RECONCILE,
+                TARGET);
+
+        assertTrue(first.startsWith(REVIEW.system() + "\n\n" + PromptCatalog.reviewLenses(additions) + "\n\n"), first);
+        assertTrue(again.startsWith(REVIEW.system() + "\n\n" + PromptCatalog.reviewLenses(additions) + "\n\n"
+                + RECONCILE.system()), again);
+        assertTrue(first.contains("- TEST-security-line"), first);
+        assertEquals(HarnessReviewPrompt.compose(REVIEW, TARGET),
+                HarnessReviewPrompt.compose(TemplateWithAdditions.of(REVIEW), TARGET));
     }
 
     /** A re-review keeps the order persona, lenses, RECONCILE text, preamble (design §1). */

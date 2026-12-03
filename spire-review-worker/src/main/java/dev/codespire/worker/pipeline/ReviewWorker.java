@@ -168,9 +168,9 @@ public class ReviewWorker {
     private void runReviewCall(GenerateReview command, ReviewMaterial material,
                                ReconcileCall.Reconciliation reconciliation) {
         WorkerLlmProvider.LlmClient client = material.client();
-        ReviewPromptBuilder.Built built = ReviewPromptBuilder.build(new ReviewPromptBuilder.ReviewInput(material.pr(),
-                        material.diff().files(), material.context(), reconciliation.exclusions()),
-                command.reviewPrompt(), client.limits());
+        ReviewPromptBuilder.Built built = ReviewPromptBuilder.buildWithAdditions(new ReviewPromptBuilder.ReviewInput(
+                        material.pr(), material.diff().files(), material.context(), reconciliation.exclusions()),
+                ReviewPromptBuilder.review(command.reviewPrompt(), command.lensAdditions()), client.limits());
         Completion completion = PaidCalls.complete(promptLog.tap("review", client.provider()), client.params(),
                 new PaidCalls.Call(built.prompt(), built.size()));
 

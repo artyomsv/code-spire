@@ -6,7 +6,16 @@ export const KIND_LABELS: Record<string, string> = {
   review: 'Review',
   reconcile: 'Reconcile',
   followup: 'Follow-up',
+  'lens-security': 'Security lens: your additions',
+  'lens-correctness': 'Correctness and design lens: your additions',
+  'lens-rules': 'Rules lens: your additions',
+  'lens-tests': 'Tests and docs lens: your additions',
 };
+
+/** A lens addition (spire-contract PromptKind LENS_*): lines added under one locked review lens, with no body. */
+export function isLensAddition(kind: string): boolean {
+  return kind.startsWith('lens-');
+}
 
 /**
  * The provenance line for the prompt detail page: which row actually supplied the text being

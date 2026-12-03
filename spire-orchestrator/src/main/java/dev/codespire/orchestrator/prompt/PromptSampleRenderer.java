@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.prompt;
 
 import dev.codespire.contract.event.ReviewIds;
+import dev.codespire.contract.llm.TemplateWithAdditions;
 import dev.codespire.contract.llm.Prompt;
 import dev.codespire.contract.llm.PromptKind;
 import dev.codespire.contract.llm.PromptTemplate;
@@ -65,6 +66,16 @@ public class PromptSampleRenderer {
     ProviderClients clients;
 
     public PromptValidation.PromptPreview render(PromptKind kind, String system, String body, String reviewId) {
+        return render(TemplateWithAdditions.of(new PromptTemplate(kind, system, body)), reviewId);
+    }
+
+    /** The same, with the edited scope's lens additions under the REVIEW lens bases, as its reviews get them. */
+    public PromptValidation.PromptPreview render(TemplateWithAdditions draft, String reviewId) {
+        PromptKind kind = draft.kind();
+        if (kind.isLensAddition()) {
+            // A lens addition has no variables: a review's data changes nothing, so its preview is the plain one.
+            return PromptValidation.preview(draft);
+        }
         ReviewDetail review = loadReview(reviewId);
         RepoRef repo = new RepoRef(review.workspace(), review.slug());
         ScmProvider provider = reviewProviders.resolveForReview(reviewId)
@@ -74,7 +85,7 @@ public class PromptSampleRenderer {
         String diffText = fetchDiffText(provider, repo, review.pr(), review.sha());
         Map<String, String> values = valuesFor(kind, review, provider, repo, diffText);
 
-        Prompt prompt = PromptRenderer.render(new PromptTemplate(kind, system, body), values).prompt();
+        Prompt prompt = PromptRenderer.render(draft, values, Map.of()).prompt();
         return new PromptValidation.PromptPreview(prompt.system(), prompt.user());
     }
 
@@ -135,6 +146,9 @@ public class PromptSampleRenderer {
                 values.put("other_threads", renderFindings(openFindings));
                 values.put("diff", diffText);
                 values.put("thread", NONE);
+            }
+            case LENS_SECURITY, LENS_CORRECTNESS, LENS_RULES, LENS_TESTS -> {
+                // No variables; render returns before it reaches here.
             }
         }
         return values;

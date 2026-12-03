@@ -3103,3 +3103,18 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   Roll the orchestrator before the review worker: an orchestrator older than this version fails to read a finding
   whose category is `RULES`, and a rollback past this version has the same limit for stored findings. From this
   version on, a category that a newer version adds reads as unknown (`FindingCategory.parse` is the Jackson creator).
+
+- **Review quality, increment 2b: lens additions (2026-12-03, Part of #391).** Settings → Prompts lists four more
+  prompts, one per review lens (`lens-security`, `lens-correctness`, `lens-rules`, `lens-tests`). Each is lines an
+  operator adds under that lens's locked base, globally or for one repository; a repository's row wins over the global
+  one, and a blank repository row means "add nothing here". The text is the row's system field: no body, no
+  variables, at most 2,000 characters (refused on save). The orchestrator resolves them per repository
+  (`WorkerPromptTemplates.lensAdditions`) and sends them on `GenerateReview` as the new last component
+  `lensAdditions` (null when there are none) for the API path; the renderer and the diff budget count them. On a
+  harness the orchestrator composes them into the prompt. Each addition sits under a locked line saying it only adds
+  checks (an instruction to the model, not a guarantee). The Review page's locked text and preview show the edited
+  scope's additions, and the editor stops at 2,000 characters. No additions leave every prompt byte-identical to 2a.
+
+  Upgrading: no migration (`prompt_template.kind` has no CHECK). Roll in any order: an older worker ignores the new
+  command member, and a newer worker reads a missing one as none. The first half is not run by any test
+  (docs/UNVERIFIED.md, "Lens additions reach a review").

@@ -214,6 +214,28 @@ class HarnessReviewLaunchTest {
         assertTrue(dispatched.getFirst().prompt().startsWith("TEST-custom-system"));
     }
 
+    /** Increment 2b: the repository's lens addition reaches a first review's prompt, under its lens. */
+    @Test
+    void aLensAdditionReachesTheFirstReviewPrompt() {
+        fixture.rulesLensAddition = new PromptTemplate(PromptKind.LENS_RULES, "- TEST-harness-rule", "");
+
+        launch().launch(prepared(ReviewRunBinding.Kind.REVIEW, CURRENT_RUN));
+
+        String prompt = dispatched.getFirst().prompt();
+        assertTrue(prompt.contains("- TEST-harness-rule"), prompt);
+        assertTrue(prompt.indexOf("Rules lens:") < prompt.indexOf("- TEST-harness-rule"), prompt);
+    }
+
+    @Test
+    void aLensAdditionReachesTheReReviewPrompt() {
+        fixture.rulesLensAddition = new PromptTemplate(PromptKind.LENS_RULES, "- TEST-harness-rule", "");
+
+        launch().launch(new HarnessReviewPrepared(REVIEW_ID, PR, HEAD, CURRENT_RUN, ReviewRunBinding.Kind.RECONCILE,
+                RE_REVIEW_INPUTS));
+
+        assertTrue(dispatched.getFirst().prompt().contains("- TEST-harness-rule"), dispatched.getFirst().prompt());
+    }
+
     /** Null for RECONCILE too means the default, as step 5 fixed for REVIEW. */
     @Test
     void aReReviewWithoutACustomPromptGetsTheDefaultReconcileText() {

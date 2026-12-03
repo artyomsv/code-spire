@@ -287,13 +287,11 @@ public class ResultSaga {
                 }
                 PriorRun prior = projection.priorRunFor(e.reviewId()).orElse(null);
                 dev.codespire.contract.scm.RepoRef repo = ReviewIds.parse(e.reviewId()).repo();
-                dev.codespire.contract.llm.PromptTemplate reviewPrompt =
-                        promptTemplates.forKind(dev.codespire.contract.llm.PromptKind.REVIEW, repo);
-                dev.codespire.contract.llm.PromptTemplate reconcilePrompt =
-                        promptTemplates.forKind(dev.codespire.contract.llm.PromptKind.RECONCILE, repo);
+                dev.codespire.orchestrator.prompt.WorkerPromptTemplates.CommandPrompts prompts =
+                        promptTemplates.forReviewCommand(repo);
                 emitWithCredential(e.reviewId(), "GenerateReview", scmCred -> new ActionCommand.GenerateReview(
-                        e.reviewId(), repo, e.prId(), e.commit(),
-                        e.contextRef(), 1, null, scmCred, llm.packed(), prior, reviewPrompt, reconcilePrompt));
+                        e.reviewId(), repo, e.prId(), e.commit(), e.contextRef(), 1, null, scmCred, llm.packed(),
+                        prior, prompts.review(), prompts.reconcile(), prompts.lensAdditions()));
             });
             case ReviewGenerated e -> {
                 // OUTSIDE the staleness guard, and first — the same shape FollowUpGenerated has always

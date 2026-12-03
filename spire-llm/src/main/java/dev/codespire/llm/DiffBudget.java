@@ -5,6 +5,7 @@ import dev.codespire.contract.llm.PromptCatalog;
 import dev.codespire.contract.llm.PromptKind;
 import dev.codespire.contract.llm.PromptTemplate;
 import dev.codespire.contract.llm.PromptVariable;
+import dev.codespire.contract.llm.TemplateWithAdditions;
 import dev.codespire.diff.TokenBudget;
 
 import java.util.HashMap;
@@ -108,10 +109,16 @@ public final class DiffBudget {
     /** The same, with the other variables clipped to {@code backgroundBudgets} where it names them. */
     static int otherTokens(PromptTemplate template, Map<String, String> values,
                            Map<String, Integer> backgroundBudgets) {
+        return otherTokens(TemplateWithAdditions.of(template), values, backgroundBudgets);
+    }
+
+    /** The same, counting the lens additions the render puts in the system message. */
+    static int otherTokens(TemplateWithAdditions draft, Map<String, String> values,
+                           Map<String, Integer> backgroundBudgets) {
         Map<String, String> withoutDiff = new HashMap<>(values);
         withoutDiff.put(DIFF, "");
-        Prompt prompt = PromptRenderer.render(template, withoutDiff, backgroundBudgets).prompt();
-        int fences = PromptRenderer.uses(template, DIFF) * PromptRenderer.fenceTokens();
+        Prompt prompt = PromptRenderer.render(draft, withoutDiff, backgroundBudgets).prompt();
+        int fences = PromptRenderer.uses(draft.template(), DIFF) * PromptRenderer.fenceTokens();
         return TokenBudget.estimateTokens(prompt.system()) + TokenBudget.estimateTokens(prompt.user()) + fences;
     }
 
@@ -134,9 +141,14 @@ public final class DiffBudget {
      * {@link InputBudgets#forWindow} gives for the kind and the limits, as the render does.
      */
     static int forTemplate(PromptTemplate template, Map<String, String> otherValues, Limits limits) {
-        Map<String, Integer> background = InputBudgets.forWindow(template.kind(), limits);
-        PromptShape shape = new PromptShape(defaultFor(template.kind()),
-                otherTokens(template, otherValues, background), PromptRenderer.uses(template, DIFF));
+        return forTemplate(TemplateWithAdditions.of(template), otherValues, limits);
+    }
+
+    /** The same, for a render that carries lens additions: they take room from the diff like any other text. */
+    static int forTemplate(TemplateWithAdditions draft, Map<String, String> otherValues, Limits limits) {
+        Map<String, Integer> background = InputBudgets.forWindow(draft.kind(), limits);
+        PromptShape shape = new PromptShape(defaultFor(draft.kind()),
+                otherTokens(draft, otherValues, background), PromptRenderer.uses(draft.template(), DIFF));
         return tokens(shape, limits);
     }
 

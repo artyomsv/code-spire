@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.is;
 
 @QuarkusTest
@@ -13,9 +14,31 @@ import static org.hamcrest.Matchers.is;
 class PromptResourceTest {
 
     @Test
-    void listReturnsThreeKinds() {
+    void listReturnsTheThreeCallsAndTheFourLensAdditions() {
         given().when().get("/api/prompts")
-                .then().statusCode(200).body("size()", is(3));
+                .then().statusCode(200).body("size()", is(7))
+                .body("kind", hasItems("review", "reconcile", "followup", "lens-security", "lens-correctness",
+                        "lens-rules", "lens-tests"));
+    }
+
+    /** A lens addition is plain lines: a body is refused with a 400 and nothing is stored. */
+    @Test
+    void putRefusesALensAdditionWithABody() {
+        given().contentType("application/json")
+                .body("{\"system\":\"- TEST check\",\"body\":\"TEST body\"}")
+                .when().put("/api/prompts/lens-rules")
+                .then().statusCode(400).body(containsString("A lens addition has no body."));
+        given().when().get("/api/prompts/lens-rules").then().statusCode(200).body("customized", is(false));
+    }
+
+    @Test
+    void aLensAdditionSavesAndShowsItsLockedBase() {
+        given().contentType("application/json")
+                .body("{\"system\":\"- TEST check\",\"body\":\"\"}")
+                .when().put("/api/prompts/lens-security")
+                .then().statusCode(200).body("customized", is(true))
+                .body("lockedSuffixPreview", containsString("Security lens:"));
+        given().when().delete("/api/prompts/lens-security").then().statusCode(204);
     }
 
     @Test
@@ -24,6 +47,20 @@ class PromptResourceTest {
                 .body("{\"system\":\"s\",\"body\":\"no diff here\"}")
                 .when().put("/api/prompts/review")
                 .then().statusCode(400).body(containsString("diff"));
+    }
+
+    /** The REVIEW preview at a repository scope shows that scope's lens addition under its lens. */
+    @Test
+    void aReviewPreviewShowsTheScopesLensAdditions() {
+        given().contentType("application/json").body("{\"system\":\"- TEST-preview-rule\",\"body\":\"\"}")
+                .when().put("/api/prompts/lens-rules?scope=acme/preview-test").then().statusCode(200);
+        try {
+            given().contentType("application/json").body("{\"system\":\"TEST persona\",\"body\":\"{{diff}}\"}")
+                    .when().post("/api/prompts/review/preview?scope=acme/preview-test")
+                    .then().statusCode(200).body("system", containsString("- TEST-preview-rule"));
+        } finally {
+            given().when().delete("/api/prompts/lens-rules?scope=acme/preview-test").then().statusCode(204);
+        }
     }
 
     @Test

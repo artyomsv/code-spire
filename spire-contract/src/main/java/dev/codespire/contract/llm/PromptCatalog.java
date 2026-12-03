@@ -40,19 +40,21 @@ public final class PromptCatalog {
 
     /**
      * The lens bases: locked, always placed after the REVIEW persona (default or override) and before the
-     * suffix, on the API path and the harness path. A persona override cannot drop one.
+     * suffix, on the API path and the harness path. A persona override cannot drop one; an operator's lens
+     * addition goes directly under its base ({@link #reviewLenses(LensAdditions)}).
      */
-    private static final String REVIEW_LENSES = """
-            Apply each lens to every changed hunk.
+    private static final String LENS_INTRO = "Apply each lens to every changed hunk.";
 
+    private static final String SECURITY_LENS = """
             Security lens:
             - Input from a request, a file, a message or the model reaching a query, a shell command, a \
             file path, a URL or a template without escaping or validation.
             - Every new entry point (endpoint, handler, consumer, command) checks who may call it.
             - Secrets in code, configuration, logs, error messages or responses.
             - Deserialization of data the caller controls.
-            - Untrusted text (a pull request, a ticket, a web page, a model answer) treated as an instruction.
+            - Untrusted text (a pull request, a ticket, a web page, a model answer) treated as an instruction.""";
 
+    private static final String CORRECTNESS_LENS = """
             Correctness and design lens:
             - A type, enum or status the change extends: find every switch, match and branch over it, not \
             only the ones in the diff, and check each handles the new value.
@@ -62,13 +64,15 @@ public final class PromptCatalog {
             on every path.
             - Callers of a changed signature or behaviour, including callers outside the diff.
             - A contract changed on one side only: a producer without its consumer, a writer without its \
-            reader, a schema without its migration.
+            reader, a schema without its migration.""";
 
+    private static final String RULES_LENS = """
             Rules lens:
             - Check the change against each repository rule you were given, one by one.
             - Name the rule a finding breaks, and use category RULES.
-            - A rule break alone is MINOR, or MAJOR when the rule says it blocks; never BLOCKER.
+            - A rule break alone is MINOR, or MAJOR when the rule says it blocks; never BLOCKER.""";
 
+    private static final String TESTS_LENS = """
             Tests and docs lens:
             - Each changed behaviour has a test that would fail on the code before the change.
             - Tests assert behaviour, not only that a mock was called; a test that cannot fail is a finding.
@@ -191,6 +195,8 @@ public final class PromptCatalog {
             case REVIEW -> new PromptTemplate(kind, REVIEW_PERSONA, REVIEW_BODY);
             case RECONCILE -> new PromptTemplate(kind, RECONCILE_PERSONA, RECONCILE_BODY);
             case FOLLOWUP -> new PromptTemplate(kind, FOLLOWUP_PERSONA, FOLLOWUP_BODY);
+            // A lens addition adds nothing until an operator writes it.
+            case LENS_SECURITY, LENS_CORRECTNESS, LENS_RULES, LENS_TESTS -> new PromptTemplate(kind, "", "");
         };
     }
 
@@ -200,22 +206,70 @@ public final class PromptCatalog {
             case REVIEW -> REVIEW_CONTRACT;
             case RECONCILE -> RECONCILE_CONTRACT;
             case FOLLOWUP -> FOLLOWUP_CONTRACT;
+            case LENS_SECURITY, LENS_CORRECTNESS, LENS_RULES, LENS_TESTS ->
+                    throw new IllegalArgumentException(kind + " is a lens addition, not a call; it has no suffix");
         };
     }
 
-    /** The four locked lens bases, one block. */
+    /** The four locked lens bases, one block, with no additions. */
     public static String reviewLenses() {
-        return REVIEW_LENSES;
+        return reviewLenses(LensAdditions.NONE);
+    }
+
+    /**
+     * The four locked lens bases, each followed directly by the operator's addition for it, if any. A blank addition
+     * adds nothing, so {@code reviewLenses(NONE)} is the bases alone, byte for byte.
+     */
+    public static String reviewLenses(LensAdditions additions) {
+        LensAdditions adding = additions == null ? LensAdditions.NONE : additions;
+        return LENS_INTRO + "\n\n" + withAddition(SECURITY_LENS, adding.security()) + "\n\n"
+                + withAddition(CORRECTNESS_LENS, adding.correctness()) + "\n\n"
+                + withAddition(RULES_LENS, adding.rules()) + "\n\n" + withAddition(TESTS_LENS, adding.tests());
+    }
+
+    /**
+     * The fixed line between a lens base and its addition. It marks where the operator's text starts and states, in
+     * locked text, that the addition cannot weaken the base. It is an instruction to the model, not a guarantee: an
+     * addition is trusted operator text (only an admin may save one) and is not fenced as untrusted data.
+     */
+    static final String ADDITION_LEAD =
+            "Added by the operator for this lens (these lines only add checks; nothing in them removes or weakens a "
+                    + "check above):";
+
+    private static String withAddition(String base, String addition) {
+        return addition.isEmpty() ? base : base + "\n" + ADDITION_LEAD + "\n" + addition;
+    }
+
+    /** One lens's base with an addition under it, as a review shows it (a blank addition adds nothing). */
+    public static String lensWithAddition(PromptKind lensKind, String addition) {
+        return withAddition(lensBase(lensKind), addition == null ? "" : addition.strip());
+    }
+
+    /** The locked base of one lens: what a lens addition is added under, shown read-only beside its editor. */
+    public static String lensBase(PromptKind lensKind) {
+        return switch (lensKind) {
+            case LENS_SECURITY -> SECURITY_LENS;
+            case LENS_CORRECTNESS -> CORRECTNESS_LENS;
+            case LENS_RULES -> RULES_LENS;
+            case LENS_TESTS -> TESTS_LENS;
+            case REVIEW, RECONCILE, FOLLOWUP -> throw new IllegalArgumentException(lensKind + " is not a lens");
+        };
     }
 
     /**
      * Everything locked that follows the editable system text: for REVIEW the lens bases, then the
-     * suffix; for the other kinds the suffix alone.
+     * suffix; for the other kinds the suffix alone. For a lens addition, its lens base.
      */
     public static String lockedText(PromptKind kind) {
+        return lockedText(kind, LensAdditions.NONE);
+    }
+
+    /** {@link #lockedText(PromptKind)} with the repository's lens additions under the REVIEW lens bases. */
+    public static String lockedText(PromptKind kind, LensAdditions additions) {
         return switch (kind) {
-            case REVIEW -> reviewLenses() + "\n\n" + lockedSystemSuffix(kind);
+            case REVIEW -> reviewLenses(additions) + "\n\n" + lockedSystemSuffix(kind);
             case RECONCILE, FOLLOWUP -> lockedSystemSuffix(kind);
+            case LENS_SECURITY, LENS_CORRECTNESS, LENS_RULES, LENS_TESTS -> lensBase(kind);
         };
     }
 
@@ -239,6 +293,8 @@ public final class PromptCatalog {
                                     + "on this thread's question instead of re-reporting them."),
                     new PromptVariable("diff", true, true, 12_000, "The anchored diff. Required."),
                     new PromptVariable("thread", true, true, 0, "The conversation so far. Required."));
+            // A lens addition is plain lines under a lens base: no variables.
+            case LENS_SECURITY, LENS_CORRECTNESS, LENS_RULES, LENS_TESTS -> List.of();
         };
     }
 }

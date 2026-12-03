@@ -12,6 +12,9 @@ public final class PromptValidation {
 
     private static final Pattern TOKEN = Pattern.compile("\\{\\{\\s*([a-zA-Z_][a-zA-Z0-9_]*)\\s*}}");
 
+    /** The longest lens addition a save accepts: an addition must not crowd the diff out of the model's window. */
+    public static final int LENS_ADDITION_MAX_CHARS = 2_000;
+
     private PromptValidation() {
     }
 
@@ -43,6 +46,14 @@ public final class PromptValidation {
             errors.add("Variable {{" + inSystem + "}} is not allowed in the system instructions — "
                     + "variables may only appear in the body.");
         }
+        if (kind.isLensAddition()) {
+            if (body != null && !body.isBlank()) {
+                errors.add("A lens addition has no body.");
+            }
+            if (system != null && system.length() > LENS_ADDITION_MAX_CHARS) {
+                errors.add("A lens addition is at most " + LENS_ADDITION_MAX_CHARS + " characters.");
+            }
+        }
         List<String> inBody = referencedVariables(body);
         for (String name : inBody) {
             if (!known.contains(name)) {
@@ -60,9 +71,18 @@ public final class PromptValidation {
 
     /** The assembled prompt with variable slots annotated («name inserted here») — no fabricated data. */
     public static PromptPreview preview(PromptKind kind, String system, String body) {
-        String annotatedBody = TOKEN.matcher(body == null ? "" : body)
+        return preview(TemplateWithAdditions.of(new PromptTemplate(kind, system, body)));
+    }
+
+    /** The same, with the scope's lens additions under the REVIEW lens bases, as a review at that scope gets them. */
+    public static PromptPreview preview(TemplateWithAdditions draft) {
+        PromptTemplate template = draft.template();
+        String annotatedBody = TOKEN.matcher(template.body())
                 .replaceAll(mr -> Matcher.quoteReplacement("«" + mr.group(1) + " inserted here»"));
-        String fullSystem = (system == null ? "" : system) + "\n\n" + PromptCatalog.lockedText(kind);
+        // A lens addition goes under its locked base, so the preview shows it there.
+        String fullSystem = template.kind().isLensAddition()
+                ? PromptCatalog.lensWithAddition(template.kind(), template.system())
+                : draft.system();
         return new PromptPreview(fullSystem, annotatedBody);
     }
 }

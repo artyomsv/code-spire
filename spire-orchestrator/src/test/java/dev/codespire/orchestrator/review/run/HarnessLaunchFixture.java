@@ -49,6 +49,9 @@ final class HarnessLaunchFixture {
     int round = CURRENT_RUN;
     /** Null, as the real resolver answers for a repository with no customized prompt (the common case). */
     PromptTemplate customReviewPrompt;
+
+    /** The repository's rules-lens addition row, or null for none. */
+    PromptTemplate rulesLensAddition;
     RuntimeException dispatchFailure;
     RuntimeException promptFailure;
     /** Answers as admission does: the deterministic run id of a call already queued is AlreadyQueued. */
@@ -165,6 +168,9 @@ final class HarnessLaunchFixture {
             public PromptTemplate forKind(PromptKind kind, RepoRef repo) {
                 if (promptFailure != null) {
                     throw promptFailure;
+                }
+                if (kind == PromptKind.LENS_RULES) {
+                    return rulesLensAddition;
                 }
                 return kind == PromptKind.REVIEW ? customReviewPrompt : null;
             }

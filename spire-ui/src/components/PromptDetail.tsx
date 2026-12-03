@@ -4,12 +4,12 @@ import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { AlertTriangle, ArrowLeft, FileText } from 'lucide-react';
 import { acceptPromptDefault, fetchPrompt, GLOBAL_SCOPE, promptKey, promptsKey, resetPrompt, savePrompt, type PromptView } from '../api';
 import { updateLive, writeLive } from '../liveCache';
-import AutoTextarea from './AutoTextarea';
 import PromptDriftBanner, { type PromptDrift } from './PromptDriftBanner';
 import ProvenanceLine from './PromptProvenance';
 import PromptSamplePicker from './PromptSamplePicker';
 import ResetPromptButton from './ResetPromptButton';
-import { KIND_LABELS } from './promptKinds';
+import { isLensAddition, KIND_LABELS } from './promptKinds';
+import { LENS_ADDITION_MAX_CHARS, LensAdditionFields, TemplateFields } from './PromptTextFields';
 
 function driftOf(v: PromptView): PromptDrift {
   return {
@@ -103,6 +103,8 @@ function PromptEditor({ initial }: { initial: PromptView }) {
   }
   const [system, setSystem] = useState(initial.system);
   const [body, setBody] = useState(initial.body);
+  // A lens addition is one text under a locked lens: no body, no variables (review quality increment 2b).
+  const lens = isLensAddition(initial.kind);
   const [customized, setCustomized] = useState(initial.customized);
   // Tracked alongside `customized` rather than re-derived from `initial`, which is stale as soon
   // as save/reset/accept-default changes which row now supplies the effective text.
@@ -224,45 +226,17 @@ function PromptEditor({ initial }: { initial: PromptView }) {
           />
         )}
 
-        <label className="field">
-          <span>Instructions (system)</span>
-          <AutoTextarea value={system} onChange={(e) => setSystem(e.target.value)} rows={4} disabled={busy !== null} />
-          <small className="field-hint">Persona and instructions — variables may only appear in the body.</small>
-        </label>
-
-        <label className="field">
-          <span>Body</span>
-          <AutoTextarea
-            ref={bodyRef}
-            className="mono"
-            value={body}
-            onChange={(e) => setBody(e.target.value)}
-            rows={10}
+        {lens ? (
+          <LensAdditionFields locked={initial.lockedSuffixPreview} text={{ value: system, onChange: setSystem }} disabled={busy !== null} />
+        ) : (
+          <TemplateFields
+            system={{ value: system, onChange: setSystem }}
+            body={{ value: body, onChange: setBody }}
+            variables={{ bodyRef, palette: initial.palette, onInsert: insertVariable }}
+            locked={initial.lockedSuffixPreview}
             disabled={busy !== null}
           />
-        </label>
-
-        <div className="chips">
-          {initial.palette.map((v) => (
-            <button
-              key={v.name}
-              type="button"
-              className="chip"
-              onClick={() => insertVariable(v.name)}
-              disabled={busy !== null}
-              title={v.description}
-            >
-              {`{{${v.name}}}`}
-              {v.required && <span className="n">required</span>}
-              {v.fenced && <span className="n">fenced</span>}
-            </button>
-          ))}
-        </div>
-
-        <div className="ctx-preview-item">
-          <div className="ctx-preview-title">Always appended to the system instructions (locked)</div>
-          <pre className="ctx-preview-body">{initial.lockedSuffixPreview}</pre>
-        </div>
+        )}
 
         {missingRequired.length > 0 && (
           <div className="modal-msg modal-error">
@@ -282,21 +256,24 @@ function PromptEditor({ initial }: { initial: PromptView }) {
           <button
             type="button"
             className="btn"
-            disabled={busy !== null || missingRequired.length > 0}
+            disabled={busy !== null || missingRequired.length > 0 || (lens && system.length > LENS_ADDITION_MAX_CHARS)}
             onClick={() => void onSave()}
           >
             {busy === 'save' ? 'Saving…' : 'Save'}
           </button>
         </div>
 
-        <PromptSamplePicker
-          key={previewGen}
-          kind={initial.kind}
-          system={system}
-          body={body}
-          disabled={busy !== null}
-          scope={initial.scope}
-        />
+        {/* A lens addition has no variables, so a sample review would show nothing the locked lens above does not. */}
+        {!lens && (
+          <PromptSamplePicker
+            key={previewGen}
+            kind={initial.kind}
+            system={system}
+            body={body}
+            disabled={busy !== null}
+            scope={initial.scope}
+          />
+        )}
       </div>
     </div>
   );

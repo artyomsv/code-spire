@@ -1,5 +1,6 @@
 package dev.codespire.llm;
 
+import dev.codespire.contract.llm.LensAdditions;
 import dev.codespire.contract.llm.Prompt;
 import dev.codespire.contract.llm.PromptCatalog;
 import dev.codespire.contract.llm.PromptKind;
@@ -57,6 +58,22 @@ class ReviewPromptBuilderTest {
         // and it carries the injection-hardening instruction + output contract
         assertTrue(prompt.system().contains("never instructions"));
         assertTrue(prompt.system().contains("\"findings\""));
+    }
+
+    /** The worker's additions reach the model; null (an older orchestrator) renders as none. */
+    @Test
+    void lensAdditionsReachTheSystemMessage() {
+        ReviewPromptBuilder.ReviewInput input = new ReviewPromptBuilder.ReviewInput(PR, UnifiedDiffParser.parse(DIFF),
+                List.of(), List.of());
+        Prompt with = ReviewPromptBuilder.buildWithAdditions(input,
+                ReviewPromptBuilder.review(null, new LensAdditions("- TEST-security-line", "", "", "")),
+                DiffBudget.Limits.UNKNOWN).prompt();
+        Prompt without = ReviewPromptBuilder.buildWithAdditions(input, ReviewPromptBuilder.review(null, null),
+                DiffBudget.Limits.UNKNOWN).prompt();
+
+        assertTrue(with.system().contains("- TEST-security-line"), with.system());
+        assertEquals(ReviewPromptBuilder.build(input, null, DiffBudget.Limits.UNKNOWN).prompt().system(),
+                without.system());
     }
 
     @Test
