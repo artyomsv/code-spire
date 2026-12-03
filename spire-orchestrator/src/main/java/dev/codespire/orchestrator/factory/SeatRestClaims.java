@@ -39,7 +39,7 @@ public class SeatRestClaims {
         try (Connection c = dataSource.getConnection()) {
             c.setAutoCommit(false);
             try {
-                boolean rested = pool.markRateLimitedKeepingLonger(c, seat, until);
+                boolean rested = claim(c, runId) && pool.markRateLimitedKeepingLonger(c, seat, until);
                 c.commit();
                 return rested;
             } catch (SQLException | RuntimeException e) {
