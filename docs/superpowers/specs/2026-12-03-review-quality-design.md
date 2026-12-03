@@ -76,7 +76,7 @@ Beaver's findings by lens: rules 28, code-quality 25, docs 10, qa 9, security 7,
   - Each repository keeps its own copy for now.
   - Listed as a future idea.
 - A separate model pass per lens, or a PR-brief step that runs before the review. They are deferred, and
-  built only if the measurement in step 6 shows the gap remains (see Increments).
+  built only if the measurement in step 8 shows the gap remains (see Increments).
 - Building or running tests inside the review. The never-build rule stays.
 - Changing which forges, harnesses or payment methods can review.
 
@@ -129,7 +129,8 @@ Beaver's findings by lens: rules 28, code-quality 25, docs 10, qa 9, security 7,
     a per-repository row replaces the whole system text: `PromptRegistry.java:27-29`.)
 - **Existing REVIEW override rows** (global or per repository) keep working, as the persona only. The lens
   bases are always appended after them.
-  - An override that repeats old "four lenses" wording then duplicates harmlessly.
+  - An override that repeats old "four lenses" wording then duplicates harmlessly. An override that says
+    "leave it out" contradicts the lenses (see below).
   - The upgrade note tells operators to review their overrides.
   - No database migration rewrites them.
 - **The default lens texts** adapt beaver's checklists into language-neutral, product-owned text:
@@ -138,6 +139,24 @@ Beaver's findings by lens: rules 28, code-quality 25, docs 10, qa 9, security 7,
   - `claude/agents/*.md`.
   - They are rewritten, not copied verbatim, and they name no vendor.
 - **The harness preamble's four-lens sentence** is replaced by the composed lens parts.
+- **One composing function.** `PromptCatalog` gets one function that builds the REVIEW system text from
+  the persona (default or override), the four lens bases, and the four additions. `PromptRenderer` (API
+  path) and `HarnessReviewPrompt` (harness path) both call it, so no path can skip a lens base.
+  - API order: persona, lenses, locked suffix. The suffix stays last.
+  - Harness re-review order: persona, lenses, RECONCILE text, preamble.
+- **Storage and transport of the additions (increment 2b).** Each addition is its own `PromptKind`
+  (four new kinds), so the existing `(scope, kind)` rows, Settings → Prompts and drift checks apply. The API
+  path gets them as a new optional component on `GenerateReview` (null = no additions), next to
+  `reviewPrompt`. The harness path composes them in the orchestrator.
+- **The locked suffix changes too.** It is product text, so this is in scope:
+  - "An empty findings array is a valid and welcome answer" becomes "An empty array is valid only when no
+    lens found anything." Today's wording invites an early stop.
+  - The category enum gains `rules`.
+  - "Cite only line numbers in the provided diff hunks" stays: an anchor outside the diff cannot be
+    posted. The persona tells the reviewer to read outside the hunks but anchor inside them.
+- **Old override rows that keep "precision over recall… leave it out"** will contradict the lens text. The
+  drift flag marks every override when the default changes, and the upgrade note tells operators to
+  remove that sentence.
 
 ### 2. Repository rules: `.codespire` plus `.codespire.d/`
 
@@ -155,16 +174,25 @@ Beaver's findings by lens: rules 28, code-quality 25, docs 10, qa 9, security 7,
 - **Selection.** A file whose `paths` match no changed path is not loaded, which keeps the prompt small.
   Files that match load in name order.
 - **Budget.**
-  - The total rules budget replaces today's flat 8,000-character cap on `.codespire`: `.codespire` plus
-    the matched files.
-  - It scales with the model's window, like the other input budgets (`InputBudgets`).
-  - Files that do not fit are named in the review summary, never dropped silently.
+  - Today the rules are one item inside `{{context}}`, sharing its 4,000-token budget with tickets
+    (`RulesContextProvider.java:63`). The 8,000-character cap is not the real limit.
+  - Rules get their **own prompt variable, `{{rules}}`, with its own budget** that scales with the
+    model's window (`InputBudgets`). It covers `.codespire` plus the matched files.
+  - A stored override body has no `{{rules}}`. If a body lacks it, the renderer appends the rules block
+    after the context block, so no override silently loses the rules.
+  - Files that do not fit are named in the review summary, never dropped silently. The cut is at file
+    boundaries; today's mid-file clip with "…" (`RulesContextProvider.java:73-75`) goes.
 - **Delivery, on both paths.**
   - Code Spire reads the files from the target branch and delivers them itself: in the context slot on
     the API path, and as `/inputs/rules/*.md` on the harness path.
   - The harness prompt stops telling the agent to read `.codespire`, `CLAUDE.md` and `AGENTS.md` from the
     repository. This closes the gap where only prompt wording separates the target branch's files from
     the head checkout's.
+  - **Wire change.** `repoRules` is one String on `DiffFetched`, `GatherContext` and `ContextRequest`
+    (`IntegrationEvent.java:224`, `ActionCommand.java:115`). It becomes a list of rule files (name, header,
+    text), through withers, in all three.
+  - Listing `.codespire.d/` is a new `DiffSource` method per forge. `RetryingDiffSource` must delegate
+    it explicitly: an undelegated default method already failed once (`RetryingDiffSource.java:40`).
 - **Severity of rule findings.**
   - A rule break is **MINOR** by default.
   - A break of a rule in a `blocking: true` file may be **MAJOR**.
@@ -174,12 +202,19 @@ Beaver's findings by lens: rules 28, code-quality 25, docs 10, qa 9, security 7,
 - **The rule category is enforced in code, not only in the prompt.** `Finding` gains an optional `rule`
   component: the rule file it cites (`.codespire` or `.codespire.d/<name>`). This goes in the same wire change
   as `scenario`, through withers.
-  - The orchestrator caps severity before the verdict:
-    - a finding with a `rule` from a file that is not `blocking` is at most MINOR;
-    - from a `blocking` file, at most MAJOR.
+  - **The review worker caps severity**, right after parsing, in one function both paths call: the API
+    path in `ReviewWorker` and the harness path in its finish step, which already uses the same parsers.
+    The worker knows which delivered files are `blocking`, so no blocking set has to travel to the
+    orchestrator. The cap runs before the finding leaves the worker, so the posted comment and the
+    verdict see the same severity.
+    - A finding with category `rules`, or with a `rule`, is at most MINOR.
+    - If its `rule` names a delivered `blocking` file, it is at most MAJOR.
+    - `rule` is model text. It is resolved against the delivered file names; an unknown name counts as
+      non-blocking.
   - The cap is a guard, so it is mutation-checked.
-  - The model may still report the same issue under a correctness or security lens at a higher severity.
-    That is a different finding with no `rule`.
+  - **Limit, stated on purpose:** a finding with no `rule` and a non-rules category escapes the cap. That
+    is a correctness or security claim, and from increment 7 it must carry a failure scenario. The
+    "worked if" for increment 5 measures how often this happens.
 - **Budget order when the rules do not all fit:**
   1. `blocking` files, in name order;
   2. `.codespire`;
@@ -196,13 +231,21 @@ Beaver's findings by lens: rules 28, code-quality 25, docs 10, qa 9, security 7,
 
 ### 3. Re-review scope bound (no widening)
 
-On a re-review (RECONCILE), a **new** finding must be on lines changed since the last reviewed head,
-unless it is MAJOR or above. The rule is stated in the prompt and enforced in code:
-- It is enforced after parsing, against the inter-head diff.
-- A dropped finding is counted in the summary.
+On any review after the first completed one, a **new** finding must be on lines changed since the last
+reviewed head, unless it is MAJOR or above. The rule is stated in the prompt and enforced in code:
+- It applies to every later review, not only RECONCILE: a review with no open prior findings skips
+  reconcile and runs a plain REVIEW (`ReviewWorker.java:157`), and that is exactly the round that widens.
+- **The inter-head diff is computed on its own,** from the last completed review's head
+  (`priorRun.headCommit()`) to the new head. It does not come from inside `ReconcileCall`, which exposes
+  it only internally (`ReconcileSteps.java:46-52`).
+- It is enforced after parsing, in the worker, on both paths. A dropped finding is counted in the summary.
+- **Same head** (a Re-run on an unchanged head): the compare is empty, so only MAJOR and above may be
+  new. Today `compareOrNull` turns a blank compare into null (`ReconcileSteps.java:56-58`); the bound must
+  treat blank as "nothing new in scope", not as "unreachable".
 - **If the prior head cannot be reached** (a force push or rebase), the bound fails **open**: the whole
   change is in scope, and the summary says the bound was not applied. Hiding real findings is worse than
   one wider round.
+- This is its own pull request (increment 4 below).
 
 ### 4. More inputs
 
@@ -212,13 +255,16 @@ unless it is MAJOR or above. The rule is stated in the prompt and enforced in co
     read it.
   - It reuses what "Review waits for CI" already reads.
 - **Prior threads with replies.** Prior findings already reach a re-review. Add each thread's later
-  replies (author and others), so the reviewer can judge "won't fix, because…" answers and does not
-  re-raise them.
+  replies, so the reviewer can judge "won't fix, because…" answers and does not re-raise them.
+  - Only replies from people with push access are included (the PR 8b rule; the bot never counts). A
+    "won't fix" from anyone else is a lever to silence a finding, so it is left out on every PR.
 - **Code scanning alerts.** Open GitHub code-scanning alerts on changed files are added as context
   (Semgrep and CodeQL already run in CI). They are data for the reviewer, not findings by themselves.
 - **Trust.** All new inputs are fenced as untrusted data, like every other context item.
   - **A fork pull request gets check names and conclusions only.** It gets no log tails and no alert
     text, because both are built from the fork's own code.
+  - On a same-repository PR, log tails and alert text are still author-controlled. They are fenced and
+    each has a hard length cap.
 - **A missing permission** (for example `actions:read` for logs) omits that input, with one line in the
   review summary. It is not an attention row. The upgrade note names the permission.
 
@@ -226,6 +272,10 @@ unless it is MAJOR or above. The rule is stated in the prompt and enforced in co
 
 - **The harness wall clock scales with diff size,** above today's 900 s, up to a configured ceiling.
   The worker's own deadlines must still fit: ack budgets and the unit start timeout.
+  - Today the headroom is 2x only: `ReviewWorker`'s clock is refused above `wall-clock-seconds` 1800
+    (`ReviewRunWallClock.java:20`), and the run worker caps at `max-wall-clock-seconds` 1800
+    (`spire-run-worker` `application.yml:99`). A ceiling above 1800 s changes both, and the ack age
+    (3,900,000 ms) with them.
 - **Reasoning effort stays a per-repository setting,** as today. The documentation recommends the
   highest effort for large repositories.
 - A Claude Code review gets a thinking setting where the CLI supports one. Today it is refused
@@ -246,6 +296,8 @@ unless it is MAJOR or above. The rule is stated in the prompt and enforced in co
       (`LlmTimeoutBudget`) is unchanged.
     - It is charged under its own call kind, so the ledger and the `/usage` page show it.
     - It counts against caps like any review call.
+    - It has its own locked suffix. The e2e LLM mock tells call kinds apart by suffix
+      (`LlmMockContractTest.java:25`), so the mock learns the new one.
   - Dropped findings are counted in the summary.
 
 ## Increments
@@ -266,31 +318,49 @@ so every later one is measured.
      - Recall = the share of ground-truth issues a replay reports.
      - Each issue keeps its class (correctness, security, tests, docs, rules) for per-class results.
    - **Rules in a replay:**
-     - Increments 1, 2, 4 and 5 replay with the target branch's rules as of each PR's date.
-     - Increment 3 replays twice, with the rules as of that date and with today's `.codespire.d/`, and
+     - Every increment except 5 replays with the target branch's rules as of each PR's date.
+     - Increment 5 replays twice, with the rules as of that date and with today's `.codespire.d/`, and
        reports both.
-   - A replay script runs a prompt version on each PR's first-reviewed head, with that date's target-branch
-     rules, on one model and effort.
-   - *Worked if:* the current prompt's replay reproduces mole's historical fixed-finding count within run
-     variance (two runs each).
-2. **The persona rewrite and lens prompt parts (design §1).**
+   - **Smallest useful version (harness path only):**
+     - a labelled set file built from `gh` review threads;
+     - a replay script: it checks out the first-reviewed head in a scratch clone, sets
+       `refs/spire-base/<target>` to the PR's base commit, writes a fixed `/inputs/context.md` equivalent
+       (the PR's title and body only, held constant across prompt versions), pipes the prompt to
+       `codex exec` read-only with no forge token, and stores the JSON answer;
+     - matching an answer's findings to ground truth is done by hand, with a helper that lists candidate
+       matches (same file, within 10 lines).
+   - **The prompt as text.** The prompt is composed in Java, and this host does not run Gradle. A CI test
+     writes the composed harness REVIEW prompt to a checked-in file (`tools/review-eval/prompt.txt`) and
+     fails when the file does not match `compose`. The script reads that file.
+   - Mole's historical reviews mixed the API path (some truncated before #456), the harness path and
+     several models. One replay configuration cannot reproduce them, so they are not the baseline.
+   - *Worked if:* two replays of the current prompt agree with each other within a stated variance. That
+     pair is the baseline increment 2a is measured against.
+   - Replays spend seat or key usage. The operator starts them; the script never runs on its own.
+2. **2a: the persona rewrite, locked lens bases, and the locked-suffix change (design §1).** Prompt-only:
+   no migration, no UI, no wire change.
    - *Worked if:* fixed-finding recall rises over the baseline, and the rejected share of new findings
      stays under 25 %.
-3. **`.codespire.d/`, rule delivery and rule severity, plus code-spire's own rule files (design §2), and the
-   re-review scope bound (§3).**
-   - *Worked if:* rule findings appear for rules only in `.codespire.d/`, no rule-only finding blocks
-     without `blocking: true`, and new findings per re-review round do not grow.
-4. **CI state, thread replies and scanning alerts in the inputs, and time scaling (§4, §5).**
+3. **2b: editable lens additions** (four `PromptKind`s, REST, Settings → Prompts, the `GenerateReview`
+   component). With empty additions it cannot move recall, so it does not gate the measurement.
+   - *Worked if:* an addition saved for one repository reaches that repository's API and harness prompts,
+     and not another's.
+4. **The re-review scope bound (§3).**
+   - *Worked if:* new findings per later round do not grow on the set's multi-round PRs.
+5. **`.codespire.d/`, rule delivery and rule severity, plus code-spire's own rule files (design §2).**
+   - *Worked if:* rule findings appear for rules only in `.codespire.d/`, and no rule finding blocks
+     without `blocking: true`. Report how many rule-like findings escaped the cap without a `rule`.
+6. **CI state, thread replies and scanning alerts in the inputs, and time scaling (§4, §5).**
    - *Worked if:* there are no timeouts on the three largest PRs in the set, and findings that cite a
      failing check appear where CI was red.
-5. **The scenario field and the verify pass (§6).**
+7. **The scenario field and the verify pass (§6).**
    - *Worked if:* the rejected share falls and fixed-finding recall stays level.
-6. **Decide on the deferred options.**
+8. **Decide on the deferred options.**
    - If recall on correctness, security or tests is still clearly below what beaver's fixed findings
      show, design lens helper agents inside the one harness run (Codex and Claude Code support must be
      proven first under `--bare --safe-mode`).
    - Otherwise, close.
-7. **Retirement.**
+9. **Retirement.**
    - Mole runs alone for two weeks, with beaver in shadow (its reviews not posted, or posted to a scratch
      place).
    - Beaver is retired when its shadow output on those weeks holds no fixed-class finding that mole missed
@@ -327,3 +397,18 @@ These are my own decisions. They are not the operator's words, so check them:
 - The verify pass sits inside the harness run, not in a separate run.
 - The 25 % rejected-share target, and the "once per ten PRs" retirement bar.
 - Labelling the evaluation set from PR history rather than by hand.
+
+### Calls added after the final review (2026-12-03)
+
+- Rules get their own `{{rules}}` variable and budget; an override body without it gets the rules
+  appended after the context.
+- The locked suffix's "empty array is welcome" line is reworded, and the category enum gains `rules`.
+- The severity cap runs in the review worker, after parsing, on both paths. No blocking set travels to
+  the orchestrator.
+- The scope bound covers every later review, not only RECONCILE, and computes its own inter-head diff.
+  A same-head Re-run allows only MAJOR and above as new.
+- Lens additions are four new `PromptKind`s and one new `GenerateReview` component.
+- Thread replies count only from people with push access.
+- Increment 1's check is replay-to-replay agreement, not agreement with mole's history. The prompt reaches
+  the replay script as a checked-in file pinned by a CI test.
+- Increment 2 splits into 2a (prompt-only) and 2b (editable additions). The scope bound is its own PR.
