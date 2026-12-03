@@ -57,6 +57,14 @@ class SeatLimitRefusalsTest {
         assertEquals(Optional.empty(), refusals().reasonFor(failed("AGENT_FAILED")));
     }
 
+    /** Design §3.5's review-note row, word for word, without the "Harness review refused: " prefix the saga adds. */
+    @Test
+    void theWholeSentenceIsTheDesignsReviewNote() {
+        assertEquals("the Codex seat TEST-seat-1 reached its usage limit. It rests until 2030-01-01 10:00 UTC."
+                + " Re-run the review then, or sign in another seat.",
+                refusals().reasonFor(failed("CREDENTIAL_RATE_LIMITED")).orElseThrow());
+    }
+
     @Test
     void anApiKeyHasNoReason() {
         rest = Optional.empty();

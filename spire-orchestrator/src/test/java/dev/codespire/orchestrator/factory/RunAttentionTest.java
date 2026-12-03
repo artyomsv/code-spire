@@ -6,6 +6,8 @@ import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -13,8 +15,6 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import org.junit.jupiter.api.Test;
-
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -166,12 +166,15 @@ class RunAttentionTest {
 
     @AfterEach
     void removeOurSeatsAndRestoreTheOthers() throws SQLException {
-        for (UUID id : ours) {
-            pool.remove(id);
-            pool.delete(id);
-        }
-        for (UUID id : displaced) {
-            setEnabled(id, true);
+        try {
+            for (UUID id : ours) {
+                pool.remove(id);
+                pool.delete(id);
+            }
+        } finally {
+            for (UUID id : displaced) {
+                setEnabled(id, true);
+            }
         }
     }
 
@@ -201,9 +204,9 @@ class RunAttentionTest {
 
         given().when().get("/api/attention")
                 .then().statusCode(200)
-                .body("findAll { it.code == 'SEATS_RESTING' }.size()", is(1))
-                .body("find { it.code == 'SEATS_RESTING' }.action", is("/usage"))
-                .body("find { it.code == 'SEATS_RESTING' }.message",
+                .body("findAll { it.code == 'SEATS_RESTING' && it.subject == 'codex' }.size()", is(1))
+                .body("find { it.code == 'SEATS_RESTING' && it.subject == 'codex' }.action", is("/usage"))
+                .body("find { it.code == 'SEATS_RESTING' && it.subject == 'codex' }.message",
                         is(SeatSentences.seatsRestingAttention("codex", earlier)));
     }
 

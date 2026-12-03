@@ -75,8 +75,24 @@ it('shows a reported window with its reset', async () => {
 it('lists an unknown usage name raw', async () => {
   serve(view({ seats: [seat({ usage: { observedAt: '2030-01-01T00:00:00Z', numbers: { 'x-codex-TEST-other': 1 } } })] }));
   renderWithQuery(<UsageAndLimits />);
-  fireEvent.mouseEnter(await screen.findByText('1 other values'));
+  fireEvent.mouseEnter(await screen.findByText('1 other value'));
   expect(await screen.findByRole('tooltip')).toHaveTextContent('x-codex-TEST-other');
+});
+
+it('says "N other values" for more than one unknown name', async () => {
+  serve(view({ seats: [seat({ usage: { observedAt: '2030-01-01T00:00:00Z', numbers: { 'x-codex-TEST-a': 1, 'x-codex-TEST-b': 2 } } })] }));
+  renderWithQuery(<UsageAndLimits />);
+  expect(await screen.findByText('2 other values')).toBeInTheDocument();
+});
+
+it('says "minute" for a one-minute window and "minutes" otherwise', async () => {
+  serve(view());
+  const first = renderWithQuery(<UsageAndLimits />);
+  expect(await screen.findByText(/in the last 1 minute$/)).toBeInTheDocument();
+  first.unmount();
+  serve(view({ caps: { ...view().caps, windowMinutes: 60 } }));
+  renderWithQuery(<UsageAndLimits />);
+  expect(await screen.findByText(/in the last 60 minutes$/)).toBeInTheDocument();
 });
 
 it('offers sign-in when there is no seat', async () => {

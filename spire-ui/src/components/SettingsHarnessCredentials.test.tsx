@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import * as api from '../api';
+import * as liveCache from '../liveCache';
 import { queryWrapper } from '../test/queryWrapper';
 import type { HarnessCredentialView } from '../api';
 import SettingsHarnessCredentials from './SettingsHarnessCredentials';
@@ -82,6 +83,13 @@ it('asks for a new sign-in on a seat whose renewal was refused', async () => {
   const refused = await row('TEST-seat-refused');
   expect(within(refused).getByText('Sign in again')).toBeInTheDocument();
   expect(within(refused).queryByText('Ready · subscription')).toBeNull();
+});
+
+it('invalidates the usage read after a credential action', async () => {
+  const invalidate = vi.spyOn(liveCache, 'invalidateLive').mockResolvedValue(undefined);
+  render(<SettingsHarnessCredentials />, { wrapper: queryWrapper() });
+  fireEvent.click(within(await row('TEST-key')).getByRole('button', { name: 'Switch off' }));
+  await waitFor(() => expect(invalidate).toHaveBeenCalledWith(expect.anything(), api.usageKey));
 });
 
 it('switches a member off and back on, and says which one changed', async () => {

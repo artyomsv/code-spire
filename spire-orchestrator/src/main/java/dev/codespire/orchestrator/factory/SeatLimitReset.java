@@ -4,6 +4,7 @@ import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /**
  * When a limited seat may be used again, read from the numbers the vendor reported on a model answer.
@@ -42,7 +43,7 @@ public final class SeatLimitReset {
             return accept(() -> observedAt.plusMillis(Math.round(millis)));
         }
 
-        private Instant accept(java.util.function.Supplier<Instant> candidate) {
+        private Instant accept(Supplier<Instant> candidate) {
             try {
                 Instant at = candidate.get();
                 boolean inRange = at.isAfter(now) && !at.isAfter(now.plus(MAX_AHEAD));

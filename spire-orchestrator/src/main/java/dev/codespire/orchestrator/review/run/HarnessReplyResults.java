@@ -105,12 +105,22 @@ public class HarnessReplyResults {
     private void failOrRefuse(RunResult.RunFailed failed, ReviewRunBinding binding, ReplyCall call) {
         Optional<String> limit = seatLimits.reasonFor(failed);
         if (limit.isPresent()) {
-            refuse(binding, call, runRows.harnessOf(failed.runId()).orElse(HarnessReviewResults.UNRECORDED_HARNESS)
+            refuse(binding, call, harnessLabel(failed.runId())
                     + ": " + limit.orElseThrow());
             return;
         }
         fail(binding, call, HarnessReviewResults.CANCELLED.equals(failed.cause())
                 ? CANCELLED : "Harness reply run failed: " + failed.cause());
+    }
+
+    /** The harness a refusal names; a faulty read says it is unrecorded rather than throwing out of accept(). */
+    private String harnessLabel(String runId) {
+        try {
+            return runRows.harnessOf(runId).orElse(HarnessReviewResults.UNRECORDED_HARNESS);
+        } catch (RuntimeException unreadable) {
+            LOG.warnf("run %s: its harness could not be read (%s)", runId, unreadable.getClass().getSimpleName());
+            return HarnessReviewResults.UNRECORDED_HARNESS;
+        }
     }
 
     /** The run worker refused an unproxied fork: said as a refusal under the thread, as the start's refusals are. */

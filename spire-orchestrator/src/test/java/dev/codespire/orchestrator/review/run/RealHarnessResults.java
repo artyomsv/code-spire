@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.review.run;
 
+import dev.codespire.contract.event.RunResult;
 import dev.codespire.orchestrator.factory.FactoryRunProjection;
 import dev.codespire.orchestrator.llm.ReviewRuns;
 import dev.codespire.orchestrator.pipeline.CommandsEmitter;
@@ -45,7 +46,7 @@ public final class RealHarnessResults {
         results.runRows = runRows();
         results.seatLimits = new SeatLimitRefusals() {
             @Override
-            public java.util.Optional<String> reasonFor(dev.codespire.contract.event.RunResult.RunFailed failed) {
+            public Optional<String> reasonFor(RunResult.RunFailed failed) {
                 return java.util.Optional.empty();
             }
         };

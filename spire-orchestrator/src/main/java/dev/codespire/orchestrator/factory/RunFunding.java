@@ -96,7 +96,12 @@ public class RunFunding {
 
     /** Resting seats are refused with the time they return; never a key in their place. */
     private IllegalStateException noSeat(String harness) {
-        PoolHealth seats = pool.seatHealth(harness);
+        PoolHealth seats;
+        try {
+            seats = pool.seatHealth(harness);
+        } catch (RuntimeException unreadable) {
+            return new IllegalStateException("subscription_unavailable");
+        }
         if (seats.returnsAt() != null) return new SeatsRestingException(harness, seats.returnsAt());
         return new IllegalStateException("subscription_unavailable");
     }

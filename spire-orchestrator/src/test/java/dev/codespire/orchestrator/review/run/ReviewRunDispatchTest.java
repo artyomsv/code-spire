@@ -2,7 +2,9 @@ package dev.codespire.orchestrator.review.run;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.port.ScmType;
+import dev.codespire.orchestrator.caps.CapRefusal;
 import dev.codespire.orchestrator.factory.RunLaunch;
+import dev.codespire.orchestrator.factory.SeatsRestingException;
 import dev.codespire.orchestrator.provider.ProviderRole;
 import org.junit.jupiter.api.Test;
 
@@ -54,7 +56,7 @@ class ReviewRunDispatchTest extends ReviewRunDispatchFixture {
     /** The note and attention row name the cap that fired, its figure and the field to raise (2026-12-02). */
     @Test
     void aCapRefusalNamesItsAxisAndFigure() {
-        fundingCap = dev.codespire.orchestrator.caps.CapRefusal.callCapReached(41, 40);
+        fundingCap = CapRefusal.callCapReached(41, 40);
 
         ReviewRunDispatch.Outcome outcome = dispatch().dispatch(REQUEST);
 
@@ -72,7 +74,7 @@ class ReviewRunDispatchTest extends ReviewRunDispatchFixture {
         ReviewRunDispatch.Outcome outcome = dispatch().dispatch(REQUEST);
 
         assertEquals(new ReviewRunDispatch.Refused(
-                new dev.codespire.orchestrator.factory.SeatsRestingException("codex", back).runRefusal()), outcome);
+                new SeatsRestingException("codex", back).runRefusal()), outcome);
         assertTrue(rows.isEmpty(), "a refusal writes no row");
         assertTrue(reviewLane.isEmpty() && buildLane.isEmpty(), "and sends nothing");
     }

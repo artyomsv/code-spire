@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.factory;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.util.Locale;
 
 /**
  * The one vocabulary for seat-limit sentences: a refused run, a review note, a seat that reached its limit, an
@@ -10,7 +11,7 @@ import java.time.format.DateTimeFormatter;
  */
 public final class SeatSentences {
 
-    private static final DateTimeFormatter UTC = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm 'UTC'")
+    private static final DateTimeFormatter UTC = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm 'UTC'", Locale.ROOT)
             .withZone(ZoneOffset.UTC);
 
     private SeatSentences() {

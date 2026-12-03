@@ -12,6 +12,7 @@ import Tooltip from './Tooltip';
 const WINDOWS = ['primary', 'secondary'] as const;
 
 const at = (value: string | number | Date | null): string => (value === null ? '—' : new Date(value).toLocaleString());
+const plural = (n: number, singular: string): string => `${n} ${singular}${n === 1 ? '' : 's'}`;
 const count = (value: number | null): string => (value === null ? '—' : String(value));
 
 /** "N of M" where an unreadable use is a dash, never zero, and an unset cap says so. */
@@ -47,7 +48,7 @@ function SeatUsage({ seat }: { seat: UsageSeat }) {
       {lines.map(line => <div key={line}>{line}</div>)}
       {others.length > 0 && (
         <Tooltip label={others.map(name => `${name}: ${numbers[name]}`).join(', ')}>
-          <span tabIndex={0} className="prov-sub">{others.length} other values</span>
+          <span tabIndex={0} className="prov-sub">{plural(others.length, 'other value')}</span>
         </Tooltip>
       )}
       <div className="prov-sub">reported {at(observedAt)}</div>
@@ -95,7 +96,7 @@ export default function UsageAndLimits() {
               <>
                 <p className="prov-note">
                   Calls: {ofCap(count(usage.caps.calls.used), usage.caps.calls, String)}
-                  {' '}in the last {usage.caps.windowMinutes} minutes
+                  {' '}in the last {plural(usage.caps.windowMinutes, 'minute')}
                 </p>
                 <p className="prov-note">
                   Spend: {ofCap(usage.caps.spendMillicents.used === null ? '—' : formatCost(usage.caps.spendMillicents.used),
@@ -144,7 +145,8 @@ export default function UsageAndLimits() {
                         authMode: 'SUBSCRIPTION', enabled: seat.enabled, identified: seat.identified,
                         rateLimitedUntil: seat.restingUntil, rejectedAt: seat.rejectedAt,
                       });
-                      const resting = shown.label === 'Resting' && seat.restingUntil;
+                      // The rule's own order: a refused seat is not "resting", whatever its rest says.
+                      const resting = !seat.rejectedAt && seat.restingUntil !== null && new Date(seat.restingUntil) > new Date();
                       return (
                         <tr key={seat.id}>
                           <td className="prov-name">{seat.label}</td>

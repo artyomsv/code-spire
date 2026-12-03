@@ -22,6 +22,8 @@ class RunFundingSeatsTest {
     private final List<String> reached = new ArrayList<>();
     private final List<String> keyAsks = new ArrayList<>();
 
+    private boolean healthUnreadable;
+
     private RunFunding funding(Instant returnsAt) {
         HarnessCredentialPool pool = new HarnessCredentialPool() {
             @Override
@@ -31,6 +33,7 @@ class RunFundingSeatsTest {
 
             @Override
             public PoolHealth seatHealth(String harness) {
+                if (healthUnreadable) throw new IllegalStateException("The seats of " + harness + " could not be read");
                 return new PoolHealth(1, 0, returnsAt == null ? 0 : 1, returnsAt);
             }
 
@@ -61,6 +64,17 @@ class RunFundingSeatsTest {
     void aRestingSeatNeverFallsBackToAKey() {
         assertThrows(SeatsRestingException.class, () -> funding(BACK).fund(seatChoice()));
 
+        assertEquals(List.of(), keyAsks);
+    }
+
+    @Test
+    void anUnreadableSeatHealthRefusesAsUnavailableAndAsksForNoKey() {
+        healthUnreadable = true;
+
+        IllegalStateException refused = assertThrows(IllegalStateException.class,
+                () -> funding(null).fund(seatChoice()));
+
+        assertEquals("subscription_unavailable", refused.getMessage());
         assertEquals(List.of(), keyAsks);
     }
 
