@@ -26,7 +26,10 @@ class RunCredentialSeatRestTest {
     private static final UUID SEAT = UUID.fromString("00000000-0000-4000-8000-0000000000b1");
     private static final Instant OBSERVED = Instant.now().plus(Duration.ofMinutes(1));
 
-    /** Every pool method the feedback reaches is overridden: a missed one opens a real database. Vetoed: a subclass of a bean is a second bean. */
+    /**
+     * The pool, the usage store and the seat rests in one: every method the feedback reaches is overridden, as a
+     * missed one opens a real database. Vetoed: a subclass of a bean is a second bean.
+     */
     @Vetoed
     private static final class FakePool extends HarnessCredentialPool {
         String authMode = "SUBSCRIPTION";
@@ -35,20 +38,18 @@ class RunCredentialSeatRestTest {
         final List<Instant> rested = new ArrayList<>();
         int restCalls;
         int recordCalls;
-        StoredUsage stored;
+        SeatUsageStore.StoredUsage stored;
 
-        @Override
         public boolean recordUsage(UUID id, Instant observedAt, Map<String, Double> numbers) {
             recordCalls++;
             if (failOnRecord) {
                 throw new IllegalStateException("TEST-pool-fault");
             }
-            stored = new StoredUsage(observedAt, numbers);
+            stored = new SeatUsageStore.StoredUsage(observedAt, numbers);
             return true;
         }
 
-        @Override
-        public Optional<StoredUsage> usageOf(UUID id) {
+        public Optional<SeatUsageStore.StoredUsage> usageOf(UUID id) {
             return Optional.ofNullable(stored);
         }
 
@@ -57,7 +58,6 @@ class RunCredentialSeatRestTest {
             return Optional.ofNullable(authMode);
         }
 
-        @Override
         public boolean markRateLimitedKeepingLonger(UUID id, Instant until) {
             restCalls++;
             if (failOnRest) {
@@ -83,8 +83,19 @@ class RunCredentialSeatRestTest {
         feedback.projection = projection;
         feedback.pool = pool;
         // The claim is a database transaction, proven in SeatRestOncePerRunTest; here it hands straight to the fake pool.
-        // Named apart: inside the subclass, `pool` would be SeatRestClaims' own (null) field.
+        // Named apart from the parameter, so each anonymous store below plainly reaches this one fake.
         FakePool fakePool = pool;
+        feedback.usage = new SeatUsageStore() {
+            @Override
+            public boolean recordUsage(UUID id, Instant observedAt, Map<String, Double> numbers) {
+                return fakePool.recordUsage(id, observedAt, numbers);
+            }
+
+            @Override
+            public Optional<StoredUsage> usageOf(UUID id) {
+                return fakePool.usageOf(id);
+            }
+        };
         feedback.rests = new SeatRestClaims() {
             @Override
             public boolean restOnce(String runId, UUID seat, Instant until) {

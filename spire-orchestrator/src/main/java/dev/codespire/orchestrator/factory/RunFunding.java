@@ -27,6 +27,7 @@ import java.util.stream.Collectors;
 public class RunFunding {
     @Inject MachineAccounts accounts;
     @Inject HarnessCredentialPool pool;
+    @Inject SeatRestStore seatRests;
     @Inject SpendGate spend;
     @Inject LlmModelPricer pricer;
     @Inject LlmModelRegistry models;
@@ -98,7 +99,7 @@ public class RunFunding {
     private IllegalStateException noSeat(String harness) {
         PoolHealth seats;
         try {
-            seats = pool.seatHealth(harness);
+            seats = seatRests.seatHealth(harness);
         } catch (RuntimeException unreadable) {
             return new IllegalStateException("subscription_unavailable");
         }

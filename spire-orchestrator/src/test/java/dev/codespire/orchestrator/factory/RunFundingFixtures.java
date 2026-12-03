@@ -11,20 +11,33 @@ import java.util.List;
 /**
  * The fakes a unit test needs to reach {@link RunFunding#fund} without a database: one method per collaborator, each
  * overriding exactly the method {@code fund} reaches (an un-overridden method would open a real database), each noting
- * in {@code reached} that it was asked. The credential pool differs per test, so the caller supplies it.
+ * in {@code reached} that it was asked. The credential pool (and, where no seat is free, the seat health) differs per
+ * test, so the caller supplies it.
  */
 final class RunFundingFixtures {
 
     private RunFundingFixtures() {
     }
 
+    /** For a test whose seat path finds a seat or none is asked for: any seat health read fails the test. */
     static RunFunding funding(List<String> reached, HarnessCredentialPool pool) {
+        return funding(reached, pool, new SeatRestStore() {
+            @Override
+            public PoolHealth seatHealth(String harness) {
+                throw new AssertionError("this test reaches no seat health");
+            }
+        });
+    }
+
+    /** The seat health is the caller's too, for a test where no seat is free. */
+    static RunFunding funding(List<String> reached, HarnessCredentialPool pool, SeatRestStore seatRests) {
         RunFunding funding = new RunFunding();
         funding.models = models(reached);
         funding.catalogues = catalogues(reached);
         funding.pricer = pricer(reached);
         funding.spend = spend(reached);
         funding.pool = pool;
+        funding.seatRests = seatRests;
         return funding;
     }
 

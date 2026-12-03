@@ -2,7 +2,7 @@ package dev.codespire.orchestrator.review.run;
 
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.orchestrator.factory.FactoryRunProjection;
-import dev.codespire.orchestrator.factory.HarnessCredentialPool;
+import dev.codespire.orchestrator.factory.SeatRestStore;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
@@ -21,7 +21,7 @@ class SeatLimitRefusalsTest {
 
     private Optional<UUID> member = Optional.of(SEAT);
     private boolean readFails;
-    private Optional<HarnessCredentialPool.SeatRest> rest = Optional.of(new HarnessCredentialPool.SeatRest(
+    private Optional<SeatRestStore.SeatRest> rest = Optional.of(new SeatRestStore.SeatRest(
             "TEST-seat-1", "codex", Instant.parse("2030-01-01T10:00:00Z")));
 
     private static RunResult.RunFailed failed(String cause) {
@@ -35,7 +35,7 @@ class SeatLimitRefusalsTest {
             @Override public Optional<UUID> harnessCredentialOf(String runId) { return member; }
             @Override protected void push(String runId) { /* nothing: no live feed from a unit test */ }
         };
-        refusals.pool = new HarnessCredentialPool() {
+        refusals.rests = new SeatRestStore() {
             @Override
             public Optional<SeatRest> seatRest(UUID id) {
                 if (readFails) {

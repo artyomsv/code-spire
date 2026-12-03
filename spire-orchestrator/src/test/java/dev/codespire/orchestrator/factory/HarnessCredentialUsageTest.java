@@ -30,6 +30,8 @@ class HarnessCredentialUsageTest {
     private static final String USED = "x-codex-primary-used-percent";
 
     @Inject HarnessCredentialPool pool;
+    @Inject SeatUsageStore usage;
+    @Inject SeatRestStore rests;
     @Inject DataSource dataSource;
 
     private final List<UUID> disabled = new ArrayList<>();
@@ -71,8 +73,8 @@ class HarnessCredentialUsageTest {
         }
     }
 
-    private HarnessCredentialPool.SeatUsage usageRow(UUID id) {
-        return pool.seatUsage().stream().filter(s -> s.id().equals(id)).findFirst().orElseThrow();
+    private SeatUsageStore.SeatUsage usageRow(UUID id) {
+        return usage.seatUsage().stream().filter(s -> s.id().equals(id)).findFirst().orElseThrow();
     }
 
     @Test
@@ -80,12 +82,12 @@ class HarnessCredentialUsageTest {
         UUID seat = seat("TEST-seat-1");
         Instant t2 = Instant.now().truncatedTo(ChronoUnit.MILLIS);
 
-        assertTrue(pool.recordUsage(seat, t2, Map.of(USED, 40.0)));
+        assertTrue(usage.recordUsage(seat, t2, Map.of(USED, 40.0)));
 
         assertEquals(Map.of(USED, 40.0), usageRow(seat).usageNumbers());
         assertEquals(t2, usageRow(seat).usageObservedAt());
-        assertEquals(Map.of(USED, 40.0), pool.usageOf(seat).orElseThrow().numbers());
-        assertEquals(t2, pool.usageOf(seat).orElseThrow().observedAt());
+        assertEquals(Map.of(USED, 40.0), usage.usageOf(seat).orElseThrow().numbers());
+        assertEquals(t2, usage.usageOf(seat).orElseThrow().observedAt());
     }
 
     @Test
@@ -93,17 +95,17 @@ class HarnessCredentialUsageTest {
         UUID seat = seat("TEST-seat-1");
         Instant t2 = Instant.now().truncatedTo(ChronoUnit.MILLIS);
 
-        assertTrue(pool.recordUsage(seat, t2, Map.of(USED, 40.0)));
-        assertFalse(pool.recordUsage(seat, t2.minusSeconds(60), Map.of(USED, 10.0)));
+        assertTrue(usage.recordUsage(seat, t2, Map.of(USED, 40.0)));
+        assertFalse(usage.recordUsage(seat, t2.minusSeconds(60), Map.of(USED, 10.0)));
 
-        assertEquals(Map.of(USED, 40.0), pool.usageOf(seat).orElseThrow().numbers());
+        assertEquals(Map.of(USED, 40.0), usage.usageOf(seat).orElseThrow().numbers());
     }
 
     @Test
     void aSeatWithNoReportHasNoUsage() throws SQLException {
         UUID seat = seat("TEST-seat-1");
 
-        assertTrue(pool.usageOf(seat).isEmpty());
+        assertTrue(usage.usageOf(seat).isEmpty());
         assertTrue(usageRow(seat).usageNumbers().isEmpty());
     }
 
@@ -112,8 +114,8 @@ class HarnessCredentialUsageTest {
         UUID seat = seat("TEST-seat-1");
         UUID key = pool.add("TEST-key-1-" + UUID.randomUUID(), "openai", "https://api.openai.com", "TEST-key").id();
         try {
-            assertTrue(pool.seatUsage().stream().anyMatch(s -> s.id().equals(seat)));
-            assertFalse(pool.seatUsage().stream().anyMatch(s -> s.id().equals(key)));
+            assertTrue(usage.seatUsage().stream().anyMatch(s -> s.id().equals(seat)));
+            assertFalse(usage.seatUsage().stream().anyMatch(s -> s.id().equals(key)));
         } finally {
             pool.remove(key);
         }
@@ -125,15 +127,15 @@ class HarnessCredentialUsageTest {
         UUID key = pool.add("TEST-key-1-" + UUID.randomUUID(), "openai", "https://api.openai.com", "TEST-key").id();
         Instant t = Instant.now().plus(1, ChronoUnit.HOURS).truncatedTo(ChronoUnit.MILLIS);
         try {
-            assertEquals(null, pool.seatRest(seat).orElseThrow().restingUntil());
+            assertEquals(null, rests.seatRest(seat).orElseThrow().restingUntil());
 
             pool.markRateLimited(seat, t);
 
-            HarnessCredentialPool.SeatRest rest = pool.seatRest(seat).orElseThrow();
+            SeatRestStore.SeatRest rest = rests.seatRest(seat).orElseThrow();
             assertTrue(rest.label().startsWith("TEST-seat-1"));
             assertEquals("codex", rest.type());
             assertEquals(t, rest.restingUntil());
-            assertTrue(pool.seatRest(key).isEmpty(), "a key is not a seat");
+            assertTrue(rests.seatRest(key).isEmpty(), "a key is not a seat");
         } finally {
             pool.remove(key);
         }
@@ -146,7 +148,7 @@ class HarnessCredentialUsageTest {
         Instant t = Instant.now().plus(1, ChronoUnit.HOURS).truncatedTo(ChronoUnit.MILLIS);
         pool.markRateLimited(second, t);
 
-        PoolHealth health = pool.seatHealth("codex");
+        PoolHealth health = rests.seatHealth("codex");
 
         assertEquals(2, health.members());
         assertEquals(1, health.resting());
@@ -164,8 +166,8 @@ class HarnessCredentialUsageTest {
         }
         assertEquals(HarnessCredentialPool.Deletion.ERASED, pool.delete(seat));
 
-        assertFalse(pool.recordUsage(seat, Instant.now(), Map.of(USED, 40.0)));
+        assertFalse(usage.recordUsage(seat, Instant.now(), Map.of(USED, 40.0)));
 
-        assertTrue(pool.usageOf(seat).isEmpty());
+        assertTrue(usage.usageOf(seat).isEmpty());
     }
 }

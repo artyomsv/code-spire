@@ -53,6 +53,9 @@ public class RunCredentialFeedback {
     HarnessCredentialPool pool;
 
     @Inject
+    SeatUsageStore usage;
+
+    @Inject
     SeatRestClaims rests;
 
     /**
@@ -67,7 +70,7 @@ public class RunCredentialFeedback {
                 LOG.debugf("run %s reported credential numbers but names no pool member", observed.runId());
                 return;
             }
-            pool.recordUsage(member.orElseThrow(), observed.observedAt(), observed.numbers());
+            usage.recordUsage(member.orElseThrow(), observed.observedAt(), observed.numbers());
         } catch (RuntimeException e) {
             LOG.errorf(e, "run %s: its credential numbers could not be stored (%s)",
                     observed.runId(), e.getClass().getSimpleName());
@@ -124,7 +127,7 @@ public class RunCredentialFeedback {
                 LOG.infof("run %s was rate limited on a key: not rested (operator decision B)", failed.runId());
                 return;
             }
-            Instant until = pool.usageOf(seat)
+            Instant until = usage.usageOf(seat)
                     .map(u -> SeatLimitReset.of(u.numbers(), u.observedAt(), Instant.now()))
                     .orElse(null);
             // Once per run, also across redeliveries and restarts: a replay after the vendor's reset would

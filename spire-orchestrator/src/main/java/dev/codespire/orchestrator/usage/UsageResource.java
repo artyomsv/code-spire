@@ -2,7 +2,7 @@ package dev.codespire.orchestrator.usage;
 
 import dev.codespire.orchestrator.caps.CapPolicy;
 import dev.codespire.orchestrator.caps.SpendWindow;
-import dev.codespire.orchestrator.factory.HarnessCredentialPool;
+import dev.codespire.orchestrator.factory.SeatUsageStore;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.GET;
@@ -65,7 +65,7 @@ public class UsageResource {
     CapPolicy policy;
 
     @Inject
-    HarnessCredentialPool pool;
+    SeatUsageStore usage;
 
     @GET
     public Usage read() {
@@ -78,7 +78,7 @@ public class UsageResource {
                         used.map(SpendWindow.Usage::calls).orElse(null),
                         window.unknownCostApiCallsSince(from).orElse(null)),
                 new Seats(window.seatCallsSince(from).orElse(null)));
-        List<Seat> seats = pool.seatUsage().stream().map(UsageResource::seat).toList();
+        List<Seat> seats = usage.seatUsage().stream().map(UsageResource::seat).toList();
         return new Usage(now, caps(used, from, length), spend, seats);
     }
 
@@ -95,7 +95,7 @@ public class UsageResource {
                 new Axis<>(spent, spendCap.isPresent() ? spendCap.getAsLong() : null), returns);
     }
 
-    private static Seat seat(HarnessCredentialPool.SeatUsage s) {
+    private static Seat seat(SeatUsageStore.SeatUsage s) {
         Report report = s.usageObservedAt() == null ? null : new Report(s.usageObservedAt(), s.usageNumbers());
         return new Seat(s.id(), s.label(), s.type(), s.enabled(), s.identified(), s.rateLimitedUntil(),
                 s.rejectedAt(), s.lastUsedAt(), report);

@@ -32,18 +32,19 @@ class RunFundingSeatsTest {
             }
 
             @Override
-            public PoolHealth seatHealth(String harness) {
-                if (healthUnreadable) throw new IllegalStateException("The seats of " + harness + " could not be read");
-                return new PoolHealth(1, 0, returnsAt == null ? 0 : 1, returnsAt);
-            }
-
-            @Override
             public Selection select(Optional<String> keyKind) {
                 keyAsks.add("key");
                 throw new AssertionError("a seat run never asks for a key");
             }
         };
-        return RunFundingFixtures.funding(reached, pool);
+        SeatRestStore seatRests = new SeatRestStore() {
+            @Override
+            public PoolHealth seatHealth(String harness) {
+                if (healthUnreadable) throw new IllegalStateException("The seats of " + harness + " could not be read");
+                return new PoolHealth(1, 0, returnsAt == null ? 0 : 1, returnsAt);
+            }
+        };
+        return RunFundingFixtures.funding(reached, pool, seatRests);
     }
 
     private static RunFunding.Choice seatChoice() {

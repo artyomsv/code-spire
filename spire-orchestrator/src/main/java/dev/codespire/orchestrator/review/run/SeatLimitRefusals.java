@@ -3,7 +3,7 @@ package dev.codespire.orchestrator.review.run;
 import dev.codespire.contract.event.RunFailureCause;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.orchestrator.factory.FactoryRunProjection;
-import dev.codespire.orchestrator.factory.HarnessCredentialPool;
+import dev.codespire.orchestrator.factory.SeatRestStore;
 import dev.codespire.orchestrator.factory.SeatSentences;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -26,7 +26,7 @@ public class SeatLimitRefusals {
     FactoryRunProjection runRows;
 
     @Inject
-    HarnessCredentialPool pool;
+    SeatRestStore rests;
 
     /** The sentence naming the seat and its return time; empty unless the run died on a seat's limit. Never throws. */
     public Optional<String> reasonFor(RunResult.RunFailed failed) {
@@ -39,7 +39,7 @@ public class SeatLimitRefusals {
             if (member.isEmpty() || harness.isEmpty()) {
                 return Optional.empty();
             }
-            return pool.seatRest(member.orElseThrow()).map(rest ->
+            return rests.seatRest(member.orElseThrow()).map(rest ->
                     SeatSentences.seatLimited(harness.orElseThrow(), rest.label(), rest.restingUntil()));
         } catch (RuntimeException e) {
             LOG.warnf("run %s: the seat's limit could not be read (%s); the failure stands", failed.runId(),

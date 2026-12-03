@@ -27,7 +27,7 @@ public class SeatRestClaims {
     DataSource dataSource;
 
     @Inject
-    HarnessCredentialPool pool;
+    SeatRestStore rests;
 
     /**
      * Rests the seat for this run unless the run already claimed its rest.
@@ -39,7 +39,7 @@ public class SeatRestClaims {
         try (Connection c = dataSource.getConnection()) {
             c.setAutoCommit(false);
             try {
-                boolean rested = claim(c, runId) && pool.markRateLimitedKeepingLonger(c, seat, until);
+                boolean rested = claim(c, runId) && rests.markRateLimitedKeepingLonger(c, seat, until);
                 c.commit();
                 return rested;
             } catch (SQLException | RuntimeException e) {

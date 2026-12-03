@@ -1,8 +1,5 @@
 package dev.codespire.orchestrator.factory;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.encryption.EncryptionService;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -18,7 +15,6 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -55,10 +51,6 @@ import java.util.UUID;
 public class HarnessCredentialPool {
 
     private static final Logger LOG = Logger.getLogger(HarnessCredentialPool.class);
-
-    private static final ObjectMapper JSON = new ObjectMapper();
-
-    private static final TypeReference<Map<String, Double>> NUMBERS = new TypeReference<>() { };
 
     @Inject
     DataSource dataSource;
@@ -338,47 +330,6 @@ public class HarnessCredentialPool {
             LOG.warnf("harness credential %s is rate limited; the pool will rotate past it", id);
         }
         return marked;
-    }
-
-    /**
-     * The provider's own 429 rested this member: the same write as {@link #markRateLimited}, except that a rest still
-     * running is never shortened. Seats are shared by concurrent runs, and a later run's limit whose newest numbers
-     * name no believable reset must not cut a three-day rest to the default, nor an operator's longer rest.
-     *
-     * @return whether a member was marked, as {@link #markRateLimited}
-     */
-    public boolean markRateLimitedKeepingLonger(UUID id, Instant until) {
-        try (Connection c = dataSource.getConnection()) {
-            return markRateLimitedKeepingLonger(c, id, until);
-        } catch (SQLException e) {
-            throw new IllegalStateException("The harness credential " + id + " could not be updated", e);
-        }
-    }
-
-    private static final String REST_KEEPING_LONGER = """
-            UPDATE harness_credential
-               SET rate_limited_until = GREATEST(
-                       CASE WHEN rate_limited_until > now() THEN rate_limited_until END,
-                       COALESCE(?, now() + make_interval(secs => ?))),
-                   exhausted_at = now(), updated_at = now()
-             WHERE id = ? AND rejected_at IS NULL
-            """;
-
-    /**
-     * {@link #markRateLimitedKeepingLonger(UUID, Instant)} on the caller's connection, so the rest commits or rolls
-     * back with the caller's own write ({@link SeatRestClaims}: a run's claim on its rest).
-     */
-    public boolean markRateLimitedKeepingLonger(Connection c, UUID id, Instant until) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(REST_KEEPING_LONGER)) {
-            ps.setObject(1, until == null ? null : Timestamp.from(until));
-            ps.setObject(2, (double) defaultRateLimitSeconds);
-            ps.setObject(3, id);
-            boolean marked = ps.executeUpdate() == 1;
-            if (marked) {
-                LOG.warnf("harness credential %s is rate limited; the pool will rotate past it", id);
-            }
-            return marked;
-        }
     }
 
     /**
@@ -784,9 +735,8 @@ public class HarnessCredentialPool {
         }
         if (used) {
             try (PreparedStatement ps = c.prepareStatement("""
-                    UPDATE harness_credential SET api_key = NULL, account_ref = NULL, erased_at = now(), updated_at = now(),
-                           usage_observed_at = NULL, usage_numbers = NULL
-                     WHERE id = ?
+                    UPDATE harness_credential SET api_key = NULL, account_ref = NULL, usage_observed_at = NULL, usage_numbers = NULL,
+                           erased_at = now(), updated_at = now() WHERE id = ?
                     """)) {
                 ps.setObject(1, id);
                 ps.executeUpdate();
@@ -817,119 +767,6 @@ public class HarnessCredentialPool {
                 throw new SeatTakenException(id, e);
             }
             throw new IllegalStateException("The harness credential " + id + " could not be updated", e);
-        }
-    }
-
-    /** What the vendor last reported about a seat, and when it was observed. */
-    public record StoredUsage(Instant observedAt, Map<String, Double> numbers) {
-    }
-
-    /**
-     * Keep a seat's reported numbers. An older observation never replaces a newer one, because reports
-     * from two runs can arrive out of order.
-     *
-     * @return whether the row changed
-     */
-    public boolean recordUsage(UUID id, Instant observedAt, Map<String, Double> numbers) {
-        Timestamp at = Timestamp.from(observedAt);
-        return update("""
-                UPDATE harness_credential
-                   SET usage_observed_at = ?, usage_numbers = CAST(? AS JSONB)
-                 WHERE erased_at IS NULL AND (usage_observed_at IS NULL OR usage_observed_at <= ?) AND id = ?
-                """, id, at, json(numbers), at) == 1;
-    }
-
-    private static String json(Map<String, Double> numbers) {
-        try {
-            return JSON.writeValueAsString(numbers);
-        } catch (JsonProcessingException e) {
-            throw new IllegalStateException("A seat's usage numbers could not be written", e);
-        }
-    }
-
-    private static Map<String, Double> numbers(String json) {
-        if (json == null) {
-            return Map.of();
-        }
-        try {
-            return JSON.readValue(json, NUMBERS);
-        } catch (JsonProcessingException e) {
-            throw new IllegalStateException("A seat's usage numbers could not be read", e);
-        }
-    }
-
-    /** The seat's last report, or empty when none arrived. */
-    public Optional<StoredUsage> usageOf(UUID id) {
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
-                SELECT usage_observed_at, CAST(usage_numbers AS TEXT) AS usage_numbers
-                  FROM harness_credential WHERE id = ? AND usage_observed_at IS NOT NULL
-                """)) {
-            ps.setObject(1, id);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(new StoredUsage(instant(rs, "usage_observed_at"),
-                        numbers(rs.getString("usage_numbers")))) : Optional.empty();
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("The usage of harness credential " + id + " could not be read", e);
-        }
-    }
-
-    /** A seat's name and the time it is resting until, if it rests now. */
-    public record SeatRest(String label, String type, Instant restingUntil) {
-    }
-
-    /** The rest of a seat; empty for an API key or an unknown id. */
-    public Optional<SeatRest> seatRest(UUID id) {
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
-                SELECT label, type,
-                       CASE WHEN rejected_at IS NULL AND rate_limited_until > now() THEN rate_limited_until END AS resting_until
-                  FROM harness_credential WHERE id = ? AND auth_mode = 'SUBSCRIPTION'
-                """)) {
-            ps.setObject(1, id);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(new SeatRest(rs.getString("label"), rs.getString("type"),
-                        instant(rs, "resting_until"))) : Optional.empty();
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("The rest of harness credential " + id + " could not be read", e);
-        }
-    }
-
-    /** How many seats of this harness can serve a run, how many rest and when the first returns. */
-    public PoolHealth seatHealth(String harness) {
-        try (Connection c = dataSource.getConnection()) {
-            return PoolHealth.readSeats(c, harness);
-        } catch (SQLException e) {
-            throw new IllegalStateException("The seats of " + harness + " could not be read", e);
-        }
-    }
-
-    /** One seat as the usage screen shows it. Carries neither the sign-in file nor the account. */
-    public record SeatUsage(UUID id, String label, String type, boolean enabled, boolean identified,
-                            Instant rateLimitedUntil, Instant rejectedAt, Instant lastUsedAt,
-                            Instant usageObservedAt, Map<String, Double> usageNumbers) {
-    }
-
-    public List<SeatUsage> seatUsage() {
-        String sql = """
-                SELECT id, label, type, enabled, account_ref IS NOT NULL AS identified, rate_limited_until,
-                       rejected_at, last_used_at, usage_observed_at, CAST(usage_numbers AS TEXT) AS usage_numbers
-                  FROM harness_credential
-                 WHERE auth_mode = 'SUBSCRIPTION' AND erased_at IS NULL ORDER BY label
-                """;
-        List<SeatUsage> seats = new ArrayList<>();
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql);
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) {
-                seats.add(new SeatUsage(rs.getObject("id", UUID.class), rs.getString("label"),
-                        rs.getString("type"), rs.getBoolean("enabled"), rs.getBoolean("identified"),
-                        instant(rs, "rate_limited_until"), instant(rs, "rejected_at"),
-                        instant(rs, "last_used_at"), instant(rs, "usage_observed_at"),
-                        numbers(rs.getString("usage_numbers"))));
-            }
-            return seats;
-        } catch (SQLException e) {
-            throw new IllegalStateException("The seats could not be listed", e);
         }
     }
 

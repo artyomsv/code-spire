@@ -122,11 +122,11 @@ class SeatRestOncePerRunTest {
         return runId;
     }
 
-    /** The real claim on the real database, with a pool whose rest write fails after the claim was written. */
+    /** The real claim on the real database, with a rest store whose write fails after the claim was written. */
     private SeatRestClaims claimsWhoseRestFails() {
         SeatRestClaims claims = new SeatRestClaims();
         claims.dataSource = dataSource;
-        claims.pool = new HarnessCredentialPool() {
+        claims.rests = new SeatRestStore() {
             @Override
             public boolean markRateLimitedKeepingLonger(Connection c, UUID id, Instant until) throws SQLException {
                 throw new SQLException("TEST-rest-write-failure");

@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class HarnessCredentialDeleteTest {
 
     @Inject HarnessCredentialPool pool;
+    @Inject SeatUsageStore usage;
     @Inject FactoryRunProjection runs;
     @Inject HarnessSignIns signIns;
     @Inject dev.codespire.encryption.EncryptionService encryption;
@@ -202,7 +203,7 @@ class HarnessCredentialDeleteTest {
             id = pool.addSubscription(c, label(), "codex",
                     "{\"auth_mode\":\"TEST\",\"tokens\":{\"account_id\":\"TEST-account-" + UUID.randomUUID() + "\"}}");
         }
-        pool.recordUsage(id, java.time.Instant.now(), java.util.Map.of("x-codex-primary-used-percent", 40.0));
+        usage.recordUsage(id, java.time.Instant.now(), java.util.Map.of("x-codex-primary-used-percent", 40.0));
         pool.remove(id);
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
                 "UPDATE harness_credential SET last_used_at = now() WHERE id = ?")) {
