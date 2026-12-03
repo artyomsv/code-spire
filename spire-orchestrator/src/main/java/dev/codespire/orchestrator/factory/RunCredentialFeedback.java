@@ -71,16 +71,22 @@ public class RunCredentialFeedback {
         }
     }
 
-    public void reactTo(RunResult result) {
-        if (!(result instanceof RunResult.RunFailed failed)) {
-            return;
-        }
-        RunFailureCause cause = RunFailureCause.of(failed.cause());
-        if (cause == RunFailureCause.CREDENTIAL_RATE_LIMITED) {
+    /**
+     * A 429 rests its seat. The saga calls this only for the delivery that ended the run
+     * ({@link FactoryRunProjection#apply} says so), never for a replay: a replay after the vendor's reset would
+     * otherwise rest a recovered seat for the default again. Never throws.
+     */
+    public void restIfLimited(RunResult result) {
+        if (result instanceof RunResult.RunFailed failed
+                && RunFailureCause.of(failed.cause()) == RunFailureCause.CREDENTIAL_RATE_LIMITED) {
             restLimitedSeat(failed);
-            return;
         }
-        if (cause != RunFailureCause.CREDENTIAL_REJECTED) {
+    }
+
+    /** A 401 takes its member out of the pool, on every delivery (not gated like a rest). Never throws. */
+    public void reactTo(RunResult result) {
+        if (!(result instanceof RunResult.RunFailed failed)
+                || RunFailureCause.of(failed.cause()) != RunFailureCause.CREDENTIAL_REJECTED) {
             return;
         }
         try {

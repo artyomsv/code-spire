@@ -99,7 +99,7 @@ class RunCredentialSeatRestTest {
         RunCredentialFeedback feedback = feedback(projectionNaming(SEAT), pool);
 
         feedback.observed(observation());
-        feedback.reactTo(limited());
+        feedback.restIfLimited(limited());
 
         assertEquals(List.of(OBSERVED.plusSeconds(60)), pool.rested);
     }
@@ -108,7 +108,7 @@ class RunCredentialSeatRestTest {
     void aLimitWithNoObservationRestsByDefault() {
         FakePool pool = new FakePool();
 
-        feedback(projectionNaming(SEAT), pool).reactTo(limited());
+        feedback(projectionNaming(SEAT), pool).restIfLimited(limited());
 
         assertEquals(1, pool.restCalls);
         assertNull(pool.rested.get(0));
@@ -119,7 +119,7 @@ class RunCredentialSeatRestTest {
         FakePool pool = new FakePool();
         pool.authMode = "API_KEY";
 
-        feedback(projectionNaming(SEAT), pool).reactTo(limited());
+        feedback(projectionNaming(SEAT), pool).restIfLimited(limited());
 
         assertEquals(0, pool.restCalls);
     }
@@ -130,7 +130,7 @@ class RunCredentialSeatRestTest {
         RunCredentialFeedback feedback = feedback(projectionNaming(null), pool);
 
         feedback.observed(observation());
-        feedback.reactTo(limited());
+        feedback.restIfLimited(limited());
 
         assertEquals(0, pool.restCalls);
         assertEquals(0, pool.recordCalls);
@@ -172,12 +172,28 @@ class RunCredentialSeatRestTest {
         assertEquals(List.of(OBSERVED.plusSeconds(60)), pool.rested);
     }
 
+    /** A delivery the projection did not end the run with (a replay) rests nothing; the real-row proof is SeatRestOncePerRunTest. */
+    @Test
+    void aReplayedLimitThroughTheSagaRestsNothing() {
+        FakePool pool = new FakePool();
+        RecordingProjection projection = projectionNaming(SEAT);
+        projection.kind = RunKind.REVIEW;
+        projection.binding = REVIEW_CALL;
+        projection.ends = false;
+        RunResultSaga saga = saga(projection);
+        saga.credentials = feedback(projection, pool);
+
+        saga.on(limited());
+
+        assertEquals(0, pool.restCalls);
+    }
+
     @Test
     void aFaultWhileRestingIsSwallowed() {
         FakePool pool = new FakePool();
         pool.failOnRest = true;
 
-        feedback(projectionNaming(SEAT), pool).reactTo(limited());
+        feedback(projectionNaming(SEAT), pool).restIfLimited(limited());
 
         assertEquals(1, pool.restCalls);
     }
@@ -187,7 +203,7 @@ class RunCredentialSeatRestTest {
         FakePool pool = new FakePool();
         pool.authMode = null;
 
-        feedback(projectionNaming(SEAT), pool).reactTo(limited());
+        feedback(projectionNaming(SEAT), pool).restIfLimited(limited());
 
         assertEquals(0, pool.restCalls);
     }
