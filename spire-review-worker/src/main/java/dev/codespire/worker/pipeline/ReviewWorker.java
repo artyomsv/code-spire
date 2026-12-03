@@ -177,8 +177,8 @@ public class ReviewWorker {
 
         ReconcileCall.ReconcileOutcome reconcile = reconciliation.outcome();
         ReviewResult parsed = ReviewClipping.apply(FindingsParser.parse(completion), built, reconcile);
-        ReviewResult result = NewFindingScope.bound(reconcile == null ? parsed
-                : ReconcileSteps.dropAnchorCollisions(parsed, reconcile.verdicts()), material.interHead());
+        ReviewResult result = reconcile == null ? parsed
+                : ReconcileSteps.dropAnchorCollisions(parsed, reconcile.verdicts());
 
         // Persist-then-emit (finding M2): marking first makes the paid call unrepeatable; the serialized (bounded)
         // result keeps redelivery re-emittable when a crash lands between the mark and the emit.

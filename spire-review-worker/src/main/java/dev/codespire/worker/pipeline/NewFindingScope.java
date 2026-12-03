@@ -69,7 +69,7 @@ ReviewResult result, Map<String, Set<Integer>> changed, String why) {
 
     /** MAJOR and above may be new anywhere: a real bug found late is still worth a round. */
     static boolean atLeastMajor(Severity severity) {
-        return severity == Severity.BLOCKER || severity == Severity.MAJOR;
+        return severity == Severity.BLOCKER;
     }
 
     /** True when any line of the finding's range is a changed line of its file. */
@@ -121,7 +121,7 @@ ReviewResult result, Map<String, Set<Integer>> changed, String why) {
                 afterRemoval = true;
                 continue;
             }
-            if (line.type() == LineType.ADDED || afterRemoval) {
+            if (line.type() == LineType.ADDED) {
                 lines.add(line.newLine());
             }
             afterRemoval = false;
