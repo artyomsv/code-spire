@@ -1,0 +1,23 @@
+{
+  "summary": "Found two recovery-path defects: Re-run deletes the new label receipts, allowing stale commands to label again, and the new result event is missing from dead-letter replay routing. Tests and build configuration were reviewed without executing them.",
+  "findings": [
+    {
+      "path": "spire-review-worker/src/main/java/dev/codespire/worker/pipeline/ChecksFailedLabel.java",
+      "line": 54,
+      "endLine": 54,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "These receipts do not survive dashboard Re-run: ReviewRerunService calls clearWorkerIdempotency, which deletes every comment_idempotency row for the review. If labelling succeeds but result publication fails, the command enters the DLQ. After CI turns green and a Re-run posts an approving review on the same commit, replaying that command finds no receipt, passes the head check, and replaces review: approved with review: ci-failed. This violates the repository's redelivery rule even without an in-flight label race. Preserve LABEL_CI_FAILED# receipts during Re-run cleanup, since their round already distinguishes separate runs, and cover this replay sequence.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-contract/src/main/java/dev/codespire/contract/event/IntegrationEvent.java",
+      "line": 295,
+      "endLine": 296,
+      "severity": "MINOR",
+      "category": "ERROR_HANDLING",
+      "message": "ChecksFailedLabelled is not registered in DlqTopics.RESULT_EVENT_TYPES. If its orchestrator handler fails, for example while writing label_failure during a database outage, DlqConsumer records cs.commands as its replay destination. Replaying then sends this result to ActionCommandDeserializer, which drops it as an unknown command, permanently losing the outcome instead of recovering the history and attention row. Add ChecksFailedLabelled to the result-topic mapping and its routing test.",
+      "suggestion": null
+    }
+  ]
+}

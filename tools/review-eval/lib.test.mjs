@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   candidateMatches, extractJson, fillPrompt, headline, hunkTouches, issuesAtHead, labelFinding, meanRecall,
-  auditTranscript, containerArguments, egressProxyConfig, needsOperatorCheck, recordAnswer, reviewedHeads, scorePullRequest, touchedAfter, validateAnswer, validateMatches,
+  auditTranscript, containerArguments, egressProxyConfig, modelHosts, needsOperatorCheck, recordAnswer, reviewedHeads, scorePullRequest, touchedAfter, validateAnswer, validateMatches,
 } from './lib.mjs';
 
 test('a resolved finding whose lines changed is fixed', () => {
@@ -202,6 +202,13 @@ test("the replay container's only way out is the egress proxy", () => {
   assert.match(conf, /^Filter "\/tmp\/filter"$/m);
   assert.match(conf, /^ConnectPort 443$/m);
   assert.equal(filter, '^chatgpt\\.com$', 'github.com and every other host are refused');
+});
+
+test("the proxy allows the model host of the sign-in's kind: chatgpt.com for a seat, api.openai.com for a key", () => {
+  assert.deepEqual(modelHosts({ auth_mode: 'chatgpt', tokens: { access_token: 'TEST' }, OPENAI_API_KEY: null }), ['chatgpt.com']);
+  assert.deepEqual(modelHosts({ auth_mode: 'apikey', OPENAI_API_KEY: 'TEST-key' }), ['api.openai.com']);
+  assert.deepEqual(modelHosts({ OPENAI_API_KEY: 'TEST-key' }), ['api.openai.com'], 'a key with no seat tokens');
+  assert.throws(() => modelHosts({}), /neither a seat nor an API key/);
 });
 
 test('the replay runs Codex with the switches the product uses for a review', () => {

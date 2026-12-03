@@ -17,14 +17,12 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { restrictedCheckout } from './checkout.mjs';
 import {
-  auditTranscript, containerArguments, egressProxyConfig, extractJson, fillPrompt, recordAnswer, validateAnswer,
+  auditTranscript, containerArguments, egressProxyConfig, extractJson, fillPrompt, modelHosts, recordAnswer, validateAnswer,
 } from './lib.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SHORT_SHA = 7;
 const CONTAINER_ROOTS = ['/workspace', '/inputs'];
-// A Codex seat reaches the model at chatgpt.com only (CodexAdapter SEAT_HOSTS); every other host is refused.
-const MODEL_HOSTS = ['chatgpt.com'];
 
 function argument(name, fallback) {
   const index = process.argv.indexOf(`--${name}`);
@@ -49,24 +47,34 @@ function docker(args) {
   return execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 }
 
-/** An internal network whose only member with a way out is an egress proxy that allows the model's host. */
-function startEgress(id) {
-  const network = `review-eval-net-${id}`;
-  const proxy = `review-eval-egress-${id}`;
-  docker(['network', 'create', '--internal', network]);
-  const { conf, filter } = egressProxyConfig(MODEL_HOSTS);
-  docker(['run', '-d', '--name', proxy, '--read-only', '--tmpfs', '/tmp', '-e', `SPIRE_EGRESS_CONF=${conf}`,
-    '-e', `SPIRE_EGRESS_FILTER=${filter}`, egressImage]);
-  docker(['network', 'connect', network, proxy]);
-  return { network, proxy };
+/**
+ * An internal network whose only member with a way out is an egress proxy that allows the model's hosts. A step that
+ * fails removes what the earlier steps made, then rethrows.
+ */
+function startEgress(id, hosts) {
+  const egress = { network: `review-eval-net-${id}`, proxy: `review-eval-egress-${id}` };
+  try {
+    docker(['network', 'create', '--internal', egress.network]);
+    const { conf, filter } = egressProxyConfig(hosts);
+    docker(['run', '-d', '--name', egress.proxy, '--read-only', '--tmpfs', '/tmp', '-e', `SPIRE_EGRESS_CONF=${conf}`,
+      '-e', `SPIRE_EGRESS_FILTER=${filter}`, egressImage]);
+    docker(['network', 'connect', egress.network, egress.proxy]);
+    return egress;
+  } catch (error) {
+    stopEgress(egress);
+    throw error;
+  }
 }
 
+/** Removes the proxy and the network; a part that does not exist is fine, one that cannot be removed is named. */
 function stopEgress({ network, proxy }) {
   for (const args of [['rm', '-f', proxy], ['network', 'rm', network]]) {
     try {
       docker(args);
-    } catch {
-      console.error(`Could not run docker ${args.join(' ')}; remove it by hand.`);
+    } catch (error) {
+      if (!/No such|not found/i.test(String(error.stderr ?? ''))) {
+        console.error(`Could not run docker ${args.join(' ')}; remove it by hand.`);
+      }
     }
   }
 }
@@ -84,15 +92,19 @@ function writeInputs(work) {
   return inputs;
 }
 
-/** A Codex home for the container holding only a sign-in copy with no refresh token. */
+/**
+ * A Codex home for the container holding only a sign-in copy with no refresh token, and the model hosts that kind
+ * of sign-in reaches (a seat: chatgpt.com; a key: api.openai.com).
+ */
 function codexHomeIn(sandboxDir) {
   const codexHome = join(sandboxDir, 'codex-home');
   mkdirSync(codexHome);
   const ownHome = process.env.CODEX_HOME ?? join(homedir(), '.codex');
   const auth = JSON.parse(readFileSync(join(ownHome, 'auth.json'), 'utf8'));
+  const hosts = modelHosts(auth);
   if (auth.tokens) auth.tokens.refresh_token = '';
   writeFileSync(join(codexHome, 'auth.json'), JSON.stringify(auth), { mode: 0o600 });
-  return codexHome;
+  return { codexHome, hosts };
 }
 
 /** Runs one head; returns the answer, or the reason it does not count. The transcript is kept either way. */
@@ -132,8 +144,8 @@ const sandboxDir = mkdtempSync(join(tmpdir(), `review-eval-home-${pr}-`));
 let failed = 0;
 let egress = null;
 try {
-  const codexHome = codexHomeIn(sandboxDir);
-  egress = startEgress(`${pr}-${process.pid}`);
+  const { codexHome, hosts } = codexHomeIn(sandboxDir);
+  egress = startEgress(`${pr}-${process.pid}`, hosts);
   const source = join(sourceDir, 'repo.git');
   execFileSync('git', ['clone', '--quiet', '--bare', `https://github.com/${owner}/${name}.git`, source]);
   execFileSync('git', ['-C', source, 'fetch', '--quiet', 'origin', ...set.heads, set.base]);

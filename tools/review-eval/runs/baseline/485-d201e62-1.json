@@ -1,0 +1,14 @@
+{
+  "summary": "Found one replay-safety defect: a redelivered rate-limit failure can extend a seat's rest or rest it again after recovery. Tests and build configuration were inspected only; nothing was run or modified.",
+  "findings": [
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/factory/SeatRestClaims.java",
+      "line": 42,
+      "endLine": 42,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "restOnce never calls claim(c, runId), so credential_feedback_at remains unset and every redelivery updates the seat again. After the vendor reset expires, RunCredentialFeedback computes a null reset and this starts another default rest, unnecessarily refusing reviews on a recovered seat. This violates the repository's idempotent-message-handler rule. Gate the rest update on the existing claim within the same transaction.",
+      "suggestion": "boolean rested = claim(c, runId) && pool.markRateLimitedKeepingLonger(c, seat, until);"
+    }
+  ]
+}

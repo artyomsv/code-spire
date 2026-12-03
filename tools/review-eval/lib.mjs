@@ -214,6 +214,18 @@ export function fillPrompt(template, target) {
 export const EGRESS_PORT = 8888;
 
 /**
+ * The host the model is reached at for a Codex sign-in (CodexAdapter's egress hosts): chatgpt.com for a seat,
+ * api.openai.com for an API key. Only the kind is read, never a secret's value.
+ */
+export function modelHosts(auth) {
+  const hasSeat = auth?.auth_mode === 'chatgpt' || Boolean(auth?.tokens?.access_token);
+  const hasKey = auth?.auth_mode === 'apikey' || Boolean(auth?.OPENAI_API_KEY);
+  if (auth?.auth_mode === 'apikey' || (hasKey && !hasSeat)) return ['api.openai.com'];
+  if (hasSeat) return ['chatgpt.com'];
+  throw new Error('The Codex sign-in is neither a seat nor an API key; sign in with `codex login` first.');
+}
+
+/**
  * The egress proxy's tinyproxy configuration and host filter: CONNECT to port 443 of the listed hosts only, every
  * other host refused. The same proxy image and settings the product's review unit uses (TinyproxyConfig, enforce).
  */

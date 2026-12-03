@@ -48,7 +48,7 @@ node tools/review-eval/score.mjs --tag baseline
   (`containerArguments`): no host folder, no other clone, no forge token, no Docker socket. That is the filesystem
   boundary. The network boundary is the product's egress proxy (`ghcr.io/artyomsv/spire-egress-proxy:0.1.4`,
   `egressProxyConfig`): the container sits on an internal Docker network with no route out, and the proxy, its
-  only exit, allows CONNECT to `chatgpt.com:443` and refuses every other host, so `git fetch` from GitHub fails.
+  only exit, allows CONNECT to the model host of the sign-in's kind on 443 (`chatgpt.com` for a seat, `api.openai.com` for a key, `modelHosts`) and refuses every other host, so `git fetch` from GitHub fails.
   On a host with user ids the container runs as the host user, so it can read and write its bind mounts.
 - **What counts as done.** The transcript is kept beside the answer (`.log`, not committed). A head whose agent
   ran a command outside `/workspace` or `/inputs`, or named the operator's projects, the answer set or the

@@ -1,0 +1,14 @@
+{
+  "summary": "The diff adds bounded limit logging, parsing, and contract scaffolding. One migration conflict with the target branch would prevent the merged orchestrator from starting. Tests and build configuration were inspected; nothing was run.",
+  "findings": [
+    {
+      "path": "spire-orchestrator/src/main/resources/db/migration/V125__seat_limits.sql",
+      "line": 1,
+      "endLine": 2,
+      "severity": "BLOCKER",
+      "category": "CORRECTNESS",
+      "message": "The target branch already contains V125__list_page_order.sql. Merging this differently named V125 migration leaves two migrations with version 125, which Flyway rejects. Because the orchestrator enables migrate-at-start, the merged application cannot start. Rename this migration to the next unused version, currently V126, preserving the existing target-branch migration.",
+      "suggestion": null
+    }
+  ]
+}
