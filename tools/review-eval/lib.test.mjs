@@ -92,6 +92,9 @@ test('an answer is checked by its shape, never discarded for its summary words',
     'a refusal has the right shape too; a person decides (needsOperatorCheck)');
   assert.notDeepEqual(validateAnswer({ error: 'could not read the checkout' }), []);
   assert.notDeepEqual(validateAnswer({ summary: 'unable to review' }), []);
+  assert.deepEqual(validateAnswer({ findings: [] }), [], 'a missing summary is empty, as the product parser reads it');
+  assert.equal(needsOperatorCheck({ findings: [] }), false);
+  assert.notDeepEqual(validateAnswer({ summary: 42, findings: [] }), []);
   assert.notDeepEqual(validateAnswer({ summary: 'TEST', findings: [{ ...finding, line: 'x' }] }), []);
   assert.notDeepEqual(validateAnswer({ summary: 'TEST', findings: [{ ...finding, severity: 'HUGE' }] }), []);
   assert.notDeepEqual(validateAnswer({ summary: 'TEST', findings: [{ ...finding, path: '' }] }), []);

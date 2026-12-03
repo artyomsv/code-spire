@@ -81,7 +81,8 @@ const MAY_NOT_HAVE_RUN = /could not|unable to|not (be )?completed|incomplete|blo
  */
 export function validateAnswer(answer) {
   if (answer === null || typeof answer !== 'object') return ['the answer is not a JSON object'];
-  if (typeof answer.summary !== 'string') return ['the answer has no summary'];
+  // The product's FindingsParser reads a missing summary as empty, so a replay accepts the same answers it does.
+  if (answer.summary !== undefined && typeof answer.summary !== 'string') return ['the summary is not text'];
   if (!Array.isArray(answer.findings)) return ['the answer has no findings array'];
   const errors = [];
   answer.findings.forEach((finding, index) => {
@@ -99,7 +100,7 @@ export function validateAnswer(answer) {
  * decides: score.mjs skips the pull request until its check file is removed.
  */
 export function needsOperatorCheck(answer) {
-  return answer.findings.length === 0 && MAY_NOT_HAVE_RUN.test(answer.summary);
+  return answer.findings.length === 0 && MAY_NOT_HAVE_RUN.test(answer.summary ?? '');
 }
 
 /** Why a hand-written match file does not fit its replay, or [] when it does. */

@@ -53,7 +53,7 @@ node tools/review-eval/score.mjs --tag baseline
 - **What counts as done.** The transcript is kept beside the answer (`.log`, not committed). A head whose agent
   ran a command outside `/workspace` or `/inputs`, or named the operator's projects, the answer set or the
   operator's own agent setup records nothing (`auditTranscript`). So does an answer without the review
-  contract's shape: no summary, no findings array, or a bad finding (`validateAnswer`). Such a head stays
+  contract's shape: no findings array, a summary that is not text, or a bad finding (a missing summary is empty, as the product reads it) (`validateAnswer`). Such a head stays
   retryable. Summary words never discard a paid answer: an empty answer whose summary may say the review was not
   done ("could not", "blocked") is kept with a `.check` file beside it (`needsOperatorCheck`), written before
   the answer, so a failed write leaves the head pending rather than unchecked (`recordAnswer`). `score.mjs` skips
