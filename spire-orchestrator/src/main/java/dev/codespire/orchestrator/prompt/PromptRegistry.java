@@ -70,7 +70,7 @@ public class PromptRegistry {
         Instant updatedAt = row.map(Row::updatedAt).orElse(null);
         Drift drift = driftOf(row, kind);
         return new PromptView(kind.slug(), scope, resolved.inheritedFrom(), row.isPresent(), system, body,
-                updatedAt, PromptCatalog.palette(kind), PromptCatalog.lockedText(kind),
+                updatedAt, PromptCatalog.palette(kind), PromptCatalog.lockedSystemSuffix(kind),
                 drift.baseKnown(), drift.defaultDrifted(), def.system(), def.body(),
                 drift.baseSystem(), drift.baseBody());
     }

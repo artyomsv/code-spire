@@ -46,7 +46,6 @@ public enum FindingCategory {
      * <p>It is also how Jackson reads a category off the bus and out of stored findings, so a label a newer version
      * added is unknown here rather than a failed message.
      */
-    @JsonCreator
     public static FindingCategory parse(String raw) {
         if (raw == null || raw.isBlank()) {
             return null;

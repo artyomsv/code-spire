@@ -84,7 +84,7 @@ public final class PromptRenderer {
         }
         matcher.appendTail(user);
 
-        String system = template.system() + "\n\n" + PromptCatalog.lockedText(kind);
+        String system = template.system() + "\n\n" + PromptCatalog.lockedSystemSuffix(kind);
         return new Rendered(new Prompt(system, user.toString()), clipped);
     }
 

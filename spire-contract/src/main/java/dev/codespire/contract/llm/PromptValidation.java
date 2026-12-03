@@ -62,7 +62,7 @@ public final class PromptValidation {
     public static PromptPreview preview(PromptKind kind, String system, String body) {
         String annotatedBody = TOKEN.matcher(body == null ? "" : body)
                 .replaceAll(mr -> Matcher.quoteReplacement("«" + mr.group(1) + " inserted here»"));
-        String fullSystem = (system == null ? "" : system) + "\n\n" + PromptCatalog.lockedText(kind);
+        String fullSystem = (system == null ? "" : system) + "\n\n" + PromptCatalog.lockedSystemSuffix(kind);
         return new PromptPreview(fullSystem, annotatedBody);
     }
 }
