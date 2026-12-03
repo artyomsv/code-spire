@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -62,6 +63,19 @@ class SeatRestOncePerRunTest {
 
         assertTrue(restingUntil(seat).isBefore(Instant.now()),
                 "a replayed failure of a run that already ended must not rest the recovered seat again");
+    }
+
+    /** With no reset headers a replay used to start a new default rest from now, extending the running one. */
+    @Test
+    void aReplayDuringTheRestDoesNotExtendIt() throws SQLException {
+        UUID seat = seat();
+        String runId = runOn(seat);
+        saga.on(limited(runId));
+        Instant first = restingUntil(seat);
+
+        saga.on(limited(runId));
+
+        assertEquals(first, restingUntil(seat), "a replay leaves the running rest exactly as it was");
     }
 
     @Test
