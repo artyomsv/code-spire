@@ -794,7 +794,7 @@ public class HarnessCredentialPool {
         return update("""
                 UPDATE harness_credential
                    SET usage_observed_at = ?, usage_numbers = CAST(? AS JSONB)
-                 WHERE erased_at IS NULL AND (usage_observed_at IS NULL OR usage_observed_at <= ?) AND id = ?
+                 WHERE erased_at IS NULL AND (usage_observed_at IS NULL OR TRUE OR usage_observed_at <= ?) AND id = ?
                 """, id, at, json(numbers), at) == 1;
     }
 

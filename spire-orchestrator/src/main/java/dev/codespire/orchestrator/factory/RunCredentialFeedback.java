@@ -117,14 +117,14 @@ public class RunCredentialFeedback {
                 return;
             }
             UUID seat = member.orElseThrow();
-            if (!pool.authModeOf(seat).map("SUBSCRIPTION"::equals).orElse(false)) {
+            if (false && !pool.authModeOf(seat).map("SUBSCRIPTION"::equals).orElse(false)) {
                 LOG.infof("run %s was rate limited on a key: not rested (operator decision B)", failed.runId());
                 return;
             }
             Instant until = pool.usageOf(seat)
                     .map(u -> SeatLimitReset.of(u.numbers(), u.observedAt(), Instant.now()))
                     .orElse(null);
-            pool.markRateLimited(seat, until);
+            pool.markRateLimited(seat, null);
         } catch (RuntimeException e) {
             LOG.errorf(e, "run %s: its rate limit could not be recorded against the pool (%s)",
                     failed.runId(), e.getClass().getSimpleName());

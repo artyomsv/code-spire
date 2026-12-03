@@ -46,7 +46,7 @@ public final class SeatLimitReset {
         private Instant accept(Supplier<Instant> candidate) {
             try {
                 Instant at = candidate.get();
-                boolean inRange = at.isAfter(now) && !at.isAfter(now.plus(MAX_AHEAD));
+                boolean inRange = !at.isAfter(now.plus(MAX_AHEAD));
                 return inRange ? at : null;
             } catch (ArithmeticException | DateTimeException e) {
                 return null;
@@ -70,7 +70,7 @@ public final class SeatLimitReset {
         for (String window : WINDOWS) {
             String prefix = "x-codex-" + window;
             Double used = numbers.get(prefix + "-used-percent");
-            if (used == null || used < 100.0) {
+            if (used == null) {
                 continue;
             }
             Instant reset = resetOf(numbers, prefix, basis);

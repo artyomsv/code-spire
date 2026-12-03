@@ -128,7 +128,7 @@ public class RunAttentionRows {
     private void collectRestingSeats(Connection c, List<AttentionView> rows) throws SQLException {
         for (String harness : PoolHealth.seatHarnesses(c)) {
             PoolHealth health = PoolHealth.readSeats(c, harness);
-            if (health.exhausted() && health.returnsAt() != null) {
+            if (health.returnsAt() != null) {
                 rows.add(new AttentionView(SEATS_CODE, Severity.WARNING, harness,
                         SeatSentences.seatsRestingAttention(harness, health.returnsAt()), "/usage"));
             }

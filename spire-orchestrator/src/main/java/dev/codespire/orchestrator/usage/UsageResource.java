@@ -77,7 +77,7 @@ public class UsageResource {
                 new Api(used.map(SpendWindow.Usage::spentMillicents).orElse(null),
                         used.map(SpendWindow.Usage::calls).orElse(null),
                         window.unknownCostApiCallsSince(from).orElse(null)),
-                new Seats(window.seatCallsSince(from).orElse(null)));
+                new Seats(window.seatCallsSince(from).orElse(0)));
         List<Seat> seats = pool.seatUsage().stream().map(UsageResource::seat).toList();
         return new Usage(now, caps(used, from, length), spend, seats);
     }

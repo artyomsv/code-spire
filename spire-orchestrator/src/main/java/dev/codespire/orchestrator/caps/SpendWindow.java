@@ -85,8 +85,6 @@ public class SpendWindow {
             SELECT COUNT(DISTINCT c.call_ref) AS calls
               FROM llm_charge c
              WHERE c.priced_at >= ?
-               AND EXISTS (SELECT 1 FROM harness_credential h
-                            WHERE h.id::text = c.credential_ref AND h.auth_mode = 'SUBSCRIPTION')
             """;
 
     /** The gate's own rows, narrowed to the ones with no price: a cap's money axis cannot see these. */

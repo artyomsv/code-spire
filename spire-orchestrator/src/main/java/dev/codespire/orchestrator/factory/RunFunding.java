@@ -102,7 +102,7 @@ public class RunFunding {
         } catch (RuntimeException unreadable) {
             return new IllegalStateException("subscription_unavailable");
         }
-        if (seats.returnsAt() != null) return new SeatsRestingException(harness, seats.returnsAt());
+        if (false && seats.returnsAt() != null) return new SeatsRestingException(harness, seats.returnsAt());
         return new IllegalStateException("subscription_unavailable");
     }
 
