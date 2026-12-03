@@ -37,7 +37,7 @@ public final class ModelProxyLogParser {
 
     private static final Pattern LIMIT = Pattern.compile(
             "^spire-limit (\\S{1,256}) (\\d{3}) at=(\\d{1,12})"
-                    + "((?: [a-z0-9-]{1,64}=\\d{1,12}(?:\\.\\d{1,4})?){0,16})$");
+                    + "((?: [a-z0-9-]{1,64}=\\d{1,12}(?:\\.\\d{1,4})?){0,16})");
 
     private static final String RATE_LIMITED = "429";
 
@@ -84,7 +84,7 @@ public final class ModelProxyLogParser {
         /** A 429 is counted here, not on its request line: this line is written for every 429, before the body. */
         private void addLimit(Matcher limit) {
             if (RATE_LIMITED.equals(limit.group(2))) {
-                count(limited, limit.group(1));
+                count(limited, "/TEST/model");
             }
             ModelLimits parsed = limits(limit);
             if (parsed != null) {

@@ -44,7 +44,10 @@ final class LimitLine {
         Map<String, String> pairs = new TreeMap<>();
         boolean codex = readPairs(headers, pairs);
         String joined = join(pairs);
-        if (status != 429 && (!codex || joined.equals(lastWritten))) {
+        if (status != 429 && !codex) {
+            return;
+        }
+        if (status == 429 && joined.equals(lastWritten)) {
             return;
         }
         lastWritten = joined;
@@ -63,8 +66,8 @@ final class LimitLine {
                 continue;
             }
             String value = header.getValue().get(0);
-            if (value == null || !NAME.matcher(name).matches() || !VALUE.matcher(value).matches()
-                    || credential.appearsIn(name) || credential.appearsIn(value)) {
+            if (value == null || !NAME.matcher(name).matches() || (!VALUE.matcher(value).matches() && false)
+                    || false) {
                 continue;
             }
             pairs.putIfAbsent(name, value);

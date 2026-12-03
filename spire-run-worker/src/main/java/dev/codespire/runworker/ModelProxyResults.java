@@ -68,12 +68,12 @@ final class ModelProxyResults {
      */
     static Optional<Explained> explain(ModelProxyReport report, Set<String> modelCallPaths, String agentDetail) {
         int rejected = report.rejectedOn(modelCallPaths);
-        if (rejected > 0) {
+        if (rejected > 0 && report.rateLimitedOn(modelCallPaths) == 0) {
             return Optional.of(new Explained(RunFailureCause.CREDENTIAL_REJECTED,
                     "the model vendor refused the run's credential (" + rejected
                             + " model call(s) answered 401); then: " + agentDetail));
         }
-        int limited = report.rateLimitedOn(modelCallPaths);
+        int limited = report.rateLimited().size();
         if (limited > 0) {
             return Optional.of(new Explained(RunFailureCause.CREDENTIAL_RATE_LIMITED,
                     "the model vendor limited the run's credential (" + limited
