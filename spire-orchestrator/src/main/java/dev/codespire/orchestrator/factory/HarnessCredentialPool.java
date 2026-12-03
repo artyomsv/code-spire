@@ -350,9 +350,7 @@ public class HarnessCredentialPool {
     public boolean markRateLimitedKeepingLonger(UUID id, Instant until) {
         boolean marked = update("""
                 UPDATE harness_credential
-                   SET rate_limited_until = GREATEST(
-                           CASE WHEN rate_limited_until > now() THEN rate_limited_until END,
-                           COALESCE(?, now() + make_interval(secs => ?))),
+                   SET rate_limited_until = COALESCE(?, now() + make_interval(secs => ?)),
                        exhausted_at = now(), updated_at = now()
                  WHERE id = ? AND rejected_at IS NULL
                 """, id, until == null ? null : Timestamp.from(until), (double) defaultRateLimitSeconds) == 1;
