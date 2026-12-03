@@ -4,7 +4,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { candidateMatches, score } from './lib.mjs';
+import { candidateMatches, issuesInScope, score } from './lib.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const MATCH_WINDOW_LINES = 10;
@@ -33,7 +33,7 @@ for (const file of readdirSync(runsDir).filter((entry) => /^\d+-\d+\.json$/.test
   const findings = readJson(join(runsDir, file)).findings ?? [];
   const matchFile = join(runsDir, `${pr}-${run}.matches.json`);
   if (!existsSync(matchFile)) {
-    const pairs = candidateMatches(set.issues, set.findings, findings, MATCH_WINDOW_LINES);
+    const pairs = candidateMatches(issuesInScope(set), set.findings, findings, MATCH_WINDOW_LINES);
     console.log(`#${pr} run ${run}: no match file yet. Candidates:`);
     for (const pair of pairs) {
       const finding = findings[pair.findingIndex];
@@ -43,7 +43,7 @@ for (const file of readdirSync(runsDir).filter((entry) => /^\d+-\d+\.json$/.test
   }
   const result = score(set, readJson(matchFile), findings.length);
   console.log(`#${pr} run ${run}: recall ${result.recall.toFixed(2)} rejected ${result.rejectedShare.toFixed(2)} `
-    + `findings ${result.findings} ${JSON.stringify(result.recallByClass)}`);
+    + `findings ${result.findings} in-scope issues ${result.inScope} ${JSON.stringify(result.recallByClass)}`);
   byRun.set(run, [...(byRun.get(run) ?? []), result]);
 }
 

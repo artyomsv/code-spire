@@ -40,23 +40,27 @@ node tools/review-eval/score.mjs --tag baseline
 12 merged pull requests from #456 on with at least one fixed finding (collected 2026-12-03). The
 issues were grouped from the finding titles, and from the threads where two findings might be one defect.
 
-| PR | mole | beaver | fixed | rejected | unclear | issues |
-|---|---|---|---|---|---|---|
-| #456 | 5 | 21 | 24 | 2 | 0 | 23 |
-| #457 | 7 | 16 | 22 | 1 | 0 | 20 |
-| #458 | 0 | 7 | 4 | 3 | 0 | 3 |
-| #459 | 0 | 3 | 2 | 1 | 0 | 2 |
-| #461 | 28 | 29 | 48 | 9 | 0 | 44 |
-| #462 | 2 | 1 | 3 | 0 | 0 | 3 |
-| #467 | 2 | 2 | 4 | 0 | 0 | 4 |
-| #468 | 17 | 0 | 14 | 3 | 0 | 14 |
-| #483 | 0 | 1 | 1 | 0 | 0 | 1 |
-| #484 | 0 | 2 | 2 | 0 | 0 | 2 |
-| #485 | 2 | 5 | 6 | 1 | 0 | 6 |
-| #486 | 1 | 2 | 3 | 0 | 0 | 2 |
-| **all** | | | 133 | 20 | 0 | 124 |
+| PR | mole | beaver | fixed | rejected | unclear | issues | in scope |
+|---|---|---|---|---|---|---|---|
+| #456 | 5 | 21 | 24 | 2 | 0 | 23 | 13 |
+| #457 | 7 | 16 | 20 | 1 | 2 | 19 | 7 |
+| #458 | 0 | 7 | 4 | 3 | 0 | 3 | 2 |
+| #459 | 0 | 3 | 2 | 1 | 0 | 2 | 2 |
+| #461 | 28 | 29 | 48 | 9 | 0 | 44 | 9 |
+| #462 | 2 | 1 | 3 | 0 | 0 | 3 | 0 |
+| #467 | 2 | 2 | 4 | 0 | 0 | 4 | 0 |
+| #468 | 17 | 0 | 14 | 3 | 0 | 14 | 4 |
+| #483 | 0 | 1 | 1 | 0 | 0 | 1 | 1 |
+| #484 | 0 | 2 | 2 | 0 | 0 | 2 | 2 |
+| #485 | 2 | 5 | 6 | 1 | 0 | 6 | 4 |
+| #486 | 1 | 2 | 3 | 0 | 0 | 2 | 2 |
+| **all** | | | 131 | 20 | 2 | 123 | 46 |
 
-Issues per class: docs 16, correctness 58, rules 34, tests 8, security 8.
+In-scope issues per class: correctness 19, docs 8, rules 14, security 1, tests 4.
+
+**In scope** means a replay of the first-reviewed head can find it: one of the issue's findings was raised on
+that head, or its cited line's text is in that file there. Issues raised later on code the first head does not
+hold are kept in the set but not scored. A finding whose file is gone at the merged head is `unclear`.
 
 ## Results
 

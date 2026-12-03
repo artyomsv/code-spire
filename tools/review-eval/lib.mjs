@@ -68,19 +68,46 @@ export function fillPrompt(template, target) {
 }
 
 /**
- * Scores one replay. recall: share of ground-truth issues matched. rejectedShare: share of the replay's
+ * The issues a first-head replay can find: those with a finding that is present at the first-reviewed head. A
+ * defect raised on a later round, in code the first head does not hold, is not counted as a miss.
+ */
+export function issuesInScope(set) {
+  const present = new Set(set.findings.filter((finding) => finding.presentAtFirstHead).map((finding) => finding.id));
+  return set.issues.filter((issue) => issue.findingIds.some((id) => present.has(id)));
+}
+
+/**
+ * Scores one replay. recall: share of in-scope ground-truth issues matched. rejectedShare: share of the replay's
  * findings that match a finding people rejected.
  */
 export function score(set, matches, findingCount) {
+  const issues = issuesInScope(set);
   const matchedIssues = new Set(matches.matched.map((pair) => pair.issueId));
-  const recall = set.issues.length === 0 ? 0 : matchedIssues.size / set.issues.length;
+  const isMatched = (issue) => matchedIssues.has(issue.id);
+  const recall = issues.length === 0 ? 0 : issues.filter(isMatched).length / issues.length;
   const recallByClass = {};
-  for (const issueClass of new Set(set.issues.map((issue) => issue.class))) {
-    const inClass = set.issues.filter((issue) => issue.class === issueClass);
-    recallByClass[issueClass] = inClass.filter((issue) => matchedIssues.has(issue.id)).length / inClass.length;
+  for (const issueClass of new Set(issues.map((issue) => issue.class))) {
+    const inClass = issues.filter((issue) => issue.class === issueClass);
+    recallByClass[issueClass] = inClass.filter(isMatched).length / inClass.length;
   }
   const rejectedShare = findingCount === 0 ? 0 : matches.rejectedFindingIndexes.length / findingCount;
-  return { recall, recallByClass, rejectedShare, findings: findingCount };
+  return { recall, recallByClass, rejectedShare, findings: findingCount, inScope: issues.length };
+}
+
+/**
+ * Whether the cited lines changed after the finding. A file gone at the merged head is null (unclear): git reports
+ * its deletion as a hunk over every line, which would otherwise read as a fix.
+ */
+export function touchedAfter({ existsAtMergedHead, diff, line, slack }) {
+  if (!existsAtMergedHead) return null;
+  return hunkTouches(diff, line, slack);
+}
+
+/** Whether a cited line's text (trimmed) is still in a file. A blank line proves nothing, so it is never present. */
+export function lineIsPresent(lineText, fileText) {
+  const wanted = (lineText ?? '').trim();
+  if (wanted.length === 0) return false;
+  return fileText.split(/\r?\n/).some((candidate) => candidate.trim() === wanted);
 }
 
 /** Reads severity and title from a bot comment's first line, for either bot's format. */

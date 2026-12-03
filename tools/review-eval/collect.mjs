@@ -2,10 +2,10 @@
 // Usage: node tools/review-eval/collect.mjs --pr 485 [--repo artyomsv/code-spire]
 // Reads only (gh and git). Writes tools/review-eval/set/<pr>.json with "issues": [] for a person to fill.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { headline, hunkTouches, labelFinding } from './lib.mjs';
+import { headline, labelFinding, lineIsPresent, touchedAfter } from './lib.mjs';
 
 const BOTS = new Set(['code-spire-mole', 'code-spire-beaver']);
 const LINE_SLACK = 3;
@@ -41,13 +41,34 @@ function readPullRequest(owner, name, pr) {
   return { pull, threads };
 }
 
-function touchedSince(commit, mergedHead, path, line) {
+function git(args) {
+  return execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
+}
+
+function fileAt(commit, path) {
   try {
-    const diff = execFileSync('git', ['diff', '--unified=0', commit, mergedHead, '--', path], { encoding: 'utf8' });
-    return hunkTouches(diff, line, LINE_SLACK);
+    return git(['show', `${commit}:${path}`]);
   } catch {
     return null;
   }
+}
+
+function touchedSince(commit, mergedHead, path, line) {
+  try {
+    const diff = git(['diff', '--unified=0', commit, mergedHead, '--', path]);
+    return touchedAfter({ existsAtMergedHead: fileAt(mergedHead, path) !== null, diff, line, slack: LINE_SLACK });
+  } catch {
+    return null;
+  }
+}
+
+/** A finding a first-head replay could make: raised on that head, or its cited line's text is in the file there. */
+function presentAt(firstHead, commit, path, line) {
+  if (commit === firstHead) return true;
+  const atFirstHead = fileAt(firstHead, path);
+  const atFinding = fileAt(commit, path);
+  if (atFirstHead === null || atFinding === null || line == null) return false;
+  return lineIsPresent(atFinding.split(/\r?\n/)[line - 1], atFirstHead);
 }
 
 function firstBotReviewCommit(reviews) {
@@ -56,16 +77,18 @@ function firstBotReviewCommit(reviews) {
   return botReviews[0]?.commit.oid ?? null;
 }
 
-function toFinding(thread, index, mergedHead) {
+function toFinding(thread, index, heads) {
   const [first, ...later] = thread.comments.nodes;
   const bot = first.author.login.replace('code-spire-', '');
   const { severity, title } = headline(first.body);
   const touched = thread.originalLine == null
     ? null
-    : touchedSince(first.originalCommit.oid, mergedHead, thread.path, thread.originalLine);
+    : touchedSince(first.originalCommit.oid, heads.merged, thread.path, thread.originalLine);
   const replied = later.some((comment) => comment.author?.login !== first.author.login);
   return {
-    id: `F${index + 1}`, bot, path: thread.path, line: thread.originalLine, severity, title,
+    id: `F${index + 1}`, bot, path: thread.path, line: thread.originalLine, commit: first.originalCommit.oid,
+    presentAtFirstHead: presentAt(heads.first, first.originalCommit.oid, thread.path, thread.originalLine),
+    severity, title,
     label: labelFinding({ resolved: thread.isResolved, replied, touched }),
     threadUrl: thread.url.nodes[0]?.url ?? null,
   };
@@ -77,15 +100,17 @@ if (!pr) throw new Error('Pass --pr <number> of a merged pull request.');
 
 const { pull, threads } = readPullRequest(owner, name, pr);
 const mergedHead = pull.headRefOid;
-execFileSync('git', ['fetch', '--quiet', 'origin', mergedHead, pull.baseRefOid]);
+git(['fetch', '--quiet', 'origin', mergedHead, pull.baseRefOid]);
 const botThreads = threads.filter((thread) => BOTS.has(thread.comments.nodes[0]?.author?.login));
-const set = {
-  pr, baseRefName: pull.baseRefName, base: pull.baseRefOid,
-  firstReviewedHead: firstBotReviewCommit(pull.reviews.nodes), mergedHead,
-  findings: botThreads.map((thread, index) => toFinding(thread, index, mergedHead)),
-  issues: [],
-};
+const firstReviewedHead = firstBotReviewCommit(pull.reviews.nodes);
 const out = join(HERE, 'set', `${pr}.json`);
+// Re-collecting keeps the hand-made grouping: finding ids follow thread order, which does not change.
+const previousIssues = existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')).issues : [];
+const set = {
+  pr, baseRefName: pull.baseRefName, base: pull.baseRefOid, firstReviewedHead, mergedHead,
+  findings: botThreads.map((thread, index) => toFinding(thread, index, { first: firstReviewedHead, merged: mergedHead })),
+  issues: previousIssues,
+};
 mkdirSync(dirname(out), { recursive: true });
 writeFileSync(out, `${JSON.stringify(set, null, 2)}\n`);
 const counts = set.findings.reduce((acc, finding) => ({ ...acc, [finding.label]: (acc[finding.label] ?? 0) + 1 }), {});
