@@ -254,6 +254,47 @@ class HarnessCredentialPoolTest {
         assertEquals(null, view(dead).rateLimitedUntil());
     }
 
+    /** Concurrent runs share a seat: a later 429 with an earlier reset, or none, must not shorten a longer rest. */
+    @Test
+    void aLaterLimitNeverShortensALongerRest() {
+        UUID id = member("long-rest");
+        Instant longer = Instant.now().plus(3, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
+        pool.markRateLimited(id, longer);
+
+        pool.markRateLimitedKeepingLonger(id, Instant.now().plus(1, ChronoUnit.HOURS));
+        assertEquals(longer, view(id).rateLimitedUntil(), "an earlier reset leaves the longer rest");
+
+        pool.markRateLimitedKeepingLonger(id, null);
+        assertEquals(longer, view(id).rateLimitedUntil(), "no stated reset leaves the longer rest too");
+    }
+
+    @Test
+    void aLaterLimitStillExtendsAShorterRestAndRestsAFreeMember() {
+        UUID id = member("short-rest");
+        pool.markRateLimited(id, Instant.now().plus(1, ChronoUnit.HOURS));
+        Instant longer = Instant.now().plus(2, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
+
+        pool.markRateLimitedKeepingLonger(id, longer);
+        assertEquals(longer, view(id).rateLimitedUntil());
+
+        UUID free = member("free");
+        Instant until = Instant.now().plus(5, ChronoUnit.HOURS).truncatedTo(ChronoUnit.SECONDS);
+        assertTrue(pool.markRateLimitedKeepingLonger(free, until));
+        assertEquals(until, view(free).rateLimitedUntil());
+    }
+
+    /** A rest that has already ended is no rest: the new limit stands even if it ends sooner than the old one did. */
+    @Test
+    void anEndedRestDoesNotKeepALaterEndThanTheNewLimit() {
+        UUID id = member("ended-rest");
+        sql("UPDATE harness_credential SET rate_limited_until = now() - interval '1 hour' WHERE id = '" + id + "'");
+        Instant until = Instant.now().plus(30, ChronoUnit.MINUTES).truncatedTo(ChronoUnit.SECONDS);
+
+        pool.markRateLimitedKeepingLonger(id, until);
+
+        assertEquals(until, view(id).rateLimitedUntil());
+    }
+
     @Test
     void restingAnUnknownMemberReportsThatItFoundNothing() {
         assertFalse(pool.markRateLimited(UUID.randomUUID(), null));

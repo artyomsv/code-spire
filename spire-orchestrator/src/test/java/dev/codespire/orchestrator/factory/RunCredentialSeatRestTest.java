@@ -58,7 +58,7 @@ class RunCredentialSeatRestTest {
         }
 
         @Override
-        public boolean markRateLimited(UUID id, Instant until) {
+        public boolean markRateLimitedKeepingLonger(UUID id, Instant until) {
             restCalls++;
             if (failOnRest) {
                 throw new IllegalStateException("TEST-pool-fault");

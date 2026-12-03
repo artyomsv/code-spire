@@ -341,6 +341,28 @@ public class HarnessCredentialPool {
     }
 
     /**
+     * The provider's own 429 rested this member: the same write as {@link #markRateLimited}, except that a rest still
+     * running is never shortened. Seats are shared by concurrent runs, and a later run's limit whose newest numbers
+     * name no believable reset must not cut a three-day rest to the default, nor an operator's longer rest.
+     *
+     * @return whether a member was marked, as {@link #markRateLimited}
+     */
+    public boolean markRateLimitedKeepingLonger(UUID id, Instant until) {
+        boolean marked = update("""
+                UPDATE harness_credential
+                   SET rate_limited_until = GREATEST(
+                           CASE WHEN rate_limited_until > now() THEN rate_limited_until END,
+                           COALESCE(?, now() + make_interval(secs => ?))),
+                       exhausted_at = now(), updated_at = now()
+                 WHERE id = ? AND rejected_at IS NULL
+                """, id, until == null ? null : Timestamp.from(until), (double) defaultRateLimitSeconds) == 1;
+        if (marked) {
+            LOG.warnf("harness credential %s is rate limited; the pool will rotate past it", id);
+        }
+        return marked;
+    }
+
+    /**
      * The provider refused this member. Nothing but an operator brings it back.
      *
      * <p>No expiry, on purpose. A key that was refused will be refused again, so a pool that retried

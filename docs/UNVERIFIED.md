@@ -48,6 +48,9 @@ Seat limit detection is proven against fakes only. No real vendor answer was rea
 - **Unknown:** whether a seat limit is a 429 at all; whether it carries `retry-after`; whether Codex then exits with a
   failure (the rule needs the agent to fail); whether a 200 carries `x-codex-*` (the usage bars need it); whether the
   reset time is only in the body, which the proxy does not read.
+- **The claim:** a seat 429 followed by exit 0 and no answer is treated as rate-limited (the read-only result fails
+  `CREDENTIAL_RATE_LIMITED`, a 401 first as `CREDENTIAL_REJECTED`, instead of `ARTIFACT_MISSING`). Proven against
+  fakes only; a run that answered after a 429 stays a success.
 - **Assumed:** `x-codex-*-reset-at` is epoch seconds. If it is not, `SeatLimitReset` falls to `retry-after`, then to the
   default 900 s, because a time outside now to now + 8 days is dropped.
 - **If the shape differs,** nothing breaks: the proxy records any numeric `x-codex-*` pair, an unknown name is shown

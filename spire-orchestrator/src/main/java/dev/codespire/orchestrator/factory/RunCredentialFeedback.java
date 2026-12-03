@@ -124,7 +124,7 @@ public class RunCredentialFeedback {
             Instant until = pool.usageOf(seat)
                     .map(u -> SeatLimitReset.of(u.numbers(), u.observedAt(), Instant.now()))
                     .orElse(null);
-            pool.markRateLimited(seat, until);
+            pool.markRateLimitedKeepingLonger(seat, until);
         } catch (RuntimeException e) {
             LOG.errorf(e, "run %s: its rate limit could not be recorded against the pool (%s)",
                     failed.runId(), e.getClass().getSimpleName());
