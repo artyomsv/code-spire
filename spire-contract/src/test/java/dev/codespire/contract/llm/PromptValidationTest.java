@@ -62,7 +62,8 @@ class PromptValidationTest {
     @Test
     void aLensPreviewShowsTheAdditionUnderItsBase() {
         PromptValidation.PromptPreview p = PromptValidation.preview(PromptKind.LENS_CORRECTNESS, "- TEST-line", "");
-        assertEquals(PromptCatalog.lensBase(PromptKind.LENS_CORRECTNESS) + "\n- TEST-line", p.system());
+        assertEquals(PromptCatalog.lensBase(PromptKind.LENS_CORRECTNESS) + "\n" + PromptCatalog.ADDITION_LEAD + "\n- TEST-line",
+                p.system());
     }
 
     /** The preview shows what the model gets: the lens bases follow the edited persona. */

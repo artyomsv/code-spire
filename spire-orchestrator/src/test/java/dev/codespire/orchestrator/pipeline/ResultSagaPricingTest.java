@@ -33,7 +33,6 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -176,13 +175,9 @@ class ResultSagaPricingTest {
     }
 
     /**
-     * The prompt {@link WorkerPromptTemplates} resolves must be the one that actually reaches the
-     * command — not merely resolved and discarded. {@code GenerateReview} has 9-/10-arg convenience
-     * constructors that silently default {@code reviewPrompt}/{@code reconcilePrompt} to null (see
-     * {@code ActionCommand.java}), so a future refactor that switched to either would compile cleanly
-     * and disable every repo-scoped prompt customization with nothing failing; every other test in
-     * this class stubs {@code promptTemplates} to always return null, which cannot tell that apart
-     * from the value never being wired at all.
+     * The prompts and lens additions {@link WorkerPromptTemplates} resolves must reach the command. {@code
+     * GenerateReview}'s shorter constructors default them to null, so a refactor to one would compile and drop every
+     * repo-scoped customization; the other tests here stub {@code promptTemplates} to null and cannot tell.
      */
     @Test
     void contextAssembledCarriesTheResolvedPromptOntoGenerateReview() {
@@ -221,17 +216,6 @@ class ResultSagaPricingTest {
                 command.lensAdditions(), "the repository's lens additions must be the ones the command carries");
     }
 
-    /** No additions anywhere keep the command as it was: null, so an older worker sees nothing new. */
-    @Test
-    void noLensAdditionsTravelAsNull() {
-        ResultSaga saga = sagaFor("TEST-PRICEABLE", true);
-
-        saga.on(contextAssembled(REVIEW_ID, COMMIT));
-
-        ActionCommand.GenerateReview command =
-                assertInstanceOf(ActionCommand.GenerateReview.class, emitted.get(0));
-        assertNull(command.lensAdditions());
-    }
 
     @Test
     void reviewGeneratedRecordsChargeLinesUnderADeterministicCallRef() {

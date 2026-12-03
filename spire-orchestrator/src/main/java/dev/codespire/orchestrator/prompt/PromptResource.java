@@ -2,7 +2,9 @@ package dev.codespire.orchestrator.prompt;
 
 import dev.codespire.contract.llm.LensAdditions;
 import dev.codespire.contract.llm.PromptKind;
+import dev.codespire.contract.llm.PromptTemplate;
 import dev.codespire.contract.llm.PromptValidation;
+import dev.codespire.contract.llm.TemplateWithAdditions;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
@@ -147,22 +149,22 @@ public class PromptResource {
         requireBody(in);
         List<String> errors = PromptValidation.validate(promptKind, in.system(), in.body());
         // A REVIEW preview shows the scope's lens additions under the lenses, as a review at that scope gets them.
-        LensAdditions additions =
-                promptKind == PromptKind.REVIEW ? registry.lensAdditions(resolvedScope) : LensAdditions.NONE;
+        TemplateWithAdditions draft = new TemplateWithAdditions(new PromptTemplate(promptKind, in.system(), in.body()),
+                promptKind == PromptKind.REVIEW ? registry.lensAdditions(resolvedScope) : LensAdditions.NONE);
         if (in.reviewId() == null || in.reviewId().isBlank()) {
             PromptValidation.PromptPreview p =
-                    PromptValidation.preview(promptKind, in.system(), in.body(), additions);
+                    PromptValidation.preview(draft);
             return new PreviewResult(p.system(), p.user(), errors, null, null);
         }
         try {
             PromptValidation.PromptPreview p =
-                    sampleRenderer.render(promptKind, in.system(), in.body(), in.reviewId(), additions);
+                    sampleRenderer.render(draft, in.reviewId());
             return new PreviewResult(p.system(), p.user(), errors, in.reviewId(), null);
         } catch (PromptSampleRenderer.PromptSampleUnavailable unavailable) {
             // Fall back to the annotated preview WITH the reason. An empty panel reads as a broken
             // feature; the reason tells the operator to pick a different review.
             PromptValidation.PromptPreview p =
-                    PromptValidation.preview(promptKind, in.system(), in.body(), additions);
+                    PromptValidation.preview(draft);
             return new PreviewResult(p.system(), p.user(), errors, null, unavailable.getMessage());
         } catch (IllegalArgumentException malformed) {
             // ReviewIds.parse (via PromptSampleRenderer.loadReview) throws IllegalArgumentException,

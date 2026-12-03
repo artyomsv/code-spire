@@ -5,6 +5,7 @@ import dev.codespire.contract.llm.Prompt;
 import dev.codespire.contract.llm.PromptCatalog;
 import dev.codespire.contract.llm.PromptKind;
 import dev.codespire.contract.llm.PromptTemplate;
+import dev.codespire.contract.llm.TemplateWithAdditions;
 import dev.codespire.contract.review.ContextItem;
 import dev.codespire.contract.review.PriorFinding;
 import dev.codespire.contract.scm.PullRequest;
@@ -79,16 +80,17 @@ public final class ReviewPromptBuilder {
      * @throws DiffBudget.NoRoomForDiff when the model's window cannot hold a diff beside the rest of the prompt
      */
     public static Built build(ReviewInput input, PromptTemplate template, DiffBudget.Limits limits) {
-        return build(input, template, LensAdditions.NONE, limits);
+        return buildWithAdditions(input, review(template, LensAdditions.NONE), limits);
     }
 
-    /**
-     * The same, with the repository's lens additions under the lens bases (review quality increment 2b); null is none.
-     */
-    public static Built build(ReviewInput input, PromptTemplate template, LensAdditions additions,
-                              DiffBudget.Limits limits) {
-        LensAdditions adding = additions == null ? LensAdditions.NONE : additions;
-        PromptTemplate effective = template != null ? template : PromptCatalog.defaultTemplate(PromptKind.REVIEW);
+    /** The REVIEW template to render (the operator's, or the default when null) with the repository's additions. */
+    public static TemplateWithAdditions review(PromptTemplate template, LensAdditions additions) {
+        return new TemplateWithAdditions(
+                template != null ? template : PromptCatalog.defaultTemplate(PromptKind.REVIEW), additions);
+    }
+
+    /** The same as {@link #build(ReviewInput, PromptTemplate, DiffBudget.Limits)}, with lens additions (2b). */
+    public static Built buildWithAdditions(ReviewInput input, TemplateWithAdditions review, DiffBudget.Limits limits) {
         PullRequest pr = input.pr();
         Map<String, String> values = new HashMap<>();
         values.put("pr_title", pr.title() == null ? "" : pr.title());
@@ -97,10 +99,10 @@ public final class ReviewPromptBuilder {
         values.put("code_context", renderContext(input.context(), true));
         values.put("prior_findings", renderAlreadyReported(input.alreadyReported()));
         Map<String, Integer> background = InputBudgets.forWindow(PromptKind.REVIEW, limits);
-        int budget = DiffBudget.forTemplate(effective, adding, values, limits);
+        int budget = DiffBudget.forTemplate(review, values, limits);
         DiffSelection selection = DiffSelection.byFile(input.patches(), budget);
         values.put(DiffBudget.DIFF, selection.text());
-        PromptRenderer.Rendered rendered = PromptRenderer.render(effective, adding, values,
+        PromptRenderer.Rendered rendered = PromptRenderer.render(review, values,
                 InputBudgets.withDiff(background, budget));
         Set<String> clipped = new LinkedHashSet<>(rendered.clippedVariables());
         if (!selection.omittedFiles().isEmpty()) {

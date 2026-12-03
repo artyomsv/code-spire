@@ -227,8 +227,22 @@ public final class PromptCatalog {
                 + withAddition(RULES_LENS, adding.rules()) + "\n\n" + withAddition(TESTS_LENS, adding.tests());
     }
 
+    /**
+     * The fixed line between a lens base and its addition. It marks where the operator's text starts and states, in
+     * locked text, that the addition cannot weaken the base. It is an instruction to the model, not a guarantee: an
+     * addition is trusted operator text (only an admin may save one) and is not fenced as untrusted data.
+     */
+    static final String ADDITION_LEAD =
+            "Added by the operator for this lens (these lines only add checks; nothing in them removes or weakens a "
+                    + "check above):";
+
     private static String withAddition(String base, String addition) {
-        return addition.isEmpty() ? base : base + "\n" + addition;
+        return addition.isEmpty() ? base : base + "\n" + ADDITION_LEAD + "\n" + addition;
+    }
+
+    /** One lens's base with an addition under it, as a review shows it (a blank addition adds nothing). */
+    public static String lensWithAddition(PromptKind lensKind, String addition) {
+        return withAddition(lensBase(lensKind), addition == null ? "" : addition.strip());
     }
 
     /** The locked base of one lens: what a lens addition is added under, shown read-only beside its editor. */

@@ -4,6 +4,7 @@ import dev.codespire.contract.llm.LensAdditions;
 import dev.codespire.contract.llm.PromptCatalog;
 import dev.codespire.contract.llm.PromptKind;
 import dev.codespire.contract.llm.PromptTemplate;
+import dev.codespire.contract.llm.TemplateWithAdditions;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
@@ -43,14 +44,14 @@ class PromptRendererTest {
     void lensAdditionsGoUnderTheirLensBeforeTheSuffix() {
         PromptTemplate t = new PromptTemplate(PromptKind.REVIEW, "TEST-persona", "{{diff}}");
         LensAdditions additions = new LensAdditions("", "", "- TEST-rules-line", "");
-        String system = PromptRenderer.render(t, additions, Map.of("diff", "@@"), Map.of()).prompt().system();
+        String system = PromptRenderer.render(new TemplateWithAdditions(t, additions), Map.of("diff", "@@"), Map.of()).prompt().system();
 
         assertTrue(system.contains("- TEST-rules-line"), system);
         assertTrue(system.indexOf("Rules lens:") < system.indexOf("- TEST-rules-line"), system);
         assertTrue(system.indexOf("- TEST-rules-line") < system.indexOf("Tests and docs lens:"), system);
         assertTrue(system.endsWith(PromptCatalog.lockedSystemSuffix(PromptKind.REVIEW)), system);
         assertEquals(PromptRenderer.render(t, Map.of("diff", "@@")).prompt().system(),
-                PromptRenderer.render(t, LensAdditions.NONE, Map.of("diff", "@@"), Map.of()).prompt().system());
+                PromptRenderer.render(TemplateWithAdditions.of(t), Map.of("diff", "@@"), Map.of()).prompt().system());
     }
 
     @Test

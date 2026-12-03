@@ -65,9 +65,11 @@ class ReviewPromptBuilderTest {
     void lensAdditionsReachTheSystemMessage() {
         ReviewPromptBuilder.ReviewInput input = new ReviewPromptBuilder.ReviewInput(PR, UnifiedDiffParser.parse(DIFF),
                 List.of(), List.of());
-        Prompt with = ReviewPromptBuilder.build(input, null, new LensAdditions("- TEST-security-line", "", "", ""),
+        Prompt with = ReviewPromptBuilder.buildWithAdditions(input,
+                ReviewPromptBuilder.review(null, new LensAdditions("- TEST-security-line", "", "", "")),
                 DiffBudget.Limits.UNKNOWN).prompt();
-        Prompt without = ReviewPromptBuilder.build(input, null, null, DiffBudget.Limits.UNKNOWN).prompt();
+        Prompt without = ReviewPromptBuilder.buildWithAdditions(input, ReviewPromptBuilder.review(null, null),
+                DiffBudget.Limits.UNKNOWN).prompt();
 
         assertTrue(with.system().contains("- TEST-security-line"), with.system());
         assertEquals(ReviewPromptBuilder.build(input, null, DiffBudget.Limits.UNKNOWN).prompt().system(),

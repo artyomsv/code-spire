@@ -68,6 +68,20 @@ class WorkerPromptTemplatesTest {
         }
     }
 
+    /** No additions anywhere keep the command as it was: null, so an older worker sees nothing new. */
+    @Test
+    void aReviewCommandCarriesAdditionsOnlyWhenThereAreSome() {
+        assertNull(templates.forReviewCommand(new RepoRef("acme", "plain")).lensAdditions());
+
+        registry.save(PromptKind.LENS_CORRECTNESS, "acme/widgets", "- TEST-command-check", "");
+        try {
+            assertEquals("- TEST-command-check",
+                    templates.forReviewCommand(new RepoRef("acme", "widgets")).lensAdditions().correctness());
+        } finally {
+            registry.reset(PromptKind.LENS_CORRECTNESS, "acme/widgets");
+        }
+    }
+
     @Test
     void aGlobalAdditionReachesEveryRepository() {
         registry.save(PromptKind.LENS_SECURITY, PromptScope.GLOBAL, "- TEST-global-check", "");

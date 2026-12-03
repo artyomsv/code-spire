@@ -1,9 +1,9 @@
 package dev.codespire.orchestrator.review.run;
 
-import dev.codespire.contract.llm.LensAdditions;
 import dev.codespire.contract.llm.PromptCatalog;
 import dev.codespire.contract.llm.PromptKind;
 import dev.codespire.contract.llm.PromptTemplate;
+import dev.codespire.contract.llm.TemplateWithAdditions;
 
 /**
  * The prompt of a review on a harness (harness reviews, steps 5 and 6): the repository's REVIEW system text, the locked
@@ -77,12 +77,12 @@ public final class HarnessReviewPrompt {
     }
 
     public static String compose(PromptTemplate review, ReviewTarget target) {
-        return compose(review, LensAdditions.NONE, target);
+        return compose(TemplateWithAdditions.of(review), target);
     }
 
     /** A first review with the repository's lens additions under the lens bases (review quality increment 2b). */
-    public static String compose(PromptTemplate review, LensAdditions additions, ReviewTarget target) {
-        return reviewSystem(review, additions) + preamble(target) + ANSWER_SHAPE + lockedSuffix() + CONTRACT_MAPPING + "\n\n"
+    public static String compose(TemplateWithAdditions review, ReviewTarget target) {
+        return reviewSystem(review) + preamble(target) + ANSWER_SHAPE + lockedSuffix() + CONTRACT_MAPPING + "\n\n"
                 + LAST_LINE + "\n";
     }
 
@@ -91,20 +91,19 @@ public final class HarnessReviewPrompt {
      * call 5), the prior findings' rules and a verdict per numbered finding. Never a review verdict (2A).
      */
     public static String composeReReview(PromptTemplate review, PromptTemplate reconcile, ReviewTarget target) {
-        return composeReReview(review, reconcile, LensAdditions.NONE, target);
+        return composeReReview(TemplateWithAdditions.of(review), reconcile, target);
     }
 
     /** A re-review with the repository's lens additions under the lens bases. */
-    public static String composeReReview(PromptTemplate review, PromptTemplate reconcile, LensAdditions additions,
-                                         ReviewTarget target) {
-        return reviewSystem(review, additions) + reconcile.system() + "\n\n" + preamble(target) + RE_REVIEW_RULES
+    public static String composeReReview(TemplateWithAdditions review, PromptTemplate reconcile, ReviewTarget target) {
+        return reviewSystem(review) + reconcile.system() + "\n\n" + preamble(target) + RE_REVIEW_RULES
                 + ANSWER_SHAPE + lockedSuffix() + VERDICTS_ADDENDUM + "\n\n" + CONTRACT_MAPPING + "\n\n" + LAST_LINE
                 + "\n";
     }
 
     /** The repository's REVIEW system text, then the locked lens bases, which no override can drop. */
-    private static String reviewSystem(PromptTemplate review, LensAdditions additions) {
-        return review.system() + "\n\n" + PromptCatalog.reviewLenses(additions) + "\n\n";
+    private static String reviewSystem(TemplateWithAdditions review) {
+        return review.template().system() + "\n\n" + PromptCatalog.reviewLenses(review.additions()) + "\n\n";
     }
 
     private static String preamble(ReviewTarget target) {

@@ -4,6 +4,7 @@ import dev.codespire.contract.llm.Prompt;
 import dev.codespire.contract.llm.LensAdditions;
 import dev.codespire.contract.llm.PromptKind;
 import dev.codespire.contract.llm.PromptTemplate;
+import dev.codespire.contract.llm.TemplateWithAdditions;
 import dev.codespire.diff.TokenBudget;
 import org.junit.jupiter.api.Test;
 
@@ -155,7 +156,7 @@ class DiffBudgetTest {
         String line = "- TEST " + "x".repeat(1_990);
         LensAdditions additions = new LensAdditions(line, line, line, line);
 
-        assertTrue(DiffBudget.forTemplate(template, additions, values, limits)
+        assertTrue(DiffBudget.forTemplate(new TemplateWithAdditions(template, additions), values, limits)
                 < DiffBudget.forTemplate(template, values, limits), "the additions are counted");
     }
 

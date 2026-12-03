@@ -71,18 +71,18 @@ public final class PromptValidation {
 
     /** The assembled prompt with variable slots annotated («name inserted here») — no fabricated data. */
     public static PromptPreview preview(PromptKind kind, String system, String body) {
-        return preview(kind, system, body, LensAdditions.NONE);
+        return preview(TemplateWithAdditions.of(new PromptTemplate(kind, system, body)));
     }
 
     /** The same, with the scope's lens additions under the REVIEW lens bases, as a review at that scope gets them. */
-    public static PromptPreview preview(PromptKind kind, String system, String body, LensAdditions additions) {
-        String annotatedBody = TOKEN.matcher(body == null ? "" : body)
+    public static PromptPreview preview(TemplateWithAdditions draft) {
+        PromptTemplate template = draft.template();
+        String annotatedBody = TOKEN.matcher(template.body())
                 .replaceAll(mr -> Matcher.quoteReplacement("«" + mr.group(1) + " inserted here»"));
-        String own = system == null ? "" : system;
         // A lens addition goes under its locked base, so the preview shows it there.
-        String fullSystem = kind.isLensAddition()
-                ? PromptCatalog.lensBase(kind) + (own.isBlank() ? "" : "\n" + own.strip())
-                : own + "\n\n" + PromptCatalog.lockedText(kind, additions);
+        String fullSystem = template.kind().isLensAddition()
+                ? PromptCatalog.lensWithAddition(template.kind(), template.system())
+                : draft.system();
         return new PromptPreview(fullSystem, annotatedBody);
     }
 }

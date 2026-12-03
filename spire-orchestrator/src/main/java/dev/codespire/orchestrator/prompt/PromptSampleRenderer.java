@@ -1,7 +1,7 @@
 package dev.codespire.orchestrator.prompt;
 
 import dev.codespire.contract.event.ReviewIds;
-import dev.codespire.contract.llm.LensAdditions;
+import dev.codespire.contract.llm.TemplateWithAdditions;
 import dev.codespire.contract.llm.Prompt;
 import dev.codespire.contract.llm.PromptKind;
 import dev.codespire.contract.llm.PromptTemplate;
@@ -66,15 +66,15 @@ public class PromptSampleRenderer {
     ProviderClients clients;
 
     public PromptValidation.PromptPreview render(PromptKind kind, String system, String body, String reviewId) {
-        return render(kind, system, body, reviewId, LensAdditions.NONE);
+        return render(TemplateWithAdditions.of(new PromptTemplate(kind, system, body)), reviewId);
     }
 
     /** The same, with the edited scope's lens additions under the REVIEW lens bases, as its reviews get them. */
-    public PromptValidation.PromptPreview render(PromptKind kind, String system, String body, String reviewId,
-                                                 LensAdditions additions) {
+    public PromptValidation.PromptPreview render(TemplateWithAdditions draft, String reviewId) {
+        PromptKind kind = draft.kind();
         if (kind.isLensAddition()) {
             // A lens addition has no variables: a review's data changes nothing, so its preview is the plain one.
-            return PromptValidation.preview(kind, system, body);
+            return PromptValidation.preview(draft);
         }
         ReviewDetail review = loadReview(reviewId);
         RepoRef repo = new RepoRef(review.workspace(), review.slug());
@@ -85,8 +85,7 @@ public class PromptSampleRenderer {
         String diffText = fetchDiffText(provider, repo, review.pr(), review.sha());
         Map<String, String> values = valuesFor(kind, review, provider, repo, diffText);
 
-        Prompt prompt = PromptRenderer.render(new PromptTemplate(kind, system, body), additions, values, Map.of())
-                .prompt();
+        Prompt prompt = PromptRenderer.render(draft, values, Map.of()).prompt();
         return new PromptValidation.PromptPreview(prompt.system(), prompt.user());
     }
 
