@@ -1,5 +1,5 @@
 export interface MemberStateInput {
-  authMode: string;
+  authMode?: string;
   enabled: boolean;
   identified?: boolean;
   rateLimitedUntil: string | null;
