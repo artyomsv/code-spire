@@ -61,6 +61,7 @@ public class RunResultSaga {
         // An observation is no run outcome: it is stored against the seat, and nothing below applies to it.
         if (result instanceof RunResult.RunCredentialObserved observed) {
             credentials.observed(observed);
+            return;
         }
         MDC.put(MDC_RUN_ID, result.runId());
         try {

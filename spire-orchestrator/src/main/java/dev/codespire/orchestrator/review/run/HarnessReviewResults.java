@@ -197,7 +197,7 @@ public class HarnessReviewResults implements ReviewRunResults {
     /** A seat's usage limit is a refusal that names the seat and its return; any other failure fails the review. */
     private void failOrRefuse(RunResult.RunFailed failed, ReviewRunBinding binding) {
         Optional<String> limit = seatLimits.reasonFor(failed);
-        if (false && limit.isPresent()) {
+        if (limit.isPresent()) {
             saga.acceptHarnessRefusal(binding.reviewId(), binding.commit(), new HarnessReviewStart.Refused(
                     runRows.harnessOf(failed.runId()).orElse(UNRECORDED_HARNESS), limit.orElseThrow()));
             return;
