@@ -162,7 +162,17 @@ class CoreIsProviderNeutralTest {
                 + "payment and has no dependency on the harness tier, so this cannot live on an adapter. An unlisted name is not "
                 + "constrained here and has no adapter, so the worker refuses it before it runs.");
         addPullRefs(allowed);
+        addSeatLimits(allowed);
         return Collections.unmodifiableMap(allowed);
+    }
+
+    /** Seat limits, Task 6: the one core file that reads a vendor's reported limit numbers. */
+    private static void addSeatLimits(Map<String, String> allowed) {
+        allowed.put("spire-orchestrator/src/main/java/dev/codespire/orchestrator/factory/SeatLimitReset.java",
+                "Turns the numbers a vendor reported on a model answer into the instant a limited seat may be used "
+                        + "again. The names it reads are the vendor's own wire names, which the model proxy records "
+                        + "verbatim; it is pure, makes no decision on which harness ran, and a name that is absent is "
+                        + "no source, so another vendor's numbers are simply ignored and the pool's default rest applies.");
     }
 
     /** Harness reviews, step 8: the one file that maps a provider type to its pull ref. */
