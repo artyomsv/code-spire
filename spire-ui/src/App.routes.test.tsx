@@ -120,7 +120,7 @@ function payloadFor(url: string): unknown {
   if (/\/api\/analytics\/(overview|me)$/.test(url)) return emptyLens;
   if (/\/api\/memory\/preferences$/.test(url)) return emptyMemory;
   // The LLM settings screen reads two OBJECTS: the catalog state and the default review model.
-  if (//api/usage$/.test(url)) return emptyUsage;
+  if (/\/api\/usage$/.test(url)) return emptyUsage;
   if (url === '/api/llm-catalog') return emptyCatalog;
   if (url === '/api/settings/llm-default-model') return { provider: null, model: null };
   return [];
