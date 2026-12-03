@@ -1,7 +1,7 @@
 import WorkPolicies from './components/work-items/WorkPolicies';
 import { useEffect, useState, type ReactElement } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
-import { BarChart3, Bot, Brain, ClipboardCheck, FileText, GitPullRequest, KeyRound, ListTodo, SlidersHorizontal, UserRound, UsersRound } from 'lucide-react';
+import { BarChart3, Bot, Brain, ClipboardCheck, FileText, Gauge, GitPullRequest, KeyRound, ListTodo, SlidersHorizontal, UserRound, UsersRound } from 'lucide-react';
 import Tooltip from './components/Tooltip';
 import AttentionBell from './components/AttentionBell';
 import SessionMenu from './components/SessionMenu';
@@ -25,6 +25,7 @@ import Runs from './components/Runs';
 import RunDetail from './components/RunDetail';
 import WorkItems from './components/work-items/WorkItems';
 import WorkItemDetail from './components/work-items/WorkItemDetail';
+import UsageAndLimits from './components/UsageAndLimits';
 import { AnalyticsOverview, AnalyticsRepo, MyAnalytics } from './components/Analytics';
 import { SettingsOperators } from './components/SettingsOperators';
 import { SettingsMemory } from './components/SettingsMemory';
@@ -61,6 +62,7 @@ const TITLES: ReadonlyArray<readonly [string, string]> = [
   ['/r/', 'Review detail'],
   ['/analytics/me', 'My activity'],
   ['/analytics', 'Analytics'],
+  ['/usage', 'Usage and limits'],
   ['/settings/accounts', 'Accounts'],
   ['/settings/memory', 'Memory'],
   ['/settings/general', 'General'],
@@ -225,6 +227,10 @@ export default function App() {
           <a className={onAnalytics ? 'active' : ''} href="#/analytics">
             <BarChart3 className="ic" size={16} />
             Analytics
+          </a>
+          <a className={location.pathname.startsWith('/usage') ? 'active' : ''} href="#/usage">
+            <Gauge className="ic" size={16} />
+            Usage
           </a>
           <a className={onWorkItems ? 'active' : ''} href="#/work-items">
             <ListTodo className="ic" size={16} />
@@ -404,6 +410,7 @@ export default function App() {
           <Route path="/settings/work-policy" element={<RedirectKeepingQuery to="/settings/profiles" />} />
           <Route path="/work-items" element={<WorkItems />} />
           <Route path="/work-items/:id" element={<WorkItemDetail />} />
+          <Route path="/usage" element={<UsageAndLimits />} />
           <Route path="/analytics" element={<AnalyticsOverview />} />
           {/* Before the :workspace/:slug route, or "me" would be read as a workspace. */}
           <Route path="/analytics/me" element={<MyAnalytics subject={me?.subject} />} />

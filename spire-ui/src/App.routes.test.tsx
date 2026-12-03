@@ -120,10 +120,19 @@ function payloadFor(url: string): unknown {
   if (/\/api\/analytics\/(overview|me)$/.test(url)) return emptyLens;
   if (/\/api\/memory\/preferences$/.test(url)) return emptyMemory;
   // The LLM settings screen reads two OBJECTS: the catalog state and the default review model.
+  if (//api/usage$/.test(url)) return emptyUsage;
   if (url === '/api/llm-catalog') return emptyCatalog;
   if (url === '/api/settings/llm-default-model') return { provider: null, model: null };
   return [];
 }
+
+/** The usage read: an OBJECT, so the list fallback must not answer it. */
+const emptyUsage = {
+  asOf: '1970-01-01T00:00:00Z',
+  caps: { windowMinutes: 1, ledgerReadable: true, calls: { used: 0, cap: null }, spendMillicents: { used: 0, cap: null }, returnsNotBefore: null },
+  spend: { api: { millicents: 0, calls: 0, unknownCostCalls: 0 }, seats: { calls: 0 } },
+  seats: [],
+};
 
 /** Nothing measured yet: zeroes for counts, null for every rate — the state a new deployment is in. */
 const emptyLens = {
@@ -204,6 +213,7 @@ const ROUTES: ReadonlyArray<{ path: string; title: string; nav: string }> = [
   { path: '/', title: 'Reviews', nav: 'Reviews' },
   { path: '/analytics', title: 'Analytics', nav: 'Analytics' },
   { path: '/analytics/me', title: 'My activity', nav: 'My activity' },
+  { path: '/usage', title: 'Usage and limits', nav: 'Usage' },
   { path: '/settings/accounts', title: 'Accounts', nav: 'Accounts' },
   { path: '/settings/accounts/people', title: 'Accounts', nav: 'Accounts' },
   { path: '/settings/memory', title: 'Memory', nav: 'Memory' },
@@ -241,7 +251,7 @@ describe('App — routing shell', () => {
     renderAtWithProbe('/settings/profiles');
     await screen.findByText('No profiles yet');
     const rail = document.querySelector('nav.nav') as HTMLElement;
-    for (const name of ['Profiles', 'Work items']) {
+    for (const name of ['Profiles', 'Work items', 'Usage']) {
       expect(within(rail).getByRole('link', { name }).querySelector('svg.ic')).not.toBeNull();
     }
   });

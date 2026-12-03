@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   generalSettingsKey,
   getCapSettings,
   getConversationSettings,
   getReviewSettings,
+  usageKey,
   type ConversationSettings as ConversationSettingsShape,
   type ReviewSettings as ReviewSettingsShape,
 } from '../api';
+import { invalidateLive } from '../liveCache';
 import { getReviewDiffLimit } from '../reviewDiffLimitApi';
 import CapFields, { initialCapFields, type CapFieldValues } from './CapSettings';
 import ConversationFields from './ConversationSettings';
@@ -25,6 +27,7 @@ import { diffLimitFields, saveChangedGroups, validateGeneral, type GeneralForm }
  * dead-lettered for replay.
  */
 export default function SettingsGeneral() {
+  const client = useQueryClient();
   const [review, setReview] = useState<ReviewSettingsShape | null>(null);
   const [conversation, setConversation] = useState<ConversationSettingsShape | null>(null);
   const [caps, setCaps] = useState<CapFieldValues | null>(null);
@@ -91,6 +94,8 @@ export default function SettingsGeneral() {
     try {
       showStored(await saveChangedGroups(form, loaded));
       setSaved(true);
+      // The Usage page shows these caps; its cached read is now out of date.
+      void invalidateLive(client, usageKey);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
