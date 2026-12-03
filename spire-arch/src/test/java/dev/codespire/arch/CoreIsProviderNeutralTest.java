@@ -161,18 +161,9 @@ class CoreIsProviderNeutralTest {
                 + "which key vendor pays them, whether a subscription is allowed, whether they may build. The orchestrator decides "
                 + "payment and has no dependency on the harness tier, so this cannot live on an adapter. An unlisted name is not "
                 + "constrained here and has no adapter, so the worker refuses it before it runs.");
-        addPullRefs(allowed);
+        CoreNeutralityAllowlists.addPullRefs(allowed);
+        CoreNeutralityAllowlists.addSeatLimits(allowed);
         return Collections.unmodifiableMap(allowed);
-    }
-
-    /** Harness reviews, step 8: the one file that maps a provider type to its pull ref. */
-    private static void addPullRefs(Map<String, String> allowed) {
-        allowed.put("spire-contract/src/main/java/dev/codespire/contract/review/PullRefs.java",
-                "Maps a provider type to the ref its pull request head is read from. Those two refs are forge "
-                        + "facts (the base repository's own pull ref), not a decision core code makes. forType switches "
-                        + "on the SCM type to pick one of the two fixed shapes (or none, for Bitbucket) and does nothing "
-                        + "else with the provider; the command that carries a ref validates it against those shapes and "
-                        + "its own pull request's number, and never looks at a provider.");
     }
 
     @Test

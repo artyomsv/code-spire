@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class HarnessCredentialDeleteTest {
 
     @Inject HarnessCredentialPool pool;
+    @Inject SeatUsageStore usage;
     @Inject FactoryRunProjection runs;
     @Inject HarnessSignIns signIns;
     @Inject dev.codespire.encryption.EncryptionService encryption;
@@ -192,5 +193,27 @@ class HarnessCredentialDeleteTest {
         } finally {
             pool.remove(id);
         }
+    }
+
+    /** An erased seat forgets what the vendor reported about it. */
+    @Test
+    void anErasedSeatForgetsItsUsage() throws SQLException {
+        UUID id;
+        try (Connection c = dataSource.getConnection()) {
+            id = pool.addSubscription(c, label(), "codex",
+                    "{\"auth_mode\":\"TEST\",\"tokens\":{\"account_id\":\"TEST-account-" + UUID.randomUUID() + "\"}}");
+        }
+        usage.recordUsage(id, java.time.Instant.now(), java.util.Map.of("x-codex-primary-used-percent", 40.0));
+        pool.remove(id);
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
+                "UPDATE harness_credential SET last_used_at = now() WHERE id = ?")) {
+            ps.setObject(1, id);
+            ps.executeUpdate();
+        }
+
+        assertEquals(HarnessCredentialPool.Deletion.ERASED, pool.delete(id));
+
+        assertEquals(1, rows("SELECT count(*) FROM harness_credential WHERE id = ?"
+                + " AND usage_observed_at IS NULL AND usage_numbers IS NULL", id));
     }
 }

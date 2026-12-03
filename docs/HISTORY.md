@@ -3066,3 +3066,21 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   sending rows on open: roll the orchestrator and the UI together, and reload an open tab. V125 replaces the two
   review order indexes with `(updated_at DESC, review_id DESC)` ones and adds `factory_run_page_order`. The Work
   items page limit rises from 100 to 200. An `observed` review now counts under Closed (it reached no chip before).
+
+- **Seat limits and the Usage page (2026-12-02, PR #485, Part of #391).** A seat that reaches its vendor limit now
+  rests until the vendor's reset, and the dashboard has a page, `/usage`, with the deployment caps (API keys only),
+  the spending in the window and each seat's last reported usage. The model proxy writes a `spire-limit` line (every
+  429, and changed `x-codex-*` numbers); the run worker counts 429s from that line's status, reports the last numbers
+  as `RunCredentialObserved` and fails a failed run `CREDENTIAL_RATE_LIMITED`; the orchestrator stores the numbers on
+  the member and rests a seat (`SeatLimitReset`). A review whose run hit the limit is `refused` with the reset time,
+  a review with no seat free is refused `subscription_resting`, and one `SEATS_RESTING` attention row shows while
+  every seat rests. An API key's 429 is not rested (operator decision B). The model proxy's dedup baseline is the last
+  line written, a 429 included; `/api/usage` has no seat state, the page derives it with the Settings rule
+  (`memberState`), and an unreadable seat list is a 500, never an empty list. **Not live-proven**, and the header names
+  are recalled, not measured (docs/UNVERIFIED.md, "Seat limit detection").
+
+  Traps this milestone paid for: master took V125 (#484) while the branch was open, so the migration is V126; a
+  429 was first counted from the request line, which is lost when the body aborts, so it is counted from the limit
+  line; parallel agents in one worktree mixed two tasks into one commit. Upgrading: V126 runs at orchestrator start and
+  adds two nullable columns and one cause to a CHECK; roll any order (an old orchestrator drops the observation, an
+  old proxy writes no limit line, an old worker ignores it), but an old proxy image under a new worker counts no 429.

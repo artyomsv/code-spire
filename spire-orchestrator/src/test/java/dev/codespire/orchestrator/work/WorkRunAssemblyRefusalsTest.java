@@ -1,5 +1,7 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.orchestrator.caps.CapReachedException;
+import dev.codespire.orchestrator.caps.CapRefusal;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -26,15 +28,21 @@ class WorkRunAssemblyRefusalsTest {
         assertEquals("catalogue_unavailable", reason("catalogue_unavailable"));
     }
 
+    /** A resting seat keeps its own token on the item (2026-12-02). */
+    @Test
+    void subscriptionRestingIsNamed() {
+        assertEquals("subscription_resting", reason("subscription_resting"));
+    }
+
     /** Each cap keeps its own token on the item, so the page names the field to raise (2026-12-02). */
     @Test
     void bothCapTokensAreKept() {
         assertEquals("deployment_call_cap_reached", WorkRunAssemblyRefusals.reasonOf(
-                new dev.codespire.orchestrator.caps.CapReachedException(
-                        dev.codespire.orchestrator.caps.CapRefusal.callCapReached(41, 40))));
+                new CapReachedException(
+                        CapRefusal.callCapReached(41, 40))));
         assertEquals("deployment_spend_cap_reached", WorkRunAssemblyRefusals.reasonOf(
-                new dev.codespire.orchestrator.caps.CapReachedException(
-                        dev.codespire.orchestrator.caps.CapRefusal.spendCapReached(1L, 1L))));
+                new CapReachedException(
+                        CapRefusal.spendCapReached(1L, 1L))));
     }
 
     @Test

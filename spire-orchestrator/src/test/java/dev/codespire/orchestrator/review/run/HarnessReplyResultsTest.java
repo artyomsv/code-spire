@@ -43,6 +43,8 @@ class HarnessReplyResultsTest {
             "0123456789abcdef0123456789abcdef01234567", CallRefs.followUpSlot(THREAD, "987654"), 1);
 
     private Optional<String> reviewerCredential = Optional.of("TEST-packed-scm");
+    private Optional<String> seatLimit = Optional.empty();
+    private boolean harnessUnreadable;
     private final List<ActionCommand> emitted = new ArrayList<>();
     private final List<String> events = new ArrayList<>();
     private final List<String> timelineDetails = new ArrayList<>();
@@ -95,6 +97,34 @@ class HarnessReplyResultsTest {
         results().accept(failed("AGENT_FAILED"), REPLY);
 
         assertFailed("Harness reply run failed: AGENT_FAILED");
+    }
+
+    @Test
+    void aLimitedSeatRefusesTheReply() {
+        seatLimit = Optional.of("the Codex seat TEST-seat-1 reached its usage limit.");
+        results().accept(failed("CREDENTIAL_RATE_LIMITED"), REPLY);
+
+        assertEquals(List.of("FollowUpRefused@" + THREAD
+                + ": harness reply refused: TEST-harness: the Codex seat TEST-seat-1 reached its usage limit."), events);
+        assertEquals(List.of("987654"), endedAndBroadcast, "ends the reply through finishAndBroadcast");
+        assertTrue(emitted.isEmpty(), emitted.toString());
+    }
+
+    @Test
+    void anUnreadableHarnessStillRefusesTheReplyAsUnrecorded() {
+        seatLimit = Optional.of("the Codex seat TEST-seat-1 reached its usage limit.");
+        harnessUnreadable = true;
+        results().accept(failed("CREDENTIAL_RATE_LIMITED"), REPLY);
+
+        assertEquals(List.of("FollowUpRefused@" + THREAD + ": harness reply refused: "
+                + HarnessReviewResults.UNRECORDED_HARNESS + ": the Codex seat TEST-seat-1 reached its usage limit."), events);
+    }
+
+    @Test
+    void aLimitedKeyStillFailsTheReply() {
+        results().accept(failed("CREDENTIAL_RATE_LIMITED"), REPLY);
+
+        assertFailed("Harness reply run failed: CREDENTIAL_RATE_LIMITED");
     }
 
     /** Step 8: an unproxied fork says why, as a refusal under the thread; the pill clears. */
@@ -179,8 +209,17 @@ class HarnessReplyResultsTest {
         };
         results.projection = projection();
         results.answering = marks();
+        results.seatLimits = new SeatLimitRefusals() {
+            @Override
+            public Optional<String> reasonFor(RunResult.RunFailed failed) {
+                return seatLimit;
+            }
+        };
         results.runRows = new FactoryRunProjection() {
-            @Override public Optional<String> harnessOf(String runId) { return Optional.of("TEST-harness"); }
+            @Override public Optional<String> harnessOf(String runId) {
+                if (harnessUnreadable) throw new IllegalStateException("TEST-read-fault");
+                return Optional.of("TEST-harness");
+            }
             @Override protected void push(String runId) { /* nothing: no live feed from a unit test */ }
         };
         return results;

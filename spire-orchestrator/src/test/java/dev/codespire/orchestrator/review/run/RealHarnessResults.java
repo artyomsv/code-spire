@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.review.run;
 
+import dev.codespire.contract.event.RunResult;
 import dev.codespire.orchestrator.factory.FactoryRunProjection;
 import dev.codespire.orchestrator.llm.ReviewRuns;
 import dev.codespire.orchestrator.pipeline.CommandsEmitter;
@@ -43,6 +44,12 @@ public final class RealHarnessResults {
         results.runs = round(currentRound);
         results.rounds = inlineLock();
         results.runRows = runRows();
+        results.seatLimits = new SeatLimitRefusals() {
+            @Override
+            public Optional<String> reasonFor(RunResult.RunFailed failed) {
+                return java.util.Optional.empty();
+            }
+        };
         results.maxReportedTokens = -1;
         return results;
     }

@@ -80,8 +80,46 @@ public class SpendWindow {
             SELECT MIN(c.priced_at) AS oldest FROM llm_charge c WHERE c.priced_at >= ?
             """;
 
+    /** Exactly the rows {@link #NOT_A_SEAT} drops: with it, a seat count and an API count partition the window. */
+    private static final String SEAT_CALLS_SINCE = """
+            SELECT COUNT(DISTINCT c.call_ref) AS calls
+              FROM llm_charge c
+             WHERE c.priced_at >= ?
+               AND EXISTS (SELECT 1 FROM harness_credential h
+                            WHERE h.id::text = c.credential_ref AND h.auth_mode = 'SUBSCRIPTION')
+            """;
+
+    /** The gate's own rows, narrowed to the ones with no price: a cap's money axis cannot see these. */
+    private static final String UNKNOWN_COST_CALLS = """
+            SELECT COUNT(DISTINCT c.call_ref) AS calls
+              FROM llm_charge c
+             WHERE c.priced_at >= ? AND c.pricing_mode = 'UNKNOWN'
+            """ + NOT_A_SEAT;
+
     @Inject
     DataSource dataSource;
+
+    /** Calls a subscription seat paid since {@code from}; EMPTY when the read failed, never 0. */
+    public Optional<Integer> seatCallsSince(Instant from) {
+        return count(SEAT_CALLS_SINCE, from);
+    }
+
+    /** API-paid calls since {@code from} whose cost is unknown; EMPTY when the read failed, never 0. */
+    public Optional<Integer> unknownCostApiCallsSince(Instant from) {
+        return count(UNKNOWN_COST_CALLS, from);
+    }
+
+    private Optional<Integer> count(String sql, Instant from) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setTimestamp(1, Timestamp.from(from));
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? Optional.of(rs.getInt("calls")) : Optional.empty();
+            }
+        } catch (SQLException e) {
+            LOG.errorf(e, "Could not count calls since %s", from);
+            return Optional.empty();
+        }
+    }
 
     /**
      * Deployment-wide usage since {@code from}, or EMPTY when the ledger could not be read.

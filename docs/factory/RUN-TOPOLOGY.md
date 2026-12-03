@@ -478,6 +478,8 @@ model network (internal):            model proxy ── egress proxy ("spire-egr
 - The **egress proxy** is on the model network only, and for a proxied unit it **enforces** the harness's declared
   hosts whatever the global egress mode, so `report` does not open a proxied unit.
 
+Since PR #485 (2026-12-02) it also writes `spire-limit <route> <status> at=<epochSeconds> [<name>=<number> ...]` for every 429 and for a changed set of `x-codex-*` numbers: plain numbers only, at most 16 pairs, never a token, an account id or a body (docs/CONTRACT.md). An old run worker ignores the line.
+
 The model proxy writes one line per request, `spire-model <METHOD> <route> -> <status|refused|aborted>`, and nothing
 else about it. The route is never the agent's target (review of PR #394, security/M-2): it is the exact path the
 route declares, a declared prefix and `*` (`/backend-api/codex/*`), or `<refused>` for every refused request; the

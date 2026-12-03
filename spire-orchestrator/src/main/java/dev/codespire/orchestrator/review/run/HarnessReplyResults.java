@@ -67,6 +67,10 @@ public class HarnessReplyResults {
     @Inject
     FactoryRunProjection runRows;
 
+    /** Says why a run that died on a seat's usage limit is refused, not failed. */
+    @Inject
+    SeatLimitRefusals seatLimits;
+
     public void accept(RunResult result, ReviewRunBinding binding) {
         ReplyCall call = ReplyCall.ofSlot(binding.callSlot());
         switch (result) {
@@ -74,8 +78,7 @@ public class HarnessReplyResults {
             case RunResult.RunFailed failed when HarnessReviewResults.isUnproxiedFork(failed) -> refuse(binding, call,
                     runRows.harnessOf(failed.runId()).orElse(HarnessReviewResults.UNRECORDED_HARNESS) + ": "
                             + HarnessReviewResults.FORK_PROXY_REQUIRED);
-            case RunResult.RunFailed failed -> fail(binding, call, HarnessReviewResults.CANCELLED.equals(failed.cause())
-                    ? CANCELLED : "Harness reply run failed: " + failed.cause());
+            case RunResult.RunFailed failed -> failOrRefuse(failed, binding, call);
             default -> LOG.debugf("reply run %s for %s: %s", result.runId(), binding.reviewId(),
                     result.getClass().getSimpleName());
         }
@@ -96,6 +99,28 @@ public class HarnessReplyResults {
                 binding.prId(), new ThreadRef(call.threadRef()), call.triggeringCommentId(), answer.text(),
                 credential.orElseThrow(),
                 new ReplyRetry(levels.maxAttempts(), levels.backoffBaseMs(), levels.backoffFactor())));
+    }
+
+    /** A seat's usage limit is a refusal that names the seat and its return; any other failure is said as a failure. */
+    private void failOrRefuse(RunResult.RunFailed failed, ReviewRunBinding binding, ReplyCall call) {
+        Optional<String> limit = seatLimits.reasonFor(failed);
+        if (limit.isPresent()) {
+            refuse(binding, call, harnessLabel(failed.runId())
+                    + ": " + limit.orElseThrow());
+            return;
+        }
+        fail(binding, call, HarnessReviewResults.CANCELLED.equals(failed.cause())
+                ? CANCELLED : "Harness reply run failed: " + failed.cause());
+    }
+
+    /** The harness a refusal names; a faulty read says it is unrecorded rather than throwing out of accept(). */
+    private String harnessLabel(String runId) {
+        try {
+            return runRows.harnessOf(runId).orElse(HarnessReviewResults.UNRECORDED_HARNESS);
+        } catch (RuntimeException unreadable) {
+            LOG.warnf("run %s: its harness could not be read (%s)", runId, unreadable.getClass().getSimpleName());
+            return HarnessReviewResults.UNRECORDED_HARNESS;
+        }
     }
 
     /** The run worker refused an unproxied fork: said as a refusal under the thread, as the start's refusals are. */

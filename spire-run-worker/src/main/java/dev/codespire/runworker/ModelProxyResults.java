@@ -73,6 +73,12 @@ final class ModelProxyResults {
                     "the model vendor refused the run's credential (" + rejected
                             + " model call(s) answered 401); then: " + agentDetail));
         }
+        int limited = report.rateLimitedOn(modelCallPaths);
+        if (limited > 0) {
+            return Optional.of(new Explained(RunFailureCause.CREDENTIAL_RATE_LIMITED,
+                    "the model vendor limited the run's credential (" + limited
+                            + " model call(s) answered 429); then: " + agentDetail));
+        }
         List<String> refused = report.refusedPaths();
         if (refused.isEmpty()) {
             return Optional.empty();

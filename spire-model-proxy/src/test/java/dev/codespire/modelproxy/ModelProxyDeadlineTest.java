@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * How long the vendor may take: to send its response headers, between two bytes of the body, and for the whole body.
@@ -64,6 +65,31 @@ class ModelProxyDeadlineTest extends ProxyTestSupport {
         assertEquals(List.of("spire-model POST /v1/responses -> aborted"), loggedLines());
     }
 
+    /** The 429 is in the limit line at header time, so a body that stalls (request line: aborted) cannot lose it. */
+    @Test
+    void aLimitedAnswerWhoseBodyStallsStillWritesItsLimitLine() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        behaviour = exchange -> {
+            exchange.getResponseHeaders().add("retry-after", "60");
+            exchange.sendResponseHeaders(429, 0);
+            ModelProxyStreamTest.writeAndFlush(exchange.getResponseBody(), "data: TEST-1\n\n");
+            ModelProxyStreamTest.await(release);
+            exchange.close();
+        };
+        ModelProxy proxy = start(apiKeyRoute(upstreamOrigin()), SHORT);
+
+        try (InputStream body = stream(proxy, 429)) {
+            assertEquals("data: TEST-1\n\n", RawSockets.readEvent(body));
+            assertThrows(IOException.class, body::readAllBytes);
+        } finally {
+            release.countDown();
+        }
+        List<String> lines = loggedLines();
+        assertEquals(2, lines.size(), logged());
+        assertTrue(lines.get(0).matches("spire-limit /v1/responses 429 at=\\d+ retry-after=60"), lines.get(0));
+        assertEquals("spire-model POST /v1/responses -> aborted", lines.get(1));
+    }
+
     @Test
     void aTricklingStreamIsBrokenAfterTheTotalBound() throws Exception {
         CountDownLatch stop = new CountDownLatch(1);
@@ -84,9 +110,13 @@ class ModelProxyDeadlineTest extends ProxyTestSupport {
     }
 
     private InputStream stream(ModelProxy proxy) throws Exception {
+        return stream(proxy, 200);
+    }
+
+    private InputStream stream(ModelProxy proxy, int expectedStatus) throws Exception {
         HttpResponse<InputStream> response = client.send(HttpRequest.newBuilder(at(proxy, "/v1/responses"))
                 .POST(HttpRequest.BodyPublishers.ofString("{}")).build(), HttpResponse.BodyHandlers.ofInputStream());
-        assertEquals(200, response.statusCode());
+        assertEquals(expectedStatus, response.statusCode());
         return response.body();
     }
 

@@ -49,7 +49,7 @@ function rounded(value: number | null): string {
   return value === null ? '—' : String(Math.round(value * 10) / 10);
 }
 
-function Stat({ value, label }: { value: string; label: string }) {
+export function Stat({ value, label }: { value: string; label: string }) {
   return (
     <div className="an-stat">
       <div className="an-stat-value">{value}</div>

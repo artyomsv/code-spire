@@ -43,6 +43,24 @@ class ModelProxyReportTest {
     }
 
     @Test
+    void rateLimitedOnCountsOnlyModelCallPaths() {
+        ModelProxyReport report = new ModelProxyReport(6, Map.of("/TEST/account", 1), List.of(),
+                Map.of("/TEST/model", 3, "/TEST/other", 1), null);
+
+        assertEquals(3, report.rateLimitedOn(Set.of("/TEST/model")));
+        assertEquals(4, report.rateLimitedOn(Set.of("/TEST/model", "/TEST/other")));
+        assertEquals(0, report.rateLimitedOn(Set.of()));
+    }
+
+    @Test
+    void limitedAnswersCountAmongTheRequestsWithTheUnauthorized() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new ModelProxyReport(3, Map.of("/TEST/model", 2), List.of(), Map.of("/TEST/model", 2), null));
+        assertThrows(IllegalArgumentException.class,
+                () -> new ModelProxyReport(3, Map.of(), List.of(), Map.of("/TEST/model", 0), null));
+    }
+
+    @Test
     void noneIsEmpty() {
         assertEquals(new ModelProxyReport(0, Map.of(), List.of()), ModelProxyReport.NONE);
     }

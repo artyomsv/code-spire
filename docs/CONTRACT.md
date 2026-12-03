@@ -136,6 +136,22 @@ lock per review that the cancellation shares, and refused as `review_run_cancell
 `OPEN` or V108's `review_run_superseded` has ended the call's round or a later one, so a cancellation during funding is
 never lost and a later round on a head seen before is still admitted.
 
+**A vendor limit on a run's credential (PR #485, 2026-12-02).** The model proxy writes one more log line kind,
+`spire-limit <route> <status> at=<epochSeconds> [<name>=<number> ...]`: for every 429, and for another status only when
+it carries `x-codex-*` numbers that differ from the last line written. A pair is `retry-after`, `retry-after-ms` or an
+`x-codex-*` header, with a plain-number value; at most 16 pairs; no token, account id or body is ever in it. The run
+worker counts 429s from that line's status and keeps the last line. `RunCredentialObserved(runId, observedAt,
+numbers)` is published once, before the terminal result, with the same run id as key: at most 16 numbers, names
+`[a-z0-9-]{1,64}`, values finite and not negative. An old orchestrator drops it as an unknown type, and an old run
+worker ignores the log line, so every upgrade order is safe. `RunFailureCause.CREDENTIAL_RATE_LIMITED` (not retryable by
+the worker; V126 adds it to the closed set) is set only when the agent failed and a 429 was seen on a model call path;
+a 401 still wins. The orchestrator stores the numbers on the pool member (newer report wins), rests a **seat** until
+`SeatLimitReset` gives (a used-up `x-codex` window, then `retry-after-ms`, then `retry-after`, then the default 900 s;
+only a time after now and within 8 days) and does not rest an API key. A harness review whose run hit the limit is
+`refused` with the reset time, not `failed`; a reply writes `FollowUpRefused`. When no seat is free, funding refuses
+with `subscription_resting` (and the time) instead of `subscription_unavailable`, and never falls back to a key. Header
+names are recalled, not measured (docs/UNVERIFIED.md).
+
 `WorkItemEvent` gains the component `draft` (`WorkDraft`, M4 slice 3, A4), carried by every wither:
 `mode` (`generated`), the stored `specification` and `plan` references (`STORED` only), the revision counts (at most
 3 per phase), the two approvals, the `baseCommit` the specification read and the `setupRevision` it was written
@@ -643,7 +659,7 @@ active `LlmProvider`/`DiffSource`. Adding a plugin = new bean, no core edit.
 | `cs.run-commands` | Standalone ExecuteRun, held ExecuteWorkRun and read-only ExecuteWorkDraftRun, keyed by run ID |
 | `cs.review-runs` | Read-only ExecuteReviewRun, keyed by run ID: the run-worker's review lane, never behind a build |
 | `cs.run-control` | CancelRun, SteerRun, PublishWorkRun and HoldWorkRun; each worker consumes control independently |
-| `cs.run-results` | RunStarted, RunWorkReady and terminal RunFinished/RunWorkArtifact/RunReviewArtifact/RunFailed facts |
+| `cs.run-results` | RunStarted, RunWorkReady, RunCredentialObserved and terminal RunFinished/RunWorkArtifact/RunReviewArtifact/RunFailed facts |
 | `cs.run-events` | Bounded run transcript facts, independent of workflow decisions |
 | `cs.integration` | Retained legacy SCM ingress; new consumers dead-letter it with a provenance repair reason |
 | `cs.commands` | action + record commands |

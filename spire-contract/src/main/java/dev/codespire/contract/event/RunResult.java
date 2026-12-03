@@ -15,10 +15,11 @@ import java.util.Objects;
         @JsonSubTypes.Type(value = RunWorkArtifact.class, name = "RunWorkArtifact"),
         @JsonSubTypes.Type(value = RunReviewArtifact.class, name = "RunReviewArtifact"),
         @JsonSubTypes.Type(value = RunResult.RunFinished.class, name = "RunFinished"),
-        @JsonSubTypes.Type(value = RunResult.RunFailed.class, name = "RunFailed")
+        @JsonSubTypes.Type(value = RunResult.RunFailed.class, name = "RunFailed"),
+        @JsonSubTypes.Type(value = RunCredentialObserved.class, name = "RunCredentialObserved")
 })
 public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWorkReady, RunWorkArtifact, RunReviewArtifact,
-        RunResult.RunFinished, RunResult.RunFailed {
+        RunResult.RunFinished, RunResult.RunFailed, RunCredentialObserved {
 
     String runId();
 
@@ -161,8 +162,7 @@ public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWor
      * fact, free to disagree: {@code (inputTokens=5, usageUnknown=true)} was constructible and
      * meaningless, and a consumer reading the numbers while ignoring the flag would price a run
      * nobody measured. It is the same defect already removed from the harness SPI, where an
-     * {@code Optional} wrapper around a type that already had an unknown value gave callers an
-     * {@code orElse(0L)} door.
+     * {@code Optional} wrapper around a type that already had an unknown value gave callers an {@code orElse(0L)} door.
      *
      * <p>The map is keyed by the neutral token-bucket NAME rather than the enum, because that enum
      * lives in {@code spire-harness} and the wire contract does not depend on the harness tier.

@@ -103,6 +103,10 @@ public class HarnessReviewResults implements ReviewRunResults {
     @Inject
     CommandsEmitter commands;
 
+    /** Says why a run that died on a seat's usage limit is refused, not failed. */
+    @Inject
+    SeatLimitRefusals seatLimits;
+
     /** Where a reply run's result goes (harness reviews, step 7). */
     @Inject
     HarnessReplyResults replies;
@@ -184,10 +188,21 @@ public class HarnessReviewResults implements ReviewRunResults {
             case RunResult.RunFailed failed when isUnproxiedFork(failed) -> saga.acceptHarnessRefusal(binding.reviewId(),
                     binding.commit(), new HarnessReviewStart.Refused(
                             runRows.harnessOf(failed.runId()).orElse(UNRECORDED_HARNESS), FORK_PROXY_REQUIRED));
-            case RunResult.RunFailed failed -> saga.acceptHarnessOutcome(failure(failed, binding));
+            case RunResult.RunFailed failed -> failOrRefuse(failed, binding);
             default -> throw new IllegalStateException("A review run's outcome is an answer or a failure, not "
                     + result.getClass().getSimpleName());
         }
+    }
+
+    /** A seat's usage limit is a refusal that names the seat and its return; any other failure fails the review. */
+    private void failOrRefuse(RunResult.RunFailed failed, ReviewRunBinding binding) {
+        Optional<String> limit = seatLimits.reasonFor(failed);
+        if (limit.isPresent()) {
+            saga.acceptHarnessRefusal(binding.reviewId(), binding.commit(), new HarnessReviewStart.Refused(
+                    runRows.harnessOf(failed.runId()).orElse(UNRECORDED_HARNESS), limit.orElseThrow()));
+            return;
+        }
+        saga.acceptHarnessOutcome(failure(failed, binding));
     }
 
     /**

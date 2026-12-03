@@ -2,7 +2,9 @@ package dev.codespire.orchestrator.review.run;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.port.ScmType;
+import dev.codespire.orchestrator.caps.CapRefusal;
 import dev.codespire.orchestrator.factory.RunLaunch;
+import dev.codespire.orchestrator.factory.SeatsRestingException;
 import dev.codespire.orchestrator.provider.ProviderRole;
 import org.junit.jupiter.api.Test;
 
@@ -54,13 +56,27 @@ class ReviewRunDispatchTest extends ReviewRunDispatchFixture {
     /** The note and attention row name the cap that fired, its figure and the field to raise (2026-12-02). */
     @Test
     void aCapRefusalNamesItsAxisAndFigure() {
-        fundingCap = dev.codespire.orchestrator.caps.CapRefusal.callCapReached(41, 40);
+        fundingCap = CapRefusal.callCapReached(41, 40);
 
         ReviewRunDispatch.Outcome outcome = dispatch().dispatch(REQUEST);
 
         assertEquals(new ReviewRunDispatch.Refused("deployment_call_cap_reached: call cap reached — 41 calls in the"
                 + " current window; raise the Call cap (calls per window) in Settings -> General"), outcome);
         assertTrue(rows.isEmpty(), "a refusal writes no row");
+    }
+
+    /** Every seat rests: the note carries the time the first returns, and no row is written (2026-12-03). */
+    @Test
+    void restingSeatsRefuseTheDispatchWithTheSentence() {
+        java.time.Instant back = java.time.Instant.parse("2026-12-03T10:00:00Z");
+        fundingResting = back;
+
+        ReviewRunDispatch.Outcome outcome = dispatch().dispatch(REQUEST);
+
+        assertEquals(new ReviewRunDispatch.Refused(
+                new SeatsRestingException("codex", back).runRefusal()), outcome);
+        assertTrue(rows.isEmpty(), "a refusal writes no row");
+        assertTrue(reviewLane.isEmpty() && buildLane.isEmpty(), "and sends nothing");
     }
 
     /** The id is deterministic, so a redelivered dispatch matches the row the first one wrote and sends nothing. */

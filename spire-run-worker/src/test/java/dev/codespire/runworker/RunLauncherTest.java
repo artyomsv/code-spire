@@ -76,7 +76,7 @@ class RunLauncherTest {
     static final String MODEL_KEY = "TEST-model-key-9876543210";
 
     /** Exit 0 succeeds; anything else is a harness failure. Usage is whatever the test sets. */
-    static final class FakeAdapter implements HarnessAdapter {
+    static class FakeAdapter implements HarnessAdapter {
 
         /** What this harness reports having spent. Unknown unless a test says otherwise. */
         UsageReport usage = UsageReport.unknown();
@@ -809,14 +809,10 @@ class RunLauncherTest {
     }
 
     /** Records what the launcher reported about the sandbox, in order. */
-    private static final class RecordingObserver implements RunObserver {
+    private static final class RecordingObserver extends NoOpRunObserver {
         final List<String> announced = new java.util.ArrayList<>();
         boolean released;
         RuntimeException announceFails;
-
-        @Override
-        public void event(dev.codespire.contract.event.RunEventRecord record) {
-        }
 
         @Override
         public void unitCreated(String unitId, RunNotes notes) {

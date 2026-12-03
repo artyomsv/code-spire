@@ -13,6 +13,7 @@ import dev.codespire.orchestrator.factory.FixTargets;
 import dev.codespire.orchestrator.factory.RunCredentials;
 import dev.codespire.orchestrator.factory.RunFunding;
 import dev.codespire.orchestrator.factory.RunLaunch;
+import dev.codespire.orchestrator.factory.SeatsRestingException;
 import dev.codespire.orchestrator.provider.ProviderRole;
 import dev.codespire.orchestrator.provider.ScmProvider;
 import dev.codespire.orchestrator.repository.RepositoryAccounts;
@@ -110,6 +111,9 @@ public class ReviewRunDispatch {
         } catch (CapReachedException capped) {
             // The axis, the measured figure and the field to raise, on the review's note and attention row.
             return new Refused(capped.refusal().runRefusal());
+        } catch (SeatsRestingException resting) {
+            // The time the first seat returns, on the review's note and attention row; no key is tried.
+            return new Refused(resting.runRefusal());
         } catch (IllegalStateException refusal) {
             return new Refused(refusal.getMessage());
         }

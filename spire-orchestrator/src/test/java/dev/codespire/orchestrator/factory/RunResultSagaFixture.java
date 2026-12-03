@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.factory;
 
+import dev.codespire.contract.event.RunCredentialObserved;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.review.ReviewRunBinding;
 import dev.codespire.orchestrator.review.run.ReviewRunBindings;
@@ -124,6 +125,11 @@ final class RunResultSagaFixture {
             @Override
             public void reactTo(RunResult result) {
                 // nothing: what this suite asserts is the saga's ordering, not the pool's health
+            }
+
+            @Override
+            public void observed(RunCredentialObserved observed) {
+                // nothing: the observation's storage is asserted in RunCredentialSeatRestTest
             }
         };
         // The same trap, a third collaborator later: this one reads the run's row and then talks to

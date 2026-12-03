@@ -243,6 +243,7 @@ public class RunLauncher {
         awaitReaders(live.command(), readers);
         // After salvage, when the proxy has seen everything the agent asked for, and before destroy removes it.
         SidecarRecords sidecars = SidecarRecords.read(runtime, live.handle(), failures.scrubFor(live.command()));
+        sidecars.publishObservation(live.command().runId(), live.watchers().observer());
         RunOutcomes.Observed observed = new RunOutcomes.Observed(readers.seen(), readers.outcome(), finalization,
                 sidecars.egress(), sidecars.modelProxy());
         RunResult result = EgressResults.attach(decide(live, observed), sidecars.egress());
@@ -301,6 +302,7 @@ public class RunLauncher {
         awaitBriefly(readers.agent(), readers.publisher());
         LOG.errorf(e, "run %s: salvage failed; the unit is preserved for inspection", live.command().runId());
         SidecarRecords sidecars = SidecarRecords.read(runtime, live.handle(), failures.scrubFor(live.command()));
+        sidecars.publishObservation(live.command().runId(), live.watchers().observer());
         // The SAME rule as an overrun, and for the same reason: nobody observed the agent's
         // exit, so a push the publisher already reported is still a push. This used to build a
         // bare failure that carried the ref in its detail TEXT only, so the run's record had no
@@ -336,17 +338,8 @@ public class RunLauncher {
             result = new HeldResults(failures, live.launch().work())
                     .of(finished, observed.outcome(), live.activeStarted());
         }
-        if (live.launch().wrapper() instanceof RunCommand.ExecuteWorkDraftRun draft) {
-            // The named read-only branch (A1), decided before the destroy below. A failed salvage returned earlier,
-            // through the same unobserved ranking as any run, and preserves the unit for inspection.
-            result = new ReadOnlyResults(failures, draft).of(result, observed.outcome(),
-                    wallSecondsSince(live.activeStarted()));
-        } else if (ReviewWrappers.reviewOf(live.launch().wrapper()) instanceof RunCommand.ExecuteReviewRun review) {
-            // The same branch for a review's answer (harness reviews, step 4): its unit is destroyed below like a draft's.
-            result = new ReadOnlyResults(failures, review).of(result, observed.outcome(),
-                    wallSecondsSince(live.activeStarted()));
-        }
-        return result;
+        return ReadOnlyShaping.of(failures, live.launch(), new ReadOnlyShaping.Interpreted(result, observed,
+                live.activeStarted()));
     }
 
     /** Delegated so the dispatcher's failures get the same scrub and the same retry answer. */

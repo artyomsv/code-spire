@@ -14,9 +14,16 @@ import java.util.Set;
  * check) or any 403 (a challenge, an entitlement answer) is not, and marking a pool member on one would retire a
  * healthy credential until an operator replaces it. {@code refusedPaths} are the distinct targets the model proxy
  * refused before contacting the vendor, as it logs them: a fixed token ({@code <refused>}), never the target the agent
- * sent, which may name a person or hold a value.
+ * sent, which may name a person or hold a value. {@code rateLimited} counts the 429 answers the same way, and
+ * {@code lastLimits} is the last {@code spire-limit} line, or null.
  */
-public record ModelProxyReport(int requests, Map<String, Integer> unauthorized, List<String> refusedPaths) {
+public record ModelProxyReport(int requests, Map<String, Integer> unauthorized, List<String> refusedPaths,
+        Map<String, Integer> rateLimited, ModelLimits lastLimits) {
+
+    /** A report with no 429 answers and no limit line. */
+    public ModelProxyReport(int requests, Map<String, Integer> unauthorized, List<String> refusedPaths) {
+        this(requests, unauthorized, refusedPaths, Map.of(), null);
+    }
 
     /** A unit with no model proxy, or one whose log could not be read. */
     public static final ModelProxyReport NONE = new ModelProxyReport(0, Map.of(), List.of());
@@ -24,6 +31,7 @@ public record ModelProxyReport(int requests, Map<String, Integer> unauthorized, 
     public ModelProxyReport {
         unauthorized = Map.copyOf(Objects.requireNonNull(unauthorized, "unauthorized"));
         refusedPaths = List.copyOf(Objects.requireNonNull(refusedPaths, "refusedPaths"));
+        rateLimited = Map.copyOf(Objects.requireNonNull(rateLimited, "rateLimited"));
         long answered = 0;
         for (int count : unauthorized.values()) {
             if (count < 1) {
@@ -31,9 +39,15 @@ public record ModelProxyReport(int requests, Map<String, Integer> unauthorized, 
             }
             answered += count;
         }
+        for (int count : rateLimited.values()) {
+            if (count < 1) {
+                throw new IllegalArgumentException("a route is counted only with at least one 429, not " + count);
+            }
+            answered += count;
+        }
         if (requests < 0 || answered > requests) {
             throw new IllegalArgumentException("a model proxy report counts requests (" + requests
-                    + ") and the 401 answers among them (" + answered + ")");
+                    + ") and the 401 and 429 answers among them (" + answered + ")");
         }
     }
 
@@ -46,5 +60,16 @@ public record ModelProxyReport(int requests, Map<String, Integer> unauthorized, 
             }
         }
         return rejected;
+    }
+
+    /** How many 429 answers came on {@code modelCallPaths}: the calls whose 429 is the vendor limiting the account. */
+    public int rateLimitedOn(Set<String> modelCallPaths) {
+        int limited = 0;
+        for (Map.Entry<String, Integer> route : rateLimited.entrySet()) {
+            if (modelCallPaths.contains(route.getKey())) {
+                limited += route.getValue();
+            }
+        }
+        return limited;
     }
 }

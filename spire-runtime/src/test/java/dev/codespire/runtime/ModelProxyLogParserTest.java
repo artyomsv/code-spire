@@ -2,12 +2,14 @@ package dev.codespire.runtime;
 
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 /**
  * The model proxy's report lines, {@code spire-model <METHOD> <route> -> <status|refused|aborted>}, read back. The
@@ -116,6 +118,126 @@ class ModelProxyLogParserTest {
 
         assertEquals(fitting, report.requests(), "lines past the bound are not read");
         assertEquals(Map.of("/TEST/model", fitting), report.unauthorized());
+    }
+
+    @Test
+    void countsLimitedAnswersByRouteFromTheirLimitLines() {
+        ModelProxyReport report = ModelProxyLogParser.parse(List.of(
+                "spire-limit /TEST/model 429 at=1",
+                "spire-model POST /TEST/model -> 429",
+                "spire-limit /TEST/model 429 at=2",
+                "spire-model POST /TEST/model -> 429",
+                "spire-limit /TEST/model 429 at=3",
+                "spire-model POST /TEST/model -> 429",
+                "spire-limit /TEST/other 429 at=4",
+                "spire-model POST /TEST/other -> 429"));
+
+        assertEquals(Map.of("/TEST/model", 3, "/TEST/other", 1), report.rateLimited());
+        assertEquals(4, report.requests());
+    }
+
+    /** The limit line is written at header time; a body that never arrives ends the request as aborted, not 429. */
+    @Test
+    void aLimitedAnswerWhoseBodyWasAbortedIsStillCounted() {
+        ModelProxyReport report = ModelProxyLogParser.parse(List.of(
+                "spire-limit /TEST/model 429 at=1 retry-after=60",
+                "spire-model POST /TEST/model -> aborted"));
+
+        assertEquals(1, report.requests());
+        assertEquals(Map.of("/TEST/model", 1), report.rateLimited());
+    }
+
+    @Test
+    void aRequestLineWithA429AloneIsNotCounted() {
+        ModelProxyReport report = ModelProxyLogParser.parse(List.of("spire-model POST /TEST/model -> 429"));
+
+        assertEquals(1, report.requests());
+        assertEquals(Map.of(), report.rateLimited());
+    }
+
+    @Test
+    void aLimitLineWithNoRequestLineIsClampedToTheRequests() {
+        ModelProxyReport report = ModelProxyLogParser.parse(List.of(
+                "spire-model POST /TEST/model -> 401",
+                "spire-limit /TEST/model 429 at=1",
+                "spire-limit /TEST/model 429 at=2"));
+
+        assertEquals(1, report.requests());
+        assertEquals(Map.of("/TEST/model", 1), report.unauthorized());
+        assertEquals(Map.of(), report.rateLimited());
+    }
+
+    @Test
+    void theLastLineReadIsTheLastSuccessAfterALimit() {
+        ModelProxyReport report = ModelProxyLogParser.parse(List.of(
+                "spire-limit /TEST/model 200 at=1000 x-codex-primary-used-percent=40",
+                "spire-model POST /TEST/model -> 200",
+                "spire-limit /TEST/model 429 at=2000 retry-after=60",
+                "spire-model POST /TEST/model -> 429",
+                "spire-limit /TEST/model 200 at=3000 x-codex-primary-used-percent=40",
+                "spire-model POST /TEST/model -> 200"));
+
+        assertEquals(new ModelLimits(Instant.ofEpochSecond(3000), Map.of("x-codex-primary-used-percent", 40.0)),
+                report.lastLimits());
+        assertEquals(Map.of("/TEST/model", 1), report.rateLimited());
+        assertEquals(3, report.requests());
+    }
+
+    @Test
+    void keepsTheLastLimitLine() {
+        ModelProxyReport report = ModelProxyLogParser.parse(List.of(
+                "spire-limit /TEST/model 200 at=1000 x-codex-primary-used-percent=40.5",
+                "spire-limit /TEST/model 429 at=2000 x-codex-primary-used-percent=100"));
+
+        assertEquals(new ModelLimits(Instant.ofEpochSecond(2000), Map.of("x-codex-primary-used-percent", 100.0)),
+                report.lastLimits());
+    }
+
+    @Test
+    void ignoresALimitLineThatDoesNotMatchWhole() {
+        StringBuilder many = new StringBuilder("spire-limit /TEST/model 429 at=1");
+        for (int i = 0; i < 17; i++) {
+            many.append(" n").append(i).append("=1");
+        }
+        String longRoute = "spire-limit /" + "a".repeat(256) + " 429 at=1 x=1";
+
+        for (String line : List.of(
+                "spire-limit /TEST/model 429 at=1 x=1 trailing",
+                many.toString(),
+                "spire-limit /TEST/model 429 at=1 x=1e5",
+                "spire-limit /TEST/model 429 at=1 X-Codex=1",
+                longRoute)) {
+            assertNull(ModelProxyLogParser.parse(List.of(line)).lastLimits(), line);
+        }
+    }
+
+    @Test
+    void aRejectedLimitLineKeepsTheEarlierOne() {
+        ModelProxyReport report = ModelProxyLogParser.parse(List.of(
+                "spire-limit /TEST/model 200 at=1000 x=1",
+                "spire-limit /TEST/model 429 at=2000 x=1 x=2"));
+
+        assertEquals(new ModelLimits(Instant.ofEpochSecond(1000), Map.of("x", 1.0)), report.lastLimits());
+    }
+
+    /** The longest line the pattern allows is far under MAX_LINE_CHARS, so that bound never decides a limit line. */
+    @Test
+    void theLongestValidLimitLineIsRead() {
+        StringBuilder line = new StringBuilder("spire-limit /" + "a".repeat(255) + " 429 at=999999999999");
+        for (int i = 0; i < 16; i++) {
+            line.append(' ').append("n".repeat(62)).append(String.format("%02d", i)).append("=999999999999.9999");
+        }
+
+        assertEquals(16, ModelProxyLogParser.parse(List.of(line.toString())).lastLimits().numbers().size());
+    }
+
+    @Test
+    void aLimitLineIsNotARequest() {
+        ModelProxyReport report = ModelProxyLogParser.parse(List.of(
+                "spire-model POST /TEST/model -> 429",
+                "spire-limit /TEST/model 429 at=1 x=1"));
+
+        assertEquals(1, report.requests());
     }
 
     @Test

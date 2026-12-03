@@ -4,6 +4,7 @@ import dev.codespire.contract.attention.AttentionView;
 import dev.codespire.contract.attention.AttentionView.Severity;
 import dev.codespire.orchestrator.factory.BlockedChanges;
 import dev.codespire.orchestrator.factory.PoolHealth;
+import dev.codespire.orchestrator.factory.SeatSentences;
 import jakarta.enterprise.context.ApplicationScoped;
 
 import java.sql.Connection;
@@ -67,10 +68,13 @@ public class RunAttentionRows {
 
     static final String POOL_CODE = "HARNESS_POOL_EXHAUSTED";
 
+    static final String SEATS_CODE = "SEATS_RESTING";
+
     void collect(Connection c, List<AttentionView> rows) throws SQLException {
         collectPushGateRefusals(c, rows);
         collectUncertainDispatches(c, rows);
         collectPoolExhaustion(c, rows);
+        collectRestingSeats(c, rows);
     }
 
     /**
@@ -113,6 +117,21 @@ public class RunAttentionRows {
         for (SpentKind kind : spent) {
             rows.add(new AttentionView(POOL_CODE, Severity.BLOCKING, kind.kind(),
                     poolMessage(kind, nothingServes), "/"));
+        }
+    }
+
+    /**
+     * One row per harness whose every signed-in seat rests on a usage limit. It is computed on read,
+     * so it clears when the first rest ends. All seats rejected is not resting: that is the per-seat
+     * "Sign in again" state, and nothing returns on its own.
+     */
+    private void collectRestingSeats(Connection c, List<AttentionView> rows) throws SQLException {
+        for (String harness : PoolHealth.seatHarnesses(c)) {
+            PoolHealth health = PoolHealth.readSeats(c, harness);
+            if (health.exhausted() && health.returnsAt() != null) {
+                rows.add(new AttentionView(SEATS_CODE, Severity.WARNING, harness,
+                        SeatSentences.seatsRestingAttention(harness, health.returnsAt()), "/usage"));
+            }
         }
     }
 

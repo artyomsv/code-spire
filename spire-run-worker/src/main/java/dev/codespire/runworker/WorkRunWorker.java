@@ -3,6 +3,7 @@ package dev.codespire.runworker;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunEventRecord;
 import dev.codespire.contract.event.RunFailureCause;
+import dev.codespire.contract.event.RunCredentialObserved;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.runtime.*;
 import io.quarkus.scheduler.Scheduled;
@@ -295,9 +296,7 @@ public class WorkRunWorker {
         }
     }
 
-    private RunResult cancelledResult(RunCommand.ExecuteWorkRun command,RunResult result) {
-        return HeldCancellation.resultOf(failures,command,result);
-    }
+    private RunResult cancelledResult(RunCommand.ExecuteWorkRun command,RunResult result) {return HeldCancellation.resultOf(failures,command,result);}
 
     private final class HeldObserver implements RunObserver {
         private final RunCommand.ExecuteWorkRun command;
@@ -317,6 +316,7 @@ public class WorkRunWorker {
             results.report(new RunResult.RunStarted(id,unitId));
             if(cancelled(id) || store.revoked(command)) {registry.cancel(id);runtime.cancel(handle);}
         }
+        public void credentialObserved(RunCredentialObserved observed){results.report(observed);} // never throws: report() answers false
         public void unitReleased(){throw new IllegalStateException("A held build must retain its workspace");}
     }
 

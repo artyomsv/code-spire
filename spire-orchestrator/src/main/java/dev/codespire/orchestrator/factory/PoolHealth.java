@@ -36,7 +36,7 @@ public record PoolHealth(int members, int rejected, int resting, Instant returns
      * Deriving exhaustion that way rather than counting it separately is what keeps the selector and
      * every reader from disagreeing about what "exhausted" means.
      */
-    private static final String SQL = """
+    private static final String COUNTS = """
             SELECT count(*) FILTER (WHERE enabled)                                   AS members,
                    count(*) FILTER (WHERE enabled AND rejected_at IS NOT NULL)       AS rejected,
                    count(*) FILTER (WHERE enabled AND rejected_at IS NULL
@@ -44,11 +44,20 @@ public record PoolHealth(int members, int rejected, int resting, Instant returns
                    min(rate_limited_until) FILTER (WHERE enabled AND rejected_at IS NULL
                                       AND rate_limited_until > now())                AS returns_at
               FROM harness_credential
+            """;
+
+    private static final String SQL = COUNTS + """
              -- The same boundary the selector draws: this explains why a RUN found nothing, so it must
              -- count exactly what a run could have been given.
              WHERE auth_mode = 'API_KEY'
                -- And the same kind: a run is paid only with a key of its harness's vendor.
                AND (CAST(? AS VARCHAR) IS NULL OR type = CAST(? AS VARCHAR))
+            """;
+
+    /** The same counts over the signed-in seats the selector may hand out for one harness. */
+    private static final String SEATS_SQL = COUNTS + """
+             -- The boundary of selectSubscription: a seat whose account is unknown is never handed out.
+             WHERE auth_mode = 'SUBSCRIPTION' AND type = ? AND account_ref IS NOT NULL
             """;
 
     /**
@@ -60,14 +69,26 @@ public record PoolHealth(int members, int rejected, int resting, Instant returns
         try (PreparedStatement ps = c.prepareStatement(SQL)) {
             ps.setString(1, type);
             ps.setString(2, type);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) {
-                    return new PoolHealth(0, 0, 0, null);
-                }
-                Timestamp returnsAt = rs.getTimestamp("returns_at");
-                return new PoolHealth(rs.getInt("members"), rs.getInt("rejected"), rs.getInt("resting"),
-                        returnsAt == null ? null : returnsAt.toInstant());
+            return counts(ps);
+        }
+    }
+
+    /** The pool's health for the seats of one harness. */
+    public static PoolHealth readSeats(Connection c, String harness) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(SEATS_SQL)) {
+            ps.setString(1, harness);
+            return counts(ps);
+        }
+    }
+
+    private static PoolHealth counts(PreparedStatement ps) throws SQLException {
+        try (ResultSet rs = ps.executeQuery()) {
+            if (!rs.next()) {
+                return new PoolHealth(0, 0, 0, null);
             }
+            Timestamp returnsAt = rs.getTimestamp("returns_at");
+            return new PoolHealth(rs.getInt("members"), rs.getInt("rejected"), rs.getInt("resting"),
+                    returnsAt == null ? null : returnsAt.toInstant());
         }
     }
 
@@ -83,6 +104,20 @@ public record PoolHealth(int members, int rejected, int resting, Instant returns
             }
         }
         return kinds;
+    }
+
+    /** The harnesses that have a signed-in seat enabled, so each can be read on its own. */
+    public static List<String> seatHarnesses(Connection c) throws SQLException {
+        List<String> harnesses = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement("""
+                SELECT DISTINCT type FROM harness_credential
+                 WHERE enabled AND auth_mode = 'SUBSCRIPTION' AND account_ref IS NOT NULL ORDER BY type
+                """); ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                harnesses.add(rs.getString(1));
+            }
+        }
+        return harnesses;
     }
 
     /** Nothing can be handed out: every enabled member is either refused or resting. */

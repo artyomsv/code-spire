@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.factory;
 
+import dev.codespire.contract.event.RunCredentialObserved;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.event.RunWorkArtifact;
 import io.smallrye.common.annotation.Blocking;
@@ -56,6 +57,11 @@ public class RunResultSaga {
             // and cs.dlq is reached by a nack. The deserializer already logged it at ERROR, which
             // is the only trace there will be — said plainly because "it is on cs.dlq" sent a
             // reader to a screen that would be empty.
+            return;
+        }
+        // An observation is no run outcome: it is stored against the seat, and nothing below applies to it.
+        if (result instanceof RunCredentialObserved observed) {
+            credentials.observed(observed);
             return;
         }
         MDC.put(MDC_RUN_ID, result.runId());

@@ -14,6 +14,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The report line, {@code spire-model <METHOD> <route> -> <outcome>}: the route the guard matched (an exact path, or a
@@ -34,6 +35,22 @@ class ModelProxyLogTest extends ProxyTestSupport {
         for (String secret : List.of(API_SECRET, SEAT_SECRET, SEAT_ACCOUNT, "TEST-q")) {
             assertFalse(logged().contains(secret), "the log carries " + secret + ": " + logged());
         }
+    }
+
+    @Test
+    void aRefusedCredentialStillWritesItsLimitLineFirst() throws Exception {
+        behaviour = exchange -> {
+            exchange.getResponseHeaders().add("x-codex-primary-used-percent", "40");
+            respond(exchange, 401, "TEST-no");
+        };
+        ModelProxy apiKey = start(apiKeyRoute(upstreamOrigin()));
+
+        assertEquals(401, post(apiKey, "/v1/responses").statusCode());
+
+        List<String> lines = loggedLines();
+        assertEquals(2, lines.size(), logged());
+        assertTrue(lines.get(0).matches("spire-limit /v1/responses 401 at=\\d+ x-codex-primary-used-percent=40"), lines.get(0));
+        assertEquals("spire-model POST /v1/responses -> 401", lines.get(1));
     }
 
     @Test

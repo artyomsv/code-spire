@@ -36,7 +36,13 @@ class SubscriptionNotAllowedFundingTest {
                 throw new AssertionError("a subscription choice never asks for a key");
             }
         };
-        return RunFundingFixtures.funding(reached, pool);
+        SeatRestStore noRestingSeat = new SeatRestStore() {
+            @Override
+            public PoolHealth seatHealth(String harness) {
+                return new PoolHealth(0, 0, 0, null);
+            }
+        };
+        return RunFundingFixtures.funding(reached, pool, noRestingSeat);
     }
 
     /** A hand-made dispatch, or a row stored before this change: the choice reaches fund as it is. */

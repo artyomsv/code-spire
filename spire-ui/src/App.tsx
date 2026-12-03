@@ -1,7 +1,7 @@
 import WorkPolicies from './components/work-items/WorkPolicies';
 import { useEffect, useState, type ReactElement } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
-import { BarChart3, Bot, Brain, ClipboardCheck, FileText, GitPullRequest, KeyRound, ListTodo, SlidersHorizontal, UserRound, UsersRound } from 'lucide-react';
+import { BarChart3, Bot, Brain, ClipboardCheck, FileText, Gauge, GitPullRequest, KeyRound, ListTodo, SlidersHorizontal, UserRound, UsersRound } from 'lucide-react';
 import Tooltip from './components/Tooltip';
 import AttentionBell from './components/AttentionBell';
 import SessionMenu from './components/SessionMenu';
@@ -25,11 +25,13 @@ import Runs from './components/Runs';
 import RunDetail from './components/RunDetail';
 import WorkItems from './components/work-items/WorkItems';
 import WorkItemDetail from './components/work-items/WorkItemDetail';
+import UsageAndLimits from './components/UsageAndLimits';
 import { AnalyticsOverview, AnalyticsRepo, MyAnalytics } from './components/Analytics';
 import { SettingsOperators } from './components/SettingsOperators';
 import { SettingsMemory } from './components/SettingsMemory';
 import { useReviewChanges } from './useReviewChanges';
 import { useMe } from './hooks/useMe';
+import { titleFor } from './routeTitles';
 import { canAdminister, ensureServiceSessions, goToFullLogin, needsLogin, takeReturnRoute } from './auth';
 
 function toggleTheme() {
@@ -38,45 +40,6 @@ function toggleTheme() {
     root.getAttribute('data-theme') ||
     (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   root.setAttribute('data-theme', cur === 'dark' ? 'light' : 'dark');
-}
-
-/**
- * The topbar heading, longest matching prefix first.
- *
- * <p>This replaced a nested ternary whose final branch was `'Reviews'`, so a path it did not know
- * fell into a branch naming a REAL screen: the header said <b>Reviews</b> while Analytics, My
- * activity, Memory or Operators was on screen. That is the ADR-025 `refused` shape once more — an
- * unhandled case defaulting into the reassuring answer rather than an honest one.
- *
- * <p>Order is significant: `/analytics/me` must precede `/analytics`.
- */
-const TITLES: ReadonlyArray<readonly [string, string]> = [
-  ['/work-items/', 'Work item detail'],
-  ['/work-items', 'Work items'],
-  // The old address redirects to the needs-you view of Work items; its first render says where it goes.
-  ['/approvals', 'Work items'],
-  ['/settings/profiles', 'Profiles'],
-  ['/runs/', 'Run detail'],
-  ['/runs', 'Runs'],
-  ['/r/', 'Review detail'],
-  ['/analytics/me', 'My activity'],
-  ['/analytics', 'Analytics'],
-  ['/settings/accounts', 'Accounts'],
-  ['/settings/memory', 'Memory'],
-  ['/settings/general', 'General'],
-  ['/settings/llm', 'LLM'],
-  ['/settings/harness-credentials', 'Harness credentials'],
-  ['/settings/context', 'Context'],
-  ['/settings/repositories', 'Repositories'],
-  ['/settings/webhooks', 'Webhooks'],
-  ['/settings/prompts', 'Prompts'],
-  ['/settings/dlq', 'Dead-letter'],
-];
-
-/** A path nobody claimed gets a neutral word, never the name of a screen it is not showing. */
-function titleFor(pathname: string): string {
-  if (pathname === '/') return 'Reviews';
-  return TITLES.find(([prefix]) => pathname.startsWith(prefix))?.[1] ?? 'Dashboard';
 }
 
 export default function App() {
@@ -225,6 +188,10 @@ export default function App() {
           <a className={onAnalytics ? 'active' : ''} href="#/analytics">
             <BarChart3 className="ic" size={16} />
             Analytics
+          </a>
+          <a className={location.pathname.startsWith('/usage') ? 'active' : ''} href="#/usage">
+            <Gauge className="ic" size={16} />
+            Usage
           </a>
           <a className={onWorkItems ? 'active' : ''} href="#/work-items">
             <ListTodo className="ic" size={16} />
@@ -404,6 +371,7 @@ export default function App() {
           <Route path="/settings/work-policy" element={<RedirectKeepingQuery to="/settings/profiles" />} />
           <Route path="/work-items" element={<WorkItems />} />
           <Route path="/work-items/:id" element={<WorkItemDetail />} />
+          <Route path="/usage" element={<UsageAndLimits />} />
           <Route path="/analytics" element={<AnalyticsOverview />} />
           {/* Before the :workspace/:slug route, or "me" would be read as a workspace. */}
           <Route path="/analytics/me" element={<MyAnalytics subject={me?.subject} />} />

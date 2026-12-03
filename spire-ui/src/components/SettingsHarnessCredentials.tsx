@@ -6,7 +6,9 @@ import {
   enableHarnessCredential, fetchHarnessCredentials, harnessCredentialsKey, restHarnessCredential,
   type HarnessCredentialView,
 } from '../api';
+import { usageKey } from '../usageApi';
 import { invalidateLive } from '../liveCache';
+import { memberState } from './harnessCredentialState';
 import HarnessSubscriptionSignIn from './HarnessSubscriptionSignIn';
 import SettingField from './SettingField';
 import SidePanel from './SidePanel';
@@ -25,19 +27,6 @@ const ENDPOINT_EXAMPLE: Record<(typeof TYPES)[number], string> = {
   gemini: 'https://generativelanguage.googleapis.com',
 };
 const endpointExample = (type: string): string => ENDPOINT_EXAMPLE[type as (typeof TYPES)[number]] ?? ENDPOINT_EXAMPLE.openai;
-
-/** What the row is doing right now, in the order that decides what an operator can act on. */
-function state(member: HarnessCredentialView): { label: string; tone: string } {
-  // A refused seat cannot be renewed: only a new sign-in brings it back (seat renewal, 2026-10-08).
-  if (member.rejectedAt && member.authMode === 'SUBSCRIPTION') return { label: 'Sign in again', tone: 'chip danger' };
-  if (member.rejectedAt) return { label: 'Rejected', tone: 'chip danger' };
-  if (member.rateLimitedUntil && new Date(member.rateLimitedUntil) > new Date()) return { label: 'Resting', tone: 'chip warn' };
-  if (!member.enabled) return { label: 'Switched off', tone: 'chip' };
-  // A seat whose account is unknown could be a second seat on one account, so no build uses it.
-  if (member.authMode === 'SUBSCRIPTION' && member.identified === false) return { label: 'Sign in again', tone: 'chip warn' };
-  if (member.authMode === 'SUBSCRIPTION') return { label: 'Ready · subscription', tone: 'chip ok' };
-  return { label: 'Available', tone: 'chip ok' };
-}
 
 const when = (value: string | null) => (value ? new Date(value).toLocaleString() : '—');
 
@@ -71,7 +60,7 @@ export default function SettingsHarnessCredentials() {
   const [deleting, setDeleting] = useState<string | null>(null);
   const [form, setForm] = useState({ label: '', type: 'openai', baseUrl: '', apiKey: '' });
 
-  const reload = (message: string) => { setNotice(message); void invalidateLive(client, harnessCredentialsKey); };
+  const reload = (message: string) => { setNotice(message); void invalidateLive(client, harnessCredentialsKey); void invalidateLive(client, usageKey); };
 
   async function act(action: () => Promise<unknown>, message: string) {
     setBusy(true); setError('');
@@ -163,7 +152,7 @@ export default function SettingsHarnessCredentials() {
             </thead>
             <tbody>
               {members.map(member => {
-                const shown = state(member);
+                const shown = memberState(member);
                 return (
                   <tr key={member.id}>
                     <td>{member.label}</td>

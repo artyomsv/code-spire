@@ -6,6 +6,7 @@ import { queryWrapper } from './test/queryWrapper';
 import { RETURN_ROUTE_KEY } from './auth';
 import { runPage, runView } from './test/liveRuns';
 import { reviewPage } from './test/reviewPage';
+import { emptyCatalog, emptyLens, emptyMemory, emptyUsage } from './test/routePayloads';
 import type { WorkItemDetail } from './api';
 
 /**
@@ -119,43 +120,12 @@ function payloadFor(url: string): unknown {
   // route then looks like one that never mounted -- so an absent fixture reads as a routing fault.
   if (/\/api\/analytics\/(overview|me)$/.test(url)) return emptyLens;
   if (/\/api\/memory\/preferences$/.test(url)) return emptyMemory;
+  if (/\/api\/usage$/.test(url)) return emptyUsage;
   // The LLM settings screen reads two OBJECTS: the catalog state and the default review model.
   if (url === '/api/llm-catalog') return emptyCatalog;
   if (url === '/api/settings/llm-default-model') return { provider: null, model: null };
   return [];
 }
-
-/** Nothing measured yet: zeroes for counts, null for every rate — the state a new deployment is in. */
-const emptyLens = {
-  linked: true,
-  identities: [],
-  totals: {
-    findings: 0,
-    judged: 0,
-    dismissed: 0,
-    resolved: 0,
-    dismissalRate: null,
-    medianRoundsToResolve: null,
-    reviews: 0,
-    suppressed: 0,
-  },
-  breakdown: [],
-};
-
-const emptyMemory = { preferences: [], thresholds: { minEvidence: 10, minDismissedPercent: 70 } };
-
-/** No catalog loaded yet: the state of a new database with remote loading off. */
-const emptyCatalog = {
-  url: null,
-  source: null,
-  sha256: null,
-  loadedAt: null,
-  lastCheckedAt: null,
-  lastSuccessAt: null,
-  lastError: null,
-  lastChange: null,
-  rows: [],
-};
 
 const jsonResponse = (payload: unknown) => ({
   ok: true,
@@ -204,6 +174,7 @@ const ROUTES: ReadonlyArray<{ path: string; title: string; nav: string }> = [
   { path: '/', title: 'Reviews', nav: 'Reviews' },
   { path: '/analytics', title: 'Analytics', nav: 'Analytics' },
   { path: '/analytics/me', title: 'My activity', nav: 'My activity' },
+  { path: '/usage', title: 'Usage and limits', nav: 'Usage' },
   { path: '/settings/accounts', title: 'Accounts', nav: 'Accounts' },
   { path: '/settings/accounts/people', title: 'Accounts', nav: 'Accounts' },
   { path: '/settings/memory', title: 'Memory', nav: 'Memory' },
@@ -241,7 +212,7 @@ describe('App — routing shell', () => {
     renderAtWithProbe('/settings/profiles');
     await screen.findByText('No profiles yet');
     const rail = document.querySelector('nav.nav') as HTMLElement;
-    for (const name of ['Profiles', 'Work items']) {
+    for (const name of ['Profiles', 'Work items', 'Usage']) {
       expect(within(rail).getByRole('link', { name }).querySelector('svg.ic')).not.toBeNull();
     }
   });

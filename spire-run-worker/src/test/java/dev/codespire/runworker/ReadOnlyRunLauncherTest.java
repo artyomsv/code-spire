@@ -52,21 +52,7 @@ class ReadOnlyRunLauncherTest {
     /** What the observer was told, in order. */
     private final List<String> observed = new ArrayList<>();
 
-    private final RunObserver observer = new RunObserver() {
-        @Override
-        public void event(dev.codespire.contract.event.RunEventRecord record) {
-        }
-
-        @Override
-        public void unitCreated(String unitId, RunNotes notes) {
-            observed.add("created");
-        }
-
-        @Override
-        public void unitReleased() {
-            observed.add("released");
-        }
-    };
+    private final RunObserver observer = new RecordingRunObserver(observed);
 
     @BeforeEach
     void fixture() {

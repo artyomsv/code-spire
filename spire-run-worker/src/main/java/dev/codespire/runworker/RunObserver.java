@@ -1,5 +1,6 @@
 package dev.codespire.runworker;
 
+import dev.codespire.contract.event.RunCredentialObserved;
 import dev.codespire.contract.event.RunEventRecord;
 
 /**
@@ -41,6 +42,12 @@ public interface RunObserver {
     /** The sandbox is gone: a teardown ran and returned. Never called when one was skipped or threw. */
     void unitReleased();
 
+    /**
+     * The model proxy saw the vendor's limit line for this run's credential. Called at most once, before the run's
+     * terminal result, and never for a run whose proxy logged no limit line. An implementation must not throw.
+     */
+    void credentialObserved(RunCredentialObserved observed);
+
     /** Ignores everything. For a caller that only wants the terminal result. */
     RunObserver IGNORING = new RunObserver() {
         @Override
@@ -55,6 +62,11 @@ public interface RunObserver {
 
         @Override
         public void unitReleased() {
+            // nothing
+        }
+
+        @Override
+        public void credentialObserved(RunCredentialObserved observed) {
             // nothing
         }
     };

@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.factory;
 
+import dev.codespire.contract.event.RunCredentialObserved;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.event.RunWorkArtifact;
 import dev.codespire.orchestrator.factory.RunResultSagaFixture.RecordingCharges;
@@ -183,6 +184,32 @@ class RunResultSagaTest {
         saga.on(failed);
 
         assertEquals(List.of(finished, failed), charges.charged);
+    }
+
+    @Test
+    void anObservationIsNeitherProjectedNorCharged() {
+        RecordingProjection projection = new RecordingProjection();
+        RecordingCharges charges = new RecordingCharges();
+        RunResultSaga saga = saga(projection, charges);
+        List<String> calls = new ArrayList<>();
+        saga.workItems = new dev.codespire.orchestrator.work.WorkItemRunBridge() {
+            @Override public boolean acceptsBinding(RunResult result) { calls.add("workItems.acceptsBinding"); return true; }
+            @Override public boolean accept(RunResult result) { calls.add("workItems.accept"); return false; }
+        };
+        saga.drafts = new dev.codespire.orchestrator.work.WorkDraftResults() {
+            @Override public boolean acceptsBinding(RunResult result) { calls.add("drafts.acceptsBinding"); return true; }
+            @Override public boolean accept(RunResult result) { calls.add("drafts.accept"); return false; }
+        };
+        saga.reviewRuns = new dev.codespire.orchestrator.review.run.ReviewRunBindings() {
+            @Override public boolean acceptsBinding(RunResult result) { calls.add("reviewRuns.acceptsBinding"); return true; }
+        };
+
+        saga.on(new RunCredentialObserved("TEST-run-1",
+                java.time.Instant.parse("1970-01-01T00:00:00Z"), Map.of("used-percent", 1.0)));
+
+        assertTrue(projection.applied.isEmpty());
+        assertTrue(charges.charged.isEmpty());
+        assertTrue(calls.isEmpty(), "no work, draft or review collaborator is reached: " + calls);
     }
 
     @Test

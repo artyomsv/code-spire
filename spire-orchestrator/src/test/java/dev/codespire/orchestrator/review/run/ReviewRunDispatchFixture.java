@@ -4,6 +4,8 @@ import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.review.HarnessReviewInputs;
 import dev.codespire.contract.review.ReviewRunBinding;
 import dev.codespire.contract.scm.RepoRef;
+import dev.codespire.orchestrator.caps.CapReachedException;
+import dev.codespire.orchestrator.caps.CapRefusal;
 import dev.codespire.orchestrator.factory.FactoryConfig;
 import dev.codespire.orchestrator.factory.FactoryRunProjection;
 import dev.codespire.orchestrator.factory.FixTargets;
@@ -11,6 +13,7 @@ import dev.codespire.orchestrator.factory.HarnessCredentialPool;
 import dev.codespire.orchestrator.factory.RunCredentials;
 import dev.codespire.orchestrator.factory.RunFunding;
 import dev.codespire.orchestrator.factory.RunLaunch;
+import dev.codespire.orchestrator.factory.SeatsRestingException;
 import dev.codespire.orchestrator.provider.ProviderRole;
 import dev.codespire.orchestrator.provider.ScmProvider;
 import dev.codespire.orchestrator.repository.RepositoryAccounts;
@@ -38,7 +41,8 @@ abstract class ReviewRunDispatchFixture {
             new RunFunding.Choice("TEST-harness", "TEST-model", null, false), "TEST-prompt", HarnessReviewInputs.NONE);
 
     String fundingRefusal;
-    dev.codespire.orchestrator.caps.CapRefusal fundingCap;
+    CapRefusal fundingCap;
+    java.time.Instant fundingResting;
     boolean rowAccepted = true;
     RunLaunch.Outcome launchOutcome = new RunLaunch.Dispatched();
     String destBranch = "TEST-main";
@@ -69,7 +73,9 @@ abstract class ReviewRunDispatchFixture {
             @Override
             public Funded fund(Choice choice) {
                 if (fundingRefusal != null) throw new IllegalStateException(fundingRefusal);
-                if (fundingCap != null) throw new dev.codespire.orchestrator.caps.CapReachedException(fundingCap);
+                if (fundingResting != null)
+                    throw new SeatsRestingException("codex", fundingResting);
+                if (fundingCap != null) throw new CapReachedException(fundingCap);
                 return new Funded(new HarnessCredentialPool.PoolMember(MEMBER, "TEST-pool", "TEST-type",
                         "https://example.invalid", "TEST-harness-key"), "TEST-harness-key", "TEST-image");
             }

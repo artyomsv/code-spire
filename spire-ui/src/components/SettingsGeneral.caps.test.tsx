@@ -2,6 +2,8 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import SettingsGeneral from './SettingsGeneral';
 import * as api from '../api';
+import * as usageApi from '../usageApi';
+import * as liveCache from '../liveCache';
 import * as diffLimitApi from '../reviewDiffLimitApi';
 import { queryWrapper } from '../test/queryWrapper';
 
@@ -74,6 +76,23 @@ describe('SettingsGeneral — Limits', () => {
         windowMinutes: 1440,
       }),
     );
+  });
+
+  it('invalidates the usage read after the caps are saved', async () => {
+    vi.spyOn(api, 'getCapSettings').mockResolvedValue({
+      maxChangedFiles: 500, maxDiffBytes: null, spendCapMillicents: null, callCap: null, windowMinutes: 1440,
+    });
+    vi.spyOn(api, 'setCapSettings').mockResolvedValue({
+      maxChangedFiles: 600, maxDiffBytes: null, spendCapMillicents: null, callCap: null, windowMinutes: 1440,
+    });
+    const invalidate = vi.spyOn(liveCache, 'invalidateLive').mockResolvedValue(undefined);
+    render(<SettingsGeneral />, { wrapper: queryWrapper() });
+    await screen.findByText('Limits');
+
+    fireEvent.change(fieldInput('Max changed files'), { target: { value: '600' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith(expect.anything(), usageApi.usageKey));
   });
 
   it('rejects an entered 0 without sending it', async () => {

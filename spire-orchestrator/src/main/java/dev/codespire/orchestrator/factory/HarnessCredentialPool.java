@@ -735,8 +735,8 @@ public class HarnessCredentialPool {
         }
         if (used) {
             try (PreparedStatement ps = c.prepareStatement("""
-                    UPDATE harness_credential SET api_key = NULL, account_ref = NULL, erased_at = now(), updated_at = now()
-                     WHERE id = ?
+                    UPDATE harness_credential SET api_key = NULL, account_ref = NULL, usage_observed_at = NULL, usage_numbers = NULL,
+                           erased_at = now(), updated_at = now() WHERE id = ?
                     """)) {
                 ps.setObject(1, id);
                 ps.executeUpdate();
