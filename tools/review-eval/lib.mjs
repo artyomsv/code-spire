@@ -73,19 +73,16 @@ export function candidateMatches(set, head, replayFindings, lines) {
 }
 
 const SEVERITIES = new Set(['BLOCKER', 'MAJOR', 'MINOR', 'INFO', 'NIT']);
-const INCOMPLETE_REVIEW = /could not|unable to|not (be )?completed|incomplete|blocked|failed to (read|run|access)/i;
+const MAY_NOT_HAVE_RUN = /could not|unable to|not (be )?completed|incomplete|blocked|failed to (read|run|access)/i;
 
 /**
- * Why an answer is not a completed review, or [] when it is. An empty findings array counts only when the summary
- * does not say the review could not be done: a blocked run must stay retryable, not score as a clean diff.
+ * Why an answer does not have the review contract's shape, or [] when it does. The shape only: free-form summary
+ * words never discard a paid answer (see needsOperatorCheck).
  */
 export function validateAnswer(answer) {
   if (answer === null || typeof answer !== 'object') return ['the answer is not a JSON object'];
   if (typeof answer.summary !== 'string') return ['the answer has no summary'];
   if (!Array.isArray(answer.findings)) return ['the answer has no findings array'];
-  if (answer.findings.length === 0 && INCOMPLETE_REVIEW.test(answer.summary)) {
-    return [`the summary says the review was not done: ${answer.summary.slice(0, 120)}`];
-  }
   const errors = [];
   answer.findings.forEach((finding, index) => {
     if (typeof finding?.path !== 'string' || finding.path.length === 0) errors.push(`finding ${index}: no path`);
@@ -94,6 +91,15 @@ export function validateAnswer(answer) {
     if (typeof finding?.message !== 'string' || finding.message.length === 0) errors.push(`finding ${index}: no message`);
   });
   return errors;
+}
+
+/**
+ * True for an empty answer whose summary may say the review was not done ("could not read", "blocked"). It may as
+ * well describe the reviewed code ("blocked requests are refused correctly"), so the answer is kept and a person
+ * decides: score.mjs skips the pull request until its check file is removed.
+ */
+export function needsOperatorCheck(answer) {
+  return answer.findings.length === 0 && MAY_NOT_HAVE_RUN.test(answer.summary);
 }
 
 /** Why a hand-written match file does not fit its replay, or [] when it does. */

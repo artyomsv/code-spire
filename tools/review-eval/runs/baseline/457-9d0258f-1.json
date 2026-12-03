@@ -1,0 +1,14 @@
+{
+  "summary": "The new per-comment conversation tracking misses existing terminal outcomes, allowing the responding indicator to remain stuck even after subsequent successful answers. Tests and build configuration were inspected without executing them.",
+  "findings": [
+    {
+      "path": "spire-ui/src/components/ConversationDecline.tsx",
+      "line": 60,
+      "endLine": 60,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "Only generated answers and declines end pending replies. If harness reply A produces FollowUpFailed or FollowUpRefused, then reply B is answered successfully, A remains in waiting forever. Previously, B's answer cleared the last-event-based indicator; now every subsequent answer leaves the conversation showing “responding…”. Capped replies recorded by ReplyDispatch have the same problem. Record the triggering comment ID on these terminal outcomes and include them in pending-reply matching, while ensuring cap-notice-only requests are not treated as outstanding answers.",
+      "suggestion": null
+    }
+  ]
+}

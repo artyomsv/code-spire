@@ -1,0 +1,23 @@
+{
+  "summary": "Two defects remain in reply completion: a failed history write permanently loses the decline, and a late decline can clear a newer reply's pending indicator. Tests and build configuration were reviewed without executing them.",
+  "findings": [
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/readmodel/AnsweringMarks.java",
+      "line": 76,
+      "endLine": 79,
+      "severity": "MAJOR",
+      "category": "ERROR_HANDLING",
+      "message": "write(REMOVE, reply) commits before recordEnding runs. If recording the decline fails, the outstanding row is already deleted; replay then removes zero rows and skips recording permanently. The review-level mark clears, but the conversation retains an unanswered AuthorReplied and can show 'responding' indefinitely. Insert the decline and remove its outstanding row in the same database transaction, rolling both back on failure.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-ui/src/components/ConversationDecline.tsx",
+      "line": 34,
+      "endLine": 36,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "The counter lets a decline end an unrelated reply. For events ordered as reply A, reply B, answer A, reply C, decline B, the answer resets the counter and B's decline then consumes C. The conversation hides 'responding' and displays 'Not answered' while C is still being answered. Persist and expose the triggering comment ID on conversation events, then remove only the matching pending reply for each answer or decline; retain positional handling for legacy events without IDs.",
+      "suggestion": null
+    }
+  ]
+}

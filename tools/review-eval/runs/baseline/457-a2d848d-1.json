@@ -1,0 +1,14 @@
+{
+  "summary": "The decline event reaches the orchestrator, but its handler does not distinguish outstanding replies or repeated deliveries, allowing an older decline to overwrite newer activity. Tests were reviewed without running builds or tests.",
+  "findings": [
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/pipeline/FollowUpDeclines.java",
+      "line": 29,
+      "endLine": 31,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "The handler ignores triggeringCommentId and unconditionally clears the review-wide answering flag. If reply B starts before reply A's decline arrives or is redelivered, A's decline hides B's ongoing response. Redelivery also appends another decline entry because appendEvent performs an unconditional INSERT. This violates .codespire's requirement that redelivery neither writes twice nor overwrites newer state. Track outstanding replies by their triggering comment, atomically finish only the matching reply and record its decline once, and retain answering while another reply remains outstanding.",
+      "suggestion": null
+    }
+  ]
+}

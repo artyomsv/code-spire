@@ -39,6 +39,10 @@ for (const file of readdirSync(runsDir).filter((entry) => REPLAY_FILE.test(entry
     console.log(`#${pr} ${shortHead} run ${run}: ${file} is not a completed review, not scored: ${invalid.join('; ')}`);
     continue;
   }
+  if (existsSync(join(runsDir, file.replace(/\.json$/, '.check')))) {
+    console.log(`#${pr} ${shortHead} run ${run}: an empty answer waits for a person (${file.replace(/\.json$/, '.check')}), not scored`);
+    continue;
+  }
   const { findings } = answer;
   const matchFile = join(runsDir, file.replace('.json', '.matches.json'));
   if (!existsSync(matchFile)) {

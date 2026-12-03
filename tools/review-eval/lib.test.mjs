@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   candidateMatches, extractJson, fillPrompt, headline, hunkTouches, issuesAtHead, labelFinding, meanRecall,
-  auditTranscript, isolatedEnvironment, reviewedHeads, scorePullRequest, touchedAfter, validateAnswer, validateMatches,
+  auditTranscript, isolatedEnvironment, needsOperatorCheck, reviewedHeads, scorePullRequest, touchedAfter, validateAnswer, validateMatches,
 } from './lib.mjs';
 
 test('a resolved finding whose lines changed is fixed', () => {
@@ -79,16 +79,30 @@ test("a pull request's recall counts an issue matched only at its own head", () 
   assert.equal(result.issues, 2);
 });
 
-test('a malformed or blocked answer is not a completed review, and a genuinely empty one is', () => {
+test('an answer is checked by its shape, never discarded for its summary words', () => {
   const finding = { path: 'src/A.java', line: 4, endLine: 4, severity: 'MAJOR', category: 'CORRECTNESS', message: 'TEST' };
   assert.deepEqual(validateAnswer({ summary: 'TEST one defect.', findings: [finding] }), []);
   assert.deepEqual(validateAnswer({ summary: 'No actionable defects identified.', findings: [] }), []);
+  assert.deepEqual(validateAnswer({
+    summary: 'The change correctly distinguishes an incomplete diff from clipped context. No actionable defects found.',
+    findings: [] }), [], 'a clean review that discusses incomplete diffs is kept');
+  assert.deepEqual(validateAnswer({ summary: 'Unauthorized requests are blocked correctly; no defects found.', findings: [] }), []);
+  assert.deepEqual(validateAnswer({ summary: 'The review could not be completed: commands were blocked.', findings: [] }), [],
+    'a refusal has the right shape too; a person decides (needsOperatorCheck)');
   assert.notDeepEqual(validateAnswer({ error: 'could not read the checkout' }), []);
   assert.notDeepEqual(validateAnswer({ summary: 'unable to review' }), []);
-  assert.notDeepEqual(validateAnswer({ summary: 'The review could not be completed: commands were blocked.', findings: [] }), []);
   assert.notDeepEqual(validateAnswer({ summary: 'TEST', findings: [{ ...finding, line: 'x' }] }), []);
   assert.notDeepEqual(validateAnswer({ summary: 'TEST', findings: [{ ...finding, severity: 'HUGE' }] }), []);
   assert.notDeepEqual(validateAnswer({ summary: 'TEST', findings: [{ ...finding, path: '' }] }), []);
+});
+
+test('an empty answer that may describe a refusal goes to a person, a clean or non-empty one does not', () => {
+  const finding = { path: 'src/A.java', line: 4, severity: 'MAJOR', message: 'TEST' };
+  assert.equal(needsOperatorCheck({ summary: 'The review could not be completed: commands were blocked.', findings: [] }), true);
+  assert.equal(needsOperatorCheck({ summary: 'Unauthorized requests are blocked correctly; no defects found.', findings: [] }), true,
+    'ambiguous wording is checked by a person, not discarded');
+  assert.equal(needsOperatorCheck({ summary: 'No actionable defects identified.', findings: [] }), false);
+  assert.equal(needsOperatorCheck({ summary: 'Requests are blocked when unauthorized; one defect.', findings: [finding] }), false);
 });
 
 test('match files are checked against the replay before anything is credited', () => {

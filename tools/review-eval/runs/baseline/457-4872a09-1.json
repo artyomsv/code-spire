@@ -1,0 +1,14 @@
+{
+  "summary": "The per-comment tracking introduces a dashboard regression: failed or refused replies can remain pending permanently, even after subsequent replies succeed. Tests and build configuration were reviewed without executing them.",
+  "findings": [
+    {
+      "path": "spire-ui/src/components/ConversationDecline.tsx",
+      "line": 56,
+      "endLine": 57,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "Only generated answers and declines end pending replies, but harness replies also terminate through FollowUpFailed or FollowUpRefused. In a finding thread where reply A fails and a later reply B succeeds, A now remains in waiting forever, so the conversation keeps showing “responding…” although the backend has cleared both marks. Previously, B's answer cleared the indicator. Persist the triggering comment ID on failure/refusal events and include those events in threadEventsOf and the matching terminal-event handling.",
+      "suggestion": null
+    }
+  ]
+}

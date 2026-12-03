@@ -44,9 +44,11 @@ node tools/review-eval/score.mjs --tag baseline
   token), no gh sign-in and no git credentials, so it reviews like the product and cannot post.
 - **What counts as done.** The transcript is kept beside the answer (`.log`, not committed). A head whose agent
   ran a command outside its checkout or inputs, or named the operator's projects, the answer set or the
-  operator's own agent setup, records nothing (`auditTranscript`). So does an answer that is not a completed
-  review: no findings array, a bad finding, or an empty array whose summary says the review was not done
-  (`validateAnswer`). Such a head stays retryable.
+  operator's own agent setup, records nothing (`auditTranscript`). So does an answer without the review
+  contract's shape: no summary, no findings array, or a bad finding (`validateAnswer`). Such a head stays
+  retryable. Summary words never discard a paid answer: an empty answer whose summary may say the review was not
+  done ("could not", "blocked") is kept with a `.check` file beside it (`needsOperatorCheck`). `score.mjs` skips
+  that head until a person reads it and deletes the `.check` file to keep it, or deletes both to replay it.
 - The replay's `context.md` holds the pull request's title and body only, the same for every prompt version.
 - `prompt.txt` is the default first-review harness prompt. `ReviewEvalPromptFileTest` fails in CI when it no
   longer matches the Java that composes it; replace the file with the expected text from that failure.

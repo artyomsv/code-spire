@@ -8,7 +8,7 @@
 // no evaluation set to read. The agent runs isolated from the operator's own setup (isolatedEnvironment): its own
 // Codex home holding only a copy of the sign-in with the refresh token removed (as Code Spire does for seats, so a
 // renewal can never rotate the operator's own sign-in), an empty gh config and an empty git config. Its transcript
-// is audited (auditTranscript) and its answer checked (validateAnswer); a failing head records nothing and stays
+// is audited (auditTranscript) and its answer checked (validateAnswer, shape only); a failing head records nothing and stays
 // retryable. It never posts to a pull request.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -16,7 +16,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { restrictedCheckout } from './checkout.mjs';
-import { auditTranscript, extractJson, fillPrompt, isolatedEnvironment, validateAnswer } from './lib.mjs';
+import { auditTranscript, extractJson, fillPrompt, isolatedEnvironment, needsOperatorCheck, validateAnswer } from './lib.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SHORT_SHA = 7;
@@ -124,6 +124,12 @@ try {
     }
     writeFileSync(outputOf(head), `${JSON.stringify(answer, null, 2)}\n`);
     console.log(`#${pr} ${short} run ${run}: ${answer.findings.length} findings`);
+    if (needsOperatorCheck(answer)) {
+      // Kept, never discarded for its wording; score.mjs waits until a person removes this file (or both, to retry).
+      writeFileSync(outputOf(head).replace(/\.json$/, '.check'), `${answer.summary}\n`);
+      console.error(`REPLAY-CHECK #${pr} ${short} run ${run}: empty answer whose summary may be a refusal; read it, then `
+        + `delete ${outputOf(head).replace(/\.json$/, '.check')} to keep it, or both files to replay the head.`);
+    }
   }
   rmSync(work, { recursive: true, force: true });
 } catch (error) {
