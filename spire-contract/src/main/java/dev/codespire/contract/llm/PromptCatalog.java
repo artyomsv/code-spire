@@ -28,7 +28,7 @@ public final class PromptCatalog {
                   "line": <line number on the NEW side as shown in the diff>,
                   "endLine": <same as line for single-line findings>,
                   "severity": "BLOCKER|MAJOR|MINOR|INFO|NIT",
-                  "category": "NAMING|ERROR_HANDLING|TEST_COVERAGE|PERFORMANCE|SECURITY|CORRECTNESS|STYLE|DOCS|COMPLEXITY|RULES|OTHER",
+                  "category": "NAMING|ERROR_HANDLING|TEST_COVERAGE|PERFORMANCE|SECURITY|CORRECTNESS|STYLE|DOCS|COMPLEXITY|OTHER",
                   "message": "what is wrong and why it matters",
                   "suggestion": "replacement code, or null"
                 }
