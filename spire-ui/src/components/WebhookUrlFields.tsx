@@ -1,6 +1,6 @@
 import type { WebhookRepoView } from '../api';
 import CopyField from './CopyField';
-import { webhookPath, webhookUrl } from './SettingsWebhookRepos';
+import { webhookPath, webhookUrl } from './webhookUrls';
 
 /**
  * The payload URL two ways: whole, on this dashboard's address, and as the path alone for a forge

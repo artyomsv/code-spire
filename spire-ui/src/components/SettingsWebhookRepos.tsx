@@ -17,6 +17,7 @@ import ServingCell from './ServingCell';
 import Tooltip from './Tooltip';
 import WebhookSetupChecklist from './WebhookSetupChecklist';
 import WebhookUrlFields from './WebhookUrlFields';
+import { webhookPath } from './webhookUrls';
 import { useEditDeepLink } from '../hooks/useEditDeepLink';
 import { useServingAccounts } from '../hooks/useServingAccounts';
 import { invalidateLive } from '../liveCache';
@@ -31,23 +32,6 @@ const scopeLabel = (s: WebhookScope) => SCOPES.find((x) => x.value === s)?.label
 /** Cell types, hoisted: they close over nothing and were rebuilt for every cell of every row. */
 const CELL_SUB = { fontSize: 12, color: 'var(--text-2)' } as const;
 const CELL_TARGET = { fontSize: 12.5 } as const;
-
-/** The gateway path a delivery is routed on. Prefix with the public webhook base to build the payload URL. */
-export function webhookPath(w: Pick<WebhookRepoView, 'providerType' | 'webhookKey'>): string {
-  return `/webhooks/${w.providerType}/${w.webhookKey}`;
-}
-
-/**
- * The full payload URL on this dashboard's own address. The dashboard reverse-proxies /webhooks to
- * the gateway (deploy/README.md), so its origin is the webhook base unless forges reach the product
- * on another address, such as a tunnel; the path alone stays on offer for that case.
- */
-export function webhookUrl(
-  w: Pick<WebhookRepoView, 'providerType' | 'webhookKey'>,
-  origin: string = window.location.origin,
-): string {
-  return `${origin.replace(/\/+$/, '')}${webhookPath(w)}`;
-}
 
 /** One array while nothing is read, so the deep link's effect does not re-run on every render. */
 const NO_HOOKS: WebhookRepoView[] = [];
