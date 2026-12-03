@@ -59,4 +59,18 @@ class SeatLimitResetTest {
                 "retry-after", 30.0)));
         assertNull(of(Map.of()));
     }
+
+    @Test
+    void anExtremeValueGivesNoTimeAndNeverThrows() {
+        assertNull(of(Map.of("x-codex-primary-used-percent", 100.0,
+                "x-codex-primary-reset-after-seconds", 999999999999.0, "retry-after", 999999999999.0)));
+        assertNull(of(Map.of("retry-after-ms", 1e300, "retry-after", Double.MAX_VALUE)));
+        assertNull(of(Map.of("x-codex-secondary-used-percent", 100.0,
+                "x-codex-secondary-reset-at", Double.MAX_VALUE, "retry-after", Double.NaN)));
+    }
+
+    @Test
+    void anExtremeValueFallsThroughToTheNextSource() {
+        assertEquals(Instant.ofEpochSecond(1030), of(Map.of("retry-after-ms", 1e300, "retry-after", 30.0)));
+    }
 }

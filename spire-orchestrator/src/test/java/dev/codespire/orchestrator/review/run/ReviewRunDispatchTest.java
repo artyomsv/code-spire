@@ -63,6 +63,20 @@ class ReviewRunDispatchTest extends ReviewRunDispatchFixture {
         assertTrue(rows.isEmpty(), "a refusal writes no row");
     }
 
+    /** Every seat rests: the note carries the time the first returns, and no row is written (2026-12-03). */
+    @Test
+    void restingSeatsRefuseTheDispatchWithTheSentence() {
+        java.time.Instant back = java.time.Instant.parse("2026-12-03T10:00:00Z");
+        fundingResting = back;
+
+        ReviewRunDispatch.Outcome outcome = dispatch().dispatch(REQUEST);
+
+        assertEquals(new ReviewRunDispatch.Refused(
+                new dev.codespire.orchestrator.factory.SeatsRestingException("codex", back).runRefusal()), outcome);
+        assertTrue(rows.isEmpty(), "a refusal writes no row");
+        assertTrue(reviewLane.isEmpty() && buildLane.isEmpty(), "and sends nothing");
+    }
+
     /** The id is deterministic, so a redelivered dispatch matches the row the first one wrote and sends nothing. */
     @Test
     void aCallAlreadyQueuedIsNotSentAgain() {

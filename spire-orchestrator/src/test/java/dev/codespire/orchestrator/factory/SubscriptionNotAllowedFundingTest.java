@@ -32,6 +32,11 @@ class SubscriptionNotAllowedFundingTest {
             }
 
             @Override
+            public PoolHealth seatHealth(String harness) {
+                return new PoolHealth(0, 0, 0, null);
+            }
+
+            @Override
             public Selection select(Optional<String> keyKind) {
                 throw new AssertionError("a subscription choice never asks for a key");
             }

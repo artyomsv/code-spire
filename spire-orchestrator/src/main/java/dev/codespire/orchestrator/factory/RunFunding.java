@@ -91,7 +91,14 @@ public class RunFunding {
     }
 
     private HarnessCredentialPool.PoolMember pickSeat(String harness) {
-        return pool.selectSubscription(harness).orElseThrow(() -> new IllegalStateException("subscription_unavailable"));
+        return pool.selectSubscription(harness).orElseThrow(() -> noSeat(harness));
+    }
+
+    /** Resting seats are refused with the time they return; never a key in their place. */
+    private IllegalStateException noSeat(String harness) {
+        PoolHealth seats = pool.seatHealth(harness);
+        if (seats.returnsAt() != null) return new SeatsRestingException(harness, seats.returnsAt());
+        return new IllegalStateException("subscription_unavailable");
     }
 
     /** A key of the harness's own vendor: another vendor's key would be refused by its endpoint. */

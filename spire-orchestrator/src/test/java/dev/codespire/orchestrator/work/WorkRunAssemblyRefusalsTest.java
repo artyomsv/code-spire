@@ -28,6 +28,11 @@ class WorkRunAssemblyRefusalsTest {
 
     /** Each cap keeps its own token on the item, so the page names the field to raise (2026-12-02). */
     @Test
+    void subscriptionRestingIsNamed() {
+        assertEquals("subscription_resting", reason("subscription_resting"));
+    }
+
+    @Test
     void bothCapTokensAreKept() {
         assertEquals("deployment_call_cap_reached", WorkRunAssemblyRefusals.reasonOf(
                 new dev.codespire.orchestrator.caps.CapReachedException(

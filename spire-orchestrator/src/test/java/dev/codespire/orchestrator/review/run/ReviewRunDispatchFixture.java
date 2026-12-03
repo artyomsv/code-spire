@@ -39,6 +39,7 @@ abstract class ReviewRunDispatchFixture {
 
     String fundingRefusal;
     dev.codespire.orchestrator.caps.CapRefusal fundingCap;
+    java.time.Instant fundingResting;
     boolean rowAccepted = true;
     RunLaunch.Outcome launchOutcome = new RunLaunch.Dispatched();
     String destBranch = "TEST-main";
@@ -69,6 +70,8 @@ abstract class ReviewRunDispatchFixture {
             @Override
             public Funded fund(Choice choice) {
                 if (fundingRefusal != null) throw new IllegalStateException(fundingRefusal);
+                if (fundingResting != null)
+                    throw new dev.codespire.orchestrator.factory.SeatsRestingException("codex", fundingResting);
                 if (fundingCap != null) throw new dev.codespire.orchestrator.caps.CapReachedException(fundingCap);
                 return new Funded(new HarnessCredentialPool.PoolMember(MEMBER, "TEST-pool", "TEST-type",
                         "https://example.invalid", "TEST-harness-key"), "TEST-harness-key", "TEST-image");

@@ -19,7 +19,6 @@ import static dev.codespire.orchestrator.factory.RunResultSagaFixture.saga;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** A 429 rests a seat until its vendor's reset (seat limits, Task 6); the pool and the run row are fakes. */
 class RunCredentialSeatRestTest {
@@ -32,6 +31,7 @@ class RunCredentialSeatRestTest {
     private static final class FakePool extends HarnessCredentialPool {
         String authMode = "SUBSCRIPTION";
         boolean failOnRecord;
+        boolean failOnRest;
         final List<Instant> rested = new ArrayList<>();
         int restCalls;
         int recordCalls;
@@ -60,6 +60,9 @@ class RunCredentialSeatRestTest {
         @Override
         public boolean markRateLimited(UUID id, Instant until) {
             restCalls++;
+            if (failOnRest) {
+                throw new IllegalStateException("TEST-pool-fault");
+            }
             rested.add(until);
             return true;
         }
@@ -151,7 +154,7 @@ class RunCredentialSeatRestTest {
 
         feedback(projectionNaming(SEAT), pool).observed(observation());
 
-        assertTrue(pool.recordCalls == 1);
+        assertEquals(1, pool.recordCalls);
     }
 
     @Test
@@ -167,5 +170,25 @@ class RunCredentialSeatRestTest {
         saga.on(limited());
 
         assertEquals(List.of(OBSERVED.plusSeconds(60)), pool.rested);
+    }
+
+    @Test
+    void aFaultWhileRestingIsSwallowed() {
+        FakePool pool = new FakePool();
+        pool.failOnRest = true;
+
+        feedback(projectionNaming(SEAT), pool).reactTo(limited());
+
+        assertEquals(1, pool.restCalls);
+    }
+
+    @Test
+    void anUnknownAuthModeRestsNothing() {
+        FakePool pool = new FakePool();
+        pool.authMode = null;
+
+        feedback(projectionNaming(SEAT), pool).reactTo(limited());
+
+        assertEquals(0, pool.restCalls);
     }
 }
