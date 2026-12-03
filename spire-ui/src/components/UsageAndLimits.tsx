@@ -80,7 +80,7 @@ export default function UsageAndLimits() {
             </button>
           </div>
         </div>
-        {error && <div className="modal-msg modal-err" role="alert">{error}</div>}
+        {error && <div className="modal-msg modal-error" role="alert">{error}</div>}
         {!usage && !error && <p className="prov-note" aria-busy="true">Loading…</p>}
       </div>
 
