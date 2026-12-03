@@ -3111,7 +3111,10 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   variables, at most 2,000 characters (refused on save). The orchestrator resolves them per repository
   (`WorkerPromptTemplates.lensAdditions`) and sends them on `GenerateReview` as the new last component
   `lensAdditions` (null when there are none) for the API path; the renderer and the diff budget count them. On a
-  harness the orchestrator composes them into the prompt. No additions leave every prompt byte-identical to 2a.
+  harness the orchestrator composes them into the prompt. Each addition sits under a locked line saying it only adds
+  checks (an instruction to the model, not a guarantee). The Review page's locked text and preview show the edited
+  scope's additions, and the editor stops at 2,000 characters. No additions leave every prompt byte-identical to 2a.
 
   Upgrading: no migration (`prompt_template.kind` has no CHECK). Roll in any order: an older worker ignores the new
-  command member, and a newer worker reads a missing one as none.
+  command member, and a newer worker reads a missing one as none. The first half is not run by any test
+  (docs/UNVERIFIED.md, "Lens additions reach a review").

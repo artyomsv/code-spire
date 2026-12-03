@@ -4,12 +4,12 @@ import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { AlertTriangle, ArrowLeft, FileText } from 'lucide-react';
 import { acceptPromptDefault, fetchPrompt, GLOBAL_SCOPE, promptKey, promptsKey, resetPrompt, savePrompt, type PromptView } from '../api';
 import { updateLive, writeLive } from '../liveCache';
-import AutoTextarea from './AutoTextarea';
 import PromptDriftBanner, { type PromptDrift } from './PromptDriftBanner';
 import ProvenanceLine from './PromptProvenance';
 import PromptSamplePicker from './PromptSamplePicker';
 import ResetPromptButton from './ResetPromptButton';
 import { isLensAddition, KIND_LABELS } from './promptKinds';
+import { LENS_ADDITION_MAX_CHARS, LensAdditionFields, TemplateFields } from './PromptTextFields';
 
 function driftOf(v: PromptView): PromptDrift {
   return {
@@ -226,59 +226,20 @@ function PromptEditor({ initial }: { initial: PromptView }) {
           />
         )}
 
-        {lens && (
-          <div className="ctx-preview-item">
-            <div className="ctx-preview-title">The built-in lens (locked, always included)</div>
-            <pre className="ctx-preview-body">{initial.lockedSuffixPreview}</pre>
-          </div>
-        )}
-
-        <label className="field">
-          <span>{lens ? 'Lines added to this lens' : 'Instructions (system)'}</span>
-          <AutoTextarea value={system} onChange={(e) => setSystem(e.target.value)} rows={4} disabled={busy !== null} />
-          <small className="field-hint">
-            {lens
-              ? 'One check per line, for example "- Every new endpoint logs who called it." Added under the lens above; at most 2000 characters.'
-              : 'Persona and instructions — variables may only appear in the body.'}
-          </small>
-        </label>
-
-        {!lens && (
-          <>
-            <label className="field">
-              <span>Body</span>
-              <AutoTextarea
-                ref={bodyRef}
-                className="mono"
-                value={body}
-                onChange={(e) => setBody(e.target.value)}
-                rows={10}
-                disabled={busy !== null}
-              />
-            </label>
-
-            <div className="chips">
-              {initial.palette.map((v) => (
-                <button
-                  key={v.name}
-                  type="button"
-                  className="chip"
-                  onClick={() => insertVariable(v.name)}
-                  disabled={busy !== null}
-                  title={v.description}
-                >
-                  {`{{${v.name}}}`}
-                  {v.required && <span className="n">required</span>}
-                  {v.fenced && <span className="n">fenced</span>}
-                </button>
-              ))}
-            </div>
-
-            <div className="ctx-preview-item">
-              <div className="ctx-preview-title">Always appended to the system instructions (locked)</div>
-              <pre className="ctx-preview-body">{initial.lockedSuffixPreview}</pre>
-            </div>
-          </>
+        {lens ? (
+          <LensAdditionFields locked={initial.lockedSuffixPreview} value={system} onChange={setSystem} disabled={busy !== null} />
+        ) : (
+          <TemplateFields
+            system={system}
+            onSystemChange={setSystem}
+            body={body}
+            onBodyChange={setBody}
+            bodyRef={bodyRef}
+            palette={initial.palette}
+            onInsert={insertVariable}
+            locked={initial.lockedSuffixPreview}
+            disabled={busy !== null}
+          />
         )}
 
         {missingRequired.length > 0 && (
@@ -299,7 +260,7 @@ function PromptEditor({ initial }: { initial: PromptView }) {
           <button
             type="button"
             className="btn"
-            disabled={busy !== null || missingRequired.length > 0}
+            disabled={busy !== null || missingRequired.length > 0 || (lens && system.length > LENS_ADDITION_MAX_CHARS)}
             onClick={() => void onSave()}
           >
             {busy === 'save' ? 'Saving…' : 'Save'}

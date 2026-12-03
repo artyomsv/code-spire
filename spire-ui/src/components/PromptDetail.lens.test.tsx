@@ -64,4 +64,18 @@ describe('a lens addition', () => {
 
     await waitFor(() => expect(save).toHaveBeenCalledWith('lens-rules', '- TEST check', '', '*'));
   });
+
+  it('stops Save above 2000 characters and allows exactly 2000', async () => {
+    renderLens();
+    const field = await screen.findByLabelText(/^Lines added to this lens/);
+
+    expect(field).toHaveAttribute('maxLength', '2000');
+    fireEvent.change(field, { target: { value: 'x'.repeat(2001) } });
+    expect(screen.getByRole('alert')).toHaveTextContent('A lens addition is at most 2000 characters.');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+
+    fireEvent.change(field, { target: { value: 'x'.repeat(2000) } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
 });
