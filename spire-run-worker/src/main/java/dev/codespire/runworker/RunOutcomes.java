@@ -70,11 +70,6 @@ final class RunOutcomes {
             return agentFailure(launch, new Blame(terminal.cause().orElseThrow().name(), terminal.detail()), observed)
                     .withUsage(usageOf(launch.adapter(), summary));
         }
-        Optional<ModelProxyResults.Explained> mutated = ModelProxyResults.explain(observed.modelProxy(),
-                launch.modelCallPaths(), "");
-        if (mutated.isPresent()) {
-            return failure(launch.command(), mutated.orElseThrow().cause().name(), mutated.orElseThrow().detail());
-        }
         return new RunResult.RunFinished(launch.command().runId(), outcome.pushedRef().orElse(null),
                 outcome.changedPaths(), outcome.blocked(), usageOf(launch.adapter(), summary), false, List.of());
     }
