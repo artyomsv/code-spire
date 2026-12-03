@@ -24,6 +24,19 @@ class PromptRendererTest {
         assertTrue(r.prompt().system().contains("\"findings\""), "locked output contract");
     }
 
+    /**
+     * A stored repository override replaces the whole persona, old wording included. The lens bases
+     * are locked text, so they still reach the model, after the override and before the suffix.
+     */
+    @Test
+    void aRepositoryOverrideStillGetsTheLensBases() {
+        PromptTemplate t = new PromptTemplate(PromptKind.REVIEW, "TEST-persona: precision over recall.", "{{diff}}");
+        String system = PromptRenderer.render(t, Map.of("diff", "@@")).prompt().system();
+        assertTrue(system.startsWith("TEST-persona"), system);
+        assertTrue(system.contains(PromptCatalog.reviewLenses()), "the lens bases");
+        assertTrue(system.endsWith(PromptCatalog.lockedSystemSuffix(PromptKind.REVIEW)), "the suffix stays last");
+    }
+
     @Test
     void neutralizesFenceBreakoutInsideUntrustedValue() {
         PromptTemplate t = new PromptTemplate(PromptKind.REVIEW, "persona", "{{diff}}");

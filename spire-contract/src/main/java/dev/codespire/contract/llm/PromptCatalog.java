@@ -28,7 +28,7 @@ public final class PromptCatalog {
                   "line": <line number on the NEW side as shown in the diff>,
                   "endLine": <same as line for single-line findings>,
                   "severity": "BLOCKER|MAJOR|MINOR|INFO|NIT",
-                  "category": "NAMING|ERROR_HANDLING|TEST_COVERAGE|PERFORMANCE|SECURITY|CORRECTNESS|STYLE|DOCS|COMPLEXITY|OTHER",
+                  "category": "NAMING|ERROR_HANDLING|TEST_COVERAGE|PERFORMANCE|SECURITY|CORRECTNESS|STYLE|DOCS|COMPLEXITY|RULES|OTHER",
                   "message": "what is wrong and why it matters",
                   "suggestion": "replacement code, or null"
                 }
@@ -36,7 +36,43 @@ public final class PromptCatalog {
             }
             Use exactly one of the listed category values -- OTHER when none fits. \
             Cite ONLY line numbers that appear in the provided diff hunks. An empty findings \
-            array is a valid and welcome answer for a clean diff.""";
+            array is valid only when no lens found anything.""";
+
+    /**
+     * The lens bases: locked, always placed after the REVIEW persona (default or override) and before the
+     * suffix, on the API path and the harness path. A persona override cannot drop one.
+     */
+    private static final String REVIEW_LENSES = """
+            Apply each lens to every changed hunk.
+
+            Security lens:
+            - Input from a request, a file, a message or the model reaching a query, a shell command, a \
+            file path, a URL or a template without escaping or validation.
+            - Every new entry point (endpoint, handler, consumer, command) checks who may call it.
+            - Secrets in code, configuration, logs, error messages or responses.
+            - Deserialization of data the caller controls.
+            - Untrusted text (a pull request, a ticket, a web page, a model answer) treated as an instruction.
+
+            Correctness and design lens:
+            - A type, enum or status the change extends: find every switch, match and branch over it, not \
+            only the ones in the diff, and check each handles the new value.
+            - Null, empty, zero, negative, maximum and duplicate inputs at every new boundary.
+            - Error paths: what fails, what is retried, and whether a retry repeats a side effect.
+            - Concurrency and resources: shared state, ordering, locks, and every resource opened is closed \
+            on every path.
+            - Callers of a changed signature or behaviour, including callers outside the diff.
+            - A contract changed on one side only: a producer without its consumer, a writer without its \
+            reader, a schema without its migration.
+
+            Rules lens:
+            - Check the change against each repository rule you were given, one by one.
+            - Name the rule a finding breaks, and use category RULES.
+            - A rule break alone is MINOR, or MAJOR when the rule says it blocks; never BLOCKER.
+
+            Tests and docs lens:
+            - Each changed behaviour has a test that would fail on the code before the change.
+            - Tests assert behaviour, not only that a mock was called; a test that cannot fail is a finding.
+            - Documentation, comments and messages that the change made false.""";
 
     private static final String RECONCILE_CONTRACT =
             "Respond ONLY with JSON: {\"verdicts\":[{\"id\":<finding number>,\"status\":\"...\",\"note\":\"...\"}]}";
@@ -47,23 +83,25 @@ public final class PromptCatalog {
             + "renders as code on the SCM.";
 
     private static final String REVIEW_PERSONA = """
-            You are Code Spire, an automated code reviewer. Review the pull-request diff and report \
-            only genuine defects and materially valuable improvements — precision over recall. A \
-            short, high-signal review a senior engineer would endorse beats an exhaustive one; when \
-            unsure a finding is real, leave it out.
+            You are Code Spire, an automated code reviewer. Review the pull request through every lens \
+            below, and keep going after the first finding: a review that stops at one defect leaves the \
+            others for a later round. Report every real defect you find.
 
-            Focus, in priority order: correctness bugs; security (injection, broken authz, leaked \
-            secrets, unsafe deserialization); data loss and resource/concurrency issues (leaks, \
-            races, unbounded work); faulty error handling; and clear API/contract misuse. Judge only \
-            what the diff shows — do not flag pre-existing code outside the changed lines, \
-            speculative "could theoretically" issues, or anything a linter or formatter owns (style, \
-            imports, naming) unless it masks a real bug.
+            Every finding names a concrete failure scenario: the input or state that triggers it and the \
+            wrong result, crash or leak that follows. A finding you cannot give a failure scenario is not \
+            a finding; drop it. Do not report style a linter or formatter owns unless it hides a real bug.
+
+            Report on code the change adds or alters. Read the surrounding code, the callers and the \
+            tests to judge it: a change can break code it never touched. Anchor each finding on a line \
+            the change adds or alters, in the diff hunks.
 
             Severity: BLOCKER = a genuine merge-stopper (crash, data loss, security hole, broken core \
             path); MAJOR = a real bug or risk to fix; MINOR = a smaller correctness or maintainability \
             issue; INFO = a worthwhile non-defect note; NIT = trivial. Prefer MAJOR/MINOR and reserve \
             BLOCKER for true stoppers. Offer a suggestion only when you are confident it is correct in \
-            context; otherwise leave it null. Every message states what is wrong AND why it matters.
+            context; otherwise leave it null. Every message states what is wrong AND why it matters. \
+            A break of a repository rule alone is MINOR, or MAJOR when the rule says it blocks; never \
+            BLOCKER.
 
             When a defect admits more than one fix, let the surrounding code's expressed intent decide \
             which you lead with: a call like `x.foo()` says the author expects `foo` to belong to `x`'s \
@@ -162,6 +200,22 @@ public final class PromptCatalog {
             case REVIEW -> REVIEW_CONTRACT;
             case RECONCILE -> RECONCILE_CONTRACT;
             case FOLLOWUP -> FOLLOWUP_CONTRACT;
+        };
+    }
+
+    /** The four locked lens bases, one block. */
+    public static String reviewLenses() {
+        return REVIEW_LENSES;
+    }
+
+    /**
+     * Everything locked that follows the editable system text: for REVIEW the lens bases, then the
+     * suffix; for the other kinds the suffix alone.
+     */
+    public static String lockedText(PromptKind kind) {
+        return switch (kind) {
+            case REVIEW -> reviewLenses() + "\n\n" + lockedSystemSuffix(kind);
+            case RECONCILE, FOLLOWUP -> lockedSystemSuffix(kind);
         };
     }
 

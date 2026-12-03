@@ -53,6 +53,19 @@ class FindingsParserTest {
         assertEquals(FindingCategory.NAMING, result.findings().getFirst().category());
     }
 
+    /** The rules lens asks for RULES; models write labels in lower case. */
+    @Test
+    void parsesTheRulesCategory() {
+        ReviewResult result = parse("""
+                { "summary": "s",
+                  "findings": [
+                    { "path": "src/App.java", "line": 3, "severity": "MINOR",
+                      "category": "rules", "message": "m", "suggestion": null }
+                  ] }
+                """, USAGE);
+        assertEquals(FindingCategory.RULES, result.findings().getFirst().category());
+    }
+
     /**
      * A model that omits the field, or invents an eleventh label, leaves the category UNKNOWN —
      * never {@code OTHER}. {@code OTHER} is an answer the model gave; an unparseable label means

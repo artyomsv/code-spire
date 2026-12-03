@@ -11,8 +11,8 @@ import java.util.Locale;
  * anyone would recognise as theirs. "The team dismissed 40 MINORs" is not actionable; "the team
  * dismisses naming findings in test files" is.
  *
- * <p>{@link #OTHER} exists so the model always has a valid answer and never has to invent an
- * eleventh label.
+ * <p>{@link #OTHER} exists so the model always has a valid answer and never has to invent a
+ * twelfth label.
  */
 public enum FindingCategory {
 
@@ -25,6 +25,7 @@ public enum FindingCategory {
     STYLE,
     DOCS,
     COMPLEXITY,
+    RULES,
     OTHER;
 
     /**
