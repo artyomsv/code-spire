@@ -1,0 +1,65 @@
+{
+  "pr": 462,
+  "baseRefName": "master",
+  "base": "05ffff7ce3079161d73caa4ef168ceffddf540d9",
+  "firstReviewedHead": "de65e8acfe76dc00a3a9e45515fc3042505a45d8",
+  "mergedHead": "1b4a53c1a90125f4dcd57e56d8beba209c2e5c48",
+  "findings": [
+    {
+      "id": "F1",
+      "bot": "mole",
+      "path": "spire-run-worker/src/main/java/dev/codespire/runworker/RunLauncher.java",
+      "line": 224,
+      "severity": "MINOR",
+      "title": "MINOR Repository rule: a change must not make a file that is already over its limit any longer. `RunLauncher` was 514 lines (limit 300) and this PR takes it to 516, adding the `Launch` field and Javadoc and reworking the signatures. The PR description acknowledges this but does not split the class, so the rule is still broken and the file keeps growing.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/462#discussion_r4738182088"
+    },
+    {
+      "id": "F2",
+      "bot": "mole",
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/ProxyRecords.java",
+      "line": 60,
+      "severity": "MAJOR",
+      "title": "MAJOR The 404 check is self-contradictory: `getCode() == 404 && getCode() != 404` is always false. A missing proxy pod (after cancel, eviction or destroy) therefore never returns the documented empty record and always throws `RuntimeCallFailedException`. `egressOf`/`modelProxyOf` then fail on exactly the case the class Javadoc says is not a failure, and `aMissingProxyPodIsNoRecord` and `afterCancelThereIsNoRecordAndNoError` would fail.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/462#discussion_r4738784024"
+    },
+    {
+      "id": "F3",
+      "bot": "beaver",
+      "path": "spire-run-worker/src/main/java/dev/codespire/runworker/RunLauncher.java",
+      "line": 449,
+      "severity": "LOW",
+      "title": "Keep RunLauncher from growing: it and two of its methods are over the limits and grew in this PR",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/462#discussion_r4746621559"
+    }
+  ],
+  "issues": [
+    {
+      "id": "I1",
+      "class": "rules",
+      "summary": "MINOR Repository rule: a change must not make a file that is already over its limit any longer....",
+      "findingIds": [
+        "F1"
+      ]
+    },
+    {
+      "id": "I2",
+      "class": "correctness",
+      "summary": "MAJOR The 404 check is self-contradictory: `getCode() == 404 && getCode() != 404` is always false. A...",
+      "findingIds": [
+        "F2"
+      ]
+    },
+    {
+      "id": "I3",
+      "class": "rules",
+      "summary": "Keep RunLauncher from growing: it and two of its methods are over the limits and grew in this PR",
+      "findingIds": [
+        "F3"
+      ]
+    }
+  ]
+}

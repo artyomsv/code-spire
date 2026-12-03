@@ -1,0 +1,58 @@
+{
+  "pr": 486,
+  "baseRefName": "master",
+  "base": "856df49ad8e9ccc81bdca09cb5b39e35dac3131d",
+  "firstReviewedHead": "8c133b8ebd831a43c2b2874d9a67784e951befbe",
+  "mergedHead": "4db282090cdd069c9eb91d1c514964e2119648ba",
+  "findings": [
+    {
+      "id": "F1",
+      "bot": "mole",
+      "path": "spire-ui/src/components/SettingsWebhookRepos.tsx",
+      "line": 49,
+      "severity": "MINOR",
+      "title": "MINOR The dashboard origin is not always a webhook endpoint: spire-ui/vite.config.ts proxies only /gw, /wk and /api, and both npm run dev and docker-compose.dev.yml serve the dashboard through Vite. Copying this new Payload URL in either development setup sends deliveries to Vite instead of the gateway, even when the forge can reach that address. Add a /webhooks proxy to the existing gateway target in Vite so the generated URL works there as it does behind the packaged nginx proxy.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/486#discussion_r4783140264"
+    },
+    {
+      "id": "F2",
+      "bot": "beaver",
+      "path": "spire-ui/src/components/WebhookUrlFields.tsx",
+      "line": 3,
+      "severity": "HIGH",
+      "title": "Move the webhook URL helpers out of the settings screen",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/486#discussion_r4783153164"
+    },
+    {
+      "id": "F3",
+      "bot": "beaver",
+      "path": "spire-ui/src/components/SettingsWebhookRepos.tsx",
+      "line": 49,
+      "severity": "MEDIUM",
+      "title": "Route webhooks through Vite before advertising its origin",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/486#discussion_r4783153183"
+    }
+  ],
+  "issues": [
+    {
+      "id": "I1",
+      "class": "correctness",
+      "summary": "MINOR The dashboard origin is not always a webhook endpoint: spire-ui/vite.config.ts proxies only /gw, /wk...",
+      "findingIds": [
+        "F1",
+        "F3"
+      ]
+    },
+    {
+      "id": "I2",
+      "class": "rules",
+      "summary": "Move the webhook URL helpers out of the settings screen",
+      "findingIds": [
+        "F2"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+{
+  "pr": 459,
+  "baseRefName": "master",
+  "base": "90d2ac281f37fdcecc783794230d630ea57da578",
+  "firstReviewedHead": "a03324bead6a49011e3318634826539c8a194fa9",
+  "mergedHead": "4b34dc3acc6a5fb0a014b1791f6b77201ea4664d",
+  "findings": [
+    {
+      "id": "F1",
+      "bot": "beaver",
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/pipeline/ReviewVerdictDecision.java",
+      "line": 6,
+      "severity": "HIGH",
+      "title": "Remove the stray isPartial copy above the package declaration",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/459#discussion_r4719809736"
+    },
+    {
+      "id": "F2",
+      "bot": "beaver",
+      "path": "spire-llm/src/main/java/dev/codespire/llm/DiffBudget.java",
+      "line": 137,
+      "severity": "MEDIUM",
+      "title": "Keep forTemplate at three parameters",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/459#discussion_r4719809752"
+    },
+    {
+      "id": "F3",
+      "bot": "beaver",
+      "path": "spire-review-worker/src/main/java/dev/codespire/worker/pipeline/ReviewClipping.java",
+      "line": 42,
+      "severity": "LOW",
+      "title": "Test the reconcile's legacy blob and a prior-findings-only cut",
+      "label": "rejected",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/459#discussion_r4719809761"
+    }
+  ],
+  "issues": [
+    {
+      "id": "I1",
+      "class": "correctness",
+      "summary": "Remove the stray isPartial copy above the package declaration",
+      "findingIds": [
+        "F1"
+      ]
+    },
+    {
+      "id": "I2",
+      "class": "rules",
+      "summary": "Keep forTemplate at three parameters",
+      "findingIds": [
+        "F2"
+      ]
+    }
+  ]
+}

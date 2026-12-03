@@ -1,0 +1,937 @@
+{
+  "pr": 461,
+  "baseRefName": "master",
+  "base": "18ce9fc9156836366807f39851a4268e3b83b251",
+  "firstReviewedHead": "24e1879fc62e985483c42569ca17b35a17a40181",
+  "mergedHead": "f095f3d3a40be531d0e32286f2af1d15b89c412f",
+  "findings": [
+    {
+      "id": "F1",
+      "bot": "mole",
+      "path": "spire-publisher/src/main/java/dev/codespire/publisher/ReadOnlyPublisherMain.java",
+      "line": 64,
+      "severity": "MAJOR",
+      "title": "MAJOR Stay mode only waits for TERM on the success path. If `run` fails (a malformed `SPIRE_SPIRE_ARTIFACT_MAX_BYTES` cap or an IOException while reading the handoff), it returns 1 at once, and `stay()` halts the JVM while the agent is still running. On a native sidecar (`restartPolicy: Always`) the kubelet then restarts the publisher. It fails again and prints `PUBLISHER_FAILED` once per restart in a crash loop, or prints the artifact after a failure was already reported. This breaks the stated guarantee that the sidecar is never restarted during a run (M5-FR-45, M5-AC-28). Fix: wait on the latch before halting, whatever `run` returned. If the latch is already counted down (the success path or TERM_BEFORE_DONE), the wait returns immediately.",
+      "label": "rejected",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4726487204"
+    },
+    {
+      "id": "F2",
+      "bot": "mole",
+      "path": "spire-publisher/src/main/java/dev/codespire/publisher/Seal.java",
+      "line": 150,
+      "severity": "MINOR",
+      "title": "MINOR Suppose the last round had every canary blocked and the control answering, but fewer than `rounds` such rounds fitted before the deadline. The seal then reports `Open(canaries[0])`. That names a canary as open when it was measured blocked. The arm turns this into `network_policy_not_enforced: <target>`, so an operator is sent to debug a reachable target that is in fact blocked, when the real cause was flapping or too short a deadline. Return a distinct result, or at least the canary that was last seen open, instead of an arbitrary blocked one.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4726487209"
+    },
+    {
+      "id": "F3",
+      "bot": "mole",
+      "path": "spire-runtime-k8s/build.gradle.kts",
+      "line": 2,
+      "severity": "NIT",
+      "title": "NIT The module header (and the new `LICENSING.md` row) say the arm places a run unit as \"one pod\". The approved design and plan in this same PR make the unit two pods: a proxy pod and a unit pod. These are the first descriptions of the module, so they should match the design.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4726487214"
+    },
+    {
+      "id": "F4",
+      "bot": "mole",
+      "path": "spire-publisher/src/main/java/dev/codespire/publisher/Seal.java",
+      "line": 133,
+      "severity": "MINOR",
+      "title": "MINOR When no `--control` is passed, the control counts as answered (`settings.control() == null || ...`). A pod whose network is not up yet, or a probe that fails for every target, then gets `rounds` all-blocked rounds and seals. That is exactly the false positive the class javadoc says the control prevents (\"a broken probe never reads as a seal\"). The approved design also requires a control on every seal (M5-FR-47: \"every seal has a control target that must answer\"). The arm is not written yet, so one missed argument in Task 7 would quietly weaken the only enforcement check on a non-enforcing cluster. Make the control required: refuse a null control in `Seal.Settings` with an IllegalArgumentException, which `SealMain` already maps to exit 2.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4727149865"
+    },
+    {
+      "id": "F5",
+      "bot": "mole",
+      "path": "spire-publisher/src/test/java/dev/codespire/publisher/ReadOnlyPublisherStayTest.java",
+      "line": 85,
+      "severity": "MINOR",
+      "title": "MINOR This loop spins until the publisher thread reaches `TIMED_WAITING` and has no other exit. Suppose a regression makes `run()` return or throw before it reaches `awaitDoneOrTerm`, for example a mutation that skips the latch wait, or a malformed handoff. The thread then goes straight to `TERMINATED` and the test loops forever. The `fast tests` job hangs until its timeout instead of failing with this test's name. That defeats the stated purpose of this test, which is to be the named failure for the 'last poll after TERM' mutation check. Bound the loop on the thread being alive (and ideally a deadline), so a dead thread falls through to the assertions and fails clearly.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4727217177"
+    },
+    {
+      "id": "F6",
+      "bot": "mole",
+      "path": "spire-arch/src/test/java/dev/codespire/arch/HarnessAndRuntimeModulesAreSeparateTest.java",
+      "line": 133,
+      "severity": "MINOR",
+      "title": "MINOR The import check only matches lines that start with `import dev.codespire.harness.`. A runtime arm that writes `import static dev.codespire.harness.HarnessType.CODEX;` passes `noRuntimeArmDependsOnOrImportsAHarness` unnoticed. The class javadoc claims the check sees every import, so this guard has a silent bypass for a whole import form. It should also match static imports.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4727537692"
+    },
+    {
+      "id": "F7",
+      "bot": "mole",
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/KubernetesRuntimeConfig.java",
+      "line": 32,
+      "severity": "MINOR",
+      "title": "MINOR The compact constructor checks some fields but lets others through that later code depends on:",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4727537698"
+    },
+    {
+      "id": "F8",
+      "bot": "mole",
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/KubernetesRuntimeConfig.java",
+      "line": 29,
+      "severity": "MINOR",
+      "title": "MINOR `dnsAddress` is only checked for being non-blank, but `ProxyPod.seal` passes it to `spire-seal --control`, and `Seal.Target.parse` requires `host:port`.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4728133481"
+    },
+    {
+      "id": "F9",
+      "bot": "mole",
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/UnitStart.java",
+      "line": 58,
+      "severity": "MINOR",
+      "title": "MINOR `awaitProxies` waits only for `model-proxy` and `egress-proxy`. The `fetch-proxy` container is neither probed nor checked.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4728133488"
+    },
+    {
+      "id": "F10",
+      "bot": "mole",
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/KubernetesRunRuntime.java",
+      "line": 104,
+      "severity": "MAJOR",
+      "title": "MAJOR `stopPods` runs only when `awaitAgent` throws `UnitNotStarted`. Two other failure paths leave the proxy pod running:",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4728313780"
+    },
+    {
+      "id": "F11",
+      "bot": "mole",
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/KubernetesRunRuntime.java",
+      "line": 116,
+      "severity": "MINOR",
+      "title": "MINOR The cancel check runs once, before the unit pod is created. Consider a `cancel` that marks the anchor just after this check but before line 115:",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4728665469"
+    },
+    {
+      "id": "F12",
+      "bot": "mole",
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/UnitRefusals.java",
+      "line": 40,
+      "severity": "MINOR",
+      "title": "MINOR The refusals measure init's environment with `spec.environmentFor(init)` (the OUTSIDE placement). `UnitSecrets.of` builds init's Secret differently, from `spec.environmentBehindFetch(init)`. That method adds the proxy variables and also runs the BEHIND_FETCH collision check.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4728665473"
+    },
+    {
+      "id": "F13",
+      "bot": "mole",
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/UnitTeardown.java",
+      "line": 76,
+      "severity": "MAJOR",
+      "title": "MAJOR `markCancelled` writes the cancelled annotation onto the anchor with fabric8 `edit`, which sends a PATCH. The RBAC table in the design added by this PR grants `configmaps` only `create, get, list, delete`; plan Task 12 renders exactly that table and the live check runs against it. Under that Role every `cancel` fails with 403 at its first step. Because the annotation is set before anything is stopped, the pods and Secrets are then never deleted. The cancel guard in `create`, which re-reads this annotation, also never fires. Cluster-admin kind credentials hide the problem in CI. The fix that matches the code's intent (mark the anchor so a running `create` sees it) is to add `patch` on `configmaps` to the RBAC table in the spec and the Role, rather than dropping the mark.",
+      "label": "rejected",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4728783750"
+    },
+    {
+      "id": "F14",
+      "bot": "mole",
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/KubernetesRunRuntime.java",
+      "line": 117,
+      "severity": "MINOR",
+      "title": "MINOR Image pinning (`PodSupport.pinned`) is enforced only while `ProxyPod.of` and `UnitPod.of` build their manifests. Both run after the anchor, all Secrets and both policies are created. `UnitPod.of` runs even later, after a proxy pod holding the model credential has started. A spec whose agent, init, publisher or model-proxy image is `:latest` or untagged therefore fails with a bare `IllegalArgumentException` and leaves a half-made unit behind. It should instead be refused as `UnitRefused` before any object exists (M5-FR-28), which the worker maps to `BAD_COMMAND`. Following the arm's \"refuse first\" design, check every spec image and both config images inside `UnitRefusals.of`, with a named detail, rather than relying on the builders.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4728783752"
+    },
+    {
+      "id": "F15",
+      "bot": "mole",
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/UnitPod.java",
+      "line": 74,
+      "severity": "MINOR",
+      "title": "MINOR A null or blank `apiCanary` is skipped silently. Pod U's seal then runs without the API-server canary that M5-FR-47 requires. `KubernetesRuntimeConfig` does not require the value either, so a wiring mistake in the worker (an unset `KUBERNETES_SERVICE_HOST`) weakens the only enforcement check on every unit, and nothing reports it. The repository rule says a missing setting must fail at start and name the variable. Require a non-blank `apiCanary` in the config's compact constructor, and always add it here.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4729071569"
+    },
+    {
+      "id": "F16",
+      "bot": "mole",
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/RegistryImageReader.java",
+      "line": 405,
+      "severity": "MINOR",
+      "title": "MINOR `fetchToken` parses the token reply with `JSON.readTree` directly. A malformed reply raises a `JsonProcessingException`, which `describe` wraps as the cause of its `IllegalStateException`. Jackson's message quotes the offending input (for example \"Unrecognized token '...'\"), so part of a token-service reply can reach logs and stack traces. `parse()` deliberately drops the parser's message for exactly this reason (\"The parser's message can quote the reply\"), and the class contract says a failure never names the reply body. Give the token reply the same treatment.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4729071572"
+    },
+    {
+      "id": "F17",
+      "bot": "mole",
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/UnitPod.java",
+      "line": 49,
+      "severity": "MINOR",
+      "title": "MINOR Pod U's `activeDeadlineSeconds` is `initTimeout + wallClock`. That deadline counts from the pod's start, so it also covers:",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4730571505"
+    },
+    {
+      "id": "F18",
+      "bot": "mole",
+      "path": "spire-run-worker/src/main/java/dev/codespire/runworker/KubernetesRuntimeSettings.java",
+      "line": 123,
+      "severity": "MINOR",
+      "title": "MINOR `SPIRE_RUN_K8S_EGRESS_DENIED_CIDRS` reaches the config without any check. Its blocks go straight into the `except` list of the proxy policy's `0.0.0.0/0` ipBlock. The API server rejects that policy when an entry is malformed, IPv6, or not contained in the cidr. As a result, a typo in this setting makes every unit's `create` fail at the policy step, with a generic client error and an anchor and Secrets left behind, rather than refusing startup. The repository rule says a bad setting must fail at start and name the variable. Extra allowed CIDRs are already validated (`AllowedCidrs`); apply the same parse to the denied list (well-formed IPv4 block) and name the variable in the refusal.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4730571507"
+    },
+    {
+      "id": "F19",
+      "bot": "beaver",
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/RegistryImageReader.java",
+      "line": 47,
+      "severity": "HIGH",
+      "title": "Split RegistryImageReader under the 300-line class limit",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4730641182"
+    },
+    {
+      "id": "F20",
+      "bot": "beaver",
+      "path": "spire-run-worker/src/main/java/dev/codespire/runworker/RunUnitBuilder.java",
+      "line": 157,
+      "severity": "HIGH",
+      "title": "Do not grow classes that are already over 300 lines",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4730641183"
+    },
+    {
+      "id": "F21",
+      "bot": "beaver",
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/UnitStart.java",
+      "line": 187,
+      "severity": "HIGH",
+      "title": "Keep each method at 30 lines or fewer",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4730641186"
+    },
+    {
+      "id": "F22",
+      "bot": "beaver",
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/PodSupport.java",
+      "line": 40,
+      "severity": "MEDIUM",
+      "title": "Use parameter objects for methods with more than three parameters",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4730641191"
+    },
+    {
+      "id": "F23",
+      "bot": "beaver",
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/PodSupport.java",
+      "line": 85,
+      "severity": "MEDIUM",
+      "title": "Replace boolean flag parameters",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4730641196"
+    },
+    {
+      "id": "F24",
+      "bot": "beaver",
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/KubernetesRunRuntime.java",
+      "line": 113,
+      "severity": "MEDIUM",
+      "title": "Clear the interrupt flag before the failed-create cleanup",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4730641200"
+    },
+    {
+      "id": "F25",
+      "bot": "beaver",
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/KubernetesRunRuntime.java",
+      "line": 218,
+      "severity": "MEDIUM",
+      "title": "Make cancel attempt every delete, whatever fails first",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4730641201"
+    },
+    {
+      "id": "F26",
+      "bot": "beaver",
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/UnitSalvage.java",
+      "line": 60,
+      "severity": "MEDIUM",
+      "title": "Keep raw Kubernetes client messages out of the run's failure detail",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4730641205"
+    },
+    {
+      "id": "F27",
+      "bot": "beaver",
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/ProxyPod.java",
+      "line": 109,
+      "severity": "LOW",
+      "title": "Start the fetch proxy's deadline with the fetch, not with the proxy pod",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4730641208"
+    },
+    {
+      "id": "F28",
+      "bot": "beaver",
+      "path": "spire-run-worker/src/main/java/dev/codespire/runworker/KubernetesRuntimeSettings.java",
+      "line": 123,
+      "severity": "LOW",
+      "title": "Validate the seal settings at startup",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4730641212"
+    },
+    {
+      "id": "F29",
+      "bot": "beaver",
+      "path": "spire-publisher/src/main/java/dev/codespire/publisher/FetchClosed.java",
+      "line": 49,
+      "severity": "LOW",
+      "title": "Count only a refused connection as 'closed'",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4730641215"
+    },
+    {
+      "id": "F30",
+      "bot": "beaver",
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/ProxyPod.java",
+      "line": 76,
+      "severity": "LOW",
+      "title": "Give the proxy pod's seal a canary that does not depend on the worker",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4730641217"
+    },
+    {
+      "id": "F31",
+      "bot": "beaver",
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/Attachments.java",
+      "line": 30,
+      "severity": "LOW",
+      "title": "Close an attachment that registers after closeAll",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4730641220"
+    },
+    {
+      "id": "F32",
+      "bot": "beaver",
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/RegistryImageReader.java",
+      "line": 327,
+      "severity": "LOW",
+      "title": "Resolve each redirect against the previous hop and verify fetched digests",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4730641223"
+    },
+    {
+      "id": "F33",
+      "bot": "beaver",
+      "path": "spire-publisher/src/main/java/dev/codespire/publisher/Seal.java",
+      "line": 157,
+      "severity": "LOW",
+      "title": "Make the seal's probing match the spec, or the spec match the code",
+      "label": "rejected",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4730641225"
+    },
+    {
+      "id": "F34",
+      "bot": "beaver",
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/KubernetesRunRuntime.java",
+      "line": 103,
+      "severity": "HIGH",
+      "title": "Use the required Optional dereference pattern",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4730690966"
+    },
+    {
+      "id": "F35",
+      "bot": "beaver",
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/KubernetesRunRuntime.java",
+      "line": 257,
+      "severity": "HIGH",
+      "title": "Keep discovery diagnostics queryable as structured fields",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4730690972"
+    },
+    {
+      "id": "F36",
+      "bot": "beaver",
+      "path": "spire-runtime/src/main/java/dev/codespire/runtime/RunUnitSpec.java",
+      "line": 68,
+      "severity": "MEDIUM",
+      "title": "Correct the SPI documentation for Kubernetes disk limits",
+      "label": "rejected",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4730690974"
+    },
+    {
+      "id": "F37",
+      "bot": "beaver",
+      "path": ".github/workflows/ci.yml",
+      "line": 90,
+      "severity": "MEDIUM",
+      "title": "Retain named test results for every changed Java module",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4730690975"
+    },
+    {
+      "id": "F38",
+      "bot": "beaver",
+      "path": "spire-runtime-k8s/src/test/java/dev/codespire/runtime/k8s/UnitSecretsTest.java",
+      "line": 70,
+      "severity": "MEDIUM",
+      "title": "Make each secret-isolation test reject an empty result",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4730690978"
+    },
+    {
+      "id": "F39",
+      "bot": "mole",
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/ProxyPod.java",
+      "line": 105,
+      "severity": "MINOR",
+      "title": "MINOR The fetch proxy's deadline is just `initTimeout`, and `spire-fetch-proxy` starts that timer when its own container starts. That is before `create` has even made the unit pod.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4730761474"
+    },
+    {
+      "id": "F40",
+      "bot": "beaver",
+      "path": "CLAUDE.md",
+      "line": 59,
+      "severity": "LOW",
+      "title": "Update the status summaries to distinguish local proof from deployment proof",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4731223367"
+    },
+    {
+      "id": "F41",
+      "bot": "mole",
+      "path": "spire-run-worker/src/main/java/dev/codespire/runworker/RunAckBudget.java",
+      "line": 97,
+      "severity": "MINOR",
+      "title": "MINOR The arm's `unitHoldWindow()` is now added to the work (build) lane's budget as well as the review lane's. On Kubernetes that hold is 3×start + 2×seal + 2×init, about 27 minutes with the defaults. Yet this arm returns `buildLaneRefusal()` and refuses every build-lane command before any unit exists, so no work-lane record ever holds the consumer for create or salvage.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4731253805"
+    },
+    {
+      "id": "F42",
+      "bot": "mole",
+      "path": "CLAUDE.md",
+      "line": 284,
+      "severity": "MINOR",
+      "title": "MINOR The docs disagree on how far M5 slice 1 is proven.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4731253810"
+    },
+    {
+      "id": "F43",
+      "bot": "mole",
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/RegistryImageReader.java",
+      "line": 47,
+      "severity": "MINOR",
+      "title": "MINOR This breaks the repository rules (\"A Java class: at most 300 lines\", \"A method: at most 30 lines\").",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4731253816"
+    },
+    {
+      "id": "F44",
+      "bot": "mole",
+      "path": "spire-runtime-k8s/src/test/java/dev/codespire/runtime/k8s/LifecycleTest.java",
+      "line": 45,
+      "severity": "MINOR",
+      "title": "MINOR This test class is 514 lines, which breaks the rule \"A Java test class is held to the same 300-line limit. Put new cases in a new focused test class.\" It already has natural groups: discover and destroy, cancel, create's own cleanup, and salvage. The salvage cases and the cancel cases could each move to their own class that shares the seeding and stand-in-kubelet helpers.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4731253820"
+    },
+    {
+      "id": "F45",
+      "bot": "beaver",
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/ImageReference.java",
+      "line": 27,
+      "severity": "LOW",
+      "title": "Pin the image-reference parser's results with exact tests",
+      "label": "rejected",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4732142868"
+    },
+    {
+      "id": "F46",
+      "bot": "beaver",
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/UnitPod.java",
+      "line": 60,
+      "severity": "MEDIUM",
+      "title": "Keep the agent's model traffic off the wire in plain HTTP, or record it as an owned risk",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4732576144"
+    },
+    {
+      "id": "F47",
+      "bot": "beaver",
+      "path": "spire-publisher/src/main/java/dev/codespire/publisher/Seal.java",
+      "line": 110,
+      "severity": "LOW",
+      "title": "Record why the three plain-socket alerts were dismissed",
+      "label": "rejected",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4732576146"
+    },
+    {
+      "id": "F48",
+      "bot": "mole",
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/KubernetesRunRuntime.java",
+      "line": 107,
+      "severity": "MINOR",
+      "title": "MINOR `ApiServerFault` exists so that fabric8's raw message is never stored on the run row. That message carries the API server URL, the request path and the whole Status object. `UnitStart.present` and `UnitSalvage` honour this, but `create` does not.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4732757469"
+    },
+    {
+      "id": "F49",
+      "bot": "beaver",
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/UnitPod.java",
+      "line": 73,
+      "severity": "LOW",
+      "title": "Put deadlineSeconds' Javadoc back on deadlineSeconds",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4732761278"
+    },
+    {
+      "id": "F50",
+      "bot": "beaver",
+      "path": "docs/SECURITY.md",
+      "line": 477,
+      "severity": "LOW",
+      "title": "Point SECURITY.md's 'TLS everywhere' at its Kubernetes exception",
+      "label": "rejected",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4732761280"
+    },
+    {
+      "id": "F51",
+      "bot": "mole",
+      "path": "spire-runtime-k8s/src/test/java/dev/codespire/runtime/k8s/TestUnits.java",
+      "line": 98,
+      "severity": "MINOR",
+      "title": "MINOR `build` breaks three repository rules that the rules file says apply to test helpers too. First, it takes 8 parameters (the limit is 3). Second, it has a boolean mode parameter, `boolean modelProxy`. Third, every call site passes a real-looking host, `github.com`, where the rules ask for obviously fake hosts such as `example.invalid`. Call sites read as `build(runId, NONE, ENFORCE, true, defaultInputs(), Map.of(), Set.of(\"github.com\"), null)`, so which unit each test builds is hard to see. `KindCluster.runToCompletion` (5 parameters) and `ClusterUnits.config(namespace, egressImage, canaries, apiCanary)` have the same parameter-count problem. Suggested fix: start every unit from `proxiedReview(runId)` and derive variants with the existing withers (`withModelProxy(null)`, `withInputs(...)`, `withFetchHosts(...)`). Alternatively, use a small record for the variant, and use a fake host such as `test-forge.example.invalid`.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4732944031"
+    },
+    {
+      "id": "F52",
+      "bot": "mole",
+      "path": "spire-run-worker/src/test/java/dev/codespire/runworker/RunDispatcherTest.java",
+      "line": 431,
+      "severity": "MINOR",
+      "title": "MINOR `RunDispatcherTest` was already far over the 300-line limit for a Java test class (about 880 lines), and this change makes it longer. The rules say a change must not grow a file that is already over its limit; new cases belong in a new focused class. `RunLauncherTest` (around line 811, three new create-failure cases) has the same problem. Suggested fix: move the build-lane refusal and cancel-claim cases into a new class such as `RunDispatcherBuildLaneTest`, and the create-failure mapping cases into one such as `RunLauncherCreateFailureTest`.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4732944036"
+    },
+    {
+      "id": "F53",
+      "bot": "mole",
+      "path": "spire-run-worker/src/main/java/dev/codespire/runworker/ForgeFetchHost.java",
+      "line": 20,
+      "severity": "MINOR",
+      "title": "MINOR `URI.getHost()` drops the remote's port, so a forge such as `https://git.example:8443/...` becomes fetch host `git.example`. On the Kubernetes arm that clone can never succeed. Tinyproxy's `ConnectPort` lines and the proxy pod's egress policy both allow only 443/80, so the CONNECT to :8443 is refused. The run then fails as a generic init/clone failure rather than a named refusal. Self-hosted forges are exactly the case `SPIRE_RUN_K8S_EGRESS_EXTRA_CIDRS` exists for, and they often use non-default ports. The Docker arm clones directly, so this is a silent K8s-only regression. Fix: when the URI has an explicit port other than 443/80, keep no fetch host, so the arm refuses the unit by name (`kubernetes_requires_fetch_host`) instead of failing mid-clone.",
+      "label": "rejected",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4733146438"
+    },
+    {
+      "id": "F54",
+      "bot": "mole",
+      "path": "docs/factory/ROADMAP.md",
+      "line": 511,
+      "severity": "MINOR",
+      "title": "MINOR The ROADMAP says slice 1 is \"CI-proven on kind, not live-proven\". The same change records a live proof on a local kind cluster in M5-SLICE1-ACCEPTANCE.md, docs/UNVERIFIED.md, HISTORY.md, ADR-052 and CLAUDE.md. The slice description here also still says \"in a homelab scratch namespace\", which the operator replaced. Two other spots repeat the stale status: the design spec's status line (\"not yet live-proven\") and RUN-TOPOLOGY §6B.3 (\"not live-proven yet\"). The repository rules ask that docs say exactly what was proven, so these should match the acceptance record: live-proven on a local kind cluster only, not on the homelab.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4733146440"
+    },
+    {
+      "id": "F55",
+      "bot": "beaver",
+      "path": "spire-arch/src/test/java/dev/codespire/arch/CoreIsProviderNeutralTest.java",
+      "line": 79,
+      "severity": "MEDIUM",
+      "title": "Do not grow test classes that are already over 300 lines",
+      "label": "rejected",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4733150895"
+    },
+    {
+      "id": "F56",
+      "bot": "beaver",
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/KubernetesRunRuntime.java",
+      "line": 127,
+      "severity": "LOW",
+      "title": "Log API server refusals by code and reason, not fabric8's message",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4733150900"
+    },
+    {
+      "id": "F57",
+      "bot": "beaver",
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/UnitAnchor.java",
+      "line": 56,
+      "severity": "LOW",
+      "title": "An existing anchor still attaches fabric8's exception as the cause",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/461#discussion_r4733448646"
+    }
+  ],
+  "issues": [
+    {
+      "id": "I1",
+      "class": "correctness",
+      "summary": "MINOR Suppose the last round had every canary blocked and the control answering, but fewer than `rounds`...",
+      "findingIds": [
+        "F2"
+      ]
+    },
+    {
+      "id": "I2",
+      "class": "docs",
+      "summary": "NIT The module header (and the new `LICENSING.md` row) say the arm places a run unit as \"one pod\". The...",
+      "findingIds": [
+        "F3"
+      ]
+    },
+    {
+      "id": "I3",
+      "class": "correctness",
+      "summary": "MINOR When no `--control` is passed, the control counts as answered (`settings.control() == null || ...`)....",
+      "findingIds": [
+        "F4"
+      ]
+    },
+    {
+      "id": "I4",
+      "class": "tests",
+      "summary": "MINOR This loop spins until the publisher thread reaches `TIMED_WAITING` and has no other exit. Suppose a...",
+      "findingIds": [
+        "F5"
+      ]
+    },
+    {
+      "id": "I5",
+      "class": "tests",
+      "summary": "MINOR The import check only matches lines that start with `import dev.codespire.harness.`. A runtime arm...",
+      "findingIds": [
+        "F6"
+      ]
+    },
+    {
+      "id": "I6",
+      "class": "correctness",
+      "summary": "MINOR The compact constructor checks some fields but lets others through that later code depends on:",
+      "findingIds": [
+        "F7",
+        "F8"
+      ]
+    },
+    {
+      "id": "I7",
+      "class": "correctness",
+      "summary": "MINOR `awaitProxies` waits only for `model-proxy` and `egress-proxy`. The `fetch-proxy` container is...",
+      "findingIds": [
+        "F9"
+      ]
+    },
+    {
+      "id": "I8",
+      "class": "correctness",
+      "summary": "MAJOR `stopPods` runs only when `awaitAgent` throws `UnitNotStarted`. Two other failure paths leave the...",
+      "findingIds": [
+        "F10"
+      ]
+    },
+    {
+      "id": "I9",
+      "class": "correctness",
+      "summary": "MINOR The cancel check runs once, before the unit pod is created. Consider a `cancel` that marks the...",
+      "findingIds": [
+        "F11"
+      ]
+    },
+    {
+      "id": "I10",
+      "class": "correctness",
+      "summary": "MINOR The refusals measure init's environment with `spec.environmentFor(init)` (the OUTSIDE placement)....",
+      "findingIds": [
+        "F12"
+      ]
+    },
+    {
+      "id": "I11",
+      "class": "correctness",
+      "summary": "MINOR Image pinning (`PodSupport.pinned`) is enforced only while `ProxyPod.of` and `UnitPod.of` build...",
+      "findingIds": [
+        "F14"
+      ]
+    },
+    {
+      "id": "I12",
+      "class": "correctness",
+      "summary": "MINOR A null or blank `apiCanary` is skipped silently. Pod U's seal then runs without the API-server...",
+      "findingIds": [
+        "F15"
+      ]
+    },
+    {
+      "id": "I13",
+      "class": "security",
+      "summary": "MINOR `fetchToken` parses the token reply with `JSON.readTree` directly. A malformed reply raises a...",
+      "findingIds": [
+        "F16"
+      ]
+    },
+    {
+      "id": "I14",
+      "class": "correctness",
+      "summary": "MINOR Pod U's `activeDeadlineSeconds` is `initTimeout + wallClock`. That deadline counts from the pod's...",
+      "findingIds": [
+        "F17"
+      ]
+    },
+    {
+      "id": "I15",
+      "class": "correctness",
+      "summary": "MINOR `SPIRE_RUN_K8S_EGRESS_DENIED_CIDRS` reaches the config without any check. Its blocks go straight...",
+      "findingIds": [
+        "F18",
+        "F28"
+      ]
+    },
+    {
+      "id": "I16",
+      "class": "rules",
+      "summary": "Split RegistryImageReader under the 300-line class limit",
+      "findingIds": [
+        "F19",
+        "F43"
+      ]
+    },
+    {
+      "id": "I17",
+      "class": "rules",
+      "summary": "Do not grow classes that are already over 300 lines",
+      "findingIds": [
+        "F20"
+      ]
+    },
+    {
+      "id": "I18",
+      "class": "rules",
+      "summary": "Keep each method at 30 lines or fewer",
+      "findingIds": [
+        "F21"
+      ]
+    },
+    {
+      "id": "I19",
+      "class": "rules",
+      "summary": "Use parameter objects for methods with more than three parameters",
+      "findingIds": [
+        "F22"
+      ]
+    },
+    {
+      "id": "I20",
+      "class": "rules",
+      "summary": "Replace boolean flag parameters",
+      "findingIds": [
+        "F23"
+      ]
+    },
+    {
+      "id": "I21",
+      "class": "correctness",
+      "summary": "Clear the interrupt flag before the failed-create cleanup",
+      "findingIds": [
+        "F24"
+      ]
+    },
+    {
+      "id": "I22",
+      "class": "correctness",
+      "summary": "Make cancel attempt every delete, whatever fails first",
+      "findingIds": [
+        "F25"
+      ]
+    },
+    {
+      "id": "I23",
+      "class": "security",
+      "summary": "Keep raw Kubernetes client messages out of the run's failure detail",
+      "findingIds": [
+        "F26"
+      ]
+    },
+    {
+      "id": "I24",
+      "class": "correctness",
+      "summary": "Start the fetch proxy's deadline with the fetch, not with the proxy pod",
+      "findingIds": [
+        "F27",
+        "F39"
+      ]
+    },
+    {
+      "id": "I25",
+      "class": "correctness",
+      "summary": "Count only a refused connection as 'closed'",
+      "findingIds": [
+        "F29"
+      ]
+    },
+    {
+      "id": "I26",
+      "class": "correctness",
+      "summary": "Give the proxy pod's seal a canary that does not depend on the worker",
+      "findingIds": [
+        "F30"
+      ]
+    },
+    {
+      "id": "I27",
+      "class": "correctness",
+      "summary": "Close an attachment that registers after closeAll",
+      "findingIds": [
+        "F31"
+      ]
+    },
+    {
+      "id": "I28",
+      "class": "security",
+      "summary": "Resolve each redirect against the previous hop and verify fetched digests",
+      "findingIds": [
+        "F32"
+      ]
+    },
+    {
+      "id": "I29",
+      "class": "rules",
+      "summary": "Use the required Optional dereference pattern",
+      "findingIds": [
+        "F34"
+      ]
+    },
+    {
+      "id": "I30",
+      "class": "rules",
+      "summary": "Keep discovery diagnostics queryable as structured fields",
+      "findingIds": [
+        "F35"
+      ]
+    },
+    {
+      "id": "I31",
+      "class": "tests",
+      "summary": "Retain named test results for every changed Java module",
+      "findingIds": [
+        "F37"
+      ]
+    },
+    {
+      "id": "I32",
+      "class": "tests",
+      "summary": "Make each secret-isolation test reject an empty result",
+      "findingIds": [
+        "F38"
+      ]
+    },
+    {
+      "id": "I33",
+      "class": "docs",
+      "summary": "Update the status summaries to distinguish local proof from deployment proof",
+      "findingIds": [
+        "F40"
+      ]
+    },
+    {
+      "id": "I34",
+      "class": "correctness",
+      "summary": "MINOR The arm's `unitHoldWindow()` is now added to the work (build) lane's budget as well as the review...",
+      "findingIds": [
+        "F41"
+      ]
+    },
+    {
+      "id": "I35",
+      "class": "docs",
+      "summary": "MINOR The docs disagree on how far M5 slice 1 is proven.",
+      "findingIds": [
+        "F42"
+      ]
+    },
+    {
+      "id": "I36",
+      "class": "rules",
+      "summary": "MINOR This test class is 514 lines, which breaks the rule \"A Java test class is held to the same 300-line...",
+      "findingIds": [
+        "F44"
+      ]
+    },
+    {
+      "id": "I37",
+      "class": "security",
+      "summary": "Keep the agent's model traffic off the wire in plain HTTP, or record it as an owned risk",
+      "findingIds": [
+        "F46"
+      ]
+    },
+    {
+      "id": "I38",
+      "class": "security",
+      "summary": "MINOR `ApiServerFault` exists so that fabric8's raw message is never stored on the run row. That message...",
+      "findingIds": [
+        "F48"
+      ]
+    },
+    {
+      "id": "I39",
+      "class": "docs",
+      "summary": "Put deadlineSeconds' Javadoc back on deadlineSeconds",
+      "findingIds": [
+        "F49"
+      ]
+    },
+    {
+      "id": "I40",
+      "class": "rules",
+      "summary": "MINOR `build` breaks three repository rules that the rules file says apply to test helpers too. First, it...",
+      "findingIds": [
+        "F51"
+      ]
+    },
+    {
+      "id": "I41",
+      "class": "rules",
+      "summary": "MINOR `RunDispatcherTest` was already far over the 300-line limit for a Java test class (about 880 lines),...",
+      "findingIds": [
+        "F52"
+      ]
+    },
+    {
+      "id": "I42",
+      "class": "docs",
+      "summary": "MINOR The ROADMAP says slice 1 is \"CI-proven on kind, not live-proven\". The same change records a live...",
+      "findingIds": [
+        "F54"
+      ]
+    },
+    {
+      "id": "I43",
+      "class": "security",
+      "summary": "Log API server refusals by code and reason, not fabric8's message",
+      "findingIds": [
+        "F56"
+      ]
+    },
+    {
+      "id": "I44",
+      "class": "security",
+      "summary": "An existing anchor still attaches fabric8's exception as the cause",
+      "findingIds": [
+        "F57"
+      ]
+    }
+  ]
+}

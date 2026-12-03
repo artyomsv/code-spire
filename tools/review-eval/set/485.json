@@ -1,0 +1,129 @@
+{
+  "pr": 485,
+  "baseRefName": "master",
+  "base": "f5b8fcc070b3c194605adc3d34745e5ed5301f27",
+  "firstReviewedHead": "03de2e5dbbf909fd0e1f5a26b55c5a86eb32f1f8",
+  "mergedHead": "f9a31a37dccdafb493d3ad81f4ef78a74b8d73c9",
+  "findings": [
+    {
+      "id": "F1",
+      "bot": "beaver",
+      "path": "spire-model-proxy/src/main/java/dev/codespire/modelproxy/ResponseRelay.java",
+      "line": 38,
+      "severity": "HIGH",
+      "title": "Keep the relay constructor within the three-parameter limit",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/485#discussion_r4777700882"
+    },
+    {
+      "id": "F2",
+      "bot": "beaver",
+      "path": "spire-model-proxy/src/main/java/dev/codespire/modelproxy/LimitLine.java",
+      "line": 43,
+      "severity": "HIGH",
+      "title": "Split the new logging and parsing methods at their distinct steps",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/485#discussion_r4777700893"
+    },
+    {
+      "id": "F3",
+      "bot": "beaver",
+      "path": "spire-model-proxy/src/main/java/dev/codespire/modelproxy/LimitLine.java",
+      "line": 69,
+      "severity": "MEDIUM",
+      "title": "Update the deduplication baseline after a 429 line",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/485#discussion_r4777700896"
+    },
+    {
+      "id": "F4",
+      "bot": "beaver",
+      "path": "spire-runtime/src/main/java/dev/codespire/runtime/ModelProxyLogParser.java",
+      "line": 63,
+      "severity": "MEDIUM",
+      "title": "Retain the vendor 429 when its body cannot be relayed",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/485#discussion_r4777700905"
+    },
+    {
+      "id": "F5",
+      "bot": "mole",
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/factory/RunCredentialFeedback.java",
+      "line": 127,
+      "severity": "MAJOR",
+      "title": "MAJOR Resting a seat is not idempotent. RunResultSaga invokes this on every delivery, even when the status-guarded projection has already processed the failure. If that failure is replayed after its vendor reset, SeatLimitReset returns null and markRateLimited starts a fresh default 900-second rest, refusing new reviews on a recovered seat. With no reset headers, even a replay before expiry extends the rest. This violates the repository rule that message handlers must be safe to run twice. Persist a per-run feedback claim atomically with the rest update so a failure can apply its rest only once, including after restart.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/485#discussion_r4779153931"
+    },
+    {
+      "id": "F6",
+      "bot": "mole",
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/attention/RunAttentionRows.java",
+      "line": 133,
+      "severity": "MINOR",
+      "title": "MINOR The new attention action links to /usage, but App.tsx has no matching route and this head contains no Usage page. When all seats rest, clicking the warning navigates to an empty content area instead of the usage information; the new work-item reason also directs users to that missing page. Add and wire the intended Usage and limits page before exposing these navigation instructions.",
+      "label": "rejected",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/485#discussion_r4779153939"
+    },
+    {
+      "id": "F7",
+      "bot": "beaver",
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/factory/HarnessCredentialPool.java",
+      "line": 350,
+      "severity": "HIGH",
+      "title": "Extract the new work from files already over the size limit",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/485#discussion_r4780647912"
+    }
+  ],
+  "issues": [
+    {
+      "id": "I1",
+      "class": "rules",
+      "summary": "Keep the relay constructor within the three-parameter limit",
+      "findingIds": [
+        "F1"
+      ]
+    },
+    {
+      "id": "I2",
+      "class": "rules",
+      "summary": "Split the new logging and parsing methods at their distinct steps",
+      "findingIds": [
+        "F2"
+      ]
+    },
+    {
+      "id": "I3",
+      "class": "correctness",
+      "summary": "Update the deduplication baseline after a 429 line",
+      "findingIds": [
+        "F3"
+      ]
+    },
+    {
+      "id": "I4",
+      "class": "correctness",
+      "summary": "Retain the vendor 429 when its body cannot be relayed",
+      "findingIds": [
+        "F4"
+      ]
+    },
+    {
+      "id": "I5",
+      "class": "correctness",
+      "summary": "MAJOR Resting a seat is not idempotent. RunResultSaga invokes this on every delivery, even when the...",
+      "findingIds": [
+        "F5"
+      ]
+    },
+    {
+      "id": "I6",
+      "class": "rules",
+      "summary": "Extract the new work from files already over the size limit",
+      "findingIds": [
+        "F7"
+      ]
+    }
+  ]
+}

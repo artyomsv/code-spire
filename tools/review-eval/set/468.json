@@ -1,0 +1,293 @@
+{
+  "pr": 468,
+  "baseRefName": "master",
+  "base": "4a7eccd40ed37e9577cd348f29c5078e68b0394e",
+  "firstReviewedHead": "1fbd20acb2a46fe8a566378d358ba41350a085ed",
+  "mergedHead": "49a2edf8e6eb3dfbad9aeb43567714d3d282215b",
+  "findings": [
+    {
+      "id": "F1",
+      "bot": "mole",
+      "path": "docs/superpowers/plans/2026-12-01-m5-signin-progress-recovery.md",
+      "line": 81,
+      "severity": "MAJOR",
+      "title": "MAJOR The shutdown step calls only runtime.cancel for owned units, although the binding design in §2g requires cancel and destroy. DockerSignInRuntime.cancel only stops a container; when the worker then exits, its normal finally cleanup may never run, leaving the stopped container and any seat credential in it until the 30-minute sweep. Have shutdown remove owned containers after cancelling them, and verify this in a Docker shutdown test.",
+      "label": "rejected",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/468#discussion_r4760162685"
+    },
+    {
+      "id": "F2",
+      "bot": "mole",
+      "path": "docs/superpowers/plans/2026-12-01-m5-signin-progress-recovery.md",
+      "line": 102,
+      "severity": "MINOR",
+      "title": "MINOR The prescribed step order puts WAITING_FOR_APPROVAL after COLLECTING, but collection happens after the approval. If the worker reports COLLECTING after approval, the monotonic progress guard will discard it, so the UI's 'Saving the seat' step can never appear. The worker tasks also never say to emit COLLECTING when collection begins.",
+      "label": "rejected",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/468#discussion_r4760162694"
+    },
+    {
+      "id": "F3",
+      "bot": "mole",
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/factory/HarnessSignIns.java",
+      "line": 233,
+      "severity": "MAJOR",
+      "title": "MAJOR The new Progress result is routed here and then silently ignored, while the consumer acknowledges it. Once a worker publishes a step or heartbeat, that record is permanently consumed without updating the sign-in row; the screen cannot show progress and recovery cannot detect a lost owner. Persist the guarded step and heartbeat update before accepting Progress records.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/468#discussion_r4760943471"
+    },
+    {
+      "id": "F4",
+      "bot": "mole",
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/factory/HarnessSignInResults.java",
+      "line": 32,
+      "severity": "MAJOR",
+      "title": "MAJOR The deserializer returns null for every unreadable result, including a failed Completed record, but this new branch acknowledges it. The original record is then lost instead of entering the channel's configured dead-letter queue, so an operator cannot inspect or replay the only delivered credential result after a wire mismatch. Nack the null-payload message so the dead-letter strategy retains it.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/468#discussion_r4760943485"
+    },
+    {
+      "id": "F5",
+      "bot": "mole",
+      "path": "spire-run-worker/src/main/java/dev/codespire/runworker/HarnessSignInWorker.java",
+      "line": 163,
+      "severity": "MAJOR",
+      "title": "MAJOR The new step callback discards every step the Docker and Kubernetes runtimes report. A sign-in can reach UNIT_CREATED, SEAL_PASSED, and WAITING_FOR_CODE, but no Progress record is published, so the screen cannot show those steps and no owner heartbeat can be based on them. Publish Progress for each owned step from this callback, then repeat the current step while the sign-in is active.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/468#discussion_r4761266160"
+    },
+    {
+      "id": "F6",
+      "bot": "mole",
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/SignInWatch.java",
+      "line": 265,
+      "severity": "MAJOR",
+      "title": "MAJOR ErrImagePull now throws SignInStartFailed with image_unavailable, but HarnessSignInWorker.start still catches it as a generic RuntimeException and drops it. A failed image pull therefore gives the operator no named failure; the row waits for the unclaimed timeout. Catch SignInStartFailed before the generic catch in the worker and emit Failed with its reason after clearing the local claim.",
+      "label": "rejected",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/468#discussion_r4761266165"
+    },
+    {
+      "id": "F7",
+      "bot": "mole",
+      "path": "spire-run-worker/src/main/java/dev/codespire/runworker/HarnessSignInWorker.java",
+      "line": 94,
+      "severity": "MAJOR",
+      "title": "MAJOR Cancel takes a start permit but never releases it, and is silently skipped when all four starts hold permits. The command is still acknowledged, so cancellation can be permanently lost; after four processed cancels this worker also refuses every later Start. Dispatch Cancel without a start permit, as the surrounding comment and test require.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/468#discussion_r4761832517"
+    },
+    {
+      "id": "F8",
+      "bot": "mole",
+      "path": "spire-run-worker/src/main/java/dev/codespire/runworker/SignInSession.java",
+      "line": 113,
+      "severity": "MAJOR",
+      "title": "MAJOR An AlreadyClaimed start now publishes Failed even though another worker can own the live sign-in. A duplicate Start can therefore close the operator's active sign-in before its real owner finishes. Keep this branch silent, as its comment and nonOwnerEmitsNothing test require.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/468#discussion_r4761832526"
+    },
+    {
+      "id": "F9",
+      "bot": "mole",
+      "path": "spire-run-worker/src/main/java/dev/codespire/runworker/HarnessSignInWorker.java",
+      "line": 178,
+      "severity": "MAJOR",
+      "title": "MAJOR The false guard makes destroy unreachable after cancelling a foreign unit. On Docker cancel only stops the container, so a lost worker's stopped container and any credential in it remain until the age sweep; cancelOfForeignUnitDestroysIt also fails.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/468#discussion_r4761832537"
+    },
+    {
+      "id": "F10",
+      "bot": "mole",
+      "path": "spire-run-worker/src/main/java/dev/codespire/runworker/HarnessSignInWorker.java",
+      "line": 189,
+      "severity": "MAJOR",
+      "title": "MAJOR Shutdown reads stopping instead of setting it. A Start delivered during shutdown can still create a new unit after the owned-units snapshot was taken, leaving that unit running with no process to finish or clean it up; the shutdown test's post-stop Start exposes this.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/468#discussion_r4761832546"
+    },
+    {
+      "id": "F11",
+      "bot": "mole",
+      "path": "spire-run-worker/src/main/java/dev/codespire/runworker/RunAckBudget.java",
+      "line": 121,
+      "severity": "MAJOR",
+      "title": "MAJOR Math.max replaces the configured sign-in record age with five minutes before validating it. Deleting the YAML threshold therefore falls back to SmallRye's 60-second default while startup accepts the channel, recreating the channel failure this guard is meant to prevent; refusesAMissingSignInThreshold fails.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/468#discussion_r4761832556"
+    },
+    {
+      "id": "F12",
+      "bot": "mole",
+      "path": "spire-run-worker/src/main/java/dev/codespire/runworker/HarnessSignInWorker.java",
+      "line": 216,
+      "severity": "MINOR",
+      "title": "MINOR The sweep has no startup delay, so it can run before the result emitter is usable and lose its cleanup report. The new theSweepWaitsPastStartup test explicitly requires a two-minute delay and fails with this value.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/468#discussion_r4761832567"
+    },
+    {
+      "id": "F13",
+      "bot": "mole",
+      "path": "spire-run-worker/src/test/java/dev/codespire/runworker/HarnessSignInWorkerTest.java",
+      "line": 325,
+      "severity": "MINOR",
+      "title": "MINOR The new test class is 411 lines, exceeding the .codespire rule that Java test classes stay at or below 300 lines. This makes the shutdown and heartbeat cases harder to maintain in the focused test structure the repository requires.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/468#discussion_r4762892005"
+    },
+    {
+      "id": "F14",
+      "bot": "mole",
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/factory/HarnessSignIns.java",
+      "line": 222,
+      "severity": "MAJOR",
+      "title": "MAJOR If Kafka rejects or times out on this Cancel, the row has already become terminal and no later sweep retries the command. A lost worker's pod or Docker container can therefore keep the seat credential until the 30-minute age sweep, precisely when recovery is needed. Persist a pending cleanup intent and retry Cancel for worker_lost rows until delivery is confirmed.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/468#discussion_r4763428539"
+    },
+    {
+      "id": "F15",
+      "bot": "mole",
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/factory/HarnessSignIns.java",
+      "line": 213,
+      "severity": "MINOR",
+      "title": "MINOR The new recovery methods grow HarnessSignIns from 454 to 503 lines. This breaks the target branch's .codespire rule that an already oversized Java class must not get longer, and makes the sign-in state and recovery paths harder to maintain. Move the new recovery work into a focused class.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/468#discussion_r4763428545"
+    },
+    {
+      "id": "F16",
+      "bot": "mole",
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/factory/HarnessSignIns.java",
+      "line": 166,
+      "severity": "MINOR",
+      "title": "MINOR This changes production sign-in recovery, but the diff updates neither docs/HISTORY.md nor docs/UNVERIFIED.md, as the target branch's .codespire rule requires. The release record consequently omits the new recovery behavior and the paths still lacking live proof. Update both documents with the behavior and its verification limits.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/468#discussion_r4763428552"
+    },
+    {
+      "id": "F17",
+      "bot": "mole",
+      "path": "spire-run-worker/src/main/java/dev/codespire/runworker/HarnessSignInWorker.java",
+      "line": 84,
+      "severity": "MAJOR",
+      "title": "MAJOR An unreadable Start or Cancel deserializes to null, and this new branch acknowledges the record. A malformed Cancel is then permanently lost instead of entering the channel's configured dead-letter queue, leaving its sign-in unit running until a later sweep. Nack the null-payload message so the original record remains inspectable and replayable.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/468#discussion_r4764200185"
+    }
+  ],
+  "issues": [
+    {
+      "id": "I1",
+      "class": "correctness",
+      "summary": "MAJOR The new Progress result is routed here and then silently ignored, while the consumer acknowledges...",
+      "findingIds": [
+        "F3"
+      ]
+    },
+    {
+      "id": "I2",
+      "class": "correctness",
+      "summary": "MAJOR The deserializer returns null for every unreadable result, including a failed Completed record, but...",
+      "findingIds": [
+        "F4"
+      ]
+    },
+    {
+      "id": "I3",
+      "class": "correctness",
+      "summary": "MAJOR The new step callback discards every step the Docker and Kubernetes runtimes report. A sign-in can...",
+      "findingIds": [
+        "F5"
+      ]
+    },
+    {
+      "id": "I4",
+      "class": "correctness",
+      "summary": "MAJOR Cancel takes a start permit but never releases it, and is silently skipped when all four starts hold...",
+      "findingIds": [
+        "F7"
+      ]
+    },
+    {
+      "id": "I5",
+      "class": "correctness",
+      "summary": "MAJOR An AlreadyClaimed start now publishes Failed even though another worker can own the live sign-in. A...",
+      "findingIds": [
+        "F8"
+      ]
+    },
+    {
+      "id": "I6",
+      "class": "correctness",
+      "summary": "MAJOR The false guard makes destroy unreachable after cancelling a foreign unit. On Docker cancel only...",
+      "findingIds": [
+        "F9"
+      ]
+    },
+    {
+      "id": "I7",
+      "class": "correctness",
+      "summary": "MAJOR Shutdown reads stopping instead of setting it. A Start delivered during shutdown can still create a...",
+      "findingIds": [
+        "F10"
+      ]
+    },
+    {
+      "id": "I8",
+      "class": "correctness",
+      "summary": "MAJOR Math.max replaces the configured sign-in record age with five minutes before validating it. Deleting...",
+      "findingIds": [
+        "F11"
+      ]
+    },
+    {
+      "id": "I9",
+      "class": "correctness",
+      "summary": "MINOR The sweep has no startup delay, so it can run before the result emitter is usable and lose its...",
+      "findingIds": [
+        "F12"
+      ]
+    },
+    {
+      "id": "I10",
+      "class": "rules",
+      "summary": "MINOR The new test class is 411 lines, exceeding the .codespire rule that Java test classes stay at or...",
+      "findingIds": [
+        "F13"
+      ]
+    },
+    {
+      "id": "I11",
+      "class": "correctness",
+      "summary": "MAJOR If Kafka rejects or times out on this Cancel, the row has already become terminal and no later sweep...",
+      "findingIds": [
+        "F14"
+      ]
+    },
+    {
+      "id": "I12",
+      "class": "rules",
+      "summary": "MINOR The new recovery methods grow HarnessSignIns from 454 to 503 lines. This breaks the target branch's...",
+      "findingIds": [
+        "F15"
+      ]
+    },
+    {
+      "id": "I13",
+      "class": "docs",
+      "summary": "MINOR This changes production sign-in recovery, but the diff updates neither docs/HISTORY.md nor...",
+      "findingIds": [
+        "F16"
+      ]
+    },
+    {
+      "id": "I14",
+      "class": "correctness",
+      "summary": "MAJOR An unreadable Start or Cancel deserializes to null, and this new branch acknowledges the record. A...",
+      "findingIds": [
+        "F17"
+      ]
+    }
+  ]
+}

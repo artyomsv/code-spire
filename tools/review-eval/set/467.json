@@ -1,0 +1,83 @@
+{
+  "pr": 467,
+  "baseRefName": "master",
+  "base": "3b95fbeadc169dedf88653d1a11b7a4681b649ac",
+  "firstReviewedHead": "5c878e91a36e39dbfe648a26c265ea33d270efd6",
+  "mergedHead": "63b9c7f33e25ce61020368c4a413b5efdaf273b8",
+  "findings": [
+    {
+      "id": "F1",
+      "bot": "beaver",
+      "path": "docs/UNVERIFIED.md",
+      "line": 228,
+      "severity": "LOW",
+      "title": "Describe the follower's failed open as the code now handles it",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/467#discussion_r4755937695"
+    },
+    {
+      "id": "F2",
+      "bot": "beaver",
+      "path": "docs/factory/RUN-TOPOLOGY.md",
+      "line": 704,
+      "severity": "LOW",
+      "title": "Put the courier's TERM before its line, and count the final mutations right",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/467#discussion_r4755937709"
+    },
+    {
+      "id": "F3",
+      "bot": "mole",
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/KubernetesSignInRuntime.java",
+      "line": 106,
+      "severity": "MAJOR",
+      "title": "MAJOR The full startWithin duration is passed to awaitSignIn only after key generation and the pod and policy API creates. If those calls take most of the remaining prompt window, the pod can still start and wait beyond the operator's prompt deadline; the worker then discards its code and destroys a sign-in that appeared to start. Measure the remaining allowance from entry to start and fail with cleanup when that deadline expires.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/467#discussion_r4756303120"
+    },
+    {
+      "id": "F4",
+      "bot": "mole",
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/SignInWatch.java",
+      "line": 147,
+      "severity": "MAJOR",
+      "title": "MAJOR A single transient Kubernetes read failure while waiting for the courier throws out of result(), even if the sign-in command has succeeded and the courier has sealed the credential. HarnessSignInWorker then destroys the pod in its finally block, permanently losing that successful sign-in. Retry transient pod reads within COURIER_WAIT, as awaitExit already does; apply the same bounded retry to the subsequent courier log and status reads.",
+      "label": "fixed",
+      "threadUrl": "https://github.com/artyomsv/code-spire/pull/467#discussion_r4756303142"
+    }
+  ],
+  "issues": [
+    {
+      "id": "I1",
+      "class": "docs",
+      "summary": "Describe the follower's failed open as the code now handles it",
+      "findingIds": [
+        "F1"
+      ]
+    },
+    {
+      "id": "I2",
+      "class": "docs",
+      "summary": "Put the courier's TERM before its line, and count the final mutations right",
+      "findingIds": [
+        "F2"
+      ]
+    },
+    {
+      "id": "I3",
+      "class": "correctness",
+      "summary": "MAJOR The full startWithin duration is passed to awaitSignIn only after key generation and the pod and...",
+      "findingIds": [
+        "F3"
+      ]
+    },
+    {
+      "id": "I4",
+      "class": "correctness",
+      "summary": "MAJOR A single transient Kubernetes read failure while waiting for the courier throws out of result(),...",
+      "findingIds": [
+        "F4"
+      ]
+    }
+  ]
+}
