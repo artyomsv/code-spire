@@ -227,16 +227,12 @@ function PromptEditor({ initial }: { initial: PromptView }) {
         )}
 
         {lens ? (
-          <LensAdditionFields locked={initial.lockedSuffixPreview} value={system} onChange={setSystem} disabled={busy !== null} />
+          <LensAdditionFields locked={initial.lockedSuffixPreview} text={{ value: system, onChange: setSystem }} disabled={busy !== null} />
         ) : (
           <TemplateFields
-            system={system}
-            onSystemChange={setSystem}
-            body={body}
-            onBodyChange={setBody}
-            bodyRef={bodyRef}
-            palette={initial.palette}
-            onInsert={insertVariable}
+            system={{ value: system, onChange: setSystem }}
+            body={{ value: body, onChange: setBody }}
+            variables={{ bodyRef, palette: initial.palette, onInsert: insertVariable }}
             locked={initial.lockedSuffixPreview}
             disabled={busy !== null}
           />
