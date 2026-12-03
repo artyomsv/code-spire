@@ -27,13 +27,9 @@ final class RunResultSagaFixture {
 
         final List<RunResult> applied = new ArrayList<>();
 
-        /** What {@link #apply} answers: whether the delivery ended the run. A replay sets it false. */
-        boolean ends = true;
-
         @Override
-        public boolean apply(RunResult result) {
+        public void apply(RunResult result) {
             applied.add(result);
-            return ends;
         }
 
         RunKind kind = RunKind.BUILD;
@@ -128,11 +124,6 @@ final class RunResultSagaFixture {
             @Override
             public void reactTo(RunResult result) {
                 // nothing: what this suite asserts is the saga's ordering, not the pool's health
-            }
-
-            @Override
-            public void restIfLimited(RunResult result) {
-                // nothing: the rest is asserted in RunCredentialSeatRestTest; the real one reads the run's row
             }
 
             @Override

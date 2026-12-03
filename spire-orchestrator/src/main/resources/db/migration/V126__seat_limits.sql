@@ -15,3 +15,7 @@ ALTER TABLE factory_run
 
 -- A pool member's last reported vendor usage: numbers only, no source, no secret (design 4.4).
 ALTER TABLE harness_credential ADD COLUMN usage_observed_at TIMESTAMPTZ, ADD COLUMN usage_numbers JSONB;
+
+-- A rate-limited run's claim on its seat rest, written in the rest's own transaction (SeatRestClaims): a replayed
+-- failure finds it and rests nothing; a failed rest write rolls it back, so a redelivery rests once.
+ALTER TABLE factory_run ADD COLUMN credential_feedback_at TIMESTAMPTZ;

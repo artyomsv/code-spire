@@ -18,11 +18,13 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * A 429 rests its seat once per run, on real rows (PR #485 review). The gate is the run's own status: only the
- * delivery that ended the run rests, so a failure replayed after its vendor reset leaves a recovered seat serving.
+ * A 429 rests its seat once per run, on real rows (PR #485 review). The gate is the run's claim, committed with the
+ * rest ({@link SeatRestClaims}): a replay after the vendor's reset leaves a recovered seat serving, and a rest that
+ * failed to write leaves no claim, so the redelivery rests.
  */
 @QuarkusTest
 class SeatRestOncePerRunTest {
@@ -78,6 +80,21 @@ class SeatRestOncePerRunTest {
         assertEquals(first, restingUntil(seat), "a replay leaves the running rest exactly as it was");
     }
 
+    /** The first delivery's run was projected, then its rest write failed: the claim rolled back with it. */
+    @Test
+    void aFailedRestWriteLeavesNoClaimSoTheRedeliveryRests() throws SQLException {
+        UUID seat = seat();
+        String runId = runOn(seat);
+        projection.apply(limited(runId));
+
+        assertThrows(IllegalStateException.class, () -> claimsWhoseRestFails().restOnce(runId, seat, null));
+        assertEquals(Instant.EPOCH, restingUntil(seat), "the failed write rested nothing");
+
+        saga.on(limited(runId));
+
+        assertTrue(restingUntil(seat).isAfter(Instant.now()), "no claim was kept, so the redelivery rests the seat");
+    }
+
     @Test
     void anotherRunOnTheSameSeatStillRests() throws SQLException {
         UUID seat = seat();
@@ -103,6 +120,19 @@ class SeatRestOncePerRunTest {
         projection.queued(new FactoryRunProjection.QueuedRun(runId, "codex", "TEST-RUN-MODEL", "main",
                 "abc1234", "spire/x", "spire-bot", seat), null, null);
         return runId;
+    }
+
+    /** The real claim on the real database, with a pool whose rest write fails after the claim was written. */
+    private SeatRestClaims claimsWhoseRestFails() {
+        SeatRestClaims claims = new SeatRestClaims();
+        claims.dataSource = dataSource;
+        claims.pool = new HarnessCredentialPool() {
+            @Override
+            public boolean markRateLimitedKeepingLonger(Connection c, UUID id, Instant until) throws SQLException {
+                throw new SQLException("TEST-rest-write-failure");
+            }
+        };
+        return claims;
     }
 
     private static RunResult.RunFailed limited(String runId) {

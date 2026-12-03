@@ -70,7 +70,7 @@ class RunResultSagaReviewRunTest {
     void aReviewResultIsChargedByTheReviewChargerOnly() {
         List<String> order = new ArrayList<>();
         RecordingProjection projection = new RecordingProjection() {
-            @Override public boolean apply(RunResult result) { order.add("project"); return true; }
+            @Override public void apply(RunResult result) { order.add("project"); }
         };
         projection.kind = RunKind.RECONCILE;
         projection.binding = REVIEW_CALL;

@@ -69,14 +69,12 @@ public class RunResultSaga {
             // A draft artifact bound to another attempt is refused here too, before it can be projected or charged (M4 slice 3),
             // and so is a review answer naming a call its row does not store (harness reviews, step 4).
             if(!workItems.acceptsBinding(result) || !drafts.acceptsBinding(result) || !reviewRuns.acceptsBinding(result))return;
-            boolean ended = projection.apply(result);
+            projection.apply(result);
             // AFTER the projection, deliberately. The run's outcome is the fact an operator is
             // waiting on; the ledger write is best-effort and says so if it fails, so ordering it
             // first would let a ledger outage delay a terminal status that is already known.
             charges.record(result);
             credentials.reactTo(result);
-            // Once per run: a replay of the failure after its vendor reset would rest a recovered seat again.
-            if (ended) credentials.restIfLimited(result);
             // A review run's result is the review's (harness reviews, step 4): charged once under its call slot, handed to
             // the review-run port, and no further. It has no draft or work-run row and pushed nothing to propose.
             if (projection.kindOf(result.runId()).filter(RunKind::isReview).isPresent()) {

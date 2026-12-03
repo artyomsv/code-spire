@@ -52,6 +52,9 @@ public class RunCredentialFeedback {
     @Inject
     HarnessCredentialPool pool;
 
+    @Inject
+    SeatRestClaims rests;
+
     /**
      * Stores what the vendor reported on a run's model answer against the seat the run used. No state is
      * kept here: the stored report is what a later {@code CREDENTIAL_RATE_LIMITED} reads, so a restart
@@ -71,22 +74,16 @@ public class RunCredentialFeedback {
         }
     }
 
-    /**
-     * A 429 rests its seat. The saga calls this only for the delivery that ended the run
-     * ({@link FactoryRunProjection#apply} says so), never for a replay: a replay after the vendor's reset would
-     * otherwise rest a recovered seat for the default again. Never throws.
-     */
-    public void restIfLimited(RunResult result) {
-        if (result instanceof RunResult.RunFailed failed
-                && RunFailureCause.of(failed.cause()) == RunFailureCause.CREDENTIAL_RATE_LIMITED) {
-            restLimitedSeat(failed);
-        }
-    }
-
-    /** A 401 takes its member out of the pool, on every delivery (not gated like a rest). Never throws. */
     public void reactTo(RunResult result) {
-        if (!(result instanceof RunResult.RunFailed failed)
-                || RunFailureCause.of(failed.cause()) != RunFailureCause.CREDENTIAL_REJECTED) {
+        if (!(result instanceof RunResult.RunFailed failed)) {
+            return;
+        }
+        RunFailureCause cause = RunFailureCause.of(failed.cause());
+        if (cause == RunFailureCause.CREDENTIAL_RATE_LIMITED) {
+            restLimitedSeat(failed);
+            return;
+        }
+        if (cause != RunFailureCause.CREDENTIAL_REJECTED) {
             return;
         }
         try {
@@ -130,7 +127,9 @@ public class RunCredentialFeedback {
             Instant until = pool.usageOf(seat)
                     .map(u -> SeatLimitReset.of(u.numbers(), u.observedAt(), Instant.now()))
                     .orElse(null);
-            pool.markRateLimitedKeepingLonger(seat, until);
+            // Once per run, also across redeliveries and restarts: a replay after the vendor's reset would
+            // otherwise start a fresh default rest on a recovered seat (SeatRestClaims).
+            rests.restOnce(failed.runId(), seat, until);
         } catch (RuntimeException e) {
             LOG.errorf(e, "run %s: its rate limit could not be recorded against the pool (%s)",
                     failed.runId(), e.getClass().getSimpleName());

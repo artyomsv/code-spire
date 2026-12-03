@@ -224,7 +224,10 @@ V126 (PR #485) replaces the `factory_run_failure_cause_closed` CHECK with the V1
 and `usage_numbers` (jsonb). They hold a pool member's last reported vendor usage as plain text: a name-to-number map
 of at most 16 entries (percentages and times), no source and no secret. Only the last report is kept, a report older
 than the stored one is refused (newer wins), and deleting the member erases both with its secret. The Usage page reads
-them; they are not part of any key or sign-in file.
+them; they are not part of any key or sign-in file. It also adds `factory_run.credential_feedback_at` (timestamptz,
+nullable): a rate-limited run's claim on its seat rest, written in the same transaction as the rest (`SeatRestClaims`).
+A replayed `CREDENTIAL_RATE_LIMITED` finds it and rests nothing; a failed rest write rolls it back, so a redelivery
+rests the seat once.
 
 ## 1. Two layers of data
 

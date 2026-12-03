@@ -1043,35 +1043,20 @@ public class FactoryRunProjection {
         }
     }
 
-    /**
-     * Projects one result onto its run's row.
-     *
-     * @return whether this delivery ended the run: true only for the one terminal result the status guard let
-     *     through. A redelivery, a replay, a result for a row that already ended, and every non-terminal result
-     *     return false. A side effect owed once per run (a seat's rest) keys on it: the answer comes from the same
-     *     guarded UPDATE that records the outcome, so it holds across restarts with no claim of its own.
-     */
-    public boolean apply(RunResult result) {
-        boolean ended = switch (result) {
-            case RunResult.RunStarted started -> {
-                started(started.runId(), started.providerRunId());
-                yield false;
-            }
-            case RunResult.RunWorkReady ready -> {
-                workReady(ready);
-                yield false;
-            }
+    public void apply(RunResult result) {
+        switch (result) {
+            case RunResult.RunStarted started -> started(started.runId(), started.providerRunId());
+            case RunResult.RunWorkReady ready -> workReady(ready);
             case RunWorkArtifact artifact -> answered(artifact.runId(), artifact.activeWallSeconds());
             // Over the cap or not: an over-cap answer is a degraded review, never a failed paid run.
             case dev.codespire.contract.event.RunReviewArtifact review -> answered(review.runId(), review.activeWallSeconds());
             case RunResult.RunFinished finished -> finished(finished);
             case RunResult.RunFailed failed -> failed(failed);
             // Neither an outcome nor a charge: the credential feedback keeps it on the pool member.
-            case RunResult.RunCredentialObserved observed -> false;
-        };
+            case RunResult.RunCredentialObserved observed -> { }
+        }
         recordEgress(result);
         push(result.runId());
-        return ended;
     }
 
     private static final String EGRESS = """
@@ -1143,8 +1128,8 @@ public class FactoryRunProjection {
      * The text itself is not stored here; the draft's own effect row holds it, encrypted (slice 6).
      */
     /** A read-only run's answer (a draft or a review): it finished with nothing pushed. */
-    private boolean answered(String runId, long activeWallSeconds) {
-        return 1 == update("UPDATE factory_run SET status = ?, pushed_ref = NULL, active_wall_seconds = ?, failure_cause = NULL,"
+    private void answered(String runId, long activeWallSeconds) {
+        update("UPDATE factory_run SET status = ?, pushed_ref = NULL, active_wall_seconds = ?, failure_cause = NULL,"
                         + " failure_detail = NULL, ended_at = now() WHERE run_id = ? AND " + LIVE,
                 runId, SUCCEEDED, activeWallSeconds, runId);
     }
@@ -1172,12 +1157,13 @@ public class FactoryRunProjection {
                 RunFailureCause.DISPATCH_UNCERTAIN.name());
     }
 
-    private boolean finished(RunResult.RunFinished finished) {
+    private void finished(RunResult.RunFinished finished) {
         if (finished.refused()) {
-            return 1 == update("UPDATE factory_run SET status = ?, blocked_changes = ?, failure_cause = NULL, failure_detail = NULL,"
+            update("UPDATE factory_run SET status = ?, blocked_changes = ?, failure_cause = NULL, failure_detail = NULL,"
                             + " ended_at = now() WHERE run_id = ? AND " + LIVE,
                     finished.runId(), PUSH_GATE_REFUSED, BlockedChanges.toJson(finished.blocked()),
                     finished.runId());
+            return;
         }
         String status;
         if (finished.pushedRef() == null) {
@@ -1190,7 +1176,7 @@ public class FactoryRunProjection {
         } else {
             status = SUCCEEDED;
         }
-        return 1 == update("UPDATE factory_run SET status = ?, pushed_ref = ?, failure_cause = NULL, failure_detail = NULL,"
+        update("UPDATE factory_run SET status = ?, pushed_ref = ?, failure_cause = NULL, failure_detail = NULL,"
                         + " ended_at = now() WHERE run_id = ? AND " + LIVE,
                 finished.runId(), status, finished.pushedRef(), finished.runId());
     }
@@ -1205,7 +1191,7 @@ public class FactoryRunProjection {
      * dead-lettered a charged review. Mapping to {@code UNCLASSIFIED} records the failure honestly
      * and keeps the producer's own word in the detail beside it.
      */
-    private boolean failed(RunResult.RunFailed failed) {
+    private void failed(RunResult.RunFailed failed) {
         RunFailureCause cause = RunFailureCause.of(failed.cause());
         String detail = cause == RunFailureCause.UNCLASSIFIED
                 ? unrecognised(failed.cause(), failed.detail())
@@ -1214,7 +1200,7 @@ public class FactoryRunProjection {
         // glance. The worker relabels the killed agent's exit to CANCELLED for exactly this reason;
         // writing FAILED here threw that away and told whoever stopped the run that it broke.
         String status = cause == RunFailureCause.CANCELLED ? CANCELLED : FAILED;
-        return 1 == update("UPDATE factory_run SET status = ?, failure_cause = ?, failure_detail = ?, ended_at = now()"
+        update("UPDATE factory_run SET status = ?, failure_cause = ?, failure_detail = ?, ended_at = now()"
                         + " WHERE run_id = ? AND " + LIVE,
                 failed.runId(), status, cause.name(), detail, failed.runId());
     }

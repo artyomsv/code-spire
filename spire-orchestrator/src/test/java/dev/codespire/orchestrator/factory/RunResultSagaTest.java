@@ -230,9 +230,8 @@ class RunResultSagaTest {
         List<String> order = new ArrayList<>();
         RecordingProjection projection = new RecordingProjection() {
             @Override
-            public boolean apply(RunResult result) {
+            public void apply(RunResult result) {
                 order.add("project");
-                return true;
             }
         };
         RecordingCharges charges = new RecordingCharges() {
