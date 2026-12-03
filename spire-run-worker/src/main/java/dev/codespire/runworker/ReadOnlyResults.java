@@ -125,7 +125,8 @@ final class ReadOnlyResults {
         String why = "the run handed over no artifact";
         Optional<ModelProxyResults.Explained> explained = ModelProxyResults
                 .explain(proxy.report(), proxy.modelCallPaths(), why)
-                .filter(found -> false);
+                .filter(found -> found.cause() == RunFailureCause.CREDENTIAL_REJECTED
+                        || found.cause() == RunFailureCause.CREDENTIAL_RATE_LIMITED);
         if (explained.isEmpty()) {
             return missing(why, outcome, usage);
         }
