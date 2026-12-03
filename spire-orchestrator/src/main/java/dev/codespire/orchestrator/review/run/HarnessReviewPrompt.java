@@ -85,7 +85,9 @@ public final class HarnessReviewPrompt {
      * call 5), the prior findings' rules and a verdict per numbered finding. Never a review verdict (2A).
      */
     public static String composeReReview(PromptTemplate review, PromptTemplate reconcile, ReviewTarget target) {
-        return review.system() + "\n\n" + reconcile.system() + "\n\n" + preamble(target) + RE_REVIEW_RULES
+        return review.system() + "
+
+" + reconcile.system() + "\n\n" + preamble(target) + RE_REVIEW_RULES
                 + ANSWER_SHAPE + lockedSuffix() + VERDICTS_ADDENDUM + "\n\n" + CONTRACT_MAPPING + "\n\n" + LAST_LINE
                 + "\n";
     }
