@@ -1,0 +1,169 @@
+package dev.codespire.orchestrator.factory;
+
+import dev.codespire.contract.event.RunResult;
+import dev.codespire.orchestrator.factory.RunResultSagaFixture.RecordingProjection;
+import org.junit.jupiter.api.Test;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+import static dev.codespire.orchestrator.factory.RunResultSagaFixture.REVIEW_CALL;
+import static dev.codespire.orchestrator.factory.RunResultSagaFixture.RUN_ID;
+import static dev.codespire.orchestrator.factory.RunResultSagaFixture.saga;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** A 429 rests a seat until its vendor's reset (seat limits, Task 6); the pool and the run row are fakes. */
+class RunCredentialSeatRestTest {
+
+    private static final UUID SEAT = UUID.fromString("00000000-0000-4000-8000-0000000000b1");
+    private static final Instant OBSERVED = Instant.now().plus(Duration.ofMinutes(1));
+
+    /** Every pool method the feedback reaches is overridden: a missed one opens a real database. */
+    private static final class FakePool extends HarnessCredentialPool {
+        String authMode = "SUBSCRIPTION";
+        boolean failOnRecord;
+        final List<Instant> rested = new ArrayList<>();
+        int restCalls;
+        int recordCalls;
+        StoredUsage stored;
+
+        @Override
+        public boolean recordUsage(UUID id, Instant observedAt, Map<String, Double> numbers) {
+            recordCalls++;
+            if (failOnRecord) {
+                throw new IllegalStateException("TEST-pool-fault");
+            }
+            stored = new StoredUsage(observedAt, numbers);
+            return true;
+        }
+
+        @Override
+        public Optional<StoredUsage> usageOf(UUID id) {
+            return Optional.ofNullable(stored);
+        }
+
+        @Override
+        public Optional<String> authModeOf(UUID id) {
+            return Optional.ofNullable(authMode);
+        }
+
+        @Override
+        public boolean markRateLimited(UUID id, Instant until) {
+            restCalls++;
+            rested.add(until);
+            return true;
+        }
+    }
+
+    private static RecordingProjection projectionNaming(UUID member) {
+        RecordingProjection projection = new RecordingProjection() {
+            @Override
+            public Optional<UUID> harnessCredentialOf(String runId) {
+                return Optional.ofNullable(member);
+            }
+        };
+        return projection;
+    }
+
+    private static RunCredentialFeedback feedback(RecordingProjection projection, FakePool pool) {
+        RunCredentialFeedback feedback = new RunCredentialFeedback();
+        feedback.projection = projection;
+        feedback.pool = pool;
+        return feedback;
+    }
+
+    private static RunResult.RunCredentialObserved observation() {
+        return new RunResult.RunCredentialObserved(RUN_ID, OBSERVED, Map.of("retry-after", 60.0));
+    }
+
+    private static RunResult.RunFailed limited() {
+        return new RunResult.RunFailed(RUN_ID, "CREDENTIAL_RATE_LIMITED", "TEST-429", true, Map.of(), List.of());
+    }
+
+    @Test
+    void aLimitedSeatRestsUntilTheVendorsReset() {
+        FakePool pool = new FakePool();
+        RunCredentialFeedback feedback = feedback(projectionNaming(SEAT), pool);
+
+        feedback.observed(observation());
+        feedback.reactTo(limited());
+
+        assertEquals(List.of(OBSERVED.plusSeconds(60)), pool.rested);
+    }
+
+    @Test
+    void aLimitWithNoObservationRestsByDefault() {
+        FakePool pool = new FakePool();
+
+        feedback(projectionNaming(SEAT), pool).reactTo(limited());
+
+        assertEquals(1, pool.restCalls);
+        assertNull(pool.rested.get(0));
+    }
+
+    @Test
+    void aLimitedKeyIsNotRested() {
+        FakePool pool = new FakePool();
+        pool.authMode = "API_KEY";
+
+        feedback(projectionNaming(SEAT), pool).reactTo(limited());
+
+        assertEquals(0, pool.restCalls);
+    }
+
+    @Test
+    void aLimitWithNoMemberMarksNothing() {
+        FakePool pool = new FakePool();
+        RunCredentialFeedback feedback = feedback(projectionNaming(null), pool);
+
+        feedback.observed(observation());
+        feedback.reactTo(limited());
+
+        assertEquals(0, pool.restCalls);
+        assertEquals(0, pool.recordCalls);
+    }
+
+    @Test
+    void anObservationAloneRestsNothing() {
+        FakePool pool = new FakePool();
+
+        feedback(projectionNaming(SEAT), pool).observed(observation());
+
+        assertEquals(1, pool.recordCalls);
+        assertEquals(0, pool.restCalls);
+        assertNotNull(pool.stored);
+    }
+
+    @Test
+    void aPoolFaultIsSwallowed() {
+        FakePool pool = new FakePool();
+        pool.failOnRecord = true;
+
+        feedback(projectionNaming(SEAT), pool).observed(observation());
+
+        assertTrue(pool.recordCalls == 1);
+    }
+
+    @Test
+    void aLimitedSeatRestsThroughTheSaga() {
+        FakePool pool = new FakePool();
+        RecordingProjection projection = projectionNaming(SEAT);
+        projection.kind = RunKind.REVIEW;
+        projection.binding = REVIEW_CALL;
+        RunResultSaga saga = saga(projection);
+        saga.credentials = feedback(projection, pool);
+
+        saga.on(observation());
+        saga.on(limited());
+
+        assertEquals(List.of(OBSERVED.plusSeconds(60)), pool.rested);
+    }
+}

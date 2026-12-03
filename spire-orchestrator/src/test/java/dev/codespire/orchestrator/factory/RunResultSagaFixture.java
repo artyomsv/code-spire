@@ -125,6 +125,11 @@ final class RunResultSagaFixture {
             public void reactTo(RunResult result) {
                 // nothing: what this suite asserts is the saga's ordering, not the pool's health
             }
+
+            @Override
+            public void observed(RunResult.RunCredentialObserved observed) {
+                // nothing: the observation's storage is asserted in RunCredentialSeatRestTest
+            }
         };
         // The same trap, a third collaborator later: this one reads the run's row and then talks to
         // a forge, so a null field is an NPE and a real one is a database call and an HTTP call from

@@ -6,6 +6,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.jboss.logging.Logger;
 
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -37,6 +38,10 @@ import java.util.UUID;
  * for every provider blip — and with a small pool, one outage would rest every member at once and
  * turn a transient fault into a refusal that names a recovery time nobody can rely on.
  *
+ * <p>{@link RunFailureCause#CREDENTIAL_RATE_LIMITED} is the rate-limit producer (a model answer of 429
+ * seen by the unit's model proxy): a seat rests until the vendor's own reset ({@link SeatLimitReset}), a key
+ * is not rested. The techdebt note above describes the harnesses that still have no such producer.
+ *
  * <p>Never throws. This runs after the run's outcome and its charges are already recorded, and a pool
  * bookkeeping fault must not dead-letter a result that has been paid for. That ordering is
  * {@code RunResultSaga}'s and is asserted there, not merely assumed here.
@@ -52,11 +57,35 @@ public class RunCredentialFeedback {
     @Inject
     HarnessCredentialPool pool;
 
+    /**
+     * Stores what the vendor reported on a run's model answer against the seat the run used. No state is
+     * kept here: the stored report is what a later {@code CREDENTIAL_RATE_LIMITED} reads, so a restart
+     * between the two messages loses nothing. Never throws.
+     */
+    public void observed(RunResult.RunCredentialObserved observed) {
+        try {
+            Optional<UUID> member = projection.harnessCredentialOf(observed.runId());
+            if (member.isEmpty()) {
+                LOG.debugf("run %s reported credential numbers but names no pool member", observed.runId());
+                return;
+            }
+            pool.recordUsage(member.orElseThrow(), observed.observedAt(), observed.numbers());
+        } catch (RuntimeException e) {
+            LOG.errorf(e, "run %s: its credential numbers could not be stored (%s)",
+                    observed.runId(), e.getClass().getSimpleName());
+        }
+    }
+
     public void reactTo(RunResult result) {
         if (!(result instanceof RunResult.RunFailed failed)) {
             return;
         }
-        if (RunFailureCause.of(failed.cause()) != RunFailureCause.CREDENTIAL_REJECTED) {
+        RunFailureCause cause = RunFailureCause.of(failed.cause());
+        if (cause == RunFailureCause.CREDENTIAL_RATE_LIMITED) {
+            restLimitedSeat(failed);
+            return;
+        }
+        if (cause != RunFailureCause.CREDENTIAL_REJECTED) {
             return;
         }
         try {
@@ -76,6 +105,33 @@ public class RunCredentialFeedback {
         } catch (RuntimeException e) {
             LOG.errorf(e, "run %s: its credential refusal could not be recorded against the pool (%s);"
                     + " the member stays in rotation and the next run will rediscover it",
+                    failed.runId(), e.getClass().getSimpleName());
+        }
+    }
+
+    /**
+     * A 429 rests a seat until its vendor's reset, read from the newest report stored for it (this run's
+     * or a later one's: either is the seat's current limit). With no believable reset the pool's default
+     * rest applies. A key is not rested (operator decision B). Never throws.
+     */
+    private void restLimitedSeat(RunResult.RunFailed failed) {
+        try {
+            Optional<UUID> member = projection.harnessCredentialOf(failed.runId());
+            if (member.isEmpty()) {
+                LOG.warnf("run %s was rate limited, but no pool member could be attributed to it", failed.runId());
+                return;
+            }
+            UUID seat = member.orElseThrow();
+            if (!pool.authModeOf(seat).map("SUBSCRIPTION"::equals).orElse(false)) {
+                LOG.infof("run %s was rate limited on a key: not rested (operator decision B)", failed.runId());
+                return;
+            }
+            Instant until = pool.usageOf(seat)
+                    .map(u -> SeatLimitReset.of(u.numbers(), u.observedAt(), Instant.now()))
+                    .orElse(null);
+            pool.markRateLimited(seat, until);
+        } catch (RuntimeException e) {
+            LOG.errorf(e, "run %s: its rate limit could not be recorded against the pool (%s)",
                     failed.runId(), e.getClass().getSimpleName());
         }
     }
