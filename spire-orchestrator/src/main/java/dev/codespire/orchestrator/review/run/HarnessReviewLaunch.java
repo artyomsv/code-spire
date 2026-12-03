@@ -171,7 +171,7 @@ public class HarnessReviewLaunch {
         return switch (prepared.kind()) {
             case REVIEW -> HarnessReviewPrompt.compose(template(PromptKind.REVIEW, repo), additions, reviewTarget);
             case RECONCILE -> HarnessReviewPrompt.composeReReview(template(PromptKind.REVIEW, repo),
-                    template(PromptKind.RECONCILE, repo), additions, reviewTarget);
+                    template(PromptKind.RECONCILE, repo), reviewTarget);
             case FOLLOWUP -> throw new IllegalStateException("A reply is not prepared as a review run (step 7)");
         };
     }
