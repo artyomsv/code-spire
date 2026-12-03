@@ -76,7 +76,7 @@ public final class HarnessReviewPrompt {
     }
 
     public static String compose(PromptTemplate review, ReviewTarget target) {
-        return review.system() + "\n\n" + preamble(target) + ANSWER_SHAPE + lockedSuffix() + CONTRACT_MAPPING + "\n\n"
+        return reviewSystem(review) + preamble(target) + ANSWER_SHAPE + lockedSuffix() + CONTRACT_MAPPING + "\n\n"
                 + LAST_LINE + "\n";
     }
 
