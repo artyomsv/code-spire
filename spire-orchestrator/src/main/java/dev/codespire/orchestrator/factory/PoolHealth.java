@@ -106,6 +106,20 @@ public record PoolHealth(int members, int rejected, int resting, Instant returns
         return kinds;
     }
 
+    /** The harnesses that have a signed-in seat enabled, so each can be read on its own. */
+    public static List<String> seatHarnesses(Connection c) throws SQLException {
+        List<String> harnesses = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement("""
+                SELECT DISTINCT type FROM harness_credential
+                 WHERE enabled AND auth_mode = 'SUBSCRIPTION' AND account_ref IS NOT NULL ORDER BY type
+                """); ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                harnesses.add(rs.getString(1));
+            }
+        }
+        return harnesses;
+    }
+
     /** Nothing can be handed out: every enabled member is either refused or resting. */
     public boolean exhausted() {
         return members > 0 && rejected + resting >= members;

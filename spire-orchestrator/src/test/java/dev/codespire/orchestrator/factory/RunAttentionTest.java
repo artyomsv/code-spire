@@ -4,14 +4,25 @@ import dev.codespire.contract.event.RunResult;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
 
 /**
@@ -124,5 +135,104 @@ class RunAttentionTest {
     void acknowledgingAnUnknownRunIs404() {
         given().when().post("/api/runs/run::github:TEST-none/x:y:1/attention-ack")
                 .then().statusCode(404);
+    }
+
+    @Inject
+    HarnessCredentialPool pool;
+
+    @Inject
+    DataSource dataSource;
+
+    private final List<UUID> ours = new ArrayList<>();
+    private final List<UUID> displaced = new ArrayList<>();
+
+    /** Other suites' enabled codex seats would make a free seat of ours meaningless; set them aside. */
+    @BeforeEach
+    void setOtherSeatsAside() throws SQLException {
+        try (Connection c = dataSource.getConnection();
+                PreparedStatement ps = c.prepareStatement("""
+                        SELECT id FROM harness_credential
+                         WHERE enabled AND auth_mode = 'SUBSCRIPTION' AND type = 'codex'
+                        """);
+                ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                displaced.add(rs.getObject(1, UUID.class));
+            }
+        }
+        for (UUID id : displaced) {
+            setEnabled(id, false);
+        }
+    }
+
+    @AfterEach
+    void removeOurSeatsAndRestoreTheOthers() throws SQLException {
+        for (UUID id : ours) {
+            pool.remove(id);
+            pool.delete(id);
+        }
+        for (UUID id : displaced) {
+            setEnabled(id, true);
+        }
+    }
+
+    private void setEnabled(UUID id, boolean enabled) throws SQLException {
+        try (Connection c = dataSource.getConnection();
+                PreparedStatement ps = c.prepareStatement("UPDATE harness_credential SET enabled = ? WHERE id = ?")) {
+            ps.setBoolean(1, enabled);
+            ps.setObject(2, id);
+            ps.executeUpdate();
+        }
+    }
+
+    private UUID seat() throws SQLException {
+        String body = "{\"auth_mode\":\"TEST\",\"tokens\":{\"account_id\":\"TEST-account-" + UUID.randomUUID() + "\"}}";
+        try (Connection c = dataSource.getConnection()) {
+            UUID id = pool.addSubscription(c, "TEST-attention-seat-" + UUID.randomUUID(), "codex", body);
+            ours.add(id);
+            return id;
+        }
+    }
+
+    @Test
+    void everySeatRestingRaisesOneRow() throws SQLException {
+        Instant earlier = Instant.now().plus(30, ChronoUnit.MINUTES).truncatedTo(ChronoUnit.SECONDS);
+        pool.markRateLimited(seat(), earlier);
+        pool.markRateLimited(seat(), earlier.plus(2, ChronoUnit.HOURS));
+
+        given().when().get("/api/attention")
+                .then().statusCode(200)
+                .body("findAll { it.code == 'SEATS_RESTING' }.size()", is(1))
+                .body("find { it.code == 'SEATS_RESTING' }.action", is("/usage"))
+                .body("find { it.code == 'SEATS_RESTING' }.message",
+                        is(SeatSentences.seatsRestingAttention("codex", earlier)));
+    }
+
+    @Test
+    void oneSeatFreeRaisesNothing() throws SQLException {
+        pool.markRateLimited(seat(), Instant.now().plus(1, ChronoUnit.HOURS));
+        seat();
+
+        given().when().get("/api/attention")
+                .then().statusCode(200)
+                .body("code", not(hasItem("SEATS_RESTING")));
+    }
+
+    @Test
+    void theRowClearsWhenTheRestEnds() throws SQLException {
+        UUID only = seat();
+        pool.markRateLimited(only, Instant.now().plus(1, ChronoUnit.HOURS));
+        given().when().get("/api/attention").then().body("code", hasItem("SEATS_RESTING"));
+
+        try (Connection c = dataSource.getConnection();
+                PreparedStatement ps = c.prepareStatement("""
+                        UPDATE harness_credential SET rate_limited_until = now() - interval '1 second' WHERE id = ?
+                        """)) {
+            ps.setObject(1, only);
+            ps.executeUpdate();
+        }
+
+        given().when().get("/api/attention")
+                .then().statusCode(200)
+                .body("code", not(hasItem("SEATS_RESTING")));
     }
 }
