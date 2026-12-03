@@ -1,17 +1,20 @@
 // Replays the review prompt on every reviewed head of one pull request with the Codex CLI, read-only.
-// Usage: node tools/review-eval/replay.mjs --pr 485 --run 1 --tag baseline --yes-spend [--head <sha>] [--model <name>]
+// Usage: node tools/review-eval/replay.mjs --pr 485 --run 1 --tag baseline --yes-spend
+//          [--head <sha>] [--model gpt-6-astra] [--effort high]
 // One replay per head in the set's "heads"; a head whose output already exists is skipped, so a stopped run resumes.
-// It spends seat or key usage, so it refuses to start without --yes-spend. It never posts to a pull request:
-// the child process gets no forge token.
+// It spends seat or key usage, so it refuses to start without --yes-spend.
+//
+// The agent runs isolated from the operator's own setup (isolatedEnvironment): its own Codex home holding only a
+// copy of the sign-in with the refresh token removed (as Code Spire does for seats, so a renewal can never rotate
+// the operator's own sign-in), an empty gh config and an empty git config. It never posts to a pull request.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { extractJson, fillPrompt } from './lib.mjs';
+import { extractJson, fillPrompt, isolatedEnvironment } from './lib.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const FORGE_TOKENS = ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN'];
 const SHORT_SHA = 7;
 
 function argument(name, fallback) {
@@ -41,19 +44,30 @@ function writeInputs(work, pr) {
   return inputs.replaceAll('\\', '/');
 }
 
-function childEnvironment() {
-  const env = { ...process.env };
-  for (const key of FORGE_TOKENS) delete env[key];
-  return env;
+/** An isolated Codex home, gh config and git config. The sign-in copy keeps no refresh token. */
+function isolation(sandboxDir) {
+  const codexHome = join(sandboxDir, 'codex-home');
+  const ghConfig = join(sandboxDir, 'gh');
+  const gitConfig = join(sandboxDir, 'gitconfig');
+  mkdirSync(codexHome);
+  mkdirSync(ghConfig);
+  writeFileSync(gitConfig, '');
+  const ownHome = process.env.CODEX_HOME ?? join(homedir(), '.codex');
+  const auth = JSON.parse(readFileSync(join(ownHome, 'auth.json'), 'utf8'));
+  if (auth.tokens) auth.tokens.refresh_token = '';
+  writeFileSync(join(codexHome, 'auth.json'), JSON.stringify(auth), { mode: 0o600 });
+  return { codexHome, ghConfig, gitConfig };
 }
 
-function replayHead({ clone, work, head, prompt, model }) {
+function replayHead({ clone, work, head, prompt, codexArgs, env }) {
   git(clone, ['checkout', '--quiet', '--detach', head]);
-  const lastMessage = join(work, `last-message-${head.slice(0, SHORT_SHA)}.txt`);
-  const args = ['exec', '--sandbox', 'read-only', '--skip-git-repo-check', '--output-last-message', lastMessage];
-  if (model) args.push('--model', model);
-  args.push('-');
-  execFileSync('codex', args, { cwd: clone, input: prompt, env: childEnvironment(), stdio: ['pipe', 'inherit', 'inherit'] });
+  const short = head.slice(0, SHORT_SHA);
+  const lastMessage = join(work, `last-message-${short}.txt`);
+  const args = ['exec', '--sandbox', 'read-only', '--skip-git-repo-check', '--output-last-message', lastMessage,
+    ...codexArgs, '-'];
+  const transcript = execFileSync('codex', args, { cwd: clone, input: prompt, env, encoding: 'utf8',
+    maxBuffer: 256 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] });
+  writeFileSync(join(work, `transcript-${short}.log`), transcript);
   const answer = extractJson(readFileSync(lastMessage, 'utf8'));
   if (!answer) throw new Error(`The replay of head ${head} gave no JSON object; see ${lastMessage}.`);
   return answer;
@@ -62,7 +76,8 @@ function replayHead({ clone, work, head, prompt, model }) {
 const pr = Number(argument('pr'));
 const run = argument('run', '1');
 const tag = argument('tag');
-const model = argument('model');
+const model = argument('model', 'gpt-6-astra');
+const effort = argument('effort', 'high');
 const onlyHead = argument('head');
 const [owner, name] = argument('repo', 'artyomsv/code-spire').split('/');
 if (!pr || !tag) throw new Error('Pass --pr <number> --tag <prompt tag> [--run <n>].');
@@ -80,18 +95,23 @@ if (pending.length === 0) {
 }
 
 const work = mkdtempSync(join(tmpdir(), `review-eval-${pr}-`));
+const sandboxDir = mkdtempSync(join(tmpdir(), `review-eval-home-${pr}-`));
 try {
+  const env = isolatedEnvironment(process.env, isolation(sandboxDir));
+  const codexArgs = ['--model', model, '-c', `model_reasoning_effort="${effort}"`];
   const clone = prepareClone(set, `https://github.com/${owner}/${name}.git`, work);
   const inputsDir = writeInputs(work, pr);
   for (const head of pending) {
     const prompt = fillPrompt(template, { pr, workspace: owner, slug: name, head, target: set.baseRefName, inputsDir });
-    const answer = replayHead({ clone, work, head, prompt, model });
+    const answer = replayHead({ clone, work, head, prompt, codexArgs, env });
     mkdirSync(dirname(outputOf(head)), { recursive: true });
     writeFileSync(outputOf(head), `${JSON.stringify(answer, null, 2)}\n`);
     console.log(`#${pr} ${head.slice(0, SHORT_SHA)} run ${run}: ${answer.findings?.length ?? 0} findings`);
   }
   rmSync(work, { recursive: true, force: true });
 } catch (error) {
-  console.error(`Kept the work folder for inspection: ${work}`);
-  throw error;
+  console.error(`REPLAY-FAILED #${pr} run ${run}: ${error.message.split('\n')[0]}. Work folder kept: ${work}`);
+  process.exitCode = 1;
+} finally {
+  rmSync(sandboxDir, { recursive: true, force: true });
 }

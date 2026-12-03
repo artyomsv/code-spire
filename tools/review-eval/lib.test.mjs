@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   candidateMatches, extractJson, fillPrompt, headline, hunkTouches, issuesAtHead, labelFinding, meanRecall,
-  reviewedHeads, scorePullRequest, touchedAfter,
+  isolatedEnvironment, reviewedHeads, scorePullRequest, touchedAfter,
 } from './lib.mjs';
 
 test('a resolved finding whose lines changed is fixed', () => {
@@ -94,6 +94,22 @@ test('a filled prompt keeps no token, artifact or /inputs path', () => {
   assert.equal(filled.includes('/inputs/'), false);
   assert.match(filled, /#7 in TEST-WS\/TEST-REPO/);
   assert.match(filled, /\/tmp\/TEST-inputs\/context\.md/);
+});
+
+test("the replay agent's environment holds no forge token and none of the operator's own setup", () => {
+  const base = {
+    PATH: 'TEST-path', GH_TOKEN: 'TEST-token', GITHUB_TOKEN: 'TEST-token', CODEX_HOME: 'TEST-own-codex',
+    GH_CONFIG_DIR: 'TEST-own-gh', GIT_CONFIG_GLOBAL: 'TEST-own-gitconfig',
+  };
+  const env = isolatedEnvironment(base, { codexHome: 'TEST-codex', ghConfig: 'TEST-gh', gitConfig: 'TEST-gitconfig' });
+  assert.equal(env.GH_TOKEN, undefined);
+  assert.equal(env.GITHUB_TOKEN, undefined);
+  assert.equal(env.CODEX_HOME, 'TEST-codex');
+  assert.equal(env.GH_CONFIG_DIR, 'TEST-gh');
+  assert.equal(env.GIT_CONFIG_GLOBAL, 'TEST-gitconfig');
+  assert.equal(env.GIT_CONFIG_NOSYSTEM, '1');
+  assert.equal(env.PATH, 'TEST-path');
+  assert.equal(base.CODEX_HOME, 'TEST-own-codex', 'the caller environment is not changed');
 });
 
 test('headline reads either bot format', () => {

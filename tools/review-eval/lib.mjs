@@ -122,6 +122,23 @@ export function fillPrompt(template, target) {
     .replace(ARTIFACT_MAPPING, "'respond' means your final message");
 }
 
+const FORGE_TOKENS = ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN'];
+
+/**
+ * The environment a replay agent runs in. The operator's own Codex home (global instructions and skills), gh
+ * sign-in and git credentials are replaced by empty ones, so the replay reviews like the product does and cannot
+ * reach a forge. A copy, the caller's environment is not changed.
+ */
+export function isolatedEnvironment(baseEnv, { codexHome, ghConfig, gitConfig }) {
+  const env = { ...baseEnv };
+  for (const key of FORGE_TOKENS) delete env[key];
+  env.CODEX_HOME = codexHome;
+  env.GH_CONFIG_DIR = ghConfig;
+  env.GIT_CONFIG_GLOBAL = gitConfig;
+  env.GIT_CONFIG_NOSYSTEM = '1';
+  return env;
+}
+
 /** Reads severity and title from a bot comment's first line, for either bot's format. */
 export function headline(body) {
   const first = (body ?? '').split(/\r?\n/, 1)[0];
