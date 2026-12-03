@@ -49,6 +49,20 @@ class PromptResourceTest {
                 .then().statusCode(400).body(containsString("diff"));
     }
 
+    /** The REVIEW preview at a repository scope shows that scope's lens addition under its lens. */
+    @Test
+    void aReviewPreviewShowsTheScopesLensAdditions() {
+        given().contentType("application/json").body("{\"system\":\"- TEST-preview-rule\",\"body\":\"\"}")
+                .when().put("/api/prompts/lens-rules?scope=acme/preview-test").then().statusCode(200);
+        try {
+            given().contentType("application/json").body("{\"system\":\"TEST persona\",\"body\":\"{{diff}}\"}")
+                    .when().post("/api/prompts/review/preview?scope=acme/preview-test")
+                    .then().statusCode(200).body("system", containsString("- TEST-preview-rule"));
+        } finally {
+            given().when().delete("/api/prompts/lens-rules?scope=acme/preview-test").then().statusCode(204);
+        }
+    }
+
     @Test
     void putThenResetRoundTrips() {
         given().contentType("application/json")

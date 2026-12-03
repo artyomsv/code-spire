@@ -51,6 +51,8 @@ describe('a lens addition', () => {
     expect(screen.getByLabelText(/^Lines added to this lens/)).toBeInTheDocument();
     expect(screen.queryByLabelText('Body')).toBeNull();
     expect(screen.queryByText('Always appended to the system instructions (locked)')).toBeNull();
+    // No sample-review picker: an addition has no variables, so a sample would show nothing new.
+    expect(screen.queryByRole('button', { name: 'Preview' })).toBeNull();
   });
 
   it('saves the lines with an empty body', async () => {

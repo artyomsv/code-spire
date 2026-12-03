@@ -35,6 +35,21 @@ class PromptRegistryTest {
         assertTrue(view.lockedSuffixPreview().contains(PromptCatalog.reviewLenses()));
     }
 
+    /** The REVIEW view at a repository shows that repository's lens additions under the lenses, as its reviews get them. */
+    @Test
+    void theReviewViewShowsTheScopesLensAdditions() {
+        registry.save(PromptKind.LENS_RULES, "acme/view-test", "- TEST-view-rule", "");
+        try {
+            String locked = registry.effective(PromptKind.REVIEW, "acme/view-test").lockedSuffixPreview();
+            assertTrue(locked.contains("\n- TEST-view-rule\n"), locked);
+            assertTrue(locked.indexOf("Rules lens:") < locked.indexOf("- TEST-view-rule"), locked);
+            assertFalse(registry.effective(PromptKind.REVIEW, PromptScope.GLOBAL).lockedSuffixPreview()
+                    .contains("TEST-view-rule"));
+        } finally {
+            registry.reset(PromptKind.LENS_RULES, "acme/view-test");
+        }
+    }
+
     @Test
     void savedTemplateIsReturnedAndResettable() {
         registry.save(PromptKind.REVIEW, "custom sys", "custom body {{diff}}");

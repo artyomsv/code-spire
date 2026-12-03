@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.prompt;
 
+import dev.codespire.contract.llm.LensAdditions;
 import dev.codespire.contract.llm.PromptCatalog;
 import dev.codespire.contract.llm.PromptKind;
 import dev.codespire.contract.llm.PromptTemplate;
@@ -70,9 +71,22 @@ public class PromptRegistry {
         Instant updatedAt = row.map(Row::updatedAt).orElse(null);
         Drift drift = driftOf(row, kind);
         return new PromptView(kind.slug(), scope, resolved.inheritedFrom(), row.isPresent(), system, body,
-                updatedAt, PromptCatalog.palette(kind), PromptCatalog.lockedText(kind),
+                updatedAt, PromptCatalog.palette(kind), PromptCatalog.lockedText(kind, additionsShownWith(kind, scope)),
                 drift.baseKnown(), drift.defaultDrifted(), def.system(), def.body(),
                 drift.baseSystem(), drift.baseBody());
+    }
+
+    /**
+     * The lens additions a review at this scope receives (review quality increment 2b): per lens, the scope's row,
+     * else the global row, else nothing; the same rule {@link WorkerPromptTemplates#lensAdditions} applies to a review.
+     */
+    public LensAdditions lensAdditions(String scope) {
+        return LensAdditions.from(lens -> resolvedRow(lens, scope).row().map(Row::system).orElse(""));
+    }
+
+    /** The REVIEW view's locked text shows the scope's additions under the lenses, as a review gets them. */
+    private LensAdditions additionsShownWith(PromptKind kind, String scope) {
+        return kind == PromptKind.REVIEW ? lensAdditions(scope) : LensAdditions.NONE;
     }
 
     /** The stored override at global scope, or empty when the kind uses the default. */

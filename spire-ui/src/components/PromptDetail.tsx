@@ -306,14 +306,17 @@ function PromptEditor({ initial }: { initial: PromptView }) {
           </button>
         </div>
 
-        <PromptSamplePicker
-          key={previewGen}
-          kind={initial.kind}
-          system={system}
-          body={body}
-          disabled={busy !== null}
-          scope={initial.scope}
-        />
+        {/* A lens addition has no variables, so a sample review would show nothing the locked lens above does not. */}
+        {!lens && (
+          <PromptSamplePicker
+            key={previewGen}
+            kind={initial.kind}
+            system={system}
+            body={body}
+            disabled={busy !== null}
+            scope={initial.scope}
+          />
+        )}
       </div>
     </div>
   );
