@@ -85,7 +85,7 @@ class RunCredentialSeatRestTest {
     }
 
     private static RunResult.RunFailed limited() {
-        return new RunResult.RunFailed(RUN_ID, "CREDENTIAL_RATE_LIMITED", "TEST-429", true, Map.of(), List.of());
+        return new RunResult.RunFailed(RUN_ID, "CREDENTIAL_RATE_LIMITED", "TEST-429", true, null, List.of());
     }
 
     @Test
