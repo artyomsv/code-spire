@@ -31,6 +31,24 @@ export function hunkTouches(unifiedDiff, line, slack) {
   return false;
 }
 
+const NEW_SIDE = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/;
+
+/** True when a hunk adds or changes `line` on the new side: the line is part of the change, not context. */
+export function hunkAddsLine(unifiedDiff, line) {
+  let next = null;
+  for (const text of unifiedDiff.split(/\r?\n/)) {
+    const header = NEW_SIDE.exec(text);
+    if (header) {
+      next = Number(header[1]);
+      continue;
+    }
+    if (next === null || text.startsWith('-') || text.startsWith('\\')) continue;
+    if (text.startsWith('+') && next === line) return true;
+    next += 1;
+  }
+  return false;
+}
+
 /**
  * Pairs each ground-truth issue's findings with replay findings on the same path within `lines` lines. A finding
  * raised on a later round is compared at its line remapped to the first-reviewed head.
@@ -76,7 +94,15 @@ export function fillPrompt(template, target) {
  */
 export function issuesInScope(set) {
   const present = new Set(set.findings.filter((finding) => finding.presentAtFirstHead).map((finding) => finding.id));
-  return set.issues.filter((issue) => issue.findingIds.some((id) => present.has(id)));
+  // A person who checked the code decides over the line-text heuristic.
+  return set.issues.filter((issue) => issue.inScope ?? issue.findingIds.some((id) => present.has(id)));
+}
+
+/** Mean recall over pull requests that have an in-scope issue, or null when none has one. */
+export function meanRecall(results) {
+  const scored = results.filter((result) => result.inScope > 0);
+  if (scored.length === 0) return null;
+  return scored.reduce((sum, result) => sum + result.recall, 0) / scored.length;
 }
 
 /**

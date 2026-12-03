@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  candidateMatches, extractJson, fillPrompt, headline, hunkTouches, issuesInScope, labelFinding, locateLine, score,
+  candidateMatches, extractJson, fillPrompt, headline, hunkTouches, hunkAddsLine, issuesInScope, labelFinding, locateLine, meanRecall, score,
   touchedAfter,
 } from './lib.mjs';
 
@@ -94,6 +94,30 @@ test('a short or punctuation-only line proves nothing and is never located', () 
   assert.equal(locateLine('}', file, 2), null);
   assert.equal(locateLine('   ', file, 1), null);
   assert.equal(locateLine('return x;', file, 3), null);
+});
+
+test('a line is in the change only when a hunk adds it on the new side', () => {
+  const diff = '@@ -10,2 +10,3 @@\n a\n+b\n c\n@@ -40 +41,0 @@\n-gone\n';
+  assert.equal(hunkAddsLine(diff, 11), true);
+  assert.equal(hunkAddsLine(diff, 41), false);
+  assert.equal(hunkAddsLine(diff, 30), false);
+});
+
+test("a person's inScope on an issue overrides the automatic check", () => {
+  const set = {
+    findings: [{ id: 'F1', presentAtFirstHead: true }, { id: 'F2', presentAtFirstHead: false }],
+    issues: [
+      { id: 'I1', class: 'correctness', findingIds: ['F1'], inScope: false },
+      { id: 'I2', class: 'correctness', findingIds: ['F2'], inScope: true },
+    ],
+  };
+  assert.deepEqual(issuesInScope(set).map((issue) => issue.id), ['I2']);
+});
+
+test('the mean recall leaves out pull requests with no in-scope issue', () => {
+  const results = [{ recall: 1, inScope: 2 }, { recall: 0, inScope: 0 }, { recall: 0.5, inScope: 4 }];
+  assert.equal(meanRecall(results), 0.75);
+  assert.equal(meanRecall([{ recall: 0, inScope: 0 }]), null);
 });
 
 test('candidates use the anchor remapped to the first head', () => {

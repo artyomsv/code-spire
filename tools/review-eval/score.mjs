@@ -4,7 +4,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { candidateMatches, issuesInScope, score } from './lib.mjs';
+import { candidateMatches, issuesInScope, meanRecall, score } from './lib.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const MATCH_WINDOW_LINES = 10;
@@ -48,6 +48,8 @@ for (const file of readdirSync(runsDir).filter((entry) => /^\d+-\d+\.json$/.test
 }
 
 for (const [run, results] of byRun) {
-  console.log(`run ${run}: mean recall ${mean(results.map((r) => r.recall)).toFixed(3)} `
-    + `mean rejected ${mean(results.map((r) => r.rejectedShare)).toFixed(3)} over ${results.length} PRs`);
+  const recall = meanRecall(results);
+  const scored = results.filter((r) => r.inScope > 0).length;
+  console.log(`run ${run}: mean recall ${recall === null ? 'n/a' : recall.toFixed(3)} over ${scored} PRs with in-scope `
+    + `issues; mean rejected ${mean(results.map((r) => r.rejectedShare)).toFixed(3)} over ${results.length} PRs`);
 }

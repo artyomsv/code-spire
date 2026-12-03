@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { headline, labelFinding, locateLine, touchedAfter } from './lib.mjs';
+import { headline, hunkAddsLine, labelFinding, locateLine, touchedAfter } from './lib.mjs';
 
 const BOTS = new Set(['code-spire-mole', 'code-spire-beaver']);
 const LINE_SLACK = 3;
@@ -64,15 +64,19 @@ function touchedSince(commit, mergedHead, path, line) {
 
 /**
  * The finding's line at the first-reviewed head, or null when a first-head replay could not make it. Raised on that
- * head, it keeps its line; raised later, its cited line's distinctive text must be in that file there.
+ * head, it keeps its line; raised later, its cited line's distinctive text must be in that file there, on a line the
+ * first head's change adds. A heuristic still: a person may set `inScope` on an issue to decide.
  */
-function lineAtFirstHead(firstHead, commit, path, line) {
+function lineAtFirstHead(heads, commit, path, line) {
   if (line == null) return null;
-  if (commit === firstHead) return line;
-  const atFirstHead = fileAt(firstHead, path);
+  if (commit === heads.first) return line;
+  const atFirstHead = fileAt(heads.first, path);
   const atFinding = fileAt(commit, path);
   if (atFirstHead === null || atFinding === null) return null;
-  return locateLine(atFinding.split(/\r?\n/)[line - 1], atFirstHead, line);
+  const located = locateLine(atFinding.split(/\r?\n/)[line - 1], atFirstHead, line);
+  if (located === null) return null;
+  const change = git(['diff', '--unified=0', heads.mergeBase, heads.first, '--', path]);
+  return hunkAddsLine(change, located) ? located : null;
 }
 
 function firstBotReviewCommit(reviews) {
@@ -88,7 +92,7 @@ function toFinding(thread, index, heads) {
   const touched = thread.originalLine == null
     ? null
     : touchedSince(first.originalCommit.oid, heads.merged, thread.path, thread.originalLine);
-  const firstHeadLine = lineAtFirstHead(heads.first, first.originalCommit.oid, thread.path, thread.originalLine);
+  const firstHeadLine = lineAtFirstHead(heads, first.originalCommit.oid, thread.path, thread.originalLine);
   const replied = later.some((comment) => comment.author?.login !== first.author.login);
   return {
     id: `F${index + 1}`, bot, path: thread.path, line: thread.originalLine, commit: first.originalCommit.oid,
@@ -107,12 +111,16 @@ const mergedHead = pull.headRefOid;
 git(['fetch', '--quiet', 'origin', mergedHead, pull.baseRefOid]);
 const botThreads = threads.filter((thread) => BOTS.has(thread.comments.nodes[0]?.author?.login));
 const firstReviewedHead = firstBotReviewCommit(pull.reviews.nodes);
+const heads = {
+  first: firstReviewedHead, merged: mergedHead,
+  mergeBase: git(['merge-base', pull.baseRefOid, firstReviewedHead]).trim(),
+};
 const out = join(HERE, 'set', `${pr}.json`);
 // Re-collecting keeps the hand-made grouping: finding ids follow thread order, which does not change.
 const previousIssues = existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')).issues : [];
 const set = {
   pr, baseRefName: pull.baseRefName, base: pull.baseRefOid, firstReviewedHead, mergedHead,
-  findings: botThreads.map((thread, index) => toFinding(thread, index, { first: firstReviewedHead, merged: mergedHead })),
+  findings: botThreads.map((thread, index) => toFinding(thread, index, heads)),
   issues: previousIssues,
 };
 mkdirSync(dirname(out), { recursive: true });
