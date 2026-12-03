@@ -51,5 +51,6 @@ class UsageResourceUnreadableTest {
         assertNull(body.get("caps.calls.used"));
         assertNull(body.get("spend.api.millicents"));
         assertNull(body.get("spend.seats.calls"));
+        assertNull(body.get("caps.returnsNotBefore"));
     }
 }

@@ -78,7 +78,8 @@ public class UsageResource {
                         used.map(SpendWindow.Usage::calls).orElse(null),
                         window.unknownCostApiCallsSince(from).orElse(null)),
                 new Seats(window.seatCallsSince(from).orElse(null)));
-        return new Usage(now, caps(used, from, length), spend, pool.seatUsage().stream().map(UsageResource::seat).toList());
+        List<Seat> seats = pool.seatUsage().stream().map(UsageResource::seat).toList();
+        return new Usage(now, caps(used, from, length), spend, seats);
     }
 
     private Caps caps(Optional<SpendWindow.Usage> used, Instant from, Duration length) {
