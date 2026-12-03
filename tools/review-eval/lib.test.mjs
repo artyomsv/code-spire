@@ -64,12 +64,16 @@ test("candidates pair a head's issues with replay findings on the same path with
 });
 
 test("a pull request's recall counts an issue matched only at its own head", () => {
+  assert.throws(() => scorePullRequest(SET, [
+    { head: 'TEST-h1', matches: { matched: [{ issueId: 'I2', findingIndex: 1 }], rejectedFindingIndexes: [] },
+      findingCount: 2 },
+  ]), /I2: not an issue raised on this head/, 'I2 was raised at TEST-h2, so a match at TEST-h1 is refused');
   const result = scorePullRequest(SET, [
-    { head: 'TEST-h1', matches: { matched: [{ issueId: 'I1', findingIndex: 0 }, { issueId: 'I2', findingIndex: 1 }],
-      rejectedFindingIndexes: [] }, findingCount: 2 },
+    { head: 'TEST-h1', matches: { matched: [{ issueId: 'I1', findingIndex: 0 }], rejectedFindingIndexes: [] },
+      findingCount: 2 },
     { head: 'TEST-h2', matches: { matched: [], rejectedFindingIndexes: [0] }, findingCount: 2 },
   ]);
-  assert.equal(result.recall, 0.5, 'I2 matched at TEST-h1 does not count: it was raised at TEST-h2');
+  assert.equal(result.recall, 0.5);
   assert.deepEqual(result.recallByClass, { correctness: 1, rules: 0 });
   assert.equal(result.rejectedShare, 0.25);
   assert.equal(result.issues, 2);
