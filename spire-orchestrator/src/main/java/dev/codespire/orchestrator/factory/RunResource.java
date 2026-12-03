@@ -1,5 +1,8 @@
 package dev.codespire.orchestrator.factory;
 
+import dev.codespire.orchestrator.web.ListPage;
+import dev.codespire.orchestrator.web.PageParams;
+
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunEventRecord;
 import dev.codespire.contract.event.RunIds;
@@ -12,6 +15,7 @@ import jakarta.inject.Inject;
 import jakarta.ws.rs.ClientErrorException;
 import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.Consumes;
+import jakarta.ws.rs.BeanParam;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.NotFoundException;
 import jakarta.ws.rs.POST;
@@ -58,12 +62,6 @@ public class RunResource {
     // the /fix path records the identical row states and two spellings of them would drift. What a
     // failed dispatch SAYS TO AN HTTP CALLER stays here: it is this endpoint's wording, and a saga
     // has no 503 to say it in.
-
-    /** A list page big enough to be useful and small enough that nobody waits for it. */
-    private static final int DEFAULT_RUN_PAGE = 50;
-
-    /** And a ceiling, because an unbounded list over a table that grows per run gets slower forever. */
-    private static final int MAX_RUN_PAGE = 500;
 
     /** A transcript page, never the whole stream: the per-run cap is ten thousand events. */
     private static final int DEFAULT_TRANSCRIPT_PAGE = 200;
@@ -630,12 +628,28 @@ public class RunResource {
      */
     @GET
     @RolesAllowed({"spire-viewer", "spire-admin"})
-    public List<FactoryRunProjection.RunListEntry> list(@QueryParam("status") String status,
-                                                        @QueryParam("kind") String kind,
-                                                        @QueryParam("reviewId") String reviewId,
-                                                        @QueryParam("limit") String limit) {
-        return projection.list(new FactoryRunProjection.RunFilter(
-                knownStatus(status), knownKind(kind), blankToNull(reviewId), pageSize(limit)));
+    public ListPage<FactoryRunProjection.RunListEntry> list(@BeanParam RunListParams params) {
+        return projection.page(new FactoryRunProjection.RunFilter(knownStatus(params.status), knownKind(params.kind),
+                blankToNull(params.reviewId), PageParams.parse(params.offset, params.limit)));
+    }
+
+    /** What a page of the runs list is asked with; the bounds are the ones every list shares ({@link PageParams}). */
+    public static class RunListParams {
+
+        @QueryParam("status")
+        String status;
+
+        @QueryParam("kind")
+        String kind;
+
+        @QueryParam("reviewId")
+        String reviewId;
+
+        @QueryParam("offset")
+        String offset;
+
+        @QueryParam("limit")
+        String limit;
     }
 
     /**
@@ -681,35 +695,6 @@ public class RunResource {
      */
     private static String blankToNull(String value) {
         return value == null || value.isBlank() ? null : value;
-    }
-
-    /**
-     * A page size, or a 400 that says what was wrong with the one asked for.
-     *
-     * <p><b>Taken as a String and parsed here rather than as an {@code Integer}.</b> A failed
-     * {@code @QueryParam} conversion is mapped to 404 by JAX-RS, so {@code ?limit=abc} answered
-     * "there is no such endpoint" — about an endpoint that exists, over a typo in a query
-     * parameter.
-     *
-     * <p>A too-large value is clamped and a non-positive one refused, which is deliberate rather
-     * than accidental: asking for more than the ceiling is a client asking for everything, and
-     * giving it the ceiling is the right answer; asking for zero rows is not a request that can be
-     * satisfied at all.
-     */
-    private static int pageSize(String limit) {
-        if (limit == null || limit.isBlank()) {
-            return DEFAULT_RUN_PAGE;
-        }
-        int asked;
-        try {
-            asked = Integer.parseInt(limit.strip());
-        } catch (NumberFormatException notANumber) {
-            throw DispatchRequestParser.badRequest("limit must be a number: '" + limit + "'");
-        }
-        if (asked <= 0) {
-            throw DispatchRequestParser.badRequest("a page of runs needs a positive size: " + asked);
-        }
-        return Math.min(asked, MAX_RUN_PAGE);
     }
 
     @GET

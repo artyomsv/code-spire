@@ -320,6 +320,11 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   (V123), ends a silent sign-in `worker_lost` after 90 s and a stopped worker's `worker_stopped`, names an owned start failure, and
   shows the steps on screen. Upgrade: roll the orchestrator before the run worker; a run worker deploy ends an open sign-in.
 
+- **Server pages** (V125; built, not live-proven). Reviews, Runs and Work items read pages of 50 from the server
+  (`PageParams`, `ListPage`); reviews filter, search and count by chip on the server (`ReviewChip`). Filter, search
+  and page live in the URL (`useListParams`, `Pager`). The reviews and runs sockets send no snapshot; every frame
+  or open re-reads the cached pages (docs/UNVERIFIED.md, "Server pages").
+
 - **Seat costs on the dashboard** (V124, ADR-023 amended 2026-12-02; built, not live-proven). A seat's charge keeps its
   asserted zero and carries `paid_by` and `list_cost_millicents`, its API price, which is shown in blue and is never part
   of a total, a cap or a budget. Real spend is yellow above $5, orange above $20, red above $50 (`costDisplay.ts`). A
@@ -474,8 +479,8 @@ the LLM mock's request journal, and GitLab's own webhook-delivery history.
   session check, gateway sign-in, reconnect after 1.5 s), and frames reach the cache only through `liveCache.ts`,
   which cancels a REST read of the same key first so an older answer never replaces a newer frame. Tests render
   inside `test/queryWrapper.tsx`, and `vitest.setup.ts` delivers React Query notices synchronously. Every socket
-  now opens through `useLiveSocket` (steps 1–3): runs list, run detail, reviews list (archived reviews are a separate
-  REST-only query), the attention bell (one socket-only cache entry per feed) and the run transcript, an append-only
+  now opens through `useLiveSocket` (steps 1–3): runs list, run detail, the reviews change feed (`useReviewChanges`,
+  mounted once in `App`: `{"changed":[ids]}` re-reads the list pages, and the review page and run link of each id), the attention bell (one socket-only cache entry per feed) and the run transcript, an append-only
   stream whose REST page and frames merge (`mergeLive`, no cancel). The server's `/api/ws/timeline` has no dashboard
   client. The work-item change feed exists on the server (step 4): `V104` triggers send `pg_notify('work_item_changed',
   id | '*')` on commit, `WorkItemChangeListener` (its own session, `LISTEN` committed before the `'*'` refresh) batches

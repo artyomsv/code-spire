@@ -1,4 +1,4 @@
-import type { RunEvent, RunListEntry, RunView } from '../api';
+import type { RunEvent, RunListEntry, RunPage, RunView } from '../api';
 
 export { FakeSocket as RunSocket } from './fakeSocket';
 
@@ -10,6 +10,11 @@ export function runRow(overrides: Partial<RunListEntry> = {}): RunListEntry {
     startedAt: '2026-09-11T10:00:00Z', agentStartedAt: null, endedAt: null,
     cost: { millicents: null }, prUrl: null, prError: null, ...overrides,
   };
+}
+
+/** A runs-list answer holding `items`; a test names only the figures it checks. */
+export function runPage(items: RunListEntry[], overrides: Partial<RunPage> = {}): RunPage {
+  return { items, total: items.length, offset: 0, limit: 50, counts: {}, ...overrides };
 }
 
 export function runView(overrides: Partial<RunView> = {}): RunView {

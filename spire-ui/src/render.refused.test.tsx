@@ -1,16 +1,15 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from './api';
-import type { ReviewDetail as ReviewDetailData, ReviewStatus, ReviewSummary } from './api';
+import type { ReviewDetail as ReviewDetailData, ReviewSummary } from './api';
 import ReviewsList from './components/ReviewsList';
 import ReviewDetail from './components/ReviewDetail';
-import { matchesChip, needsAttention } from './components/ReviewsFilters';
-import type { ChipFilter } from './components/ReviewsFilters';
 import { findCell, miniPipeline } from './components/ReviewRowCells';
 import { findingsCard, outcomeBadge, STATUS_LABEL } from './render';
 import { renderWithQuery } from './test/queryWrapper';
+import { reviewPage } from './test/reviewPage';
 
 /**
  * The `refused` review status (ADR-025): a spend or diff-size cap declined to run the review.
@@ -56,27 +55,24 @@ const summary = (over: Partial<ReviewSummary> = {}): ReviewSummary => ({
   ...over,
 });
 
-function renderList(reviews: ReviewSummary[]) {
+/** The list, once the server's answer of `reviews` is on screen. Which chip counts a refusal is the server's rule (`ReviewChipTest`). */
+async function renderList(reviews: ReviewSummary[]) {
+  vi.spyOn(api, 'fetchReviewPage').mockResolvedValue(reviewPage(reviews));
   renderWithQuery(
     <MemoryRouter>
-      <ReviewsList
-        reviews={reviews}
-        loading={false}
-        error={null}
-        showArchived={false}
-        onShowArchivedChange={vi.fn()}
-      />
+      <ReviewsList />
     </MemoryRouter>,
   );
+  await waitFor(() => expect(rowFor(1)).not.toBeNull());
 }
 
 const rowFor = (pr: number) => document.querySelector(`[data-id="review::TEST-WS/TEST-REPO#${pr}"]`) as HTMLElement;
 
 describe('a refused review in the reviews list', () => {
-  it('says Refused, and never reads as a finished successful review', () => {
+  it('says Refused, and never reads as a finished successful review', async () => {
     // stage 3 on purpose: the cap refuses mid-pipeline, which is exactly when the old fall-through
     // drew a full bar of completed segments.
-    renderList([summary({ status: 'refused', stage: 3 })]);
+    await renderList([summary({ status: 'refused', stage: 3 })]);
 
     const row = rowFor(1);
     expect(within(row).getByRole('img', { name: 'Refused' })).toBeInTheDocument();
@@ -84,15 +80,6 @@ describe('a refused review in the reviews list', () => {
     expect(row.querySelectorAll('.seg.done')).toHaveLength(0);
   });
 
-  it('is counted and reachable under Needs attention', () => {
-    renderList([summary({ status: 'refused', stage: 3 })]);
-
-    // Both surfaces that say "needs attention" must agree with the filter, or the chip reads 0
-    // while still opening onto rows. They are two different elements with the same words, so each
-    // is addressed by its own container rather than by the text.
-    expect(screen.getByRole('button', { name: /needs attention/i })).toHaveTextContent('1');
-    expect(document.querySelector('.stat.s-crit')).toHaveTextContent('1');
-  });
 });
 
 describe('the refused status vocabulary', () => {
@@ -113,31 +100,6 @@ describe('the refused status vocabulary', () => {
     expect(markup).not.toMatch(/seg done|: done/);
   });
 
-  it('wants an operator, unlike the two Closed statuses', () => {
-    expect(needsAttention('refused')).toBe(true);
-    expect(needsAttention('failed')).toBe(true);
-    expect(needsAttention('cancelled')).toBe(false);
-    expect(needsAttention('superseded')).toBe(false);
-    expect(needsAttention('completed')).toBe(false);
-  });
-
-  it('pins which chip every status reaches, so the next one added cannot land nowhere', () => {
-    const chips: ChipFilter[] = ['reviewing', 'completed', 'failed', 'closed'];
-    const chipsFor = (status: ReviewStatus) => chips.filter((chip) => matchesChip(status, chip));
-
-    expect(chipsFor('reviewing')).toEqual(['reviewing']);
-    expect(chipsFor('completed')).toEqual(['completed']);
-    expect(chipsFor('failed')).toEqual(['failed']);
-    expect(chipsFor('refused')).toEqual(['failed']);
-    expect(chipsFor('cancelled')).toEqual(['closed']);
-    expect(chipsFor('superseded')).toEqual(['closed']);
-
-    // `observed` reaches NO chip and predates this work — an observe-mode review is visible only
-    // under All. Asserted rather than omitted: a test claiming "every status lands somewhere" while
-    // quietly skipping the one that does not would be exactly the vacuous guard this repository has
-    // had to fix before.
-    expect(chipsFor('observed')).toEqual([]);
-  });
 });
 
 /**
@@ -203,7 +165,7 @@ const renderDetailPage = () =>
   renderWithQuery(
     <MemoryRouter initialEntries={['/r/TEST-WS/TEST-REPO/1']}>
       <Routes>
-        <Route path="/r/:workspace/:slug/:pr" element={<ReviewDetail reviews={[]} />} />
+        <Route path="/r/:workspace/:slug/:pr" element={<ReviewDetail />} />
       </Routes>
     </MemoryRouter>,
   );

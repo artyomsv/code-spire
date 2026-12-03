@@ -4,7 +4,8 @@ import { MemoryRouter, useLocation } from 'react-router';
 import App from './App';
 import { queryWrapper } from './test/queryWrapper';
 import { RETURN_ROUTE_KEY } from './auth';
-import { runView } from './test/liveRuns';
+import { runPage, runView } from './test/liveRuns';
+import { reviewPage } from './test/reviewPage';
 import type { WorkItemDetail } from './api';
 
 /**
@@ -17,8 +18,8 @@ import type { WorkItemDetail } from './api';
  */
 
 /**
- * jsdom has no WebSocket, and App opens three (the live reviews list plus the attention panel's two
- * feeds). This stub only has to exist and stay quiet — unlike the harnesses in `useLiveReviews` and
+ * jsdom has no WebSocket, and App opens three (the reviews change feed plus the attention panel's two
+ * feeds). This stub only has to exist and stay quiet — unlike the harnesses in `useReviewChanges` and
  * `AttentionBell`, nothing here pushes a frame, so it deliberately does not grow their fixture APIs.
  */
 class SilentSocket {
@@ -104,6 +105,7 @@ function payloadFor(url: string): unknown {
     reason: 'TEST-specification required', profile: null, ignoredLabels: [], events: [],
     effectiveModes: {}, admittedModes: {}, policyReason: 'no_eligible_label', ceiling: null, appliedLabels: [] } satisfies WorkItemDetail;
   if (url === `/api/runs/${encodeURIComponent(runView().runId)}`) return runView();
+  if (/\/api\/runs(\?|$)/.test(url)) return runPage([]);
   if (/\/api\/me$/.test(url)) return session;
   // The worker owns /wk — its own prefix, so its session cookie never reaches the other services.
   if (/\/wk\/review-context\//.test(url)) {
@@ -111,6 +113,7 @@ function payloadFor(url: string): unknown {
   }
   if (/\/description$/.test(url)) return { description: null };
   if (/\/api\/reviews\/[^/]+\/[^/]+\/\d+$/.test(url)) return detail;
+  if (/\/api\/reviews\?/.test(url)) return reviewPage([]);
   // The analytics lenses and the memory view are OBJECTS, and the fallback below is a list. A
   // screen handed the wrong shape throws while rendering, React unmounts the whole tree, and the
   // route then looks like one that never mounted -- so an absent fixture reads as a routing fault.

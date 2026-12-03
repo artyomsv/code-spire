@@ -3052,3 +3052,17 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   charges; `SeatListCostBackfill` then fills their list price from the catalog. A line whose model has no rate stays
   `—` and is asked about again at the next start. An old orchestrator beside a new one writes seat charges with no mark:
   they show `$0.000` and are not filled, so stop the old one first.
+
+- **Server pages (2026-12-02).** The server cuts the Reviews, Runs and Work items lists into pages of 50
+  (`PageParams`: offset 0 or more, limit 1 to 200; the answer is `{items, total, offset, limit, counts}`). Reviews
+  are filtered by chip (`ReviewChip`, one rule in Java and in SQL), searched (`ILIKE` over repository, pull request,
+  author, commit, title and branch) and counted on the server, which also sums the tiles from the viewer's local
+  midnight. `/api/ws/reviews` and `/api/ws/runs` send no snapshot: reviews send `{"changed":[ids]}` notices batched
+  for 250 ms, runs keep their row frames, and every frame or open re-reads the cached pages. Filter, search and page
+  live in the URL (`useListParams`, `Pager`). The review page and its run link re-read on a notice naming the review.
+  **Not live-proven** (docs/UNVERIFIED.md, "Server pages").
+
+  Upgrading: `GET /api/reviews` and `GET /api/runs` answer a page object, not an array, and both sockets stop
+  sending rows on open: roll the orchestrator and the UI together, and reload an open tab. V125 replaces the two
+  review order indexes with `(updated_at DESC, review_id DESC)` ones and adds `factory_run_page_order`. The Work
+  items page limit rises from 100 to 200. An `observed` review now counts under Closed (it reached no chip before).

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
 import { AlertTriangle, ListTodo } from 'lucide-react';
@@ -6,6 +6,8 @@ import { getWorkItems, type WorkItemPage, type WorkWorkflowStatus } from '../../
 import { canAdminister } from '../../auth';
 import { formatEventTime } from '../../format';
 import { useMe } from '../../hooks/useMe';
+import { PAGE_SIZE, useListParams } from '../../hooks/useListParams';
+import Pager from '../Pager';
 import { fetchWorkSources, rescanWorkSource } from './workSourcesApi';
 import { workReason } from './workReasons';
 import { FILTERS, filterById, nextAction } from './workJourney';
@@ -19,7 +21,7 @@ import PastDecisions from './PastDecisions';
 // Re-exported so the screens that already import it from here keep one import path.
 export { workReason };
 
-const PAGE_SIZE = 50;
+const FILTER_IDS = FILTERS.map(entry => entry.id);
 
 const STATES = new Map(Object.entries({
   not_eligible: { label: 'Not eligible', tone: 'refused' },
@@ -47,8 +49,10 @@ function countOf(page: WorkItemPage | null, statuses: string[]): number | null {
 
 export default function WorkItems() {
   const [params, setParams] = useSearchParams();
-  const filter = filterById(params.get('filter'));
-  const [offset, setOffset] = useState(0);
+  // A new filter closes the decision panel and past decisions, as it always did.
+  const list = useListParams({ filters: FILTER_IDS, fallback: 'all', resetKeys: ['decide', 'history'] });
+  const filter = filterById(list.filter);
+  const offset = list.offset;
   const [notice, setNotice] = useState(''), [scanning, setScanning] = useState(false);
   const admin = canAdminister(useMe().me);
   const client = useQueryClient();
@@ -57,6 +61,10 @@ export default function WorkItems() {
   const query = useQuery({ queryKey: workKeys.list(filter.id, offset), queryFn: () => getWorkItems(offset, PAGE_SIZE, filter.statuses) });
   const feed = useWorkItemChanges();
   const page = query.data ?? null;
+  const total = page?.total;
+  // A page left past the end (its last rows finished or were filtered away) moves back onto the list.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (total !== undefined) list.clampTo(total); }, [total]);
   const error = query.error ? String(query.error) : null;
   const loading = query.isFetching;
   const updatedAt = query.dataUpdatedAt ? new Date(query.dataUpdatedAt).toISOString() : null;
@@ -67,7 +75,7 @@ export default function WorkItems() {
   const needsFilter = filterById('needs-you');
   const needs = countOf(page, needsFilter.statuses);
   const deciding = params.get('decide');
-  function choose(id: string) { setOffset(0); setParams(id === 'all' ? {} : { filter: id }); }
+  function choose(id: string) { list.setFilter(id); }
   function without(key: string) { const next = new URLSearchParams(params); next.delete(key); setParams(next); }
   // A source is re-read every 5 minutes unless a scan is requested, so Refresh asks for one first.
   // The request only sets a flag; the scanner reads the tracker on its next sweep, about 30 seconds
@@ -120,11 +128,7 @@ export default function WorkItems() {
         <div className="wh-empty-title">{filter.id === 'all' ? 'No work items yet.' : 'No work items match this filter.'}</div>
         <p className="wh-empty-text">{filter.id === 'all' ? 'Registered sources admit tickets after a scan or label event.' : 'Choose another filter to see more items.'}</p>
       </div> : <WorkItemTable rows={rows} titles={titles} busy={loading} />}
-      <div className="prov-actions work-pages">
-        <button className="btn-ghost" type="button" disabled={page.offset === 0} onClick={() => setOffset(Math.max(0, page.offset - page.limit))}>Previous page</button>
-        <span className="prov-sub">{page.total === 0 ? '0 items' : `${page.offset + 1}–${page.offset + rows.length} of ${page.total}`}</span>
-        <button className="btn-ghost" type="button" disabled={page.offset + rows.length >= page.total} onClick={() => setOffset(page.offset + page.limit)}>Next page</button>
-      </div>
+      <Pager offset={page.offset} limit={page.limit} total={page.total} shown={rows.length} onOffset={list.setOffset} />
     </>}
     {deciding && <DecisionPanel key={deciding} itemId={deciding} title={titles.get(deciding) ?? null} onClose={() => without('decide')}
       onDecided={message => { setNotice(message); without('decide'); reread(); }} />}

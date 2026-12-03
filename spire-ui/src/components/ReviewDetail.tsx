@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router';
 import { invalidateLive } from '../liveCache';
-import { BLOCK_APPROVAL_AT_LABEL, fetchReviewDetail, reviewDetailKey, type PostedVerdict, type ReviewDetail as ReviewDetailData, type ReviewSummary } from '../api';
+import { BLOCK_APPROVAL_AT_LABEL, fetchReviewDetail, reviewDetailKey, type PostedVerdict, type ReviewDetail as ReviewDetailData } from '../api';
 import { archivedBadge, CONTEXT_STAGE, findingsCard, generalDiscussionCard, metaCard, stageLabel, STATUS_LABEL, statusCell, stepper } from '../render';
 import EventStream from './EventStream';
 import ContextCard from './ContextCard';
@@ -10,10 +10,6 @@ import ReviewActions from './ReviewActions';
 import ReviewCostCard from './ReviewCostCard';
 import { PrStateIcon } from './ReviewIcons';
 import HarnessRunLink from './HarnessRunLink';
-
-interface Props {
-  reviews: ReviewSummary[];
-}
 
 const POSTED_LABEL: Record<PostedVerdict, string> = { approved: 'Approved', changes_requested: 'Changes requested', commented: 'Comment' };
 
@@ -41,7 +37,8 @@ function blockingCount(r: ReviewDetailData) {
   </>;
 }
 
-export default function ReviewDetail({ reviews }: Props) {
+/** One review. A change notice naming it re-reads it (`useReviewChanges`, mounted in `App`). */
+export default function ReviewDetail() {
   const { workspace, slug, pr } = useParams();
   const client = useQueryClient();
   // One cache entry per review, so a slower answer for review A can never land under review B's address.
@@ -61,21 +58,6 @@ export default function ReviewDetail({ reviews }: Props) {
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [workspace, slug, pr]);
-
-  // When a live summary update arrives for this review, refresh the detail. The first summary seen for a review is
-  // where it starts, not a change: opening review B must not re-read B because A's summary differed.
-  const summary = reviews.find(
-    (r) => r.workspace === workspace && r.slug === slug && String(r.pr) === pr,
-  );
-  const summaryUpdatedAt = summary?.updatedAt;
-  const reviewId = `${workspace}/${slug}/${pr}`;
-  const seen = useRef<{ review: string; updatedAt: string } | null>(null);
-  useEffect(() => {
-    if (summaryUpdatedAt === undefined) return;
-    const previous = seen.current;
-    seen.current = { review: reviewId, updatedAt: summaryUpdatedAt };
-    if (previous && previous.review === reviewId && previous.updatedAt !== summaryUpdatedAt) load();
-  }, [reviewId, summaryUpdatedAt, load]);
 
   if (error && !detail) {
     return (
@@ -140,7 +122,7 @@ export default function ReviewDetail({ reviews }: Props) {
             <span className="sha">{r.sha}</span>
           </div>
           {postedAs(r)}
-          <HarnessRunLink reviewId={r.id} updatedAt={r.updatedAt} />
+          <HarnessRunLink reviewId={r.id} />
         </div>
         <ReviewActions review={r} onChanged={load} />
       </div>

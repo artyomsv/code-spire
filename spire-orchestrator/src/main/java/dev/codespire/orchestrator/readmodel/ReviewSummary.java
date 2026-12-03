@@ -3,7 +3,7 @@ package dev.codespire.orchestrator.readmodel;
 import java.time.Instant;
 
 /**
- * One row of the reviews list (GET /api/reviews, and the /ws/reviews live feed).
+ * One row of the reviews list (a page of GET /api/reviews).
  * {@code repo} duplicates {@code slug} as the display name; {@code stage} is the
  * active pipeline step index (0..5, or 6 = done).
  */

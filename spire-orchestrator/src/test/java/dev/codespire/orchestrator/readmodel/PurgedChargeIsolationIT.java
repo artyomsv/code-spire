@@ -118,10 +118,8 @@ class PurgedChargeIsolationIT {
     }
 
     private ReviewSummary rowFor(long pr) {
-        return projection.listSummaries(false).stream()
-                .filter(summary -> summary.pr() == pr)
-                .findFirst()
-                .orElseThrow(() -> new AssertionError("no live list row for PR " + pr));
+        return projection.summaryOf(ReviewFixtures.reviewIdFor(pr))
+                .orElseThrow(() -> new AssertionError("no list row for PR " + pr));
     }
 
     private void catalogTheBadgeModel() {

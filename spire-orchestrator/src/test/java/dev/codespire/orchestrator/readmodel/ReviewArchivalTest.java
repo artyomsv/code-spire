@@ -108,12 +108,17 @@ class ReviewArchivalTest {
         long pr = ReviewFixtures.newPr();
         ReviewFixtures.seedCompletedReviewWithCharges(projection, pr);
         projection.archiveReview(WS, REPO, pr);
-        assertFalse(projection.listSummaries(false).stream().anyMatch(s -> s.pr() == pr),
-                "precondition: archiving took it out of the live list");
+        assertEquals(0, liveRowsOf(pr), "precondition: archiving took it out of the live list");
 
         assertTrue(projection.unarchiveReview(WS, REPO, pr));
 
-        assertTrue(projection.listSummaries(false).stream().anyMatch(s -> s.pr() == pr));
+        assertEquals(1, liveRowsOf(pr));
+    }
+
+    /** The live list, searched for the review's own commit, which no other review has. */
+    private long liveRowsOf(long pr) {
+        return projection.listPage(new ReviewListQuery(new dev.codespire.orchestrator.web.PageParams(0, 50), null,
+                "TESTSHA" + pr, false, java.time.Instant.EPOCH)).total();
     }
 
     /**

@@ -6,6 +6,7 @@ import PromptDetail from './PromptDetail';
 import * as api from '../api';
 import { queryWrapper } from '../test/queryWrapper';
 import { renderWithQuery } from '../test/queryWrapper';
+import { reviewPage } from '../test/reviewPage';
 
 const reviewView: api.PromptView = {
   kind: 'review',
@@ -154,7 +155,7 @@ describe('Prompt screens on the query cache', () => {
     vi.spyOn(api, 'fetchPrompts').mockResolvedValue([reviewView, followupView]);
     vi.spyOn(api, 'fetchPromptScopes').mockResolvedValue([]);
     vi.spyOn(api, 'fetchPrompt').mockResolvedValue(reviewView);
-    vi.spyOn(api, 'fetchReviews').mockResolvedValue([]);
+    vi.spyOn(api, 'fetchReviewPage').mockResolvedValue(reviewPage([]));
   });
   const screens = (path: string) => (
     <MemoryRouter initialEntries={[path]}>

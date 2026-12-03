@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.factory;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.orchestrator.web.PageParams;
 import io.quarkus.test.common.http.TestHTTPResource;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
@@ -57,25 +58,21 @@ class RunsSocketTest {
         sql("DELETE FROM llm_model WHERE name LIKE 'TEST-live-cost-%'");
     }
 
+    /** The list reads its page over REST; a snapshot on open would be a second, unpaged copy of it. */
     @Test
-    void openingReturnsTheSameUnfilteredNewestTwoHundredRowsAsTheList() throws Exception {
-        for (int i = 0; i < 201; i++) queue();
-        String failed = queue();
-        runs.dispatchFailed(failed, "TEST-dispatch-failed");
+    void openingSendsNoSnapshot() throws Exception {
         try (Feed feed = open()) {
-            JsonNode snapshot = feed.next();
-            assertTrue(snapshot.isArray());
-            assertEquals(mapper.valueToTree(runs.list(new FactoryRunProjection.RunFilter(null, null, null, 200))), snapshot);
-            assertEquals(200, snapshot.size());
-            assertTrue(snapshot.findValuesAsText("status").contains("failed"));
-            assertTrue(snapshot.findValuesAsText("status").contains("queued"));
+            String first = feed.frames.poll(500, TimeUnit.MILLISECONDS);
+            if (first != null) {
+                assertTrue(mapper.readTree(first).isObject(), "the socket sent a snapshot on open: " + first);
+            }
         }
     }
 
     @Test
     void aRunAppearsThenStartsFinishesAndGainsItsPullRequestWithoutReopeningTheSocket() throws Exception {
         try (Feed feed = open()) {
-            feed.next();
+            settle(feed);
             String runId = queue();
             assertRow(feed.next(), runId, "queued");
             runs.apply(new RunResult.RunStarted(runId, "TEST-unit"));
@@ -99,7 +96,7 @@ class RunsSocketTest {
     void dispatchResolutionFailureAndAttentionWritesAlsoPush() throws Exception {
         String runId = queue();
         try (Feed feed = open()) {
-            feed.next();
+            settle(feed);
             runs.dispatchUncertain(runId, "TEST-uncertain");
             assertRow(feed.next(), runId, "dispatch_uncertain");
             assertTrue(runs.resolveAsNeverRan(runId));
@@ -129,7 +126,7 @@ class RunsSocketTest {
     void listOneFindsOnlyTheRequestedRowAndSharesEveryListField() {
         String mine = queue();
         queue(); // A newer row would be returned if listOne forgot the run-id predicate.
-        var expected = runs.list(new FactoryRunProjection.RunFilter(null, null, null, 200)).stream()
+        var expected = runs.list(new FactoryRunProjection.RunFilter(null, null, null, new PageParams(0, 200))).stream()
                 .filter(row -> row.runId().equals(mine)).findFirst().orElseThrow();
         assertEquals(expected, runs.listOne(mine).orElseThrow());
         assertTrue(runs.listOne("run::github:TEST-live/app:missing:1").isEmpty());
@@ -147,7 +144,7 @@ class RunsSocketTest {
                     List.of(new RunResult.BlockedChange("secrets.txt", "TEST-blocked")), null, false, List.of());
         };
         try (Feed feed = open()) {
-            feed.next();
+            settle(feed);
             runs.apply(result);
             assertRow(feed.next(), runId, status);
             assertNull(feed.frames.poll(200, TimeUnit.MILLISECONDS), "one result must produce one push");
@@ -184,7 +181,7 @@ class RunsSocketTest {
         if (fix) row = row.asFixFor("review::TEST-live/app#42", "TEST-finding", "comment-" + UUID.randomUUID());
         assertTrue(runs.queued(row, "TEST-task", null));
         try (Feed feed = open()) {
-            feed.next();
+            settle(feed);
             saga.on(new RunResult.RunFinished(runId, fix ? "refs/heads/feature/test" : null,
                     List.of(), List.of(), Map.of("INPUT", 100L, "OUTPUT", 40L), false, List.of()));
 
@@ -198,6 +195,31 @@ class RunsSocketTest {
             assertEquals(new RunSpend(140, 0, Map.of("INPUT", 100L, "OUTPUT", 40L), null), runs.find(runId).orElseThrow().spend());
             assertNull(feed.frames.poll(200, TimeUnit.MILLISECONDS));
         }
+    }
+
+    /**
+     * A socket is registered a moment after its handshake, and nothing is sent on open, so a case first writes until a
+     * frame names one of its own runs; from then on the socket hears every write. Frames for those marker runs, and any
+     * other test's stragglers, are drained before the case starts counting.
+     */
+    private void settle(Feed feed) throws Exception {
+        java.util.Set<String> markers = new java.util.HashSet<>();
+        markers.add(queue());
+        java.time.Instant deadline = java.time.Instant.now().plusSeconds(10);
+        while (java.time.Instant.now().isBefore(deadline)) {
+            String frame = feed.frames.poll(300, TimeUnit.MILLISECONDS);
+            if (frame == null) {
+                markers.add(queue());
+                continue;
+            }
+            if (markers.stream().anyMatch(frame::contains)) {
+                while (feed.frames.poll(300, TimeUnit.MILLISECONDS) != null) {
+                    // drained: a marker's own later frames and earlier cases' stragglers
+                }
+                return;
+            }
+        }
+        fail("no frame reached the runs socket");
     }
 
     private void sql(String query, Object... args) throws Exception {

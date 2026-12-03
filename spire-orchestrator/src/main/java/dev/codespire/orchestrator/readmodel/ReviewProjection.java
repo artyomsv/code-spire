@@ -19,7 +19,7 @@ import dev.codespire.orchestrator.llm.ChargeSubject;
 import dev.codespire.orchestrator.llm.ChargeLine;
 import dev.codespire.orchestrator.llm.catalog.LlmModelCatalog;
 import dev.codespire.orchestrator.repository.BlockApprovalAt;
-import io.quarkus.websockets.next.OpenConnections;
+import dev.codespire.orchestrator.ws.ReviewChangeNotices;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
@@ -74,7 +74,7 @@ public class ReviewProjection {
     ObjectMapper mapper;
 
     @Inject
-    OpenConnections connections;
+    ReviewChangeNotices notices;
 
     @Inject
     EncryptionService encryption;
@@ -1204,16 +1204,13 @@ public class ReviewProjection {
      * event stream, not the worker's claims or context blob, and above all not the charge ledger.
      * Deleting the ledger was how real paid usage disappeared with a row removed for being clutter.
      *
-     * <p>Broadcasts a REMOVAL rather than an update. The row leaves the LIVE list, and an archived
-     * review is frozen, so it needs no further live updates; the socket's reconnect snapshot replaces
-     * the client's whole list, so an archived row pushed through it would be dropped on every
-     * reconnect anyway. Show-archived is a plain REST fetch.
+     * <p>Sends a change notice: the row leaves the live list, and an open list reads its page again.
      */
     public ArchiveOutcome archiveReview(String workspace, String slug, long pr) {
         String reviewId = ReviewIds.reviewId(new RepoRef(workspace, slug), pr);
         ArchiveOutcome outcome = archiveRow(reviewId);
         if (outcome == ArchiveOutcome.ARCHIVED) {
-            broadcastRemoval(reviewId);
+            notices.changed(reviewId);
         }
         return outcome;
     }
@@ -1586,29 +1583,60 @@ public class ReviewProjection {
     }
 
     /**
-     * The reviews list. Archived rows are excluded unless the caller asks for them: they are the
-     * dashboard's default view of LIVE work, and an archived review is retired rather than in flight.
-     *
-     * @param includeArchived true only for the UI's explicit "Show archived" fetch. The live feed
-     *                        ({@code ReviewsSocket}) always passes false — its reconnect snapshot
-     *                        replaces the client's whole list, so archived rows pushed through it
-     *                        would vanish on every reconnect.
+     * One page of the reviews list, with counts and tiles over every review in scope. Archived reviews are in scope
+     * only when the query asks for them: the default view is live work, and an archived review is retired.
      */
-    public List<ReviewSummary> listSummaries(boolean includeArchived) {
-        // The model/vendor badges and lifetime cost now come from the ledger (llm_charge) — the
-        // review_status columns they used to read (model, cost_millicents) were dropped with
-        // review_llm_call (roadmap 11). The ledger is empty until Task 8 starts writing charges, so
-        // these read as honestly zero/uncatalogued until then, not as a stand-in for an unpriced call.
-        // unpriced_calls counts distinct calls the ledger could not price, so the UI can tell "zero
-        // spend" apart from "some calls have no known price yet".
-        //
-        // All four ledger subqueries exclude purged charges, not just the cost SUM: filtering one of
-        // them would leave a dead review's model name and unpriced-call count leaking into the row of
-        // the PR that later reuses its review_id.
-        //
-        // The vendor badge (llm_type) is not a subquery: a model may come from the catalog, which has
-        // no table. It is resolved in Java once per distinct model, after the result set is closed.
-        String sql = """
+    public ReviewPage listPage(ReviewListQuery query) {
+        return new ReviewListPages(dataSource).read(query, this::summariesOf);
+    }
+
+    /** The summaries of these reviews, in the order given; an id with no review is left out. */
+    List<ReviewSummary> summariesOf(List<String> reviewIds) {
+        if (reviewIds.isEmpty()) {
+            return List.of();
+        }
+        Map<String, UntypedSummary> found = new HashMap<>();
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement(SUMMARY_SQL + " WHERE rs.review_id = ANY(?)")) {
+            ps.setArray(1, c.createArrayOf("text", reviewIds.toArray()));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    UntypedSummary row = untypedSummary(rs);
+                    found.put(row.row().id(), row);
+                }
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to read review summaries", e);
+        }
+        return typed(reviewIds.stream().filter(found::containsKey).map(found::get).toList());
+    }
+
+    /** One review's list row, as a page would show it. */
+    Optional<ReviewSummary> summaryOf(String reviewId) {
+        return summariesOf(List.of(reviewId)).stream().findFirst();
+    }
+
+    private List<ReviewSummary> typed(List<UntypedSummary> rows) {
+        VendorBadges badges = new VendorBadges(catalog);
+        List<ReviewSummary> out = new ArrayList<>();
+        for (UntypedSummary row : rows) {
+            String type = badges.typeOf(row.ledger().model());
+            out.add(row.row().toSummary(row.ledger().withLlmType(type), openCounts(row.row())));
+        }
+        return out;
+    }
+
+    /**
+     * A list row's columns over {@code review_status rs}, with the ledger figures; the caller adds the WHERE.
+     *
+     * <p>The model/vendor badges and lifetime cost come from the ledger (llm_charge). unpriced_calls counts distinct
+     * calls the ledger could not price, so the UI can tell "zero spend" apart from "some calls have no known price
+     * yet". All four ledger subqueries exclude purged charges, not just the cost SUM: filtering one of them would leave
+     * a dead review's model name and unpriced-call count leaking into the row of the PR that later reuses its
+     * review_id. The vendor badge (llm_type) is not a subquery: a model may come from the catalog, which has no table.
+     * It is resolved in Java once per distinct model, after the result set is closed.
+     */
+    private static final String SUMMARY_SQL = """
                 SELECT rs.*,
                        (SELECT model FROM llm_charge c
                          WHERE c.subject_kind = 'REVIEW' AND c.subject_id = rs.review_id
@@ -1629,29 +1657,7 @@ public class ReviewProjection {
                                        FROM llm_charge c
                                       WHERE c.subject_kind = 'REVIEW' AND c.subject_id = rs.review_id
                                         AND c.archived_at IS NULL) seat
-                 WHERE (? OR rs.archived_at IS NULL)
-                 ORDER BY rs.updated_at DESC
                 """;
-        List<UntypedSummary> rows = new ArrayList<>();
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement(sql)) {
-            ps.setBoolean(1, includeArchived);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    rows.add(untypedSummary(rs));
-                }
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("Failed to list reviews", e);
-        }
-        VendorBadges badges = new VendorBadges(catalog);
-        List<ReviewSummary> out = new ArrayList<>();
-        for (UntypedSummary row : rows) {
-            String type = badges.typeOf(row.ledger().model());
-            out.add(row.row().toSummary(row.ledger().withLlmType(type), openCounts(row.row())));
-        }
-        return out;
-    }
 
     /** A list row read before its vendor badge is resolved. */
     private record UntypedSummary(ReviewRow row, LedgerSummary ledger) {
@@ -2074,57 +2080,16 @@ public class ReviewProjection {
         // writes that change nothing a panel row depends on.
         attention.refresh();
 
-        ReviewSummary summary;
-        try (Connection c = dataSource.getConnection()) {
-            ReviewRow row = loadRow(c, reviewId);
-            if (row == null) {
-                return; // header not written yet (events can race ahead) — nothing to push
-            }
-            // Same ledger-derived figures as listSummaries' join, computed separately here since this
-            // path loads one row outside that query (plain SELECT * FROM review_status).
-            String model = latestModelFor(c, reviewId);
-            LedgerSummary ledger = new LedgerSummary(model, new VendorBadges(catalog).typeOf(model),
-                    cumulativeCost(c, reviewId), unpricedCallsFor(c, reviewId), seatCostFor(c, reviewId));
-            summary = row.toSummary(ledger, openCounts(row));
-        } catch (SQLException e) {
-            LOG.debugf("broadcast load failed for %s: %s", reviewId, e.getMessage());
-            return;
-        }
-        String json;
-        try {
-            json = mapper.writeValueAsString(summary);
-        } catch (JsonProcessingException e) {
-            LOG.warn("Failed to serialize review summary", e);
-            return;
-        }
-        push(json);
-    }
-
-    /** Tell live clients to drop a review that was just deleted. */
-    private void broadcastRemoval(String reviewId) {
-        String json;
-        try {
-            json = mapper.writeValueAsString(java.util.Map.of("removed", reviewId));
-        } catch (JsonProcessingException e) {
-            LOG.warn("Failed to serialize review removal", e);
-            return;
-        }
-        push(json);
-    }
-
-    private void push(String json) {
-        connections.stream()
-                .filter(conn -> "/api/ws/reviews".equals(conn.handshakeRequest().path()))
-                .forEach(conn -> conn.sendText(json).subscribe().with(v -> {
-                }, t -> LOG.debugf("WS push failed: %s", t.getMessage())));
+        // An open list cannot tell whether this review belongs on its page, so it is told only that the review
+        // changed, and reads its page again.
+        notices.changed(reviewId);
     }
 
     // ---- row mapping -------------------------------------------------------
 
     /**
-     * The model/vendor/cost figures a review's ledger rows resolve to — always travel together
-     * ({@link #listSummaries}' join and {@link #broadcast}'s per-row lookup both produce one of
-     * these), so they are a parameter object rather than four separate arguments.
+     * The model/vendor/cost figures a review's ledger rows resolve to — always travel together, so they
+     * are a parameter object rather than four separate arguments.
      *
      * @param unpricedCalls distinct calls the ledger could not price — lets the UI tell "zero
      *                      spend" apart from "some calls have no known price yet"
@@ -2296,60 +2261,6 @@ public class ReviewProjection {
             }
         }
         return locs;
-    }
-
-    /**
-     * Cumulative cost for a single row loaded outside {@link #listSummaries}'s subquery (the
-     * {@link #broadcast} path) — sums every {@code llm_charge} row for the review. Honestly zero
-     * when there are no charges yet, never a stand-in for an unpriced one.
-     */
-    private long cumulativeCost(Connection c, String reviewId) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT COALESCE(SUM(cost_millicents), 0) FROM llm_charge"
-                        + " WHERE subject_kind = 'REVIEW' AND subject_id = ? AND archived_at IS NULL")) {
-            ps.setString(1, reviewId);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? rs.getLong(1) : 0L;
-            }
-        }
-    }
-
-    /** The seat figures of one row, by the same aggregates as {@link #listSummaries}. */
-    private static SeatCost seatCostFor(Connection c, String reviewId) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT " + SeatCost.COLUMNS + " FROM llm_charge c"
-                + " WHERE c.subject_kind = 'REVIEW' AND c.subject_id = ? AND c.archived_at IS NULL")) {
-            ps.setString(1, reviewId);
-            try (ResultSet rs = ps.executeQuery()) {
-                rs.next(); // an aggregate with no GROUP BY always answers one row
-                return SeatCost.read(rs);
-            }
-        }
-    }
-
-    /** The most recently priced call's model for a review, from the ledger — {@code review_status}
-     *  no longer carries a model column, so this is now the only source for it. */
-    private String latestModelFor(Connection c, String reviewId) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT model FROM llm_charge WHERE subject_kind = 'REVIEW' AND subject_id = ? AND archived_at IS NULL"
-                        + " ORDER BY priced_at DESC LIMIT 1")) {
-            ps.setString(1, reviewId);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? rs.getString(1) : null;
-            }
-        }
-    }
-
-    /** How many distinct calls landed on the ledger with no known price — same predicate as
-     *  {@link #listSummaries}'s join, computed separately for the {@link #broadcast} path's single row. */
-    private int unpricedCallsFor(Connection c, String reviewId) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT COUNT(DISTINCT call_ref) FROM llm_charge WHERE subject_kind = 'REVIEW' AND subject_id = ?"
-                        + " AND archived_at IS NULL AND pricing_mode = 'UNKNOWN'")) {
-            ps.setString(1, reviewId);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? rs.getInt(1) : 0;
-            }
-        }
     }
 
     private ReviewRow readRow(ResultSet rs) throws SQLException {

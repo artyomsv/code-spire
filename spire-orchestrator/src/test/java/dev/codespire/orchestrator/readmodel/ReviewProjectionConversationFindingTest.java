@@ -15,17 +15,9 @@ import dev.codespire.encryption.EncryptionService;
 import dev.codespire.orchestrator.attention.AttentionBroadcaster;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
-import io.quarkus.websockets.next.CloseReason;
-import io.quarkus.websockets.next.HandshakeRequest;
-import io.quarkus.websockets.next.OpenConnections;
-import io.quarkus.websockets.next.UserData;
-import io.quarkus.websockets.next.WebSocketConnection;
-import io.smallrye.mutiny.Uni;
-import io.vertx.core.buffer.Buffer;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
 
-import javax.net.ssl.SSLSession;
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -77,6 +69,9 @@ class ReviewProjectionConversationFindingTest {
 
     @Inject
     ReviewThreadView threads;
+
+    @Inject
+    CountedReviewFeed feed;
 
     @Test
     void aConversationFindingJoinsTheCarryForwardBaseline() {
@@ -468,7 +463,7 @@ class ReviewProjectionConversationFindingTest {
      * broadcast, so the findings card and open count stayed stale until some unrelated write
      * happened to push a fresh summary. {@code review_status.updated_at} is already bumped by the
      * raw {@code UPDATE} itself regardless of whether a broadcast happens, so reading it back
-     * (through {@code loadDetail} or {@code listSummaries}) would pass even on the unfixed code and
+     * (through {@code loadDetail} or {@code summaryOf}) would pass even on the unfixed code and
      * prove nothing — the only thing that discriminates this bug is whether a client actually
      * connected to the reviews socket is pushed a message, so this fakes that socket the way a real
      * client would see it, rather than polling the database.
@@ -483,189 +478,14 @@ class ReviewProjectionConversationFindingTest {
     void addConversationFindingPushesTheFindingToLiveClients() {
         String reviewId = registerReviewWithOpenFindings("src/Bar.java:10", "warning");
         List<String> pushed = new ArrayList<>();
-        ReviewProjection withFakeSocket = new ReviewProjection();
-        withFakeSocket.dataSource = dataSource;
-        withFakeSocket.mapper = mapper;
-        withFakeSocket.encryption = encryption;
-        withFakeSocket.attention = attention;
-        // Wired, not left null: broadcast() resolves the vendor badge through it.
-        withFakeSocket.catalog = catalog;
-        withFakeSocket.connections = new OpenConnections() {
-            @Override
-            public java.util.stream.Stream<WebSocketConnection> stream() {
-                return java.util.stream.Stream.of(new FakeReviewsSocket(pushed));
-            }
-
-            @Override
-            public java.util.Iterator<WebSocketConnection> iterator() {
-                return stream().iterator();
-            }
-        };
+        ReviewProjection withFakeSocket = feed.projection(pushed);
 
         withFakeSocket.addConversationFinding(reviewId, "t-900", "src/Foo.java", 44,
                 Severity.MINOR, "shadows the field");
 
-        assertTrue(pushed.stream().anyMatch(json -> json.contains(reviewId)),
+        assertTrue(pushed.contains(reviewId),
                 "a client connected to the reviews socket must be pushed the finding, not just have "
                         + "it written to the database");
-    }
-
-    /**
-     * Enough of {@link WebSocketConnection} to exercise {@code ReviewProjection#push}'s path filter
-     * and JSON send — every other member is unreachable from that method and throws if called.
-     */
-    private static final class FakeReviewsSocket implements WebSocketConnection {
-        private final List<String> sink;
-
-        FakeReviewsSocket(List<String> sink) {
-            this.sink = sink;
-        }
-
-        @Override
-        public HandshakeRequest handshakeRequest() {
-            return new HandshakeRequest() {
-                @Override
-                public String path() {
-                    return "/api/ws/reviews";
-                }
-
-                @Override
-                public String header(String name) {
-                    throw new UnsupportedOperationException();
-                }
-
-                @Override
-                public List<String> headers(String name) {
-                    throw new UnsupportedOperationException();
-                }
-
-                @Override
-                public Map<String, List<String>> headers() {
-                    throw new UnsupportedOperationException();
-                }
-
-                @Override
-                public String scheme() {
-                    throw new UnsupportedOperationException();
-                }
-
-                @Override
-                public String host() {
-                    throw new UnsupportedOperationException();
-                }
-
-                @Override
-                public int port() {
-                    throw new UnsupportedOperationException();
-                }
-
-                @Override
-                public String query() {
-                    throw new UnsupportedOperationException();
-                }
-
-                @Override
-                public String localAddress() {
-                    throw new UnsupportedOperationException();
-                }
-
-                @Override
-                public String remoteAddress() {
-                    throw new UnsupportedOperationException();
-                }
-            };
-        }
-
-        @Override
-        public Uni<Void> sendText(String text) {
-            sink.add(text);
-            return Uni.createFrom().nullItem();
-        }
-
-        @Override
-        public String id() {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public String pathParam(String name) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public boolean isSecure() {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public SSLSession sslSession() {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public boolean isClosed() {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public CloseReason closeReason() {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public Uni<Void> close(CloseReason reason) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public String subprotocol() {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public Instant creationTime() {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public UserData userData() {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public <M> Uni<Void> sendText(M message) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public Uni<Void> sendBinary(Buffer buffer) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public Uni<Void> sendPing(Buffer data) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public Uni<Void> sendPong(Buffer data) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public String endpointId() {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public BroadcastSender broadcast() {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public Set<WebSocketConnection> getOpenConnections() {
-            throw new UnsupportedOperationException();
-        }
     }
 
     // ---- the findings card's union of findings_json + open_findings_json --------------------

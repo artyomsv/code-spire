@@ -1,29 +1,23 @@
 package dev.codespire.orchestrator.ws;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import dev.codespire.orchestrator.factory.FactoryRunProjection;
 import dev.codespire.orchestrator.factory.RunsBroadcaster;
 import io.quarkus.websockets.next.OnOpen;
 import io.quarkus.websockets.next.WebSocket;
 import jakarta.annotation.security.RolesAllowed;
-import jakarta.inject.Inject;
 
-/** Snapshot on open, then single-row pushes. Clients filter locally as rows change status. */
+/**
+ * Single-row pushes ({@link RunsBroadcaster}), and nothing on open. A run page reads its run over REST when the socket
+ * opens and on a frame naming it; the runs list reads its page again on any frame, because a page cannot tell whether a
+ * changed run belongs on it.
+ */
 @WebSocket(path = "/api/ws/runs", endpointId = RunsSocket.ENDPOINT_ID)
 @RolesAllowed({"spire-viewer", "spire-admin"})
 public class RunsSocket {
 
     public static final String ENDPOINT_ID = RunsBroadcaster.ENDPOINT_ID;
 
-    @Inject
-    FactoryRunProjection runs;
-
-    @Inject
-    ObjectMapper mapper;
-
+    /** Sends nothing: the client reads over REST when the socket opens. Quarkus needs one handler on an endpoint. */
     @OnOpen
-    public String onOpen() throws JsonProcessingException {
-        return mapper.writeValueAsString(runs.list(new FactoryRunProjection.RunFilter(null, null, null, 200)));
+    public void onOpen() {
     }
 }

@@ -4,31 +4,22 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.encryption.EncryptionService;
 import dev.codespire.orchestrator.attention.AttentionBroadcaster;
 import dev.codespire.orchestrator.llm.catalog.LlmModelCatalog;
-import io.quarkus.websockets.next.HandshakeRequest;
-import io.quarkus.websockets.next.OpenConnections;
-import io.quarkus.websockets.next.WebSocketConnection;
-import io.smallrye.mutiny.Uni;
+import dev.codespire.orchestrator.ws.ReviewChangeNotices;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 
 import javax.sql.DataSource;
-import java.lang.reflect.InvocationHandler;
-import java.lang.reflect.Proxy;
-import java.util.Iterator;
 import java.util.List;
-import java.util.stream.Stream;
 
 /**
- * A real {@link ReviewProjection} and a real {@link AnsweringMarks} over it, both on the test's Postgres, with one
- * dashboard connected to {@code /api/ws/reviews} whose frames land in a list (qa/M-2, review of PR #457). Every write,
- * {@code touch} and {@code broadcast} included, runs as in production; only the socket is a stand-in, so a test counts
- * what an open dashboard receives, one frame per subscribed send. A fresh instance rather than the injected projection: that one is a client proxy,
- * and a field set on it never reaches the instance its calls delegate to.
+ * A real {@link ReviewProjection} and a real {@link AnsweringMarks} over it, both on the test's Postgres, whose change
+ * notices land in a list (qa/M-2, review of PR #457). Every write, {@code touch} and {@code broadcast} included, runs as
+ * in production; only the notices are a stand-in, recorded once per {@code changed} call before the 250 ms batching
+ * that merges them, so a write that broadcasts twice is still counted twice. A fresh instance rather than the injected
+ * projection: that one is a client proxy, and a field set on it never reaches the instance its calls delegate to.
  */
 @Singleton
 public class CountedReviewFeed {
-
-    private static final String REVIEWS_SOCKET = "/api/ws/reviews";
 
     @Inject
     DataSource dataSource;
@@ -45,15 +36,15 @@ public class CountedReviewFeed {
     @Inject
     LlmModelCatalog catalog;
 
-    /** The real projection; each review frame it pushes is added to {@code frames}. */
-    public ReviewProjection projection(List<String> frames) {
+    /** The real projection; the id of each review it reports changed is added to {@code changed}. */
+    public ReviewProjection projection(List<String> changed) {
         ReviewProjection projection = new ReviewProjection();
         projection.dataSource = dataSource;
         projection.mapper = mapper;
         projection.encryption = encryption;
         projection.attention = attention;
         projection.catalog = catalog;
-        projection.connections = connections(socket(frames));
+        projection.notices = recording(changed);
         return projection;
     }
 
@@ -65,44 +56,12 @@ public class CountedReviewFeed {
         return marks;
     }
 
-    private static OpenConnections connections(WebSocketConnection socket) {
-        return new OpenConnections() {
+    static ReviewChangeNotices recording(List<String> changed) {
+        return new ReviewChangeNotices() {
             @Override
-            public Stream<WebSocketConnection> stream() {
-                return Stream.of(socket);
-            }
-
-            @Override
-            public Iterator<WebSocketConnection> iterator() {
-                return stream().iterator();
+            public void changed(String reviewId) {
+                changed.add(reviewId);
             }
         };
-    }
-
-    /** Only what {@code ReviewProjection.push} calls is answered; anything else fails the test. */
-    static WebSocketConnection socket(List<String> frames) {
-        HandshakeRequest handshake = proxy(HandshakeRequest.class, (self, method, args) -> {
-            if ("path".equals(method.getName())) {
-                return REVIEWS_SOCKET;
-            }
-            throw new UnsupportedOperationException(method.getName());
-        });
-        return proxy(WebSocketConnection.class, (self, method, args) -> switch (method.getName()) {
-            case "handshakeRequest" -> handshake;
-            case "sendText" -> sent(frames, String.valueOf(args[0]));
-            default -> throw new UnsupportedOperationException(method.getName());
-        });
-    }
-
-    /**
-     * Records the frame inside the subscription, as the transport writes it: Quarkus's {@code sendText} only builds a
-     * lazy {@code Uni}, so a send never subscribed counts nothing and one subscribed twice counts twice.
-     */
-    private static Uni<Void> sent(List<String> frames, String frame) {
-        return Uni.createFrom().voidItem().invoke(() -> frames.add(frame));
-    }
-
-    private static <T> T proxy(Class<T> type, InvocationHandler handler) {
-        return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, handler));
     }
 }

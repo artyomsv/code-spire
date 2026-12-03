@@ -6,9 +6,9 @@ The operator UI for Code Spire — a React + Vite + TypeScript SPA with two view
 - **Per-PR detail** (`/r/:workspace/:slug/:pr`) — pipeline stepper, findings,
   model usage, and the review's scoped event stream.
 
-It is a thin read-side client: it calls `GET /api/reviews` and
-`GET /api/reviews/{workspace}/{slug}/{pr}` on the orchestrator and subscribes to
-`/ws/reviews` for live updates. It never talks to the domain directly.
+It is a thin read-side client: it reads pages from `GET /api/reviews` and
+`GET /api/reviews/{workspace}/{slug}/{pr}` on the orchestrator and re-reads them on the change
+notices of `/api/ws/reviews`. It never talks to the domain directly.
 
 ## Develop
 

@@ -65,10 +65,10 @@ class ReviewArchiveResourceTest {
         long pr = seedCompleted();
         given().when().post(path(pr, "archive")).then().statusCode(204);
 
-        when().get("/api/reviews").then().statusCode(200)
-                .body("findAll { it.pr == " + pr + " }", hasSize(0));
-        when().get("/api/reviews?includeArchived=true").then().statusCode(200)
-                .body("findAll { it.pr == " + pr + " }", hasSize(1));
+        when().get("/api/reviews?q=TESTSHA" + pr).then().statusCode(200)
+                .body("items.findAll { it.pr == " + pr + " }", hasSize(0));
+        when().get("/api/reviews?includeArchived=true&q=TESTSHA" + pr).then().statusCode(200)
+                .body("items.findAll { it.pr == " + pr + " }", hasSize(1));
     }
 
     @Test
@@ -76,7 +76,7 @@ class ReviewArchiveResourceTest {
         long pr = seedCompleted();
         given().when().post(path(pr, "archive")).then().statusCode(204);
         given().when().post(path(pr, "unarchive")).then().statusCode(204);
-        when().get("/api/reviews").then().body("findAll { it.pr == " + pr + " }", hasSize(1));
+        when().get("/api/reviews?q=TESTSHA" + pr).then().body("items.findAll { it.pr == " + pr + " }", hasSize(1));
     }
 
     @Test

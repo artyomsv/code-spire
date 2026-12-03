@@ -49,7 +49,7 @@ reviewer you can extend without touching the core.**
 | `spire-orchestrator` | 34080 | `ReviewLifecycle` decider + sagas, owns the event store, emits `cs.commands`, serves the live dashboard |
 | `spire-review-worker` | 34082 | consumes `cs.commands`: diff fetch, LLM review, idempotent comment posting -> `cs.results` |
 | `spire-run-worker` | 34083 | consumes `cs.run-commands`: builds a three-container run unit on Docker, drives the agent, publishes the result |
-| `spire-ui` | 34000 | React operator UI: live reviews list + per-PR detail (reads `/api/reviews`, `/ws/reviews`) |
+| `spire-ui` | 34000 | React operator UI: reviews list in server pages + per-PR detail (reads `/api/reviews`, follows `/api/ws/reviews` notices) |
 
 Shared libraries: `spire-contract` (domain + wire format), `spire-diff`, `spire-scm-*`,
 `spire-llm`, `spire-http`; and for the factory `spire-runtime` (+ its Docker arm),

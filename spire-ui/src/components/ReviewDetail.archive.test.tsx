@@ -94,7 +94,7 @@ function renderDetail() {
   return renderWithQuery(
     <MemoryRouter initialEntries={['/r/TEST-WS/TEST-REPO/1']}>
       <Routes>
-        <Route path="/r/:workspace/:slug/:pr" element={<ReviewDetail reviews={[]} />} />
+        <Route path="/r/:workspace/:slug/:pr" element={<ReviewDetail />} />
       </Routes>
     </MemoryRouter>,
   );
