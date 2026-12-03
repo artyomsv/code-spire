@@ -50,9 +50,8 @@ final class NewFindingScope {
                 + "since it.");
     }
 
-    private static ReviewResult keepOnly(
-ReviewResult result, Map<String, Set<Integer>> changed, String why) {
-        if (result.degraded() || result.findings().isEmpty()) {
+    private static ReviewResult keepOnly(ReviewResult result, Map<String, Set<Integer>> changed, String why) {
+        if (result.findings().isEmpty()) { // a degraded result has none either
             return result;
         }
         List<Finding> kept = result.findings().stream()
