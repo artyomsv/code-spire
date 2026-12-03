@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.prompt;
 
+import dev.codespire.contract.llm.LensAdditions;
 import dev.codespire.contract.llm.PromptKind;
 import dev.codespire.contract.llm.PromptTemplate;
 import dev.codespire.contract.scm.RepoRef;
@@ -25,5 +26,17 @@ public class WorkerPromptTemplates {
         return registry.customized(kind, PromptScope.of(repo))
                 .or(() -> registry.customized(kind, PromptScope.GLOBAL))
                 .orElse(null);
+    }
+
+    /**
+     * The repository's lens additions (review quality increment 2b), resolved per lens like {@link #forKind}: the
+     * repository's row, else the global row, else nothing. A blank repository row is that repository's answer ("add
+     * nothing") and hides the global one, as a repository row does for every other kind.
+     */
+    public LensAdditions lensAdditions(RepoRef repo) {
+        return LensAdditions.from(kind -> {
+            PromptTemplate row = forKind(kind, repo);
+            return row == null ? "" : row.system();
+        });
     }
 }

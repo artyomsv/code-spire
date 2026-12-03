@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.review.run;
 
 import dev.codespire.contract.event.IntegrationEvent;
+import dev.codespire.contract.llm.LensAdditions;
 import dev.codespire.contract.llm.PromptCatalog;
 import dev.codespire.contract.llm.PromptKind;
 import dev.codespire.contract.llm.PromptTemplate;
@@ -166,10 +167,11 @@ public class HarnessReviewLaunch {
         RepoRef repo = new RepoRef(target.workspace(), target.slug());
         HarnessReviewPrompt.ReviewTarget reviewTarget = new HarnessReviewPrompt.ReviewTarget(target.workspace(),
                 target.slug(), prepared.prId(), prepared.commit(), target.destBranch());
+        LensAdditions additions = promptTemplates.lensAdditions(repo);
         return switch (prepared.kind()) {
-            case REVIEW -> HarnessReviewPrompt.compose(template(PromptKind.REVIEW, repo), reviewTarget);
+            case REVIEW -> HarnessReviewPrompt.compose(template(PromptKind.REVIEW, repo), additions, reviewTarget);
             case RECONCILE -> HarnessReviewPrompt.composeReReview(template(PromptKind.REVIEW, repo),
-                    template(PromptKind.RECONCILE, repo), reviewTarget);
+                    template(PromptKind.RECONCILE, repo), additions, reviewTarget);
             case FOLLOWUP -> throw new IllegalStateException("A reply is not prepared as a review run (step 7)");
         };
     }

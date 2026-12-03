@@ -33,6 +33,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -201,6 +202,7 @@ class ResultSagaPricingTest {
                             kind, "TEST-CANARY-REVIEW-PERSONA", "TEST-CANARY-BODY {{diff}}");
                     case RECONCILE -> new dev.codespire.contract.llm.PromptTemplate(
                             kind, "TEST-CANARY-RECONCILE-PERSONA", "TEST-CANARY-BODY {{diff}}");
+                    case LENS_RULES -> new dev.codespire.contract.llm.PromptTemplate(kind, "- TEST-CANARY-RULE", "");
                     default -> null;
                 };
             }
@@ -215,6 +217,20 @@ class ResultSagaPricingTest {
                 "the review prompt WorkerPromptTemplates resolved must be the one the command carries");
         assertEquals("TEST-CANARY-RECONCILE-PERSONA", command.reconcilePrompt().system(),
                 "the reconcile prompt WorkerPromptTemplates resolved must be the one the command carries");
+        assertEquals(new dev.codespire.contract.llm.LensAdditions("", "", "- TEST-CANARY-RULE", ""),
+                command.lensAdditions(), "the repository's lens additions must be the ones the command carries");
+    }
+
+    /** No additions anywhere keep the command as it was: null, so an older worker sees nothing new. */
+    @Test
+    void noLensAdditionsTravelAsNull() {
+        ResultSaga saga = sagaFor("TEST-PRICEABLE", true);
+
+        saga.on(contextAssembled(REVIEW_ID, COMMIT));
+
+        ActionCommand.GenerateReview command =
+                assertInstanceOf(ActionCommand.GenerateReview.class, emitted.get(0));
+        assertNull(command.lensAdditions());
     }
 
     @Test
