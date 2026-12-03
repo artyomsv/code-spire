@@ -42,7 +42,7 @@ final class NewFindingScope {
 
     /** Fails open: every finding stays. The note is written only when a finding below MAJOR could have been dropped. */
     private static ReviewResult unbounded(ReviewResult result, String priorHead) {
-        if (result.degraded() || result.findings().stream().allMatch(f -> atLeastMajor(f.severity()))) {
+        if (result.degraded()) {
             return result;
         }
         return result.withSummary(summaryOf(result) + "\n\n> **Note:** the previously reviewed head `"
@@ -52,7 +52,7 @@ final class NewFindingScope {
 
     private static ReviewResult keepOnly(
 ReviewResult result, Map<String, Set<Integer>> changed, String why) {
-        if (result.degraded() || result.findings().isEmpty()) {
+        if (result.findings().isEmpty()) {
             return result;
         }
         List<Finding> kept = result.findings().stream()
