@@ -323,7 +323,9 @@ so every later one is measured.
        reports both.
    - **Smallest useful version (harness path only):**
      - a labelled set file built from `gh` review threads;
-     - a replay script: it checks out the first-reviewed head in a scratch clone, sets
+     - a replay script: it checks out **every reviewed head** in a scratch clone (operator's call
+       2026-12-03: a first-head-only replay left most issues unfindable), scores each issue only at the head
+       it was raised on, sets
        `refs/spire-base/<target>` to the PR's base commit, writes a fixed `/inputs/context.md` equivalent
        (the PR's title and body only, held constant across prompt versions), pipes the prompt to
        `codex exec` read-only with no forge token, and stores the JSON answer;
