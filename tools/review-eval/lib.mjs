@@ -31,7 +31,10 @@ export function hunkTouches(unifiedDiff, line, slack) {
   return false;
 }
 
-/** Pairs each ground-truth issue's findings with replay findings on the same path within `lines` lines. */
+/**
+ * Pairs each ground-truth issue's findings with replay findings on the same path within `lines` lines. A finding
+ * raised on a later round is compared at its line remapped to the first-reviewed head.
+ */
 export function candidateMatches(issues, issueFindings, replayFindings, lines) {
   const byId = new Map(issueFindings.map((finding) => [finding.id, finding]));
   const pairs = [];
@@ -39,7 +42,7 @@ export function candidateMatches(issues, issueFindings, replayFindings, lines) {
     const anchors = issue.findingIds.map((id) => byId.get(id)).filter(Boolean);
     replayFindings.forEach((candidate, findingIndex) => {
       const isNear = anchors.some(
-        (anchor) => anchor.path === candidate.path && Math.abs(anchor.line - candidate.line) <= lines,
+        (anchor) => anchor.path === candidate.path && Math.abs((anchor.firstHeadLine ?? anchor.line) - candidate.line) <= lines,
       );
       if (isNear) pairs.push({ issueId: issue.id, findingIndex });
     });
@@ -103,11 +106,23 @@ export function touchedAfter({ existsAtMergedHead, diff, line, slack }) {
   return hunkTouches(diff, line, slack);
 }
 
-/** Whether a cited line's text (trimmed) is still in a file. A blank line proves nothing, so it is never present. */
-export function lineIsPresent(lineText, fileText) {
+const MIN_DISTINCT_CHARACTERS = 12;
+
+/**
+ * Where a cited line's text (trimmed) is in a file: the 1-based line of the copy nearest `nearLine`, or null. A line
+ * shorter than MIN_DISTINCT_CHARACTERS, or with no letter or digit, matches almost anywhere and proves nothing, so it
+ * is never located.
+ */
+export function locateLine(lineText, fileText, nearLine) {
   const wanted = (lineText ?? '').trim();
-  if (wanted.length === 0) return false;
-  return fileText.split(/\r?\n/).some((candidate) => candidate.trim() === wanted);
+  if (wanted.length < MIN_DISTINCT_CHARACTERS || !/[A-Za-z0-9]/.test(wanted)) return null;
+  let nearest = null;
+  fileText.split(/\r?\n/).forEach((candidate, index) => {
+    if (candidate.trim() !== wanted) return;
+    const line = index + 1;
+    if (nearest === null || Math.abs(line - nearLine) < Math.abs(nearest - nearLine)) nearest = line;
+  });
+  return nearest;
 }
 
 /** Reads severity and title from a bot comment's first line, for either bot's format. */

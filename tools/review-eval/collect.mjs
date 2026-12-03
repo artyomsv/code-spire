@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { headline, labelFinding, lineIsPresent, touchedAfter } from './lib.mjs';
+import { headline, labelFinding, locateLine, touchedAfter } from './lib.mjs';
 
 const BOTS = new Set(['code-spire-mole', 'code-spire-beaver']);
 const LINE_SLACK = 3;
@@ -62,13 +62,17 @@ function touchedSince(commit, mergedHead, path, line) {
   }
 }
 
-/** A finding a first-head replay could make: raised on that head, or its cited line's text is in the file there. */
-function presentAt(firstHead, commit, path, line) {
-  if (commit === firstHead) return true;
+/**
+ * The finding's line at the first-reviewed head, or null when a first-head replay could not make it. Raised on that
+ * head, it keeps its line; raised later, its cited line's distinctive text must be in that file there.
+ */
+function lineAtFirstHead(firstHead, commit, path, line) {
+  if (line == null) return null;
+  if (commit === firstHead) return line;
   const atFirstHead = fileAt(firstHead, path);
   const atFinding = fileAt(commit, path);
-  if (atFirstHead === null || atFinding === null || line == null) return false;
-  return lineIsPresent(atFinding.split(/\r?\n/)[line - 1], atFirstHead);
+  if (atFirstHead === null || atFinding === null) return null;
+  return locateLine(atFinding.split(/\r?\n/)[line - 1], atFirstHead, line);
 }
 
 function firstBotReviewCommit(reviews) {
@@ -84,11 +88,11 @@ function toFinding(thread, index, heads) {
   const touched = thread.originalLine == null
     ? null
     : touchedSince(first.originalCommit.oid, heads.merged, thread.path, thread.originalLine);
+  const firstHeadLine = lineAtFirstHead(heads.first, first.originalCommit.oid, thread.path, thread.originalLine);
   const replied = later.some((comment) => comment.author?.login !== first.author.login);
   return {
     id: `F${index + 1}`, bot, path: thread.path, line: thread.originalLine, commit: first.originalCommit.oid,
-    presentAtFirstHead: presentAt(heads.first, first.originalCommit.oid, thread.path, thread.originalLine),
-    severity, title,
+    firstHeadLine, presentAtFirstHead: firstHeadLine !== null, severity, title,
     label: labelFinding({ resolved: thread.isResolved, replied, touched }),
     threadUrl: thread.url.nodes[0]?.url ?? null,
   };

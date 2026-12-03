@@ -11,6 +11,7 @@
       "path": "spire-orchestrator/src/test/java/dev/codespire/orchestrator/factory/RunDetailReadTest.java",
       "line": 205,
       "commit": "3d81201d0c652dff606ae0627e4bbab0018e8245",
+      "firstHeadLine": 205,
       "presentAtFirstHead": true,
       "severity": "HIGH",
       "title": "Replace the boolean payment flag with named fixture helpers",

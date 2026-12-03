@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  candidateMatches, extractJson, fillPrompt, headline, hunkTouches, issuesInScope, labelFinding, lineIsPresent, score,
+  candidateMatches, extractJson, fillPrompt, headline, hunkTouches, issuesInScope, labelFinding, locateLine, score,
   touchedAfter,
 } from './lib.mjs';
 
@@ -82,11 +82,25 @@ test('a file gone at the merged head makes the finding unclear, not fixed', () =
   assert.equal(touchedAfter({ existsAtMergedHead: true, diff: deletion, line: 12, slack: 3 }), true);
 });
 
-test('a cited line is present when its trimmed text is in the file, and a blank line never is', () => {
-  const file = 'class A {\n    int count = 1;\n}\n';
-  assert.equal(lineIsPresent('  int count = 1;  ', file), true);
-  assert.equal(lineIsPresent('int total = 2;', file), false);
-  assert.equal(lineIsPresent('   ', file), false);
+test('a distinctive cited line is located at its nearest copy in the first-head file', () => {
+  const file = 'class A {\n    int count = 1;\n}\n\nclass B {\n    int count = 1;\n}\n';
+  assert.equal(locateLine('  int count = 1;  ', file, 7), 6);
+  assert.equal(locateLine('  int count = 1;  ', file, 1), 2);
+  assert.equal(locateLine('int total = 2;', file, 2), null);
+});
+
+test('a short or punctuation-only line proves nothing and is never located', () => {
+  const file = 'class A {\n}\n    return x;\n';
+  assert.equal(locateLine('}', file, 2), null);
+  assert.equal(locateLine('   ', file, 1), null);
+  assert.equal(locateLine('return x;', file, 3), null);
+});
+
+test('candidates use the anchor remapped to the first head', () => {
+  const issues = [{ id: 'I1', class: 'correctness', findingIds: ['F1'] }];
+  const known = [{ id: 'F1', path: 'src/A.java', line: 140, firstHeadLine: 40 }];
+  const replay = [{ path: 'src/A.java', line: 42 }, { path: 'src/A.java', line: 141 }];
+  assert.deepEqual(candidateMatches(issues, known, replay, 10), [{ issueId: 'I1', findingIndex: 0 }]);
 });
 
 test('only issues with a finding present at the first-reviewed head are scored', () => {
