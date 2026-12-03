@@ -170,7 +170,7 @@ public class ReviewWorker {
         WorkerLlmProvider.LlmClient client = material.client();
         ReviewPromptBuilder.Built built = ReviewPromptBuilder.build(new ReviewPromptBuilder.ReviewInput(material.pr(),
                         material.diff().files(), material.context(), reconciliation.exclusions()),
-                command.reviewPrompt(), client.limits());
+                command.reviewPrompt(), command.lensAdditions(), client.limits());
         Completion completion = PaidCalls.complete(promptLog.tap("review", client.provider()), client.params(),
                 new PaidCalls.Call(built.prompt(), built.size()));
 

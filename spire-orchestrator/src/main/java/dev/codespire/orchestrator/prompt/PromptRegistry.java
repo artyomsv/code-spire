@@ -86,7 +86,7 @@ public class PromptRegistry {
 
     /** The REVIEW view's locked text shows the scope's additions under the lenses, as a review gets them. */
     private LensAdditions additionsShownWith(PromptKind kind, String scope) {
-        return LensAdditions.NONE;
+        return kind == PromptKind.REVIEW ? lensAdditions(scope) : LensAdditions.NONE;
     }
 
     /** The stored override at global scope, or empty when the kind uses the default. */

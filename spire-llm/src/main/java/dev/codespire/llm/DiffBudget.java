@@ -149,7 +149,7 @@ public final class DiffBudget {
                            Limits limits) {
         Map<String, Integer> background = InputBudgets.forWindow(template.kind(), limits);
         PromptShape shape = new PromptShape(defaultFor(template.kind()),
-                otherTokens(template, otherValues, background), PromptRenderer.uses(template, DIFF));
+                otherTokens(template, additions, otherValues, background), PromptRenderer.uses(template, DIFF));
         return tokens(shape, limits);
     }
 

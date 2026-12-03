@@ -294,7 +294,7 @@ public class ResultSaga {
                 // None travels as null, like an uncustomized prompt: the common case adds nothing to the command.
                 dev.codespire.contract.llm.LensAdditions additions = promptTemplates.lensAdditions(repo);
                 dev.codespire.contract.llm.LensAdditions lensAdditions =
-                        additions;
+                        dev.codespire.contract.llm.LensAdditions.NONE.equals(additions) ? null : additions;
                 emitWithCredential(e.reviewId(), "GenerateReview", scmCred -> new ActionCommand.GenerateReview(
                         e.reviewId(), repo, e.prId(), e.commit(),
                         e.contextRef(), 1, null, scmCred, llm.packed(), prior, reviewPrompt, reconcilePrompt,

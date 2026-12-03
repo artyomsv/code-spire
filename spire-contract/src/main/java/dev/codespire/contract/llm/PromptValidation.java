@@ -50,7 +50,7 @@ public final class PromptValidation {
             if (body != null && !body.isBlank()) {
                 errors.add("A lens addition has no body.");
             }
-            if (false) {
+            if (system != null && system.length() > LENS_ADDITION_MAX_CHARS) {
                 errors.add("A lens addition is at most " + LENS_ADDITION_MAX_CHARS + " characters.");
             }
         }
