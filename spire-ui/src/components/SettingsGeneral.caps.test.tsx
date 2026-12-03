@@ -2,6 +2,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import SettingsGeneral from './SettingsGeneral';
 import * as api from '../api';
+import * as usageApi from '../usageApi';
 import * as liveCache from '../liveCache';
 import * as diffLimitApi from '../reviewDiffLimitApi';
 import { queryWrapper } from '../test/queryWrapper';
@@ -91,7 +92,7 @@ describe('SettingsGeneral — Limits', () => {
     fireEvent.change(fieldInput('Max changed files'), { target: { value: '600' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
-    await waitFor(() => expect(invalidate).toHaveBeenCalledWith(expect.anything(), api.usageKey));
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith(expect.anything(), usageApi.usageKey));
   });
 
   it('rejects an entered 0 without sending it', async () => {

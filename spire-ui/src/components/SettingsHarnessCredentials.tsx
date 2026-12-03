@@ -3,9 +3,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { KeyRound } from 'lucide-react';
 import {
   addHarnessCredential, clearHarnessCredentialRejection, deleteHarnessCredential, disableHarnessCredential,
-  enableHarnessCredential, fetchHarnessCredentials, harnessCredentialsKey, restHarnessCredential, usageKey,
+  enableHarnessCredential, fetchHarnessCredentials, harnessCredentialsKey, restHarnessCredential,
   type HarnessCredentialView,
 } from '../api';
+import { usageKey } from '../usageApi';
 import { invalidateLive } from '../liveCache';
 import { memberState } from './harnessCredentialState';
 import HarnessSubscriptionSignIn from './HarnessSubscriptionSignIn';

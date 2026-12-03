@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import * as api from '../api';
+import * as usageApi from '../usageApi';
 import * as liveCache from '../liveCache';
 import { queryWrapper } from '../test/queryWrapper';
 import type { HarnessCredentialView } from '../api';
@@ -89,7 +90,7 @@ it('invalidates the usage read after a credential action', async () => {
   const invalidate = vi.spyOn(liveCache, 'invalidateLive').mockResolvedValue(undefined);
   render(<SettingsHarnessCredentials />, { wrapper: queryWrapper() });
   fireEvent.click(within(await row('TEST-key')).getByRole('button', { name: 'Switch off' }));
-  await waitFor(() => expect(invalidate).toHaveBeenCalledWith(expect.anything(), api.usageKey));
+  await waitFor(() => expect(invalidate).toHaveBeenCalledWith(expect.anything(), usageApi.usageKey));
 });
 
 it('switches a member off and back on, and says which one changed', async () => {

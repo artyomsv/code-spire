@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Gauge, RefreshCw } from 'lucide-react';
-import { fetchUsage, usageKey, type UsageCap, type UsageSeat } from '../api';
+import { fetchUsage, usageKey, type UsageCap, type UsageSeat } from '../usageApi';
 import { useMe } from '../hooks/useMe';
 import { canAdminister } from '../auth';
 import { invalidateLive } from '../liveCache';

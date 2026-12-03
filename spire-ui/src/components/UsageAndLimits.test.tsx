@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
-import * as api from '../api';
-import type { UsageSeat, UsageView } from '../api';
+import * as usageApi from '../usageApi';
+import type { UsageSeat, UsageView } from '../usageApi';
 import { renderWithQuery } from '../test/queryWrapper';
 import UsageAndLimits from './UsageAndLimits';
 
@@ -25,7 +25,7 @@ const view = (over: Partial<UsageView> = {}): UsageView => ({
   ...over,
 });
 
-const serve = (value: UsageView) => vi.spyOn(api, 'fetchUsage').mockResolvedValue(value);
+const serve = (value: UsageView) => vi.spyOn(usageApi, 'fetchUsage').mockResolvedValue(value);
 
 beforeEach(() => { vi.restoreAllMocks(); });
 

@@ -5,10 +5,10 @@ import {
   getCapSettings,
   getConversationSettings,
   getReviewSettings,
-  usageKey,
   type ConversationSettings as ConversationSettingsShape,
   type ReviewSettings as ReviewSettingsShape,
 } from '../api';
+import { usageKey } from '../usageApi';
 import { invalidateLive } from '../liveCache';
 import { getReviewDiffLimit } from '../reviewDiffLimitApi';
 import CapFields, { initialCapFields, type CapFieldValues } from './CapSettings';

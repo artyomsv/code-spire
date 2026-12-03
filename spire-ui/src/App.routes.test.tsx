@@ -6,6 +6,7 @@ import { queryWrapper } from './test/queryWrapper';
 import { RETURN_ROUTE_KEY } from './auth';
 import { runPage, runView } from './test/liveRuns';
 import { reviewPage } from './test/reviewPage';
+import { emptyCatalog, emptyLens, emptyMemory, emptyUsage } from './test/routePayloads';
 import type { WorkItemDetail } from './api';
 
 /**
@@ -119,52 +120,12 @@ function payloadFor(url: string): unknown {
   // route then looks like one that never mounted -- so an absent fixture reads as a routing fault.
   if (/\/api\/analytics\/(overview|me)$/.test(url)) return emptyLens;
   if (/\/api\/memory\/preferences$/.test(url)) return emptyMemory;
-  // The LLM settings screen reads two OBJECTS: the catalog state and the default review model.
   if (/\/api\/usage$/.test(url)) return emptyUsage;
+  // The LLM settings screen reads two OBJECTS: the catalog state and the default review model.
   if (url === '/api/llm-catalog') return emptyCatalog;
   if (url === '/api/settings/llm-default-model') return { provider: null, model: null };
   return [];
 }
-
-/** The usage read: an OBJECT, so the list fallback must not answer it. */
-const emptyUsage = {
-  asOf: '1970-01-01T00:00:00Z',
-  caps: { windowMinutes: 1, ledgerReadable: true, calls: { used: 0, cap: null }, spendMillicents: { used: 0, cap: null }, returnsNotBefore: null },
-  spend: { api: { millicents: 0, calls: 0, unknownCostCalls: 0 }, seats: { calls: 0 } },
-  seats: [],
-};
-
-/** Nothing measured yet: zeroes for counts, null for every rate — the state a new deployment is in. */
-const emptyLens = {
-  linked: true,
-  identities: [],
-  totals: {
-    findings: 0,
-    judged: 0,
-    dismissed: 0,
-    resolved: 0,
-    dismissalRate: null,
-    medianRoundsToResolve: null,
-    reviews: 0,
-    suppressed: 0,
-  },
-  breakdown: [],
-};
-
-const emptyMemory = { preferences: [], thresholds: { minEvidence: 10, minDismissedPercent: 70 } };
-
-/** No catalog loaded yet: the state of a new database with remote loading off. */
-const emptyCatalog = {
-  url: null,
-  source: null,
-  sha256: null,
-  loadedAt: null,
-  lastCheckedAt: null,
-  lastSuccessAt: null,
-  lastError: null,
-  lastChange: null,
-  rows: [],
-};
 
 const jsonResponse = (payload: unknown) => ({
   ok: true,
