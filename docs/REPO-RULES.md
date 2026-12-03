@@ -111,6 +111,11 @@ category `RULES`. A rule break alone is MINOR; it is MAJOR only when the rule sa
 BLOCKER, so a rule alone cannot outrank a real defect. Today that is an instruction in the prompt only; a
 later increment of the review quality work (`.codespire.d/`, a `blocking` header) enforces it in code.
 
+A check every review should make, in every repository or in one, can also go in Settings → Prompts as a
+lens addition (Security, Correctness and design, Rules, or Tests and docs lens). It is added under that
+lens's built-in checklist and cannot remove anything from it. `.codespire` stays the place for rules the
+repository's own developers should see and change in a pull request.
+
 ## Writing rules that work
 
 Nothing validates the file, so its usefulness is entirely down to what you write.

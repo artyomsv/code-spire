@@ -9,7 +9,7 @@ import PromptDriftBanner, { type PromptDrift } from './PromptDriftBanner';
 import ProvenanceLine from './PromptProvenance';
 import PromptSamplePicker from './PromptSamplePicker';
 import ResetPromptButton from './ResetPromptButton';
-import { KIND_LABELS } from './promptKinds';
+import { isLensAddition, KIND_LABELS } from './promptKinds';
 
 function driftOf(v: PromptView): PromptDrift {
   return {
@@ -103,6 +103,8 @@ function PromptEditor({ initial }: { initial: PromptView }) {
   }
   const [system, setSystem] = useState(initial.system);
   const [body, setBody] = useState(initial.body);
+  // A lens addition is one text under a locked lens: no body, no variables (review quality increment 2b).
+  const lens = isLensAddition(initial.kind);
   const [customized, setCustomized] = useState(initial.customized);
   // Tracked alongside `customized` rather than re-derived from `initial`, which is stale as soon
   // as save/reset/accept-default changes which row now supplies the effective text.
@@ -224,45 +226,60 @@ function PromptEditor({ initial }: { initial: PromptView }) {
           />
         )}
 
+        {lens && (
+          <div className="ctx-preview-item">
+            <div className="ctx-preview-title">The built-in lens (locked, always included)</div>
+            <pre className="ctx-preview-body">{initial.lockedSuffixPreview}</pre>
+          </div>
+        )}
+
         <label className="field">
-          <span>Instructions (system)</span>
+          <span>{lens ? 'Lines added to this lens' : 'Instructions (system)'}</span>
           <AutoTextarea value={system} onChange={(e) => setSystem(e.target.value)} rows={4} disabled={busy !== null} />
-          <small className="field-hint">Persona and instructions — variables may only appear in the body.</small>
+          <small className="field-hint">
+            {lens
+              ? 'One check per line, for example "- Every new endpoint logs who called it." Added under the lens above; at most 2000 characters.'
+              : 'Persona and instructions — variables may only appear in the body.'}
+          </small>
         </label>
 
-        <label className="field">
-          <span>Body</span>
-          <AutoTextarea
-            ref={bodyRef}
-            className="mono"
-            value={body}
-            onChange={(e) => setBody(e.target.value)}
-            rows={10}
-            disabled={busy !== null}
-          />
-        </label>
+        {!lens && (
+          <>
+            <label className="field">
+              <span>Body</span>
+              <AutoTextarea
+                ref={bodyRef}
+                className="mono"
+                value={body}
+                onChange={(e) => setBody(e.target.value)}
+                rows={10}
+                disabled={busy !== null}
+              />
+            </label>
 
-        <div className="chips">
-          {initial.palette.map((v) => (
-            <button
-              key={v.name}
-              type="button"
-              className="chip"
-              onClick={() => insertVariable(v.name)}
-              disabled={busy !== null}
-              title={v.description}
-            >
-              {`{{${v.name}}}`}
-              {v.required && <span className="n">required</span>}
-              {v.fenced && <span className="n">fenced</span>}
-            </button>
-          ))}
-        </div>
+            <div className="chips">
+              {initial.palette.map((v) => (
+                <button
+                  key={v.name}
+                  type="button"
+                  className="chip"
+                  onClick={() => insertVariable(v.name)}
+                  disabled={busy !== null}
+                  title={v.description}
+                >
+                  {`{{${v.name}}}`}
+                  {v.required && <span className="n">required</span>}
+                  {v.fenced && <span className="n">fenced</span>}
+                </button>
+              ))}
+            </div>
 
-        <div className="ctx-preview-item">
-          <div className="ctx-preview-title">Always appended to the system instructions (locked)</div>
-          <pre className="ctx-preview-body">{initial.lockedSuffixPreview}</pre>
-        </div>
+            <div className="ctx-preview-item">
+              <div className="ctx-preview-title">Always appended to the system instructions (locked)</div>
+              <pre className="ctx-preview-body">{initial.lockedSuffixPreview}</pre>
+            </div>
+          </>
+        )}
 
         {missingRequired.length > 0 && (
           <div className="modal-msg modal-error">

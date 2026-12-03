@@ -58,6 +58,18 @@ describe('PromptsSettings (list)', () => {
     expect(screen.getByText('Custom')).toBeInTheDocument();
   });
 
+  it('names a lens addition row by its lens', async () => {
+    vi.spyOn(api, 'fetchPrompts').mockResolvedValue([reviewView, { ...reviewView, kind: 'lens-security', customized: false }]);
+    renderWithQuery(
+      <MemoryRouter>
+        <PromptsSettings />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('button', { name: /^Security lens: your additions/ })).toBeInTheDocument();
+    expect(screen.getByText('Checks added under the built-in security lens of every review.')).toBeInTheDocument();
+  });
+
   it('badges only the kind whose shipped default has drifted', async () => {
     vi.spyOn(api, 'fetchPrompts').mockResolvedValue([
       reviewView,

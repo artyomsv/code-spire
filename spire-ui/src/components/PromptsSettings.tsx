@@ -12,6 +12,10 @@ const KIND_BLURBS: Record<string, string> = {
   review: 'The main code-review prompt — what to look for and how findings are reported.',
   reconcile: 'Re-review verdicts — judging prior findings against the follow-up changes.',
   followup: 'In-thread replies when an author responds to a review comment.',
+  'lens-security': 'Checks added under the built-in security lens of every review.',
+  'lens-correctness': 'Checks added under the built-in correctness and design lens.',
+  'lens-rules': 'Checks added under the built-in rules lens.',
+  'lens-tests': 'Checks added under the built-in tests and docs lens.',
 };
 
 /** `?scope=` in the URL, or GLOBAL_SCOPE when absent -- so a reload or a shared link lands on
