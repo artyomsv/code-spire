@@ -2,8 +2,10 @@
   "pr": 483,
   "baseRefName": "master",
   "base": "f0650ebd1e1d1457996d88b04d45b790957382e5",
-  "firstReviewedHead": "3d81201d0c652dff606ae0627e4bbab0018e8245",
   "mergedHead": "5ef04faf19613d351b4d05930f9718b347b72a70",
+  "heads": [
+    "3d81201d0c652dff606ae0627e4bbab0018e8245"
+  ],
   "findings": [
     {
       "id": "F1",
@@ -11,8 +13,6 @@
       "path": "spire-orchestrator/src/test/java/dev/codespire/orchestrator/factory/RunDetailReadTest.java",
       "line": 205,
       "commit": "3d81201d0c652dff606ae0627e4bbab0018e8245",
-      "firstHeadLine": 205,
-      "presentAtFirstHead": true,
       "severity": "HIGH",
       "title": "Replace the boolean payment flag with named fixture helpers",
       "label": "fixed",

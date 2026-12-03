@@ -2,8 +2,10 @@
   "pr": 486,
   "baseRefName": "master",
   "base": "856df49ad8e9ccc81bdca09cb5b39e35dac3131d",
-  "firstReviewedHead": "8c133b8ebd831a43c2b2874d9a67784e951befbe",
   "mergedHead": "4db282090cdd069c9eb91d1c514964e2119648ba",
+  "heads": [
+    "8c133b8ebd831a43c2b2874d9a67784e951befbe"
+  ],
   "findings": [
     {
       "id": "F1",
@@ -11,8 +13,6 @@
       "path": "spire-ui/src/components/SettingsWebhookRepos.tsx",
       "line": 49,
       "commit": "8c133b8ebd831a43c2b2874d9a67784e951befbe",
-      "firstHeadLine": 49,
-      "presentAtFirstHead": true,
       "severity": "MINOR",
       "title": "MINOR The dashboard origin is not always a webhook endpoint: spire-ui/vite.config.ts proxies only /gw, /wk and /api, and both npm run dev and docker-compose.dev.yml serve the dashboard through Vite. Copying this new Payload URL in either development setup sends deliveries to Vite instead of the gateway, even when the forge can reach that address. Add a /webhooks proxy to the existing gateway target in Vite so the generated URL works there as it does behind the packaged nginx proxy.",
       "label": "fixed",
@@ -24,8 +24,6 @@
       "path": "spire-ui/src/components/WebhookUrlFields.tsx",
       "line": 3,
       "commit": "8c133b8ebd831a43c2b2874d9a67784e951befbe",
-      "firstHeadLine": 3,
-      "presentAtFirstHead": true,
       "severity": "HIGH",
       "title": "Move the webhook URL helpers out of the settings screen",
       "label": "fixed",
@@ -37,8 +35,6 @@
       "path": "spire-ui/src/components/SettingsWebhookRepos.tsx",
       "line": 49,
       "commit": "8c133b8ebd831a43c2b2874d9a67784e951befbe",
-      "firstHeadLine": 49,
-      "presentAtFirstHead": true,
       "severity": "MEDIUM",
       "title": "Route webhooks through Vite before advertising its origin",
       "label": "fixed",

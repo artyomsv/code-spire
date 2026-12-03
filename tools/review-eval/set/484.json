@@ -2,8 +2,10 @@
   "pr": 484,
   "baseRefName": "master",
   "base": "f98860289c1dd1db1b38fd0c78de80d09846cb37",
-  "firstReviewedHead": "2de759cd56e3b37a20f2f8c852a796d50c207207",
   "mergedHead": "db71bea1f060c5be341ed45fb566e810f815418c",
+  "heads": [
+    "2de759cd56e3b37a20f2f8c852a796d50c207207"
+  ],
   "findings": [
     {
       "id": "F1",
@@ -11,8 +13,6 @@
       "path": "spire-orchestrator/src/test/java/dev/codespire/orchestrator/readmodel/ReviewListPageIT.java",
       "line": 155,
       "commit": "2de759cd56e3b37a20f2f8c852a796d50c207207",
-      "firstHeadLine": 155,
-      "presentAtFirstHead": true,
       "severity": "HIGH",
       "title": "Replace the boolean archive mode with named read helpers",
       "label": "fixed",
@@ -24,8 +24,6 @@
       "path": "spire-orchestrator/src/test/java/dev/codespire/orchestrator/work/WorkItemIntakeIT.java",
       "line": 37,
       "commit": "2de759cd56e3b37a20f2f8c852a796d50c207207",
-      "firstHeadLine": 37,
-      "presentAtFirstHead": true,
       "severity": "MEDIUM",
       "title": "Exercise the Work items endpoint at its new 200-row limit",
       "label": "fixed",

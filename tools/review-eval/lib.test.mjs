@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  candidateMatches, extractJson, fillPrompt, headline, hunkTouches, hunkAddsLine, issuesInScope, labelFinding, locateLine, meanRecall, score,
-  touchedAfter,
+  candidateMatches, extractJson, fillPrompt, headline, hunkTouches, issuesAtHead, labelFinding, meanRecall,
+  reviewedHeads, scorePullRequest, touchedAfter,
 } from './lib.mjs';
 
 test('a resolved finding whose lines changed is fixed', () => {
@@ -26,15 +26,59 @@ test('a hunk touches a line inside its old-side range, with slack', () => {
   assert.equal(hunkTouches(diff, 14, 2), true);
 });
 
-test('candidates pair the same path within the line window only', () => {
-  const issues = [{ id: 'I1', class: 'correctness', findingIds: ['F1'] }];
-  const known = [{ id: 'F1', path: 'src/A.java', line: 40 }];
-  const replay = [
-    { path: 'src/A.java', line: 48 },
-    { path: 'src/B.java', line: 40 },
-    { path: 'src/A.java', line: 70 },
-  ];
-  assert.deepEqual(candidateMatches(issues, known, replay, 10), [{ issueId: 'I1', findingIndex: 0 }]);
+test('a file gone at the merged head makes the finding unclear, not fixed', () => {
+  const deletion = '@@ -1,40 +0,0 @@\n-a\n';
+  assert.equal(touchedAfter({ existsAtMergedHead: false, diff: deletion, line: 12, slack: 3 }), null);
+  assert.equal(labelFinding({ resolved: true, replied: false,
+    touched: touchedAfter({ existsAtMergedHead: false, diff: deletion, line: 12, slack: 3 }) }), 'unclear');
+  assert.equal(touchedAfter({ existsAtMergedHead: true, diff: deletion, line: 12, slack: 3 }), true);
+});
+
+test('the reviewed heads are the finding commits, in review order', () => {
+  const findings = [{ commit: 'TEST-c2' }, { commit: 'TEST-c1' }, { commit: 'TEST-c2' }];
+  assert.deepEqual(reviewedHeads(findings, ['TEST-c0', 'TEST-c1', 'TEST-c2']), ['TEST-c1', 'TEST-c2']);
+  assert.deepEqual(reviewedHeads([{ commit: 'TEST-cx' }], ['TEST-c1']), ['TEST-cx']);
+});
+
+const SET = {
+  findings: [
+    { id: 'F1', commit: 'TEST-h1', path: 'src/A.java', line: 40, label: 'fixed' },
+    { id: 'F2', commit: 'TEST-h2', path: 'src/A.java', line: 90, label: 'fixed' },
+    { id: 'F3', commit: 'TEST-h2', path: 'src/B.java', line: 5, label: 'rejected' },
+  ],
+  issues: [
+    { id: 'I1', class: 'correctness', findingIds: ['F1'] },
+    { id: 'I2', class: 'rules', findingIds: ['F2'] },
+  ],
+};
+
+test('an issue is scored at the head its finding was raised on', () => {
+  assert.deepEqual(issuesAtHead(SET, 'TEST-h1').map((issue) => issue.id), ['I1']);
+  assert.deepEqual(issuesAtHead(SET, 'TEST-h2').map((issue) => issue.id), ['I2']);
+});
+
+test("candidates pair a head's issues with replay findings on the same path within the window", () => {
+  const replay = [{ path: 'src/A.java', line: 48 }, { path: 'src/B.java', line: 40 }, { path: 'src/A.java', line: 95 }];
+  assert.deepEqual(candidateMatches(SET, 'TEST-h1', replay, 10), [{ issueId: 'I1', findingIndex: 0 }]);
+  assert.deepEqual(candidateMatches(SET, 'TEST-h2', replay, 10), [{ issueId: 'I2', findingIndex: 2 }]);
+});
+
+test("a pull request's recall counts an issue matched only at its own head", () => {
+  const result = scorePullRequest(SET, [
+    { head: 'TEST-h1', matches: { matched: [{ issueId: 'I1', findingIndex: 0 }, { issueId: 'I2', findingIndex: 1 }],
+      rejectedFindingIndexes: [] }, findingCount: 2 },
+    { head: 'TEST-h2', matches: { matched: [], rejectedFindingIndexes: [0] }, findingCount: 2 },
+  ]);
+  assert.equal(result.recall, 0.5, 'I2 matched at TEST-h1 does not count: it was raised at TEST-h2');
+  assert.deepEqual(result.recallByClass, { correctness: 1, rules: 0 });
+  assert.equal(result.rejectedShare, 0.25);
+  assert.equal(result.issues, 2);
+});
+
+test('the mean recall leaves out pull requests with no issue', () => {
+  const results = [{ recall: 1, issues: 2 }, { recall: 0, issues: 0 }, { recall: 0.5, issues: 4 }];
+  assert.equal(meanRecall(results), 0.75);
+  assert.equal(meanRecall([{ recall: 0, issues: 0 }]), null);
 });
 
 test('a filled prompt keeps no token, artifact or /inputs path', () => {
@@ -52,17 +96,6 @@ test('a filled prompt keeps no token, artifact or /inputs path', () => {
   assert.match(filled, /\/tmp\/TEST-inputs\/context\.md/);
 });
 
-test('score gives recall per issue and the rejected share of the replay findings', () => {
-  const set = {
-    findings: [{ id: 'F1', presentAtFirstHead: true }, { id: 'F2', presentAtFirstHead: true }],
-    issues: [{ id: 'I1', class: 'rules', findingIds: ['F1'] }, { id: 'I2', class: 'tests', findingIds: ['F2'] }],
-  };
-  const result = score(set, { matched: [{ issueId: 'I1', findingIndex: 0 }], rejectedFindingIndexes: [3] }, 4);
-  assert.equal(result.recall, 0.5);
-  assert.equal(result.rejectedShare, 0.25);
-  assert.deepEqual(result.recallByClass, { rules: 1, tests: 0 });
-});
-
 test('headline reads either bot format', () => {
   assert.deepEqual(headline('**[rules/H-1] HIGH** — Keep the constructor small\n\nbody'),
     { severity: 'HIGH', title: 'Keep the constructor small' });
@@ -72,74 +105,4 @@ test('headline reads either bot format', () => {
 test('extractJson finds the object in a final message, or gives null', () => {
   assert.deepEqual(extractJson('Here:\n{"summary":"s","findings":[]}\n'), { summary: 's', findings: [] });
   assert.equal(extractJson('no json'), null);
-});
-
-test('a file gone at the merged head makes the finding unclear, not fixed', () => {
-  const deletion = '@@ -1,40 +0,0 @@\n-a\n';
-  assert.equal(touchedAfter({ existsAtMergedHead: false, diff: deletion, line: 12, slack: 3 }), null);
-  assert.equal(labelFinding({ resolved: true, replied: false,
-    touched: touchedAfter({ existsAtMergedHead: false, diff: deletion, line: 12, slack: 3 }) }), 'unclear');
-  assert.equal(touchedAfter({ existsAtMergedHead: true, diff: deletion, line: 12, slack: 3 }), true);
-});
-
-test('a distinctive cited line is located at its nearest copy in the first-head file', () => {
-  const file = 'class A {\n    int count = 1;\n}\n\nclass B {\n    int count = 1;\n}\n';
-  assert.equal(locateLine('  int count = 1;  ', file, 7), 6);
-  assert.equal(locateLine('  int count = 1;  ', file, 1), 2);
-  assert.equal(locateLine('int total = 2;', file, 2), null);
-});
-
-test('a short or punctuation-only line proves nothing and is never located', () => {
-  const file = 'class A {\n}\n    return x;\n';
-  assert.equal(locateLine('}', file, 2), null);
-  assert.equal(locateLine('   ', file, 1), null);
-  assert.equal(locateLine('return x;', file, 3), null);
-});
-
-test('a line is in the change only when a hunk adds it on the new side', () => {
-  const diff = '@@ -10,2 +10,3 @@\n a\n+b\n c\n@@ -40 +41,0 @@\n-gone\n';
-  assert.equal(hunkAddsLine(diff, 11), true);
-  assert.equal(hunkAddsLine(diff, 41), false);
-  assert.equal(hunkAddsLine(diff, 30), false);
-});
-
-test("a person's inScope on an issue overrides the automatic check", () => {
-  const set = {
-    findings: [{ id: 'F1', presentAtFirstHead: true }, { id: 'F2', presentAtFirstHead: false }],
-    issues: [
-      { id: 'I1', class: 'correctness', findingIds: ['F1'], inScope: false },
-      { id: 'I2', class: 'correctness', findingIds: ['F2'], inScope: true },
-    ],
-  };
-  assert.deepEqual(issuesInScope(set).map((issue) => issue.id), ['I2']);
-});
-
-test('the mean recall leaves out pull requests with no in-scope issue', () => {
-  const results = [{ recall: 1, inScope: 2 }, { recall: 0, inScope: 0 }, { recall: 0.5, inScope: 4 }];
-  assert.equal(meanRecall(results), 0.75);
-  assert.equal(meanRecall([{ recall: 0, inScope: 0 }]), null);
-});
-
-test('candidates use the anchor remapped to the first head', () => {
-  const issues = [{ id: 'I1', class: 'correctness', findingIds: ['F1'] }];
-  const known = [{ id: 'F1', path: 'src/A.java', line: 140, firstHeadLine: 40 }];
-  const replay = [{ path: 'src/A.java', line: 42 }, { path: 'src/A.java', line: 141 }];
-  assert.deepEqual(candidateMatches(issues, known, replay, 10), [{ issueId: 'I1', findingIndex: 0 }]);
-});
-
-test('only issues with a finding present at the first-reviewed head are scored', () => {
-  const set = {
-    findings: [
-      { id: 'F1', presentAtFirstHead: true },
-      { id: 'F2', presentAtFirstHead: false },
-    ],
-    issues: [
-      { id: 'I1', class: 'correctness', findingIds: ['F1'] },
-      { id: 'I2', class: 'correctness', findingIds: ['F2'] },
-    ],
-  };
-  assert.deepEqual(issuesInScope(set).map((issue) => issue.id), ['I1']);
-  const result = score(set, { matched: [{ issueId: 'I1', findingIndex: 0 }], rejectedFindingIndexes: [] }, 1);
-  assert.equal(result.recall, 1);
-  assert.equal(result.inScope, 1);
 });

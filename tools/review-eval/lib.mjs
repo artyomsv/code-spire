@@ -31,41 +31,75 @@ export function hunkTouches(unifiedDiff, line, slack) {
   return false;
 }
 
-const NEW_SIDE = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/;
-
-/** True when a hunk adds or changes `line` on the new side: the line is part of the change, not context. */
-export function hunkAddsLine(unifiedDiff, line) {
-  let next = null;
-  for (const text of unifiedDiff.split(/\r?\n/)) {
-    const header = NEW_SIDE.exec(text);
-    if (header) {
-      next = Number(header[1]);
-      continue;
-    }
-    if (next === null || text.startsWith('-') || text.startsWith('\\')) continue;
-    if (text.startsWith('+') && next === line) return true;
-    next += 1;
-  }
-  return false;
+/**
+ * Whether the cited lines changed after the finding. A file gone at the merged head is null (unclear): git reports
+ * its deletion as a hunk over every line, which would otherwise read as a fix.
+ */
+export function touchedAfter({ existsAtMergedHead, diff, line, slack }) {
+  if (!existsAtMergedHead) return null;
+  return hunkTouches(diff, line, slack);
 }
 
 /**
- * Pairs each ground-truth issue's findings with replay findings on the same path within `lines` lines. A finding
- * raised on a later round is compared at its line remapped to the first-reviewed head.
+ * The heads a replay runs on: every commit a finding was raised on, in the order the bots reviewed them. Each issue
+ * is scored at the head its finding was raised on, where the defect is known to exist at that finding's own line.
  */
-export function candidateMatches(issues, issueFindings, replayFindings, lines) {
-  const byId = new Map(issueFindings.map((finding) => [finding.id, finding]));
+export function reviewedHeads(findings, reviewOrder) {
+  const commits = new Set(findings.map((finding) => finding.commit));
+  const ordered = reviewOrder.filter((commit, index) => commits.has(commit) && reviewOrder.indexOf(commit) === index);
+  return [...ordered, ...[...commits].filter((commit) => !ordered.includes(commit))];
+}
+
+/** The issues a replay of `head` is scored on: those with a finding raised on that head. */
+export function issuesAtHead(set, head) {
+  const raisedHere = new Set(set.findings.filter((finding) => finding.commit === head).map((finding) => finding.id));
+  return set.issues.filter((issue) => issue.findingIds.some((id) => raisedHere.has(id)));
+}
+
+/** Pairs a head's issues with replay findings on the same path within `lines` lines of a finding raised there. */
+export function candidateMatches(set, head, replayFindings, lines) {
+  const anchorsById = new Map(set.findings.filter((finding) => finding.commit === head).map((f) => [f.id, f]));
   const pairs = [];
-  for (const issue of issues) {
-    const anchors = issue.findingIds.map((id) => byId.get(id)).filter(Boolean);
+  for (const issue of issuesAtHead(set, head)) {
+    const anchors = issue.findingIds.map((id) => anchorsById.get(id)).filter(Boolean);
     replayFindings.forEach((candidate, findingIndex) => {
       const isNear = anchors.some(
-        (anchor) => anchor.path === candidate.path && Math.abs((anchor.firstHeadLine ?? anchor.line) - candidate.line) <= lines,
+        (anchor) => anchor.path === candidate.path && Math.abs(anchor.line - candidate.line) <= lines,
       );
       if (isNear) pairs.push({ issueId: issue.id, findingIndex });
     });
   }
   return pairs;
+}
+
+/**
+ * Scores one run over every head of a pull request. An issue counts as found only when it is matched in the replay
+ * of a head it was raised on. rejectedShare: the share of all replay findings that match a rejected finding.
+ */
+export function scorePullRequest(set, headRuns) {
+  const found = new Set();
+  for (const { head, matches } of headRuns) {
+    const eligible = new Set(issuesAtHead(set, head).map((issue) => issue.id));
+    matches.matched.filter((pair) => eligible.has(pair.issueId)).forEach((pair) => found.add(pair.issueId));
+  }
+  const isFound = (issue) => found.has(issue.id);
+  const recall = set.issues.length === 0 ? 0 : set.issues.filter(isFound).length / set.issues.length;
+  const recallByClass = {};
+  for (const issueClass of new Set(set.issues.map((issue) => issue.class))) {
+    const inClass = set.issues.filter((issue) => issue.class === issueClass);
+    recallByClass[issueClass] = inClass.filter(isFound).length / inClass.length;
+  }
+  const findings = headRuns.reduce((sum, run) => sum + run.findingCount, 0);
+  const rejected = headRuns.reduce((sum, run) => sum + run.matches.rejectedFindingIndexes.length, 0);
+  return { recall, recallByClass, rejectedShare: findings === 0 ? 0 : rejected / findings, findings,
+    issues: set.issues.length };
+}
+
+/** Mean recall over pull requests that have an issue, or null when none has one. */
+export function meanRecall(results) {
+  const scored = results.filter((result) => result.issues > 0);
+  if (scored.length === 0) return null;
+  return scored.reduce((sum, result) => sum + result.recall, 0) / scored.length;
 }
 
 const ARTIFACT_SENTENCE = 'Write your answer as the whole content of the file named by $SPIRE_ARTIFACT:';
@@ -86,69 +120,6 @@ export function fillPrompt(template, target) {
     .replaceAll('/inputs/', `${target.inputsDir}/`)
     .replace(ARTIFACT_SENTENCE, 'Write your answer as your final message:')
     .replace(ARTIFACT_MAPPING, "'respond' means your final message");
-}
-
-/**
- * The issues a first-head replay can find: those with a finding that is present at the first-reviewed head. A
- * defect raised on a later round, in code the first head does not hold, is not counted as a miss.
- */
-export function issuesInScope(set) {
-  const present = new Set(set.findings.filter((finding) => finding.presentAtFirstHead).map((finding) => finding.id));
-  // A person who checked the code decides over the line-text heuristic.
-  return set.issues.filter((issue) => issue.inScope ?? issue.findingIds.some((id) => present.has(id)));
-}
-
-/** Mean recall over pull requests that have an in-scope issue, or null when none has one. */
-export function meanRecall(results) {
-  const scored = results.filter((result) => result.inScope > 0);
-  if (scored.length === 0) return null;
-  return scored.reduce((sum, result) => sum + result.recall, 0) / scored.length;
-}
-
-/**
- * Scores one replay. recall: share of in-scope ground-truth issues matched. rejectedShare: share of the replay's
- * findings that match a finding people rejected.
- */
-export function score(set, matches, findingCount) {
-  const issues = issuesInScope(set);
-  const matchedIssues = new Set(matches.matched.map((pair) => pair.issueId));
-  const isMatched = (issue) => matchedIssues.has(issue.id);
-  const recall = issues.length === 0 ? 0 : issues.filter(isMatched).length / issues.length;
-  const recallByClass = {};
-  for (const issueClass of new Set(issues.map((issue) => issue.class))) {
-    const inClass = issues.filter((issue) => issue.class === issueClass);
-    recallByClass[issueClass] = inClass.filter(isMatched).length / inClass.length;
-  }
-  const rejectedShare = findingCount === 0 ? 0 : matches.rejectedFindingIndexes.length / findingCount;
-  return { recall, recallByClass, rejectedShare, findings: findingCount, inScope: issues.length };
-}
-
-/**
- * Whether the cited lines changed after the finding. A file gone at the merged head is null (unclear): git reports
- * its deletion as a hunk over every line, which would otherwise read as a fix.
- */
-export function touchedAfter({ existsAtMergedHead, diff, line, slack }) {
-  if (!existsAtMergedHead) return null;
-  return hunkTouches(diff, line, slack);
-}
-
-const MIN_DISTINCT_CHARACTERS = 12;
-
-/**
- * Where a cited line's text (trimmed) is in a file: the 1-based line of the copy nearest `nearLine`, or null. A line
- * shorter than MIN_DISTINCT_CHARACTERS, or with no letter or digit, matches almost anywhere and proves nothing, so it
- * is never located.
- */
-export function locateLine(lineText, fileText, nearLine) {
-  const wanted = (lineText ?? '').trim();
-  if (wanted.length < MIN_DISTINCT_CHARACTERS || !/[A-Za-z0-9]/.test(wanted)) return null;
-  let nearest = null;
-  fileText.split(/\r?\n/).forEach((candidate, index) => {
-    if (candidate.trim() !== wanted) return;
-    const line = index + 1;
-    if (nearest === null || Math.abs(line - nearLine) < Math.abs(nearest - nearLine)) nearest = line;
-  });
-  return nearest;
 }
 
 /** Reads severity and title from a bot comment's first line, for either bot's format. */

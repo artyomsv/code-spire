@@ -1,13 +1,15 @@
 // Scores the replays of one prompt tag against the labelled set.
 // Usage: node tools/review-eval/score.mjs --tag baseline
-// A replay with no <pr>-<run>.matches.json yet gets its candidate matches printed for a person to confirm.
+// A head replay with no <pr>-<head>-<run>.matches.json yet gets its candidate matches printed for a person to confirm.
+// A pull request is scored for a run once every one of its heads has a match file.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { candidateMatches, issuesInScope, meanRecall, score } from './lib.mjs';
+import { candidateMatches, meanRecall, scorePullRequest } from './lib.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const MATCH_WINDOW_LINES = 10;
+const REPLAY_FILE = /^(\d+)-([0-9a-f]+)-(\d+)\.json$/;
 
 function argument(name) {
   const index = process.argv.indexOf(`--${name}`);
@@ -25,31 +27,43 @@ function mean(values) {
 const tag = argument('tag');
 if (!tag) throw new Error('Pass --tag <prompt tag>.');
 const runsDir = join(HERE, 'runs', tag);
-const byRun = new Map();
+const headRuns = new Map(); // "<pr>|<run>" -> [{ head, matches, findingCount }]
 
-for (const file of readdirSync(runsDir).filter((entry) => /^\d+-\d+\.json$/.test(entry))) {
-  const [pr, run] = file.replace('.json', '').split('-');
+for (const file of readdirSync(runsDir).filter((entry) => REPLAY_FILE.test(entry))) {
+  const [, pr, shortHead, run] = REPLAY_FILE.exec(file);
   const set = readJson(join(HERE, 'set', `${pr}.json`));
+  const head = set.heads.find((candidate) => candidate.startsWith(shortHead));
   const findings = readJson(join(runsDir, file)).findings ?? [];
-  const matchFile = join(runsDir, `${pr}-${run}.matches.json`);
+  const matchFile = join(runsDir, file.replace('.json', '.matches.json'));
   if (!existsSync(matchFile)) {
-    const pairs = candidateMatches(issuesInScope(set), set.findings, findings, MATCH_WINDOW_LINES);
-    console.log(`#${pr} run ${run}: no match file yet. Candidates:`);
-    for (const pair of pairs) {
+    console.log(`#${pr} ${shortHead} run ${run}: no match file yet. Candidates:`);
+    for (const pair of candidateMatches(set, head, findings, MATCH_WINDOW_LINES)) {
       const finding = findings[pair.findingIndex];
       console.log(`  ${pair.issueId} <- [${pair.findingIndex}] ${finding.path}:${finding.line} ${finding.message?.slice(0, 100)}`);
     }
     continue;
   }
-  const result = score(set, readJson(matchFile), findings.length);
+  const key = `${pr}|${run}`;
+  headRuns.set(key, [...(headRuns.get(key) ?? []), { head, matches: readJson(matchFile), findingCount: findings.length }]);
+}
+
+const byRun = new Map();
+for (const [key, runs] of headRuns) {
+  const [pr, run] = key.split('|');
+  const set = readJson(join(HERE, 'set', `${pr}.json`));
+  if (runs.length < set.heads.length) {
+    console.log(`#${pr} run ${run}: ${runs.length} of ${set.heads.length} heads matched, not scored yet.`);
+    continue;
+  }
+  const result = scorePullRequest(set, runs);
   console.log(`#${pr} run ${run}: recall ${result.recall.toFixed(2)} rejected ${result.rejectedShare.toFixed(2)} `
-    + `findings ${result.findings} in-scope issues ${result.inScope} ${JSON.stringify(result.recallByClass)}`);
+    + `findings ${result.findings} issues ${result.issues} ${JSON.stringify(result.recallByClass)}`);
   byRun.set(run, [...(byRun.get(run) ?? []), result]);
 }
 
 for (const [run, results] of byRun) {
   const recall = meanRecall(results);
-  const scored = results.filter((r) => r.inScope > 0).length;
-  console.log(`run ${run}: mean recall ${recall === null ? 'n/a' : recall.toFixed(3)} over ${scored} PRs with in-scope `
-    + `issues; mean rejected ${mean(results.map((r) => r.rejectedShare)).toFixed(3)} over ${results.length} PRs`);
+  const scored = results.filter((r) => r.issues > 0).length;
+  console.log(`run ${run}: mean recall ${recall === null ? 'n/a' : recall.toFixed(3)} over ${scored} PRs; `
+    + `mean rejected ${mean(results.map((r) => r.rejectedShare)).toFixed(3)} over ${results.length} PRs`);
 }

@@ -2,8 +2,10 @@
   "pr": 459,
   "baseRefName": "master",
   "base": "90d2ac281f37fdcecc783794230d630ea57da578",
-  "firstReviewedHead": "a03324bead6a49011e3318634826539c8a194fa9",
   "mergedHead": "4b34dc3acc6a5fb0a014b1791f6b77201ea4664d",
+  "heads": [
+    "a03324bead6a49011e3318634826539c8a194fa9"
+  ],
   "findings": [
     {
       "id": "F1",
@@ -11,8 +13,6 @@
       "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/pipeline/ReviewVerdictDecision.java",
       "line": 6,
       "commit": "a03324bead6a49011e3318634826539c8a194fa9",
-      "firstHeadLine": 6,
-      "presentAtFirstHead": true,
       "severity": "HIGH",
       "title": "Remove the stray isPartial copy above the package declaration",
       "label": "fixed",
@@ -24,8 +24,6 @@
       "path": "spire-llm/src/main/java/dev/codespire/llm/DiffBudget.java",
       "line": 137,
       "commit": "a03324bead6a49011e3318634826539c8a194fa9",
-      "firstHeadLine": 137,
-      "presentAtFirstHead": true,
       "severity": "MEDIUM",
       "title": "Keep forTemplate at three parameters",
       "label": "fixed",
@@ -37,8 +35,6 @@
       "path": "spire-review-worker/src/main/java/dev/codespire/worker/pipeline/ReviewClipping.java",
       "line": 42,
       "commit": "a03324bead6a49011e3318634826539c8a194fa9",
-      "firstHeadLine": 42,
-      "presentAtFirstHead": true,
       "severity": "LOW",
       "title": "Test the reconcile's legacy blob and a prior-findings-only cut",
       "label": "rejected",

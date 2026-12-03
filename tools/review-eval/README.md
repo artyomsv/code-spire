@@ -10,62 +10,65 @@ one merged pull request, labelled from its history:
 
 - **fixed:** the thread was resolved and a later commit changed the cited lines (within 3 lines);
 - **rejected:** resolved or answered, and the cited lines did not change;
-- **unclear:** anything else, including a file that is gone.
+- **unclear:** anything else, including a file that is gone at the merged head.
+
+Each finding keeps `commit`, the head it was raised on. `heads` lists those commits in review order.
 
 `issues` is the ground truth, filled by a person: one issue per distinct defect among the `fixed` findings
 of both bots. Two findings are one issue when they cite the same file, within a few lines, about the same
 defect. Each issue has a class: `correctness`, `security`, `tests`, `docs` or `rules`.
 
+## How a replay is scored
+
+A replay runs on **every head** in `heads`, the way the bots saw the pull request round by round. An issue
+counts as found only when the replay of a head it was raised on reports it: there the defect is known to exist,
+at the finding's own line, so no line remapping is needed. A pull request's recall is the share of its issues
+found; the mean recall leaves out pull requests with no issue. The rejected share is the share of all replay
+findings that match a `rejected` finding.
+
 ## Commands
 
 ```bash
-node tools/review-eval/collect.mjs --pr 485        # reads gh and git only; writes set/485.json
+node tools/review-eval/collect.mjs --pr 485        # reads gh and git only; writes set/485.json, keeps issues
 node tools/review-eval/replay.mjs --pr 485 --run 1 --tag baseline --yes-spend
 node tools/review-eval/score.mjs --tag baseline
 ```
 
-- `replay.mjs` runs `codex exec` read-only on the first-reviewed head in a scratch clone, with the target
-  branch kept as `refs/spire-base/<target>`. **It spends seat or key usage**, so it refuses to start
-  without `--yes-spend`. It never posts: the child gets no forge token.
+- `replay.mjs` runs `codex exec` read-only in a scratch clone, once per head, with the target branch kept as
+  `refs/spire-base/<target>`. It writes `runs/<tag>/<pr>-<head7>-<run>.json` and skips a head whose file
+  exists, so a stopped run resumes. **It spends seat or key usage**, so it refuses to start without
+  `--yes-spend`. It never posts: the child gets no forge token. `--head <sha>` replays one head.
 - The replay's `context.md` holds the pull request's title and body only, the same for every prompt version.
 - `prompt.txt` is the default first-review harness prompt. `ReviewEvalPromptFileTest` fails in CI when it no
   longer matches the Java that composes it; replace the file with the expected text from that failure.
-- `score.mjs` prints candidate matches (same file, within 10 lines) for each replay without a
-  `<pr>-<run>.matches.json`. A person confirms them in that file:
+- `score.mjs` prints candidate matches (same file, within 10 lines of a finding raised on that head) for each
+  head replay without a `<pr>-<head7>-<run>.matches.json`. A person confirms them in that file:
   `{ "matched": [{ "issueId": "I1", "findingIndex": 0 }], "rejectedFindingIndexes": [] }`.
-  `rejectedFindingIndexes` lists replay findings that match a `rejected` finding.
+  A pull request is scored for a run once all its heads have a match file.
 
 ## The set today
 
-12 merged pull requests from #456 on with at least one fixed finding (collected 2026-12-03). The
-issues were grouped from the finding titles, and from the threads where two findings might be one defect.
+12 merged pull requests from #456 on with at least one fixed finding (collected 2026-12-03). The issues were
+grouped from the finding titles, and from the threads where two findings might be one defect.
 
-| PR | mole | beaver | fixed | rejected | unclear | issues | in scope |
+| PR | mole | beaver | fixed | rejected | unclear | issues | heads |
 |---|---|---|---|---|---|---|---|
-| #456 | 5 | 21 | 24 | 2 | 0 | 23 | 12 |
-| #457 | 7 | 16 | 20 | 1 | 2 | 19 | 5 |
+| #456 | 5 | 21 | 24 | 2 | 0 | 23 | 7 |
+| #457 | 7 | 16 | 20 | 1 | 2 | 19 | 12 |
 | #458 | 0 | 7 | 4 | 3 | 0 | 3 | 2 |
-| #459 | 0 | 3 | 2 | 1 | 0 | 2 | 2 |
-| #461 | 28 | 29 | 48 | 9 | 0 | 44 | 4 |
-| #462 | 2 | 1 | 3 | 0 | 0 | 3 | 0 |
-| #467 | 2 | 2 | 4 | 0 | 0 | 4 | 0 |
-| #468 | 17 | 0 | 14 | 3 | 0 | 14 | 0 |
+| #459 | 0 | 3 | 2 | 1 | 0 | 2 | 1 |
+| #461 | 28 | 29 | 48 | 9 | 0 | 44 | 19 |
+| #462 | 2 | 1 | 3 | 0 | 0 | 3 | 3 |
+| #467 | 2 | 2 | 4 | 0 | 0 | 4 | 2 |
+| #468 | 17 | 0 | 14 | 3 | 0 | 14 | 7 |
 | #483 | 0 | 1 | 1 | 0 | 0 | 1 | 1 |
-| #484 | 0 | 2 | 2 | 0 | 0 | 2 | 2 |
-| #485 | 2 | 5 | 6 | 1 | 0 | 6 | 4 |
-| #486 | 1 | 2 | 3 | 0 | 0 | 2 | 2 |
-| **all** | | | 131 | 20 | 2 | 123 | 34 |
+| #484 | 0 | 2 | 2 | 0 | 0 | 2 | 1 |
+| #485 | 2 | 5 | 6 | 1 | 0 | 6 | 3 |
+| #486 | 1 | 2 | 3 | 0 | 0 | 2 | 1 |
+| **all** | | | 131 | 20 | 2 | 123 | 59 |
 
-In-scope issues per class: correctness 15, docs 6, rules 11, security 1, tests 1.
-
-**In scope** means a replay of the first-reviewed head can find it: one of the issue's findings was raised on
-that head, or its cited line's text is in that file there on a line the first head's change adds. The text must
-be distinctive: at least 12 characters with a letter or digit, so a line like `}` proves nothing. Such a finding
-gets `firstHeadLine`, its line at the first head (the nearest copy), and candidate matching uses that line.
-This is a heuristic: a person who checked the code may set `"inScope": true` or `false` on an issue, and that
-decides. Issues out of scope stay in the set but are not scored, and the mean recall leaves out pull requests
-with no in-scope issue. A finding whose file is gone at the merged head is `unclear`.
+Issues per class: correctness 57, docs 16, rules 34, security 8, tests 8.
 
 ## Results
 
-Not measured yet. The baseline is two replays of the current prompt (tag `baseline`).
+Not measured yet. The baseline is two runs of the current prompt (tag `baseline`) over all 59 heads.
