@@ -41,7 +41,7 @@ const [owner, name] = argument('repo', 'artyomsv/code-spire').split('/');
 function writeInputs(work) {
   const inputs = join(work, 'inputs');
   mkdirSync(inputs);
-  const pull = JSON.parse(execFileSync('gh', ['pr', 'view', String(pr), '--json', 'title,body'], { encoding: 'utf8' }));
+  const pull = JSON.parse(execFileSync('gh', ['pr', 'view', String(pr), '--repo', `${owner}/${name}`, '--json', 'title,body'], { encoding: 'utf8' }));
   // Title and body only, the same for every prompt version: linked issues and documents are not gathered here.
   writeFileSync(join(inputs, 'context.md'),
     `BEGIN_UNTRUSTED_DATA\nTitle: ${pull.title}\n\n${pull.body ?? ''}\nEND_UNTRUSTED_DATA\n`);

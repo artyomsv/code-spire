@@ -122,7 +122,14 @@ test('a replay that ran outside its checkout or reached the answers is flagged',
   assert.notDeepEqual(auditTranscript(answers, roots, ['C:\\TEST-source']), []);
   const ownSetup = "exec\n\"pwsh\" -Command 'Get-Content C:/Users/TEST/.codex/skills/x/SKILL.md' in C:\\TEST-work\\head-abc\n";
   assert.notDeepEqual(auditTranscript(ownSetup, roots, ['C:\\TEST-source']), []);
-  const repoOwnFolder = "exec\n\"pwsh\" -Command 'git show refs/spire-base/master:.claude/rules/x.md' in C:\\TEST-work\\head-abc\n";
+  const posixRoots = ['/tmp/TEST-work/head-abc', '/tmp/TEST-work/inputs'];
+  const posixClean = "exec\n/bin/bash -lc 'git diff HEAD' in /tmp/TEST-work/head-abc\n";
+  assert.deepEqual(auditTranscript(posixClean, posixRoots, ['/tmp/TEST-source']), []);
+  const posixOutside = "exec\n/bin/bash -lc 'git log --all' in /tmp/TEST-source\n";
+  assert.notDeepEqual(auditTranscript(posixOutside, posixRoots, ['/tmp/TEST-source']), [], 'a POSIX path is audited too');
+  const unreadable = 'exec\nsome command with no working directory\n';
+  assert.notDeepEqual(auditTranscript(unreadable, posixRoots, []), [], 'a command the audit cannot read is not a pass');
+  const repoOwnFolder ="exec\n\"pwsh\" -Command 'git show refs/spire-base/master:.claude/rules/x.md' in C:\\TEST-work\\head-abc\n";
   assert.deepEqual(auditTranscript(repoOwnFolder, roots, ['C:\\TEST-source']), [], "the repository's own .claude/ is code");
 });
 

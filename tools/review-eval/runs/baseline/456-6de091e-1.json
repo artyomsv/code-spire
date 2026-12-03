@@ -1,0 +1,4 @@
+{
+  "summary": "Reviewed the diff, target-branch rules, affected callers, and tests. No defects or materially valuable improvements met the reporting threshold. Builds and tests were not run, as requested.",
+  "findings": []
+}

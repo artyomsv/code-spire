@@ -1,0 +1,14 @@
+{
+  "summary": "Reviewed the diff, target-branch rules, callers, and tests by inspection without running builds or tests. One concurrency defect affects the new limit-read deferral path.",
+  "findings": [
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/readmodel/ReviewLimitDeferrals.java",
+      "line": 101,
+      "endLine": 102,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "The locked predicate checks status but not the head being deferred. After head A passes ifCurrentRun, a push can replace it with head B before the failed credential read reaches this query. If A's deferral window has expired, EXPIRED invokes onReviewFailed, which clears B's retry and marks its projection failed despite the aggregate rejecting A's stale failure. B's subsequent limit-read failure then returns NOT_RUNNING and schedules nothing. Match commit_sha against deferral.commit() here, and make the expiry-to-failure writes conditional on that same head so a superseding push cannot be overwritten. This violates the repository's stale-delivery safety rule.",
+      "suggestion": null
+    }
+  ]
+}

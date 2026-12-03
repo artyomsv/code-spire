@@ -119,7 +119,8 @@ export function validateMatches(matches, findingCount, eligibleIssueIds) {
 }
 
 const normalise = (path) => path.replaceAll('\\', '/').replace(/\/+/g, '/').toLowerCase();
-const COMMAND = /^exec\r?\n([\s\S]*?) in ([A-Za-z]:[\\/]\S*)\r?$/gm;
+const COMMAND = /^exec\r?\n([\s\S]*?) in ([A-Za-z]:[\\/]\S*|\/\S*)\r?$/gm;
+const COMMAND_START = /^exec\r?$/gm;
 // The operator's own agent setup lives under the home folder; a repository's own .claude/ folder is reviewed code.
 const OPERATOR_FILES = [/projects\/stukans\//, /review-eval\/set\//, /(^|[\s'"])(~|[a-z]:\/users\/[^/]+|\/home\/[^/]+)\/\.(codex|claude)\//];
 
@@ -131,7 +132,11 @@ export function auditTranscript(transcript, allowedRoots, forbiddenPaths) {
   const roots = allowedRoots.map(normalise);
   const forbidden = forbiddenPaths.map(normalise);
   const problems = [];
-  for (const [, command, cwd] of transcript.matchAll(COMMAND)) {
+  const commands = [...transcript.matchAll(COMMAND)];
+  const started = [...transcript.matchAll(COMMAND_START)].length;
+  // A command whose working directory the audit cannot read is not a pass.
+  if (commands.length < started) problems.push(`${started - commands.length} commands have no readable working directory`);
+  for (const [, command, cwd] of commands) {
     const text = normalise(command);
     const where = normalise(cwd);
     if (!roots.some((root) => where.startsWith(root))) problems.push(`ran in ${cwd}`);

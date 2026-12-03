@@ -1,0 +1,4 @@
+{
+  "summary": "Reviewed the changed hunks, affected methods and callers, target-branch rules, and relevant tests and build configuration. No concrete defects or materially valuable improvements met the reporting threshold. Builds and tests were not run, as requested.",
+  "findings": []
+}

@@ -1,0 +1,14 @@
+{
+  "summary": "The budgeting and clipping paths have focused test coverage, but the new retry handling can exhaust attempts on a duplicate event after dispatch. Tests and build configuration were reviewed without executing them.",
+  "findings": [
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/pipeline/LimitReadRetry.java",
+      "line": 50,
+      "endLine": 53,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "The freshly read attempt does not identify which attempt produced this failure. After attempt 1 schedules attempt 2 and the scheduler clears retry_at, redelivering attempt 1's ContextAssembled passes the same-commit lifecycle guard. If the setting read fails again, this code consumes another attempt—or terminally fails the review when maxAttempts is 2—even though attempt 2 is still running. This violates .codespire's handler-idempotency rule. Carry the originating attempt through ContextAssembled and condition retry scheduling and terminal failure on that identity, so an old delivery cannot affect a newer attempt.",
+      "suggestion": null
+    }
+  ]
+}
