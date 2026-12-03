@@ -60,7 +60,7 @@ sealed interface InterHeadDiff {
             return new Unreachable(priorHead);
         }
         if (compare.isBlank()) {
-            return new Unreachable(priorHead);
+            return new SameHead(priorHead);
         }
         return new Changed(priorHead, NewFindingScope.changedNewLines(UnifiedDiffParser.parse(compare)));
     }
