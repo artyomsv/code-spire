@@ -351,14 +351,18 @@ public class RunLauncher {
         if (live.launch().wrapper() instanceof RunCommand.ExecuteWorkDraftRun draft) {
             // The named read-only branch (A1), decided before the destroy below. A failed salvage returned earlier,
             // through the same unobserved ranking as any run, and preserves the unit for inspection.
-            result = new ReadOnlyResults(failures, draft).of(result, observed.outcome(),
+            result = new ReadOnlyResults(failures, draft, proxyOf(live, observed)).of(result, observed.outcome(),
                     wallSecondsSince(live.activeStarted()));
         } else if (ReviewWrappers.reviewOf(live.launch().wrapper()) instanceof RunCommand.ExecuteReviewRun review) {
             // The same branch for a review's answer (harness reviews, step 4): its unit is destroyed below like a draft's.
-            result = new ReadOnlyResults(failures, review).of(result, observed.outcome(),
+            result = new ReadOnlyResults(failures, review, proxyOf(live, observed)).of(result, observed.outcome(),
                     wallSecondsSince(live.activeStarted()));
         }
         return result;
+    }
+
+    private static ReadOnlyResults.ModelProxyView proxyOf(Live live, RunOutcomes.Observed observed) {
+        return new ReadOnlyResults.ModelProxyView(observed.modelProxy(), live.launch().modelCallPaths());
     }
 
     /** Delegated so the dispatcher's failures get the same scrub and the same retry answer. */

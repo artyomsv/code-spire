@@ -3,6 +3,7 @@ package dev.codespire.runworker;
 import dev.codespire.contract.event.RunFailureCause;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.event.RunReviewArtifact;
+import dev.codespire.runtime.ModelProxyReport;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -79,6 +80,64 @@ class ReadOnlyResultsTest {
 
         assertEquals(RunFailureCause.ARTIFACT_MISSING.name(), failed.cause());
         assertEquals(USAGE, failed.tokenUsage());
+    }
+
+    private static final String MODEL_CALL = "/TEST/model";
+
+    private ReadOnlyResults proxied(Map<String, Integer> unauthorized, Map<String, Integer> rateLimited) {
+        ModelProxyReport report = new ModelProxyReport(3, unauthorized, List.of(), rateLimited, null);
+        return new ReadOnlyResults(RunLauncherTest.failuresWith(new Credentials() {
+            @Override
+            public Scm scm(String runId, String packed) {
+                return new Scm(RunLauncherTest.SCM_USERNAME, RunLauncherTest.READ_SECRET,
+                        RunLauncherTest.SCM_USERNAME, RunLauncherTest.WRITE_SECRET);
+            }
+
+            @Override
+            public Map<String, String> harnessEnv(String runId, String packed) {
+                return Map.of("OPENAI_API_KEY", RunLauncherTest.MODEL_KEY);
+            }
+        }), ReviewRunDispatcherTest.REVIEW,
+                new ReadOnlyResults.ModelProxyView(report, java.util.Set.of(MODEL_CALL)));
+    }
+
+    /** A seat's 429 and then exit 0 with no answer is the limit, not a missing artifact: only the cause rests the seat. */
+    @Test
+    void aLimitedRunThatExitedZeroWithNoAnswerIsRateLimited() {
+        ReadOnlyResults limited = proxied(Map.of(), Map.of(MODEL_CALL, 2));
+
+        RunResult.RunFailed failed = assertInstanceOf(RunResult.RunFailed.class, limited.of(finished(), outcome(), 5));
+
+        assertEquals(RunFailureCause.CREDENTIAL_RATE_LIMITED.name(), failed.cause());
+        assertTrue(failed.detail().contains("(2 model call(s) answered 429)"), failed.detail());
+        assertEquals(USAGE, failed.tokenUsage());
+    }
+
+    @Test
+    void aRunThatAnsweredAfterALimitStaysASuccess() {
+        ReadOnlyResults limited = proxied(Map.of(), Map.of(MODEL_CALL, 1));
+        PublisherOutcome handed = outcome("{\"event\":\"artifact\",\"text\":\"TEST-finding\"}");
+
+        assertInstanceOf(RunReviewArtifact.class, limited.of(finished(), handed, 5));
+    }
+
+    @Test
+    void aRefusedCredentialOutranksALimitWhenThereIsNoAnswer() {
+        ReadOnlyResults both = proxied(Map.of(MODEL_CALL, 1), Map.of(MODEL_CALL, 1));
+
+        RunResult.RunFailed failed = assertInstanceOf(RunResult.RunFailed.class, both.of(finished(), outcome(), 5));
+
+        assertEquals(RunFailureCause.CREDENTIAL_REJECTED.name(), failed.cause());
+    }
+
+    @Test
+    void aLimitOnAnotherRouteLeavesNoAnswerAsArtifactMissing() {
+        ReadOnlyResults elsewhere = proxied(Map.of(), Map.of("/TEST/account/check", 1));
+
+        RunResult.RunFailed failed = assertInstanceOf(RunResult.RunFailed.class,
+                elsewhere.of(finished(), outcome(), 5));
+
+        assertEquals(RunFailureCause.ARTIFACT_MISSING.name(), failed.cause());
     }
 
     /** A key shorter than the redaction marker, so redacting it lengthens the text. */

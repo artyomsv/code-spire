@@ -5,11 +5,13 @@ import dev.codespire.contract.event.RunFailureCause;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.event.RunReviewArtifact;
 import dev.codespire.contract.event.RunWorkArtifact;
+import dev.codespire.runtime.ModelProxyReport;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Turns what a read-only unit left behind into its one result (M4 slice 3, A1): the agent's artifact, scrubbed of
@@ -32,17 +34,34 @@ final class ReadOnlyResults {
 
     private final RunCommand.ExecuteReviewRun review;
 
+    private final ModelProxyView proxy;
+
+    /** What the unit's model proxy saw, and which paths are the harness's model calls; a run with no proxy sees none. */
+    record ModelProxyView(ModelProxyReport report, Set<String> modelCallPaths) {
+        static final ModelProxyView NONE = new ModelProxyView(ModelProxyReport.NONE, Set.of());
+    }
+
     ReadOnlyResults(RunFailures failures, RunCommand.ExecuteWorkDraftRun draft) {
+        this(failures, draft, ModelProxyView.NONE);
+    }
+
+    ReadOnlyResults(RunFailures failures, RunCommand.ExecuteWorkDraftRun draft, ModelProxyView proxy) {
         this.failures = failures;
         this.draft = draft;
         this.review = null;
+        this.proxy = proxy;
     }
 
     /** A harness review run's answer (harness reviews, step 4). */
     ReadOnlyResults(RunFailures failures, RunCommand.ExecuteReviewRun review) {
+        this(failures, review, ModelProxyView.NONE);
+    }
+
+    ReadOnlyResults(RunFailures failures, RunCommand.ExecuteReviewRun review, ModelProxyView proxy) {
         this.failures = failures;
         this.draft = null;
         this.review = review;
+        this.proxy = proxy;
     }
 
     RunResult of(RunResult interpreted, PublisherOutcome outcome, long activeWallSeconds) {
@@ -55,7 +74,7 @@ final class ReadOnlyResults {
         }
         Optional<String> handed = outcome.artifact();
         if (finished.agentUnobserved() || handed.isEmpty()) {
-            return missing("the run handed over no artifact", outcome, finished.tokenUsage());
+            return noAnswer(outcome, finished.tokenUsage());
         }
         String text = failures.scrubFor(execution()).clean(ControlCharacters.strip(handed.orElseThrow()));
         if (text.isBlank()) {
@@ -94,6 +113,25 @@ final class ReadOnlyResults {
 
     private int maxTextBytes() {
         return review != null ? RunReviewArtifact.MAX_TEXT_BYTES : RunWorkArtifact.MAX_TEXT_BYTES;
+    }
+
+    /**
+     * A run that handed over no artifact. When its model proxy saw the vendor refuse the credential (401) or limit it
+     * (429) on a model call, that is why there is no answer, even if the agent exited 0 (a limited Codex can), and the
+     * pool must hear it: ARTIFACT_MISSING would leave the seat in use. A run that produced its answer after a 429
+     * never reaches here and stays a success.
+     */
+    private RunResult.RunFailed noAnswer(PublisherOutcome outcome, Map<String, Long> usage) {
+        String why = "the run handed over no artifact";
+        Optional<ModelProxyResults.Explained> explained = ModelProxyResults
+                .explain(proxy.report(), proxy.modelCallPaths(), why)
+                .filter(found -> found.cause() == RunFailureCause.CREDENTIAL_REJECTED
+                        || found.cause() == RunFailureCause.CREDENTIAL_RATE_LIMITED);
+        if (explained.isEmpty()) {
+            return missing(why, outcome, usage);
+        }
+        return failures.of(execution(), explained.orElseThrow().cause().name(), explained.orElseThrow().detail())
+                .withUsage(usage);
     }
 
     private RunResult.RunFailed missing(String why, PublisherOutcome outcome, Map<String, Long> usage) {
