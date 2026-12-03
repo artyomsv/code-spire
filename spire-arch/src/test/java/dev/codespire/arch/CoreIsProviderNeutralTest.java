@@ -173,6 +173,10 @@ class CoreIsProviderNeutralTest {
                         + "again. The names it reads are the vendor's own wire names, which the model proxy records "
                         + "verbatim; it is pure, makes no decision on which harness ran, and a name that is absent is "
                         + "no source, so another vendor's numbers are simply ignored and the pool's default rest applies.");
+        allowed.put("spire-orchestrator/src/main/java/dev/codespire/orchestrator/factory/SeatSentences.java",
+                "The one vocabulary for seat-limit sentences. Its harnessName maps a harness id to the name a person "
+                        + "calls it, so a refused run, a review note and an attention row name the seat's product. It "
+                        + "decides nothing: an id it does not list is printed as it is, and no behaviour depends on the name.");
     }
 
     /** Harness reviews, step 8: the one file that maps a provider type to its pull ref. */
