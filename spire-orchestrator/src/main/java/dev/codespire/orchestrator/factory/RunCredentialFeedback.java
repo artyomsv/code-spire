@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.factory;
 
 import dev.codespire.contract.event.RunFailureCause;
+import dev.codespire.contract.event.RunCredentialObserved;
 import dev.codespire.contract.event.RunResult;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -63,7 +64,7 @@ public class RunCredentialFeedback {
      * kept here: the stored report is what a later {@code CREDENTIAL_RATE_LIMITED} reads, so a restart
      * between the two messages loses nothing. Never throws.
      */
-    public void observed(RunResult.RunCredentialObserved observed) {
+    public void observed(RunCredentialObserved observed) {
         try {
             Optional<UUID> member = projection.harnessCredentialOf(observed.runId());
             if (member.isEmpty()) {

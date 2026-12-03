@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.factory;
 
+import dev.codespire.contract.event.RunCredentialObserved;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.orchestrator.factory.RunResultSagaFixture.RecordingProjection;
 import jakarta.enterprise.inject.Vetoed;
@@ -105,8 +106,8 @@ class RunCredentialSeatRestTest {
         return feedback;
     }
 
-    private static RunResult.RunCredentialObserved observation() {
-        return new RunResult.RunCredentialObserved(RUN_ID, OBSERVED, Map.of("retry-after", 60.0));
+    private static RunCredentialObserved observation() {
+        return new RunCredentialObserved(RUN_ID, OBSERVED, Map.of("retry-after", 60.0));
     }
 
     private static RunResult.RunFailed limited() {

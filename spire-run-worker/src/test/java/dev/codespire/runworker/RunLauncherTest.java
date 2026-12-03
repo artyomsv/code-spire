@@ -2,7 +2,6 @@ package dev.codespire.runworker;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunFailureCause;
-import dev.codespire.contract.event.RunEventRecord;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.harness.FailureCause;
@@ -810,14 +809,10 @@ class RunLauncherTest {
     }
 
     /** Records what the launcher reported about the sandbox, in order. */
-    private static final class RecordingObserver implements RunObserver {
+    private static final class RecordingObserver extends NoOpRunObserver {
         final List<String> announced = new java.util.ArrayList<>();
         boolean released;
         RuntimeException announceFails;
-
-        @Override
-        public void event(RunEventRecord record) {
-        }
 
         @Override
         public void unitCreated(String unitId, RunNotes notes) {
@@ -830,11 +825,6 @@ class RunLauncherTest {
         @Override
         public void unitReleased() {
             released = true;
-        }
-
-        @Override
-        public void credentialObserved(RunResult.RunCredentialObserved observed) {
-            // not under test here
         }
     }
 

@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.factory;
 
+import dev.codespire.contract.event.RunCredentialObserved;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.review.ReviewRunBinding;
 import dev.codespire.orchestrator.review.run.ReviewRunBindings;
@@ -127,7 +128,7 @@ final class RunResultSagaFixture {
             }
 
             @Override
-            public void observed(RunResult.RunCredentialObserved observed) {
+            public void observed(RunCredentialObserved observed) {
                 // nothing: the observation's storage is asserted in RunCredentialSeatRestTest
             }
         };

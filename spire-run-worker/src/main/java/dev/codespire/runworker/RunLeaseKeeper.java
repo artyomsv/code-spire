@@ -2,6 +2,7 @@ package dev.codespire.runworker;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunEventRecord;
+import dev.codespire.contract.event.RunCredentialObserved;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.runtime.RunHandle;
 import org.jboss.logging.Logger;
@@ -77,7 +78,7 @@ final class RunLeaseKeeper implements RunObserver {
     }
 
     @Override
-    public void credentialObserved(RunResult.RunCredentialObserved observed) {
+    public void credentialObserved(RunCredentialObserved observed) {
         try {
             results.emit(observed);
         } catch (RuntimeException e) {

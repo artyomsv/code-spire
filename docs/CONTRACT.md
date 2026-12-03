@@ -140,7 +140,7 @@ never lost and a later round on a head seen before is still admitted.
 `spire-limit <route> <status> at=<epochSeconds> [<name>=<number> ...]`: for every 429, and for another status only when
 it carries `x-codex-*` numbers that differ from the last line written. A pair is `retry-after`, `retry-after-ms` or an
 `x-codex-*` header, with a plain-number value; at most 16 pairs; no token, account id or body is ever in it. The run
-worker counts 429s from that line's status and keeps the last line. `RunResult.RunCredentialObserved(runId, observedAt,
+worker counts 429s from that line's status and keeps the last line. `RunCredentialObserved(runId, observedAt,
 numbers)` is published once, before the terminal result, with the same run id as key: at most 16 numbers, names
 `[a-z0-9-]{1,64}`, values finite and not negative. An old orchestrator drops it as an unknown type, and an old run
 worker ignores the log line, so every upgrade order is safe. `RunFailureCause.CREDENTIAL_RATE_LIMITED` (not retryable by

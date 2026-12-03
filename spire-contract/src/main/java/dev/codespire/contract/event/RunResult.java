@@ -16,35 +16,12 @@ import java.util.Objects;
         @JsonSubTypes.Type(value = RunReviewArtifact.class, name = "RunReviewArtifact"),
         @JsonSubTypes.Type(value = RunResult.RunFinished.class, name = "RunFinished"),
         @JsonSubTypes.Type(value = RunResult.RunFailed.class, name = "RunFailed"),
-        @JsonSubTypes.Type(value = RunResult.RunCredentialObserved.class, name = "RunCredentialObserved")
+        @JsonSubTypes.Type(value = RunCredentialObserved.class, name = "RunCredentialObserved")
 })
 public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWorkReady, RunWorkArtifact, RunReviewArtifact,
-        RunResult.RunFinished, RunResult.RunFailed,
-        RunResult.RunCredentialObserved {
+        RunResult.RunFinished, RunResult.RunFailed, RunCredentialObserved {
 
     String runId();
-
-    /**
-     * What a run's model proxy last read of its credential's vendor limits: numbers only, no source and no secret. It
-     * is neither a run's outcome nor a charge; the orchestrator keeps it on the credential's pool member.
-     */
-    record RunCredentialObserved(String runId, java.time.Instant observedAt, Map<String, Double> numbers)
-            implements RunResult {
-
-        public RunCredentialObserved {
-            Objects.requireNonNull(runId, "runId");
-            Objects.requireNonNull(observedAt, "observedAt");
-            numbers = Map.copyOf(Objects.requireNonNull(numbers, "numbers"));
-            if (numbers.size() > 16) throw new IllegalArgumentException("A limit report holds at most 16 numbers");
-            for (Map.Entry<String, Double> number : numbers.entrySet()) {
-                if (!number.getKey().matches("[a-z0-9-]{1,64}"))
-                    throw new IllegalArgumentException("A limit number's name is lower-case letters, digits and dashes");
-                double value = number.getValue();
-                if (!Double.isFinite(value) || value < 0)
-                    throw new IllegalArgumentException("A limit number is finite and not negative");
-            }
-        }
-    }
 
     record RunStarted(String runId, String providerRunId) implements RunResult {
 
@@ -185,8 +162,7 @@ public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWor
      * fact, free to disagree: {@code (inputTokens=5, usageUnknown=true)} was constructible and
      * meaningless, and a consumer reading the numbers while ignoring the flag would price a run
      * nobody measured. It is the same defect already removed from the harness SPI, where an
-     * {@code Optional} wrapper around a type that already had an unknown value gave callers an
-     * {@code orElse(0L)} door.
+     * {@code Optional} wrapper around a type that already had an unknown value gave callers an {@code orElse(0L)} door.
      *
      * <p>The map is keyed by the neutral token-bucket NAME rather than the enum, because that enum
      * lives in {@code spire-harness} and the wire contract does not depend on the harness tier.

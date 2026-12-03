@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.factory;
 
+import dev.codespire.contract.event.RunCredentialObserved;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.event.RunWorkArtifact;
 import dev.codespire.orchestrator.factory.RunResultSagaFixture.RecordingCharges;
@@ -203,7 +204,7 @@ class RunResultSagaTest {
             @Override public boolean acceptsBinding(RunResult result) { calls.add("reviewRuns.acceptsBinding"); return true; }
         };
 
-        saga.on(new RunResult.RunCredentialObserved("TEST-run-1",
+        saga.on(new RunCredentialObserved("TEST-run-1",
                 java.time.Instant.parse("1970-01-01T00:00:00Z"), Map.of("used-percent", 1.0)));
 
         assertTrue(projection.applied.isEmpty());

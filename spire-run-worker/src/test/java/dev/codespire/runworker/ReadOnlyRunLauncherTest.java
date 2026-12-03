@@ -1,7 +1,6 @@
 package dev.codespire.runworker;
 
 import dev.codespire.contract.command.RunCommand;
-import dev.codespire.contract.event.RunEventRecord;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.event.RunWorkArtifact;
 import dev.codespire.contract.scm.RepoRef;
@@ -53,26 +52,7 @@ class ReadOnlyRunLauncherTest {
     /** What the observer was told, in order. */
     private final List<String> observed = new ArrayList<>();
 
-    private final RunObserver observer = new RunObserver() {
-        @Override
-        public void event(RunEventRecord record) {
-        }
-
-        @Override
-        public void unitCreated(String unitId, RunNotes notes) {
-            observed.add("created");
-        }
-
-        @Override
-        public void unitReleased() {
-            observed.add("released");
-        }
-
-        @Override
-        public void credentialObserved(RunResult.RunCredentialObserved observation) {
-            observed.add("credential");
-        }
-    };
+    private final RunObserver observer = new RecordingRunObserver(observed);
 
     @BeforeEach
     void fixture() {

@@ -22,20 +22,20 @@ class RunCredentialObservedTest {
         for (int i = 0; i < 17; i++) {
             seventeen.put("n" + i, 1.0);
         }
-        assertThrows(IllegalArgumentException.class, () -> new RunResult.RunCredentialObserved("TEST-run-1", AT, seventeen));
+        assertThrows(IllegalArgumentException.class, () -> new RunCredentialObserved("TEST-run-1", AT, seventeen));
         assertThrows(IllegalArgumentException.class,
-                () -> new RunResult.RunCredentialObserved("TEST-run-1", AT, Map.of("X", 1.0)));
+                () -> new RunCredentialObserved("TEST-run-1", AT, Map.of("X", 1.0)));
         assertThrows(IllegalArgumentException.class,
-                () -> new RunResult.RunCredentialObserved("TEST-run-1", AT, Map.of("used", Double.NaN)));
+                () -> new RunCredentialObserved("TEST-run-1", AT, Map.of("used", Double.NaN)));
         assertThrows(IllegalArgumentException.class,
-                () -> new RunResult.RunCredentialObserved("TEST-run-1", AT, Map.of("used", -1.0)));
+                () -> new RunCredentialObserved("TEST-run-1", AT, Map.of("used", -1.0)));
     }
 
     @Test
     void roundTripsThroughTheWireFormat() throws Exception {
         ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule())
                 .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
-        RunResult observed = new RunResult.RunCredentialObserved("TEST-run-1", AT, Map.of("used-percent", 12.5));
+        RunResult observed = new RunCredentialObserved("TEST-run-1", AT, Map.of("used-percent", 12.5));
 
         assertEquals(observed, mapper.readValue(mapper.writeValueAsString(observed), RunResult.class));
     }
