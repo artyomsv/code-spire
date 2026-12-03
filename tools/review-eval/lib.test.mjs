@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   candidateMatches, extractJson, fillPrompt, headline, hunkTouches, issuesAtHead, labelFinding, meanRecall,
-  auditTranscript, containerArguments, needsOperatorCheck, recordAnswer, reviewedHeads, scorePullRequest, touchedAfter, validateAnswer, validateMatches,
+  auditTranscript, containerArguments, egressProxyConfig, needsOperatorCheck, recordAnswer, reviewedHeads, scorePullRequest, touchedAfter, validateAnswer, validateMatches,
 } from './lib.mjs';
 
 test('a resolved finding whose lines changed is fixed', () => {
@@ -169,20 +169,57 @@ test('a filled prompt keeps no token, artifact or /inputs path', () => {
   assert.match(filled, /\/tmp\/TEST-inputs\/context\.md/);
 });
 
+const CONTAINER = {
+  image: 'TEST-image', checkout: 'C:\\TEST work\\head-abc', inputs: 'C:\\TEST work\\inputs',
+  codexHome: 'C:\\TEST home\\codex', outDir: 'C:\\TEST work\\out', model: 'TEST-model', effort: 'high',
+  network: 'TEST-internal', proxy: 'TEST-egress', user: null,
+};
+const valueAfter = (args, flag) => args.flatMap((arg, index) => (args[index - 1] === flag ? [arg] : []));
+
 test('the replay container mounts only the checkout, the inputs, its own Codex home and its output', () => {
-  const args = containerArguments({
-    image: 'TEST-image', checkout: 'C:\\TEST work\\head-abc', inputs: 'C:\\TEST work\\inputs',
-    codexHome: 'C:\\TEST home\\codex', outDir: 'C:\\TEST work\\out', model: 'TEST-model', effort: 'high',
-  });
-  const mounts = args.flatMap((arg, index) => (args[index - 1] === '-v' ? [arg] : []));
-  assert.deepEqual(mounts, [
+  const args = containerArguments(CONTAINER);
+  assert.deepEqual(valueAfter(args, '-v'), [
     'C:\\TEST work\\head-abc:/workspace', 'C:\\TEST work\\inputs:/inputs:ro',
     'C:\\TEST home\\codex:/home/agent/.codex', 'C:\\TEST work\\out:/out',
   ]);
   assert.equal(args.includes('--rm'), true);
   assert.equal(args[args.indexOf('--entrypoint') + 1], 'codex');
-  assert.equal(args.some((arg) => /GH_TOKEN|GITHUB_TOKEN|--privileged|docker\.sock|--network=host/.test(arg)), false);
+  assert.equal(args.some((arg) => /GH_TOKEN|GITHUB_TOKEN|--privileged|docker\.sock/.test(arg)), false);
   assert.equal(args.at(-1), '-', 'the prompt comes on stdin');
+});
+
+test("the replay container's only way out is the egress proxy", () => {
+  const args = containerArguments(CONTAINER);
+  assert.deepEqual(valueAfter(args, '--network'), ['TEST-internal']);
+  const env = valueAfter(args, '-e');
+  assert.equal(env.includes('HTTPS_PROXY=http://TEST-egress:8888'), true);
+  assert.equal(env.includes('HTTP_PROXY=http://TEST-egress:8888'), true);
+  const { conf, filter } = egressProxyConfig(['chatgpt.com']);
+  assert.match(conf, /^FilterDefaultDeny Yes$/m);
+  assert.match(conf, /^Filter "\/tmp\/filter"$/m);
+  assert.match(conf, /^ConnectPort 443$/m);
+  assert.equal(filter, '^chatgpt\\.com$', 'github.com and every other host are refused');
+});
+
+test('the replay runs Codex with the switches the product uses for a review', () => {
+  const args = containerArguments(CONTAINER);
+  const config = valueAfter(args, '-c');
+  for (const setting of ['features.plugins=false', 'analytics.enabled=false', 'features.apps=false',
+    'project_doc_max_bytes=0', 'model_reasoning_effort="high"']) {
+    assert.equal(config.includes(setting), true, setting);
+  }
+});
+
+test('on a host with user ids the container runs as the host user, so it can read the bind mounts', () => {
+  assert.deepEqual(valueAfter(containerArguments(CONTAINER), '--user'), [], 'Docker Desktop on Windows maps ownership');
+  const args = containerArguments({ ...CONTAINER, user: '1000:1000' });
+  assert.deepEqual(valueAfter(args, '--user'), ['1000:1000']);
+  assert.equal(valueAfter(args, '-e').includes('HOME=/home/agent/.codex'), true, 'a home the host user can write');
+});
+
+test('a source search that names a network tool is not treated as network access', () => {
+  const search = "exec\n/bin/bash -lc \"rg -n 'curl|wget|git fetch' deploy\" in /workspace\n succeeded in 4ms:\n";
+  assert.deepEqual(auditTranscript(search, ['/workspace', '/inputs'], []), [], 'the egress proxy is the network boundary');
 });
 
 test('a captured Codex transcript is read, and paths with spaces or a same-line status are too', () => {
@@ -194,13 +231,6 @@ test('a captured Codex transcript is read, and paths with spaces or a same-line 
   assert.notDeepEqual(auditTranscript(spacedOutside, ['/tmp/TEST work/head-abc'], []), []);
   const windowsSpaced = "exec\n\"pwsh\" -Command 'git diff' in C:\\Users\\TEST User\\Temp\\head-abc\n";
   assert.deepEqual(auditTranscript(windowsSpaced, ['C:\\Users\\TEST User\\Temp\\head-abc'], []), []);
-});
-
-test('a replay that reaches the network is flagged', () => {
-  for (const command of ["curl -s https://github.com/TEST/raw", "git fetch origin", "git clone https://TEST", 'wget TEST']) {
-    const transcript = `exec\n/bin/bash -lc '${command}' in /workspace\n succeeded in 1ms:\n`;
-    assert.notDeepEqual(auditTranscript(transcript, ['/workspace'], []), [], command);
-  }
 });
 
 test('the operator-check mark is written before the answer, so a failed mark leaves nothing scorable', () => {

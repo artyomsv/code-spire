@@ -16,11 +16,15 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { restrictedCheckout } from './checkout.mjs';
-import { auditTranscript, containerArguments, extractJson, fillPrompt, recordAnswer, validateAnswer } from './lib.mjs';
+import {
+  auditTranscript, containerArguments, egressProxyConfig, extractJson, fillPrompt, recordAnswer, validateAnswer,
+} from './lib.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SHORT_SHA = 7;
 const CONTAINER_ROOTS = ['/workspace', '/inputs'];
+// A Codex seat reaches the model at chatgpt.com only (CodexAdapter SEAT_HOSTS); every other host is refused.
+const MODEL_HOSTS = ['chatgpt.com'];
 
 function argument(name, fallback) {
   const index = process.argv.indexOf(`--${name}`);
@@ -37,6 +41,35 @@ if (!process.argv.includes('--yes-spend')) {
 const model = argument('model', 'gpt-6-astra');
 const effort = argument('effort', 'high');
 const image = argument('image', 'ghcr.io/artyomsv/spire-agent-codex:0.1.4');
+const egressImage = argument('egress-image', 'ghcr.io/artyomsv/spire-egress-proxy:0.1.4');
+// Docker Desktop on Windows maps bind-mount ownership itself; elsewhere the container runs as the host user.
+const hostUser = process.platform !== 'win32' && process.getuid ? `${process.getuid()}:${process.getgid()}` : null;
+
+function docker(args) {
+  return execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+}
+
+/** An internal network whose only member with a way out is an egress proxy that allows the model's host. */
+function startEgress(id) {
+  const network = `review-eval-net-${id}`;
+  const proxy = `review-eval-egress-${id}`;
+  docker(['network', 'create', '--internal', network]);
+  const { conf, filter } = egressProxyConfig(MODEL_HOSTS);
+  docker(['run', '-d', '--name', proxy, '--read-only', '--tmpfs', '/tmp', '-e', `SPIRE_EGRESS_CONF=${conf}`,
+    '-e', `SPIRE_EGRESS_FILTER=${filter}`, egressImage]);
+  docker(['network', 'connect', network, proxy]);
+  return { network, proxy };
+}
+
+function stopEgress({ network, proxy }) {
+  for (const args of [['rm', '-f', proxy], ['network', 'rm', network]]) {
+    try {
+      docker(args);
+    } catch {
+      console.error(`Could not run docker ${args.join(' ')}; remove it by hand.`);
+    }
+  }
+}
 const onlyHead = argument('head');
 const [owner, name] = argument('repo', 'artyomsv/code-spire').split('/');
 
@@ -63,10 +96,11 @@ function codexHomeIn(sandboxDir) {
 }
 
 /** Runs one head; returns the answer, or the reason it does not count. The transcript is kept either way. */
-function replayHead({ checkout, inputs, codexHome, prompt, transcriptFile }) {
+function replayHead({ checkout, inputs, codexHome, egress, prompt, transcriptFile }) {
   const outDir = `${checkout}-out`;
   mkdirSync(outDir);
-  const args = containerArguments({ image, checkout, inputs, codexHome, outDir, model, effort });
+  const args = containerArguments({ image, checkout, inputs, codexHome, outDir, model, effort, ...egress,
+    user: hostUser });
   // codex exec prints its progress (the commands it ran) on stderr and the final message on stdout; keep both.
   const result = spawnSync('docker', args, { input: prompt, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
   writeFileSync(transcriptFile, `${result.stderr}\n--- final message ---\n${result.stdout}`);
@@ -96,8 +130,10 @@ const work = mkdtempSync(join(tmpdir(), `review-eval-${pr}-`));
 const sourceDir = mkdtempSync(join(tmpdir(), `review-eval-src-${pr}-`));
 const sandboxDir = mkdtempSync(join(tmpdir(), `review-eval-home-${pr}-`));
 let failed = 0;
+let egress = null;
 try {
   const codexHome = codexHomeIn(sandboxDir);
+  egress = startEgress(`${pr}-${process.pid}`);
   const source = join(sourceDir, 'repo.git');
   execFileSync('git', ['clone', '--quiet', '--bare', `https://github.com/${owner}/${name}.git`, source]);
   execFileSync('git', ['-C', source, 'fetch', '--quiet', 'origin', ...set.heads, set.base]);
@@ -112,7 +148,7 @@ try {
     mkdirSync(dirname(outputOf(head)), { recursive: true });
     // Kept for audit (what the agent ran and read), never committed: runs/**/*.log is ignored.
     const transcriptFile = outputOf(head).replace(/\.json$/, '.log');
-    const { answer, problems } = replayHead({ checkout, inputs, codexHome, prompt, transcriptFile });
+    const { answer, problems } = replayHead({ checkout, inputs, codexHome, egress, prompt, transcriptFile });
     rmSync(checkout, { recursive: true, force: true });
     if (problems) {
       failed += 1;
@@ -131,6 +167,7 @@ try {
   failed += 1;
   console.error(`REPLAY-FAILED #${pr} run ${run}: ${error.message.split('\n')[0]}. Work folder kept: ${work}`);
 } finally {
+  if (egress) stopEgress(egress);
   rmSync(sandboxDir, { recursive: true, force: true });
   rmSync(sourceDir, { recursive: true, force: true });
   process.exitCode = failed > 0 ? 1 : 0;

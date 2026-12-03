@@ -36,19 +36,23 @@ node tools/review-eval/score.mjs --tag baseline
 
 - `replay.mjs` runs `codex exec` once per head inside a container of the product's Codex agent image
   (`ghcr.io/artyomsv/spire-agent-codex:0.1.4`, Codex CLI 0.156.1; needs Docker), with model `gpt-6-astra` and
-  effort `high` unless `--image` / `--model` / `--effort` say otherwise. It writes `runs/<tag>/<pr>-<head7>-<run>.json` and skips a head whose
-  file exists, so a stopped run resumes. **It spends seat or key usage**, so it refuses to start without
+  effort `high` unless `--image` / `--model` / `--effort` say otherwise, and with the switches the product's
+  Codex adapter sets for a review on a seat: no plugins, analytics or apps, and no project guidance files
+  (`project_doc_max_bytes=0`). It writes `runs/<tag>/<pr>-<head7>-<run>.json` and skips a head whose file
+  exists, so a stopped run resumes. **It spends seat or key usage**, so it refuses to start without
   `--yes-spend` (`replay.cli.test.mjs` holds that refusal). `--head <sha>` replays one head.
 - **What the agent can see.** Each head runs in its own repository with only that head and its base, as
   `refs/spire-base/<target>`: no remote, no other branch, no later commit, so no later fix and no answer set
   (`checkout.mjs`, `checkout.test.mjs`). The container mounts only that checkout at `/workspace`, the inputs
   read-only at `/inputs`, its own Codex home (a sign-in copy with no refresh token) and an output folder
   (`containerArguments`): no host folder, no other clone, no forge token, no Docker socket. That is the filesystem
-  boundary. The network stays open, because the model is reached over it.
+  boundary. The network boundary is the product's egress proxy (`ghcr.io/artyomsv/spire-egress-proxy:0.1.4`,
+  `egressProxyConfig`): the container sits on an internal Docker network with no route out, and the proxy, its
+  only exit, allows CONNECT to `chatgpt.com:443` and refuses every other host, so `git fetch` from GitHub fails.
+  On a host with user ids the container runs as the host user, so it can read and write its bind mounts.
 - **What counts as done.** The transcript is kept beside the answer (`.log`, not committed). A head whose agent
-  ran a command outside `/workspace` or `/inputs`, fetched over the network (`curl`, `wget`, `git fetch`,
-  `clone`, `pull`, `ls-remote`, `remote`), or named the operator's projects, the answer set or the operator's own
-  agent setup records nothing (`auditTranscript`). So does an answer without the review
+  ran a command outside `/workspace` or `/inputs`, or named the operator's projects, the answer set or the
+  operator's own agent setup records nothing (`auditTranscript`). So does an answer without the review
   contract's shape: no summary, no findings array, or a bad finding (`validateAnswer`). Such a head stays
   retryable. Summary words never discard a paid answer: an empty answer whose summary may say the review was not
   done ("could not", "blocked") is kept with a `.check` file beside it (`needsOperatorCheck`), written before

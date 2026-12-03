@@ -131,14 +131,12 @@ const COMMAND = /^exec\r?\n([\s\S]*?) in ((?:[A-Za-z]:[\\/]|\/).*?)(?: (?:succee
 const COMMAND_START = /^exec\r?$/gm;
 // The operator's own agent setup lives under the home folder; a repository's own .claude/ folder is reviewed code.
 const OPERATOR_FILES = [/projects\/stukans\//, /review-eval\/set\//, /(^|[\s'"])(~|[a-z]:\/users\/[^/]+|\/home\/[^/]+)\/\.(codex|claude)\//];
-// The container reaches the model's host, so the network is open: a command that fetches code could read a later fix.
-// A URL alone is not flagged: searching the code for "https://" is reviewing, not fetching.
-const NETWORK = /\bcurl\b|\bwget\b|invoke-webrequest|invoke-restmethod|\bgit\s+(fetch|clone|pull|ls-remote|remote)\b/;
 
 /**
- * What a replay's agent did that a fair replay must not: run a command outside its checkout or inputs, reach the
- * network, or name the full repository it was cut from, the operator's projects, the answer set or the operator's
- * own agent setup. The container is the filesystem boundary; this audit is the second line.
+ * What a replay's agent did that a fair replay must not: run a command outside its checkout or inputs, or name the
+ * full repository it was cut from, the operator's projects, the answer set or the operator's own agent setup. The
+ * container is the filesystem boundary and the egress proxy the network boundary (egressProxyConfig); this audit is
+ * the second line, so it never guesses network access from a command's words.
  */
 export function auditTranscript(transcript, allowedRoots, forbiddenPaths) {
   const roots = allowedRoots.map(normalise);
@@ -155,7 +153,6 @@ export function auditTranscript(transcript, allowedRoots, forbiddenPaths) {
     if (forbidden.some((path) => text.includes(path)) || OPERATOR_FILES.some((pattern) => pattern.test(text))) {
       problems.push(`touched a forbidden path: ${command.slice(0, 160)}`);
     }
-    if (NETWORK.test(text)) problems.push(`reached the network: ${command.slice(0, 160)}`);
   }
   return problems;
 }
@@ -213,20 +210,44 @@ export function fillPrompt(template, target) {
     .replace(ARTIFACT_MAPPING, "'respond' means your final message");
 }
 
+export const EGRESS_PORT = 8888;
+
 /**
- * The `docker run` arguments of one replay. The container is the boundary: it sees only the head's checkout, the
- * inputs (read-only), its own Codex home (a sign-in copy) and an output folder; no host folder, no forge token, no
- * Docker socket. Inside it, Codex runs without its own sandbox, as the product's review unit does.
+ * The egress proxy's tinyproxy configuration and host filter: CONNECT to port 443 of the listed hosts only, every
+ * other host refused. The same proxy image and settings the product's review unit uses (TinyproxyConfig, enforce).
  */
-export function containerArguments({ image, checkout, inputs, codexHome, outDir, model, effort }) {
-  return ['run', '--rm', '-i', '--entrypoint', 'codex',
+export function egressProxyConfig(hosts) {
+  const conf = [`Port ${EGRESS_PORT}`, 'Timeout 600', 'MaxClients 64', 'LogLevel Connect', 'DisableViaHeader Yes',
+    'ConnectPort 443', 'Filter "/tmp/filter"', 'FilterDefaultDeny Yes'].join('\n');
+  const filter = [...hosts].sort().map((host) => `^${host.replaceAll('.', '\\.')}$`).join('\n');
+  return { conf, filter };
+}
+
+// The switches the product's Codex adapter sets for a review run on a seat (CodexAdapter): no plugins, analytics or
+// apps, and no project guidance files loaded from the reviewed head.
+const PRODUCT_REVIEW_SWITCHES = ['features.plugins=false', 'analytics.enabled=false', 'features.apps=false',
+  'project_doc_max_bytes=0'];
+
+/**
+ * The `docker run` arguments of one replay. The container is the filesystem boundary: it sees only the head's
+ * checkout, the inputs (read-only), its own Codex home (a sign-in copy) and an output folder; no host folder, no forge
+ * token, no Docker socket. It sits on an internal network whose only way out is the egress proxy. Inside it, Codex
+ * runs without its own sandbox, as the product's review unit does. `user` (uid:gid) is set on hosts with user ids, so
+ * the container can read and write the host user's bind mounts.
+ */
+export function containerArguments({ image, checkout, inputs, codexHome, outDir, model, effort, network, proxy, user }) {
+  const proxyUrl = `http://${proxy}:${EGRESS_PORT}`;
+  const asHostUser = user ? ['--user', user, '-e', 'HOME=/home/agent/.codex'] : [];
+  return ['run', '--rm', '-i', '--entrypoint', 'codex', '--network', network, ...asHostUser,
     '-v', `${checkout}:/workspace`, '-v', `${inputs}:/inputs:ro`, '-v', `${codexHome}:/home/agent/.codex`,
     '-v', `${outDir}:/out`, '-w', '/workspace',
-    '-e', 'CODEX_HOME=/home/agent/.codex',
+    '-e', 'CODEX_HOME=/home/agent/.codex', '-e', `HTTPS_PROXY=${proxyUrl}`, '-e', `HTTP_PROXY=${proxyUrl}`,
+    '-e', `https_proxy=${proxyUrl}`, '-e', `http_proxy=${proxyUrl}`,
     // The checkout belongs to the host user; git refuses a repository owned by another uid without this.
     '-e', 'GIT_CONFIG_COUNT=1', '-e', 'GIT_CONFIG_KEY_0=safe.directory', '-e', 'GIT_CONFIG_VALUE_0=*',
     image, 'exec', '--dangerously-bypass-approvals-and-sandbox', '--skip-git-repo-check',
-    '--output-last-message', '/out/last-message.txt', '--model', model, '-c', `model_reasoning_effort="${effort}"`, '-'];
+    '--output-last-message', '/out/last-message.txt', '--model', model, '-c', `model_reasoning_effort="${effort}"`,
+    ...PRODUCT_REVIEW_SWITCHES.flatMap((setting) => ['-c', setting]), '-'];
 }
 
 /**
