@@ -1,0 +1,156 @@
+package dev.codespire.worker.pipeline;
+
+import dev.codespire.contract.review.Finding;
+import dev.codespire.contract.review.LineRange;
+import dev.codespire.contract.review.ModelUsage;
+import dev.codespire.contract.review.ReviewResult;
+import dev.codespire.contract.review.Severity;
+import dev.codespire.diff.UnifiedDiffParser;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** The re-review scope bound (review quality increment 3, design §3): which new findings a later round may post. */
+class NewFindingScopeTest {
+
+    private static final String PRIOR = "1111111111111111111111111111111111111111";
+
+    /** src/A.java: line 11 added, line 12 a context line; a removal before new line 20; src/B.java renamed only. */
+    private static final String COMPARE = """
+            diff --git a/src/A.java b/src/A.java
+            --- a/src/A.java
+            +++ b/src/A.java
+            @@ -10,3 +10,4 @@
+             ten
+            +eleven
+             twelve
+             thirteen
+            @@ -18,3 +19,2 @@
+             nineteen
+            -gone
+             twenty
+            diff --git a/src/Old.java b/src/B.java
+            similarity index 100%
+            rename from src/Old.java
+            rename to src/B.java
+            """;
+
+    private static Finding finding(String path, int line, Severity severity) {
+        return new Finding(path, new LineRange(line, line), severity, "TEST message", null);
+    }
+
+    private static ReviewResult result(Finding... findings) {
+        return new ReviewResult(List.of(findings), "TEST summary", ModelUsage.of("m", 1, 1));
+    }
+
+    private static InterHeadDiff changed() {
+        return new InterHeadDiff.Changed(PRIOR, NewFindingScope.changedNewLines(UnifiedDiffParser.parse(COMPARE)));
+    }
+
+    @Test
+    void aFirstReviewIsUntouched() {
+        ReviewResult first = result(finding("src/A.java", 12, Severity.NIT));
+        assertSame(first, NewFindingScope.bound(first, new InterHeadDiff.NotBounded()));
+    }
+
+    @Test
+    void aFindingOnAnAddedLineIsKept() {
+        ReviewResult bounded = NewFindingScope.bound(result(finding("src/A.java", 11, Severity.MINOR)), changed());
+        assertEquals(1, bounded.findings().size());
+        assertEquals("TEST summary", bounded.summary(), "nothing dropped, nothing said");
+    }
+
+    @Test
+    void aFindingOnAnUnchangedLineOfAChangedFileIsDroppedAndCounted() {
+        ReviewResult bounded = NewFindingScope.bound(result(finding("src/A.java", 12, Severity.MINOR),
+                finding("src/A.java", 11, Severity.INFO)), changed());
+
+        assertEquals(List.of(11), bounded.findings().stream().map(f -> f.range().startLine()).toList());
+        assertTrue(bounded.summary().contains("1 new finding below Major was not posted"), bounded.summary());
+        assertTrue(bounded.summary().contains("`1111111`"), bounded.summary());
+    }
+
+    @Test
+    void majorAndAboveMayBeNewAnywhere() {
+        ReviewResult bounded = NewFindingScope.bound(result(finding("src/Untouched.java", 5, Severity.MAJOR),
+                finding("src/Untouched.java", 6, Severity.BLOCKER)), changed());
+        assertEquals(2, bounded.findings().size());
+    }
+
+    @Test
+    void aRangeThatTouchesAnAddedLineIsKept() {
+        Finding wide = new Finding("src/A.java", new LineRange(9, 11), Severity.MINOR, "TEST message", null);
+        assertEquals(1, NewFindingScope.bound(result(wide), changed()).findings().size());
+    }
+
+    @Test
+    void theLineWhereARemovalHappenedIsInScope() {
+        assertEquals(1, NewFindingScope.bound(result(finding("src/A.java", 20, Severity.MINOR)), changed())
+                .findings().size());
+        assertEquals(0, NewFindingScope.bound(result(finding("src/A.java", 19, Severity.MINOR)), changed())
+                .findings().size(), "the context line before the removal did not change");
+    }
+
+    @Test
+    void aPureRenameKeepsOnlyMajorAndAboveUnderItsNewPath() {
+        ReviewResult bounded = NewFindingScope.bound(result(finding("src/B.java", 3, Severity.MINOR),
+                finding("src/B.java", 4, Severity.MAJOR)), changed());
+        assertEquals(List.of(Severity.MAJOR), bounded.findings().stream().map(Finding::severity).toList());
+    }
+
+    @Test
+    void aBinaryOrTooLargeFileIsWhollyInScope() {
+        Map<String, Set<Integer>> lines = Map.of("src/Big.java", NewFindingScope.WHOLE_FILE);
+        ReviewResult bounded = NewFindingScope.bound(result(finding("src/Big.java", 900, Severity.NIT)),
+                new InterHeadDiff.Changed(PRIOR, lines));
+        assertEquals(1, bounded.findings().size());
+    }
+
+    @Test
+    void theSameHeadAgainKeepsOnlyMajorAndAbove() {
+        ReviewResult bounded = NewFindingScope.bound(result(finding("src/A.java", 11, Severity.MINOR),
+                finding("src/A.java", 11, Severity.MAJOR), finding("src/A.java", 12, Severity.NIT)),
+                new InterHeadDiff.SameHead(PRIOR));
+
+        assertEquals(List.of(Severity.MAJOR), bounded.findings().stream().map(Finding::severity).toList());
+        assertTrue(bounded.summary().contains("2 new findings below Major were not posted: this head was reviewed "
+                + "before"), bounded.summary());
+    }
+
+    @Test
+    void anUnreachablePriorHeadKeepsEverythingAndSaysSo() {
+        ReviewResult bounded = NewFindingScope.bound(result(finding("src/A.java", 12, Severity.NIT)),
+                new InterHeadDiff.Unreachable(PRIOR));
+
+        assertEquals(1, bounded.findings().size());
+        assertTrue(bounded.summary().contains("could not be compared"), bounded.summary());
+    }
+
+    @Test
+    void anUnreachablePriorHeadSaysNothingWhenNoFindingCouldHaveBeenDropped() {
+        ReviewResult majorOnly = result(finding("src/A.java", 12, Severity.MAJOR));
+        assertSame(majorOnly, NewFindingScope.bound(majorOnly, new InterHeadDiff.Unreachable(PRIOR)));
+    }
+
+    @Test
+    void aDegradedResultIsUntouched() {
+        ReviewResult degraded = ReviewResult.degraded("TEST degraded", ModelUsage.of("m", 1, 1));
+        assertSame(degraded, NewFindingScope.bound(degraded, new InterHeadDiff.SameHead(PRIOR)));
+    }
+
+    @Test
+    void contextLinesAreNotChanges() {
+        Set<Integer> lines = NewFindingScope.changedNewLines(UnifiedDiffParser.parse(COMPARE)).get("src/A.java");
+        assertTrue(lines.contains(11));
+        assertTrue(lines.contains(20));
+        assertFalse(lines.contains(10));
+        assertFalse(lines.contains(12));
+    }
+}

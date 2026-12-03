@@ -1105,7 +1105,7 @@ class ReviewWorkerTest {
                 List.of(new PriorFinding("src/Old.java", 5, Severity.MAJOR, "leak", "t-1")));
 
         worker.generateReview(generateCommand(prior));
-        assertEquals(1, compareDiffFetches, "compare diff fetched once on the first run");
+        assertEquals(2, compareDiffFetches, "the first run fetches the compare twice: reconcile, then the scope bound");
         int paidCalls = llmCalls.size();
         ReviewGenerated first = lastReviewGenerated();
         assertEquals("src/New.java", first.verdicts().getFirst().path(), "first run remaps through the rename");
@@ -1113,7 +1113,7 @@ class ReviewWorkerTest {
         compareDiff = null; // if refetched, this would be read as "no incremental diff"
         worker.generateReview(generateCommand(prior)); // redelivery
 
-        assertEquals(1, compareDiffFetches, "redelivery must not refetch the compare diff");
+        assertEquals(2, compareDiffFetches, "redelivery must not refetch the compare diff");
         assertEquals(paidCalls, llmCalls.size(), "no second spend on either call");
         ReviewGenerated replayed = lastReviewGenerated();
         assertEquals("src/New.java", replayed.verdicts().getFirst().path(),
@@ -1126,7 +1126,7 @@ class ReviewWorkerTest {
         reviewResponse = """
                 {"summary":"s","findings":[
                   {"path":"src/Demo.java","line":5,"endLine":5,"severity":"MAJOR","message":"leak","suggestion":null},
-                  {"path":"src/Other.java","line":9,"endLine":9,"severity":"MINOR","message":"new issue","suggestion":null}
+                  {"path":"src/Other.java","line":9,"endLine":9,"severity":"MAJOR","message":"new issue","suggestion":null}
                 ]}
                 """;
         worker.generateReview(generateCommand(priorStillOpenAtDemo5()));
@@ -1141,7 +1141,7 @@ class ReviewWorkerTest {
         reviewResponse = """
                 {"summary":"s","findings":[
                   {"path":"src/Demo.java","line":5,"endLine":5,"severity":"MAJOR","message":"leak","suggestion":null},
-                  {"path":"src/Other.java","line":9,"endLine":9,"severity":"MINOR","message":"new issue","suggestion":null}
+                  {"path":"src/Other.java","line":9,"endLine":9,"severity":"MAJOR","message":"new issue","suggestion":null}
                 ]}
                 """;
         worker.generateReview(generateCommand(priorStillOpenAtDemo5()));

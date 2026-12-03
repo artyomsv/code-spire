@@ -101,9 +101,9 @@ public class ReviewWorker {
     /** Idempotency slot for the paid LLM call itself (finding H4). */
     static final String LLM_KEY = "LLM";
 
-    /** What the review call reads besides the command: the pull request, its diff, its context, the model client. */
+    /** What the review call reads besides the command: PR, diff, context, model, inter-head diff. */
     private record ReviewMaterial(PullRequest pr, Diff diff, List<ContextItem> context,
-                                  WorkerLlmProvider.LlmClient client) {
+                                  WorkerLlmProvider.LlmClient client, InterHeadDiff interHead) {
     }
 
     public void generateReview(GenerateReview command) {
@@ -132,7 +132,8 @@ public class ReviewWorker {
                 }
                 case CommentIdempotencyStore.Claim.Post ignored -> { }
             }
-            runReviewCall(command, new ReviewMaterial(pr, diff, context, client), reconciliation);
+            runReviewCall(command, new ReviewMaterial(pr, diff, context, client,
+                    InterHeadDiff.forReview(diffSource, command)), reconciliation);
         } catch (RuntimeException e) {
             Throwable cause = WorkerFailures.unwrap(e);
             if (WorkerFailures.isCommitGone(cause)) {
@@ -176,13 +177,11 @@ public class ReviewWorker {
 
         ReconcileCall.ReconcileOutcome reconcile = reconciliation.outcome();
         ReviewResult parsed = ReviewClipping.apply(FindingsParser.parse(completion), built, reconcile);
-        ReviewResult result = reconcile == null
-                ? parsed
-                : ReconcileSteps.dropAnchorCollisions(parsed, reconcile.verdicts());
+        ReviewResult result = NewFindingScope.bound(reconcile == null ? parsed
+                : ReconcileSteps.dropAnchorCollisions(parsed, reconcile.verdicts()), material.interHead());
 
-        // Persist-then-emit (finding M2): marking first makes the paid call
-        // unrepeatable; the serialized result keeps redelivery re-emittable
-        // when a crash lands between the mark and the emit.
+        // Persist-then-emit (finding M2): marking first makes the paid call unrepeatable; the serialized (bounded)
+        // result keeps redelivery re-emittable when a crash lands between the mark and the emit.
         idempotency.markPosted(command.reviewId(), command.commit(), LLM_KEY, writeResult(result));
         results.emit(reconcile == null
                 ? new ReviewGenerated(command.reviewId(), command.prId(), command.commit(), result)

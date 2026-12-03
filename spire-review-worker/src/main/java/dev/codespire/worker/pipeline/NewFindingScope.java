@@ -1,0 +1,142 @@
+package dev.codespire.worker.pipeline;
+
+import dev.codespire.contract.review.Finding;
+import dev.codespire.contract.review.ReviewResult;
+import dev.codespire.contract.review.Severity;
+import dev.codespire.contract.scm.DiffLine;
+import dev.codespire.contract.scm.FilePatch;
+import dev.codespire.contract.scm.Hunk;
+import dev.codespire.contract.scm.LineType;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+
+/**
+ * The re-review scope bound (review quality increment 3, design §3): on a review after an earlier posted one, a new
+ * finding must sit on a line changed since the last reviewed head, unless it is MAJOR or above. Both review paths call
+ * {@link #bound} after parsing, so the posted review, the stored result and a redelivery all see the same findings.
+ * A dropped finding is counted in the summary; an unreachable prior head bounds nothing and says so.
+ */
+final class NewFindingScope {
+
+    /** A file whose changed lines are unknown (binary or too large): every line of it is in scope. */
+    static final Set<Integer> WHOLE_FILE = Set.of(-1);
+
+    private NewFindingScope() {
+    }
+
+    /** The result with out-of-scope findings below MAJOR removed, and a note in the summary when it matters. */
+    static ReviewResult bound(ReviewResult result, InterHeadDiff diff) {
+        return switch (diff) {
+            case InterHeadDiff.NotBounded ignored -> result;
+            case InterHeadDiff.Unreachable unreachable -> unbounded(result, unreachable.priorHead());
+            case InterHeadDiff.SameHead same -> keepOnly(result, Map.of(), "this head was reviewed before (`"
+                    + shortSha(same.priorHead()) + "`)");
+            case InterHeadDiff.Changed changed -> keepOnly(result, changed.newLines(), "they are on lines not changed "
+                    + "since the previously reviewed head `" + shortSha(changed.priorHead()) + "`");
+        };
+    }
+
+    /** Fails open: every finding stays. The note is written only when a finding below MAJOR could have been dropped. */
+    private static ReviewResult unbounded(ReviewResult result, String priorHead) {
+        if (result.degraded() || result.findings().stream().allMatch(f -> atLeastMajor(f.severity()))) {
+            return result;
+        }
+        return result.withSummary(summaryOf(result) + "\n\n> **Note:** the previously reviewed head `"
+                + shortSha(priorHead) + "` could not be compared, so new findings were not limited to lines changed "
+                + "since it.");
+    }
+
+    private static ReviewResult keepOnly(
+ReviewResult result, Map<String, Set<Integer>> changed, String why) {
+        if (result.degraded() || result.findings().isEmpty()) {
+            return result;
+        }
+        List<Finding> kept = result.findings().stream()
+                .filter(f -> atLeastMajor(f.severity()) || inScope(f, changed))
+                .toList();
+        int dropped = result.findings().size() - kept.size();
+        if (dropped == 0) {
+            return result;
+        }
+        String note = "\n\n> **Note:** " + dropped + (dropped == 1 ? " new finding" : " new findings")
+                + " below Major " + (dropped == 1 ? "was" : "were") + " not posted: " + why + ".";
+        return result.withFindings(kept).withSummary(summaryOf(result) + note);
+    }
+
+    /** MAJOR and above may be new anywhere: a real bug found late is still worth a round. */
+    static boolean atLeastMajor(Severity severity) {
+        return severity == Severity.BLOCKER || severity == Severity.MAJOR;
+    }
+
+    /** True when any line of the finding's range is a changed line of its file. */
+    static boolean inScope(Finding finding, Map<String, Set<Integer>> changed) {
+        Set<Integer> lines = changed.get(finding.path());
+        if (lines == null) {
+            return false;
+        }
+        if (lines == WHOLE_FILE) {
+            return true;
+        }
+        int end = Math.max(finding.range().startLine(), finding.range().endLine());
+        for (int line = finding.range().startLine(); line <= end; line++) {
+            if (lines.contains(line)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The new-side lines each file changed: its added lines, and where lines were only removed, the line that now
+     * stands at that place (the next line, or the last one at the end of a hunk). Context lines are not changes.
+     */
+    static Map<String, Set<Integer>> changedNewLines(List<FilePatch> patches) {
+        Map<String, Set<Integer>> changed = new HashMap<>();
+        for (FilePatch patch : patches) {
+            if (patch.newPath() == null) {
+                continue; // a deleted file: no finding can sit on it
+            }
+            if (patch.binary() || patch.tooLarge() || patch.hunks() == null) {
+                changed.put(patch.newPath(), WHOLE_FILE);
+                continue;
+            }
+            Set<Integer> lines = new TreeSet<>();
+            for (Hunk hunk : patch.hunks()) {
+                addHunk(hunk, lines);
+            }
+            changed.put(patch.newPath(), lines);
+        }
+        return changed;
+    }
+
+    private static void addHunk(Hunk hunk, Set<Integer> lines) {
+        boolean afterRemoval = false;
+        Integer lastNew = null;
+        for (DiffLine line : hunk.lines()) {
+            if (line.type() == LineType.REMOVED) {
+                afterRemoval = true;
+                continue;
+            }
+            if (line.type() == LineType.ADDED || afterRemoval) {
+                lines.add(line.newLine());
+            }
+            afterRemoval = false;
+            lastNew = line.newLine();
+        }
+        if (afterRemoval && lastNew != null) {
+            lines.add(lastNew); // removed at the end of the hunk: the line before the removal marks the place
+        }
+    }
+
+    private static String summaryOf(ReviewResult result) {
+        return result.summary() == null ? "" : result.summary();
+    }
+
+    private static String shortSha(String sha) {
+        return sha.length() > 7 ? sha.substring(0, 7) : sha;
+    }
+}

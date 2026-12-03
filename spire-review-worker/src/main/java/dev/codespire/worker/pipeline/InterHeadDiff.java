@@ -1,0 +1,67 @@
+package dev.codespire.worker.pipeline;
+
+import dev.codespire.contract.command.ActionCommand.GenerateReview;
+import dev.codespire.contract.port.DiffSource;
+import dev.codespire.diff.UnifiedDiffParser;
+import org.jboss.logging.Logger;
+
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * What changed between the last reviewed head and this one, for the re-review scope bound (review quality increment
+ * 3, design §3). It is fetched on its own, apart from reconcile: a review with no open prior findings never
+ * reconciles, and that is the round that widens. Unlike {@link ReconcileSteps#compareOrNull}, it tells a blank
+ * compare (nothing changed) from a failed one (the prior head is gone), because the bound treats them oppositely.
+ */
+sealed interface InterHeadDiff {
+
+    Logger LOG = Logger.getLogger(InterHeadDiff.class);
+
+    /** No earlier reviewed head: a first review, never bounded. */
+    record NotBounded() implements InterHeadDiff {
+    }
+
+    /** The head was reviewed before (a Re-run): nothing changed, so only MAJOR and above may be new. */
+    record SameHead(String priorHead) implements InterHeadDiff {
+    }
+
+    /** The prior head could not be compared (a force push, a rebase, a provider fault): the bound fails open. */
+    record Unreachable(String priorHead) implements InterHeadDiff {
+    }
+
+    /** The new-side lines changed since the prior head, per new path; {@link NewFindingScope#WHOLE_FILE} = all. */
+    record Changed(String priorHead, Map<String, Set<Integer>> newLines) implements InterHeadDiff {
+    }
+
+    /** The API path's inter-head diff: from the prior run's head (null on a first review) to the command's head. */
+    static InterHeadDiff forReview(DiffSource source, GenerateReview command) {
+        return fetch(source, new ReconcileSteps.ReviewAt(command.repo(), command.prId(), command.commit()),
+                command.priorRun() == null ? null : command.priorRun().headCommit());
+    }
+
+    /** Never throws: every failure to compare is {@link Unreachable}. */
+    static InterHeadDiff fetch(DiffSource source, ReconcileSteps.ReviewAt at, String priorHead) {
+        if (priorHead == null || priorHead.isBlank()) {
+            return new NotBounded();
+        }
+        if (Commits.matches(priorHead, at.commit())) {
+            return new SameHead(priorHead);
+        }
+        String compare;
+        try {
+            compare = source.fetchCompareDiff(at.repo(), priorHead, at.commit());
+        } catch (RuntimeException e) {
+            LOG.infof("compare %s..%s unavailable for the scope bound (%s): not bounding", priorHead, at.commit(),
+                    e.getMessage());
+            return new Unreachable(priorHead);
+        }
+        if (compare == null) {
+            return new Unreachable(priorHead);
+        }
+        if (compare.isBlank()) {
+            return new SameHead(priorHead);
+        }
+        return new Changed(priorHead, NewFindingScope.changedNewLines(UnifiedDiffParser.parse(compare)));
+    }
+}
