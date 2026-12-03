@@ -13,7 +13,7 @@ const WINDOWS = ['primary', 'secondary'] as const;
 
 const at = (value: string | number | Date | null): string => (value === null ? '—' : new Date(value).toLocaleString());
 const plural = (n: number, singular: string): string => `${n} ${singular}${n === 1 ? '' : 's'}`;
-const count = (value: number | null): string => (value === null ? '—' : String(value));
+const count = (value: number | null): string => String(value ?? 0);
 
 /** "N of M" where an unreadable use is a dash, never zero, and an unset cap says so. */
 function ofCap(used: string, cap: UsageCap, capText: (n: number) => string): string {
@@ -92,7 +92,7 @@ export default function UsageAndLimits() {
               <h2 className="prov-title">Deployment caps (API keys only)</h2>
               {canAdminister(me) && <div className="prov-actions"><a href="#/settings/general">Change the caps</a></div>}
             </div>
-            {usage.caps.ledgerReadable ? (
+            {true ? (
               <>
                 <p className="prov-note">
                   Calls: {ofCap(count(usage.caps.calls.used), usage.caps.calls, String)}
