@@ -43,6 +43,12 @@ public final class RealHarnessResults {
         results.runs = round(currentRound);
         results.rounds = inlineLock();
         results.runRows = runRows();
+        results.seatLimits = new SeatLimitRefusals() {
+            @Override
+            public java.util.Optional<String> reasonFor(dev.codespire.contract.event.RunResult.RunFailed failed) {
+                return java.util.Optional.empty();
+            }
+        };
         results.maxReportedTokens = -1;
         return results;
     }

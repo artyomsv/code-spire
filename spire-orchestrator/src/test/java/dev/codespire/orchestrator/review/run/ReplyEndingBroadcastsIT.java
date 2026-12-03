@@ -239,6 +239,12 @@ class ReplyEndingBroadcastsIT {
         results.projection = projection;
         results.answering = marks;
         results.timeline = timeline;
+        results.seatLimits = new SeatLimitRefusals() {
+            @Override
+            public Optional<String> reasonFor(RunResult.RunFailed failed) {
+                return Optional.empty();
+            }
+        };
         results.runRows = new FactoryRunProjection() {
             @Override
             public Optional<String> harnessOf(String runId) {

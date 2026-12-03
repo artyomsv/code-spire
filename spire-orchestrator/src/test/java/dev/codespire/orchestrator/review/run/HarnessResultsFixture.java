@@ -53,6 +53,9 @@ final class HarnessResultsFixture {
 
     Optional<String> reviewerCredential = Optional.of("TEST-packed-scm");
 
+    /** What a run that died on a seat's limit is refused with; empty is the generic failure. */
+    Optional<String> seatLimit = Optional.empty();
+
     final List<String> steps = new ArrayList<>();
 
     final List<IntegrationEvent> outcomes = new ArrayList<>();
@@ -87,6 +90,12 @@ final class HarnessResultsFixture {
             @Override public Optional<String> harnessOf(String runId) { return Optional.of("TEST-harness"); }
             @Override public Optional<String> paidByOf(String runId) { return Optional.of("API_KEY"); }
             @Override protected void push(String runId) { /* nothing: no live feed from a unit test */ }
+        };
+        results.seatLimits = new SeatLimitRefusals() {
+            @Override
+            public Optional<String> reasonFor(RunResult.RunFailed failed) {
+                return seatLimit;
+            }
         };
         results.maxReportedTokens = -1;
         results.credentials = credentials();

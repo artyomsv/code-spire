@@ -157,6 +157,25 @@ class HarnessReviewResultsTest {
     }
 
     @Test
+    void aLimitedSeatRefusesTheReviewWithTheTime() {
+        fixture.seatLimit = Optional.of("the Codex seat TEST-seat-1 reached its usage limit.");
+        fixture.results().accept(failed("CREDENTIAL_RATE_LIMITED"), ROUND_ONE);
+
+        assertEquals(List.of(REVIEW_ID + "@" + HEAD
+                + ": TEST-harness: the Codex seat TEST-seat-1 reached its usage limit."), fixture.refusals);
+        assertTrue(fixture.outcomes.isEmpty(), "never a ReviewFailed: " + fixture.outcomes);
+    }
+
+    @Test
+    void aLimitedKeyStillFailsTheReview() {
+        fixture.results().accept(failed("CREDENTIAL_RATE_LIMITED"), ROUND_ONE);
+
+        ReviewFailed failure = assertInstanceOf(ReviewFailed.class, fixture.outcomes.getFirst());
+        assertTrue(failure.error().contains("Harness review run failed: CREDENTIAL_RATE_LIMITED"), failure.error());
+        assertTrue(fixture.refusals.isEmpty(), fixture.refusals.toString());
+    }
+
+    @Test
     void anotherBadCommandStaysAFailure() {
         fixture.results().accept(failed("BAD_COMMAND", "IllegalStateException: something_else"), ROUND_ONE);
 
