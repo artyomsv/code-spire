@@ -83,10 +83,12 @@ class RunCredentialSeatRestTest {
         feedback.projection = projection;
         feedback.pool = pool;
         // The claim is a database transaction, proven in SeatRestOncePerRunTest; here it hands straight to the fake pool.
+        // Named apart: inside the subclass, `pool` would be SeatRestClaims' own (null) field.
+        FakePool fakePool = pool;
         feedback.rests = new SeatRestClaims() {
             @Override
             public boolean restOnce(String runId, UUID seat, Instant until) {
-                return pool.markRateLimitedKeepingLonger(seat, until);
+                return fakePool.markRateLimitedKeepingLonger(seat, until);
             }
         };
         return feedback;
