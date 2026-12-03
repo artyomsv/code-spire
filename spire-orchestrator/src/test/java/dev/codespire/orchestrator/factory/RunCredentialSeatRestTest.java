@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.factory;
 
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.orchestrator.factory.RunResultSagaFixture.RecordingProjection;
+import jakarta.enterprise.inject.Vetoed;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -26,7 +27,8 @@ class RunCredentialSeatRestTest {
     private static final UUID SEAT = UUID.fromString("00000000-0000-4000-8000-0000000000b1");
     private static final Instant OBSERVED = Instant.now().plus(Duration.ofMinutes(1));
 
-    /** Every pool method the feedback reaches is overridden: a missed one opens a real database. */
+    /** Every pool method the feedback reaches is overridden: a missed one opens a real database. Vetoed: a subclass of a bean is a second bean. */
+    @Vetoed
     private static final class FakePool extends HarnessCredentialPool {
         String authMode = "SUBSCRIPTION";
         boolean failOnRecord;
