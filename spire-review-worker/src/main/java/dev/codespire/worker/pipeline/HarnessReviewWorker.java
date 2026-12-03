@@ -199,7 +199,7 @@ public class HarnessReviewWorker {
             return outcome(command, scope.bound(command, parsed), List.of());
         }
         List<FindingVerdict> verdicts = verdicts(command);
-        return outcome(command, ReconcileSteps.dropAnchorCollisions(parsed, verdicts), verdicts);
+        return outcome(command, scope.bound(command, ReconcileSteps.dropAnchorCollisions(parsed, verdicts)), verdicts);
     }
 
     /**

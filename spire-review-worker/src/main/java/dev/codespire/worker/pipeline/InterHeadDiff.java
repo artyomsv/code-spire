@@ -54,7 +54,7 @@ sealed interface InterHeadDiff {
         } catch (RuntimeException e) {
             LOG.infof("compare %s..%s unavailable for the scope bound (%s): not bounding", priorHead, at.commit(),
                     e.getMessage());
-            return new NotBounded();
+            return new Unreachable(priorHead);
         }
         if (compare == null) {
             return new Unreachable(priorHead);
