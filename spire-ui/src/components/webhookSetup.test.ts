@@ -11,6 +11,13 @@ describe('webhookSetupGuide', () => {
     );
   });
 
+  it('asks GitHub for a JSON body as its own step, with the value to copy', () => {
+    const steps = webhookSetupGuide('github')!.steps;
+    const contentType = steps.find((s) => s.values);
+    expect(contentType?.title).toMatch(/Content type/);
+    expect(contentType?.values).toEqual(['application/json']);
+  });
+
   it('returns GitLab merge-request + comments triggers', () => {
     const events = (webhookSetupGuide('gitlab')?.steps ?? []).flatMap((s) => s.events ?? []);
     expect(events).toEqual(expect.arrayContaining(['Merge request events', 'Comments']));

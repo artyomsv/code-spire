@@ -33,6 +33,9 @@ export default defineConfig({
       // login round-trip breaks. (proxy-address-forwarding does not fix it — Vite sends no
       // x-forwarded-host.)
       '/gw': { target: gateway, ws: true },
+      // SCM deliveries, as nginx routes them when packaged: the webhook dialog offers this origin's
+      // /webhooks URL, so it must reach the gateway here too. A forge must still be able to reach it.
+      '/webhooks': { target: gateway },
       // The assembled context is the WORKER's data (:34082) — it owns the blob and is the only
       // service that can address it. Its own prefix, so its session cookie (cookie-path=/wk) never
       // reaches the orchestrator or the gateway.

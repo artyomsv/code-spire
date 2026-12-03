@@ -7,7 +7,7 @@ import ActorPicker from '../ActorPicker';
 import RepositoryAccountsCell from './RepositoryAccountsCell';
 import { CopyableValue } from '../../render';
 import WebhookSecretReveal from './WebhookSecretReveal';
-import { webhookPath } from '../SettingsWebhookRepos';
+import { webhookPath } from '../webhookUrls';
 
 interface Props {
   repository: Repository;

@@ -1,6 +1,7 @@
 import { Check } from 'lucide-react';
 import type { WebhookEventKind } from '../api';
 import { webhookSetupGuide } from './webhookSetup';
+import { CopyButton } from '../render';
 
 interface Props {
   providerType: string;
@@ -38,6 +39,17 @@ export default function WebhookSetupChecklist({ providerType, eventKind, rotated
                   {step.events.map((event) => (
                     <span className="chip on" key={event}>
                       <Check size={10} aria-hidden="true" /> {event}
+                      <CopyButton text={event} title={`Copy “${event}”`} />
+                    </span>
+                  ))}
+                </div>
+              )}
+              {step.values && (
+                <div className="chips">
+                  {step.values.map((value) => (
+                    <span className="chip on mono" key={value}>
+                      {value}
+                      <CopyButton text={value} title={`Copy “${value}”`} />
                     </span>
                   ))}
                 </div>

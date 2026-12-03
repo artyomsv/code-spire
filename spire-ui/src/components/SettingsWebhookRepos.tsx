@@ -16,6 +16,8 @@ import IconButton from './IconButton';
 import ServingCell from './ServingCell';
 import Tooltip from './Tooltip';
 import WebhookSetupChecklist from './WebhookSetupChecklist';
+import WebhookUrlFields from './WebhookUrlFields';
+import { webhookPath } from './webhookUrls';
 import { useEditDeepLink } from '../hooks/useEditDeepLink';
 import { useServingAccounts } from '../hooks/useServingAccounts';
 import { invalidateLive } from '../liveCache';
@@ -30,11 +32,6 @@ const scopeLabel = (s: WebhookScope) => SCOPES.find((x) => x.value === s)?.label
 /** Cell types, hoisted: they close over nothing and were rebuilt for every cell of every row. */
 const CELL_SUB = { fontSize: 12, color: 'var(--text-2)' } as const;
 const CELL_TARGET = { fontSize: 12.5 } as const;
-
-/** The gateway path a delivery is routed on. Prefix with the public webhook base to build the payload URL. */
-export function webhookPath(w: Pick<WebhookRepoView, 'providerType' | 'webhookKey'>): string {
-  return `/webhooks/${w.providerType}/${w.webhookKey}`;
-}
 
 /** One array while nothing is read, so the deep link's effect does not re-run on every render. */
 const NO_HOOKS: WebhookRepoView[] = [];
@@ -277,7 +274,6 @@ function SecretRevealModal({
   rotated: boolean;
   onDone: () => void;
 }) {
-  const path = webhookPath(result.repo);
   return (
     <div className="modal-overlay">
       <div className="modal wide" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
@@ -288,11 +284,7 @@ function SecretRevealModal({
           </button>
         </div>
         <div className="modal-body scroll">
-          <CopyField
-            label="Payload URL (path)"
-            value={path}
-            hint="Prefix with your public webhook base (e.g. your Cloudflare tunnel URL)."
-          />
+          <WebhookUrlFields repo={result.repo} />
           <CopyField label="Secret" value={result.secret} hint="Copy it now — it won’t be shown again." />
 
           <WebhookSetupChecklist providerType={result.repo.providerType} eventKind={result.repo.eventKind} rotated={rotated} />

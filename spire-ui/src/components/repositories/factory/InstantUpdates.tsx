@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { createWebhookRepo, fetchWebhookRepos, type WebhookRepoSecret, type WebhookRepoView } from '../../../api';
 import type { Repository } from '../repositoriesApi';
 import type { WorkSource } from '../../work-items/workSourcesApi';
-import { webhookPath } from '../../SettingsWebhookRepos';
+import { webhookPath } from '../../webhookUrls';
 import WebhookSecretReveal from '../WebhookSecretReveal';
 
 interface Props {
