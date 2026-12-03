@@ -33,6 +33,43 @@ evidence would settle it**.
 
 ---
 
+## Seat limit detection and the Usage page (2026-12-02, PR #485, Part of #391)
+
+Seat limit detection is proven against fakes only. No real vendor answer was read.
+
+- **The claim:** a seat that reaches its vendor limit is detected, rests until the vendor's reset, and the next review
+  takes another seat. **Why nothing catches it:** every test feeds the model proxy, the parser and the pool a limit
+  the test wrote. **Evidence:** a real 429 on a seat, with the `spire-limit` line, the run's cause
+  `CREDENTIAL_RATE_LIMITED` and the seat's `rate_limited_until` read from the database.
+- **The claim:** the header names `x-codex-primary-used-percent`, `-window-minutes`, `-reset-after-seconds`,
+  `-reset-at`, the `secondary` set and `x-codex-credits-*` are what the vendor sends. **Why nothing catches it:** they
+  are recalled from the codex-cli source and were not measured. **Evidence:** the `spire-limit` pairs of one real
+  review on a seat (spec section 8, step 1).
+- **Unknown:** whether a seat limit is a 429 at all; whether it carries `retry-after`; whether Codex then exits with a
+  failure (the rule needs the agent to fail); whether a 200 carries `x-codex-*` (the usage bars need it); whether the
+  reset time is only in the body, which the proxy does not read.
+- **Assumed:** `x-codex-*-reset-at` is epoch seconds. If it is not, `SeatLimitReset` falls to `retry-after`, then to the
+  default 900 s, because a time outside now to now + 8 days is dropped.
+- **If the shape differs,** nothing breaks: the proxy records any numeric `x-codex-*` pair, an unknown name is shown
+  raw on the Usage page, and a limit that is not a 429 changes nothing from before.
+- **The claim:** the proxy counts a 429 from its limit line, and the dedup baseline is the last line written (a 429
+  included). **Why nothing catches it:** proven by tests that write the line. **Evidence:** a real 429 through
+  `spire-model-proxy`, then the run worker's report. An old proxy image under a new worker counts no 429.
+- **The claim:** an API key's 429 changes nothing (operator decision B), and an unproxied unit reports nothing.
+  **Why nothing catches it:** by design; proven by tests only. **Evidence:** none is wanted until a key is rested.
+- **The claim:** `/api/usage` reads quickly and the page matches the ledger. **Why nothing catches it:** CI holds a few
+  rows; a failed seat-list read is a 500, never an empty list, and no live read has failed. **Evidence:** `/usage` on a
+  deployment with thousands of charges.
+- **The claim:** a rested seat lifts itself and `SEATS_RESTING` clears. **Why nothing catches it:** the clock is the
+  database's and CI does not wait. **Evidence:** spec section 8, steps 3 and 4.
+
+**Live checks, in order (spec section 8, steps 1 to 5):** (1) run one seat review, read the model proxy log, write down
+the real `spire-limit` pairs of a 200; (2) open `/usage`, the seat shows its window or "—"; (3) rest the only seat,
+start a review, it is refused with the time and `SEATS_RESTING` shows; (4) with two seats, rest one, a review runs on
+the other; (5) on the first real 429 record its status, pairs and Codex's exit here, and fix the names in
+`SeatLimitReset`. Until step 5, this entry stands. Narrowed:
+`techdebt/spire-orchestrator/4-2-no-harness-reports-a-rate-limit-so-the-pool-only-heals-by-hand.md`.
+
 ## Server pages (2026-12-02)
 
 - **The claim:** a page of 50 reads fast over a real table. **Why nothing catches it:** CI holds a few dozen rows, and

@@ -217,6 +217,15 @@ is written atomically with queueing. Unmapped legacy rows remain readable but ca
 > (which names these types) and [SECURITY.md](SECURITY.md). Status: **for review** — §7 lists the open
 > decisions I want your call on.
 
+## Seat limits (orchestrator V126)
+
+V126 (PR #485) replaces the `factory_run_failure_cause_closed` CHECK with the V103 set plus
+`CREDENTIAL_RATE_LIMITED`, and adds two nullable columns to `harness_credential`: `usage_observed_at` (timestamptz)
+and `usage_numbers` (jsonb). They hold a pool member's last reported vendor usage as plain text: a name-to-number map
+of at most 16 entries (percentages and times), no source and no secret. Only the last report is kept, a report older
+than the stored one is refused (newer wins), and deleting the member erases both with its secret. The Usage page reads
+them; they are not part of any key or sign-in file.
+
 ## 1. Two layers of data
 
 | Layer | What | Where it lives |

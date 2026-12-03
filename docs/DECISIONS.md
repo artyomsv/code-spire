@@ -188,6 +188,8 @@ Claude Code reviews on an API key (the "Step 3b" part below), is on PR #404; its
 (docs/factory/HARNESS-REVIEWS-3B-ACCEPTANCE.md). Supersedes ADR-018's rule for a review that runs on a harness: such a review's call is not
 brokered to the review worker as an `LlmCredential`; it runs as a factory run.
 
+**Amended 2026-12-02 (PR #485, seat limits).** A seat that reaches its vendor limit rests until the vendor's reset; an API key that answers 429 is not rested (operator decision B). When every seat rests, a harness review is refused with the reset time and never falls back to a key. See docs/CONTRACT.md and docs/superpowers/specs/2026-12-02-seat-limits-and-usage-view-design.md.
+
 **Context.** The operator wants a repository to be able to review with an agent harness (Codex on an API key or a
 ChatGPT seat) instead of one API call: the agent can read the repository, and a seat costs nothing per token. The
 design is [the harness reviews specification](superpowers/specs/2026-10-30-harness-reviews-design.md) ("Final

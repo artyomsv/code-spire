@@ -330,6 +330,14 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   of a total, a cap or a budget. Real spend is yellow above $5, orange above $20, red above $50 (`costDisplay.ts`). A
   review run reads its spend from its review's charge (`RunSpendReader.CHARGES_OF_RUN`) (docs/UNVERIFIED.md).
 
+- **Seat limits and the Usage page** (PR #485, branch `feat/seat-limits-usage`, V126; built and proven in CI, not live-proven). A seat that
+  answers a vendor limit rests until the vendor's reset; a review with no seat free is refused with the time
+  (`subscription_resting`) and never uses an API key, and the review whose run hit the limit is `refused`. The model
+  proxy writes a `spire-limit` line, the run worker reports `RunCredentialObserved` and the cause
+  `CREDENTIAL_RATE_LIMITED`, and the pool stores each member's last numbers. An API key's 429 is not rested. The page
+  `/usage` shows caps (API keys only), spending and each seat's usage. The `x-codex-*` header names are recalled from
+  codex-cli, not measured, and nothing is known live about a seat's 429 (docs/UNVERIFIED.md, "Seat limit detection").
+
 **Limits that remain:**
 
 - **The model catalog and the provider/model split are on branch `feat/ai-catalog` (PR #442), not on master.**
