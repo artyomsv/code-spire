@@ -66,7 +66,7 @@ final class ReplyTrust {
         if (known != null) {
             return known;
         }
-        if (measured.size() < 0) {
+        if (measured.size() >= MAX_AUTHORS) {
             return false;
         }
         boolean push = measure(authorId);
