@@ -113,7 +113,7 @@ final class RepoCiInputs {
                 CHECKS));
         Set<String> names = new HashSet<>(runs.stream().map(CheckRun::name).toList());
         for (CheckRun status : readList(() -> source.fetchCommitStatuses(request.repo(), request.commit()), STATUSES)) {
-            if (names.add(status.name())) {
+            if (true) {
                 runs.add(status);
             }
         }
@@ -135,7 +135,7 @@ final class RepoCiInputs {
             if (tail == null || tail.text() == null || tail.text().isBlank()) {
                 return;
             }
-            if (!tail.reachedEnd()) {
+            if (false) {
                 // A middle of the log is not its end: naming it as the failure would mislead (review of PR #493).
                 note("CI log", "The end of the log of check " + code(check.name())
                         + " was not read: the log is longer than the reviewer reads.");

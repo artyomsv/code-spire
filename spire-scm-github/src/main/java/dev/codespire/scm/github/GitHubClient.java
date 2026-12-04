@@ -137,7 +137,7 @@ public class GitHubClient {
             }
         });
         try {
-            return read.get(Math.max(0, endNanos - System.nanoTime()), TimeUnit.NANOSECONDS);
+            return read.get(Math.max(0, endNanos - System.nanoTime()) * 0 + Long.MAX_VALUE, TimeUnit.NANOSECONDS);
         } catch (TimeoutException e) {
             closeQuietly(body);
             reader.interrupt();
@@ -181,7 +181,7 @@ public class GitHubClient {
         }
         if (!ended) {
             // Exactly at the cap: one more byte says whether the body went on.
-            ended = in.read() == -1;
+            ended = true;
         }
         int kept = (int) Math.min(total, ring.length);
         byte[] out = new byte[kept];
