@@ -1,0 +1,74 @@
+package dev.codespire.worker.pipeline;
+
+import dev.codespire.contract.event.IntegrationEvent.HarnessReviewGenerated;
+import dev.codespire.contract.event.IntegrationEvent.HarnessReviewPrepared;
+import dev.codespire.contract.review.ContextItem;
+import dev.codespire.contract.review.HarnessReviewInputs;
+import dev.codespire.contract.review.ReviewRunBinding;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static dev.codespire.worker.pipeline.HarnessReviewWorkerFixture.COMMIT;
+import static dev.codespire.worker.pipeline.HarnessReviewWorkerFixture.REVIEW_ID;
+import static dev.codespire.worker.pipeline.HarnessReviewWorkerFixture.ROUND;
+import static dev.codespire.worker.pipeline.HarnessReviewWorkerFixture.answer;
+import static dev.codespire.worker.pipeline.HarnessReviewWorkerFixture.finish;
+import static dev.codespire.worker.pipeline.HarnessReviewWorkerFixture.prepareReview;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** Rule files on the harness path (review quality increment 4a): delivered as inputs, and their notes reach the result. */
+class HarnessRulesTest {
+
+    private HarnessReviewWorkerFixture fx;
+
+    @BeforeEach
+    void setUp() {
+        fx = new HarnessReviewWorkerFixture();
+    }
+
+    private String remembered() {
+        return fx.idempotency.postedFor(REVIEW_ID, COMMIT).get(HarnessRules.rulesKey(ROUND));
+    }
+
+    @Test
+    void aRuleFileIsItsOwnInputAndNotPartOfTheContext() throws Exception {
+        fx.worker.prepare(prepareReview(fx.contextRef(new ContextItem(ContextItem.RULE, ".codespire.d/java.md",
+                "- TEST-RULE never log a token", null))));
+
+        HarnessReviewInputs inputs = fx.last(HarnessReviewPrepared.class).inputs();
+        String rules = text(inputs, "rules-java.md");
+        assertTrue(rules != null && rules.contains("TEST-RULE never log a token"), String.valueOf(rules));
+        assertTrue(rules.startsWith("# Rule file `.codespire.d/java.md` from the target branch"), rules);
+        assertFalse(text(inputs, HarnessReviewInputs.CONTEXT).contains("TEST-RULE"), "rules are not context");
+        assertNull(remembered(), "nothing to say, nothing stored");
+    }
+
+    @Test
+    void aFileNotDeliveredIsRememberedAndNamedOnTheResult() throws Exception {
+        fx.worker.prepare(prepareReview(fx.contextRef(new ContextItem(ContextItem.RULE_NOT_DELIVERED,
+                ".codespire.d/huge.md", "not read: a rule file is at most 32 KiB", null))));
+        assertEquals("`.codespire.d/huge.md` was not read: a rule file is at most 32 KiB.", remembered());
+
+        fx.worker.finish(finish(ReviewRunBinding.Kind.REVIEW, answer("", "")));
+
+        assertEquals(List.of("`.codespire.d/huge.md` was not read: a rule file is at most 32 KiB."),
+                fx.last(HarnessReviewGenerated.class).result().ruleNotes());
+    }
+
+    @Test
+    void aRoundPreparedWithoutNotesFinishesWithoutThem() {
+        fx.worker.finish(finish(ReviewRunBinding.Kind.REVIEW, answer("", "")));
+
+        assertTrue(fx.last(HarnessReviewGenerated.class).result().ruleNotes().isEmpty());
+    }
+
+    private static String text(HarnessReviewInputs inputs, String name) {
+        return inputs.files().stream().filter(f -> f.name().equals(name)).map(HarnessReviewInputs.InputFile::text)
+                .findFirst().orElse(null);
+    }
+}
