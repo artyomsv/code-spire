@@ -74,8 +74,43 @@ class GitLabReconciliationTest {
     @Test
     void aCompareWithATooLargeFileIsNoCompare() {
         stubCompare("""
-                {"diffs":[{"old_path":"src/A.java","new_path":"src/A.java","diff":"@@ -1 +1 @@\n-x\n+y\n"},
+                {"diffs":[{"old_path":"src/A.java","new_path":"src/A.java","diff":"@@ -1 +1 @@\\n-x\\n+y\\n"},
                           {"old_path":"src/Big.java","new_path":"src/Big.java","too_large":true,"diff":""}]}""");
+        assertNull(new GitLabDiffSource(client).fetchCompareDiff(repo, "aaa", "bbb"));
+    }
+
+    /** GitLab before 18.4 sends no flag: an oversized patch is just an empty diff on a changed file. */
+    @Test
+    void anUnflaggedEmptyDiffOnAChangedFileIsNoCompare() {
+        stubCompare("""
+                {"diffs":[{"old_path":"src/A.java","new_path":"src/A.java","diff":"@@ -1 +1 @@\\n-x\\n+y\\n"},
+                          {"old_path":"src/Big.java","new_path":"src/Big.java","diff":""}]}""");
+        assertNull(new GitLabDiffSource(client).fetchCompareDiff(repo, "aaa", "bbb"));
+    }
+
+    /** A pure rename and a deletion carry no lines, so their empty diffs leave the compare complete. */
+    @Test
+    void aPureRenameAndADeletionWithEmptyDiffsStillCompare() {
+        stubCompare("""
+                {"diffs":[{"old_path":"src/Old.java","new_path":"src/New.java","renamed_file":true,"diff":""},
+                          {"old_path":"src/Gone.java","new_path":"src/Gone.java","deleted_file":true,"diff":""}]}""");
+        assertEquals(2, UnifiedDiffParser.parse(new GitLabDiffSource(client).fetchCompareDiff(repo, "aaa", "bbb"))
+                .size());
+    }
+
+    /** A flagged rename with an empty diff was left out, not merely renamed. */
+    @Test
+    void aTooLargeRenameIsNoCompare() {
+        stubCompare("""
+                {"diffs":[{"old_path":"src/Old.java","new_path":"src/New.java","renamed_file":true,"too_large":true,
+                           "diff":""}]}""");
+        assertNull(new GitLabDiffSource(client).fetchCompareDiff(repo, "aaa", "bbb"));
+    }
+
+    @Test
+    void aCompareWithNoDiffListIsNoCompare() {
+        stubCompare("""
+                {"commits":[]}""");
         assertNull(new GitLabDiffSource(client).fetchCompareDiff(repo, "aaa", "bbb"));
     }
 
@@ -99,7 +134,7 @@ class GitLabReconciliationTest {
     void aCollapsedFileWithItsDiffStillCompares() {
         stubCompare("""
                 {"diffs":[{"old_path":"src/A.java","new_path":"src/A.java","collapsed":true,
-                           "diff":"@@ -1 +1 @@\n-x\n+y\n"}]}""");
+                           "diff":"@@ -1 +1 @@\\n-x\\n+y\\n"}]}""");
         assertEquals(1, UnifiedDiffParser.parse(new GitLabDiffSource(client).fetchCompareDiff(repo, "aaa", "bbb"))
                 .size());
     }

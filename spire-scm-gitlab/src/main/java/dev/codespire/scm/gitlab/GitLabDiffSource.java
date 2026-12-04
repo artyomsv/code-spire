@@ -124,21 +124,30 @@ public class GitLabDiffSource implements DiffSource, IdentitySource {
     }
 
     /**
-     * A compare that timed out lists only some files, and a too-large or collapsed file comes with an empty
-     * {@code diff} (GitLab's documented compare attributes). Read as text, either looks like "this did not change",
-     * which would let a re-review drop real findings and reconcile miss a fix. So an incomplete compare is no compare.
+     * A compare that timed out lists only some files, and a file GitLab left out comes with an empty {@code diff}:
+     * flagged {@code too_large} or {@code collapsed} from GitLab 18.4, unflagged before it (17.x prunes an oversized
+     * patch to an empty string). Read as text, any of these looks like "this did not change", which would let a
+     * re-review drop real findings and reconcile miss a fix. So an incomplete compare is no compare. Only a pure
+     * rename or a deletion may have an empty diff and still be complete.
      */
     static boolean isIncomplete(JsonNode compare) {
-        if (compare.path("compare_timeout").asBoolean(false)) {
+        if (compare.path("compare_timeout").asBoolean(false) || !compare.path("diffs").isArray()) {
             return true;
         }
         for (JsonNode change : compare.path("diffs")) {
-            boolean omitted = change.path("too_large").asBoolean(false) || change.path("collapsed").asBoolean(false);
-            if (omitted && change.path("diff").asText("").isEmpty()) {
+            if (change.path("diff").asText("").isEmpty() && isOmitted(change)) {
                 return true;
             }
         }
         return false;
+    }
+
+    /** An empty diff means left out, unless the entry is unflagged and needs no lines: a pure rename or a deletion. */
+    private static boolean isOmitted(JsonNode change) {
+        boolean isFlagged = change.path("too_large").asBoolean(false) || change.path("collapsed").asBoolean(false);
+        boolean needsNoLines = change.path("renamed_file").asBoolean(false)
+                || change.path("deleted_file").asBoolean(false);
+        return isFlagged || !needsNoLines;
     }
 
     /**
