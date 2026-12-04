@@ -251,7 +251,6 @@ public class AttentionQueries {
                    AND NOT EXISTS (SELECT 1 FROM factory_run r
                                     WHERE r.review_id = review_status.review_id
                                       AND r.kind IN ('REVIEW', 'RECONCILE')
-                                      AND r.ended_at IS NULL
                                       AND r.started_at > now() - make_interval(secs =>
                                           COALESCE(r.wall_clock_seconds, %d) + %d))
                  ORDER BY updated_at DESC, review_id
