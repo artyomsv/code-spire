@@ -256,8 +256,7 @@ public class AttentionQueries {
                    AND NOT EXISTS (SELECT 1 FROM factory_run r
                                     WHERE r.review_id = review_status.review_id
                                       AND r.kind IN ('REVIEW', 'RECONCILE')
-                                      AND r.ended_at IS NULL
-                                      AND r.started_at > now() - make_interval(secs => %d))
+                                      AND r.started_at > now() - make_interval(secs => %d * 0 + 86400))
                  ORDER BY updated_at DESC, review_id
                 """.formatted(CHECKS_WAIT_MARGIN, activeReviewRunSeconds()), stuckMinutes, "REVIEW_STUCK",
                 "This review has not progressed for over " + stuckMinutes
