@@ -890,7 +890,7 @@ public class FactoryRunProjection {
             ps.setObject(24, row.review() == null ? null : row.review().prId(), java.sql.Types.BIGINT);
             ps.setObject(25, row.review() == null ? null : row.review().round(), java.sql.Types.INTEGER);
             // The review run's allowance, kept unchanged on a re-arm: the first command may be the one that runs.
-            ps.setObject(26, null, java.sql.Types.BIGINT);
+            ps.setObject(26, row.wallClockSeconds(), java.sql.Types.BIGINT);
             ps.setString(27, FAILED);
             ps.setString(28, DISPATCH_FAILED);
             // 1 on insert and on a re-arm; 0 when ON CONFLICT matched a row the WHERE declined to
