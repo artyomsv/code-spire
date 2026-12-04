@@ -830,7 +830,7 @@ public class FactoryRunProjection {
                    SET status = EXCLUDED.status, failure_cause = NULL, failure_detail = NULL,
                        ended_at = NULL, harness_credential_id = NULL,
                        task_summary = EXCLUDED.task_summary,
-                       wall_clock_seconds = GREATEST(factory_run.wall_clock_seconds, EXCLUDED.wall_clock_seconds)
+                       wall_clock_seconds = EXCLUDED.wall_clock_seconds
                  WHERE factory_run.status = ?
                    -- How the run pays is part of what it IS: a retry that pays another way is a
                    -- different request, refused like any other differing component.
