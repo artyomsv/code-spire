@@ -12,6 +12,7 @@ import dev.codespire.contract.review.ModelUsage;
 import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.review.ReviewRunBinding;
 import dev.codespire.contract.review.ReviewVerdict;
+import dev.codespire.contract.review.RuleFile;
 import dev.codespire.contract.scm.Author;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.contract.scm.ThreadLocation;
@@ -222,7 +223,8 @@ public sealed interface IntegrationEvent {
     record DiffFetched(String reviewId, long prId, String commit, int changedFiles,
                        List<String> languages, long sizeBytes, boolean truncated,
                        Set<String> references, String repoRules,
-                       CodeReferences codeReferences, List<LinkSource> linkSources) implements IntegrationEvent {
+                       CodeReferences codeReferences, List<LinkSource> linkSources,
+                       List<RuleFile> ruleFiles) implements IntegrationEvent {
 
         public DiffFetched {
             languages = languages == null ? null : List.copyOf(languages);
@@ -230,6 +232,25 @@ public sealed interface IntegrationEvent {
             codeReferences = codeReferences == null ? CodeReferences.empty() : codeReferences;
             linkSources = linkSources == null ? List.of()
                     : List.copyOf(linkSources.subList(0, Math.min(linkSources.size(), LinkSource.MAX_SOURCES)));
+            ruleFiles = ruleFiles == null ? List.of() : List.copyOf(ruleFiles);
+        }
+
+        // Without rule files — every construction site before increment 4a, and any replayed record.
+        public DiffFetched(String reviewId, long prId, String commit, int changedFiles,
+                           List<String> languages, long sizeBytes, boolean truncated,
+                           Set<String> references, String repoRules, CodeReferences codeReferences,
+                           List<LinkSource> linkSources) {
+            this(reviewId, prId, commit, changedFiles, languages, sizeBytes, truncated,
+                    references, repoRules, codeReferences, linkSources, List.of());
+        }
+
+        /**
+         * This event with the given rule files ({@code .codespire} plus the selected {@code .codespire.d/} files,
+         * read from the target branch); every other component is carried over.
+         */
+        public DiffFetched withRuleFiles(List<RuleFile> files) {
+            return new DiffFetched(reviewId, prId, commit, changedFiles, languages, sizeBytes, truncated,
+                    references, repoRules, codeReferences, linkSources, files);
         }
 
         // Without link sources — a same-repository pull request, and any replayed record.
@@ -243,7 +264,7 @@ public sealed interface IntegrationEvent {
         /** This event with the given link sources; every other component is carried over. */
         public DiffFetched withLinkSources(List<LinkSource> sources) {
             return new DiffFetched(reviewId, prId, commit, changedFiles, languages, sizeBytes, truncated,
-                    references, repoRules, codeReferences, sources);
+                    references, repoRules, codeReferences, sources, ruleFiles);
         }
 
         // Without code references — every existing construction site and any replayed record.

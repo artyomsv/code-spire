@@ -13,6 +13,7 @@ import dev.codespire.contract.review.PriorRun;
 import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.review.ReviewRunBinding;
 import dev.codespire.contract.review.ReviewVerdict;
+import dev.codespire.contract.review.RuleFile;
 import dev.codespire.contract.review.Severity;
 import dev.codespire.contract.scm.Author;
 import dev.codespire.contract.scm.RepoRef;
@@ -114,10 +115,32 @@ public sealed interface ActionCommand {
                          String contextCredential,
                          ScmType scmType,
                          String repoRules,
-                         CodeReferences codeReferences) implements ActionCommand {
+                         CodeReferences codeReferences,
+                         List<RuleFile> ruleFiles) implements ActionCommand {
 
         public GatherContext {
             codeReferences = codeReferences == null ? CodeReferences.empty() : codeReferences;
+            ruleFiles = ruleFiles == null ? List.of() : List.copyOf(ruleFiles);
+        }
+
+        // Without rule files — every construction site before increment 4a and any replayed record.
+        public GatherContext(String reviewId, RepoRef repo, long prId, String commit,
+                             Set<String> references,
+                             String contextCredential,
+                             ScmType scmType,
+                             String repoRules,
+                             CodeReferences codeReferences) {
+            this(reviewId, repo, prId, commit, references, contextCredential, scmType, repoRules, codeReferences,
+                    List.of());
+        }
+
+        /**
+         * This command with the given rule files ({@code .codespire} plus the selected {@code .codespire.d/} files,
+         * read from the target branch at diff-fetch); every other component is carried over.
+         */
+        public GatherContext withRuleFiles(List<RuleFile> files) {
+            return new GatherContext(reviewId, repo, prId, commit, references, contextCredential, scmType, repoRules,
+                    codeReferences, files);
         }
 
         // Without code references — every existing construction site and any replayed record.

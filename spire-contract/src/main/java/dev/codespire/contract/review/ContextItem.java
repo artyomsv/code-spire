@@ -16,4 +16,11 @@ public record ContextItem(String kind, String title, String body, String uri) {
      * every test asserted against its own copy of the string, so nothing could fail on the break.
      */
     public static final String CODE_SNIPPET = "CODE_SNIPPET";
+
+    /**
+     * A repository rule file from the target branch ({@link RuleFile}); the title is the file's name. Shared for the
+     * same reason as {@link #CODE_SNIPPET}: the rules provider emits it, and the prompt builder and the harness input
+     * files route it to the rules slot, away from the linked-issue context.
+     */
+    public static final String RULE = "RULE";
 }

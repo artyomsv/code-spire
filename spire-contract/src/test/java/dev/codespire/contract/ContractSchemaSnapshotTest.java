@@ -161,7 +161,9 @@ class ContractSchemaSnapshotTest {
                 dev.codespire.contract.work.WorkDraftBinding.class,dev.codespire.contract.work.WorkItemEvent.class,
                 dev.codespire.contract.work.WorkDraft.class,dev.codespire.contract.work.StepSummary.class,
                 dev.codespire.contract.work.WorkSteps.class,dev.codespire.contract.work.WorkSteps.StepResult.class,
-                dev.codespire.contract.review.ReviewRunBinding.class)) {
+                dev.codespire.contract.review.ReviewRunBinding.class,
+                // The rule files ride inside ContextRequested and as a list on DiffFetched/GatherContext (4a).
+                dev.codespire.contract.review.ContextRequest.class,dev.codespire.contract.review.RuleFile.class)) {
             lines.add("# "+nested.getSimpleName());
             lines.add(render(nested,nested.getSimpleName()));
             lines.add("");
