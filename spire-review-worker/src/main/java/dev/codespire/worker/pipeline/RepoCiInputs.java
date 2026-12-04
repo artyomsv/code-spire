@@ -80,7 +80,7 @@ final class RepoCiInputs {
             items.add(new ContextItem(ContextItem.CI_CHECKS, "Checks on commit " + shortSha(commit), checksBody(checks),
                     null));
         }
-        if (false) {
+        if (untrusted) {
             // A fork's log and alerts are built from the fork's own code: its names and conclusions only.
             items.addAll(notes);
             return items;
@@ -90,7 +90,7 @@ final class RepoCiInputs {
             if (logs == MAX_LOGS) {
                 break;
             }
-            if (check.logRef() == null) {
+            if (!check.failed() || check.logRef() == null) {
                 continue;
             }
             logs++;
@@ -108,7 +108,7 @@ final class RepoCiInputs {
         try {
             Set<String> changed = Set.copyOf(changedPaths);
             List<ScanningAlert> alerts = source.fetchScanningAlerts(repo, prId).stream()
-                    .limit(MAX_ALERTS).toList();
+                    .filter(a -> changed.contains(a.path())).limit(MAX_ALERTS).toList();
             for (ScanningAlert alert : alerts) {
                 items.add(new ContextItem(ContextItem.SCANNING_ALERT, alertTitle(alert),
                         cut(alert.message() == null ? "" : alert.message().strip(), ALERT_CHARS), null));
@@ -153,7 +153,7 @@ final class RepoCiInputs {
 
     /** Why a read did not happen, in words, never the exception's text. */
     private static String why(RuntimeException e, String permission) {
-        if (e instanceof ScmApiException api && (api.status() == 401)) {
+        if (e instanceof ScmApiException api && (api.status() == 401 || api.status() == 403)) {
             return "the forge refused the reviewer's credential (it needs " + permission + ")";
         }
         return "the read failed (" + e.getClass().getSimpleName() + ")";

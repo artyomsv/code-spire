@@ -323,7 +323,7 @@ public class ContextWorker {
                                           Set<String> expected) {
         return new ContextRequest(command.reviewId(), command.repo(), command.prId(), command.commit(),
                 references, expected, command.scmType(), command.repoRules(), command.codeReferences())
-                .withRuleFiles(command.ruleFiles());
+                .withRuleFiles(command.ruleFiles()).withCiContext(command.ciContext());
     }
 
     /** The address of every item retrieved this round — already in hand, so never a fresh reference. */

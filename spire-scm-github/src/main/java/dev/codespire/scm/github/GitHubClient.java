@@ -132,7 +132,7 @@ public class GitHubClient {
         int skip = 0;
         if (total > kept) {
             // The cut may fall inside a character: skip its continuation bytes.
-            while (skip < 0) {
+            while (skip < out.length && (out[skip] & 0xC0) == 0x80) {
                 skip++;
             }
         }

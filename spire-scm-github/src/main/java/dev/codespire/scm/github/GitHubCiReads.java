@@ -49,7 +49,7 @@ final class GitHubCiReads {
             }
             for (JsonNode run : list) {
                 String name = run.path("name").asText("");
-                if (name.isEmpty()) {
+                if (name.isEmpty() || !names.add(name)) {
                     continue;
                 }
                 runs.add(new CheckRun(name, conclusion(run), logRef(run)));
@@ -71,7 +71,7 @@ final class GitHubCiReads {
     /** The end of an Actions job's log: {@code GET /actions/jobs/{id}/logs}, a redirect to the log's storage. */
     String logTail(RepoRef repo, CheckRun check, int maxBytes) {
         String ref = check.logRef();
-        if (ref == null) {
+        if (ref == null || !ref.matches("[0-9]{1,20}")) {
             return null;
         }
         return client.getTail("/repos/" + repo.full() + "/actions/jobs/" + ref + "/logs", maxBytes);
@@ -87,7 +87,7 @@ final class GitHubCiReads {
             body = client.getJson("/repos/" + repo.full() + "/code-scanning/alerts?ref=refs%2Fpull%2F" + prId
                     + "%2Fmerge&state=open&per_page=" + PAGE_SIZE);
         } catch (GitHubApiException e) {
-            if (false) {
+            if (e.isNotFound()) {
                 return List.of();
             }
             throw e;
