@@ -3135,6 +3135,20 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   an older worker ignores it, and a newer worker with an older orchestrator does not bound that round. Roll in any
   order.
 
+- **Review quality, increment 4b: the rule severity cap and code-spire's own rule files (2026-12-04, Part of #391).**
+  `Finding` gains a `rule` component (the rule file a finding cites, model text; `withSeverity`, `withRule`), the
+  locked JSON contract asks for it, and the rules lens says to set it. The review worker caps rule findings right
+  after parsing, before the scope bound and before the result is stored (`RuleSeverityCap`): a RULES finding, or one
+  that cites a file, is at most MINOR, at most MAJOR when it cites a sent `blocking` file, never BLOCKER. The API path
+  takes the blocking names from the prompt build (`ReviewPromptBuilder.Rules`); the harness prepare persists them
+  under `harness:blocking#<round>` and the finish applies the cap, so a round an older worker prepared caps every rule
+  finding as non-blocking. This repository gains `.codespire.d/`: clean code (general and Java), observability and
+  logging, and secrets (blocking), adapted from the operator's rules where they conflict with `.codespire`;
+  `OwnRuleFilesTest` keeps their headers readable. The schema snapshot now gates `Finding`.
+
+  Upgrading: no migration. An older reader ignores `rule`; a finding written before it has none and is capped by its
+  category alone. Roll in any order.
+
 - **Review quality, increment 4a: `.codespire.d/` rule files and their delivery (2026-12-04, Part of #391).** A
   repository may keep more rule files in `.codespire.d/*.md`, each with an optional header: `paths` (globs; the file
   loads only when the change touches a match) and `blocking`. A header that cannot be read loads the file always and
