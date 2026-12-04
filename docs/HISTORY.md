@@ -3135,6 +3135,18 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   an older worker ignores it, and a newer worker with an older orchestrator does not bound that round. Roll in any
   order.
 
+- **Review quality, increment 6b: thread replies count only from people with push access (2026-12-04, Part of #391).**
+  A re-review shows the model each prior finding's thread, as before, but a reply now stays only when its author has
+  push access to the repository, measured by the review worker with the review's SCM credential
+  (`RepositoryPermissionSource` per forge, now on `WorkerScmClients.Clients`); the bot's own messages stay. Any other
+  reply (no push access, unknown, no stable id, a failed read, past 10 distinct authors per review) is replaced by one
+  fixed line, so a "won't fix" from someone who cannot change the code never settles a finding. `ThreadMessage` gains
+  `authorId` (GitHub `user.id`, GitLab `author.id`, Bitbucket `account_id`). Both the API reconcile and the harness
+  prepare filter through `ReplyTrust`. The operator's ALLOW/DENY overrides gate /fix and are not applied here.
+
+  Upgrading: no migration. The reviewer's credential needs to read repository permissions (GitHub: collaborators'
+  permission, the same read /fix makes); without it every reply is left out and the reconcile judges on the code.
+
 - **Review quality, increment 6a: CI checks and code scanning alerts as review inputs (2026-12-04, Part of #391).**
   At diff-fetch the review worker reads the head commit's CI checks (`DiffSource.fetchCheckRuns`: GitHub check runs,
   newest of each, up to 300; and, as a separate read, `fetchCommitStatuses`), the end of up to three failed GitHub

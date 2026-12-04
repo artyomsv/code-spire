@@ -6,20 +6,25 @@ import dev.codespire.contract.command.ActionCommand;
 import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.contract.port.CommentSink;
 import dev.codespire.contract.port.DiffSource;
+import dev.codespire.contract.port.RepositoryPermissionSource;
+import dev.codespire.contract.scm.RepositoryPermission;
 import dev.codespire.contract.scm.ScmCredential;
 import dev.codespire.encryption.EncryptionService;
 import dev.codespire.scm.bitbucket.BitbucketCloudClient;
 import dev.codespire.scm.bitbucket.BitbucketCloudCommentSink;
 import dev.codespire.scm.bitbucket.BitbucketCloudConfig;
 import dev.codespire.scm.bitbucket.BitbucketCloudDiffSource;
+import dev.codespire.scm.bitbucket.BitbucketRepositoryPermissionSource;
 import dev.codespire.scm.github.GitHubClient;
 import dev.codespire.scm.github.GitHubCommentSink;
 import dev.codespire.scm.github.GitHubConfig;
 import dev.codespire.scm.github.GitHubDiffSource;
+import dev.codespire.scm.github.GitHubRepositoryPermissionSource;
 import dev.codespire.scm.gitlab.GitLabClient;
 import dev.codespire.scm.gitlab.GitLabCommentSink;
 import dev.codespire.scm.gitlab.GitLabConfig;
 import dev.codespire.scm.gitlab.GitLabDiffSource;
+import dev.codespire.scm.gitlab.GitLabRepositoryPermissionSource;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
@@ -39,8 +44,20 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 @ApplicationScoped
 public class WorkerScmClients {
 
-    /** DiffSource + CommentSink built for a single command. */
-    public record Clients(DiffSource diff, CommentSink comments) {
+    /**
+     * DiffSource + CommentSink built for a single command, and the forge's repository permission read with the same
+     * credential: a re-review keeps a thread reply only from someone with push access (review quality increment 6b).
+     */
+    public record Clients(DiffSource diff, CommentSink comments, RepositoryPermissionSource permissions) {
+
+        /** Answers unknown for everyone: a client built without a permission read trusts no reply. */
+        public static final RepositoryPermissionSource NO_PERMISSIONS = (repository, providerUserId) ->
+                RepositoryPermission.unknown("This client reads no repository permission.");
+
+        /** Without a permission read: every command that never reads a thread, and the stub. */
+        public Clients(DiffSource diff, CommentSink comments) {
+            this(diff, comments, NO_PERMISSIONS);
+        }
 
         /**
          * Reads get their transient-failure retry here, at the one point every {@code Clients} is
@@ -53,6 +70,7 @@ public class WorkerScmClients {
             if (diff != null && !(diff instanceof RetryingDiffSource)) {
                 diff = new RetryingDiffSource(diff);
             }
+            permissions = permissions == null ? NO_PERMISSIONS : permissions;
         }
     }
 
@@ -85,15 +103,17 @@ public class WorkerScmClients {
             case "bitbucket-cloud" -> {
                 BitbucketCloudClient c = new BitbucketCloudClient(bitbucketConfig(cred), mapper);
                 yield new Clients(new BitbucketCloudDiffSource(c),
-                        new BitbucketCloudCommentSink(c, cred.botAccountId()));
+                        new BitbucketCloudCommentSink(c, cred.botAccountId()), new BitbucketRepositoryPermissionSource(c));
             }
             case "github" -> {
                 GitHubClient c = new GitHubClient(githubConfig(cred), mapper);
-                yield new Clients(new GitHubDiffSource(c), new GitHubCommentSink(c, cred.botUsername()));
+                yield new Clients(new GitHubDiffSource(c), new GitHubCommentSink(c, cred.botUsername()),
+                        new GitHubRepositoryPermissionSource(c));
             }
             case "gitlab" -> {
                 GitLabClient c = new GitLabClient(gitlabConfig(cred), mapper);
-                yield new Clients(new GitLabDiffSource(c), new GitLabCommentSink(c, cred.botUsername()));
+                yield new Clients(new GitLabDiffSource(c), new GitLabCommentSink(c, cred.botUsername()),
+                        new GitLabRepositoryPermissionSource(c));
             }
             default -> throw new IllegalStateException("Unsupported provider type: " + cred.type());
         };

@@ -22,7 +22,7 @@ class GitHubThreadFetchTest {
                 [ { "id": 100, "in_reply_to_id": null, "path": "src/App.java", "original_line": 42,
                     "commit_id": "abc123", "body": "possible NPE", "user": { "login": "code-spire" },
                     "created_at": "2026-07-16T10:00:00Z" },
-                  { "id": 200, "in_reply_to_id": 100, "body": "why?", "user": { "login": "octocat" },
+                  { "id": 200, "in_reply_to_id": 100, "body": "why?", "user": { "login": "octocat", "id": 583231 },
                     "created_at": "2026-07-16T10:01:00Z" },
                   { "id": 999, "in_reply_to_id": 500, "body": "other thread", "user": { "login": "x" },
                     "created_at": "2026-07-16T10:02:00Z" } ]
@@ -38,6 +38,7 @@ class GitHubThreadFetchTest {
         assertTrue(t.messages().get(0).fromBot());            // code-spire == token owner
         assertFalse(t.messages().get(1).fromBot());
         assertEquals("why?", t.messages().get(1).text());
+        assertEquals("583231", t.messages().get(1).authorId(), "the stable id a reply's push access is read by (6b)");
     }
 
     @Test

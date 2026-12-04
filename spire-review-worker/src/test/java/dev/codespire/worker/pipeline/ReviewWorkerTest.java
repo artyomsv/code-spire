@@ -1593,7 +1593,7 @@ class ReviewWorkerTest {
         @Override
         public ThreadTranscript fetchThread(RepoRef repo, long prId, ThreadRef thread) {
             return new ThreadTranscript(thread, "src/Demo.java", 5, COMMIT,
-                    List.of(new ThreadMessage("author", "please fix this", false)));
+                    List.of(new ThreadMessage("author", "please fix this", false, "TEST-author-1")));
         }
     }
 
