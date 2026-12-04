@@ -86,6 +86,20 @@ class ReviewPromptBuilderTest {
         assertEquals(List.of("TEST-NOTE the log was not read."), built.inputNotes());
     }
 
+    /** With nothing cut, a note on an input not read is still kept out of the prompt (6a). */
+    @Test
+    void aNoteOnAnInputNotReadNeverReachesThePrompt() {
+        ContextItem note = new ContextItem(ContextItem.INPUT_NOT_READ, "CI checks", "TEST-NOTE not read.", null);
+        ContextItem ticket = new ContextItem("JIRA_TICKET", "TEST-1", "TEST-TICKET short", null);
+
+        ReviewPromptBuilder.Built built = ReviewPromptBuilder.build(PR, UnifiedDiffParser.parse(DIFF),
+                List.of(note, ticket));
+
+        assertFalse(built.prompt().user().contains("TEST-NOTE"), built.prompt().user());
+        assertTrue(built.prompt().user().contains("TEST-TICKET short"));
+        assertEquals(List.of("TEST-NOTE not read."), built.inputNotes());
+    }
+
     @Test
     void aRuleFileLeftOutForTheBudgetIsNamed() {
         ContextItem huge = new ContextItem(ContextItem.RULE, ".codespire.d/huge.md", "RULE ".repeat(40_000), null);
