@@ -259,7 +259,7 @@ public class ResultSaga {
                         // holds no SCM credential and so cannot fetch it itself.
                         e.repoRules(), e.codeReferences()).withRuleFiles(e.ruleFiles())
                         // The CI state and scanning alerts, read at diff-fetch with the SCM credential (6a).
-                        .withCiContext(e.ciContext()));
+                        );
             });
             case ContextAssembled e -> ifCurrentRun(e.reviewId(), e.commit(), "ContextAssembled", () -> {
                 projection.appendEvent(e.reviewId(), "result", "ContextAssembled", "context assembled");
