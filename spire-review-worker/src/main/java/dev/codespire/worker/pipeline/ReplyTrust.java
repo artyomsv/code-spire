@@ -59,7 +59,7 @@ final class ReplyTrust {
     private ThreadTranscript filtered(ThreadTranscript transcript) {
         List<ThreadMessage> kept = new ArrayList<>();
         for (ThreadMessage message : transcript.messages()) {
-            if (botId != null && botId.equals(message.authorId())) {
+            if (message.fromBot() || (botId != null && botId.equals(message.authorId()))) {
                 // The bot by its stable id, whatever its name is now: kept, never measured.
                 kept.add(new ThreadMessage(message.author(), message.text(), true, message.authorId()));
             } else if (canPush(message.authorId())) {
