@@ -11,6 +11,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * The CI state and code scanning alerts a review reads on GitHub (review quality increment 6a), apart from
@@ -26,6 +28,9 @@ final class GitHubCiReads {
 
     /** The app whose check runs are GitHub Actions jobs: their id is the job id, and the job has a log. */
     private static final String ACTIONS_APP = "github-actions";
+
+    /** An Actions job page; group 1 is the job id. */
+    private static final Pattern JOB_PAGE = Pattern.compile("/actions/runs/[0-9]+/jobs?/([0-9]{1,20})(?:[/?#]|$)");
 
     private final GitHubClient client;
 
@@ -132,12 +137,17 @@ final class GitHubCiReads {
         return run.path("conclusion").asText("neutral").toLowerCase(Locale.ROOT);
     }
 
+    /**
+     * The Actions job id, read from the job page the check run links to ({@code .../actions/runs/<run>/job/<job>}).
+     * The check run's own id is a Checks API id; GitHub does not promise it equals the job id the log endpoint takes
+     * (review of PR #493). No such link, no log.
+     */
     private static String logRef(JsonNode run) {
         if (!ACTIONS_APP.equals(run.path("app").path("slug").asText(""))) {
             return null;
         }
-        long id = run.path("id").asLong(0);
-        return id > 0 ? Long.toString(id) : null;
+        Matcher job = JOB_PAGE.matcher(run.path("details_url").asText(""));
+        return job.find() ? job.group(1) : null;
     }
 
     private static Iterable<JsonNode> iterable(JsonNode node) {

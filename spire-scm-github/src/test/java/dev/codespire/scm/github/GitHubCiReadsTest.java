@@ -57,17 +57,27 @@ class GitHubCiReadsTest {
         server.stop();
     }
 
+    /**
+     * The log handle is the Actions job id from the job page the check run links to, never the check run's own id:
+     * GitHub does not promise the two are equal (review of PR #493). Here they differ.
+     */
     @Test
-    void checkRunsEachNameOnceWithALogOnlyForActionsJobs() {
+    void checkRunsEachNameOnceWithTheJobIdOfAnActionsJob() {
         stub(CHECKS + 1, 200, """
-                {"total_count":4,"check_runs":[
-                 {"id":101,"name":"TEST-build","status":"completed","conclusion":"failure","app":{"slug":"github-actions"}},
-                 {"id":102,"name":"TEST-scan","status":"completed","conclusion":"SUCCESS","app":{"slug":"other-app"}},
-                 {"id":103,"name":"TEST-slow","status":"in_progress","conclusion":null,"app":{"slug":"github-actions"}},
-                 {"id":104,"name":"TEST-build","status":"completed","conclusion":"success","app":{"slug":"github-actions"}}]}""");
+                {"total_count":5,"check_runs":[
+                 {"id":901,"name":"TEST-build","status":"completed","conclusion":"failure","app":{"slug":"github-actions"},
+                  "details_url":"https://github.com/TEST-owner/TEST-repo/actions/runs/7001/job/101"},
+                 {"id":902,"name":"TEST-scan","status":"completed","conclusion":"SUCCESS","app":{"slug":"other-app"},
+                  "details_url":"https://example.invalid/actions/runs/1/job/2"},
+                 {"id":903,"name":"TEST-slow","status":"in_progress","conclusion":null,"app":{"slug":"github-actions"},
+                  "details_url":"https://github.com/TEST-owner/TEST-repo/actions/runs/7001/job/103?pr=7"},
+                 {"id":904,"name":"TEST-nolink","status":"completed","conclusion":"failure","app":{"slug":"github-actions"},
+                  "details_url":"https://github.com/TEST-owner/TEST-repo/runs/904"},
+                 {"id":905,"name":"TEST-build","status":"completed","conclusion":"success","app":{"slug":"github-actions"},
+                  "details_url":"https://github.com/TEST-owner/TEST-repo/actions/runs/7002/job/105"}]}""");
 
         assertEquals(List.of(new CheckRun("TEST-build", "failure", "101"), new CheckRun("TEST-scan", "success", null),
-                        new CheckRun("TEST-slow", "in_progress", "103")),
+                        new CheckRun("TEST-slow", "in_progress", "103"), new CheckRun("TEST-nolink", "failure", null)),
                 source.fetchCheckRuns(REPO, COMMIT));
         server.verify(0, getRequestedFor(urlEqualTo(STATUS)));
     }
