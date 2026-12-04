@@ -17,6 +17,7 @@ import dev.codespire.contract.scm.ThreadTranscript;
 import dev.codespire.diff.UnifiedDiffParser;
 import dev.codespire.llm.DiffCoverage;
 import dev.codespire.llm.VerdictsParser;
+import dev.codespire.worker.adapters.WorkerScmClients;
 import org.jboss.logging.Logger;
 
 import java.util.ArrayList;
@@ -74,7 +75,17 @@ final class ReconcileSteps {
         return result;
     }
 
-    /** Best-effort per-finding thread transcripts: a fetch failure never aborts the reconcile. */
+    /**
+     * Best-effort per-finding thread transcripts, each reply kept only from someone with push access (review quality
+     * increment 6b, {@link ReplyTrust}): a fetch failure never aborts the reconcile.
+     */
+    static Map<String, ThreadTranscript> transcripts(WorkerScmClients.Clients clients, ReviewAt at,
+                                                     List<PriorFinding> findings) {
+        return new ReplyTrust(clients.permissions(), at.repo(), clients.botAccountId()).filtered(
+                transcripts(clients.comments(), at, findings));
+    }
+
+    /** The transcripts as the forge gives them, before {@link ReplyTrust}. */
     static Map<String, ThreadTranscript> transcripts(CommentSink comments, ReviewAt at, List<PriorFinding> findings) {
         if (!(comments instanceof ThreadSource threadSource)) {
             return Map.of(); // transcripts are best-effort; reconcile still runs on findings + diff

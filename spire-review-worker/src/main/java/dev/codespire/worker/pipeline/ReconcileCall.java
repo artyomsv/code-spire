@@ -114,7 +114,7 @@ final class ReconcileCall {
                                                         ReconcileSteps.Basis basis) {
         String incremental = basis.incrementalDiff();
         Map<String, ThreadTranscript> transcripts =
-                ReconcileSteps.transcripts(sources.clients().comments(), at, basis.remapped());
+                ReconcileSteps.transcripts(sources.clients(), at, basis.remapped());
         return incremental != null
                 ? new ReconcilePrompt.ReconcileInput(basis.remapped(), transcripts, incremental, DiffBasis.INCREMENTAL)
                 : new ReconcilePrompt.ReconcileInput(basis.remapped(), transcripts,

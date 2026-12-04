@@ -296,8 +296,9 @@ public class GitLabCommentSink implements CommentSink, ThreadSource {
 
     private static ThreadMessage toMessage(JsonNode note, String botUsername) {
         String username = note.path("author").path("username").asText("");
+        String id = note.path("author").path("id").asText("");
         return new ThreadMessage(username, note.path("body").asText("").trim(),
-                !username.isEmpty() && username.equals(botUsername));
+                !username.isEmpty() && username.equals(botUsername), id.isEmpty() ? null : id);
     }
 
     /** The username used to label the bot's own turns: the brokered one when the orchestrator supplied

@@ -61,7 +61,7 @@ class GitLabThreadFetchTest {
                           { "id": 100, "system": false, "body": "possible NPE",
                             "author": { "username": "code-spire" },
                             "position": { "new_path": "src/App.java", "new_line": 42, "head_sha": "abc123" } },
-                          { "id": 200, "system": false, "body": "why?", "author": { "username": "jdoe" } },
+                          { "id": 200, "system": false, "body": "why?", "author": { "username": "jdoe", "id": 77 } },
                           { "id": 201, "system": true, "body": "changed the description",
                             "author": { "username": "jdoe" } } ] }""")));
 
@@ -74,6 +74,7 @@ class GitLabThreadFetchTest {
         assertTrue(t.messages().get(0).fromBot());      // code-spire == token owner
         assertFalse(t.messages().get(1).fromBot());
         assertEquals("why?", t.messages().get(1).text());
+        assertEquals("77", t.messages().get(1).authorId(), "the stable id a reply's push access is read by (6b)");
     }
 
     @Test

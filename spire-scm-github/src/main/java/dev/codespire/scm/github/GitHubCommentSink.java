@@ -362,7 +362,9 @@ public class GitHubCommentSink implements CommentSink, ThreadSource {
 
     private static ThreadMessage toMessage(JsonNode c, String botLogin) {
         String login = c.path("user").path("login").asText("");
-        return new ThreadMessage(login, c.path("body").asText("").trim(), login.equals(botLogin));
+        String id = c.path("user").path("id").asText("");
+        return new ThreadMessage(login, c.path("body").asText("").trim(), login.equals(botLogin),
+                id.isEmpty() ? null : id);
     }
 
     /** Reached here only with a full (100-comment) page — count < 100 already broke the loop above. */

@@ -141,7 +141,7 @@ public class HarnessReviewWorker {
         ReconcileSteps.ReviewAt at = new ReconcileSteps.ReviewAt(command.repo(), command.prId(), command.commit());
         PreparedPrior prepared = numbering(command, clients, at);
         Map<String, ThreadTranscript> transcripts =
-                ReconcileSteps.transcripts(clients.comments(), at, prepared.numbered());
+                ReconcileSteps.transcripts(clients, at, prepared.numbered());
         return new HarnessReviewInputFiles.Prior(prepared.priorHead(), prepared.numbered(), transcripts,
                 prepared.incremental());
     }

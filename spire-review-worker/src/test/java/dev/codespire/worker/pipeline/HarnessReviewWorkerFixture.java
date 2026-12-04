@@ -63,6 +63,9 @@ final class HarnessReviewWorkerFixture {
     String compareDiff = TOUCHES_A3;
     RuntimeException compareFailure;
     int compareFetches;
+    /** What the forge says of a thread reply's author: push access unless a test says otherwise (6b). */
+    dev.codespire.contract.scm.RepositoryPermission.State replyAuthor =
+            dev.codespire.contract.scm.RepositoryPermission.State.CAN_PUSH;
 
     HarnessReviewWorkerFixture() {
         worker.mapper = new ObjectMapper();
@@ -84,7 +87,8 @@ final class HarnessReviewWorkerFixture {
         worker.scm = new WorkerScmClients() {
             @Override
             public Clients forCommand(ActionCommand command) {
-                return new Clients(diff, sink);
+                return new Clients(diff, sink, (repository, providerUserId) ->
+                        new dev.codespire.contract.scm.RepositoryPermission(replyAuthor, "TEST"));
             }
         };
     }

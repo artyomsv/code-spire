@@ -72,6 +72,7 @@ class BitbucketThreadFetchTest {
         assertTrue(t.messages().get(0).fromBot());          // BOT-1
         assertFalse(t.messages().get(1).fromBot());
         assertEquals("why?", t.messages().get(1).text());
+        assertEquals("HUM-9", t.messages().get(1).authorId(), "the stable id a reply's push access is read by (6b)");
     }
 
     @Test

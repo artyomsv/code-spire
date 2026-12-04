@@ -80,6 +80,18 @@ class HarnessReviewWorkerPrepareTest {
         assertTrue(context.contains("TEST-TITLE"), context);
     }
 
+    /** A reply from someone without push access is left out of the prior findings file (6b). */
+    @Test
+    void aReplyFromSomeoneWithoutPushAccessIsLeftOut() {
+        fx.replyAuthor = dev.codespire.contract.scm.RepositoryPermission.State.CANNOT_PUSH;
+
+        worker.prepare(prepareReReview(prior(priorA())));
+
+        String priorFile = file(fx.last(HarnessReviewPrepared.class).inputs(), HarnessReviewInputs.PRIOR_FINDINGS);
+        assertFalse(priorFile.contains("please fix this"), priorFile);
+        assertTrue(priorFile.contains("[reviewer] " + ReplyTrust.LEFT_OUT), priorFile);
+    }
+
     @Test
     void aReReviewNumbersItsPriorFindingsFromOne() {
         PriorFinding untracked = new PriorFinding("src/B.java", 9, Severity.MINOR, "TEST-SECOND-FINDING", null);
