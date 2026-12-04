@@ -15,8 +15,8 @@ false "stuck" alerts and without breaking the run worker's own bounds.
    `wall-clock-seconds`.
 5. `HarnessReviewLaunch` asks `ReviewRunWallClock.forHead` and puts it on `ReviewRunRequest.wallClockSeconds`;
    `ReviewRunDispatch` uses it (0 → base, so reply runs are unchanged).
-6. REVIEW_STUCK skips a review with a REVIEW or RECONCILE `factory_run` in flight (no `ended_at`) started within the
-   ceiling plus 10 minutes. Review of PR #495 replaced a written deadline column: the run row is written at admission
+6. REVIEW_STUCK skips a review with a REVIEW or RECONCILE `factory_run` in flight (no `ended_at`) started within its
+   own `wall_clock_seconds` (written with the admitted row; 1800 for an older row) plus 10 minutes. Review of PR #495 replaced a written deadline column: the run row is written at admission
    before publication and ends with the run, so neither a crash nor an earlier round can leave a wrong deadline.
 
 ## Rulings

@@ -3141,13 +3141,15 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   up to `review-wall-clock-max-seconds` (new, `SPIRE_FACTORY_REVIEW_WALL_CLOCK_MAX_SECONDS`, default 1800); a truncated
   diff gets the ceiling, an unknown size the base, and a reply run the base as before. Startup refuses a ceiling below
   the base or above `wall-clock-seconds`. REVIEW_STUCK skips a review whose REVIEW or RECONCILE run is still in flight
-  (its `factory_run` row, written at admission before the command is sent, has no `ended_at`) and started within the
-  ceiling plus 10 minutes, so a long run is not reported stalled and a finished run hides no later stall. The run
+  (its `factory_run` row, written at admission before the command is sent, has no `ended_at`) and started within that
+  run's own wall clock plus 10 minutes (V127 `factory_run.wall_clock_seconds`, kept with the row; 1800 for an older
+  row), so a long run is not reported stalled, a finished run hides no later stall, and a later configuration change
+  does not move the wait. The run
   worker's cap (`SPIRE_RUN_MAX_WALL_CLOCK_SECONDS`, 1800) and its ack budget are unchanged: the default ceiling fits
   them. Reasoning effort stays a per-repository setting; a Claude Code review still takes none, because nothing
   measured shows its pinned CLI (2.1.319) accepts one (ADR-050 step 3b), so the refusal stands.
 
-  Upgrading: V127 adds three nullable columns to `review_status`; the packaged Compose files pass the new variable; roll the orchestrator. A ceiling above 1800 also needs
+  Upgrading: V127 adds three nullable columns to `review_status` and one to `factory_run`; the packaged Compose files pass the new variable; roll the orchestrator. A ceiling above 1800 also needs
   the run worker's `SPIRE_RUN_MAX_WALL_CLOCK_SECONDS` raised, and on Kubernetes its ack age (3,900,000 ms) checked by
   `RunAckBudget` at startup.
 

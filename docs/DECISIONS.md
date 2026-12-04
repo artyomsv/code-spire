@@ -230,8 +230,8 @@ review behind an hour-long build would wait an hour.
   startup refuses otherwise, since the run-worker would refuse the unit after it was paid for. Amended 2026-12-04
   (review quality increment 6c): it is the base, and a harness review run scales with its diff to
   `SPIRE_FACTORY_REVIEW_WALL_CLOCK_MAX_SECONDS` (default 1800, between the base and a build's bound): 3 s per KiB, a
-  truncated diff the ceiling. While its REVIEW or RECONCILE run is in flight (within the ceiling plus 10 minutes) the
-  review raises no REVIEW_STUCK.
+  truncated diff the ceiling. While its REVIEW or RECONCILE run is in flight (within that run's own wall clock, kept on
+  its row, plus 10 minutes) the review raises no REVIEW_STUCK.
 
 **Consequences.**
 - The agent of a review run held the model credential, as a factory agent does, behind the step 2 egress network.

@@ -1,6 +1,8 @@
 package dev.codespire.orchestrator.attention;
 
 import dev.codespire.contract.attention.AttentionView;
+import dev.codespire.contract.review.ReviewRunBinding;
+import dev.codespire.orchestrator.factory.FactoryRunProjection;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
@@ -30,6 +32,7 @@ class AttentionChecksWaitTest {
 
     @Inject AttentionQueries queries;
     @Inject DataSource dataSource;
+    @Inject FactoryRunProjection runs;
 
     private final String workspace = "TEST-" + UUID.randomUUID();
 
@@ -66,30 +69,61 @@ class AttentionChecksWaitTest {
     }
 
     /**
-     * A harness review run may last up to the ceiling, and the review row does not move while it runs: with its run
-     * still in flight, the review is not stalled (review quality increment 6c).
+     * A harness review run may last up to its own wall clock, and the review row does not move while it runs: with its
+     * run in flight inside that allowance plus 10 minutes, the review is not stalled (review quality increment 6c).
      */
     @Test
     void aReviewWithARunInFlightIsNotStalled() {
         String reviewId = review(8, "reviewing", "30 minutes");
-        run(reviewId, "REVIEW", "running", "25 minutes", false);
+        run(reviewId, "REVIEW", "running", "25 minutes", null, 1800L);
         assertTrue(rows(STUCK, 8).isEmpty());
     }
 
-    /** A finished run hides nothing: a later round that stalls is reported (review of PR #495). */
+    /**
+     * A finished run hides nothing, even one that would still be inside its allowance: a later round (a new head or a
+     * same-head re-run) that stalls is reported (review of PR #495).
+     */
     @Test
-    void aFinishedRunDoesNotHideAStall() {
+    void aFinishedRunInsideItsAllowanceDoesNotHideAStall() {
         String reviewId = review(9, "reviewing", "30 minutes");
-        run(reviewId, "RECONCILE", "succeeded", "40 minutes", true);
+        run(reviewId, "RECONCILE", "succeeded", "25 minutes", "20 minutes", 1800L);
         assertEquals(1, rows(STUCK, 9).size());
     }
 
-    /** A run in flight past the ceiling and its margin is not a reason to wait any more. */
+    /** The wait is the run's own allowance, kept on its row: a 900 s run is waited for 25 minutes, not 40. */
     @Test
-    void aRunInFlightPastTheCeilingDoesNotHideAStall() {
-        String reviewId = review(10, "reviewing", "2 hours");
-        run(reviewId, "REVIEW", "running", "2 hours", false);
+    void aRunInFlightPastItsOwnAllowanceDoesNotHideAStall() {
+        String reviewId = review(10, "reviewing", "35 minutes");
+        run(reviewId, "REVIEW", "running", "30 minutes", null, 900L);
         assertEquals(1, rows(STUCK, 10).size());
+    }
+
+    /** A run admitted before its row kept an allowance is waited for the default run worker cap, 1800 s. */
+    @Test
+    void aLegacyRunWithNoAllowanceIsWaitedForTheDefaultCap() {
+        run(review(11, "reviewing", "30 minutes"), "REVIEW", "running", "25 minutes", null, null);
+        run(review(12, "reviewing", "50 minutes"), "REVIEW", "running", "45 minutes", null, null);
+        assertTrue(rows(STUCK, 11).isEmpty());
+        assertEquals(1, rows(STUCK, 12).size());
+    }
+
+    /**
+     * Through the real admission write: the row keeps the allowance its command was given, so the wait does not move
+     * with the configuration a later process starts with.
+     */
+    @Test
+    void theAdmittedRowKeepsItsAllowance() {
+        String reviewId = review(13, "reviewing", "30 minutes");
+        String runId = "run::github:" + workspace + "/TEST-REPO:review-" + UUID.randomUUID() + ":1";
+        assertTrue(runs.queued(new FactoryRunProjection.QueuedRun(runId, "codex", "TEST-MODEL", "main", "a".repeat(40),
+                "feature/test", "TEST-bot", null).asReviewFor(new ReviewRunBinding(reviewId,
+                ReviewRunBinding.Kind.REVIEW, 13, "a".repeat(40), "TEST-slot-" + UUID.randomUUID(), 1))
+                .withWallClock(900), null, null));
+
+        sql("UPDATE factory_run SET started_at = now() - interval '20 minutes' WHERE run_id = ?", runId);
+        assertTrue(rows(STUCK, 13).isEmpty(), "inside 900 s plus 10 minutes");
+        sql("UPDATE factory_run SET started_at = now() - interval '30 minutes' WHERE run_id = ?", runId);
+        assertEquals(1, rows(STUCK, 13).size(), "past 900 s plus 10 minutes");
     }
 
     @Test
@@ -123,13 +157,15 @@ class AttentionChecksWaitTest {
         return reviewId;
     }
 
-    private void run(String reviewId, String kind, String status, String age, boolean ended) {
+    /** A review run row started {@code age} ago, ended {@code endedAge} ago or still in flight (null). */
+    private void run(String reviewId, String kind, String status, String age, String endedAge, Long allowance) {
         sql("INSERT INTO factory_run (run_id, provider_type, workspace, slug, subject, attempt, status, harness, model,"
                 + " base_branch, base_commit, branch, kind, review_id, review_call_slot, review_pr_id, review_round,"
-                + " started_at, ended_at) VALUES (?, 'github', ?, 'TEST-REPO', 'TEST-SUBJECT', 1, ?, 'codex',"
-                + " 'TEST-MODEL', 'main', 'TESTSHA0', 'spire/TEST-SUBJECT', ?, ?, ?, 1, 1,"
-                + " now() - ?::interval, " + (ended ? "now()" : "NULL") + ")",
-                "TEST-run-" + UUID.randomUUID(), workspace, status, kind, reviewId, "TEST-slot-" + UUID.randomUUID(), age);
+                + " started_at, ended_at, wall_clock_seconds) VALUES (?, 'github', ?, 'TEST-REPO', 'TEST-SUBJECT', 1,"
+                + " ?, 'codex', 'TEST-MODEL', 'main', 'TESTSHA0', 'spire/TEST-SUBJECT', ?, ?, ?, 1, 1,"
+                + " now() - ?::interval, now() - CAST(? AS interval), ?)",
+                "TEST-run-" + UUID.randomUUID(), workspace, status, kind, reviewId, "TEST-slot-" + UUID.randomUUID(), age,
+                endedAge, allowance);
     }
 
     private void wait(String reviewId, String state, String readFailure) {

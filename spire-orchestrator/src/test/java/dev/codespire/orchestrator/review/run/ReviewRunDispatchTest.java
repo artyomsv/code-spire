@@ -31,6 +31,7 @@ class ReviewRunDispatchTest extends ReviewRunDispatchFixture {
 
         RunCommand.ExecuteReviewRun command = assertInstanceOf(RunCommand.ExecuteReviewRun.class, reviewLane.getFirst());
         assertEquals(1500, command.execution().maxWallClockSeconds());
+        assertEquals(1500L, rows.getFirst().wallClockSeconds(), "the admitted row keeps the run's allowance");
     }
 
     @Test
@@ -49,6 +50,7 @@ class ReviewRunDispatchTest extends ReviewRunDispatchFixture {
         assertEquals(HEAD, command.execution().baseCommit());
         assertEquals("TEST-source", command.execution().branch());
         assertEquals(600, command.execution().maxWallClockSeconds());
+        assertEquals(600L, rows.getFirst().wallClockSeconds(), "the admitted row keeps the run's allowance");
         assertEquals("TEST-packed-scm:" + runId + ":TEST-reviewer", command.execution().scmCredential(),
                 "the clone credential is the reviewer account's");
         assertEquals(List.of(ProviderRole.REVIEWER), accountsAsked, "the factory account is never used");
