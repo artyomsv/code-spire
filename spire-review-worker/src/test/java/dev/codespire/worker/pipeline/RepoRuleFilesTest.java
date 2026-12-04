@@ -1,0 +1,174 @@
+package dev.codespire.worker.pipeline;
+
+import dev.codespire.contract.port.DiffSource;
+import dev.codespire.contract.port.ScmType;
+import dev.codespire.contract.review.RuleFile;
+import dev.codespire.contract.scm.Diff;
+import dev.codespire.contract.scm.PullRequest;
+import dev.codespire.contract.scm.RepoRef;
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** Which rule files a review gets, read from the target branch (review quality increment 4a, design §2). */
+class RepoRuleFilesTest {
+
+    private static final RepoRef REPO = new RepoRef("TEST-WS", "TEST-REPO");
+    private static final String JAVA = "---\npaths: [\"**/*.java\"]\n---\n- TEST java rule\n";
+    private static final String UI = "---\npaths: [\"spire-ui/**\"]\n---\n- TEST ui rule\n";
+    private static final String BLOCKING = "---\nblocking: true\n---\n- TEST blocking rule\n";
+
+    private final Map<String, String> files = new LinkedHashMap<>();
+    private final List<String> branchesRead = new ArrayList<>();
+
+    @Test
+    void readsFromTheTargetBranchOnly() {
+        files.put(".codespire", "TEST main");
+        files.put(".codespire.d/java.md", JAVA);
+
+        read(List.of("src/A.java"), false);
+
+        assertFalse(branchesRead.isEmpty());
+        assertTrue(branchesRead.stream().allMatch("TEST-main"::equals), branchesRead.toString());
+    }
+
+    @Test
+    void aFileIsLoadedOnlyWhenItsPathsMatchAChangedPath() {
+        files.put(".codespire.d/java.md", JAVA);
+        files.put(".codespire.d/ui.md", UI);
+
+        assertEquals(List.of(".codespire.d/java.md"), names(read(List.of("src/A.java"), false)));
+    }
+
+    @Test
+    void aTruncatedDiffLoadsEveryFile() {
+        files.put(".codespire.d/java.md", JAVA);
+        files.put(".codespire.d/ui.md", UI);
+
+        assertEquals(List.of(".codespire.d/java.md", ".codespire.d/ui.md"), names(read(List.of("README.md"), true)));
+    }
+
+    @Test
+    void aMalformedHeaderLoadsTheFileAlways() {
+        files.put(".codespire.d/odd.md", "---\npaths: [\"**/*.{ts,tsx}\"]\n---\n- TEST rule\n");
+
+        assertEquals(List.of(".codespire.d/odd.md"), names(read(List.of("README.md"), false)));
+    }
+
+    @Test
+    void rulesArriveWithoutAMainFile() {
+        files.put(".codespire.d/java.md", JAVA);
+
+        assertEquals(List.of(".codespire.d/java.md"), names(read(List.of("A.java"), false)));
+    }
+
+    @Test
+    void blockingFilesComeFirstThenTheMainFileThenTheRest() {
+        files.put(".codespire", "TEST main");
+        files.put(".codespire.d/a.md", "- TEST a\n");
+        files.put(".codespire.d/z-blocking.md", BLOCKING);
+
+        assertEquals(List.of(".codespire.d/z-blocking.md", ".codespire", ".codespire.d/a.md"),
+                names(read(List.of("x"), false)));
+    }
+
+    @Test
+    void onlyMarkdownFilesDirectlyInTheFolderAreRead() {
+        files.put(".codespire.d/notes.txt", "TEST not markdown");
+        files.put(".codespire.d/deep/x.md", "TEST nested");
+        files.put(".codespire.d/ok.MD", "TEST upper-case extension");
+
+        assertEquals(List.of(".codespire.d/ok.MD"), names(read(List.of("x"), false)));
+    }
+
+    @Test
+    void aFileOverItsLimitIsNamedNotDelivered() {
+        files.put(".codespire.d/huge.md", "x".repeat(RepoRuleFiles.MAX_RULE_FILE_BYTES + 1));
+
+        List<RuleFile> rules = read(List.of("x"), false);
+
+        assertEquals(1, rules.size());
+        assertFalse(rules.getFirst().delivered());
+        assertTrue(rules.getFirst().note().contains("KiB"), rules.getFirst().note());
+    }
+
+    @Test
+    void filesPastTheTotalAreNamedNotDelivered() {
+        int each = RepoRuleFiles.MAX_RULE_FILE_BYTES - 10;
+        for (int i = 0; i < 5; i++) {
+            files.put(".codespire.d/f" + i + ".md", "x".repeat(each));
+        }
+
+        List<RuleFile> rules = read(List.of("x"), false);
+
+        long delivered = rules.stream().filter(RuleFile::delivered).count();
+        assertEquals((long) RepoRuleFiles.MAX_RULE_BYTES / each, delivered);
+        assertEquals(5, rules.size(), "every file is still named");
+    }
+
+    @Test
+    void filesPastTheCountAreNamedNotRead() {
+        for (int i = 0; i < RepoRuleFiles.MAX_RULE_FILES + 2; i++) {
+            files.put(String.format(".codespire.d/f%02d.md", i), "- TEST rule " + i);
+        }
+
+        List<RuleFile> rules = read(List.of("x"), false);
+
+        assertEquals(RepoRuleFiles.MAX_RULE_FILES, rules.stream().filter(RuleFile::delivered).count());
+        assertEquals(RepoRuleFiles.MAX_RULE_FILES + 2, rules.size());
+    }
+
+    @Test
+    void aFailedListingStillDeliversTheMainFile() {
+        files.put(".codespire", "TEST main");
+        files.put("FAIL-LISTING", "");
+
+        assertEquals(List.of(".codespire"), names(read(List.of("x"), false)));
+    }
+
+    @Test
+    void noTargetBranchIsNoRules() {
+        files.put(".codespire", "TEST main");
+
+        assertEquals(List.of(), RepoRuleFiles.read(source(), REPO, " ", List.of("x"), false));
+    }
+
+    private List<RuleFile> read(List<String> changed, boolean truncated) {
+        return RepoRuleFiles.read(source(), REPO, "TEST-main", changed, truncated);
+    }
+
+    private static List<String> names(List<RuleFile> rules) {
+        return rules.stream().map(RuleFile::name).toList();
+    }
+
+    private DiffSource source() {
+        return new DiffSource() {
+            @Override public ScmType type() { return ScmType.GITHUB; }
+            @Override public String apiHost() { return "api.example.invalid"; }
+            @Override public PullRequest fetchPullRequest(RepoRef repo, long prId) { return null; }
+            @Override public Diff fetchDiff(RepoRef repo, long prId, String commit) { return null; }
+
+            @Override
+            public String fetchTextFileOnBranch(RepoRef repo, String branch, String path) {
+                branchesRead.add(branch);
+                return files.get(path);
+            }
+
+            @Override
+            public List<String> listFilesOnBranch(RepoRef repo, String branch, String folder) {
+                branchesRead.add(branch);
+                if (files.containsKey("FAIL-LISTING")) {
+                    throw new IllegalStateException("TEST listing failure");
+                }
+                return files.keySet().stream().filter(name -> name.startsWith(folder + "/")).toList();
+            }
+        };
+    }
+}

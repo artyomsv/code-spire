@@ -5,7 +5,7 @@ import dev.codespire.contract.event.IntegrationEvent.ReviewFailed;
 import dev.codespire.contract.command.ActionCommand.FetchDiff;
 import dev.codespire.contract.port.DiffSource;
 import dev.codespire.contract.review.CodeReferences;
-import dev.codespire.worker.adapters.RulesContextProvider;
+import dev.codespire.contract.review.RuleFile;
 import dev.codespire.worker.adapters.WorkerScmClients;
 import dev.codespire.contract.scm.Diff;
 import dev.codespire.contract.scm.DiffLine;
@@ -52,6 +52,10 @@ public class DiffWorker {
             // context providers; the diff itself stays metadata-only (ADR-011).
             PullRequest pr = diffSource.fetchPullRequest(command.repo(), command.prId());
             Diff diff = diffSource.fetchDiff(command.repo(), command.prId(), command.commit());
+            // Read from the TARGET branch, never the reviewed commit: the head is written by the change under
+            // review, so taking rules from it would let a PR rewrite the reviewer's instructions in the same PR.
+            List<RuleFile> rules = RepoRuleFiles.read(diffSource, command.repo(), pr.targetBranch(),
+                    changedPaths(diff), diff.truncated());
             results.emit(new PullRequestLinkSources(references, diffSource).attach(command, pr, new DiffFetched(
                     command.reviewId(), command.prId(), command.commit(),
                     diff.files().size(),
@@ -61,13 +65,11 @@ public class DiffWorker {
                     // Every registered extractor's candidates, unioned. Which syntax belongs to which
                     // source is the extractor's business; providers narrow this set later.
                     references.referencesIn(pr.title(), pr.sourceBranch(), pr.description()),
-                    // Read from the TARGET branch, never the reviewed commit: the head is written by
-                    // the change under review, so taking rules from it would let a PR rewrite the
-                    // reviewer's instructions in the same PR being reviewed.
-                    repoRules(diffSource, command, pr),
+                    // .codespire alone as well, for a reader one version back that knows no ruleFiles.
+                    mainRules(rules),
                     // Metadata only, same as everything else on this event — changed paths and the
                     // identifiers a changed line mentions, never hunk text (ADR-011).
-                    codeReferences(diff, command))));
+                    codeReferences(diff, command)).withRuleFiles(rules)));
         } catch (RuntimeException e) {
             // ScmApiException is the provider-neutral shape both adapters implement.
             if (e instanceof ScmApiException api && api.isNotFound()) {
@@ -80,24 +82,17 @@ public class DiffWorker {
         }
     }
 
-    /**
-     * The repository's own review rules, or null when it has none — which is the common case.
-     *
-     * <p>Never fails the review: rules are enrichment, and a repository whose rules could not be read
-     * should still get an ordinary review rather than none. A provider that cannot serve the file at
-     * all (the stub, or an adapter that has not implemented it) returns null from the port.
-     */
-    private static String repoRules(DiffSource diffSource, FetchDiff command, PullRequest pr) {
-        if (pr.targetBranch() == null || pr.targetBranch().isBlank()) {
-            return null;
-        }
-        try {
-            return diffSource.fetchTextFileOnBranch(command.repo(), pr.targetBranch(),
-                    RulesContextProvider.FILE);
-        } catch (RuntimeException e) {
-            LOG.debugf("No repository rules for %s: %s", command.reviewId(), e.getMessage());
-            return null;
-        }
+    /** The delivered {@code .codespire} text, or null when the repository has none. */
+    private static String mainRules(List<RuleFile> rules) {
+        return rules.stream().filter(f -> RuleFile.MAIN.equals(f.name()) && f.delivered())
+                .map(RuleFile::text).findFirst().orElse(null);
+    }
+
+    /** Every path the change touches, both sides of a rename or a deletion, for rule file selection. */
+    private static List<String> changedPaths(Diff diff) {
+        return diff.files().stream()
+                .flatMap(f -> java.util.stream.Stream.of(f.newPath(), f.oldPath()))
+                .filter(java.util.Objects::nonNull).distinct().toList();
     }
 
     private void fail(FetchDiff command, RuntimeException e) {

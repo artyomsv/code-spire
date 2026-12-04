@@ -257,7 +257,7 @@ public class ResultSaga {
                         contextLinks.toGather(e), contextCred, scmType,
                         // Already read at diff-fetch, from the PR's target branch — the aggregator
                         // holds no SCM credential and so cannot fetch it itself.
-                        e.repoRules(), e.codeReferences()));
+                        e.repoRules(), e.codeReferences()).withRuleFiles(e.ruleFiles()));
             });
             case ContextAssembled e -> ifCurrentRun(e.reviewId(), e.commit(), "ContextAssembled", () -> {
                 projection.appendEvent(e.reviewId(), "result", "ContextAssembled", "context assembled");

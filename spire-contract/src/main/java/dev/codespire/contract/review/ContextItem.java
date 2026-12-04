@@ -23,4 +23,18 @@ public record ContextItem(String kind, String title, String body, String uri) {
      * files route it to the rules slot, away from the linked-issue context.
      */
     public static final String RULE = "RULE";
+
+    /**
+     * A rule file that exists but was not delivered ({@link RuleFile#notDelivered}): the title is its name, the body
+     * the one-line reason. It carries no rules; the review names it so a missing file is never silent.
+     */
+    public static final String RULE_NOT_DELIVERED = "RULE_NOT_DELIVERED";
+
+    /**
+     * True for both rule kinds, which never go into the linked-issue context. Static, not an {@code isX()} accessor:
+     * Jackson would write that as a property of every stored item.
+     */
+    public static boolean ruleKind(ContextItem item) {
+        return RULE.equals(item.kind()) || RULE_NOT_DELIVERED.equals(item.kind());
+    }
 }

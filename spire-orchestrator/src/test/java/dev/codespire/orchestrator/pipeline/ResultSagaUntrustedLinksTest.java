@@ -40,6 +40,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class ResultSagaUntrustedLinksTest {
 
+    private static final List<dev.codespire.contract.review.RuleFile> RULE_FILES = List.of(
+            dev.codespire.contract.review.RuleFile.of(".codespire", "TEST-RULES"),
+            dev.codespire.contract.review.RuleFile.of(".codespire.d/java.md", "TEST java rules"));
+
     private static final RepoRef REPO = new RepoRef("TEST-WS", "TEST-REPO");
     private static final String REVIEW_ID = ReviewIds.reviewId(REPO, 7L);
     private static final String COMMIT = "abc123";
@@ -85,6 +89,7 @@ class ResultSagaUntrustedLinksTest {
         sagaForTarget(target(true)).on(diffFetched(LINKS));
 
         assertEquals("TEST-RULES", gather().repoRules());
+        assertEquals(RULE_FILES, gather().ruleFiles(), "the target branch's rule files reach a fork review too");
         assertEquals(CODE, gather().codeReferences());
         assertEquals(7L, gather().prId());
     }
@@ -132,7 +137,8 @@ class ResultSagaUntrustedLinksTest {
     }
 
     private static DiffFetched diffFetched(Set<String> references) {
-        return new DiffFetched(REVIEW_ID, 7L, COMMIT, 1, List.of("java"), 10, false, references, "TEST-RULES", CODE);
+        return new DiffFetched(REVIEW_ID, 7L, COMMIT, 1, List.of("java"), 10, false, references, "TEST-RULES", CODE)
+                .withRuleFiles(RULE_FILES);
     }
 
     private static FixTargets.PushTarget target(Boolean fromFork) {
