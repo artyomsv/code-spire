@@ -19,8 +19,10 @@ final class ReviewClipping {
     }
 
     /** The parsed result, marked partial and naming what was cut when the review or its reconcile was clipped. */
-    static ReviewResult apply(ReviewResult parsed, ReviewPromptBuilder.Built review,
+    static ReviewResult apply(ReviewResult result, ReviewPromptBuilder.Built review,
                               ReconcileCall.ReconcileOutcome reconcile) {
+        // The rule files the review must name (not sent, not delivered, unreadable header), cut or not (4a).
+        ReviewResult parsed = review.ruleNotes().isEmpty() ? result : result.withRuleNotes(review.ruleNotes());
         boolean reconcileClipped = reconcile != null && reconcile.truncated();
         if (!review.truncated() && !reconcileClipped) {
             return parsed;

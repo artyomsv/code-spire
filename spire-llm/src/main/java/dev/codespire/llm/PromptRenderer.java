@@ -80,7 +80,12 @@ public final class PromptRenderer {
         }
 
         Set<String> clipped = new LinkedHashSet<>();
-        Matcher matcher = TOKEN.matcher(template.body());
+        // A REVIEW override written before {{rules}} existed still gets the repository's rules (increment 4a). With
+        // no rules there is nothing to add, so such a body renders exactly as before.
+        boolean hasRules = !values.getOrDefault("rules", "").isEmpty();
+        String body = kind == PromptKind.REVIEW && hasRules
+                ? PromptCatalog.withRulesSlot(template.body()) : template.body();
+        Matcher matcher = TOKEN.matcher(body);
         StringBuilder user = new StringBuilder();
         while (matcher.find()) {
             String name = matcher.group(1);

@@ -24,7 +24,17 @@ class InputBudgetsTest {
     void aWindowTwiceTheReferenceDoublesEachBackgroundBudget() {
         Map<String, Integer> budgets = InputBudgets.forWindow(PromptKind.REVIEW, new DiffBudget.Limits(400_000, null));
 
-        assertEquals(Map.of("context", 8_000, "code_context", 12_000, "prior_findings", 8_000), budgets);
+        assertEquals(Map.of("context", 8_000, "rules", 12_000, "code_context", 12_000, "prior_findings", 8_000),
+                budgets);
+    }
+
+    /** The rules get their own budget, scaled with the window, and the palette's when the window is unknown. */
+    @Test
+    void theRulesBudgetScalesAndFallsBackToThePalette() {
+        assertEquals(12_000, InputBudgets.budgetFor(PromptKind.REVIEW, "rules",
+                InputBudgets.forWindow(PromptKind.REVIEW, new DiffBudget.Limits(400_000, null))));
+        assertEquals(6_000, InputBudgets.budgetFor(PromptKind.REVIEW, "rules", Map.of()));
+        assertEquals(0, InputBudgets.budgetFor(PromptKind.RECONCILE, "rules", Map.of()));
     }
 
     @Test

@@ -40,6 +40,35 @@ class ReviewPromptBuilderTest {
             +new
             """;
 
+    /** The rule files go to their own slot, never into the linked context, and a huge ticket cannot evict them (4a). */
+    @Test
+    void theRulesHaveTheirOwnSlotAndBudget() {
+        ContextItem hugeTicket = new ContextItem("JIRA_TICKET", "TEST-1", "TICKET ".repeat(40_000), null);
+        ContextItem rule = new ContextItem(ContextItem.RULE, ".codespire.d/java.md", "TEST-RULE never log a token", null);
+
+        ReviewPromptBuilder.Built built = ReviewPromptBuilder.build(PR, UnifiedDiffParser.parse(DIFF),
+                List.of(hugeTicket, rule));
+
+        String user = built.prompt().user();
+        assertEquals(1, count(user, "TEST-RULE never log a token"), "sent once, in the rules slot");
+        assertFalse(user.contains("[RULE]"), "not rendered as a context item");
+        assertTrue(user.indexOf("### .codespire.d/java.md") > user.indexOf("TICKET"), user.substring(0, 200));
+        assertTrue(built.clippedInputs().contains("context"), "the ticket was cut");
+        assertFalse(built.clippedInputs().contains("rules"), "the rules were not");
+        assertTrue(built.ruleNotes().isEmpty(), built.ruleNotes().toString());
+    }
+
+    @Test
+    void aRuleFileLeftOutForTheBudgetIsNamed() {
+        ContextItem huge = new ContextItem(ContextItem.RULE, ".codespire.d/huge.md", "RULE ".repeat(40_000), null);
+
+        ReviewPromptBuilder.Built built = ReviewPromptBuilder.build(PR, UnifiedDiffParser.parse(DIFF), List.of(huge));
+
+        assertTrue(built.clippedInputs().contains("rules"));
+        assertEquals(1, built.ruleNotes().size());
+        assertTrue(built.ruleNotes().getFirst().contains(".codespire.d/huge.md"), built.ruleNotes().toString());
+    }
+
     @Test
     void fencesAllUntrustedContent() {
         Prompt prompt = ReviewPromptBuilder.build(PR, UnifiedDiffParser.parse(DIFF),

@@ -39,6 +39,38 @@ class PromptRendererTest {
         assertTrue(system.endsWith(PromptCatalog.lockedSystemSuffix(PromptKind.REVIEW)), "the suffix stays last");
     }
 
+    /** A stored override without {{rules}} still gets the repository's rules, after its context and fenced (4a). */
+    @Test
+    void anOverrideWithoutTheRulesSlotGetsTheRulesAfterItsContext() {
+        PromptTemplate t = new PromptTemplate(PromptKind.REVIEW, "TEST-persona", "C: {{context}}\nD: {{diff}}");
+        String user = PromptRenderer.render(t, Map.of("context", "TEST-ctx", "rules", "### .codespire\nTEST-rule",
+                "diff", "@@")).prompt().user();
+
+        assertTrue(user.indexOf("TEST-ctx") < user.indexOf("TEST-rule"), user);
+        assertTrue(user.indexOf("TEST-rule") < user.indexOf("@@"), user);
+        assertTrue(user.contains("BEGIN_UNTRUSTED_DATA\n### .codespire\nTEST-rule\nEND_UNTRUSTED_DATA"), user);
+    }
+
+    @Test
+    void anOverrideWithNoContextGetsTheRulesAtItsEnd() {
+        PromptTemplate t = new PromptTemplate(PromptKind.REVIEW, "TEST-persona", "D: {{diff}}");
+        String user = PromptRenderer.render(t, Map.of("rules", "TEST-rule", "diff", "@@")).prompt().user();
+
+        assertTrue(user.indexOf("@@") < user.indexOf("TEST-rule"), user);
+    }
+
+    @Test
+    void withNoRulesAnOverrideRendersAsBefore() {
+        PromptTemplate t = new PromptTemplate(PromptKind.REVIEW, "TEST-persona", "D: {{diff}}");
+        assertEquals("D: " + PromptRenderer.FENCE_OPEN + "@@" + PromptRenderer.FENCE_CLOSE,
+                PromptRenderer.render(t, Map.of("diff", "@@")).prompt().user());
+    }
+
+    @Test
+    void theDefaultBodyNamesTheRulesOnce() {
+        assertEquals(1, PromptRenderer.uses(PromptCatalog.defaultTemplate(PromptKind.REVIEW), "rules"));
+    }
+
     /** The repository's lens additions sit under their lens, after the persona and before the suffix. */
     @Test
     void lensAdditionsGoUnderTheirLensBeforeTheSuffix() {

@@ -19,8 +19,33 @@ final class PartialReviewNote {
     private PartialReviewNote() {
     }
 
-    /** The note for a truncated result; empty when nothing was cut. */
+    /** The note for a truncated result, then the rule file notes; empty when there is neither. */
     static String markdown(ReviewResult result) {
+        return partial(result) + ruleNotes(result.ruleNotes());
+    }
+
+    /**
+     * The repository rule files the review must name (review quality increment 4a): one not sent for the budget, one
+     * over a fetch limit, one whose header could not be read. Each note is built by the worker, never by the model,
+     * and quotes the file name in a code span.
+     */
+    static String ruleNotes(List<String> notes) {
+        if (notes.isEmpty()) {
+            return "";
+        }
+        StringBuilder out = new StringBuilder("> **Rule files:**\n>\n");
+        int listed = Math.min(MAX_LISTED, notes.size());
+        for (int i = 0; i < listed; i++) {
+            out.append("> - ").append(notes.get(i).replace("\n", " ")).append('\n');
+        }
+        int more = notes.size() - listed;
+        if (more > 0) {
+            out.append(">\n> and ").append(more).append(more == 1 ? " more note.\n" : " more notes.\n");
+        }
+        return out.append('\n').toString();
+    }
+
+    private static String partial(ReviewResult result) {
         if (!result.truncated()) {
             return "";
         }
