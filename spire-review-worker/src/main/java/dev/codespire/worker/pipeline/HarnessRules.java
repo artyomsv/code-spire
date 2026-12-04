@@ -37,7 +37,6 @@ final class HarnessRules {
     /** Persists the notes and the blocking names once per round; an empty list stores nothing. */
     void remember(PrepareHarnessReview command, HarnessReviewInputFiles.Rules rules) {
         store(command, rulesKey(command.round()), rules.notes());
-        store(command, blockingKey(command.round()), rules.blocking().stream().sorted().toList());
     }
 
     /** The parsed result with the round's rule notes, its rule findings capped (4b). */

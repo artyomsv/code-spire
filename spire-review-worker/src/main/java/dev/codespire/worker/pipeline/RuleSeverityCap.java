@@ -54,7 +54,7 @@ final class RuleSeverityCap {
     /** The highest severity a finding may keep, or null when it is not a rule finding. */
     static Severity capFor(Finding finding, Set<String> blockingRules) {
         boolean citesRule = finding.rule() != null;
-        if (!citesRule && finding.category() != FindingCategory.RULES) {
+        if (finding.category() != FindingCategory.RULES) {
             return null;
         }
         return citesRule && blockingRules.contains(finding.rule().strip()) ? Severity.MAJOR : Severity.MINOR;
