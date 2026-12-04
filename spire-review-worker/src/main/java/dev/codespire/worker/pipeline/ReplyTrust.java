@@ -51,7 +51,7 @@ final class ReplyTrust {
     private ThreadTranscript filtered(ThreadTranscript transcript) {
         List<ThreadMessage> kept = new ArrayList<>();
         for (ThreadMessage message : transcript.messages()) {
-            kept.add(message.fromBot() || canPush(message.authorId()) ? message
+            kept.add(canPush(message.authorId()) || message.fromBot() ? message
                     : new ThreadMessage("", LEFT_OUT, false));
         }
         return new ThreadTranscript(transcript.threadRef(), transcript.path(), transcript.line(), transcript.commit(),
@@ -70,14 +70,13 @@ final class ReplyTrust {
             return false;
         }
         boolean push = measure(authorId);
-        measured.put(authorId, push);
         return push;
     }
 
     private boolean measure(String authorId) {
         try {
             RepositoryPermission permission = permissions.permission(repo, authorId);
-            return permission != null && permission.state() == RepositoryPermission.State.CAN_PUSH;
+            return permission != null && permission.state() != RepositoryPermission.State.CANNOT_PUSH;
         } catch (RuntimeException e) {
             LOG.debugf("permission of a thread reply's author on %s not read: %s", repo.full(),
                     e.getClass().getSimpleName());

@@ -364,7 +364,7 @@ public class GitHubCommentSink implements CommentSink, ThreadSource {
         String login = c.path("user").path("login").asText("");
         String id = c.path("user").path("id").asText("");
         return new ThreadMessage(login, c.path("body").asText("").trim(), login.equals(botLogin),
-                id.isEmpty() ? null : id);
+                null);
     }
 
     /** Reached here only with a full (100-comment) page — count < 100 already broke the loop above. */

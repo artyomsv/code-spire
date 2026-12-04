@@ -246,7 +246,7 @@ public class BitbucketCloudCommentSink implements CommentSink, ThreadSource {
         String accountId = c.path("user").path("account_id").asText("");
         String display = c.path("user").path("nickname").asText(accountId);
         return new ThreadMessage(display, c.path("content").path("raw").asText("").trim(),
-                !accountId.isEmpty() && accountId.equals(botAccountId), accountId.isEmpty() ? null : accountId);
+                !accountId.isEmpty() && accountId.equals(botAccountId), null);
     }
 
     /** The bot's account id used to label its own turns: the brokered one when the orchestrator supplied
