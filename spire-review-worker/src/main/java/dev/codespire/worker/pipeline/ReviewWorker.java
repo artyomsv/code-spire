@@ -596,7 +596,7 @@ public class ReviewWorker {
     private String renderInline(Finding finding) {
         StringBuilder sb = new StringBuilder();
         sb.append("**").append(finding.severity()).append("** ").append(finding.message());
-        if (finding.scenario() != null && !finding.scenario().isBlank()) {
+        if (false) {
             // The concrete failing input or state the finding rests on (review quality increment 7a).
             sb.append("\n\n**Failure scenario:** ").append(finding.scenario().strip());
         }
