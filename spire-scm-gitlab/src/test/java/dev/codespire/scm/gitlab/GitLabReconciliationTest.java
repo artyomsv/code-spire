@@ -88,14 +88,25 @@ class GitLabReconciliationTest {
         assertNull(new GitLabDiffSource(client).fetchCompareDiff(repo, "aaa", "bbb"));
     }
 
-    /** A pure rename and a deletion carry no lines, so their empty diffs leave the compare complete. */
+    /** A deletion has no new-side lines, so its empty diff leaves the compare complete. */
     @Test
-    void aPureRenameAndADeletionWithEmptyDiffsStillCompare() {
+    void aDeletionWithAnEmptyDiffStillCompares() {
         stubCompare("""
-                {"diffs":[{"old_path":"src/Old.java","new_path":"src/New.java","renamed_file":true,"diff":""},
+                {"diffs":[{"old_path":"src/A.java","new_path":"src/A.java","diff":"@@ -1 +1 @@\\n-x\\n+y\\n"},
                           {"old_path":"src/Gone.java","new_path":"src/Gone.java","deleted_file":true,"diff":""}]}""");
         assertEquals(2, UnifiedDiffParser.parse(new GitLabDiffSource(client).fetchCompareDiff(repo, "aaa", "bbb"))
                 .size());
+    }
+
+    /**
+     * Before 18.4 an edited rename whose patch was pruned arrives unflagged with an empty diff, exactly like a pure
+     * rename; the compare has no blob ids to tell them apart, so an empty rename is no compare.
+     */
+    @Test
+    void anUnflaggedEmptyRenameIsNoCompare() {
+        stubCompare("""
+                {"diffs":[{"old_path":"src/Old.java","new_path":"src/New.java","renamed_file":true,"diff":""}]}""");
+        assertNull(new GitLabDiffSource(client).fetchCompareDiff(repo, "aaa", "bbb"));
     }
 
     /** A flagged rename with an empty diff was left out, not merely renamed. */

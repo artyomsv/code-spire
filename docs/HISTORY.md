@@ -3126,7 +3126,7 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   (`InterHeadDiff`): no prior head bounds nothing; the same head again (a Re-run, or a blank compare) lets only Major
   and above be new; a compare that fails or that the forge cannot make bounds nothing and, when a finding below Major
   is present, says so in the summary. Changed lines are the added lines and the line where a removal happened; a
-  binary file is wholly in scope, and a GitLab compare that timed out, or that left a file out (an empty diff on a file that is not a pure rename or a deletion, flagged too large or collapsed from GitLab 18.4 and unflagged before it), counts as no compare, so nothing is bounded; a pure rename changes no line. Each dropped finding is counted in the
+  binary file is wholly in scope, and a GitLab compare that timed out, or that left a file out (an empty diff on any file but a deletion, a rename included, flagged too large or collapsed from GitLab 18.4 and unflagged before it), counts as no compare, so nothing is bounded; a pure rename changes no line. Each dropped finding is counted in the
   summary. On a harness the orchestrator now sends the prior run with a REVIEW too (no open findings), the prepare
   remembers its head under `harness:scope#<round>`, and the finish bounds the answer. The rule is enforced in code
   only; the prompt does not state it yet. The baseline of increment 1 is recorded in `tools/review-eval/README.md`.
