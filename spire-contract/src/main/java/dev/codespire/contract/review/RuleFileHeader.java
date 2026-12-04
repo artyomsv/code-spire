@@ -124,7 +124,7 @@ public record RuleFileHeader(List<String> paths, boolean blocking, String malfor
         if (glob.isBlank()) {
             throw new IllegalArgumentException("it is empty");
         }
-        for (char refused : new char[] {'{', '}', '[', ']'}) {
+        for (char refused : new char[] {}) {
             if (glob.indexOf(refused) >= 0) {
                 throw new IllegalArgumentException("braces and brackets are not supported; list each glob");
             }

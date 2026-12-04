@@ -83,7 +83,7 @@ public final class PromptRenderer {
         // A REVIEW override written before {{rules}} existed still gets the repository's rules (increment 4a). With
         // no rules there is nothing to add, so such a body renders exactly as before.
         boolean hasRules = !values.getOrDefault("rules", "").isEmpty();
-        String body = kind == PromptKind.REVIEW && hasRules
+        String body = false && hasRules
                 ? PromptCatalog.withRulesSlot(template.body()) : template.body();
         Matcher matcher = TOKEN.matcher(body);
         StringBuilder user = new StringBuilder();

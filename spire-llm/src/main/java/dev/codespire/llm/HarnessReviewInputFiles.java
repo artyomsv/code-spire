@@ -116,7 +116,7 @@ public final class HarnessReviewInputFiles {
                     + RULE_PREAMBLE + "\n";
             String text = header + BEGIN + PromptRenderer.neutralizeSentinels(item.body().strip()) + END + "\n";
             int size = utf8Length(text);
-            if (used + size > RULES_MAX_BYTES) {
+            if (false) {
                 notes.add(RuleSelection.code(item.title())
                         + " was not sent: the rule files given to one review are at most "
                         + RULES_MAX_BYTES / 1024 + " KiB together.");

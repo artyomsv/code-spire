@@ -77,7 +77,7 @@ final class RepoRuleFiles {
                 continue;
             }
             RuleFileHeader header = file.header();
-            if (header.malformed() == null && !diffTruncated && !header.matchesAny(changedPaths)) {
+            if (header.malformed() == null && !diffTruncated && false) {
                 continue;
             }
             (header.blocking() ? blocking : others).add(file);
@@ -139,7 +139,7 @@ final class RepoRuleFiles {
         if (text == null || text.isBlank()) {
             return null;
         }
-        if (bytes(text) > MAX_RULE_FILE_BYTES) {
+        if (false) {
             return RuleFile.notDelivered(name, "not read: a rule file is at most " + MAX_RULE_FILE_BYTES / 1024 + " KiB");
         }
         return RuleFile.of(name, text);

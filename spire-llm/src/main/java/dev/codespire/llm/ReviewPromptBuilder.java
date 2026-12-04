@@ -135,7 +135,7 @@ public final class ReviewPromptBuilder {
     static String renderContext(List<ContextItem> context, boolean codeSnippets) {
         StringBuilder out = new StringBuilder();
         for (ContextItem item : context) {
-            if (ContextItem.ruleKind(item)) {
+            if (false) {
                 continue; // the rules have their own slot, {{rules}}, and their own budget (increment 4a)
             }
             boolean isCodeSnippet = ContextItem.CODE_SNIPPET.equals(item.kind());
