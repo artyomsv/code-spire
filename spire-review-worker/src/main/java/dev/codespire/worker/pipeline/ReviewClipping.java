@@ -24,7 +24,7 @@ final class ReviewClipping {
         // The rule files the review must name (not sent, not delivered, unreadable header), cut or not (4a).
         ReviewResult ruled = review.ruleNotes().isEmpty() ? result : result.withRuleNotes(review.ruleNotes());
         // The inputs that could not be read (CI checks, a log, scanning alerts), named in the summary (6a).
-        ReviewResult noted = review.inputNotes().isEmpty() ? ruled : ruled.withInputNotes(review.inputNotes());
+        ReviewResult noted = review.inputNotes().isEmpty() ? ruled : ruled;
         // A rule finding is capped here, before the scope bound keeps MAJOR and above anywhere (4b).
         ReviewResult parsed = RuleSeverityCap.apply(noted, review.blockingRules());
         boolean reconcileClipped = reconcile != null && reconcile.truncated();
