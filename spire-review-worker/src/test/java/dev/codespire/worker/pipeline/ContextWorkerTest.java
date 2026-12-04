@@ -308,6 +308,27 @@ class ContextWorkerTest {
         assertEquals(Set.of("RULES"), lastAssembled().contributingSources());
     }
 
+    /** The CI state fans out with no ticket reference and is given once even when level 2 runs (6a). */
+    @Test
+    void theCiStateIsContributedOnceWithOrWithoutATicket() {
+        KeyProvider jira = new KeyProvider("JIRA", Map.of(
+                "AB-1", "see CD-2 for the design", "CD-2", "no further reference in here"));
+        clients.providers = List.of(new dev.codespire.worker.adapters.CiContextProvider(), jira);
+        List<dev.codespire.contract.review.ContextItem> ci = List.of(new dev.codespire.contract.review.ContextItem(
+                dev.codespire.contract.review.ContextItem.CI_CHECKS, "Checks on commit abc123", "- TEST-build: failure",
+                null));
+        GatherContext command = new GatherContext("review::sandbox/demo-repo#7", REPO, 7, "abc123",
+                Set.of("AB-1"), null, null, null).withCiContext(ci);
+
+        worker.gatherContext(command);
+
+        long items = emitted.stream().filter(e -> e instanceof ContextContributed)
+                .map(e -> ((ContextContributed) e).contribution())
+                .filter(c -> "CI".equals(c.source()))
+                .mapToLong(c -> c.items().size()).sum();
+        assertEquals(1, items, "the checks item is given to the model once");
+    }
+
     @Test
     void levelTwoDoesNotRunWhenNoFreshReferencesAreDiscovered() {
         // The bound the fix must not loosen: level 1 now runs unconditionally, but level 2 still runs

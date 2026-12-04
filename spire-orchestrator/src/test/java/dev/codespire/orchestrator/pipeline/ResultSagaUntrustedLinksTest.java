@@ -94,6 +94,19 @@ class ResultSagaUntrustedLinksTest {
         assertEquals(7L, gather().prId());
     }
 
+    /** The CI state read at diff-fetch reaches the context gather unchanged (review quality increment 6a). */
+    @Test
+    void theCiContextReachesTheGather() {
+        List<dev.codespire.contract.review.ContextItem> ci = List.of(new dev.codespire.contract.review.ContextItem(
+                dev.codespire.contract.review.ContextItem.CI_CHECKS, "Checks on commit abc123", "- TEST-build: failure",
+                null));
+
+        sagaForTarget(target(false)).on(diffFetched(LINKS).withCiContext(ci));
+
+        assertEquals(ci, gather().ciContext());
+        assertEquals(RULE_FILES, gather().ruleFiles());
+    }
+
     /** A review whose row cannot be read has unknown provenance, which is untrusted. */
     @Test
     void aReviewWithNoRowGathersNoLinks() {

@@ -91,6 +91,21 @@ class HarnessRulesTest {
                 .result().findings().stream().map(Finding::severity).toList());
     }
 
+    /** The prepare remembers the inputs it could not read; the finish names them on the result (6a). */
+    @Test
+    void theFinishNamesTheInputsThePrepareCouldNotRead() throws Exception {
+        fx.worker.prepare(prepareReview(fx.contextRef(new ContextItem(ContextItem.INPUT_NOT_READ, "CI checks",
+                "The CI checks were not read: TEST reason.", null))));
+        assertEquals("The CI checks were not read: TEST reason.",
+                fx.idempotency.postedFor(REVIEW_ID, COMMIT).get(HarnessRules.inputsKey(ROUND)));
+
+        fx.worker.finish(finish(ReviewRunBinding.Kind.REVIEW, answer("", "")));
+
+        assertEquals(List.of("The CI checks were not read: TEST reason."),
+                fx.last(HarnessReviewGenerated.class).result().inputNotes());
+        assertTrue(fx.last(HarnessReviewGenerated.class).result().ruleNotes().isEmpty());
+    }
+
     /** A round an older worker prepared names no blocking file, so a rule finding is capped as non-blocking. */
     @Test
     void aRoundWithNoRememberedBlockingFilesCapsToMinor() {

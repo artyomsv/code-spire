@@ -25,7 +25,7 @@ import java.util.List;
  */
 public record ReviewResult(List<Finding> findings, String summary, ModelUsage usage,
                            boolean truncated, boolean degraded, List<String> omittedFiles,
-                           List<String> clippedInputs, List<String> ruleNotes) {
+                           List<String> clippedInputs, List<String> ruleNotes, List<String> inputNotes) {
 
     /** The name of the diff in {@link #clippedInputs}. */
     public static final String DIFF_INPUT = "diff";
@@ -38,6 +38,24 @@ public record ReviewResult(List<Finding> findings, String summary, ModelUsage us
         omittedFiles = omittedFiles == null ? List.of() : List.copyOf(omittedFiles);
         clippedInputs = clippedInputs == null ? List.of() : List.copyOf(clippedInputs);
         ruleNotes = ruleNotes == null ? List.of() : List.copyOf(ruleNotes);
+        inputNotes = inputNotes == null ? List.of() : List.copyOf(inputNotes);
+    }
+
+    /**
+     * Convenience: no input notes — every result written before review quality increment 6a. {@code inputNotes} are
+     * one-line Markdown notes about review inputs that could not be read (CI checks, a check's log, code scanning
+     * alerts), which the posted summary lists; they never come from the model.
+     */
+    public ReviewResult(List<Finding> findings, String summary, ModelUsage usage,
+                        boolean truncated, boolean degraded, List<String> omittedFiles,
+                        List<String> clippedInputs, List<String> ruleNotes) {
+        this(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes, List.of());
+    }
+
+    /** The same result with notes about inputs that could not be read; the other components are carried over. */
+    public ReviewResult withInputNotes(List<String> inputNotes) {
+        return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes,
+                inputNotes);
     }
 
     /**
@@ -48,12 +66,13 @@ public record ReviewResult(List<Finding> findings, String summary, ModelUsage us
     public ReviewResult(List<Finding> findings, String summary, ModelUsage usage,
                         boolean truncated, boolean degraded, List<String> omittedFiles,
                         List<String> clippedInputs) {
-        this(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, List.of());
+        this(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, List.of(), List.of());
     }
 
     /** The same result with notes about the repository's rule files; the other components are carried over. */
     public ReviewResult withRuleNotes(List<String> ruleNotes) {
-        return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes);
+        return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes,
+                inputNotes);
     }
 
     /** Convenience: no named inputs — every result written before the clipped inputs were named. */
@@ -94,7 +113,8 @@ public record ReviewResult(List<Finding> findings, String summary, ModelUsage us
      * the components here instead means the next component is a compile error in one place.
      */
     public ReviewResult withTruncated(boolean truncated) {
-        return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes);
+        return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes,
+                inputNotes);
     }
 
     /**
@@ -102,7 +122,8 @@ public record ReviewResult(List<Finding> findings, String summary, ModelUsage us
      * says whether anything was clipped, since a clipped context can make a review partial with every file seen.
      */
     public ReviewResult withOmittedFiles(List<String> omittedFiles) {
-        return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes);
+        return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes,
+                inputNotes);
     }
 
     /**
@@ -110,7 +131,8 @@ public record ReviewResult(List<Finding> findings, String summary, ModelUsage us
      * {@link #withOmittedFiles} does not.
      */
     public ReviewResult withClippedInputs(List<String> clippedInputs) {
-        return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes);
+        return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes,
+                inputNotes);
     }
 
     /**
@@ -127,11 +149,13 @@ public record ReviewResult(List<Finding> findings, String summary, ModelUsage us
 
     /** The same result with another summary — a review that started before CI finished says so in it. */
     public ReviewResult withSummary(String summary) {
-        return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes);
+        return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes,
+                inputNotes);
     }
 
     /** The same result over a different finding list — the reconcile path drops anchor collisions. */
     public ReviewResult withFindings(List<Finding> findings) {
-        return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes);
+        return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes,
+                inputNotes);
     }
 }

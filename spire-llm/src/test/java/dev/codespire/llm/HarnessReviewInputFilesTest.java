@@ -113,6 +113,23 @@ class HarnessReviewInputFilesTest {
         assertFalse(definitionsSection.contains("TEST-ISSUE-BODY"), context);
     }
 
+    /** The CI state has its own fenced section; a note on an input not read is never in the file (6a). */
+    @Test
+    void theCiStateHasItsOwnSectionAndNoNote() {
+        String context = file(HarnessReviewInputFiles.firstReview(pr(), List.of(issue("TEST-ISSUE-BODY"),
+                new ContextItem(ContextItem.CI_LOG, "TEST-build", "TEST-LOG error: cannot find symbol", null),
+                new ContextItem(ContextItem.INPUT_NOT_READ, "Code scanning alerts", "TEST-NOTE not read.", null))),
+                HarnessReviewInputs.CONTEXT);
+
+        int ci = context.indexOf("## CI checks and code scanning alerts on the head commit");
+        assertTrue(ci > context.indexOf("## Definitions of the symbols the change touches"), context);
+        assertTrue(context.substring(ci).contains("- [CI_LOG] TEST-build:\nTEST-LOG error: cannot find symbol"),
+                context);
+        assertFalse(context.substring(0, ci).contains("TEST-LOG"), "not among the linked issues: " + context);
+        assertFalse(context.contains("TEST-NOTE"), context);
+        assertTrue(ci < context.lastIndexOf("END_UNTRUSTED_DATA"), "inside the fence: " + context);
+    }
+
     @Test
     void aReviewWithNoContextSaysNone() {
         String context = file(HarnessReviewInputFiles.firstReview(pr(), List.of()), HarnessReviewInputs.CONTEXT);

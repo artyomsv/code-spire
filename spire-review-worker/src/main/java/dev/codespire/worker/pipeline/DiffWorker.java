@@ -69,7 +69,10 @@ public class DiffWorker {
                     mainRules(rules),
                     // Metadata only, same as everything else on this event — changed paths and the
                     // identifiers a changed line mentions, never hunk text (ADR-011).
-                    codeReferences(diff, command)).withRuleFiles(rules)));
+                    codeReferences(diff, command)).withRuleFiles(rules)
+                    // The head commit's CI state and scanning alerts; a fork gets check names and conclusions only.
+                    .withCiContext(RepoCiInputs.read(diffSource, command.repo(), command.prId(), command.commit(),
+                            changedPaths(diff), command.untrustedPullRequest()))));
         } catch (RuntimeException e) {
             // ScmApiException is the provider-neutral shape both adapters implement.
             if (e instanceof ScmApiException api && api.isNotFound()) {

@@ -58,6 +58,32 @@ class ReviewPromptBuilderTest {
         assertTrue(built.ruleNotes().isEmpty(), built.ruleNotes().toString());
     }
 
+    /**
+     * The CI state goes first in the context, so a huge ticket is cut before it; a note on an input not read never
+     * reaches the model and is returned for the summary (6a).
+     */
+    @Test
+    void theCiStateLeadsTheContextAndANoteStaysOutOfThePrompt() {
+        ContextItem hugeTicket = new ContextItem("JIRA_TICKET", "TEST-1", "TICKET ".repeat(40_000), null);
+        ContextItem alert = new ContextItem(ContextItem.SCANNING_ALERT, "CodeQL TEST-rule at src/A.java:3",
+                "TEST-ALERT tainted", null);
+        ContextItem checks = new ContextItem(ContextItem.CI_CHECKS, "Checks on commit abc123", "- TEST-build: failure",
+                null);
+        ContextItem note = new ContextItem(ContextItem.INPUT_NOT_READ, "CI log", "TEST-NOTE the log was not read.",
+                null);
+
+        ReviewPromptBuilder.Built built = ReviewPromptBuilder.build(PR, UnifiedDiffParser.parse(DIFF),
+                List.of(hugeTicket, alert, note, checks));
+
+        String user = built.prompt().user();
+        assertTrue(user.indexOf("- [CI_CHECKS] Checks on commit abc123:\n- TEST-build: failure") >= 0, user.substring(0, 400));
+        assertTrue(user.indexOf("[CI_CHECKS]") < user.indexOf("[SCANNING_ALERT]"), "checks before alerts");
+        assertTrue(user.indexOf("[SCANNING_ALERT]") < user.indexOf("TICKET"), "the CI state before the ticket");
+        assertEquals(1, count(user, "TEST-ALERT tainted"), "rendered once, not again among the linked items");
+        assertFalse(user.contains("TEST-NOTE"), "a note is for the summary only");
+        assertEquals(List.of("TEST-NOTE the log was not read."), built.inputNotes());
+    }
+
     @Test
     void aRuleFileLeftOutForTheBudgetIsNamed() {
         ContextItem huge = new ContextItem(ContextItem.RULE, ".codespire.d/huge.md", "RULE ".repeat(40_000), null);

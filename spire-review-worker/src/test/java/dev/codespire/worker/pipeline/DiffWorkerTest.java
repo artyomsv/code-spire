@@ -43,6 +43,7 @@ class DiffWorkerTest {
     private String rulesFile;
     private String rulesReadFrom;
     private String rulesPathRead;
+    private final List<String> ciReads = new ArrayList<>();
 
     @BeforeEach
     void setUp() {
@@ -86,6 +87,25 @@ class DiffWorkerTest {
             }
 
             @Override
+            public List<dev.codespire.contract.scm.CheckRun> fetchCheckRuns(RepoRef repo, String commit) {
+                ciReads.add("checks " + commit);
+                return List.of(new dev.codespire.contract.scm.CheckRun("TEST-build", "failure", "101"));
+            }
+
+            @Override
+            public String fetchCheckLogTail(RepoRef repo, dev.codespire.contract.scm.CheckRun check, int maxBytes) {
+                ciReads.add("log " + check.logRef());
+                return "TEST compile error";
+            }
+
+            @Override
+            public List<dev.codespire.contract.scm.ScanningAlert> fetchScanningAlerts(RepoRef repo, long prId) {
+                ciReads.add("alerts " + prId);
+                return List.of(new dev.codespire.contract.scm.ScanningAlert("TEST-tool", "TEST-rule", "high", "x.java",
+                        1, "TEST alert"));
+            }
+
+            @Override
             public Diff fetchDiff(RepoRef repo, long prId, String commit) {
                 if (failure != null) {
                     throw failure;
@@ -107,6 +127,30 @@ class DiffWorkerTest {
                 return new Clients(fakeDiff, null);
             }
         };
+    }
+
+    /** The head commit's checks, the failed one's log and the alert on a changed file ride the event (6a). */
+    @Test
+    void aSameRepositoryPullRequestCarriesItsCiState() {
+        worker.fetchDiff(COMMAND);
+
+        DiffFetched fetched = assertInstanceOf(DiffFetched.class, emitted.getFirst());
+        assertEquals(List.of(dev.codespire.contract.review.ContextItem.CI_CHECKS,
+                        dev.codespire.contract.review.ContextItem.CI_LOG,
+                        dev.codespire.contract.review.ContextItem.SCANNING_ALERT),
+                fetched.ciContext().stream().map(dev.codespire.contract.review.ContextItem::kind).toList());
+        assertEquals(List.of("checks abc123", "log 101", "alerts 7"), ciReads);
+    }
+
+    /** A fork's log and alerts are built from its own code: it gets the checks' names and conclusions only. */
+    @Test
+    void aForkCarriesItsCheckNamesOnly() {
+        worker.fetchDiff(new FetchDiff("review::sandbox/demo-repo#7", REPO, 7, "abc123", null, true));
+
+        DiffFetched fetched = assertInstanceOf(DiffFetched.class, emitted.getLast());
+        assertEquals(List.of(dev.codespire.contract.review.ContextItem.CI_CHECKS),
+                fetched.ciContext().stream().map(dev.codespire.contract.review.ContextItem::kind).toList());
+        assertEquals(List.of("checks abc123"), ciReads, "neither the log nor the alerts are read for a fork");
     }
 
     @Test

@@ -21,7 +21,7 @@ final class PartialReviewNote {
 
     /** The note for a truncated result, then the rule file notes; empty when there is neither. */
     static String markdown(ReviewResult result) {
-        return partial(result) + ruleNotes(result.ruleNotes());
+        return partial(result) + ruleNotes(result.ruleNotes()) + inputNotes(result.inputNotes());
     }
 
     /**
@@ -30,10 +30,22 @@ final class PartialReviewNote {
      * and quotes the file name in a code span.
      */
     static String ruleNotes(List<String> notes) {
+        return listed("Rule files", notes);
+    }
+
+    /**
+     * The inputs the review could not read (review quality increment 6a): the CI checks, a failed check's log, the
+     * code scanning alerts. Each note is built by the worker, never by the model.
+     */
+    static String inputNotes(List<String> notes) {
+        return listed("Inputs not read", notes);
+    }
+
+    private static String listed(String heading, List<String> notes) {
         if (notes.isEmpty()) {
             return "";
         }
-        StringBuilder out = new StringBuilder("> **Rule files:**\n>\n");
+        StringBuilder out = new StringBuilder("> **" + heading + ":**\n>\n");
         int listed = Math.min(MAX_LISTED, notes.size());
         for (int i = 0; i < listed; i++) {
             out.append("> - ").append(notes.get(i).replace("\n", " ")).append('\n');

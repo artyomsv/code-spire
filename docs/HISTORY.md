@@ -3135,6 +3135,24 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   an older worker ignores it, and a newer worker with an older orchestrator does not bound that round. Roll in any
   order.
 
+- **Review quality, increment 6a: CI checks and code scanning alerts as review inputs (2026-12-04, Part of #391).**
+  At diff-fetch the review worker reads the head commit's CI checks (`DiffSource.fetchCheckRuns`: GitHub check runs,
+  newest of each, up to 300, then commit statuses), the end of up to three failed GitHub Actions jobs' logs
+  (`fetchCheckLogTail`: a streamed read of at most 16 MiB keeping 64 KiB, then 80 lines and 6,000 characters with
+  colour codes and timestamps removed) and the open code scanning alerts on the pull request's merge ref
+  (`fetchScanningAlerts`; at most 30, on changed files only, 600 characters each). `RepoCiInputs` turns them into
+  context items (`CI_CHECKS`, `CI_LOG`, `SCANNING_ALERT`) that ride as `ciContext` on `DiffFetched`,
+  `GatherContext` and `ContextRequest`; the credential-free `CiContextProvider` contributes them. An API review gets
+  them first in `{{context}}`, a harness review in their own section of `/inputs/context.md`; the tests lens asks for a
+  failed check's or an alert's cause in the change. A fork pull request gets check names and conclusions only. A read
+  that is refused or fails never fails the review: it is an `INPUT_NOT_READ` item the model never sees, listed under
+  "Inputs not read" in the summary (`ReviewResult.inputNotes`; on a harness persisted under `harness:inputs#<round>`),
+  naming the permission for a 401 or 403. GitLab and Bitbucket read nothing yet.
+
+  Upgrading: no migration. Give the reviewer's GitHub credential `checks: read`, `actions: read` and
+  `security_events: read` (a classic token: `repo` and `security_events`); without them the summary says which input
+  was not read. `ciContext` and `inputNotes` are new components an older reader ignores. Roll in any order.
+
 - **Review quality, increment 4b: the rule severity cap and code-spire's own rule files (2026-12-04, Part of #391).**
   `Finding` gains a `rule` component (the rule file a finding cites, model text; `withSeverity`, `withRule`), the
   locked JSON contract asks for it, and the rules lens says to set it. The review worker caps rule findings right

@@ -30,13 +30,18 @@ final class HarnessRules {
         return HarnessReviewWorker.CLAIM_PREFIX + "rules#" + round;
     }
 
+    static String inputsKey(int round) {
+        return HarnessReviewWorker.CLAIM_PREFIX + "inputs#" + round;
+    }
+
     static String blockingKey(int round) {
         return HarnessReviewWorker.CLAIM_PREFIX + "blocking#" + round;
     }
 
     /** Persists the notes and the blocking names once per round; an empty list stores nothing. */
-    void remember(PrepareHarnessReview command, HarnessRuleInputs.Rules rules) {
+    void remember(PrepareHarnessReview command, HarnessRuleInputs.Rules rules, List<String> inputNotes) {
         store(command, rulesKey(command.round()), rules.notes());
+        store(command, inputsKey(command.round()), inputNotes);
         store(command, blockingKey(command.round()), rules.blocking().stream().sorted().toList());
     }
 
@@ -45,10 +50,15 @@ final class HarnessRules {
         return RuleSeverityCap.apply(noted(command, result), Set.copyOf(read(command, blockingKey(command.round()))));
     }
 
-    /** The result with the round's rule notes; unchanged when there are none, or an older worker prepared it. */
+    /**
+     * The result with the round's rule notes and its notes on inputs not read (6a); unchanged when there are none, or
+     * an older worker prepared it.
+     */
     ReviewResult noted(FinishHarnessReview command, ReviewResult result) {
         List<String> notes = read(command, rulesKey(command.round()));
-        return notes.isEmpty() ? result : result.withRuleNotes(notes);
+        List<String> inputs = read(command, inputsKey(command.round()));
+        ReviewResult ruled = notes.isEmpty() ? result : result.withRuleNotes(notes);
+        return inputs.isEmpty() ? ruled : ruled.withInputNotes(inputs);
     }
 
     private void store(PrepareHarnessReview command, String key, List<String> lines) {

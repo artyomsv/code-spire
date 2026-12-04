@@ -2,10 +2,12 @@ package dev.codespire.worker.adapters;
 
 import dev.codespire.contract.port.DiffSource;
 import dev.codespire.contract.port.ScmType;
+import dev.codespire.contract.scm.CheckRun;
 import dev.codespire.contract.scm.Diff;
 import dev.codespire.contract.scm.PullRequest;
 import dev.codespire.contract.scm.PullRequestComment;
 import dev.codespire.contract.scm.RepoRef;
+import dev.codespire.contract.scm.ScanningAlert;
 import dev.codespire.contract.scm.ScmApiException;
 import org.jboss.logging.Logger;
 
@@ -102,6 +104,21 @@ public class RetryingDiffSource implements DiffSource {
     @Override
     public List<String> listFilesOnBranch(RepoRef repo, String branch, String folder) {
         return withRetry("listFilesOnBranch", () -> delegate.listFilesOnBranch(repo, branch, folder));
+    }
+
+    @Override
+    public List<CheckRun> fetchCheckRuns(RepoRef repo, String commit) {
+        return withRetry("fetchCheckRuns", () -> delegate.fetchCheckRuns(repo, commit));
+    }
+
+    @Override
+    public String fetchCheckLogTail(RepoRef repo, CheckRun check, int maxBytes) {
+        return withRetry("fetchCheckLogTail", () -> delegate.fetchCheckLogTail(repo, check, maxBytes));
+    }
+
+    @Override
+    public List<ScanningAlert> fetchScanningAlerts(RepoRef repo, long prId) {
+        return withRetry("fetchScanningAlerts", () -> delegate.fetchScanningAlerts(repo, prId));
     }
 
     @Override

@@ -6,6 +6,7 @@ import dev.codespire.contract.llm.LensAdditions;
 import dev.codespire.contract.llm.PromptTemplate;
 import dev.codespire.contract.port.ScmType;
 import dev.codespire.contract.review.CodeReferences;
+import dev.codespire.contract.review.ContextItem;
 import dev.codespire.contract.review.FindingVerdict;
 import dev.codespire.contract.review.ModelUsage;
 import dev.codespire.contract.review.PriorFinding;
@@ -116,11 +117,31 @@ public sealed interface ActionCommand {
                          ScmType scmType,
                          String repoRules,
                          CodeReferences codeReferences,
-                         List<RuleFile> ruleFiles) implements ActionCommand {
+                         List<RuleFile> ruleFiles,
+                         List<ContextItem> ciContext) implements ActionCommand {
 
         public GatherContext {
             codeReferences = codeReferences == null ? CodeReferences.empty() : codeReferences;
             ruleFiles = ruleFiles == null ? List.of() : List.copyOf(ruleFiles);
+            ciContext = ciContext == null ? List.of() : List.copyOf(ciContext);
+        }
+
+        // Without CI context — every construction site before increment 6a and any replayed record.
+        public GatherContext(String reviewId, RepoRef repo, long prId, String commit,
+                             Set<String> references,
+                             String contextCredential,
+                             ScmType scmType,
+                             String repoRules,
+                             CodeReferences codeReferences,
+                             List<RuleFile> ruleFiles) {
+            this(reviewId, repo, prId, commit, references, contextCredential, scmType, repoRules, codeReferences,
+                    ruleFiles, List.of());
+        }
+
+        /** This command with the CI context read at diff-fetch (increment 6a); every other component is carried over. */
+        public GatherContext withCiContext(List<ContextItem> items) {
+            return new GatherContext(reviewId, repo, prId, commit, references, contextCredential, scmType, repoRules,
+                    codeReferences, ruleFiles, items);
         }
 
         // Without rule files — every construction site before increment 4a and any replayed record.
@@ -140,7 +161,7 @@ public sealed interface ActionCommand {
          */
         public GatherContext withRuleFiles(List<RuleFile> files) {
             return new GatherContext(reviewId, repo, prId, commit, references, contextCredential, scmType, repoRules,
-                    codeReferences, files);
+                    codeReferences, files, ciContext);
         }
 
         // Without code references — every existing construction site and any replayed record.
