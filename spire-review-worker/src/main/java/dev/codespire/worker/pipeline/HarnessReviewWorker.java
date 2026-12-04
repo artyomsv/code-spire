@@ -128,6 +128,7 @@ public class HarnessReviewWorker {
                 ? HarnessReviewInputFiles.reReview(pr, context, prior(command, clients))
                 : HarnessReviewInputFiles.firstReview(pr, context);
         new HarnessScope(idempotency, scm).remember(command);
+        new HarnessRules(idempotency).remember(command, HarnessReviewInputFiles.rules(context).notes());
         results.emit(new HarnessReviewPrepared(command.reviewId(), command.prId(), command.commit(),
                 command.round(), command.kind(), inputs));
     }

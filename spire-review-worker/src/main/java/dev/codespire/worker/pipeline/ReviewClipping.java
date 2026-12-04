@@ -22,7 +22,7 @@ final class ReviewClipping {
     static ReviewResult apply(ReviewResult result, ReviewPromptBuilder.Built review,
                               ReconcileCall.ReconcileOutcome reconcile) {
         // The rule files the review must name (not sent, not delivered, unreadable header), cut or not (4a).
-        ReviewResult parsed = result;
+        ReviewResult parsed = review.ruleNotes().isEmpty() ? result : result.withRuleNotes(review.ruleNotes());
         boolean reconcileClipped = reconcile != null && reconcile.truncated();
         if (!review.truncated() && !reconcileClipped) {
             return parsed;

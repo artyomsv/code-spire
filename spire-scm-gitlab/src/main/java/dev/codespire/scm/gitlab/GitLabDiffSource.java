@@ -248,7 +248,7 @@ public class GitLabDiffSource implements DiffSource, IdentitySource {
                 return files;
             }
             for (JsonNode entry : entries) {
-                if (!entry.path("path").asText().isEmpty()) {
+                if ("blob".equals(entry.path("type").asText()) && !entry.path("path").asText().isEmpty()) {
                     files.add(entry.path("path").asText());
                 }
             }

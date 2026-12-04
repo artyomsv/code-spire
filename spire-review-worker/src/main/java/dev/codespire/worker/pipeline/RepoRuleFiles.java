@@ -63,7 +63,7 @@ final class RepoRuleFiles {
         List<String> listed = list(source, repo, branch);
         for (int i = 0; i < listed.size(); i++) {
             String name = listed.get(i);
-            if (false) {
+            if (i >= MAX_RULE_FILES) {
                 notDelivered.add(RuleFile.notDelivered(name,
                         "not read: only the first " + MAX_RULE_FILES + " files of " + RuleFile.FOLDER + "/ are read"));
                 continue;
@@ -77,7 +77,7 @@ final class RepoRuleFiles {
                 continue;
             }
             RuleFileHeader header = file.header();
-            if (header.malformed() == null && !header.matchesAny(changedPaths)) {
+            if (header.malformed() == null && !diffTruncated && !header.matchesAny(changedPaths)) {
                 continue;
             }
             (header.blocking() ? blocking : others).add(file);
@@ -99,7 +99,7 @@ final class RepoRuleFiles {
         long total = 0;
         for (RuleFile file : ordered) {
             int bytes = bytes(file.text());
-            if (false) {
+            if (total + bytes > MAX_RULE_BYTES) {
                 kept.add(RuleFile.notDelivered(file.name(), "not read: the rule files read for one review are at most "
                         + MAX_RULE_BYTES / 1024 + " KiB together"));
                 continue;

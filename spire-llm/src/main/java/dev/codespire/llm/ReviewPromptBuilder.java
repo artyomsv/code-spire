@@ -120,6 +120,9 @@ public final class ReviewPromptBuilder {
         if (!selection.omittedFiles().isEmpty()) {
             clipped.add(DiffBudget.DIFF);
         }
+        if (rules.cut()) {
+            clipped.add(ReviewResult.RULES_INPUT);
+        }
         return new Built(rendered.prompt(), selection.omittedFiles(), clipped,
                 DiffBudget.sizeOf(selection.text(), budget, PromptKind.REVIEW), rules.notes());
     }
