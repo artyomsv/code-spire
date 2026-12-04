@@ -825,9 +825,12 @@ public class FactoryRunProjection {
                    -- which is a legitimate flow and one the prompt's own absence from the identity
                    -- already permits. So the row follows the work rather than contradicting it, and
                    -- what remains true is stated plainly: a re-arm CAN change what the run does.
+                   -- The wall clock keeps the larger of the two commands' (review quality 6c, review of PR #495):
+                   -- either may be the one that runs, so REVIEW_STUCK waits for the longer.
                    SET status = EXCLUDED.status, failure_cause = NULL, failure_detail = NULL,
                        ended_at = NULL, harness_credential_id = NULL,
-                       task_summary = EXCLUDED.task_summary
+                       task_summary = EXCLUDED.task_summary,
+                       wall_clock_seconds = GREATEST(factory_run.wall_clock_seconds, EXCLUDED.wall_clock_seconds)
                  WHERE factory_run.status = ?
                    -- How the run pays is part of what it IS: a retry that pays another way is a
                    -- different request, refused like any other differing component.
@@ -889,7 +892,7 @@ public class FactoryRunProjection {
             ps.setString(23, row.review() == null ? null : row.review().callSlot());
             ps.setObject(24, row.review() == null ? null : row.review().prId(), java.sql.Types.BIGINT);
             ps.setObject(25, row.review() == null ? null : row.review().round(), java.sql.Types.INTEGER);
-            // The review run's allowance, kept unchanged on a re-arm: the first command may be the one that runs.
+            // The review run's allowance; a re-arm keeps the larger, since either command may be the one that runs.
             ps.setObject(26, row.wallClockSeconds(), java.sql.Types.BIGINT);
             ps.setString(27, FAILED);
             ps.setString(28, DISPATCH_FAILED);

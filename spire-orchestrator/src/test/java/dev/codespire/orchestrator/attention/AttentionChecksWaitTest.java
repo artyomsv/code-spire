@@ -126,6 +126,61 @@ class AttentionChecksWaitTest {
         assertEquals(1, rows(STUCK, 13).size(), "past 900 s plus 10 minutes");
     }
 
+    /**
+     * Two rounds of one review, as a new head or a same-head re-run leaves them: the earlier run finished inside its
+     * allowance, the current one is in flight with its own. Only the current run holds the wait; when it ends too,
+     * the stalled review is reported (review of PR #495).
+     */
+    @Test
+    void onlyTheCurrentRoundsRunInFlightHoldsTheWait() {
+        String reviewId = review(14, "reviewing", "40 minutes");
+        run(reviewId, "REVIEW", "succeeded", "35 minutes", "30 minutes", 1800L);
+        String current = run(reviewId, "RECONCILE", "running", "20 minutes", null, 900L);
+        assertEquals(List.of(), stuckSubjects(14));
+
+        sql("UPDATE factory_run SET status = 'succeeded', ended_at = now() WHERE run_id = ?", current);
+        assertEquals(List.of(workspace + "/TEST-REPO#14"), stuckSubjects(14));
+    }
+
+    /**
+     * A row re-armed after a failed send keeps the larger wall clock of the two commands: either may be the one that
+     * runs, so the wait covers the longer, whichever way the configuration moved (review of PR #495).
+     */
+    @Test
+    void aReArmedRowKeepsTheLargerWallClock() {
+        assertEquals(1800L, reArmed(900, 1800), "a raised configuration: the re-armed command may run");
+        assertEquals(1800L, reArmed(1800, 900), "a lowered one: the first command may still run");
+    }
+
+    private long reArmed(long first, long second) {
+        String reviewId = review(15 + first, "reviewing", "1 minute");
+        String runId = "run::github:" + workspace + "/TEST-REPO:review-" + UUID.randomUUID() + ":1";
+        ReviewRunBinding call = new ReviewRunBinding(reviewId, ReviewRunBinding.Kind.REVIEW, 15, "a".repeat(40),
+                "TEST-slot-" + UUID.randomUUID(), 1);
+        FactoryRunProjection.QueuedRun row = new FactoryRunProjection.QueuedRun(runId, "codex", "TEST-MODEL", "main",
+                "a".repeat(40), "feature/test", "TEST-bot", null).asReviewFor(call);
+        assertTrue(runs.queued(row.withWallClock(first), null, null));
+        sql("UPDATE factory_run SET status = 'failed', failure_cause = 'DISPATCH_FAILED', ended_at = now()"
+                + " WHERE run_id = ?", runId);
+        assertTrue(runs.queued(row.withWallClock(second), null, null), "the failed send is re-armed");
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement s = c.prepareStatement("SELECT wall_clock_seconds FROM factory_run WHERE run_id = ?")) {
+            s.setString(1, runId);
+            try (java.sql.ResultSet rs = s.executeQuery()) {
+                assertTrue(rs.next());
+                return rs.getLong(1);
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private List<String> stuckSubjects(long pr) {
+        String subject = workspace + "/TEST-REPO#" + pr;
+        return queries.collect().stream().filter(v -> STUCK.equals(v.code()) && subject.equals(v.subject()))
+                .map(AttentionView::subject).toList();
+    }
+
     @Test
     void aWaitWhoseChecksCouldNotBeReadRaisesAWarningWithTheReason() {
         String reviewId = review(5, "waiting_for_checks", "1 minute");
@@ -157,15 +212,16 @@ class AttentionChecksWaitTest {
         return reviewId;
     }
 
-    /** A review run row started {@code age} ago, ended {@code endedAge} ago or still in flight (null). */
-    private void run(String reviewId, String kind, String status, String age, String endedAge, Long allowance) {
+    /** A review run row started {@code age} ago, ended {@code endedAge} ago or still in flight (null); its run id. */
+    private String run(String reviewId, String kind, String status, String age, String endedAge, Long allowance) {
+        String runId = "TEST-run-" + UUID.randomUUID();
         sql("INSERT INTO factory_run (run_id, provider_type, workspace, slug, subject, attempt, status, harness, model,"
                 + " base_branch, base_commit, branch, kind, review_id, review_call_slot, review_pr_id, review_round,"
                 + " started_at, ended_at, wall_clock_seconds) VALUES (?, 'github', ?, 'TEST-REPO', 'TEST-SUBJECT', 1,"
                 + " ?, 'codex', 'TEST-MODEL', 'main', 'TESTSHA0', 'spire/TEST-SUBJECT', ?, ?, ?, 1, 1,"
                 + " now() - ?::interval, now() - CAST(? AS interval), ?)",
-                "TEST-run-" + UUID.randomUUID(), workspace, status, kind, reviewId, "TEST-slot-" + UUID.randomUUID(), age,
-                endedAge, allowance);
+                runId, workspace, status, kind, reviewId, "TEST-slot-" + UUID.randomUUID(), age, endedAge, allowance);
+        return runId;
     }
 
     private void wait(String reviewId, String state, String readFailure) {

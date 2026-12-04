@@ -3144,12 +3144,14 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   (its `factory_run` row, written at admission before the command is sent, has no `ended_at`) and started within that
   run's own wall clock plus 10 minutes (V127 `factory_run.wall_clock_seconds`, kept with the row; 1800 for an older
   row), so a long run is not reported stalled, a finished run hides no later stall, and a later configuration change
-  does not move the wait. The run
+  does not move the wait. A row re-armed after a failed send keeps the larger of the two commands' wall clocks. The run
   worker's cap (`SPIRE_RUN_MAX_WALL_CLOCK_SECONDS`, 1800) and its ack budget are unchanged: the default ceiling fits
   them. Reasoning effort stays a per-repository setting; a Claude Code review still takes none, because nothing
   measured shows its pinned CLI (2.1.319) accepts one (ADR-050 step 3b), so the refusal stands.
 
-  Upgrading: V127 adds three nullable columns to `review_status` and one to `factory_run`; the packaged Compose files pass the new variable; roll the orchestrator. A ceiling above 1800 also needs
+  Upgrading: V127 adds three nullable columns to `review_status` and one to `factory_run`. A review run admitted before
+  the upgrade has no recorded wall clock and is waited for 1800 s: a deployment that raised its review or run worker
+  bound above 1800 should let its review runs finish before upgrading, or it may see REVIEW_STUCK on one of them; the packaged Compose files pass the new variable; roll the orchestrator. A ceiling above 1800 also needs
   the run worker's `SPIRE_RUN_MAX_WALL_CLOCK_SECONDS` raised, and on Kubernetes its ack age (3,900,000 ms) checked by
   `RunAckBudget` at startup.
 
