@@ -788,6 +788,24 @@ class ReviewWorkerTest {
         assertTrue(sink.summaryBody.contains("Not anchorable"), "folded into the summary");
     }
 
+    /** A finding the summary carries, unanchorable or failed inline, keeps its failure scenario (7a, PR #497). */
+    @Test
+    void aFindingPostedOnlyInTheSummaryKeepsItsScenario() {
+        sink.failOnInline = 1; // the first anchorable finding's inline post fails
+        worker.postComments(postCommand(List.of(
+                scenario(finding("src/A.java", 1), "TEST a failed post\nover two lines"),
+                scenario(finding("src/A.java", 999), "TEST an unanchorable line"))));
+
+        assertTrue(sink.summaryBody.contains("msg 1\n  **Failure scenario:** TEST a failed post over two lines\n"),
+                sink.summaryBody);
+        assertTrue(sink.summaryBody.contains("msg 999\n  **Failure scenario:** TEST an unanchorable line\n"),
+                sink.summaryBody);
+    }
+
+    private static Finding scenario(Finding finding, String scenario) {
+        return finding.withSeverity(Severity.MAJOR).withScenario(scenario);
+    }
+
     @Test
     void theSummaryNamesTheFindingCommandOnce() {
         worker.postComments(postCommand(List.of(finding("src/A.java", 2))));
