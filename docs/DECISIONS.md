@@ -227,7 +227,10 @@ review behind an hour-long build would wait an hour.
   one). A close writes no record, because a reopened pull request keeps its review id. Step 7 changes this for replies:
   a supersede neither cancels nor refuses a reply run, only a close does (the "Step 7" part below).
 - **A review's wall clock** (`SPIRE_FACTORY_REVIEW_WALL_CLOCK_SECONDS`, default 900) may not exceed a build's;
-  startup refuses otherwise, since the run-worker would refuse the unit after it was paid for.
+  startup refuses otherwise, since the run-worker would refuse the unit after it was paid for. Amended 2026-12-04
+  (review quality increment 6c): it is the base, and a harness review run scales with its diff to
+  `SPIRE_FACTORY_REVIEW_WALL_CLOCK_MAX_SECONDS` (default 1800, between the base and a build's bound): 3 s per KiB, a
+  truncated diff the ceiling. Until the run's deadline (its wall clock plus 10 minutes) the review raises no REVIEW_STUCK.
 
 **Consequences.**
 - The agent of a review run held the model credential, as a factory agent does, behind the step 2 egress network.

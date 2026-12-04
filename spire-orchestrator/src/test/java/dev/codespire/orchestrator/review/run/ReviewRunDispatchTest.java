@@ -21,6 +21,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class ReviewRunDispatchTest extends ReviewRunDispatchFixture {
 
+    /** A request's scaled wall clock reaches the run command; none takes the configured base (6c). */
+    @Test
+    void theRequestsWallClockReachesTheCommand() {
+        ReviewRunRequest scaled = new ReviewRunRequest(REQUEST.repositoryId(), REQUEST.binding(), REQUEST.choice(),
+                REQUEST.prompt(), REQUEST.inputs(), 1500);
+
+        dispatch().dispatch(scaled);
+
+        RunCommand.ExecuteReviewRun command = assertInstanceOf(RunCommand.ExecuteReviewRun.class, reviewLane.getFirst());
+        assertEquals(1500, command.execution().maxWallClockSeconds());
+    }
+
     @Test
     void aFundedReviewRunIsQueuedAndSentOnTheReviewLane() {
         ReviewRunDispatch.Outcome outcome = dispatch().dispatch(REQUEST);

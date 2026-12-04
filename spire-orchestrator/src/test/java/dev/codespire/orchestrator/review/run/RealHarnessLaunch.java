@@ -60,6 +60,17 @@ public final class RealHarnessLaunch {
         harnessLaunch.runs = firstRound();
         harnessLaunch.promptTemplates = noCustomPrompt();
         harnessLaunch.rounds = inlineLock();
+        // The base wall clock, as before 6c; the deadline column is not this helper's business.
+        harnessLaunch.wallClocks = new ReviewRunWallClock() {
+            @Override
+            public long forHead(String reviewId, String commit) {
+                return 600;
+            }
+
+            @Override
+            public void started(String reviewId, long seconds) {
+            }
+        };
         return harnessLaunch;
     }
 
@@ -185,6 +196,7 @@ public final class RealHarnessLaunch {
             @Override public Map<String, String> agentImage() { return Map.of(); }
             @Override public long wallClockSeconds() { return 1800; }
             @Override public long reviewWallClockSeconds() { return 600; }
+            @Override public long reviewWallClockMaxSeconds() { return 1800; }
             @Override public Fix fix() { throw new AssertionError("a review run is not a fix"); }
         };
     }

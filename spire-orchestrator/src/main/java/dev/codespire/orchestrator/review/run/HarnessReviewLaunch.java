@@ -54,6 +54,9 @@ public class HarnessReviewLaunch {
     RepositoryRegistry repositories;
 
     @Inject
+    ReviewRunWallClock wallClocks;
+
+    @Inject
     ReviewProjection projection;
 
     @Inject
@@ -141,12 +144,21 @@ public class HarnessReviewLaunch {
                 () -> new IllegalStateException("The pull request of " + prepared.reviewId() + " is not recorded"));
         return new ReviewRunRequest(onHarness.repositoryId(), binding(prepared),
                 new RunFunding.Choice(harness.harness(), harness.model(), harness.effort(), harness.subscription()),
-                prompt(prepared, target), prepared.inputs());
+                prompt(prepared, target), prepared.inputs(), wallClock(prepared));
+    }
+
+    /** The run's wall clock from the diff measured at this head (6c); the base when none was measured. */
+    private long wallClock(IntegrationEvent.HarnessReviewPrepared prepared) {
+        return wallClocks.forHead(prepared.reviewId(), prepared.commit());
     }
 
     private HarnessReviewStart.Decision dispatched(ReviewRunRequest request, String harness) {
         return switch (dispatch.dispatch(request)) {
-            case ReviewRunDispatch.Dispatched sent -> new HarnessReviewStart.Started(sent.runId(), harness);
+            case ReviewRunDispatch.Dispatched sent -> {
+                // Until the run can have ended at the latest, no progress is not a stall (REVIEW_STUCK, 6c).
+                wallClocks.started(request.binding().reviewId(), request.wallClockSeconds());
+                yield new HarnessReviewStart.Started(sent.runId(), harness);
+            }
             case ReviewRunDispatch.AlreadyQueued queued -> new HarnessReviewStart.Started(queued.runId(), harness);
             // The queued row exists; a launch that never arrived surfaces as REVIEW_STUCK, not as a refusal.
             case ReviewRunDispatch.Uncertain uncertain -> new HarnessReviewStart.Started(uncertain.runId(), harness);

@@ -1423,6 +1423,51 @@ public class ReviewProjection {
         }
     }
 
+    /** The diff a review measured: its approximate size and whether it was cut (review quality increment 6c). */
+    public record DiffSize(long bytes, boolean truncated) {
+    }
+
+    /** The diff a review measured at {@code commit} (review quality increment 6c): its size and whether it was cut. */
+    public void setDiffSize(String reviewId, String commit, long bytes, boolean truncated) {
+        update("UPDATE review_status SET diff_commit = ?, diff_bytes = ?, diff_truncated = ? WHERE review_id = ?", ps -> {
+            ps.setString(1, commit);
+            ps.setLong(2, bytes);
+            ps.setBoolean(3, truncated);
+            ps.setString(4, reviewId);
+        });
+    }
+
+    /** The diff size measured at {@code commit}; empty when none was, or it was for another commit. */
+    public Optional<DiffSize> diffSizeOf(String reviewId, String commit) {
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement(
+                     "SELECT diff_bytes, diff_truncated FROM review_status WHERE review_id = ? AND diff_commit = ?")) {
+            ps.setString(1, reviewId);
+            ps.setString(2, commit);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return Optional.empty();
+                }
+                long bytes = rs.getLong(1);
+                return rs.wasNull() ? Optional.empty() : Optional.of(
+                        new DiffSize(bytes, rs.getBoolean(2)));
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to read the diff size for " + reviewId, e);
+        }
+    }
+
+    /**
+     * When the review's harness run must have ended at the latest (6c): until then a review with no progress is not
+     * stalled, so a long run raises no REVIEW_STUCK.
+     */
+    public void setRunDeadline(String reviewId, java.time.Instant deadline) {
+        update("UPDATE review_status SET run_deadline_at = ? WHERE review_id = ?", ps -> {
+            ps.setTimestamp(1, java.sql.Timestamp.from(deadline));
+            ps.setString(2, reviewId);
+        });
+    }
+
     /** The commit the review last ran against (its stored head SHA), or empty if the review is gone. */
     public Optional<String> commitOf(String reviewId) {
         try (Connection c = dataSource.getConnection();

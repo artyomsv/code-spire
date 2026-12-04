@@ -80,6 +80,7 @@ class SubscriptionNotAllowedTest {
             @Override public Map<String, String> agentImage() { return Map.of(CODEX, "TEST-codex-image", CLAUDE, "TEST-claude-image"); }
             @Override public long wallClockSeconds() { return 1800; }
             @Override public long reviewWallClockSeconds() { return 900; }
+            @Override public long reviewWallClockMaxSeconds() { return 1800; }
             @Override public Fix fix() { throw new AssertionError("no door here reads the fix configuration"); }
         };
     }

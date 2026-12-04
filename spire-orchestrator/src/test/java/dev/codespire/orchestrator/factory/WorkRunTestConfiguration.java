@@ -13,6 +13,7 @@ public final class WorkRunTestConfiguration {
             public Map<String,String> agentImage(){return Map.of();}
             public long wallClockSeconds(){return original.wallClockSeconds();}
             public long reviewWallClockSeconds(){return original.reviewWallClockSeconds();}
+            public long reviewWallClockMaxSeconds(){return original.reviewWallClockMaxSeconds();}
             public Fix fix(){return original.fix();}
         };
         return ()->target.config=original;

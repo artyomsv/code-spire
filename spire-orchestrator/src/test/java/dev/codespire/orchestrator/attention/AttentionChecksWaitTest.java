@@ -64,6 +64,21 @@ class AttentionChecksWaitTest {
         assertEquals(1, rows(STUCK, 4).size());
     }
 
+    /** A harness review run may last up to its wall clock: before its deadline, no progress is not a stall (6c). */
+    @Test
+    void aReviewBeforeItsRunDeadlineIsNotStalled() {
+        String reviewId = review(8, "reviewing", "30 minutes");
+        sql("UPDATE review_status SET run_deadline_at = now() + interval '10 minutes' WHERE review_id = ?", reviewId);
+        assertTrue(rows(STUCK, 8).isEmpty());
+    }
+
+    @Test
+    void aReviewPastItsRunDeadlineIsStalled() {
+        String reviewId = review(9, "reviewing", "30 minutes");
+        sql("UPDATE review_status SET run_deadline_at = now() - interval '1 minute' WHERE review_id = ?", reviewId);
+        assertEquals(1, rows(STUCK, 9).size());
+    }
+
     @Test
     void aWaitWhoseChecksCouldNotBeReadRaisesAWarningWithTheReason() {
         String reviewId = review(5, "waiting_for_checks", "1 minute");

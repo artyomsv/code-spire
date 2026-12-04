@@ -107,6 +107,14 @@ class ResultSagaUntrustedLinksTest {
         assertEquals(RULE_FILES, gather().ruleFiles());
     }
 
+    /** The diff size is kept for the commit it was measured at, for the harness run's wall clock (6c). */
+    @Test
+    void theDiffSizeIsKeptForItsCommit() {
+        sagaForTarget(target(false)).on(diffFetched(LINKS));
+
+        assertTrue(events.contains("diff size " + COMMIT + " 10 false"), events.toString());
+    }
+
     /** A review whose row cannot be read has unknown provenance, which is untrusted. */
     @Test
     void aReviewWithNoRowGathersNoLinks() {
@@ -202,6 +210,11 @@ class ResultSagaUntrustedLinksTest {
 
     private ReviewProjection projection() {
         return new ReviewProjection() {
+            /** The diff size the harness launch reads (6c). */
+            @Override
+            public void setDiffSize(String reviewId, String commit, long bytes, boolean truncated) {
+                events.add("diff size " + commit + " " + bytes + " " + truncated);
+            }
             @Override
             public void appendEvent(String reviewId, String lane, String type, String detail) {
                 events.add(detail);
