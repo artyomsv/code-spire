@@ -6,7 +6,10 @@ import dev.codespire.contract.review.RuleFileHeader;
 import dev.codespire.diff.TokenBudget;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * The repository's rule files for one prompt, fitted to the rules budget at file boundaries (review quality increment
@@ -63,6 +66,21 @@ public record RuleSelection(String text, List<String> notes, boolean cut, List<S
             }
         }
         return new RuleSelection(text.toString(), notes, cut, delivered);
+    }
+
+    /**
+     * Which of {@code sent} are blocking (increment 4b): a file in the rules folder whose header says so. A malformed
+     * header is never blocking, {@code .codespire} has no header, and a file not sent cannot raise a severity.
+     */
+    public static Set<String> blockingAmong(List<ContextItem> context, List<String> sent) {
+        Set<String> blocking = new LinkedHashSet<>();
+        for (ContextItem item : context) {
+            if (ContextItem.RULE.equals(item.kind()) && sent.contains(item.title())
+                    && !RuleFile.MAIN.equals(item.title()) && RuleFileHeader.parse(item.body()).blocking()) {
+                blocking.add(item.title());
+            }
+        }
+        return Collections.unmodifiableSet(blocking);
     }
 
     /** A file name in a code span on one line; a backtick or a line break in it would end the span early. */

@@ -3,14 +3,18 @@ package dev.codespire.worker.pipeline;
 import dev.codespire.contract.command.ActionCommand.FinishHarnessReview;
 import dev.codespire.contract.command.ActionCommand.PrepareHarnessReview;
 import dev.codespire.contract.review.ReviewResult;
+import dev.codespire.llm.HarnessRuleInputs;
 
 import java.util.List;
+import java.util.Set;
 
 /**
- * The rule file notes on the harness path (review quality increment 4a). The prepare knows which rule files were
- * sent, cut or unreadable; the finish does not load the context. So the prepare persists the notes under their own
- * claim, as {@link HarnessScope} persists the prior head, and the finish puts them on the result the posted summary
- * renders. Only the notes are stored (file names and reasons), never a rule's text.
+ * The repository rule files on the harness path (review quality increments 4a and 4b). The prepare knows which rule
+ * files were sent, cut or unreadable, and which sent ones are blocking; the finish does not load the context. So the
+ * prepare persists the notes and the blocking names under their own claims, as {@link HarnessScope} persists the prior
+ * head, and the finish puts the notes on the result and caps rule findings with the names. Only names and reasons are
+ * stored, never a rule's text. A round an older worker prepared has neither, so its rule findings are capped as
+ * non-blocking: the cap fails closed.
  */
 final class HarnessRules {
 
@@ -26,25 +30,40 @@ final class HarnessRules {
         return HarnessReviewWorker.CLAIM_PREFIX + "rules#" + round;
     }
 
-    /** Persists the notes once per round; a round with nothing to say stores nothing. */
-    void remember(PrepareHarnessReview command, List<String> notes) {
-        if (notes.isEmpty()) {
-            return;
-        }
-        String key = rulesKey(command.round());
-        switch (idempotency.claim(command.reviewId(), command.commit(), key)) {
-            case CommentIdempotencyStore.Claim.AlreadyPosted ignored -> { }
-            case CommentIdempotencyStore.Claim.Post ignored -> idempotency.markPosted(command.reviewId(),
-                    command.commit(), key, String.join(SEPARATOR, notes.stream().map(n -> n.replace('\n', ' ')).toList()));
-        }
+    static String blockingKey(int round) {
+        return HarnessReviewWorker.CLAIM_PREFIX + "blocking#" + round;
+    }
+
+    /** Persists the notes and the blocking names once per round; an empty list stores nothing. */
+    void remember(PrepareHarnessReview command, HarnessRuleInputs.Rules rules) {
+        store(command, rulesKey(command.round()), rules.notes());
+        store(command, blockingKey(command.round()), rules.blocking().stream().sorted().toList());
+    }
+
+    /** The parsed result with the round's rule notes, its rule findings capped (4b). */
+    ReviewResult applied(FinishHarnessReview command, ReviewResult result) {
+        return RuleSeverityCap.apply(noted(command, result), Set.copyOf(read(command, blockingKey(command.round()))));
     }
 
     /** The result with the round's rule notes; unchanged when there are none, or an older worker prepared it. */
     ReviewResult noted(FinishHarnessReview command, ReviewResult result) {
-        String stored = idempotency.postedFor(command.reviewId(), command.commit()).get(rulesKey(command.round()));
-        if (stored == null || stored.isBlank()) {
-            return result;
+        List<String> notes = read(command, rulesKey(command.round()));
+        return notes.isEmpty() ? result : result.withRuleNotes(notes);
+    }
+
+    private void store(PrepareHarnessReview command, String key, List<String> lines) {
+        if (lines.isEmpty()) {
+            return;
         }
-        return result.withRuleNotes(List.of(stored.split(SEPARATOR)));
+        switch (idempotency.claim(command.reviewId(), command.commit(), key)) {
+            case CommentIdempotencyStore.Claim.AlreadyPosted ignored -> { }
+            case CommentIdempotencyStore.Claim.Post ignored -> idempotency.markPosted(command.reviewId(),
+                    command.commit(), key, String.join(SEPARATOR, lines.stream().map(n -> n.replace('\n', ' ')).toList()));
+        }
+    }
+
+    private List<String> read(FinishHarnessReview command, String key) {
+        String stored = idempotency.postedFor(command.reviewId(), command.commit()).get(key);
+        return stored == null || stored.isBlank() ? List.of() : List.of(stored.split(SEPARATOR));
     }
 }

@@ -86,9 +86,19 @@ public final class FindingsParser {
                     // collapsing those two into one value.
                     FindingCategory.parse(node.path("category").asText(null)),
                     node.path("message").asText("").trim(),
-                    suggestion));
+                    suggestion,
+                    rule(node.path("rule"))));
         }
         return findings;
+    }
+
+    /** The rule file a finding cites; null when absent, JSON null, blank or the word "null". */
+    private static String rule(JsonNode node) {
+        if (node.isMissingNode() || node.isNull()) {
+            return null;
+        }
+        String rule = node.asText("").strip();
+        return rule.isEmpty() || rule.equalsIgnoreCase("null") ? null : rule;
     }
 
     private static Severity severity(String raw) {

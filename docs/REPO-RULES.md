@@ -136,8 +136,12 @@ both — a rule for the standard being broken, and an issue for why it matters h
 
 The reviewer checks the change against each rule through its rules lens and reports a break with the
 category `RULES`. A rule break alone is MINOR; it is MAJOR only when its file is `blocking`, and never
-BLOCKER, so a rule alone cannot outrank a real defect. Today that is an instruction in the prompt only;
-the next increment of the review quality work enforces it in code, with a `rule` field on each finding.
+BLOCKER, so a rule alone cannot outrank a real defect. This is enforced in code, not only asked for: each
+finding carries a `rule` field naming the file it breaks, and the review worker lowers the severity right
+after parsing, on both review paths and before the verdict is decided. A finding in the `RULES` category,
+or one that names a rule file, is at most MINOR; at most MAJOR when the file it names was sent to this review
+and is `blocking`. A name the model made up counts as not blocking. A finding that names no rule file and is
+not in the `RULES` category is a correctness or security claim and is not capped.
 
 A check every review should make, in every repository or in one, can also go in Settings → Prompts as a
 lens addition (Security, Correctness and design, Rules, or Tests and docs lens). It is added under that

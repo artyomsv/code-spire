@@ -22,7 +22,9 @@ final class ReviewClipping {
     static ReviewResult apply(ReviewResult result, ReviewPromptBuilder.Built review,
                               ReconcileCall.ReconcileOutcome reconcile) {
         // The rule files the review must name (not sent, not delivered, unreadable header), cut or not (4a).
-        ReviewResult parsed = review.ruleNotes().isEmpty() ? result : result.withRuleNotes(review.ruleNotes());
+        ReviewResult noted = review.ruleNotes().isEmpty() ? result : result.withRuleNotes(review.ruleNotes());
+        // A rule finding is capped here, before the scope bound keeps MAJOR and above anywhere (4b).
+        ReviewResult parsed = RuleSeverityCap.apply(noted, review.blockingRules());
         boolean reconcileClipped = reconcile != null && reconcile.truncated();
         if (!review.truncated() && !reconcileClipped) {
             return parsed;

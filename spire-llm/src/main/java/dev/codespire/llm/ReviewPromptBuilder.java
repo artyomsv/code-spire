@@ -45,24 +45,51 @@ public final class ReviewPromptBuilder {
      * @param omittedFiles  the changed files the model will not fully see; empty when the whole diff went in
      * @param clippedInputs the fenced inputs cut to their budget ({@code diff} whenever a file was omitted)
      * @param size          whether more diff was sent than today's fixed budget allowed, so a timeout must not re-send it
+     * @param rules         what the review must say about the repository's rule files, and which sent ones block
      */
     public record Built(Prompt prompt, List<String> omittedFiles, Set<String> clippedInputs, PromptSize size,
-                        List<String> ruleNotes) {
+                        Rules rules) {
 
         public Built {
             omittedFiles = List.copyOf(omittedFiles);
             clippedInputs = Collections.unmodifiableSet(new LinkedHashSet<>(clippedInputs));
-            ruleNotes = ruleNotes == null ? List.of() : List.copyOf(ruleNotes);
+            rules = rules == null ? Rules.NONE : rules;
         }
 
-        /** Without rule notes: a review with no rule file to name. */
+        /** Without rule files to name or to grade by: a review of a repository with no rules. */
         public Built(Prompt prompt, List<String> omittedFiles, Set<String> clippedInputs, PromptSize size) {
-            this(prompt, omittedFiles, clippedInputs, size, List.of());
+            this(prompt, omittedFiles, clippedInputs, size, Rules.NONE);
+        }
+
+        /** The rule notes for the summary (increment 4a). */
+        public List<String> ruleNotes() {
+            return rules.notes();
+        }
+
+        /** The sent rule files that are blocking, for the severity cap (increment 4b). */
+        public Set<String> blockingRules() {
+            return rules.blocking();
         }
 
         /** Whether any fenced input was clipped (the diff, the context, the prior findings). */
         public boolean truncated() {
             return !clippedInputs.isEmpty();
+        }
+    }
+
+    /**
+     * The repository rule files' outcome for one prompt.
+     *
+     * @param notes    one Markdown line per file not sent, not delivered, or with an unreadable header
+     * @param blocking the names of the sent files whose header is {@code blocking: true}
+     */
+    public record Rules(List<String> notes, Set<String> blocking) {
+
+        public static final Rules NONE = new Rules(List.of(), Set.of());
+
+        public Rules {
+            notes = notes == null ? List.of() : List.copyOf(notes);
+            blocking = blocking == null ? Set.of() : Set.copyOf(blocking);
         }
     }
 
@@ -124,7 +151,8 @@ public final class ReviewPromptBuilder {
             clipped.add(ReviewResult.RULES_INPUT);
         }
         return new Built(rendered.prompt(), selection.omittedFiles(), clipped,
-                DiffBudget.sizeOf(selection.text(), budget, PromptKind.REVIEW), rules.notes());
+                DiffBudget.sizeOf(selection.text(), budget, PromptKind.REVIEW),
+                new Rules(rules.notes(), RuleSelection.blockingAmong(input.context(), rules.delivered())));
     }
 
     /**

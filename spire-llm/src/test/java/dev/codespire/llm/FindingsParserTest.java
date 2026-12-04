@@ -53,6 +53,23 @@ class FindingsParserTest {
         assertEquals(FindingCategory.NAMING, result.findings().getFirst().category());
     }
 
+    /** The rule file a finding cites (4b): trimmed; absent, JSON null, blank or the word "null" is none. */
+    @Test
+    void readsTheRuleFileAFindingCites() {
+        ReviewResult result = parse("""
+                { "summary": "s",
+                  "findings": [
+                    { "path": "a", "line": 1, "severity": "MINOR", "message": "m", "rule": " .codespire.d/java.md " },
+                    { "path": "b", "line": 1, "severity": "MINOR", "message": "m", "rule": null },
+                    { "path": "c", "line": 1, "severity": "MINOR", "message": "m", "rule": "  " },
+                    { "path": "d", "line": 1, "severity": "MINOR", "message": "m", "rule": "null" },
+                    { "path": "e", "line": 1, "severity": "MINOR", "message": "m" }
+                  ] }
+                """, USAGE);
+        assertEquals(java.util.Arrays.asList(".codespire.d/java.md", null, null, null, null),
+                result.findings().stream().map(f -> f.rule()).toList());
+    }
+
     /** The rules lens asks for RULES; models write labels in lower case. */
     @Test
     void parsesTheRulesCategory() {

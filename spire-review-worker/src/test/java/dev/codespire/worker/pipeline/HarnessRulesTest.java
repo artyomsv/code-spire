@@ -3,8 +3,10 @@ package dev.codespire.worker.pipeline;
 import dev.codespire.contract.event.IntegrationEvent.HarnessReviewGenerated;
 import dev.codespire.contract.event.IntegrationEvent.HarnessReviewPrepared;
 import dev.codespire.contract.review.ContextItem;
+import dev.codespire.contract.review.Finding;
 import dev.codespire.contract.review.HarnessReviewInputs;
 import dev.codespire.contract.review.ReviewRunBinding;
+import dev.codespire.contract.review.Severity;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -66,6 +68,35 @@ class HarnessRulesTest {
         fx.worker.finish(finish(ReviewRunBinding.Kind.REVIEW, answer("", "")));
 
         assertTrue(fx.last(HarnessReviewGenerated.class).result().ruleNotes().isEmpty());
+    }
+
+    private static String rule(String severity, String category, String rule) {
+        return "{\"path\":\"src/A.java\",\"line\":3,\"endLine\":3,\"severity\":\"" + severity + "\",\"category\":\""
+                + category + "\",\"message\":\"TEST\",\"suggestion\":null,\"rule\":" + (rule == null ? "null"
+                : "\"" + rule + "\"") + "}";
+    }
+
+    /** The prepare remembers which sent files block; the finish caps rule findings with them (4b). */
+    @Test
+    void theFinishCapsRuleFindingsByTheBlockingFilesThePrepareSent() throws Exception {
+        fx.worker.prepare(prepareReview(fx.contextRef(new ContextItem(ContextItem.RULE, ".codespire.d/secrets.md",
+                "---\nblocking: true\n---\n- TEST-RULE never log a token", null))));
+        assertEquals(".codespire.d/secrets.md",
+                fx.idempotency.postedFor(REVIEW_ID, COMMIT).get(HarnessRules.blockingKey(ROUND)));
+
+        fx.worker.finish(finish(ReviewRunBinding.Kind.REVIEW, answer(rule("BLOCKER", "RULES", ".codespire.d/secrets.md")
+                + "," + rule("BLOCKER", "RULES", null) + "," + rule("BLOCKER", "SECURITY", null), "")));
+
+        assertEquals(List.of(Severity.MAJOR, Severity.MINOR, Severity.BLOCKER), fx.last(HarnessReviewGenerated.class)
+                .result().findings().stream().map(Finding::severity).toList());
+    }
+
+    /** A round an older worker prepared names no blocking file, so a rule finding is capped as non-blocking. */
+    @Test
+    void aRoundWithNoRememberedBlockingFilesCapsToMinor() {
+        fx.worker.finish(finish(ReviewRunBinding.Kind.REVIEW, answer(rule("MAJOR", "RULES", ".codespire.d/x.md"), "")));
+
+        assertEquals(Severity.MINOR, fx.last(HarnessReviewGenerated.class).result().findings().getFirst().severity());
     }
 
     private static String text(HarnessReviewInputs inputs, String name) {
