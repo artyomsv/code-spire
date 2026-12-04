@@ -57,7 +57,7 @@ public record Finding(String path, LineRange range, Severity severity, FindingCa
 
     /** Same finding, another severity: the rule severity cap lowers one (increment 4b). */
     public Finding withSeverity(Severity replacement) {
-        return new Finding(path, range, replacement, category, message, suggestion, rule, scenario);
+        return new Finding(path, range, replacement, category, message, suggestion, rule, null);
     }
 
     /** Same finding, citing another rule file, or none. */

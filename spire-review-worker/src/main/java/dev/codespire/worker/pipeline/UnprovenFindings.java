@@ -28,7 +28,6 @@ final class UnprovenFindings {
     }
 
     private static boolean proven(Finding finding) {
-        return finding.severity() == Severity.INFO || finding.severity() == Severity.NIT
-                || (finding.scenario() != null && !finding.scenario().isBlank());
+        return (finding.scenario() != null && !finding.scenario().isBlank());
     }
 }
