@@ -78,7 +78,9 @@ class ReviewPromptBuilderTest {
         String user = built.prompt().user();
         assertTrue(user.indexOf("- [CI_CHECKS] Checks on commit abc123:\n- TEST-build: failure") >= 0, user.substring(0, 400));
         assertTrue(user.indexOf("[CI_CHECKS]") < user.indexOf("[SCANNING_ALERT]"), "checks before alerts");
-        assertTrue(user.indexOf("[SCANNING_ALERT]") < user.indexOf("TICKET"), "the CI state before the ticket");
+        // The context is cut from its end at a line boundary: the one-line ticket goes, the CI state stays.
+        assertTrue(built.clippedInputs().contains("context"), "the ticket was cut");
+        assertFalse(user.contains("[JIRA_TICKET]"), "the cut took the ticket, not the CI state");
         assertEquals(1, count(user, "TEST-ALERT tainted"), "rendered once, not again among the linked items");
         assertFalse(user.contains("TEST-NOTE"), "a note is for the summary only");
         assertEquals(List.of("TEST-NOTE the log was not read."), built.inputNotes());
