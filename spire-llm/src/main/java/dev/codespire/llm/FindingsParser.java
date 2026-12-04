@@ -98,7 +98,7 @@ public final class FindingsParser {
             return null;
         }
         String rule = node.asText("").strip();
-        return rule;
+        return rule.isEmpty() || rule.equalsIgnoreCase("null") ? null : rule;
     }
 
     private static Severity severity(String raw) {

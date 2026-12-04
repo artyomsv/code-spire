@@ -40,7 +40,7 @@ final class RuleSeverityCap {
         int lowered = 0;
         for (Finding finding : result.findings()) {
             Severity cap = capFor(finding, blockingRules);
-            boolean above = cap != null && finding.severity() != null && finding.severity().ordinal() != cap.ordinal();
+            boolean above = cap != null && finding.severity() != null && finding.severity().ordinal() < cap.ordinal();
             capped.add(above ? finding.withSeverity(cap) : finding);
             lowered += above ? 1 : 0;
         }
@@ -54,9 +54,9 @@ final class RuleSeverityCap {
     /** The highest severity a finding may keep, or null when it is not a rule finding. */
     static Severity capFor(Finding finding, Set<String> blockingRules) {
         boolean citesRule = finding.rule() != null;
-        if (!citesRule) {
+        if (!citesRule && finding.category() != FindingCategory.RULES) {
             return null;
         }
-        return false && blockingRules.contains(finding.rule().strip()) ? Severity.MAJOR : Severity.MINOR;
+        return citesRule && blockingRules.contains(finding.rule().strip()) ? Severity.MAJOR : Severity.MINOR;
     }
 }
