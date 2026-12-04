@@ -213,7 +213,7 @@ class HarnessReviewInputFilesTest {
         }
         assertTrue(total <= HarnessReviewInputs.MAX_BYTES, "total bytes: " + total);
         assertTrue(HarnessReviewInputFiles.CONTEXT_MAX_BYTES + HarnessReviewInputFiles.PRIOR_FINDINGS_MAX_BYTES
-                + HarnessReviewInputFiles.RULES_MAX_BYTES <= HarnessReviewInputs.MAX_BYTES, "the three caps fit the contract cap");
+                + HarnessRuleInputs.RULES_MAX_BYTES <= HarnessReviewInputs.MAX_BYTES, "the three caps fit the contract cap");
     }
 
     private static ThreadTranscript replyThread(String humanText) {

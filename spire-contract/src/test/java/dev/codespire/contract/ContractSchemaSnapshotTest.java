@@ -153,25 +153,28 @@ class ContractSchemaSnapshotTest {
         lines.add("# RepositoryDelivery");
         lines.add(render(dev.codespire.contract.event.RepositoryDelivery.class, "RepositoryDelivery"));
         lines.add("");
-        // These nested permit identities cross the bus too; the root renderer does not recurse.
-        for(Class<?> nested:List.of(dev.codespire.contract.work.WorkRunBinding.class,dev.codespire.contract.work.WorkPublicationPermit.class,
-                dev.codespire.contract.work.WorkProgress.class,dev.codespire.contract.work.WorkExecution.class,dev.codespire.contract.scm.PullRequestRef.class,
-                dev.codespire.contract.work.WorkControl.class,dev.codespire.contract.work.WorkVerification.class,
-                dev.codespire.contract.work.WorkVerification.CheckResult.class,dev.codespire.contract.work.WorkLanding.class,
-                dev.codespire.contract.work.WorkDraftBinding.class,dev.codespire.contract.work.WorkItemEvent.class,
-                dev.codespire.contract.work.WorkDraft.class,dev.codespire.contract.work.StepSummary.class,
-                dev.codespire.contract.work.WorkSteps.class,dev.codespire.contract.work.WorkSteps.StepResult.class,
-                dev.codespire.contract.review.ReviewRunBinding.class,
-                // The rule files ride inside ContextRequested and as a list on DiffFetched/GatherContext (4a).
-                dev.codespire.contract.review.ContextRequest.class,dev.codespire.contract.review.RuleFile.class,
-                // A finding rides inside every ReviewResult; its rule file is the 4b component.
-                dev.codespire.contract.review.Finding.class)) {
-            lines.add("# "+nested.getSimpleName());
-            lines.add(render(nested,nested.getSimpleName()));
+        for (Class<?> nested : NESTED) {
+            lines.add("# " + nested.getSimpleName());
+            lines.add(render(nested, nested.getSimpleName()));
             lines.add("");
         }
         return String.join("\n", lines);
     }
+
+    /** These nested types cross the bus too; the root renderer does not recurse. */
+    private static final List<Class<?>> NESTED = List.of(dev.codespire.contract.work.WorkRunBinding.class,
+            dev.codespire.contract.work.WorkPublicationPermit.class, dev.codespire.contract.work.WorkProgress.class,
+            dev.codespire.contract.work.WorkExecution.class, dev.codespire.contract.scm.PullRequestRef.class,
+            dev.codespire.contract.work.WorkControl.class, dev.codespire.contract.work.WorkVerification.class,
+            dev.codespire.contract.work.WorkVerification.CheckResult.class, dev.codespire.contract.work.WorkLanding.class,
+            dev.codespire.contract.work.WorkDraftBinding.class, dev.codespire.contract.work.WorkItemEvent.class,
+            dev.codespire.contract.work.WorkDraft.class, dev.codespire.contract.work.StepSummary.class,
+            dev.codespire.contract.work.WorkSteps.class, dev.codespire.contract.work.WorkSteps.StepResult.class,
+            dev.codespire.contract.review.ReviewRunBinding.class,
+            // The rule files ride inside ContextRequested and as a list on DiffFetched/GatherContext (4a).
+            dev.codespire.contract.review.ContextRequest.class, dev.codespire.contract.review.RuleFile.class,
+            // A finding rides inside every ReviewResult; its rule file is the 4b component.
+            dev.codespire.contract.review.Finding.class);
 
     /**
      * Component ORDER is preserved, not sorted: it is part of the record's canonical constructor, and

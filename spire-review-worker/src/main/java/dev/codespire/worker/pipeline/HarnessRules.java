@@ -3,7 +3,7 @@ package dev.codespire.worker.pipeline;
 import dev.codespire.contract.command.ActionCommand.FinishHarnessReview;
 import dev.codespire.contract.command.ActionCommand.PrepareHarnessReview;
 import dev.codespire.contract.review.ReviewResult;
-import dev.codespire.llm.HarnessReviewInputFiles;
+import dev.codespire.llm.HarnessRuleInputs;
 
 import java.util.List;
 import java.util.Set;
@@ -35,7 +35,7 @@ final class HarnessRules {
     }
 
     /** Persists the notes and the blocking names once per round; an empty list stores nothing. */
-    void remember(PrepareHarnessReview command, HarnessReviewInputFiles.Rules rules) {
+    void remember(PrepareHarnessReview command, HarnessRuleInputs.Rules rules) {
         store(command, rulesKey(command.round()), rules.notes());
         store(command, blockingKey(command.round()), rules.blocking().stream().sorted().toList());
     }

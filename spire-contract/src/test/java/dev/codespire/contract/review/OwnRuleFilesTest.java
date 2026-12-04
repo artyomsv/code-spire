@@ -35,8 +35,23 @@ class OwnRuleFilesTest {
 
     @Test
     void theSecretsRulesBlock() throws IOException {
-        String text = Files.readString(FOLDER.resolve("secrets-and-env-handling.md"), StandardCharsets.UTF_8);
-        assertTrue(RuleFileHeader.parse(text).blocking());
+        assertTrue(header("secrets-and-env-handling.md").blocking());
+    }
+
+    /** Every kind of file the secrets rules govern loads them: backend, frontend, SQL, configuration, deployment. */
+    @Test
+    void theSecretsRulesReachEveryFileKindTheyGovern() throws IOException {
+        RuleFileHeader secrets = header("secrets-and-env-handling.md");
+        for (String path : List.of("spire-ui/src/api.ts", "spire-ui/src/App.tsx", "tools/review-eval/lib.mjs",
+                "spire-orchestrator/src/main/resources/db/migration/V1__init.sql",
+                "spire-gateway/src/main/resources/application.yml", "deploy/.env.example", "deploy/helm/spire/values.yaml",
+                "spire-review-worker/src/main/java/A.java")) {
+            assertTrue(secrets.matchesAny(List.of(path)), path);
+        }
+    }
+
+    private static RuleFileHeader header(String name) throws IOException {
+        return RuleFileHeader.parse(Files.readString(FOLDER.resolve(name), StandardCharsets.UTF_8));
     }
 
     private static List<Path> ruleFiles() throws IOException {

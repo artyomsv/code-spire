@@ -1,5 +1,5 @@
 ---
-paths: ["**/*.java", "**/application*.yml", "**/application*.yaml", "**/application*.properties", "**/.env.example", "deploy/**", "**/Dockerfile*", "**/*compose*.yml", ".github/workflows/**"]
+paths: ["**/*.java", "**/*.ts", "**/*.tsx", "**/*.js", "**/*.mjs", "**/*.sql", "**/application*.yml", "**/application*.yaml", "**/application*.properties", "**/.env.example", "deploy/**", "**/Dockerfile*", "**/*compose*.yml", ".github/workflows/**"]
 blocking: true
 ---
 # Secrets and environment variables
