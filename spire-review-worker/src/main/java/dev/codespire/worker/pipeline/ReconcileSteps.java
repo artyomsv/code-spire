@@ -81,7 +81,8 @@ final class ReconcileSteps {
      */
     static Map<String, ThreadTranscript> transcripts(WorkerScmClients.Clients clients, ReviewAt at,
                                                      List<PriorFinding> findings) {
-        return transcripts(clients.comments(), at, findings);
+        return new ReplyTrust(clients.permissions(), at.repo()).filtered(
+                transcripts(clients.comments(), at, findings));
     }
 
     /** The transcripts as the forge gives them, before {@link ReplyTrust}. */
