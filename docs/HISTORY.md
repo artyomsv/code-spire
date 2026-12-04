@@ -3135,6 +3135,26 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   an older worker ignores it, and a newer worker with an older orchestrator does not bound that round. Roll in any
   order.
 
+- **Review quality, increment 6c: a harness review's wall clock scales with its diff (2026-12-04, Part of #391).**
+  The orchestrator keeps the diff a review measured (`DiffFetched` size and truncation, per commit, V127) and a harness
+  review launch sizes the run from it (`ReviewWallClock`): the base `review-wall-clock-seconds` (900) plus 3 s per KiB,
+  up to `review-wall-clock-max-seconds` (new, `SPIRE_FACTORY_REVIEW_WALL_CLOCK_MAX_SECONDS`, default 1800); a truncated
+  diff gets the ceiling, an unknown size the base, and a reply run the base as before. Startup refuses a ceiling below
+  the base or above `wall-clock-seconds`. REVIEW_STUCK skips a review whose REVIEW or RECONCILE run is still in flight
+  (its `factory_run` row, written at admission before the command is sent, has no `ended_at`) and started within that
+  run's own wall clock plus 10 minutes (V127 `factory_run.wall_clock_seconds`, kept with the row; 1800 for an older
+  row), so a long run is not reported stalled, a finished run hides no later stall, and a later configuration change
+  does not move the wait. A row re-armed after a failed send keeps the larger of the two commands' wall clocks. The run
+  worker's cap (`SPIRE_RUN_MAX_WALL_CLOCK_SECONDS`, 1800) and its ack budget are unchanged: the default ceiling fits
+  them. Reasoning effort stays a per-repository setting; a Claude Code review still takes none, because nothing
+  measured shows its pinned CLI (2.1.319) accepts one (ADR-050 step 3b), so the refusal stands.
+
+  Upgrading: V127 adds three nullable columns to `review_status` and one to `factory_run`. A review run admitted before
+  the upgrade has no recorded wall clock and is waited for 1800 s: a deployment that raised its review or run worker
+  bound above 1800 should let its review runs finish before upgrading, or it may see REVIEW_STUCK on one of them; the packaged Compose files pass the new variable; roll the orchestrator. A ceiling above 1800 also needs
+  the run worker's `SPIRE_RUN_MAX_WALL_CLOCK_SECONDS` raised, and on Kubernetes its ack age (3,900,000 ms) checked by
+  `RunAckBudget` at startup.
+
 - **Review quality, increment 6b: thread replies count only from people with push access (2026-12-04, Part of #391).**
   A re-review shows the model each prior finding's thread, as before, but a reply now stays only when its author has
   push access to the repository, measured by the review worker with the review's SCM credential

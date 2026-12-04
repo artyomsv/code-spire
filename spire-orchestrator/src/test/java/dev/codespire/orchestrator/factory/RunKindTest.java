@@ -48,5 +48,12 @@ class RunKindTest {
         assertEquals(call.reviewId(), reviewRow.reviewId());
         assertEquals(call.commit(), reviewRow.baseCommit(), "the row's base is the head the review reads");
         assertEquals(call, reviewRow.paidBySubscription().review(), "every wither keeps the call");
+        // The admitted allowance REVIEW_STUCK waits for (review quality increment 6c) survives every wither too.
+        FactoryRunProjection.QueuedRun timed = row.withWallClock(1500);
+        assertEquals(1500L, timed.asReviewFor(call).wallClockSeconds());
+        assertEquals(1500L, timed.asReviewFor(call).paidBySubscription().wallClockSeconds());
+        assertEquals(1500L, timed.atStep(0).wallClockSeconds());
+        assertEquals(1500L, timed.ofKind(RunKind.SPEC).wallClockSeconds());
+        assertEquals(1500L, timed.asFixFor("TEST-review", "TEST-finding", "TEST-comment").wallClockSeconds());
     }
 }

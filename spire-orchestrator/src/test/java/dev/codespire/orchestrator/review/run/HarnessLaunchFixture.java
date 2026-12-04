@@ -59,6 +59,8 @@ final class HarnessLaunchFixture {
     /** A forced re-run that held the review's round lock first: it ends the round before the launch reads it. */
     boolean rerunWhileWaiting;
 
+    /** The run wall clock the launch asks for (6c). */
+    long wallClock = 600;
     final List<ReviewRunRequest> dispatched = new ArrayList<>();
     /** What ran, in order: the lock, the round read, the dispatch, and what the caller applied inside the lock. */
     final List<String> steps = new ArrayList<>();
@@ -77,6 +79,12 @@ final class HarnessLaunchFixture {
         launch.runs = runs();
         launch.promptTemplates = prompts();
         launch.rounds = roundLock();
+        launch.wallClocks = new ReviewRunWallClock() {
+            @Override
+            public long forHead(String reviewId, String commit) {
+                return wallClock;
+            }
+        };
         return launch;
     }
 

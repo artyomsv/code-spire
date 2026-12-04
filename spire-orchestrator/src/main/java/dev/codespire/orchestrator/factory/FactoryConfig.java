@@ -53,6 +53,15 @@ public interface FactoryConfig {
     long reviewWallClockSeconds();
 
     /**
+     * The most a harness review run's wall clock grows to with a large change (review quality increment 6c). At least
+     * {@link #reviewWallClockSeconds()}, at most {@link #wallClockSeconds()}, and the run worker's
+     * {@code max-wall-clock-seconds} must allow it too.
+     */
+    @WithName("review-wall-clock-max-seconds")
+    @WithDefault("1800")
+    long reviewWallClockMaxSeconds();
+
+    /**
      * What a {@code /fix} run uses, since nobody types it.
      *
      * <p>The REST endpoint takes the harness and the model from its request body. {@code /fix} has

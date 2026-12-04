@@ -206,6 +206,7 @@ abstract class FixRunDispatcherFixture {
             public long reviewWallClockSeconds() {
                 return 900;
             }
+            @Override public long reviewWallClockMaxSeconds() { return 1800; }
 
             @Override
             public Fix fix() {

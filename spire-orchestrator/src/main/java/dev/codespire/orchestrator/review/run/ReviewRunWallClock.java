@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.review.run;
 
 import dev.codespire.orchestrator.factory.FactoryConfig;
+import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import io.quarkus.runtime.StartupEvent;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
@@ -16,8 +17,37 @@ public class ReviewRunWallClock {
     @Inject
     FactoryConfig config;
 
+    @Inject
+    ReviewProjection projection;
+
     void onStart(@Observes StartupEvent event) {
         check(config.reviewWallClockSeconds(), config.wallClockSeconds());
+        checkCeiling(config.reviewWallClockSeconds(), config.reviewWallClockMaxSeconds(), config.wallClockSeconds());
+    }
+
+    /**
+     * The ceiling a review run scales to (6c) sits between the review base and a build's bound.
+     *
+     * @throws IllegalStateException when {@code maxSeconds} is below {@code reviewSeconds} or above {@code buildSeconds}
+     */
+    static void checkCeiling(long reviewSeconds, long maxSeconds, long buildSeconds) {
+        if (maxSeconds < reviewSeconds || maxSeconds > buildSeconds) {
+            throw new IllegalStateException("spire.factory.review-wall-clock-max-seconds (" + maxSeconds
+                    + ") must be at least spire.factory.review-wall-clock-seconds (" + reviewSeconds
+                    + ") and at most spire.factory.wall-clock-seconds (" + buildSeconds + "); set "
+                    + "SPIRE_FACTORY_REVIEW_WALL_CLOCK_MAX_SECONDS between them, and keep the run worker's "
+                    + "SPIRE_RUN_MAX_WALL_CLOCK_SECONDS at or above it");
+        }
+    }
+
+    /** A harness review run's wall clock for a diff of this size, or the base when it is unknown (6c). */
+    public long forDiff(ReviewProjection.DiffSize size) {
+        return ReviewWallClock.seconds(size, config.reviewWallClockSeconds(), config.reviewWallClockMaxSeconds());
+    }
+
+    /** The wall clock for the diff measured at this head; the base when none was. */
+    public long forHead(String reviewId, String commit) {
+        return forDiff(projection.diffSizeOf(reviewId, commit).orElse(null));
     }
 
     /** @throws IllegalStateException when {@code reviewSeconds} is above {@code buildSeconds} */

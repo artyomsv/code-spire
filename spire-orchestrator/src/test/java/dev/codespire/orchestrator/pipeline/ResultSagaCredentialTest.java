@@ -120,6 +120,10 @@ class ResultSagaCredentialTest {
             }
         };
         saga.projection = new ReviewProjection() {
+            /** The diff size the harness launch reads (6c); this fake keeps nothing. */
+            @Override
+            public void setDiffSize(String reviewId, String commit, long bytes, boolean truncated) {
+            }
             @Override
             public void appendEvent(String reviewId, String lane, String type, String detail) {
             }
@@ -177,6 +181,10 @@ class ResultSagaCredentialTest {
             }
         };
         saga.projection = new ReviewProjection() {
+            /** The diff size the harness launch reads (6c); this fake keeps nothing. */
+            @Override
+            public void setDiffSize(String reviewId, String commit, long bytes, boolean truncated) {
+            }
             @Override
             public void appendEvent(String reviewId, String lane, String type, String detail) {
             }

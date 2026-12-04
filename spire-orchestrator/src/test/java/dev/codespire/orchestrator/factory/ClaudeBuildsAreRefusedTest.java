@@ -56,6 +56,7 @@ class ClaudeBuildsAreRefusedTest {
             @Override public Map<String, String> agentImage() { return images; }
             @Override public long wallClockSeconds() { return 1800; }
             @Override public long reviewWallClockSeconds() { return 900; }
+            @Override public long reviewWallClockMaxSeconds() { return 1800; }
             @Override public Fix fix() {
                 return new Fix() {
                     @Override public Optional<String> harness() { return Optional.ofNullable(fixHarness); }

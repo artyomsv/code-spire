@@ -21,6 +21,19 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class ReviewRunDispatchTest extends ReviewRunDispatchFixture {
 
+    /** A request's scaled wall clock reaches the run command; none takes the configured base (6c). */
+    @Test
+    void theRequestsWallClockReachesTheCommand() {
+        ReviewRunRequest scaled = new ReviewRunRequest(REQUEST.repositoryId(), REQUEST.binding(), REQUEST.choice(),
+                REQUEST.prompt(), REQUEST.inputs(), 1500);
+
+        dispatch().dispatch(scaled);
+
+        RunCommand.ExecuteReviewRun command = assertInstanceOf(RunCommand.ExecuteReviewRun.class, reviewLane.getFirst());
+        assertEquals(1500, command.execution().maxWallClockSeconds());
+        assertEquals(1500L, rows.getFirst().wallClockSeconds(), "the admitted row keeps the run's allowance");
+    }
+
     @Test
     void aFundedReviewRunIsQueuedAndSentOnTheReviewLane() {
         ReviewRunDispatch.Outcome outcome = dispatch().dispatch(REQUEST);
@@ -37,6 +50,7 @@ class ReviewRunDispatchTest extends ReviewRunDispatchFixture {
         assertEquals(HEAD, command.execution().baseCommit());
         assertEquals("TEST-source", command.execution().branch());
         assertEquals(600, command.execution().maxWallClockSeconds());
+        assertEquals(600L, rows.getFirst().wallClockSeconds(), "the admitted row keeps the run's allowance");
         assertEquals("TEST-packed-scm:" + runId + ":TEST-reviewer", command.execution().scmCredential(),
                 "the clone credential is the reviewer account's");
         assertEquals(List.of(ProviderRole.REVIEWER), accountsAsked, "the factory account is never used");

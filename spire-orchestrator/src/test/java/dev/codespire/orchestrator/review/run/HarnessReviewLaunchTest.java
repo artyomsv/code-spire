@@ -56,6 +56,16 @@ class HarnessReviewLaunchTest {
         assertTrue(request.prompt().contains("/inputs/context.md"), "the agent is told to read its context first");
     }
 
+    /** The run's wall clock comes from the diff measured at this head (6c). */
+    @Test
+    void theRunGetsTheScaledWallClock() {
+        fixture.wallClock = 1500;
+
+        launch().launch(prepared(ReviewRunBinding.Kind.REVIEW, CURRENT_RUN));
+
+        assertEquals(1500, dispatched.getFirst().wallClockSeconds());
+    }
+
     @Test
     void aPreparedReReviewDispatchesAReconcileRun() {
         HarnessReviewStart.Decision decision = launch().launch(new HarnessReviewPrepared(REVIEW_ID, PR, HEAD,

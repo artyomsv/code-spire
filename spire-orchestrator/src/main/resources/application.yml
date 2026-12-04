@@ -449,6 +449,10 @@ spire:
     # A harness review run's wall clock (harness reviews, step 4). A tuning knob with a default; startup refuses
     # one above wall-clock-seconds, because the run-worker would refuse the unit after it was paid for.
     review-wall-clock-seconds: ${SPIRE_FACTORY_REVIEW_WALL_CLOCK_SECONDS:900}
+    # The ceiling a review run's wall clock scales to with the diff (3 s per KiB over the base above; a truncated diff
+    # gets it whole). Startup refuses one below the base or above wall-clock-seconds; keep the run worker's
+    # SPIRE_RUN_MAX_WALL_CLOCK_SECONDS at or above it (review quality increment 6c).
+    review-wall-clock-max-seconds: ${SPIRE_FACTORY_REVIEW_WALL_CLOCK_MAX_SECONDS:1800}
     # What a /fix run uses, since nobody types it. NO DEFAULTS on purpose: an operator who has
     # not named both has not turned /fix on, and the command says which key is missing rather
     # than picking a harness and a price on their behalf. Both are refused at dispatch, before a

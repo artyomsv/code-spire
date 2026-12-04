@@ -17,4 +17,15 @@ class ReviewRunWallClockTest {
         assertDoesNotThrow(() -> ReviewRunWallClock.check(1800, 1800), "the bound itself is allowed");
         assertDoesNotThrow(() -> ReviewRunWallClock.check(900, 1800));
     }
+
+    /** The ceiling a run scales to (6c) sits between the review base and a build's bound, both included. */
+    @Test
+    void theScalingCeilingMustSitBetweenTheBaseAndTheBuildBound() {
+        IllegalStateException low = assertThrows(IllegalStateException.class,
+                () -> ReviewRunWallClock.checkCeiling(900, 899, 1800));
+        assertTrue(low.getMessage().contains("review-wall-clock-max-seconds"), low.getMessage());
+        assertThrows(IllegalStateException.class, () -> ReviewRunWallClock.checkCeiling(900, 1801, 1800));
+        assertDoesNotThrow(() -> ReviewRunWallClock.checkCeiling(900, 900, 1800));
+        assertDoesNotThrow(() -> ReviewRunWallClock.checkCeiling(900, 1800, 1800));
+    }
 }

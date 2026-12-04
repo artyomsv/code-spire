@@ -79,6 +79,18 @@ public class AttentionQueries {
     @ConfigProperty(name = "spire.attention.stuck-minutes")
     int stuckMinutes;
 
+    /**
+     * Past a review run's own wall clock: the unit start, the drain and the finish (review quality increment 6c). A
+     * review with a REVIEW or RECONCILE run in flight is not stalled until then: the review row does not move while
+     * it runs. The run's row says it is in flight and with which allowance; it is written at admission, before the
+     * command is sent, and ends when the run does, so neither a finished run, a later round, a crash nor a lowered
+     * configuration moves the wait (review of PR #495).
+     */
+    static final long ACTIVE_RUN_MARGIN_SECONDS = 600;
+
+    /** The allowance assumed for a review run admitted before its row kept one: the default run worker cap. */
+    static final long LEGACY_RUN_WALL_CLOCK_SECONDS = 1800;
+
     /** Minutes past the stuck limit before a review waiting for its checks counts as stalled (V121). */
     static final int CHECKS_WAIT_MARGIN = (int) dev.codespire.orchestrator.review.checks.ChecksWaitDecision.TIMEOUT
             .plus(dev.codespire.orchestrator.review.checks.ChecksWaitDecision.SWEEP).toMinutes();
@@ -236,8 +248,15 @@ public class AttentionQueries {
                    AND updated_at < now() - make_interval(mins => ? + CASE lower(status)
                        WHEN 'waiting_for_checks' THEN %d ELSE 0 END)
                    AND (attention_ack_at IS NULL OR updated_at > attention_ack_at)
+                   AND NOT EXISTS (SELECT 1 FROM factory_run r
+                                    WHERE r.review_id = review_status.review_id
+                                      AND r.kind IN ('REVIEW', 'RECONCILE')
+                                      AND r.ended_at IS NULL
+                                      AND r.started_at > now() - make_interval(secs =>
+                                          COALESCE(r.wall_clock_seconds, %d) + %d))
                  ORDER BY updated_at DESC, review_id
-                """.formatted(CHECKS_WAIT_MARGIN), stuckMinutes, "REVIEW_STUCK",
+                """.formatted(CHECKS_WAIT_MARGIN, LEGACY_RUN_WALL_CLOCK_SECONDS, ACTIVE_RUN_MARGIN_SECONDS),
+                stuckMinutes, "REVIEW_STUCK",
                 "This review has not progressed for over " + stuckMinutes
                         + " minutes — a webhook delivery path or a worker may be down.",
                 "review(s) stalled"));

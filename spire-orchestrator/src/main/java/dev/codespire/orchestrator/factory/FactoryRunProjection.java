@@ -567,10 +567,29 @@ public class FactoryRunProjection {
                             String baseCommit, String branch, String pushedAs,
                             UUID harnessCredentialId, String kind, String reviewId,
                             String findingRef, String commentId, String paidBy, Integer stepIndex,
-                            dev.codespire.contract.review.ReviewRunBinding review) {
+                            dev.codespire.contract.review.ReviewRunBinding review, Long wallClockSeconds) {
 
         public QueuedRun {
             paidBy = dev.codespire.contract.work.PayWith.normalise(paidBy);
+        }
+
+        /** Without a recorded wall clock: every run but a review run (review quality increment 6c). */
+        public QueuedRun(String runId, String harness, String model, String baseBranch,
+                         String baseCommit, String branch, String pushedAs,
+                         UUID harnessCredentialId, String kind, String reviewId,
+                         String findingRef, String commentId, String paidBy, Integer stepIndex,
+                         dev.codespire.contract.review.ReviewRunBinding review) {
+            this(runId, harness, model, baseBranch, baseCommit, branch, pushedAs, harnessCredentialId, kind, reviewId,
+                    findingRef, commentId, paidBy, stepIndex, review, null);
+        }
+
+        /**
+         * The same row with the wall clock its command was given, so REVIEW_STUCK waits for that run's own allowance
+         * (review of PR #495).
+         */
+        public QueuedRun withWallClock(long seconds) {
+            return new QueuedRun(runId, harness, model, baseBranch, baseCommit, branch, pushedAs,
+                    harnessCredentialId, kind, reviewId, findingRef, commentId, paidBy, stepIndex, review, seconds);
         }
 
         /** A run that answers no review call. */
@@ -604,7 +623,7 @@ public class FactoryRunProjection {
         public QueuedRun paidBySubscription() {
             return new QueuedRun(runId, harness, model, baseBranch, baseCommit, branch, pushedAs,
                     harnessCredentialId, kind, reviewId, findingRef, commentId,
-                    dev.codespire.contract.work.PayWith.SUBSCRIPTION, stepIndex, review);
+                    dev.codespire.contract.work.PayWith.SUBSCRIPTION, stepIndex, review, wallClockSeconds);
         }
 
         /**
@@ -623,7 +642,8 @@ public class FactoryRunProjection {
                         + "the review call it answers");
             }
             return new QueuedRun(runId, harness, model, baseBranch, baseCommit, branch, pushedAs,
-                    harnessCredentialId, runKind.name(), reviewId, findingRef, commentId, paidBy, stepIndex, review);
+                    harnessCredentialId, runKind.name(), reviewId, findingRef, commentId, paidBy, stepIndex, review,
+                    wallClockSeconds);
         }
 
         /** The same row, recorded as a review run answering {@code binding} (harness reviews, step 4). */
@@ -631,7 +651,7 @@ public class FactoryRunProjection {
             // The base commit IS the reviewed head, so the row cannot name one head and the binding another.
             return new QueuedRun(runId, harness, model, baseBranch, binding.commit(), branch, pushedAs,
                     harnessCredentialId, binding.kind().name(), binding.reviewId(), null, null, paidBy, stepIndex,
-                    binding);
+                    binding, wallClockSeconds);
         }
 
         /** The same row, recorded as building plan step {@code step} (0-based). */
@@ -640,7 +660,7 @@ public class FactoryRunProjection {
                 throw new IllegalArgumentException("a plan step is 0-based, so " + step + " names none");
             }
             return new QueuedRun(runId, harness, model, baseBranch, baseCommit, branch, pushedAs,
-                    harnessCredentialId, kind, reviewId, findingRef, commentId, paidBy, step, review);
+                    harnessCredentialId, kind, reviewId, findingRef, commentId, paidBy, step, review, wallClockSeconds);
         }
 
         /** A build run: what every dispatch was before M2, and what the REST endpoint still sends. */
@@ -682,7 +702,8 @@ public class FactoryRunProjection {
                         + "it, or a redelivery of that comment buys a second run with no symptom");
             }
             return new QueuedRun(runId, harness, model, baseBranch, baseCommit, branch, pushedAs,
-                    harnessCredentialId, RunKind.FIX.name(), reviewId, findingRef, commentId, paidBy, stepIndex, null);
+                    harnessCredentialId, RunKind.FIX.name(), reviewId, findingRef, commentId, paidBy, stepIndex, null,
+                    wallClockSeconds);
         }
     }
 
@@ -781,8 +802,8 @@ public class FactoryRunProjection {
                                          harness, model, base_branch, base_commit, branch, pushed_as,
                                          harness_credential_id, kind, review_id, finding_ref,
                                          comment_id, task_summary, repository_id, paid_by, step_index,
-                                         review_call_slot, review_pr_id, review_round)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                         review_call_slot, review_pr_id, review_round, wall_clock_seconds)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (run_id) DO UPDATE
                    -- The credential is NULLED on a re-arm, not carried and not overwritten, and this
                    -- is a correctness rule rather than tidiness. The re-arm exists because the FIRST
@@ -804,9 +825,12 @@ public class FactoryRunProjection {
                    -- which is a legitimate flow and one the prompt's own absence from the identity
                    -- already permits. So the row follows the work rather than contradicting it, and
                    -- what remains true is stated plainly: a re-arm CAN change what the run does.
+                   -- The wall clock keeps the larger of the two commands' (review quality 6c, review of PR #495):
+                   -- either may be the one that runs, so REVIEW_STUCK waits for the longer.
                    SET status = EXCLUDED.status, failure_cause = NULL, failure_detail = NULL,
                        ended_at = NULL, harness_credential_id = NULL,
-                       task_summary = EXCLUDED.task_summary
+                       task_summary = EXCLUDED.task_summary,
+                       wall_clock_seconds = GREATEST(factory_run.wall_clock_seconds, EXCLUDED.wall_clock_seconds)
                  WHERE factory_run.status = ?
                    -- How the run pays is part of what it IS: a retry that pays another way is a
                    -- different request, refused like any other differing component.
@@ -868,8 +892,10 @@ public class FactoryRunProjection {
             ps.setString(23, row.review() == null ? null : row.review().callSlot());
             ps.setObject(24, row.review() == null ? null : row.review().prId(), java.sql.Types.BIGINT);
             ps.setObject(25, row.review() == null ? null : row.review().round(), java.sql.Types.INTEGER);
-            ps.setString(26, FAILED);
-            ps.setString(27, DISPATCH_FAILED);
+            // The review run's allowance; a re-arm keeps the larger, since either command may be the one that runs.
+            ps.setObject(26, row.wallClockSeconds(), java.sql.Types.BIGINT);
+            ps.setString(27, FAILED);
+            ps.setString(28, DISPATCH_FAILED);
             // 1 on insert and on a re-arm; 0 when ON CONFLICT matched a row the WHERE declined to
             // touch. That 0 used to be discarded, and the dispatch went ahead anyway.
             return ps.executeUpdate() == 1;

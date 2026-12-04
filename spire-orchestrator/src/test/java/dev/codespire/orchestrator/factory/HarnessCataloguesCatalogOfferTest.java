@@ -59,6 +59,7 @@ class HarnessCataloguesCatalogOfferTest {
             }
             @Override public long wallClockSeconds() { return 1800; }
             @Override public long reviewWallClockSeconds() { return 900; }
+            @Override public long reviewWallClockMaxSeconds() { return 1800; }
             @Override public Fix fix() { throw new AssertionError("not read here"); }
         };
         return catalogues;
