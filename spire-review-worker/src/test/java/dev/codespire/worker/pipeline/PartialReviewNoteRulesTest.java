@@ -52,6 +52,16 @@ class PartialReviewNoteRulesTest {
                 + "> **Inputs not read:**\n>\n> - The code scanning alerts were not read: TEST.\n\n", note);
     }
 
+    /** The findings left out for naming no failure scenario are counted in the summary (7a). */
+    @Test
+    void unprovenFindingsAreCounted() {
+        assertEquals("", PartialReviewNote.unproven(0));
+        assertEquals("> **Note:** 1 finding was left out because it named no concrete failure scenario.\n\n",
+                PartialReviewNote.unproven(1));
+        assertEquals("> **Note:** 3 findings were left out because they named no concrete failure scenario.\n\n",
+                PartialReviewNote.markdown(COMPLETE.withUnprovenDropped(List.of(), 3)));
+    }
+
     @Test
     void manyNotesAreCappedWithACount() {
         List<String> notes = new ArrayList<>();

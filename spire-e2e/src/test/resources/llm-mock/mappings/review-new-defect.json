@@ -22,7 +22,7 @@
           "finish_reason": "stop",
           "message": {
             "role": "assistant",
-            "content": "{\"summary\":\"E2E fixture re-review: one new defect introduced by this round.\",\"findings\":[{\"path\":\"src/ui/defects.ts\",\"line\":9,\"endLine\":9,\"severity\":\"MAJOR\",\"message\":\"E2E-FINDING-D parameter widened to any.\",\"suggestion\":null}]}"
+            "content": "{\"summary\":\"E2E fixture re-review: one new defect introduced by this round.\",\"findings\":[{\"path\":\"src/ui/defects.ts\",\"line\":9,\"endLine\":9,\"severity\":\"MAJOR\",\"message\":\"E2E-FINDING-D parameter widened to any.\",\"scenario\":\"E2E scenario: the input on this line reaches the defect.\",\"suggestion\":null}]}"
           }
         }
       ],

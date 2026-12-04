@@ -4,6 +4,7 @@ import dev.codespire.contract.event.IntegrationEvent.HarnessReviewGenerated;
 import dev.codespire.contract.event.IntegrationEvent.HarnessReviewPrepared;
 import dev.codespire.contract.review.ContextItem;
 import dev.codespire.contract.review.Finding;
+import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.review.HarnessReviewInputs;
 import dev.codespire.contract.review.ReviewRunBinding;
 import dev.codespire.contract.review.Severity;
@@ -72,7 +73,8 @@ class HarnessRulesTest {
 
     private static String rule(String severity, String category, String rule) {
         return "{\"path\":\"src/A.java\",\"line\":3,\"endLine\":3,\"severity\":\"" + severity + "\",\"category\":\""
-                + category + "\",\"message\":\"TEST\",\"suggestion\":null,\"rule\":" + (rule == null ? "null"
+                + category + "\",\"message\":\"TEST\",\"scenario\":\"TEST scenario\",\"suggestion\":null,\"rule\":"
+                + (rule == null ? "null"
                 : "\"" + rule + "\"") + "}";
     }
 
@@ -112,6 +114,20 @@ class HarnessRulesTest {
         fx.worker.finish(finish(ReviewRunBinding.Kind.REVIEW, answer(rule("MAJOR", "RULES", ".codespire.d/x.md"), "")));
 
         assertEquals(Severity.MINOR, fx.last(HarnessReviewGenerated.class).result().findings().getFirst().severity());
+    }
+
+    /** The harness finish leaves out a finding with no failure scenario too, and counts it (7a). */
+    @Test
+    void theFinishLeavesOutAFindingWithNoFailureScenario() {
+        String unproven = "{\"path\":\"src/A.java\",\"line\":3,\"endLine\":3,\"severity\":\"MAJOR\","
+                + "\"category\":\"CORRECTNESS\",\"message\":\"TEST-UNPROVEN\",\"suggestion\":null}";
+
+        fx.worker.finish(finish(ReviewRunBinding.Kind.REVIEW, answer(rule("MINOR", "CORRECTNESS", null) + "," + unproven,
+                "")));
+
+        ReviewResult result = fx.last(HarnessReviewGenerated.class).result();
+        assertEquals(List.of("TEST"), result.findings().stream().map(Finding::message).toList());
+        assertEquals(1, result.unprovenDropped());
     }
 
     private static String text(HarnessReviewInputs inputs, String name) {

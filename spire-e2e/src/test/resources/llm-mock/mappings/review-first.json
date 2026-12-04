@@ -21,7 +21,7 @@
           "finish_reason": "stop",
           "message": {
             "role": "assistant",
-            "content": "{\"summary\":\"E2E fixture review.\",\"findings\":[{\"path\":\"src/main/java/e2e/Defects.java\",\"line\":7,\"endLine\":7,\"severity\":\"BLOCKER\",\"message\":\"E2E-FINDING-A division by zero when the denominator is zero.\",\"suggestion\":null},{\"path\":\"src/main/java/e2e/Defects.java\",\"line\":11,\"endLine\":11,\"severity\":\"MAJOR\",\"message\":\"E2E-FINDING-B unchecked index into the array.\",\"suggestion\":null},{\"path\":\"src/ui/defects.ts\",\"line\":6,\"endLine\":6,\"severity\":\"MINOR\",\"message\":\"E2E-FINDING-C unused binding.\",\"suggestion\":null}]}"
+            "content": "{\"summary\":\"E2E fixture review.\",\"findings\":[{\"path\":\"src/main/java/e2e/Defects.java\",\"line\":7,\"endLine\":7,\"severity\":\"BLOCKER\",\"message\":\"E2E-FINDING-A division by zero when the denominator is zero.\",\"scenario\":\"E2E scenario: the input on this line reaches the defect.\",\"suggestion\":null},{\"path\":\"src/main/java/e2e/Defects.java\",\"line\":11,\"endLine\":11,\"severity\":\"MAJOR\",\"message\":\"E2E-FINDING-B unchecked index into the array.\",\"scenario\":\"E2E scenario: the input on this line reaches the defect.\",\"suggestion\":null},{\"path\":\"src/ui/defects.ts\",\"line\":6,\"endLine\":6,\"severity\":\"MINOR\",\"message\":\"E2E-FINDING-C unused binding.\",\"scenario\":\"E2E scenario: the input on this line reaches the defect.\",\"suggestion\":null}]}"
           }
         }
       ],

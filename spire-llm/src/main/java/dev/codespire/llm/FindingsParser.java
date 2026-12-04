@@ -87,12 +87,13 @@ public final class FindingsParser {
                     FindingCategory.parse(node.path("category").asText(null)),
                     node.path("message").asText("").trim(),
                     suggestion,
-                    rule(node.path("rule"))));
+                    rule(node.path("rule")),
+                    rule(node.path("scenario"))));
         }
         return findings;
     }
 
-    /** The rule file a finding cites; null when absent, JSON null, blank or the word "null". */
+    /** A rule file or a failure scenario: null when absent, JSON null, blank or the word "null". */
     private static String rule(JsonNode node) {
         if (node.isMissingNode() || node.isNull()) {
             return null;

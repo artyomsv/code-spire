@@ -21,7 +21,8 @@ final class PartialReviewNote {
 
     /** The note for a truncated result, then the rule file notes; empty when there is neither. */
     static String markdown(ReviewResult result) {
-        return partial(result) + ruleNotes(result.ruleNotes()) + inputNotes(result.inputNotes());
+        return partial(result) + ruleNotes(result.ruleNotes()) + inputNotes(result.inputNotes())
+                + unproven(result.unprovenDropped());
     }
 
     /**
@@ -55,6 +56,16 @@ final class PartialReviewNote {
             out.append(">\n> and ").append(more).append(more == 1 ? " more note.\n" : " more notes.\n");
         }
         return out.append('\n').toString();
+    }
+
+    /** How many findings were left out for naming no failure scenario (review quality increment 7a). */
+    static String unproven(int dropped) {
+        if (dropped <= 0) {
+            return "";
+        }
+        return "> **Note:** " + dropped + (dropped == 1 ? " finding was" : " findings were")
+                + " left out because " + (dropped == 1 ? "it named" : "they named")
+                + " no concrete failure scenario.\n\n";
     }
 
     private static String partial(ReviewResult result) {

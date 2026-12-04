@@ -26,7 +26,8 @@ final class ReviewClipping {
         // The inputs that could not be read (CI checks, a log, scanning alerts), named in the summary (6a).
         ReviewResult noted = review.inputNotes().isEmpty() ? ruled : ruled.withInputNotes(review.inputNotes());
         // A rule finding is capped here, before the scope bound keeps MAJOR and above anywhere (4b).
-        ReviewResult parsed = RuleSeverityCap.apply(noted, review.blockingRules());
+        // Then a finding with no failure scenario is left out and counted (7a).
+        ReviewResult parsed = UnprovenFindings.dropped(RuleSeverityCap.apply(noted, review.blockingRules()));
         boolean reconcileClipped = reconcile != null && reconcile.truncated();
         if (!review.truncated() && !reconcileClipped) {
             return parsed;

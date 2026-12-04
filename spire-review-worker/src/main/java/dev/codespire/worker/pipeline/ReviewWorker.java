@@ -596,6 +596,10 @@ public class ReviewWorker {
     private String renderInline(Finding finding) {
         StringBuilder sb = new StringBuilder();
         sb.append("**").append(finding.severity()).append("** ").append(finding.message());
+        if (finding.scenario() != null && !finding.scenario().isBlank()) {
+            // The concrete failing input or state the finding rests on (review quality increment 7a).
+            sb.append("\n\n**Failure scenario:** ").append(finding.scenario().strip());
+        }
         if (finding.suggestion() != null && !finding.suggestion().isBlank()) {
             // fenced code block: rendered inert, applied only by a human
             sb.append("\n\nSuggestion:\n```\n").append(finding.suggestion()).append("\n```");

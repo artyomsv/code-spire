@@ -17,7 +17,17 @@ package dev.codespire.contract.review;
  * against the files it delivered before it caps the severity; an unknown name counts as non-blocking.
  */
 public record Finding(String path, LineRange range, Severity severity, FindingCategory category,
-                      String message, String suggestion, String rule) {
+                      String message, String suggestion, String rule, String scenario) {
+
+    /**
+     * Without a failure scenario: every finding written before review quality increment 7a. {@code scenario} is the
+     * concrete failing input or state and the wrong result it causes; a MINOR or higher finding without one is left
+     * out of the review.
+     */
+    public Finding(String path, LineRange range, Severity severity, FindingCategory category,
+                   String message, String suggestion, String rule) {
+        this(path, range, severity, category, message, suggestion, rule, null);
+    }
 
     /** The shape before {@code rule} existed: no rule cited. */
     public Finding(String path, LineRange range, Severity severity, FindingCategory category,
@@ -42,16 +52,21 @@ public record Finding(String path, LineRange range, Severity severity, FindingCa
      * components once, next to the record, so there is one place to update rather than a search.
      */
     public Finding withCategory(FindingCategory replacement) {
-        return new Finding(path, range, severity, replacement, message, suggestion, rule);
+        return new Finding(path, range, severity, replacement, message, suggestion, rule, scenario);
     }
 
     /** Same finding, another severity: the rule severity cap lowers one (increment 4b). */
     public Finding withSeverity(Severity replacement) {
-        return new Finding(path, range, replacement, category, message, suggestion, rule);
+        return new Finding(path, range, replacement, category, message, suggestion, rule, scenario);
     }
 
     /** Same finding, citing another rule file, or none. */
     public Finding withRule(String replacement) {
-        return new Finding(path, range, severity, category, message, suggestion, replacement);
+        return new Finding(path, range, severity, category, message, suggestion, replacement, scenario);
+    }
+
+    /** The same finding with another failure scenario (7a); the other components are carried over. */
+    public Finding withScenario(String replacement) {
+        return new Finding(path, range, severity, category, message, suggestion, rule, replacement);
     }
 }

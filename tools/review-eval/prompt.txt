@@ -60,6 +60,7 @@ Respond with ONLY a JSON object, no markdown fences, in exactly this shape:
       "severity": "BLOCKER|MAJOR|MINOR|INFO|NIT",
       "category": "NAMING|ERROR_HANDLING|TEST_COVERAGE|PERFORMANCE|SECURITY|CORRECTNESS|STYLE|DOCS|COMPLEXITY|RULES|OTHER",
       "message": "what is wrong and why it matters",
+      "scenario": "the concrete failing input or state and the wrong result it causes; null only for INFO or NIT",
       "suggestion": "replacement code, or null",
       "rule": "the repository rule file the finding breaks (.codespire or .codespire.d/<name>.md), or null"
     }
