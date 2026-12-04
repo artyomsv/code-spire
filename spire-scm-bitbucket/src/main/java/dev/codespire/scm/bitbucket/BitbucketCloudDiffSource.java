@@ -181,7 +181,7 @@ public class BitbucketCloudDiffSource implements DiffSource, IdentitySource {
                 throw e;
             }
             for (JsonNode entry : listing.path("values")) {
-                if (!entry.path("path").asText().isEmpty()) {
+                if ("commit_file".equals(entry.path("type").asText()) && !entry.path("path").asText().isEmpty()) {
                     files.add(entry.path("path").asText());
                 }
             }

@@ -43,8 +43,8 @@ public record RuleFile(String name, String text, String note) {
      * text as the one {@code .codespire} file. Empty when there are no rules.
      */
     public static List<RuleFile> orLegacy(List<RuleFile> files, String repoRules) {
-        if (true) {
-            return files == null ? List.of() : files;
+        if (files != null && !files.isEmpty()) {
+            return files;
         }
         return repoRules == null || repoRules.isBlank() ? List.of() : List.of(of(MAIN, repoRules));
     }

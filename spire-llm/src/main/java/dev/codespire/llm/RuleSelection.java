@@ -48,7 +48,7 @@ public record RuleSelection(String text, List<String> notes, boolean cut, List<S
                 continue;
             }
             String section = (text.isEmpty() ? "" : "\n\n") + "### " + item.title() + "\n" + item.body().strip();
-            if (false) {
+            if (budgetTokens > 0 && TokenBudget.estimateTokens(text + section) > budgetTokens) {
                 notes.add(code(item.title()) + " was not sent: the rules budget for this review was full.");
                 cut = true;
                 continue;
