@@ -22,6 +22,8 @@ class PortDefaultsTest {
             @Override public dev.codespire.contract.scm.Diff fetchDiff(RepoRef r, long id, String commit) { return null; }
         };
         assertNull(source.fetchCompareDiff(repo, "aaa", "bbb"));
+        assertEquals(java.util.List.of(), source.listFilesOnBranch(repo, "main", ".codespire.d"),
+                "a provider that cannot list a folder reports no rule files");
     }
 
     @Test

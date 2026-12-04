@@ -15,6 +15,7 @@ import dev.codespire.diff.UnifiedDiffParser;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -116,6 +117,35 @@ public class GitHubDiffSource implements DiffSource, IdentitySource {
             }
             throw e;
         }
+    }
+
+    /**
+     * {@code GET /repos/{owner}/{repo}/contents/{folder}?ref={branch}}: a JSON array of the folder's entries, at most
+     * 1,000, unpaged. A 404 (no folder) and a non-array answer (the path is a file) are no files; subfolders, links
+     * and submodules are left out.
+     */
+    @Override
+    public List<String> listFilesOnBranch(RepoRef repo, String branch, String folder) {
+        JsonNode entries;
+        try {
+            entries = client.getJson("/repos/" + repo.full() + "/contents/" + folder
+                    + "?ref=" + URLEncoder.encode(branch, StandardCharsets.UTF_8));
+        } catch (GitHubApiException e) {
+            if (e.isNotFound()) {
+                return List.of();
+            }
+            throw e;
+        }
+        if (entries == null || !entries.isArray()) {
+            return List.of();
+        }
+        List<String> files = new ArrayList<>();
+        for (JsonNode entry : entries) {
+            if ("file".equals(entry.path("type").asText()) && !entry.path("path").asText().isEmpty()) {
+                files.add(entry.path("path").asText());
+            }
+        }
+        return files;
     }
 
     private String prPath(RepoRef repo, long prId) {

@@ -100,6 +100,11 @@ public class RetryingDiffSource implements DiffSource {
     }
 
     @Override
+    public List<String> listFilesOnBranch(RepoRef repo, String branch, String folder) {
+        return withRetry("listFilesOnBranch", () -> delegate.listFilesOnBranch(repo, branch, folder));
+    }
+
+    @Override
     public List<PullRequestComment> fetchPullRequestComments(RepoRef repo, long prId) {
         return withRetry("fetchPullRequestComments", () -> delegate.fetchPullRequestComments(repo, prId));
     }

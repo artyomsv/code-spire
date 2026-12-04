@@ -158,6 +158,40 @@ public class BitbucketCloudDiffSource implements DiffSource, IdentitySource {
         }
     }
 
+    /** Pages of a folder listing walked at most; 1,000 entries is far beyond a rules folder. */
+    static final int SRC_MAX_PAGES = 10;
+
+    /**
+     * {@code GET /repositories/{workspace}/{slug}/src/{branch}/{folder}/}: the trailing slash makes it a paged listing,
+     * {@code {values:[{type, path}], next}}. Only {@code commit_file} entries are files. The branch is addressed as
+     * {@link #fetchTextFileOnBranch} addresses it, so the listing and the reads see the same tree. A 404 is no files.
+     */
+    @Override
+    public List<String> listFilesOnBranch(RepoRef repo, String branch, String folder) {
+        String path = "/repositories/" + repo.full() + "/src/" + branch + "/" + folder + "/?pagelen=100&page=";
+        List<String> files = new java.util.ArrayList<>();
+        for (int page = 1; page <= SRC_MAX_PAGES; page++) {
+            JsonNode listing;
+            try {
+                listing = client.getJson(path + page);
+            } catch (BitbucketApiException e) {
+                if (e.isNotFound()) {
+                    return files;
+                }
+                throw e;
+            }
+            for (JsonNode entry : listing.path("values")) {
+                if ("commit_file".equals(entry.path("type").asText()) && !entry.path("path").asText().isEmpty()) {
+                    files.add(entry.path("path").asText());
+                }
+            }
+            if (listing.path("next").asText("").isBlank()) {
+                break;
+            }
+        }
+        return files;
+    }
+
     private String prPath(RepoRef repo, long prId) {
         return "/repositories/" + repo.workspace() + "/" + repo.slug() + "/pullrequests/" + prId;
     }

@@ -14,6 +14,7 @@ import dev.codespire.diff.UnifiedDiffParser;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -217,6 +218,45 @@ public class GitLabDiffSource implements DiffSource, IdentitySource {
             }
             throw e;
         }
+    }
+
+    /** Pages of a folder listing walked at most; 1,000 entries is far beyond a rules folder. */
+    static final int TREE_MAX_PAGES = 10;
+    private static final int TREE_PAGE_SIZE = 100;
+
+    /**
+     * {@code GET /projects/{enc}/repository/tree?path={folder}&ref={branch}}, paged. Only {@code blob} entries are
+     * files; a {@code tree} (subfolder) or {@code commit} (submodule) is left out. A 404 (no such folder) is no files.
+     */
+    @Override
+    public List<String> listFilesOnBranch(RepoRef repo, String branch, String folder) {
+        String path = "/projects/" + encodedProject(repo) + "/repository/tree?path="
+                + URLEncoder.encode(folder, StandardCharsets.UTF_8) + "&ref=" + URLEncoder.encode(branch, StandardCharsets.UTF_8)
+                + "&per_page=" + TREE_PAGE_SIZE + "&page=";
+        List<String> files = new ArrayList<>();
+        for (int page = 1; page <= TREE_MAX_PAGES; page++) {
+            JsonNode entries;
+            try {
+                entries = client.getJson(path + page);
+            } catch (GitLabApiException e) {
+                if (e.isNotFound()) {
+                    return files;
+                }
+                throw e;
+            }
+            if (entries == null || !entries.isArray()) {
+                return files;
+            }
+            for (JsonNode entry : entries) {
+                if ("blob".equals(entry.path("type").asText()) && !entry.path("path").asText().isEmpty()) {
+                    files.add(entry.path("path").asText());
+                }
+            }
+            if (entries.size() < TREE_PAGE_SIZE) {
+                break;
+            }
+        }
+        return files;
     }
 
     /** GitLab addresses a project by its URL-encoded {@code namespace/project} path. */
