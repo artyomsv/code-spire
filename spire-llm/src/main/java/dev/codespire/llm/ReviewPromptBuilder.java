@@ -139,7 +139,7 @@ public final class ReviewPromptBuilder {
         values.put("pr_title", pr.title() == null ? "" : pr.title());
         values.put("pr_description", pr.description() == null ? "" : pr.description());
         // The CI state goes first: the context is cut from its end, and a failed check is the stronger lead (6a).
-        values.put("context", renderContext(input.context(), false) + renderCi(input.context()));
+        values.put("context", renderCi(input.context()) + renderContext(input.context(), false));
         values.put("code_context", renderContext(input.context(), true));
         values.put("prior_findings", renderAlreadyReported(input.alreadyReported()));
         Map<String, Integer> background = InputBudgets.forWindow(PromptKind.REVIEW, limits);
@@ -199,7 +199,7 @@ public final class ReviewPromptBuilder {
             if (ContextItem.ruleKind(item)) {
                 continue; // the rules have their own slot, {{rules}}, and their own budget (increment 4a)
             }
-            if (ContextItem.ciKind(item)) {
+            if (ContextItem.ciKind(item) || ContextItem.INPUT_NOT_READ.equals(item.kind())) {
                 continue; // the CI state goes first through renderCi; a note is for the summary only (6a)
             }
             boolean isCodeSnippet = ContextItem.CODE_SNIPPET.equals(item.kind());
