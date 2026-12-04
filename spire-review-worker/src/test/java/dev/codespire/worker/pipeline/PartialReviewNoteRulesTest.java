@@ -41,6 +41,17 @@ class PartialReviewNoteRulesTest {
         assertTrue(note.indexOf("Every changed line was reviewed") < note.indexOf("**Rule files:**"), note);
     }
 
+    /** The inputs not read follow the rule files, under their own heading (6a). */
+    @Test
+    void inputNotesFollowTheRuleNotes() {
+        String note = PartialReviewNote.markdown(COMPLETE
+                .withRuleNotes(List.of("`.codespire.d/huge.md` was not read: TEST."))
+                .withInputNotes(List.of("The code scanning alerts were not read: TEST.")));
+
+        assertEquals("> **Rule files:**\n>\n> - `.codespire.d/huge.md` was not read: TEST.\n\n"
+                + "> **Inputs not read:**\n>\n> - The code scanning alerts were not read: TEST.\n\n", note);
+    }
+
     @Test
     void manyNotesAreCappedWithACount() {
         List<String> notes = new ArrayList<>();

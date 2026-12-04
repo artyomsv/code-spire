@@ -308,6 +308,51 @@ class ContextWorkerTest {
         assertEquals(Set.of("RULES"), lastAssembled().contributingSources());
     }
 
+    /** The CI state fans out with no ticket reference and is given once even when level 2 runs (6a). */
+    @Test
+    void theCiStateIsContributedOnceWithOrWithoutATicket() {
+        KeyProvider jira = new KeyProvider("JIRA", Map.of(
+                "AB-1", "see CD-2 for the design", "CD-2", "no further reference in here"));
+        clients.providers = List.of(new dev.codespire.worker.adapters.CiContextProvider(), jira);
+        List<dev.codespire.contract.review.ContextItem> ci = List.of(new dev.codespire.contract.review.ContextItem(
+                dev.codespire.contract.review.ContextItem.CI_CHECKS, "Checks on commit abc123", "- TEST-build: failure",
+                null));
+        GatherContext command = new GatherContext("review::sandbox/demo-repo#7", REPO, 7, "abc123",
+                Set.of("AB-1"), null, null, null).withCiContext(ci);
+
+        worker.gatherContext(command);
+
+        long items = emitted.stream().filter(e -> e instanceof ContextContributed)
+                .map(e -> ((ContextContributed) e).contribution())
+                .filter(c -> "CI".equals(c.source()))
+                .mapToLong(c -> c.items().size()).sum();
+        assertEquals(1, items, "the checks item is given to the model once");
+    }
+
+    /**
+     * A check name, a log line or an alert is written by the change under review, even on a fork: a ticket key or a
+     * page link in it must never become a credentialed fetch at level 2 (review of PR #493, security H-1).
+     */
+    @Test
+    void aReferenceInTheCiStateIsNeverFetched() {
+        KeyProvider jira = new KeyProvider("JIRA", Map.of("CD-2", "TEST private design"));
+        clients.providers = List.of(new dev.codespire.worker.adapters.CiContextProvider(), jira);
+        GatherContext command = new GatherContext("review::sandbox/demo-repo#7", REPO, 7, "abc123",
+                Set.of(), null, null, null).withCiContext(List.of(
+                new dev.codespire.contract.review.ContextItem(dev.codespire.contract.review.ContextItem.CI_CHECKS,
+                        "Checks on commit abc123", "- CD-2 build: failure", null),
+                new dev.codespire.contract.review.ContextItem(dev.codespire.contract.review.ContextItem.CI_LOG,
+                        "CD-2 build", "error: see CD-2", null),
+                new dev.codespire.contract.review.ContextItem(dev.codespire.contract.review.ContextItem.SCANNING_ALERT,
+                        "CodeQL CD-2 at src/A.java:3", "see CD-2", null),
+                new dev.codespire.contract.review.ContextItem(
+                        dev.codespire.contract.review.ContextItem.INPUT_NOT_READ, "CD-2", "CD-2 not read.", null)));
+
+        worker.gatherContext(command);
+
+        assertEquals(List.of(), jira.fetched, "nothing in the CI state is mined for references");
+    }
+
     @Test
     void levelTwoDoesNotRunWhenNoFreshReferencesAreDiscovered() {
         // The bound the fix must not loosen: level 1 now runs unconditionally, but level 2 still runs

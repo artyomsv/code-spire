@@ -155,7 +155,9 @@ public final class HarnessReviewInputFiles {
                 + "## Linked issues and documents\n"
                 + section(ReviewPromptBuilder.renderContext(context, false)) + "\n\n"
                 + "## Definitions of the symbols the change touches\n"
-                + section(ReviewPromptBuilder.renderContext(context, true));
+                + section(ReviewPromptBuilder.renderContext(context, true)) + "\n\n"
+                + "## CI checks and code scanning alerts on the head commit\n"
+                + section(ReviewPromptBuilder.renderCi(context));
         return new HarnessReviewInputs.InputFile(HarnessReviewInputs.CONTEXT,
                 fenced(header, body, CONTEXT_MAX_BYTES));
     }

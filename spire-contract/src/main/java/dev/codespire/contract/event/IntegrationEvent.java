@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import dev.codespire.contract.review.CodeReferences;
 import dev.codespire.contract.review.ContextContribution;
+import dev.codespire.contract.review.ContextItem;
 import dev.codespire.contract.review.ContextRequest;
 import dev.codespire.contract.review.FindingVerdict;
 import dev.codespire.contract.review.HarnessReviewInputs;
@@ -224,7 +225,7 @@ public sealed interface IntegrationEvent {
                        List<String> languages, long sizeBytes, boolean truncated,
                        Set<String> references, String repoRules,
                        CodeReferences codeReferences, List<LinkSource> linkSources,
-                       List<RuleFile> ruleFiles) implements IntegrationEvent {
+                       List<RuleFile> ruleFiles, List<ContextItem> ciContext) implements IntegrationEvent {
 
         public DiffFetched {
             languages = languages == null ? null : List.copyOf(languages);
@@ -233,6 +234,25 @@ public sealed interface IntegrationEvent {
             linkSources = linkSources == null ? List.of()
                     : List.copyOf(linkSources.subList(0, Math.min(linkSources.size(), LinkSource.MAX_SOURCES)));
             ruleFiles = ruleFiles == null ? List.of() : List.copyOf(ruleFiles);
+            ciContext = ciContext == null ? List.of() : List.copyOf(ciContext);
+        }
+
+        // Without CI context — every construction site before increment 6a, and any replayed record.
+        public DiffFetched(String reviewId, long prId, String commit, int changedFiles,
+                           List<String> languages, long sizeBytes, boolean truncated,
+                           Set<String> references, String repoRules, CodeReferences codeReferences,
+                           List<LinkSource> linkSources, List<RuleFile> ruleFiles) {
+            this(reviewId, prId, commit, changedFiles, languages, sizeBytes, truncated,
+                    references, repoRules, codeReferences, linkSources, ruleFiles, List.of());
+        }
+
+        /**
+         * This event with the head commit's CI checks, failed-check log tails, code scanning alerts and the notes on
+         * inputs not read, as context items (review quality increment 6a); every other component is carried over.
+         */
+        public DiffFetched withCiContext(List<ContextItem> items) {
+            return new DiffFetched(reviewId, prId, commit, changedFiles, languages, sizeBytes, truncated,
+                    references, repoRules, codeReferences, linkSources, ruleFiles, items);
         }
 
         // Without rule files — every construction site before increment 4a, and any replayed record.
@@ -250,7 +270,7 @@ public sealed interface IntegrationEvent {
          */
         public DiffFetched withRuleFiles(List<RuleFile> files) {
             return new DiffFetched(reviewId, prId, commit, changedFiles, languages, sizeBytes, truncated,
-                    references, repoRules, codeReferences, linkSources, files);
+                    references, repoRules, codeReferences, linkSources, files, ciContext);
         }
 
         // Without link sources — a same-repository pull request, and any replayed record.
@@ -264,7 +284,7 @@ public sealed interface IntegrationEvent {
         /** This event with the given link sources; every other component is carried over. */
         public DiffFetched withLinkSources(List<LinkSource> sources) {
             return new DiffFetched(reviewId, prId, commit, changedFiles, languages, sizeBytes, truncated,
-                    references, repoRules, codeReferences, sources, ruleFiles);
+                    references, repoRules, codeReferences, sources, ruleFiles, ciContext);
         }
 
         // Without code references — every existing construction site and any replayed record.

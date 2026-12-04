@@ -106,6 +106,8 @@ public class WorkerContextClients {
         // no registry entry, so a team gets them without an operator configuring anything — including
         // on a deployment where no external context source is registered at all.
         providers.add(new RulesContextProvider());
+        // The same for the CI state and scanning alerts, read at diff-fetch (review quality increment 6a).
+        providers.add(new CiContextProvider());
         return providers;
     }
 

@@ -5,11 +5,14 @@ import dev.codespire.contract.port.DiffSource;
 import dev.codespire.contract.port.IdentitySource;
 import dev.codespire.contract.port.ScmType;
 import dev.codespire.contract.scm.Author;
+import dev.codespire.contract.scm.CheckRun;
 import dev.codespire.contract.scm.Diff;
 import dev.codespire.contract.scm.FilePatch;
+import dev.codespire.contract.scm.LogTail;
 import dev.codespire.contract.scm.PullRequest;
 import dev.codespire.contract.scm.PullRequestComment;
 import dev.codespire.contract.scm.RepoRef;
+import dev.codespire.contract.scm.ScanningAlert;
 import dev.codespire.diff.UnifiedDiffParser;
 
 import java.net.URLEncoder;
@@ -146,6 +149,26 @@ public class GitHubDiffSource implements DiffSource, IdentitySource {
             }
         }
         return files;
+    }
+
+    @Override
+    public List<CheckRun> fetchCheckRuns(RepoRef repo, String commit) {
+        return new GitHubCiReads(client).checkRuns(repo, commit);
+    }
+
+    @Override
+    public List<CheckRun> fetchCommitStatuses(RepoRef repo, String commit) {
+        return new GitHubCiReads(client).statuses(repo, commit);
+    }
+
+    @Override
+    public LogTail fetchCheckLogTail(RepoRef repo, CheckRun check, int maxBytes) {
+        return new GitHubCiReads(client).logTail(repo, check, maxBytes);
+    }
+
+    @Override
+    public List<ScanningAlert> fetchScanningAlerts(RepoRef repo, long prId) {
+        return new GitHubCiReads(client).alerts(repo, prId);
     }
 
     /**

@@ -79,7 +79,9 @@ public final class PromptCatalog {
             Tests and docs lens:
             - Each changed behaviour has a test that would fail on the code before the change.
             - Tests assert behaviour, not only that a mock was called; a test that cannot fail is a finding.
-            - Documentation, comments and messages that the change made false.""";
+            - Documentation, comments and messages that the change made false.
+            - A failed CI check or a code scanning alert in the context: find its cause in the change and report \
+            it, naming the check or the alert. An alert the change did not cause is not a finding.""";
 
     private static final String RECONCILE_CONTRACT =
             "Respond ONLY with JSON: {\"verdicts\":[{\"id\":<finding number>,\"status\":\"...\",\"note\":\"...\"}]}";

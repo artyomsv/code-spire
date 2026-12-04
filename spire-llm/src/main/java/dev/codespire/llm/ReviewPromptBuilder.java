@@ -46,14 +46,22 @@ public final class ReviewPromptBuilder {
      * @param clippedInputs the fenced inputs cut to their budget ({@code diff} whenever a file was omitted)
      * @param size          whether more diff was sent than today's fixed budget allowed, so a timeout must not re-send it
      * @param rules         what the review must say about the repository's rule files, and which sent ones block
+     * @param inputNotes    one Markdown line per input that could not be read (CI checks, a log, scanning alerts)
      */
     public record Built(Prompt prompt, List<String> omittedFiles, Set<String> clippedInputs, PromptSize size,
-                        Rules rules) {
+                        Rules rules, List<String> inputNotes) {
 
         public Built {
             omittedFiles = List.copyOf(omittedFiles);
             clippedInputs = Collections.unmodifiableSet(new LinkedHashSet<>(clippedInputs));
             rules = rules == null ? Rules.NONE : rules;
+            inputNotes = inputNotes == null ? List.of() : List.copyOf(inputNotes);
+        }
+
+        /** Without input notes: every input was read, or none was asked for. */
+        public Built(Prompt prompt, List<String> omittedFiles, Set<String> clippedInputs, PromptSize size,
+                     Rules rules) {
+            this(prompt, omittedFiles, clippedInputs, size, rules, List.of());
         }
 
         /** Without rule files to name or to grade by: a review of a repository with no rules. */
@@ -130,7 +138,8 @@ public final class ReviewPromptBuilder {
         Map<String, String> values = new HashMap<>();
         values.put("pr_title", pr.title() == null ? "" : pr.title());
         values.put("pr_description", pr.description() == null ? "" : pr.description());
-        values.put("context", renderContext(input.context(), false));
+        // The CI state goes first: the context is cut from its end, and a failed check is the stronger lead (6a).
+        values.put("context", renderCi(input.context()) + renderContext(input.context(), false));
         values.put("code_context", renderContext(input.context(), true));
         values.put("prior_findings", renderAlreadyReported(input.alreadyReported()));
         Map<String, Integer> background = InputBudgets.forWindow(PromptKind.REVIEW, limits);
@@ -152,7 +161,31 @@ public final class ReviewPromptBuilder {
         }
         return new Built(rendered.prompt(), selection.omittedFiles(), clipped,
                 DiffBudget.sizeOf(selection.text(), budget, PromptKind.REVIEW),
-                new Rules(rules.notes(), RuleSelection.blockingAmong(input.context(), rules.delivered())));
+                new Rules(rules.notes(), RuleSelection.blockingAmong(input.context(), rules.delivered())),
+                inputNotes(input.context()));
+    }
+
+    /** The notes on inputs not read (6a), in order: built by the worker, never shown to the model. */
+    public static List<String> inputNotes(List<ContextItem> context) {
+        return context.stream().filter(item -> ContextItem.INPUT_NOT_READ.equals(item.kind()))
+                .map(ContextItem::body).toList();
+    }
+
+    /**
+     * The head commit's CI checks, then each failed check's log tail, then the code scanning alerts on the changed
+     * files (review quality increment 6a): each a {@code - [KIND] title:} line, then its body on the lines below.
+     */
+    static String renderCi(List<ContextItem> context) {
+        StringBuilder out = new StringBuilder();
+        for (String kind : List.of(ContextItem.CI_CHECKS, ContextItem.CI_LOG, ContextItem.SCANNING_ALERT)) {
+            for (ContextItem item : context) {
+                if (kind.equals(item.kind())) {
+                    out.append("- [").append(item.kind()).append("] ").append(item.title())
+                            .append(":\n").append(item.body()).append('\n');
+                }
+            }
+        }
+        return out.toString();
     }
 
     /**
@@ -165,6 +198,9 @@ public final class ReviewPromptBuilder {
         for (ContextItem item : context) {
             if (ContextItem.ruleKind(item)) {
                 continue; // the rules have their own slot, {{rules}}, and their own budget (increment 4a)
+            }
+            if (ContextItem.ciKind(item) || ContextItem.INPUT_NOT_READ.equals(item.kind())) {
+                continue; // the CI state goes first through renderCi; a note is for the summary only (6a)
             }
             boolean isCodeSnippet = ContextItem.CODE_SNIPPET.equals(item.kind());
             if (isCodeSnippet != codeSnippets) {

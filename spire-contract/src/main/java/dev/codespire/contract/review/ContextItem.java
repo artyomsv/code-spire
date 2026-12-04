@@ -1,6 +1,9 @@
 package dev.codespire.contract.review;
 
-/** kind: JIRA_TICKET | CONFLUENCE_PAGE | ISSUE | PULL_REQUEST | EPIC | RULE | CODE_SNIPPET | MEMORY_NOTE. */
+/**
+ * kind: JIRA_TICKET | CONFLUENCE_PAGE | ISSUE | PULL_REQUEST | EPIC | RULE | RULE_NOT_DELIVERED | CODE_SNIPPET |
+ * MEMORY_NOTE | CI_CHECKS | CI_LOG | SCANNING_ALERT | INPUT_NOT_READ.
+ */
 public record ContextItem(String kind, String title, String body, String uri) {
 
     /**
@@ -29,6 +32,29 @@ public record ContextItem(String kind, String title, String body, String uri) {
      * the one-line reason. It carries no rules; the review names it so a missing file is never silent.
      */
     public static final String RULE_NOT_DELIVERED = "RULE_NOT_DELIVERED";
+
+    /**
+     * The head commit's CI checks, one item: the title names the commit, the body lists each check's name and
+     * conclusion (review quality increment 6a).
+     */
+    public static final String CI_CHECKS = "CI_CHECKS";
+
+    /** The end of a failed check's log: the title is the check's name. Never on a fork pull request. */
+    public static final String CI_LOG = "CI_LOG";
+
+    /** One open code scanning alert on a changed file. Never on a fork pull request. */
+    public static final String SCANNING_ALERT = "SCANNING_ALERT";
+
+    /**
+     * An input the review could not read (a missing permission, a failed read): the title names the input, the body
+     * is the one-line note the posted summary shows. It never reaches the model.
+     */
+    public static final String INPUT_NOT_READ = "INPUT_NOT_READ";
+
+    /** True for the three CI kinds the model reads, which go first in the context, in their own section. */
+    public static boolean ciKind(ContextItem item) {
+        return CI_CHECKS.equals(item.kind()) || CI_LOG.equals(item.kind()) || SCANNING_ALERT.equals(item.kind());
+    }
 
     /**
      * True for both rule kinds, which never go into the linked-issue context. Static, not an {@code isX()} accessor:

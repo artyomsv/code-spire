@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.net.InetAddress;
 import java.net.URI;
@@ -12,7 +13,12 @@ import java.net.UnknownHostException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.Locale;
 import java.util.Map;
 
@@ -33,6 +39,12 @@ public class GitHubClient {
     /** File contents as bytes rather than the base64-in-JSON envelope the default media type returns. */
     private static final String RAW_MEDIA = "application/vnd.github.raw";
     private static final String API_VERSION = "2022-11-28";
+
+    /** The most a tail read takes from the network, so a huge log cannot hold a diff-fetch. */
+    static final long MAX_TAIL_READ_BYTES = 16L * 1024 * 1024;
+
+    /** The longest a tail read may take, redirects and body together. */
+    static final Duration TAIL_DEADLINE = Duration.ofSeconds(30);
 
     private final HttpClient http;
     private final ObjectMapper mapper;
@@ -71,6 +83,128 @@ public class GitHubClient {
     /** A file's contents verbatim (vnd.github.raw), rather than base64 inside a JSON envelope. */
     public String getRaw(String path) {
         return send("GET", path, RAW_MEDIA, null);
+    }
+
+    /**
+     * The last {@code maxBytes} of a body that may be very large (a CI job's log), read as a stream (review quality
+     * increment 6a). It follows the same host-pinned redirects as every GET: the token goes to the API host only,
+     * never to the storage host a log redirects to. At most {@link #MAX_TAIL_READ_BYTES} are read, within
+     * {@link #TAIL_DEADLINE} for the whole read; a longer body gives the tail of what was read, marked as not the end.
+     * A non-2xx answer throws {@link GitHubApiException} with its status; a read past the deadline throws one with
+     * status 408.
+     */
+    public Tail getTail(String path, int maxBytes) {
+        return getTail(path, maxBytes, TAIL_DEADLINE);
+    }
+
+    /** {@link #getTail(String, int)} with another deadline, for tests. */
+    Tail getTail(String path, int maxBytes, Duration deadline) {
+        long end = System.nanoTime() + deadline.toNanos();
+        URI target = URI.create(baseUri + path);
+        for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
+            HttpResponse<InputStream> response = execute("GET", path, target, JSON_MEDIA, null,
+                    HttpResponse.BodyHandlers.ofInputStream());
+            int status = response.statusCode();
+            if (status / 100 == 3) {
+                closeQuietly(response.body());
+                String location = response.headers().firstValue("Location")
+                        .orElseThrow(() -> new GitHubApiException(status, "GET", path));
+                target = redirectTarget(target, location, status, "GET", path);
+                requireSafeRedirectTarget(target, status, "GET", path);
+                continue;
+            }
+            if (status / 100 != 2) {
+                closeQuietly(response.body());
+                throw new GitHubApiException(status, "GET", path);
+            }
+            return tailWithin(response.body(), maxBytes, end, path);
+        }
+        throw new GitHubApiException(310, "GET", path); // too many redirects
+    }
+
+    /**
+     * The body's tail, read on its own thread so the deadline holds while a read blocks: a request timeout bounds only
+     * the wait for the headers, and a host that sends them and then stalls would hold the diff-fetch for good (review
+     * of PR #493). At the deadline the stream is closed, which ends the blocked read.
+     */
+    private static Tail tailWithin(InputStream body, int maxBytes, long endNanos, String path) {
+        CompletableFuture<Tail> read = new CompletableFuture<>();
+        Thread reader = Thread.ofVirtual().start(() -> {
+            try (InputStream in = body) {
+                read.complete(tail(in, maxBytes, MAX_TAIL_READ_BYTES));
+            } catch (IOException | RuntimeException e) {
+                read.completeExceptionally(e);
+            }
+        });
+        try {
+            return read.get(Math.max(0, endNanos - System.nanoTime()), TimeUnit.NANOSECONDS);
+        } catch (TimeoutException e) {
+            closeQuietly(body);
+            reader.interrupt();
+            throw new GitHubApiException(408, "GET", path, "the body was not read within its deadline");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            closeQuietly(body);
+            throw new IllegalStateException("Interrupted reading GitHub API GET " + path, e);
+        } catch (ExecutionException e) {
+            throw new UncheckedIOException("GitHub API GET " + path + " I/O failure",
+                    e.getCause() instanceof IOException io ? io : new IOException(e.getCause()));
+        }
+    }
+
+    /**
+     * The end of a body as far as it was read.
+     *
+     * @param text       the last bytes read, as UTF-8, a character the cut split dropped
+     * @param reachedEnd true when the body ended within the read cap; false when the cap stopped the read first
+     */
+    public record Tail(String text, boolean reachedEnd) {
+    }
+
+    /** The last {@code maxBytes} of the first {@code maxRead} bytes of a stream, and whether that was its end. */
+    static Tail tail(InputStream in, int maxBytes, long maxRead) throws IOException {
+        byte[] ring = new byte[Math.max(1, maxBytes)];
+        byte[] chunk = new byte[8192];
+        long total = 0;
+        int n;
+        boolean ended = false;
+        while (total < maxRead) {
+            n = in.read(chunk, 0, (int) Math.min(chunk.length, maxRead - total));
+            if (n == -1) {
+                ended = true;
+                break;
+            }
+            for (int i = 0; i < n; i++) {
+                ring[(int) ((total + i) % ring.length)] = chunk[i];
+            }
+            total += n;
+        }
+        if (!ended) {
+            // Exactly at the cap: one more byte says whether the body went on.
+            ended = in.read() == -1;
+        }
+        int kept = (int) Math.min(total, ring.length);
+        byte[] out = new byte[kept];
+        int start = (int) ((total - kept) % ring.length);
+        for (int i = 0; i < kept; i++) {
+            out[i] = ring[(start + i) % ring.length];
+        }
+        int skip = 0;
+        if (total > kept) {
+            // The cut may fall inside a character: skip its continuation bytes.
+            while (skip < out.length && (out[skip] & 0xC0) == 0x80) {
+                skip++;
+            }
+        }
+        return new Tail(new String(out, skip, out.length - skip, StandardCharsets.UTF_8), ended);
+    }
+
+    private static void closeQuietly(InputStream in) {
+        try {
+            in.close();
+        } catch (IOException ignored) {
+            // The answer is already decided by its status; a failed close changes nothing.
+        }
     }
 
     public JsonNode postJson(String path, Object body) {
@@ -271,6 +405,11 @@ public class GitHubClient {
     }
 
     private HttpResponse<String> execute(String method, String path, URI target, String accept, String jsonBody) {
+        return execute(method, path, target, accept, jsonBody, HttpResponse.BodyHandlers.ofString());
+    }
+
+    private <T> HttpResponse<T> execute(String method, String path, URI target, String accept, String jsonBody,
+                                        HttpResponse.BodyHandler<T> handler) {
         HttpRequest.Builder builder = HttpRequest.newBuilder(target)
                 .timeout(TIMEOUT)
                 .header("Accept", accept)
@@ -285,7 +424,7 @@ public class GitHubClient {
             builder.method(method, HttpRequest.BodyPublishers.noBody());
         }
         try {
-            return http.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+            return http.send(builder.build(), handler);
         } catch (IOException e) {
             throw new UncheckedIOException("GitHub API " + method + " " + path + " I/O failure", e);
         } catch (InterruptedException e) {

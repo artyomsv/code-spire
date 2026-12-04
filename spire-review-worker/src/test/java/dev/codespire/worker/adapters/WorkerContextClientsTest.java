@@ -65,10 +65,11 @@ class WorkerContextClientsTest {
                  {"type":"confluence","baseUrl":"https://site.example.test/wiki","authKind":"basic","username":"bot","secret":"old"}]
                 """;
         var providers = clients().forCommand(command(ENCRYPTION.encryptString(json, ContextCredential.aad(WORKSPACE))));
-        assertEquals(3, providers.size());
+        assertEquals(4, providers.size());
         assertInstanceOf(dev.codespire.context.jira.JiraContextProvider.class, providers.get(0));
         assertInstanceOf(dev.codespire.context.confluence.ConfluenceContextProvider.class, providers.get(1));
         assertInstanceOf(RulesContextProvider.class, providers.get(2));
+        assertInstanceOf(CiContextProvider.class, providers.get(3), "the CI state needs no credential either (6a)");
     }
 
     @Test

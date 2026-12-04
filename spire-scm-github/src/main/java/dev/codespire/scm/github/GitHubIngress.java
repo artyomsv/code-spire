@@ -190,15 +190,19 @@ public class GitHubIngress implements ScmIngress {
     /**
      * Whether the source branch lives in a different repository than the base.
      *
-     * <p>Compared by repository full name, which is what the payload gives. A MISSING head repo
-     * reads as not-a-fork rather than as a fork: GitHub omits it when the head repository has been
-     * deleted, and that is a pull request nothing can be pushed to anyway — the branch-mode gate
-     * downstream refuses it on the branch, which is a more accurate reason than "fork".
+     * <p>Compared by repository full name, which is what the payload gives. A MISSING head or base repo is null,
+     * unknown provenance, which every reader treats as untrusted: GitHub omits the head repo when it has been
+     * deleted, and nothing then shows the change came from the base repository. It used to read as not-a-fork, which
+     * let a deleted fork's pull request reach reads only a same-repository change may make, such as its CI log and
+     * code scanning alerts (review of PR #493, security H-2).
      */
-    private static boolean fromFork(JsonNode pr) {
+    static Boolean fromFork(JsonNode pr) {
         String head = pr.path("head").path("repo").path("full_name").asText("");
         String base = pr.path("base").path("repo").path("full_name").asText("");
-        return !head.isBlank() && !base.isBlank() && !head.equals(base);
+        if (head.isBlank() || base.isBlank()) {
+            return null;
+        }
+        return !head.equals(base);
     }
 
     private List<IntegrationEvent> prEvent(JsonNode payload, PrAction action) {

@@ -323,7 +323,7 @@ public class ContextWorker {
                                           Set<String> expected) {
         return new ContextRequest(command.reviewId(), command.repo(), command.prId(), command.commit(),
                 references, expected, command.scmType(), command.repoRules(), command.codeReferences())
-                .withRuleFiles(command.ruleFiles());
+                .withRuleFiles(command.ruleFiles()).withCiContext(command.ciContext());
     }
 
     /** The address of every item retrieved this round — already in hand, so never a fresh reference. */
@@ -348,13 +348,18 @@ public class ContextWorker {
      * otherwise be mined as a genuine reference and fetched — turning a source comment into a live
      * context fetch against a system nobody mentioned in the PR. This line reads like an
      * optimization (skip the bulkiest items); it is actually the fix for that hazard.
+     *
+     * <p>The CI items and the notes on inputs not read are excluded for the same reason (review quality increment
+     * 6a, review of PR #493): a check's name, a log line or an alert message is written by the change under review,
+     * even on a fork, so a ticket key or a private page link in it must never become a credentialed fetch.
      */
     private static String corpusOf(List<ContextContribution> contributions) {
         StringBuilder sb = new StringBuilder();
         for (ContextContribution c : contributions) {
             if (c.status() == ContribStatus.OK && c.items() != null) {
                 for (ContextItem item : c.items()) {
-                    if (CODE_SNIPPET_KIND.equals(item.kind())) {
+                    if (CODE_SNIPPET_KIND.equals(item.kind()) || ContextItem.ciKind(item)
+                            || ContextItem.INPUT_NOT_READ.equals(item.kind())) {
                         continue;
                     }
                     sb.append(item.title()).append('\n').append(item.body()).append('\n');

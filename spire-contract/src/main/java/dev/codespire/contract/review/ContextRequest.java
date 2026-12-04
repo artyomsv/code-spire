@@ -35,6 +35,10 @@ import java.util.Set;
  * <p>{@code ruleFiles} is {@code .codespire} plus the selected {@code .codespire.d/} files, already read from the
  * target branch (review quality increment 4a). Empty for a request built before it existed; then
  * {@link RuleFile#orLegacy} reads {@code repoRules}.
+ *
+ * <p>{@code ciContext} is the head commit's CI checks, failed-check log tails, code scanning alerts and the notes on
+ * inputs not read, as context items, read at diff-fetch for the same reason as the rules (review quality increment
+ * 6a). Empty for a request built before it existed.
  */
 public record ContextRequest(String reviewId,
                              RepoRef repo,
@@ -45,13 +49,36 @@ public record ContextRequest(String reviewId,
                              ScmType scmType,
                              String repoRules,
                              CodeReferences codeReferences,
-                             List<RuleFile> ruleFiles) {
+                             List<RuleFile> ruleFiles,
+                             List<ContextItem> ciContext) {
 
     public ContextRequest {
         references = references == null ? null : Set.copyOf(references);
         expectedSources = expectedSources == null ? null : Set.copyOf(expectedSources);
         codeReferences = codeReferences == null ? CodeReferences.empty() : codeReferences;
         ruleFiles = ruleFiles == null ? List.of() : List.copyOf(ruleFiles);
+        ciContext = ciContext == null ? List.of() : List.copyOf(ciContext);
+    }
+
+    // Without CI context — every construction site before increment 6a and any replayed record.
+    public ContextRequest(String reviewId,
+                          RepoRef repo,
+                          long prId,
+                          String commit,
+                          Set<String> references,
+                          Set<String> expectedSources,
+                          ScmType scmType,
+                          String repoRules,
+                          CodeReferences codeReferences,
+                          List<RuleFile> ruleFiles) {
+        this(reviewId, repo, prId, commit, references, expectedSources, scmType, repoRules, codeReferences,
+                ruleFiles, List.of());
+    }
+
+    /** This request with the given CI context; every other component is carried over. */
+    public ContextRequest withCiContext(List<ContextItem> items) {
+        return new ContextRequest(reviewId, repo, prId, commit, references, expectedSources, scmType, repoRules,
+                codeReferences, ruleFiles, items);
     }
 
     // Without rule files — every construction site before increment 4a and any replayed record.
@@ -71,7 +98,7 @@ public record ContextRequest(String reviewId,
     /** This request with the given rule files; every other component is carried over. */
     public ContextRequest withRuleFiles(List<RuleFile> files) {
         return new ContextRequest(reviewId, repo, prId, commit, references, expectedSources, scmType, repoRules,
-                codeReferences, files);
+                codeReferences, files, ciContext);
     }
 
     /** The rule files, or {@code repoRules} as {@code .codespire} for a request written before they existed. */

@@ -1,9 +1,12 @@
 package dev.codespire.contract.port;
 
+import dev.codespire.contract.scm.CheckRun;
 import dev.codespire.contract.scm.Diff;
+import dev.codespire.contract.scm.LogTail;
 import dev.codespire.contract.scm.PullRequest;
 import dev.codespire.contract.scm.PullRequestComment;
 import dev.codespire.contract.scm.RepoRef;
+import dev.codespire.contract.scm.ScanningAlert;
 
 import java.util.List;
 
@@ -87,6 +90,40 @@ public interface DiffSource {
      * before this is reached). Implementations bound the pages they walk.
      */
     default List<PullRequestComment> fetchPullRequestComments(RepoRef repo, long prId) {
+        return List.of();
+    }
+
+    /**
+     * The CI checks on a commit, the newest run of each (review quality increment 6a). Empty by default: a provider
+     * that cannot read checks gives the review none, which is what a repository without CI gives it too. A refused
+     * read throws the adapter's {@code ScmApiException}; the caller turns it into a note, never a failed review.
+     */
+    default List<CheckRun> fetchCheckRuns(RepoRef repo, String commit) {
+        return List.of();
+    }
+
+    /**
+     * The commit statuses an older integration writes, as checks with no log. A separate read from
+     * {@link #fetchCheckRuns}: a credential may hold one permission and not the other, and one refusal must not lose
+     * the other's answer (review of PR #493). Empty by default.
+     */
+    default List<CheckRun> fetchCommitStatuses(RepoRef repo, String commit) {
+        return List.of();
+    }
+
+    /**
+     * The last {@code maxBytes} of a check's log, or null when it has none. Implementations bound what they read, in
+     * bytes and in time: a log can be many megabytes, and its host can stall after the headers.
+     */
+    default LogTail fetchCheckLogTail(RepoRef repo, CheckRun check, int maxBytes) {
+        return null;
+    }
+
+    /**
+     * The open code scanning alerts on the pull request (review quality increment 6a). Empty by default, and empty
+     * when the repository has no code scanning: that is the normal case, not an error.
+     */
+    default List<ScanningAlert> fetchScanningAlerts(RepoRef repo, long prId) {
         return List.of();
     }
 

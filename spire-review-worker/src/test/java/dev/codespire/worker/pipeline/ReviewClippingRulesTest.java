@@ -53,6 +53,19 @@ class ReviewClippingRulesTest {
                 file);
     }
 
+    /** The inputs the review could not read reach the result beside the rule notes (6a). */
+    @Test
+    void inputNotesReachTheResult() {
+        List<String> inputs = List.of("The code scanning alerts were not read: TEST reason.");
+        ReviewPromptBuilder.Built built = new ReviewPromptBuilder.Built(new Prompt("s", "u"), List.of(), Set.of(),
+                PromptSize.WITHIN_DEFAULT, new ReviewPromptBuilder.Rules(NOTES, Set.of()), inputs);
+
+        ReviewResult result = ReviewClipping.apply(PARSED, built, null);
+
+        assertEquals(inputs, result.inputNotes());
+        assertEquals(NOTES, result.ruleNotes());
+    }
+
     @Test
     void notesReachAResultWhoseRulesWereCut() {
         ReviewPromptBuilder.Built built = new ReviewPromptBuilder.Built(new Prompt("s", "u"), List.of(),
