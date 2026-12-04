@@ -156,6 +156,7 @@ public class HarnessReviewLaunch {
         return switch (dispatch.dispatch(request)) {
             case ReviewRunDispatch.Dispatched sent -> {
                 // Until the run can have ended at the latest, no progress is not a stall (REVIEW_STUCK, 6c).
+                wallClocks.started(request.binding().reviewId(), request.wallClockSeconds());
                 yield new HarnessReviewStart.Started(sent.runId(), harness);
             }
             case ReviewRunDispatch.AlreadyQueued queued -> new HarnessReviewStart.Started(queued.runId(), harness);

@@ -176,7 +176,8 @@ public class ReviewRunDispatch {
         RunCommand.ExecuteRun execution = new RunCommand.ExecuteRun(runId, target.repo(),
                 FactoryCloneUrls.cloneUrl(target.type(), reviewer.baseUrl(), target.repo()), branch,
                 binding.commit(), branch, request.prompt(), choice.harness(), choice.model(),
-                funded.image(), List.of(), config.reviewWallClockSeconds(),
+                funded.image(), List.of(), request.wallClockSeconds() > 0 ? request.wallClockSeconds()
+                        : config.reviewWallClockSeconds(),
                 credentials.packScm(runId, login(reviewer), reviewer.secret()),
                 credentials.packHarness(runId, funded.handedOver()), false, target.targetBranch())
                 .atEffort(choice.effort());

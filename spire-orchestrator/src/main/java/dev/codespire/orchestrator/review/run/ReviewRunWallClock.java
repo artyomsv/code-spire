@@ -36,7 +36,7 @@ public class ReviewRunWallClock {
      * @throws IllegalStateException when {@code maxSeconds} is below {@code reviewSeconds} or above {@code buildSeconds}
      */
     static void checkCeiling(long reviewSeconds, long maxSeconds, long buildSeconds) {
-        if (maxSeconds > buildSeconds) {
+        if (maxSeconds < reviewSeconds || maxSeconds > buildSeconds) {
             throw new IllegalStateException("spire.factory.review-wall-clock-max-seconds (" + maxSeconds
                     + ") must be at least spire.factory.review-wall-clock-seconds (" + reviewSeconds
                     + ") and at most spire.factory.wall-clock-seconds (" + buildSeconds + "); set "

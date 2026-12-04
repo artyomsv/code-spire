@@ -1441,7 +1441,7 @@ public class ReviewProjection {
     public Optional<DiffSize> diffSizeOf(String reviewId, String commit) {
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement(
-                     "SELECT diff_bytes, diff_truncated FROM review_status WHERE review_id = ? AND ? IS NOT NULL")) {
+                     "SELECT diff_bytes, diff_truncated FROM review_status WHERE review_id = ? AND diff_commit = ?")) {
             ps.setString(1, reviewId);
             ps.setString(2, commit);
             try (ResultSet rs = ps.executeQuery()) {

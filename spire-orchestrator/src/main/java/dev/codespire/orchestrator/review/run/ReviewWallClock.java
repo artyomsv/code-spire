@@ -24,9 +24,9 @@ public final class ReviewWallClock {
             return base;
         }
         if (size.truncated()) {
-            return base;
+            return max;
         }
-        long kib = Math.max(0, size.bytes()) / 1024;
-        return base + SECONDS_PER_KIB * kib;
+        long kib = (Math.max(0, size.bytes()) + 1023) / 1024;
+        return Math.min(max, base + SECONDS_PER_KIB * kib);
     }
 }
