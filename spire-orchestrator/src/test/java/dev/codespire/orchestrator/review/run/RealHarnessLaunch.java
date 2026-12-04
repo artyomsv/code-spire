@@ -60,15 +60,11 @@ public final class RealHarnessLaunch {
         harnessLaunch.runs = firstRound();
         harnessLaunch.promptTemplates = noCustomPrompt();
         harnessLaunch.rounds = inlineLock();
-        // The base wall clock, as before 6c; the deadline column is not this helper's business.
+        // The base wall clock, as before 6c: this helper reads no diff size.
         harnessLaunch.wallClocks = new ReviewRunWallClock() {
             @Override
             public long forHead(String reviewId, String commit) {
                 return 600;
-            }
-
-            @Override
-            public void started(String reviewId, long seconds) {
             }
         };
         return harnessLaunch;

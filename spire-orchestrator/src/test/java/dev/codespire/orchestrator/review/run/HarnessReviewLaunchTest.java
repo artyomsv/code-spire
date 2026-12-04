@@ -56,25 +56,14 @@ class HarnessReviewLaunchTest {
         assertTrue(request.prompt().contains("/inputs/context.md"), "the agent is told to read its context first");
     }
 
-    /** The run's wall clock comes from the diff measured at this head, and its deadline is kept (6c). */
+    /** The run's wall clock comes from the diff measured at this head (6c). */
     @Test
-    void theRunGetsTheScaledWallClockAndItsDeadlineIsKept() {
+    void theRunGetsTheScaledWallClock() {
         fixture.wallClock = 1500;
 
         launch().launch(prepared(ReviewRunBinding.Kind.REVIEW, CURRENT_RUN));
 
         assertEquals(1500, dispatched.getFirst().wallClockSeconds());
-        assertEquals(List.of(REVIEW_ID + "=1500"), fixture.deadlines);
-    }
-
-    /** A run already queued keeps the deadline its own dispatch set; nothing is written again. */
-    @Test
-    void anAlreadyQueuedRunSetsNoNewDeadline() {
-        fixture.dispatchOutcome = new ReviewRunDispatch.AlreadyQueued("TEST-run-1");
-
-        launch().launch(prepared(ReviewRunBinding.Kind.REVIEW, CURRENT_RUN));
-
-        assertEquals(List.of(), fixture.deadlines);
     }
 
     @Test

@@ -7,8 +7,6 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
 
-import java.time.Instant;
-
 /**
  * Refuses to start when a review run's wall clock exceeds a build's (harness reviews, step 4). The run-worker refuses a
  * unit above its own bound, so a review allowed longer here would be paid for, dispatched and refused there.
@@ -21,9 +19,6 @@ public class ReviewRunWallClock {
 
     @Inject
     ReviewProjection projection;
-
-    /** Past the run's wall clock: the unit start, the drain and the finish before the review moves on. */
-    static final long RUN_DEADLINE_MARGIN_SECONDS = 600;
 
     void onStart(@Observes StartupEvent event) {
         check(config.reviewWallClockSeconds(), config.wallClockSeconds());
@@ -53,14 +48,6 @@ public class ReviewRunWallClock {
     /** The wall clock for the diff measured at this head; the base when none was. */
     public long forHead(String reviewId, String commit) {
         return forDiff(projection.diffSizeOf(reviewId, commit).orElse(null));
-    }
-
-    /**
-     * A review run of {@code seconds} was dispatched now: until it can have ended at the latest, no progress is not a
-     * stall, so a long run raises no REVIEW_STUCK (6c).
-     */
-    public void started(String reviewId, long seconds) {
-        projection.setRunDeadline(reviewId, Instant.now().plusSeconds(seconds + RUN_DEADLINE_MARGIN_SECONDS));
     }
 
     /** @throws IllegalStateException when {@code reviewSeconds} is above {@code buildSeconds} */

@@ -35,6 +35,7 @@ class AttentionChecksWaitTest {
 
     @AfterEach
     void removeReviews() {
+        sql("DELETE FROM factory_run WHERE workspace = ?", workspace);
         sql("DELETE FROM review_status WHERE workspace = ?", workspace);
     }
 
@@ -64,19 +65,31 @@ class AttentionChecksWaitTest {
         assertEquals(1, rows(STUCK, 4).size());
     }
 
-    /** A harness review run may last up to its wall clock: before its deadline, no progress is not a stall (6c). */
+    /**
+     * A harness review run may last up to the ceiling, and the review row does not move while it runs: with its run
+     * still in flight, the review is not stalled (review quality increment 6c).
+     */
     @Test
-    void aReviewBeforeItsRunDeadlineIsNotStalled() {
+    void aReviewWithARunInFlightIsNotStalled() {
         String reviewId = review(8, "reviewing", "30 minutes");
-        sql("UPDATE review_status SET run_deadline_at = now() + interval '10 minutes' WHERE review_id = ?", reviewId);
+        run(reviewId, "REVIEW", "running", "25 minutes", false);
         assertTrue(rows(STUCK, 8).isEmpty());
     }
 
+    /** A finished run hides nothing: a later round that stalls is reported (review of PR #495). */
     @Test
-    void aReviewPastItsRunDeadlineIsStalled() {
+    void aFinishedRunDoesNotHideAStall() {
         String reviewId = review(9, "reviewing", "30 minutes");
-        sql("UPDATE review_status SET run_deadline_at = now() - interval '1 minute' WHERE review_id = ?", reviewId);
+        run(reviewId, "RECONCILE", "succeeded", "40 minutes", true);
         assertEquals(1, rows(STUCK, 9).size());
+    }
+
+    /** A run in flight past the ceiling and its margin is not a reason to wait any more. */
+    @Test
+    void aRunInFlightPastTheCeilingDoesNotHideAStall() {
+        String reviewId = review(10, "reviewing", "2 hours");
+        run(reviewId, "REVIEW", "running", "2 hours", false);
+        assertEquals(1, rows(STUCK, 10).size());
     }
 
     @Test
@@ -108,6 +121,15 @@ class AttentionChecksWaitTest {
                 + " VALUES (?, ?, 'TEST-REPO', ?, ?, 'OPEN', now() - ?::interval, now() - ?::interval)",
                 reviewId, workspace, pr, status, age, age);
         return reviewId;
+    }
+
+    private void run(String reviewId, String kind, String status, String age, boolean ended) {
+        sql("INSERT INTO factory_run (run_id, provider_type, workspace, slug, subject, attempt, status, harness, model,"
+                + " base_branch, base_commit, branch, kind, review_id, review_call_slot, review_pr_id, review_round,"
+                + " started_at, ended_at) VALUES (?, 'github', ?, 'TEST-REPO', 'TEST-SUBJECT', 1, ?, 'codex',"
+                + " 'TEST-MODEL', 'main', 'TESTSHA0', 'spire/TEST-SUBJECT', ?, ?, ?, 1, 1,"
+                + " now() - ?::interval, " + (ended ? "now()" : "NULL") + ")",
+                "TEST-run-" + UUID.randomUUID(), workspace, status, kind, reviewId, "TEST-slot-" + UUID.randomUUID(), age);
     }
 
     private void wait(String reviewId, String state, String readFailure) {

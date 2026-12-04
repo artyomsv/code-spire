@@ -8,14 +8,16 @@ false "stuck" alerts and without breaking the run worker's own bounds.
 
 ## Tasks
 
-1. V127: `review_status.diff_commit`, `diff_bytes`, `diff_truncated`, `run_deadline_at`.
+1. V127: `review_status.diff_commit`, `diff_bytes`, `diff_truncated`.
 2. `ResultSaga` keeps `DiffFetched`'s size per commit (`ReviewProjection.setDiffSize`).
 3. `ReviewWallClock.seconds(size, base, max)`: base + 3 s per KiB, ceiling; truncated → ceiling; unknown → base.
 4. `FactoryConfig.reviewWallClockMaxSeconds` (default 1800); startup refuses one below the base or above
    `wall-clock-seconds`.
 5. `HarnessReviewLaunch` asks `ReviewRunWallClock.forHead` and puts it on `ReviewRunRequest.wallClockSeconds`;
-   `ReviewRunDispatch` uses it (0 → base, so reply runs are unchanged); a dispatched run writes its deadline.
-6. REVIEW_STUCK skips a review before its `run_deadline_at`.
+   `ReviewRunDispatch` uses it (0 → base, so reply runs are unchanged).
+6. REVIEW_STUCK skips a review with a REVIEW or RECONCILE `factory_run` in flight (no `ended_at`) started within the
+   ceiling plus 10 minutes. Review of PR #495 replaced a written deadline column: the run row is written at admission
+   before publication and ends with the run, so neither a crash nor an earlier round can leave a wrong deadline.
 
 ## Rulings
 

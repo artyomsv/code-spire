@@ -79,6 +79,23 @@ public class AttentionQueries {
     @ConfigProperty(name = "spire.attention.stuck-minutes")
     int stuckMinutes;
 
+    /** The longest a harness review run may last (review quality increment 6c). */
+    @ConfigProperty(name = "spire.factory.review-wall-clock-max-seconds", defaultValue = "1800")
+    long reviewWallClockMaxSeconds;
+
+    /** Past a review run's longest wall clock: the unit start, the drain and the finish. */
+    static final long ACTIVE_RUN_MARGIN_SECONDS = 600;
+
+    /**
+     * How long a review with a harness run still in flight is not stalled (6c): a run may last up to the ceiling, and
+     * the review row does not move while it runs. The run's own row says it is in flight; it is written at admission,
+     * before the command is sent, and ends when the run does, so a finished run or a later round's stall is never
+     * hidden by it (review of PR #495).
+     */
+    long activeReviewRunSeconds() {
+        return reviewWallClockMaxSeconds + ACTIVE_RUN_MARGIN_SECONDS;
+    }
+
     /** Minutes past the stuck limit before a review waiting for its checks counts as stalled (V121). */
     static final int CHECKS_WAIT_MARGIN = (int) dev.codespire.orchestrator.review.checks.ChecksWaitDecision.TIMEOUT
             .plus(dev.codespire.orchestrator.review.checks.ChecksWaitDecision.SWEEP).toMinutes();
@@ -236,9 +253,13 @@ public class AttentionQueries {
                    AND updated_at < now() - make_interval(mins => ? + CASE lower(status)
                        WHEN 'waiting_for_checks' THEN %d ELSE 0 END)
                    AND (attention_ack_at IS NULL OR updated_at > attention_ack_at)
-                   AND (run_deadline_at IS NULL OR run_deadline_at < now())
+                   AND NOT EXISTS (SELECT 1 FROM factory_run r
+                                    WHERE r.review_id = review_status.review_id
+                                      AND r.kind IN ('REVIEW', 'RECONCILE')
+                                      AND r.ended_at IS NULL
+                                      AND r.started_at > now() - make_interval(secs => %d))
                  ORDER BY updated_at DESC, review_id
-                """.formatted(CHECKS_WAIT_MARGIN), stuckMinutes, "REVIEW_STUCK",
+                """.formatted(CHECKS_WAIT_MARGIN, activeReviewRunSeconds()), stuckMinutes, "REVIEW_STUCK",
                 "This review has not progressed for over " + stuckMinutes
                         + " minutes — a webhook delivery path or a worker may be down.",
                 "review(s) stalled"));

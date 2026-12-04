@@ -1457,17 +1457,6 @@ public class ReviewProjection {
         }
     }
 
-    /**
-     * When the review's harness run must have ended at the latest (6c): until then a review with no progress is not
-     * stalled, so a long run raises no REVIEW_STUCK.
-     */
-    public void setRunDeadline(String reviewId, java.time.Instant deadline) {
-        update("UPDATE review_status SET run_deadline_at = ? WHERE review_id = ?", ps -> {
-            ps.setTimestamp(1, java.sql.Timestamp.from(deadline));
-            ps.setString(2, reviewId);
-        });
-    }
-
     /** The commit the review last ran against (its stored head SHA), or empty if the review is gone. */
     public Optional<String> commitOf(String reviewId) {
         try (Connection c = dataSource.getConnection();
