@@ -47,8 +47,11 @@ public class WorkerScmClients {
     /**
      * DiffSource + CommentSink built for a single command, and the forge's repository permission read with the same
      * credential: a re-review keeps a thread reply only from someone with push access (review quality increment 6b).
+     * {@code botAccountId} is the reviewer bot's stable forge id, by which a re-review knows the bot's own replies;
+     * null when the registration has none.
      */
-    public record Clients(DiffSource diff, CommentSink comments, RepositoryPermissionSource permissions) {
+    public record Clients(DiffSource diff, CommentSink comments, RepositoryPermissionSource permissions,
+                          String botAccountId) {
 
         /** Answers unknown for everyone: a client built without a permission read trusts no reply. */
         public static final RepositoryPermissionSource NO_PERMISSIONS = (repository, providerUserId) ->
@@ -56,7 +59,12 @@ public class WorkerScmClients {
 
         /** Without a permission read: every command that never reads a thread, and the stub. */
         public Clients(DiffSource diff, CommentSink comments) {
-            this(diff, comments, NO_PERMISSIONS);
+            this(diff, comments, NO_PERMISSIONS, null);
+        }
+
+        /** Without the bot's stable id: the bot's own replies are measured like anyone's. */
+        public Clients(DiffSource diff, CommentSink comments, RepositoryPermissionSource permissions) {
+            this(diff, comments, permissions, null);
         }
 
         /**
@@ -103,17 +111,18 @@ public class WorkerScmClients {
             case "bitbucket-cloud" -> {
                 BitbucketCloudClient c = new BitbucketCloudClient(bitbucketConfig(cred), mapper);
                 yield new Clients(new BitbucketCloudDiffSource(c),
-                        new BitbucketCloudCommentSink(c, cred.botAccountId()), new BitbucketRepositoryPermissionSource(c));
+                        new BitbucketCloudCommentSink(c, cred.botAccountId()), new BitbucketRepositoryPermissionSource(c),
+                        cred.botAccountId());
             }
             case "github" -> {
                 GitHubClient c = new GitHubClient(githubConfig(cred), mapper);
                 yield new Clients(new GitHubDiffSource(c), new GitHubCommentSink(c, cred.botUsername()),
-                        new GitHubRepositoryPermissionSource(c));
+                        new GitHubRepositoryPermissionSource(c), cred.botAccountId());
             }
             case "gitlab" -> {
                 GitLabClient c = new GitLabClient(gitlabConfig(cred), mapper);
                 yield new Clients(new GitLabDiffSource(c), new GitLabCommentSink(c, cred.botUsername()),
-                        new GitLabRepositoryPermissionSource(c));
+                        new GitLabRepositoryPermissionSource(c), cred.botAccountId());
             }
             default -> throw new IllegalStateException("Unsupported provider type: " + cred.type());
         };

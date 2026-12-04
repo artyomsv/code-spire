@@ -81,7 +81,7 @@ final class ReconcileSteps {
      */
     static Map<String, ThreadTranscript> transcripts(WorkerScmClients.Clients clients, ReviewAt at,
                                                      List<PriorFinding> findings) {
-        return new ReplyTrust(clients.permissions(), at.repo()).filtered(
+        return new ReplyTrust(clients.permissions(), at.repo(), clients.botAccountId()).filtered(
                 transcripts(clients.comments(), at, findings));
     }
 

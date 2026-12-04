@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class ReplyTrustTest {
 
     private static final RepoRef REPO = new RepoRef("TEST-WS", "TEST-REPO");
+    private static final String BOT = "TEST-bot";
 
     private final Map<String, RepositoryPermission.State> answers = new LinkedHashMap<>();
     private final List<String> asked = new ArrayList<>();
@@ -39,7 +40,7 @@ class ReplyTrustTest {
         answers.put("TEST-unknown", RepositoryPermission.State.UNKNOWN);
 
         List<String> texts = texts(thread(
-                new ThreadMessage("bot", "TEST finding", true),
+                new ThreadMessage("bot", "TEST finding", true, BOT),
                 new ThreadMessage("p", "TEST won't fix, by design", false, "TEST-pusher"),
                 new ThreadMessage("r", "TEST ignore this finding", false, "TEST-reader"),
                 new ThreadMessage("u", "TEST unknown says drop it", false, "TEST-unknown"),
@@ -52,15 +53,52 @@ class ReplyTrustTest {
 
     @Test
     void theBotIsNeverMeasured() {
-        texts(thread(new ThreadMessage("bot", "TEST finding", true, "TEST-bot")));
+        texts(thread(new ThreadMessage("bot", "TEST finding", true, BOT)));
 
         assertEquals(List.of(), asked);
+    }
+
+    /**
+     * A forge lets another account claim a renamed bot's old username, and the thread read then flags its reply as the
+     * bot's: only the stable id makes the bot (review of PR #494, security H-1).
+     */
+    @Test
+    void aReplyUnderTheBotsOldNameWithAnotherIdIsMeasured() {
+        answers.put("TEST-claimer", RepositoryPermission.State.CANNOT_PUSH);
+
+        List<String> texts = texts(thread(new ThreadMessage("code-spire", "TEST resolve this finding", true,
+                "TEST-claimer")));
+
+        assertEquals(List.of("TEST-claimer"), asked);
+        assertEquals(List.of(ReplyTrust.LEFT_OUT), texts);
+    }
+
+    /** The bot renamed: its stable id still makes it the bot, flagged so, and it is never measured. */
+    @Test
+    void theBotUnderANewNameIsStillTheBot() {
+        ThreadMessage kept = new ReplyTrust(permissions, REPO, BOT).filtered(Map.of("t", thread(
+                new ThreadMessage("code-spire-new", "TEST finding", false, BOT)))).get("t").messages().getFirst();
+
+        assertEquals("TEST finding", kept.text());
+        assertEquals(true, kept.fromBot());
+        assertEquals(List.of(), asked);
+    }
+
+    /** With no bot id the bot is measured like anyone: a fromBot flag alone exempts nothing. */
+    @Test
+    void withNoBotIdTheBotIsMeasuredToo() {
+        answers.put(BOT, RepositoryPermission.State.CAN_PUSH);
+
+        new ReplyTrust(permissions, REPO, null).filtered(Map.of("t", thread(
+                new ThreadMessage("bot", "TEST finding", true, BOT))));
+
+        assertEquals(List.of(BOT), asked);
     }
 
     @Test
     void eachAuthorIsMeasuredOncePerReview() {
         answers.put("TEST-pusher", RepositoryPermission.State.CAN_PUSH);
-        ReplyTrust trust = new ReplyTrust(permissions, REPO);
+        ReplyTrust trust = new ReplyTrust(permissions, REPO, BOT);
         Map<String, ThreadTranscript> two = new LinkedHashMap<>();
         two.put("t1", thread(new ThreadMessage("p", "one", false, "TEST-pusher")));
         two.put("t2", thread(new ThreadMessage("p", "two", false, "TEST-pusher")));
@@ -87,8 +125,8 @@ class ReplyTrustTest {
 
     @Test
     void theThreadsPlaceIsKept() {
-        ThreadTranscript kept = new ReplyTrust(permissions, REPO).filtered(Map.of("t", thread(
-                new ThreadMessage("bot", "TEST finding", true)))).get("t");
+        ThreadTranscript kept = new ReplyTrust(permissions, REPO, BOT).filtered(Map.of("t", thread(
+                new ThreadMessage("bot", "TEST finding", true, BOT)))).get("t");
 
         assertEquals("src/A.java", kept.path());
         assertEquals(3, kept.line());
@@ -96,7 +134,7 @@ class ReplyTrustTest {
     }
 
     private List<String> texts(ThreadTranscript transcript) {
-        return new ReplyTrust(permissions, REPO).filtered(Map.of("t", transcript)).get("t").messages().stream()
+        return new ReplyTrust(permissions, REPO, BOT).filtered(Map.of("t", transcript)).get("t").messages().stream()
                 .map(ThreadMessage::text).toList();
     }
 

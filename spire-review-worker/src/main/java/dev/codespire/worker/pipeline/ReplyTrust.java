@@ -19,6 +19,11 @@ import java.util.Map;
  * the review's own SCM credential, as /fix and the fork links (step 8b) measure it. Anyone else's reply is a lever to
  * silence a finding, so it is replaced by one fixed line saying a reply was left out; the bot's own messages stay.
  *
+ * <p>The bot is known by its stable forge id only ({@code botAccountId}), never by the {@code fromBot} flag a thread
+ * read sets from the bot's username: a forge lets another account claim a renamed user's old name, and that account's
+ * reply would otherwise skip the measurement (review of PR #494, security H-1). With no bot id, the bot's own messages
+ * are measured like anyone's.
+ *
  * <p>Unknown is not trusted: a reply with no stable author id, a permission the forge will not tell, a failed read,
  * and every author past {@link #MAX_AUTHORS} are left out. Each author is measured once per review.
  */
@@ -34,11 +39,14 @@ final class ReplyTrust {
 
     private final RepositoryPermissionSource permissions;
     private final RepoRef repo;
+    private final String botId;
     private final Map<String, Boolean> measured = new HashMap<>();
 
-    ReplyTrust(RepositoryPermissionSource permissions, RepoRef repo) {
+    /** @param botId the reviewer bot's stable forge id, or null when the registration has none */
+    ReplyTrust(RepositoryPermissionSource permissions, RepoRef repo, String botId) {
         this.permissions = permissions;
         this.repo = repo;
+        this.botId = botId == null || botId.isBlank() ? null : botId;
     }
 
     /** Every transcript with each untrusted reply replaced by {@link #LEFT_OUT}; the map's order is kept. */
@@ -51,8 +59,15 @@ final class ReplyTrust {
     private ThreadTranscript filtered(ThreadTranscript transcript) {
         List<ThreadMessage> kept = new ArrayList<>();
         for (ThreadMessage message : transcript.messages()) {
-            kept.add(message.fromBot() || canPush(message.authorId()) ? message
-                    : new ThreadMessage("", LEFT_OUT, false));
+            if (botId != null && botId.equals(message.authorId())) {
+                // The bot by its stable id, whatever its name is now: kept, never measured.
+                kept.add(new ThreadMessage(message.author(), message.text(), true, message.authorId()));
+            } else if (canPush(message.authorId())) {
+                // Shown as the forge named it: a name that matches the bot's old username is not the bot.
+                kept.add(new ThreadMessage(message.author(), message.text(), false, message.authorId()));
+            } else {
+                kept.add(new ThreadMessage("", LEFT_OUT, false));
+            }
         }
         return new ThreadTranscript(transcript.threadRef(), transcript.path(), transcript.line(), transcript.commit(),
                 kept);
