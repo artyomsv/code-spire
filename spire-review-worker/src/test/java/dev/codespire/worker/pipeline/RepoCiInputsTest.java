@@ -5,6 +5,7 @@ import dev.codespire.contract.port.ScmType;
 import dev.codespire.contract.review.ContextItem;
 import dev.codespire.contract.scm.CheckRun;
 import dev.codespire.contract.scm.Diff;
+import dev.codespire.contract.scm.LogTail;
 import dev.codespire.contract.scm.PullRequest;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.contract.scm.ScanningAlert;
@@ -25,6 +26,9 @@ class RepoCiInputsTest {
     private static final RepoRef REPO = new RepoRef("TEST-WS", "TEST-REPO");
 
     private List<CheckRun> checks = List.of();
+    private List<CheckRun> statuses = List.of();
+    private RuntimeException statusesFailure;
+    private boolean logReachedEnd = true;
     private List<ScanningAlert> alerts = List.of();
     private RuntimeException checksFailure;
     private RuntimeException logFailure;
@@ -135,6 +139,61 @@ class RepoCiInputsTest {
         assertFalse(note.contains("secret"));
     }
 
+    /** A credential may read check runs and not statuses, or the converse: each answer is kept (review of PR #493). */
+    @Test
+    void aRefusedStatusReadKeepsTheCheckRunsAndTheirLogs() {
+        checks = List.of(new CheckRun("TEST-build", "failure", "2"));
+        statusesFailure = new Refused(403);
+
+        List<ContextItem> items = read(false);
+
+        assertEquals("- TEST-build: failure", items.getFirst().body());
+        assertEquals(List.of("2"), logsRead, "the failed check's log is still read");
+        assertEquals("The commit statuses were not read: the forge refused the reviewer's credential (it needs "
+                + "`statuses: read`).", items.getLast().body());
+    }
+
+    @Test
+    void aRefusedCheckReadKeepsTheStatusesWhichAreNotRepeated() {
+        checksFailure = new Refused(403);
+        statuses = List.of(new CheckRun("TEST-legacy", "error", null));
+
+        List<ContextItem> items = read(false);
+
+        assertEquals("- TEST-legacy: error", items.getFirst().body());
+        assertTrue(items.getLast().body().startsWith("The CI checks were not read"), items.toString());
+    }
+
+    @Test
+    void aStatusNamedLikeACheckRunIsNotListedTwice() {
+        checks = List.of(new CheckRun("TEST-build", "success", null));
+        statuses = List.of(new CheckRun("TEST-build", "error", null), new CheckRun("TEST-other", "success", null));
+
+        assertEquals("- TEST-build: success\n- TEST-other: success", read(false).getFirst().body());
+    }
+
+    /** A middle of a log is not its end: it is named as not read, never sent as the failure (review of PR #493). */
+    @Test
+    void aLogLongerThanTheReadIsANoteNotAnItem() {
+        checks = List.of(new CheckRun("TEST-build", "failure", "2"));
+        logReachedEnd = false;
+
+        List<ContextItem> items = read(false);
+
+        assertTrue(items.stream().noneMatch(i -> ContextItem.CI_LOG.equals(i.kind())), items.toString());
+        assertEquals("The end of the log of check `TEST-build` was not read: the log is longer than the reviewer "
+                + "reads.", items.getLast().body());
+    }
+
+    @Test
+    void aLogPastItsDeadlineSaysSo() {
+        checks = List.of(new CheckRun("TEST-build", "failure", "2"));
+        logFailure = new Refused(408);
+
+        assertEquals("The log of check `TEST-build` was not read: it did not arrive in time.",
+                read(false).getLast().body());
+    }
+
     @Test
     void aLogTailIsCleanedAndCut() {
         StringBuilder log = new StringBuilder();
@@ -159,7 +218,8 @@ class RepoCiInputsTest {
     }
 
     private List<ContextItem> read(boolean untrusted) {
-        return RepoCiInputs.read(source(), REPO, 7, "abc123def456789", List.of("src/A.java"), untrusted);
+        return RepoCiInputs.read(source(), new RepoCiInputs.Request(REPO, 7, "abc123def456789", List.of("src/A.java"),
+                untrusted ? RepoCiInputs.Trust.UNTRUSTED : RepoCiInputs.Trust.SAME_REPOSITORY));
     }
 
     private static ScanningAlert alert(String path) {
@@ -197,12 +257,20 @@ class RepoCiInputsTest {
             }
 
             @Override
-            public String fetchCheckLogTail(RepoRef repo, CheckRun check, int maxBytes) {
+            public List<CheckRun> fetchCommitStatuses(RepoRef repo, String commit) {
+                if (statusesFailure != null) {
+                    throw statusesFailure;
+                }
+                return statuses;
+            }
+
+            @Override
+            public LogTail fetchCheckLogTail(RepoRef repo, CheckRun check, int maxBytes) {
                 logsRead.add(check.logRef());
                 if (logFailure != null) {
                     throw logFailure;
                 }
-                return "TEST log of " + check.name();
+                return new LogTail("TEST log of " + check.name(), logReachedEnd);
             }
 
             @Override

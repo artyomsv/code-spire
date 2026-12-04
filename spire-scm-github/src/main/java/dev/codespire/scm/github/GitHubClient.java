@@ -15,6 +15,10 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.Locale;
 import java.util.Map;
 
@@ -38,6 +42,9 @@ public class GitHubClient {
 
     /** The most a tail read takes from the network, so a huge log cannot hold a diff-fetch. */
     static final long MAX_TAIL_READ_BYTES = 16L * 1024 * 1024;
+
+    /** The longest a tail read may take, redirects and body together. */
+    static final Duration TAIL_DEADLINE = Duration.ofSeconds(30);
 
     private final HttpClient http;
     private final ObjectMapper mapper;
@@ -81,10 +88,18 @@ public class GitHubClient {
     /**
      * The last {@code maxBytes} of a body that may be very large (a CI job's log), read as a stream (review quality
      * increment 6a). It follows the same host-pinned redirects as every GET: the token goes to the API host only,
-     * never to the storage host a log redirects to. At most {@link #MAX_TAIL_READ_BYTES} are read; a longer body
-     * gives the tail of what was read. A non-2xx answer throws {@link GitHubApiException} with its status.
+     * never to the storage host a log redirects to. At most {@link #MAX_TAIL_READ_BYTES} are read, within
+     * {@link #TAIL_DEADLINE} for the whole read; a longer body gives the tail of what was read, marked as not the end.
+     * A non-2xx answer throws {@link GitHubApiException} with its status; a read past the deadline throws one with
+     * status 408.
      */
-    public String getTail(String path, int maxBytes) {
+    public Tail getTail(String path, int maxBytes) {
+        return getTail(path, maxBytes, TAIL_DEADLINE);
+    }
+
+    /** {@link #getTail(String, int)} with another deadline, for tests. */
+    Tail getTail(String path, int maxBytes, Duration deadline) {
+        long end = System.nanoTime() + deadline.toNanos();
         URI target = URI.create(baseUri + path);
         for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
             HttpResponse<InputStream> response = execute("GET", path, target, JSON_MEDIA, null,
@@ -102,26 +117,71 @@ public class GitHubClient {
                 closeQuietly(response.body());
                 throw new GitHubApiException(status, "GET", path);
             }
-            try (InputStream in = response.body()) {
-                return tail(in, maxBytes, MAX_TAIL_READ_BYTES);
-            } catch (IOException e) {
-                throw new UncheckedIOException("GitHub API GET " + path + " I/O failure", e);
-            }
+            return tailWithin(response.body(), maxBytes, end, path);
         }
         throw new GitHubApiException(310, "GET", path); // too many redirects
     }
 
-    /** The last {@code maxBytes} of the first {@code maxRead} bytes of a stream, as UTF-8, a cut character dropped. */
-    static String tail(InputStream in, int maxBytes, long maxRead) throws IOException {
+    /**
+     * The body's tail, read on its own thread so the deadline holds while a read blocks: a request timeout bounds only
+     * the wait for the headers, and a host that sends them and then stalls would hold the diff-fetch for good (review
+     * of PR #493). At the deadline the stream is closed, which ends the blocked read.
+     */
+    private static Tail tailWithin(InputStream body, int maxBytes, long endNanos, String path) {
+        CompletableFuture<Tail> read = new CompletableFuture<>();
+        Thread reader = Thread.ofVirtual().start(() -> {
+            try (InputStream in = body) {
+                read.complete(tail(in, maxBytes, MAX_TAIL_READ_BYTES));
+            } catch (IOException | RuntimeException e) {
+                read.completeExceptionally(e);
+            }
+        });
+        try {
+            return read.get(Math.max(0, endNanos - System.nanoTime()), TimeUnit.NANOSECONDS);
+        } catch (TimeoutException e) {
+            closeQuietly(body);
+            reader.interrupt();
+            throw new GitHubApiException(408, "GET", path, "the body was not read within its deadline");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            closeQuietly(body);
+            throw new IllegalStateException("Interrupted reading GitHub API GET " + path, e);
+        } catch (ExecutionException e) {
+            throw new UncheckedIOException("GitHub API GET " + path + " I/O failure",
+                    e.getCause() instanceof IOException io ? io : new IOException(e.getCause()));
+        }
+    }
+
+    /**
+     * The end of a body as far as it was read.
+     *
+     * @param text       the last bytes read, as UTF-8, a character the cut split dropped
+     * @param reachedEnd true when the body ended within the read cap; false when the cap stopped the read first
+     */
+    public record Tail(String text, boolean reachedEnd) {
+    }
+
+    /** The last {@code maxBytes} of the first {@code maxRead} bytes of a stream, and whether that was its end. */
+    static Tail tail(InputStream in, int maxBytes, long maxRead) throws IOException {
         byte[] ring = new byte[Math.max(1, maxBytes)];
         byte[] chunk = new byte[8192];
         long total = 0;
         int n;
-        while (total < maxRead && (n = in.read(chunk, 0, (int) Math.min(chunk.length, maxRead - total))) != -1) {
+        boolean ended = false;
+        while (total < maxRead) {
+            n = in.read(chunk, 0, (int) Math.min(chunk.length, maxRead - total));
+            if (n == -1) {
+                ended = true;
+                break;
+            }
             for (int i = 0; i < n; i++) {
                 ring[(int) ((total + i) % ring.length)] = chunk[i];
             }
             total += n;
+        }
+        if (!ended) {
+            // Exactly at the cap: one more byte says whether the body went on.
+            ended = in.read() == -1;
         }
         int kept = (int) Math.min(total, ring.length);
         byte[] out = new byte[kept];
@@ -136,7 +196,7 @@ public class GitHubClient {
                 skip++;
             }
         }
-        return new String(out, skip, out.length - skip, StandardCharsets.UTF_8);
+        return new Tail(new String(out, skip, out.length - skip, StandardCharsets.UTF_8), ended);
     }
 
     private static void closeQuietly(InputStream in) {

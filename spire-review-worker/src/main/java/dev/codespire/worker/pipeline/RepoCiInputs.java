@@ -3,6 +3,7 @@ package dev.codespire.worker.pipeline;
 import dev.codespire.contract.port.DiffSource;
 import dev.codespire.contract.review.ContextItem;
 import dev.codespire.contract.scm.CheckRun;
+import dev.codespire.contract.scm.LogTail;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.contract.scm.ScanningAlert;
 import dev.codespire.contract.scm.ScmApiException;
@@ -10,8 +11,10 @@ import org.jboss.logging.Logger;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 /**
@@ -20,12 +23,14 @@ import java.util.regex.Pattern;
  * no SCM credential.
  *
  * <p>Trust: a check's name and conclusion are given on every pull request. A log tail and an alert are built from the
- * pull request's own code, so a fork pull request gets neither; on a same-repository pull request they are still
- * author-controlled, so each has a hard cap and the prompt fences them like every other context item.
+ * pull request's own code, so only a pull request with positive evidence of being from the same repository gets them;
+ * on one they are still author-controlled, so each has a hard cap and the prompt fences them like every other context
+ * item.
  *
- * <p>Nothing here fails the review. A read that is refused or fails becomes one {@link ContextItem#INPUT_NOT_READ}
- * item, which the posted summary lists and the model never sees; its text names the input and, for a refusal, the
- * permission the credential needs. An exception's message is never quoted: it may carry the forge's answer.
+ * <p>Nothing here fails the review. A read that is refused, fails or cannot reach a log's end becomes one
+ * {@link ContextItem#INPUT_NOT_READ} item, which the posted summary lists and the model never sees; its text names the
+ * input and, for a refusal, the permission the credential needs. An exception's message is never quoted: it may carry
+ * the forge's answer. Each of the four reads fails on its own, so one refusal never loses another's answer.
  */
 final class RepoCiInputs {
 
@@ -58,69 +63,117 @@ final class RepoCiInputs {
     /** The timestamp GitHub Actions writes at the start of every log line. */
     private static final Pattern TIMESTAMP = Pattern.compile("(?m)^\\d{4}-\\d\\d-\\d\\dT[0-9:.]+Z ");
 
-    private RepoCiInputs() {
+    private static final Input CHECKS = new Input("CI checks", "The CI checks were not read", "`checks: read`");
+
+    private static final Input STATUSES = new Input("Commit statuses", "The commit statuses were not read",
+            "`statuses: read`");
+
+    private static final Input ALERTS = new Input("Code scanning alerts", "The code scanning alerts were not read",
+            "`security_events: read`");
+
+    /** Whether the pull request may have its logs and alerts read: only with positive evidence of no fork. */
+    enum Trust { SAME_REPOSITORY, UNTRUSTED }
+
+    /** What one diff-fetch asks for. */
+    record Request(RepoRef repo, long prId, String commit, List<String> changedPaths, Trust trust) {
     }
 
-    /**
-     * The CI checks, then up to {@link #MAX_LOGS} failed checks' log tails and the alerts on {@code changedPaths}
-     * unless {@code untrusted}, then one note per input not read.
-     */
-    static List<ContextItem> read(DiffSource source, RepoRef repo, long prId, String commit,
-                                  List<String> changedPaths, boolean untrusted) {
-        List<ContextItem> items = new ArrayList<>();
-        List<ContextItem> notes = new ArrayList<>();
-        List<CheckRun> checks = List.of();
-        try {
-            checks = source.fetchCheckRuns(repo, commit);
-        } catch (RuntimeException e) {
-            notes.add(note("CI checks", "The CI checks were not read: " + why(e, "`checks: read`") + "."));
-            LOG.infof("CI checks not read for %s#%d: %s", repo.full(), prId, e.getClass().getSimpleName());
-        }
-        if (checks != null && !checks.isEmpty()) {
-            items.add(new ContextItem(ContextItem.CI_CHECKS, "Checks on commit " + shortSha(commit), checksBody(checks),
-                    null));
-        }
-        if (untrusted) {
-            // A fork's log and alerts are built from the fork's own code: its names and conclusions only.
-            items.addAll(notes);
-            return items;
-        }
-        int logs = 0;
-        for (CheckRun check : checks == null ? List.<CheckRun>of() : checks) {
-            if (logs == MAX_LOGS) {
-                break;
-            }
-            if (!check.failed() || check.logRef() == null) {
-                continue;
-            }
-            logs++;
-            try {
-                String tail = source.fetchCheckLogTail(repo, check, LOG_READ_BYTES);
-                if (tail != null && !tail.isBlank()) {
-                    items.add(new ContextItem(ContextItem.CI_LOG, check.name(), cleanTail(tail), null));
-                }
-            } catch (RuntimeException e) {
-                notes.add(note("CI log", "The log of check " + code(check.name()) + " was not read: "
-                        + why(e, "`actions: read`") + "."));
-                LOG.infof("CI log not read for %s#%d: %s", repo.full(), prId, e.getClass().getSimpleName());
-            }
-        }
-        try {
-            Set<String> changed = Set.copyOf(changedPaths);
-            List<ScanningAlert> alerts = source.fetchScanningAlerts(repo, prId).stream()
-                    .filter(a -> changed.contains(a.path())).limit(MAX_ALERTS).toList();
-            for (ScanningAlert alert : alerts) {
-                items.add(new ContextItem(ContextItem.SCANNING_ALERT, alertTitle(alert),
-                        cut(alert.message() == null ? "" : alert.message().strip(), ALERT_CHARS), null));
-            }
-        } catch (RuntimeException e) {
-            notes.add(note("Code scanning alerts", "The code scanning alerts were not read: "
-                    + why(e, "`security_events: read`") + "."));
-            LOG.infof("Code scanning alerts not read for %s#%d: %s", repo.full(), prId,
-                    e.getClass().getSimpleName());
+    /** One read and the words its note uses: the input's name, the note's opening, the permission it needs. */
+    private record Input(String name, String notRead, String permission) {
+    }
+
+    private final DiffSource source;
+    private final Request request;
+    private final List<ContextItem> items = new ArrayList<>();
+    private final List<ContextItem> notes = new ArrayList<>();
+
+    private RepoCiInputs(DiffSource source, Request request) {
+        this.source = source;
+        this.request = request;
+    }
+
+    /** The CI checks, then (same repository only) failed checks' log tails and the alerts, then the notes. */
+    static List<ContextItem> read(DiffSource source, Request request) {
+        return new RepoCiInputs(source, request).collect();
+    }
+
+    private List<ContextItem> collect() {
+        List<CheckRun> checks = checks();
+        if (request.trust() == Trust.SAME_REPOSITORY) {
+            logs(checks);
+            alerts();
         }
         items.addAll(notes);
-        return items;
+        return List.copyOf(items);
+    }
+
+    /** The check runs, then the commit statuses whose name no check run has, as one item. */
+    private List<CheckRun> checks() {
+        List<CheckRun> runs = new ArrayList<>(readList(() -> source.fetchCheckRuns(request.repo(), request.commit()),
+                CHECKS));
+        Set<String> names = new HashSet<>(runs.stream().map(CheckRun::name).toList());
+        for (CheckRun status : readList(() -> source.fetchCommitStatuses(request.repo(), request.commit()), STATUSES)) {
+            if (names.add(status.name())) {
+                runs.add(status);
+            }
+        }
+        if (!runs.isEmpty()) {
+            items.add(new ContextItem(ContextItem.CI_CHECKS, "Checks on commit " + shortSha(request.commit()),
+                    checksBody(runs), null));
+        }
+        return runs;
+    }
+
+    /** Up to {@link #MAX_LOGS} failed checks that have a log. */
+    private void logs(List<CheckRun> checks) {
+        checks.stream().filter(check -> check.failed() && check.logRef() != null).limit(MAX_LOGS).forEach(this::log);
+    }
+
+    private void log(CheckRun check) {
+        try {
+            LogTail tail = source.fetchCheckLogTail(request.repo(), check, LOG_READ_BYTES);
+            if (tail == null || tail.text() == null || tail.text().isBlank()) {
+                return;
+            }
+            if (!tail.reachedEnd()) {
+                // A middle of the log is not its end: naming it as the failure would mislead (review of PR #493).
+                note("CI log", "The end of the log of check " + code(check.name())
+                        + " was not read: the log is longer than the reviewer reads.");
+                return;
+            }
+            items.add(new ContextItem(ContextItem.CI_LOG, check.name(), cleanTail(tail.text()), null));
+        } catch (RuntimeException e) {
+            note("CI log", "The log of check " + code(check.name()) + " was not read: " + why(e, "`actions: read`")
+                    + ".");
+            LOG.infof("CI log not read for %s#%d: %s", request.repo().full(), request.prId(),
+                    e.getClass().getSimpleName());
+        }
+    }
+
+    /** The open alerts on the changed files, at most {@link #MAX_ALERTS}. */
+    private void alerts() {
+        Set<String> changed = Set.copyOf(request.changedPaths());
+        readList(() -> source.fetchScanningAlerts(request.repo(), request.prId()), ALERTS).stream()
+                .filter(alert -> changed.contains(alert.path())).limit(MAX_ALERTS)
+                .forEach(alert -> items.add(new ContextItem(ContextItem.SCANNING_ALERT, alertTitle(alert),
+                        cut(alert.message() == null ? "" : alert.message().strip(), ALERT_CHARS), null)));
+    }
+
+    /** A read's answer, or none and a note when it fails. */
+    private <T> List<T> readList(Supplier<List<T>> read, Input input) {
+        try {
+            List<T> answer = read.get();
+            return answer == null ? List.of() : answer;
+        } catch (RuntimeException e) {
+            note(input.name(), input.notRead() + ": " + why(e, input.permission()) + ".");
+            LOG.infof("%s not read for %s#%d: %s", input.name(), request.repo().full(), request.prId(),
+                    e.getClass().getSimpleName());
+            return List.of();
+        }
+    }
+
+    private void note(String input, String text) {
+        notes.add(new ContextItem(ContextItem.INPUT_NOT_READ, input, text, null));
     }
 
     /** One line per check, {@code - name: conclusion}, the first {@link #MAX_CHECKS} in the forge's order. */
@@ -156,11 +209,10 @@ final class RepoCiInputs {
         if (e instanceof ScmApiException api && (api.status() == 401 || api.status() == 403)) {
             return "the forge refused the reviewer's credential (it needs " + permission + ")";
         }
+        if (e instanceof ScmApiException api && api.status() == 408) {
+            return "it did not arrive in time";
+        }
         return "the read failed (" + e.getClass().getSimpleName() + ")";
-    }
-
-    private static ContextItem note(String input, String text) {
-        return new ContextItem(ContextItem.INPUT_NOT_READ, input, text, null);
     }
 
     /** A name as a code span in a note: it is written by the repository's CI configuration. */

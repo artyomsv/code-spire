@@ -93,9 +93,11 @@ class DiffWorkerTest {
             }
 
             @Override
-            public String fetchCheckLogTail(RepoRef repo, dev.codespire.contract.scm.CheckRun check, int maxBytes) {
+            public dev.codespire.contract.scm.LogTail fetchCheckLogTail(RepoRef repo,
+                                                                        dev.codespire.contract.scm.CheckRun check,
+                                                                        int maxBytes) {
                 ciReads.add("log " + check.logRef());
-                return "TEST compile error";
+                return new dev.codespire.contract.scm.LogTail("TEST compile error", true);
             }
 
             @Override

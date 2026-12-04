@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import dev.codespire.contract.scm.CheckRun;
+import dev.codespire.contract.scm.LogTail;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.contract.scm.ScanningAlert;
 import org.junit.jupiter.api.AfterEach;
@@ -12,6 +13,7 @@ import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
@@ -20,8 +22,11 @@ import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The CI checks, a job's log tail and the code scanning alerts a review reads (review quality increment 6a). */
 class GitHubCiReadsTest {
@@ -30,18 +35,21 @@ class GitHubCiReadsTest {
     private static final String COMMIT = "abc123";
     private static final String CHECKS = "/repos/TEST-owner/TEST-repo/commits/abc123/check-runs?filter=latest&per_page=100&page=";
     private static final String STATUS = "/repos/TEST-owner/TEST-repo/commits/abc123/status?per_page=100";
+    private static final String LOG = "/repos/TEST-owner/TEST-repo/actions/jobs/101/logs";
     private static final String ALERTS = "/repos/TEST-owner/TEST-repo/code-scanning/alerts?ref=refs%2Fpull%2F7%2Fmerge"
             + "&state=open&per_page=100";
 
     private WireMockServer server;
+    private GitHubClient client;
     private GitHubDiffSource source;
 
     @BeforeEach
     void start() {
         server = new WireMockServer(WireMockConfiguration.options().dynamicPort());
         server.start();
-        source = new GitHubDiffSource(new GitHubClient(
-                new GitHubConfig("http://localhost:" + server.port(), "test-token", "test-secret"), new ObjectMapper()));
+        client = new GitHubClient(
+                new GitHubConfig("http://localhost:" + server.port(), "test-token", "test-secret"), new ObjectMapper());
+        source = new GitHubDiffSource(client);
     }
 
     @AfterEach
@@ -50,19 +58,29 @@ class GitHubCiReadsTest {
     }
 
     @Test
-    void checkRunsThenStatusesEachNameOnce() {
+    void checkRunsEachNameOnceWithALogOnlyForActionsJobs() {
         stub(CHECKS + 1, 200, """
-                {"total_count":3,"check_runs":[
+                {"total_count":4,"check_runs":[
                  {"id":101,"name":"TEST-build","status":"completed","conclusion":"failure","app":{"slug":"github-actions"}},
                  {"id":102,"name":"TEST-scan","status":"completed","conclusion":"SUCCESS","app":{"slug":"other-app"}},
-                 {"id":103,"name":"TEST-slow","status":"in_progress","conclusion":null,"app":{"slug":"github-actions"}}]}""");
-        stub(STATUS, 200, """
-                {"state":"failure","statuses":[{"context":"TEST-build","state":"success"},
-                 {"context":"TEST-legacy","state":"error"}]}""");
+                 {"id":103,"name":"TEST-slow","status":"in_progress","conclusion":null,"app":{"slug":"github-actions"}},
+                 {"id":104,"name":"TEST-build","status":"completed","conclusion":"success","app":{"slug":"github-actions"}}]}""");
 
         assertEquals(List.of(new CheckRun("TEST-build", "failure", "101"), new CheckRun("TEST-scan", "success", null),
-                        new CheckRun("TEST-slow", "in_progress", "103"), new CheckRun("TEST-legacy", "error", null)),
+                        new CheckRun("TEST-slow", "in_progress", "103")),
                 source.fetchCheckRuns(REPO, COMMIT));
+        server.verify(0, getRequestedFor(urlEqualTo(STATUS)));
+    }
+
+    /** The commit statuses are their own read, under their own permission (review of PR #493). */
+    @Test
+    void statusesEachNameOnceWithNoLog() {
+        stub(STATUS, 200, """
+                {"state":"failure","statuses":[{"context":"TEST-legacy","state":"ERROR"},
+                 {"context":"TEST-legacy","state":"success"},{"context":"TEST-other","state":"pending"}]}""");
+
+        assertEquals(List.of(new CheckRun("TEST-legacy", "error", null), new CheckRun("TEST-other", "pending", null)),
+                source.fetchCommitStatuses(REPO, COMMIT));
     }
 
     @Test
@@ -75,7 +93,6 @@ class GitHubCiReadsTest {
         stub(CHECKS + 1, 200, page.append("]}").toString());
         stub(CHECKS + 2, 200, "{\"check_runs\":[{\"id\":900,\"name\":\"TEST-last\",\"status\":\"completed\","
                 + "\"conclusion\":\"failure\"}]}");
-        stub(STATUS, 200, "{\"statuses\":[]}");
 
         List<CheckRun> runs = source.fetchCheckRuns(REPO, COMMIT);
 
@@ -94,10 +111,12 @@ class GitHubCiReadsTest {
 
     @Test
     void aJobLogIsReadByItsIdAndOnlyItsTailKept() {
-        stub("/repos/TEST-owner/TEST-repo/actions/jobs/101/logs", 200, "x".repeat(5_000) + "TEST end of log");
+        stub(LOG, 200, "x".repeat(5_000) + "TEST end of log");
 
-        assertEquals("x".repeat(85) + "TEST end of log",
-                source.fetchCheckLogTail(REPO, new CheckRun("TEST-build", "failure", "101"), 100));
+        LogTail tail = source.fetchCheckLogTail(REPO, new CheckRun("TEST-build", "failure", "101"), 100);
+
+        assertEquals("x".repeat(85) + "TEST end of log", tail.text());
+        assertTrue(tail.reachedEnd());
     }
 
     /** The handle is the forge's number; anything else never reaches a URL path. */
@@ -110,11 +129,25 @@ class GitHubCiReadsTest {
 
     @Test
     void anExpiredLogThrowsWithItsStatus() {
-        stub("/repos/TEST-owner/TEST-repo/actions/jobs/101/logs", 410, "{\"message\":\"gone\"}");
+        stub(LOG, 410, "{\"message\":\"gone\"}");
 
         GitHubApiException gone = assertThrows(GitHubApiException.class,
                 () -> source.fetchCheckLogTail(REPO, new CheckRun("TEST-build", "failure", "101"), 100));
         assertEquals(410, gone.status());
+    }
+
+    /**
+     * A host that sends the headers and then stalls must not hold the diff-fetch: the request timeout bounds only the
+     * wait for headers, so the body has its own deadline (review of PR #493, code-quality H-1).
+     */
+    @Test
+    void aBodyThatStallsAfterItsHeadersEndsAtTheDeadline() {
+        server.stubFor(get(urlEqualTo(LOG)).willReturn(aResponse().withStatus(200).withBody("y".repeat(4_000))
+                .withChunkedDribbleDelay(4, 20_000)));
+
+        GitHubApiException late = assertTimeoutPreemptively(Duration.ofSeconds(10), () -> assertThrows(
+                GitHubApiException.class, () -> client.getTail(LOG, 100, Duration.ofMillis(500))));
+        assertEquals(408, late.status());
     }
 
     @Test
@@ -151,14 +184,36 @@ class GitHubCiReadsTest {
     }
 
     @Test
-    void theTailStopsAtTheReadCapAndDropsACutCharacter() throws Exception {
+    void aCutCharacterIsDropped() throws Exception {
         byte[] body = ("ab" + "é".repeat(10)).getBytes(StandardCharsets.UTF_8);
 
         // é is two bytes: a five-byte tail starts inside one, and that half is dropped.
-        assertEquals("éé", GitHubClient.tail(new ByteArrayInputStream(body), 5, Long.MAX_VALUE));
-        // Only the first eight bytes are read: "ab" and three é.
-        assertEquals("éé", GitHubClient.tail(new ByteArrayInputStream(body), 4, 8));
-        assertEquals("ab", GitHubClient.tail(new ByteArrayInputStream("ab".getBytes(StandardCharsets.UTF_8)), 100, 100));
+        GitHubClient.Tail tail = GitHubClient.tail(new ByteArrayInputStream(body), 5, Long.MAX_VALUE);
+        assertEquals("éé", tail.text());
+        assertTrue(tail.reachedEnd());
+    }
+
+    /**
+     * Past the read cap the tail is of what was read, and it says so: the text after the cap is never in it (review of
+     * PR #493, code-quality M-2).
+     */
+    @Test
+    void aBodyPastTheReadCapIsNotItsEnd() throws Exception {
+        byte[] body = "0123456789TEST-AFTER-THE-CAP".getBytes(StandardCharsets.UTF_8);
+
+        GitHubClient.Tail tail = GitHubClient.tail(new ByteArrayInputStream(body), 4, 10);
+
+        assertEquals("6789", tail.text());
+        assertFalse(tail.reachedEnd());
+    }
+
+    @Test
+    void aBodyExactlyAtTheReadCapReachedItsEnd() throws Exception {
+        GitHubClient.Tail tail = GitHubClient.tail(new ByteArrayInputStream(
+                "0123456789".getBytes(StandardCharsets.UTF_8)), 4, 10);
+
+        assertEquals("6789", tail.text());
+        assertTrue(tail.reachedEnd());
     }
 
     private void stub(String url, int status, String body) {

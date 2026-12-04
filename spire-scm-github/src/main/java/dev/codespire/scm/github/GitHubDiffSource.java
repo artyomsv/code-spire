@@ -8,6 +8,7 @@ import dev.codespire.contract.scm.Author;
 import dev.codespire.contract.scm.CheckRun;
 import dev.codespire.contract.scm.Diff;
 import dev.codespire.contract.scm.FilePatch;
+import dev.codespire.contract.scm.LogTail;
 import dev.codespire.contract.scm.PullRequest;
 import dev.codespire.contract.scm.PullRequestComment;
 import dev.codespire.contract.scm.RepoRef;
@@ -156,7 +157,12 @@ public class GitHubDiffSource implements DiffSource, IdentitySource {
     }
 
     @Override
-    public String fetchCheckLogTail(RepoRef repo, CheckRun check, int maxBytes) {
+    public List<CheckRun> fetchCommitStatuses(RepoRef repo, String commit) {
+        return new GitHubCiReads(client).statuses(repo, commit);
+    }
+
+    @Override
+    public LogTail fetchCheckLogTail(RepoRef repo, CheckRun check, int maxBytes) {
         return new GitHubCiReads(client).logTail(repo, check, maxBytes);
     }
 

@@ -2,6 +2,7 @@ package dev.codespire.scm.github;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import dev.codespire.contract.scm.CheckRun;
+import dev.codespire.contract.scm.LogTail;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.contract.scm.ScanningAlert;
 
@@ -32,13 +33,9 @@ final class GitHubCiReads {
         this.client = client;
     }
 
-    /**
-     * {@code GET /commits/{sha}/check-runs} (the newest run of each check, paged) then {@code GET /commits/{sha}/status}
-     * (the commit statuses an older integration writes). A name seen in the check runs is not repeated from the
-     * statuses.
-     */
+    /** {@code GET /commits/{sha}/check-runs}: the newest run of each check, paged, each name once. */
     List<CheckRun> checkRuns(RepoRef repo, String commit) {
-        String base = "/repos/" + repo.full() + "/commits/" + GitHubDiffSource.encodedPath(commit);
+        String base = commitPath(repo, commit);
         List<CheckRun> runs = new ArrayList<>();
         Set<String> names = new LinkedHashSet<>();
         for (int page = 1; page <= MAX_CHECK_PAGES; page++) {
@@ -58,23 +55,38 @@ final class GitHubCiReads {
                 break;
             }
         }
-        JsonNode status = client.getJson(base + "/status?per_page=" + PAGE_SIZE);
-        for (JsonNode entry : status == null ? List.<JsonNode>of() : iterable(status.path("statuses"))) {
-            String name = entry.path("context").asText("");
-            if (!name.isEmpty() && names.add(name)) {
-                runs.add(new CheckRun(name, entry.path("state").asText("pending").toLowerCase(Locale.ROOT), null));
-            }
-        }
         return runs;
     }
 
+    /**
+     * {@code GET /commits/{sha}/status}: the commit statuses an older integration writes, each name once. A separate
+     * read from the check runs, under its own permission (review of PR #493).
+     */
+    List<CheckRun> statuses(RepoRef repo, String commit) {
+        JsonNode status = client.getJson(commitPath(repo, commit) + "/status?per_page=" + PAGE_SIZE);
+        List<CheckRun> statuses = new ArrayList<>();
+        Set<String> names = new LinkedHashSet<>();
+        for (JsonNode entry : status == null ? List.<JsonNode>of() : iterable(status.path("statuses"))) {
+            String name = entry.path("context").asText("");
+            if (!name.isEmpty() && names.add(name)) {
+                statuses.add(new CheckRun(name, entry.path("state").asText("pending").toLowerCase(Locale.ROOT), null));
+            }
+        }
+        return statuses;
+    }
+
     /** The end of an Actions job's log: {@code GET /actions/jobs/{id}/logs}, a redirect to the log's storage. */
-    String logTail(RepoRef repo, CheckRun check, int maxBytes) {
+    LogTail logTail(RepoRef repo, CheckRun check, int maxBytes) {
         String ref = check.logRef();
         if (ref == null || !ref.matches("[0-9]{1,20}")) {
             return null;
         }
-        return client.getTail("/repos/" + repo.full() + "/actions/jobs/" + ref + "/logs", maxBytes);
+        GitHubClient.Tail tail = client.getTail("/repos/" + repo.full() + "/actions/jobs/" + ref + "/logs", maxBytes);
+        return new LogTail(tail.text(), tail.reachedEnd());
+    }
+
+    private static String commitPath(RepoRef repo, String commit) {
+        return "/repos/" + repo.full() + "/commits/" + GitHubDiffSource.encodedPath(commit);
     }
 
     /**

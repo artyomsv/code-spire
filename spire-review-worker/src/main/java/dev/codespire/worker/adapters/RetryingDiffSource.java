@@ -4,6 +4,7 @@ import dev.codespire.contract.port.DiffSource;
 import dev.codespire.contract.port.ScmType;
 import dev.codespire.contract.scm.CheckRun;
 import dev.codespire.contract.scm.Diff;
+import dev.codespire.contract.scm.LogTail;
 import dev.codespire.contract.scm.PullRequest;
 import dev.codespire.contract.scm.PullRequestComment;
 import dev.codespire.contract.scm.RepoRef;
@@ -112,7 +113,12 @@ public class RetryingDiffSource implements DiffSource {
     }
 
     @Override
-    public String fetchCheckLogTail(RepoRef repo, CheckRun check, int maxBytes) {
+    public List<CheckRun> fetchCommitStatuses(RepoRef repo, String commit) {
+        return withRetry("fetchCommitStatuses", () -> delegate.fetchCommitStatuses(repo, commit));
+    }
+
+    @Override
+    public LogTail fetchCheckLogTail(RepoRef repo, CheckRun check, int maxBytes) {
         return withRetry("fetchCheckLogTail", () -> delegate.fetchCheckLogTail(repo, check, maxBytes));
     }
 
