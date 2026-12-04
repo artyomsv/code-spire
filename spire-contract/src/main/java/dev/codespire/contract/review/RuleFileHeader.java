@@ -70,29 +70,32 @@ public record RuleFileHeader(List<String> paths, boolean blocking, String malfor
                 continue;
             }
             int colon = line.indexOf(':');
-            if (colon < 0) {
-                return malformed("a header line is not \"key: value\"");
-            }
-            String key = line.substring(0, colon).strip();
-            String value = line.substring(colon + 1).strip();
-            String problem;
-            switch (key) {
-                case "paths" -> {
-                    paths = quotedList(value);
-                    problem = paths == null ? "paths must be a list of quoted globs, like [\"**/*.java\"]"
-                            : unsupportedGlob(paths);
-                }
-                case "blocking" -> {
-                    blocking = value.equalsIgnoreCase("true");
-                    problem = blocking || value.equalsIgnoreCase("false") ? null : "blocking must be true or false";
-                }
-                default -> problem = "the header key \"" + key + "\" is unknown (only paths and blocking are read)";
-            }
+            String key = colon < 0 ? "" : line.substring(0, colon).strip();
+            String value = colon < 0 ? "" : line.substring(colon + 1).strip();
+            String problem = colon < 0 ? "a header line is not \"key: value\"" : problemOf(key, value);
             if (problem != null) {
                 return malformed(problem);
             }
+            if (key.equals("paths")) {
+                paths = quotedList(value);
+            } else {
+                blocking = value.equalsIgnoreCase("true");
+            }
         }
         return new RuleFileHeader(paths, blocking, null);
+    }
+
+    /** Why one {@code key: value} line cannot be read, or null when it can. */
+    private static String problemOf(String key, String value) {
+        return switch (key) {
+            case "paths" -> {
+                List<String> globs = quotedList(value);
+                yield globs == null ? "paths must be a list of quoted globs, like [\"**/*.java\"]" : unsupportedGlob(globs);
+            }
+            case "blocking" -> value.equalsIgnoreCase("true") || value.equalsIgnoreCase("false") ? null
+                    : "blocking must be true or false";
+            default -> "the header key \"" + key + "\" is unknown (only paths and blocking are read)";
+        };
     }
 
     /** Why the first glob that cannot be matched is refused, or null when all can. */

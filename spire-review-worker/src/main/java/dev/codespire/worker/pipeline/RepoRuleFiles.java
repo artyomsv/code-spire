@@ -192,12 +192,22 @@ final class RepoRuleFiles {
     }
 
     private static boolean hasControlCharacters(String name) {
-        return name.chars().anyMatch(c -> c < 0x20 || c == 0x7f);
+        return name.codePoints().anyMatch(RepoRuleFiles::isControl);
+    }
+
+    /**
+     * A character that can break a line or reorder text where the name is shown: C0 and C1 controls, the line and
+     * paragraph separators (U+2028, U+2029), and format characters such as the bidirectional overrides.
+     */
+    private static boolean isControl(int codePoint) {
+        int type = Character.getType(codePoint);
+        return Character.isISOControl(codePoint) || type == Character.FORMAT || type == Character.LINE_SEPARATOR
+                || type == Character.PARAGRAPH_SEPARATOR;
     }
 
     private static String printable(String name) {
         StringBuilder out = new StringBuilder();
-        name.chars().forEach(c -> out.append(c < 0x20 || c == 0x7f ? '?' : (char) c));
+        name.codePoints().forEach(c -> out.appendCodePoint(isControl(c) ? '?' : c));
         return out.toString();
     }
 

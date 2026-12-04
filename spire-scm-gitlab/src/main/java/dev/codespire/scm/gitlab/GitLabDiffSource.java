@@ -210,7 +210,7 @@ public class GitLabDiffSource implements DiffSource, IdentitySource {
     public String fetchTextFileOnBranch(RepoRef repo, String branch, String path) {
         try {
             return client.getText("/projects/" + encodedProject(repo) + "/repository/files/"
-                    + URLEncoder.encode(path, StandardCharsets.UTF_8)
+                    + URLEncoder.encode(path, StandardCharsets.UTF_8).replace("+", "%20") // a path: %20
                     + "/raw?ref=" + URLEncoder.encode(branch, StandardCharsets.UTF_8));
         } catch (GitLabApiException e) {
             if (e.isNotFound()) {

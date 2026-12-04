@@ -75,6 +75,18 @@ class GitLabRuleFolderTest {
         assertEquals(List.of(), source.listFilesOnBranch(REPO, "TEST/main", ".codespire.d"));
     }
 
+    /**
+     * GitLab reads the file path as a path parameter: percent-decoded, a {@code +} kept as {@code +}. A space must go
+     * as %20, or {@code Java Style.md} is looked up as {@code Java+Style.md} and silently not found.
+     */
+    @Test
+    void aFileNameWithASpaceOrAPlusIsReadUnderItsOwnName() {
+        server.stubFor(get(urlEqualTo("/projects/TEST-owner%2FTEST-repo/repository/files/.codespire.d%2FJava%20Style"
+                + "%2Bmore%3F%23.md/raw?ref=TEST%2Fmain")).willReturn(aResponse().withStatus(200).withBody("TEST rules")));
+
+        assertEquals("TEST rules", source.fetchTextFileOnBranch(REPO, "TEST/main", ".codespire.d/Java Style+more?#.md"));
+    }
+
     private void stub(int page, int status, String body) {
         server.stubFor(get(urlEqualTo(URL + page)).willReturn(aResponse().withStatus(status)
                 .withHeader("Content-Type", "application/json").withBody(body)));
