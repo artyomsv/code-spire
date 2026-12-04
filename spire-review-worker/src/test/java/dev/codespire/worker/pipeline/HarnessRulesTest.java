@@ -43,7 +43,8 @@ class HarnessRulesTest {
         HarnessReviewInputs inputs = fx.last(HarnessReviewPrepared.class).inputs();
         String rules = text(inputs, "rules-java.md");
         assertTrue(rules != null && rules.contains("TEST-RULE never log a token"), String.valueOf(rules));
-        assertTrue(rules.startsWith("# Rule file `.codespire.d/java.md` from the target branch"), rules);
+        assertTrue(rules.startsWith("# Rule file from the target branch"), rules);
+        assertTrue(rules.contains("BEGIN_UNTRUSTED_DATA\nSource: .codespire.d/java.md\n"), "the name is inside the fence");
         assertFalse(text(inputs, HarnessReviewInputs.CONTEXT).contains("TEST-RULE"), "rules are not context");
         assertNull(remembered(), "nothing to say, nothing stored");
     }

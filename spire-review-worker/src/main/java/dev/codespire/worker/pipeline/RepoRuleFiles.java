@@ -17,10 +17,11 @@ import java.util.Locale;
  * Reads a repository's rule files from the pull request's TARGET branch (review quality increment 4a, design §2):
  * {@code .codespire}, and each {@code .codespire.d/*.md} whose header selects it for the changed paths.
  *
- * <p>Never fails the review: rules are enrichment, so a folder or file that cannot be read is logged and left out.
- * A file that exists but is over a limit is still named, as a {@link RuleFile#notDelivered} entry, so the review can
- * say so instead of dropping it silently. The limits bound the event that carries the text (Kafka's 1 MB message,
- * shared with {@code CodeReferences}) and the forge calls made before every review.
+ * <p>Never fails the review: rules are enrichment. But nothing is dropped silently either. A file over a limit, a
+ * file or folder the forge did not return, and a file whose name carries control characters are each named, as a
+ * {@link RuleFile#notDelivered} entry the review lists. Only an absent file or folder (a 404) is no file at all. The
+ * limits bound the event that carries the text (Kafka's 1 MB message, shared with {@code CodeReferences}) and the
+ * forge calls made before every review.
  */
 final class RepoRuleFiles {
 
@@ -40,6 +41,10 @@ final class RepoRuleFiles {
     private RepoRuleFiles() {
     }
 
+    /** A folder listing: the Markdown files in name order, or the reason it could not be read. */
+    private record Listing(List<String> files, String failure) {
+    }
+
     /**
      * The rule files for one review, in budget order: {@code blocking} files by name, then {@code .codespire}, then
      * the other selected files by name, then the files that were not delivered. Empty when there is no target branch.
@@ -53,44 +58,77 @@ final class RepoRuleFiles {
         if (branch == null || branch.isBlank()) {
             return List.of();
         }
-        List<RuleFile> blocking = new ArrayList<>();
-        List<RuleFile> others = new ArrayList<>();
-        List<RuleFile> notDelivered = new ArrayList<>();
-        RuleFile main = readOne(source, repo, branch, RuleFile.MAIN);
-        if (main != null && !main.delivered()) {
-            notDelivered.add(main);
+        Selection selection = new Selection(changedPaths, diffTruncated);
+        selection.main(readOne(source, repo, branch, RuleFile.MAIN));
+        Listing listing = list(source, repo, branch);
+        if (listing.failure() != null) {
+            selection.notDelivered.add(RuleFile.notDelivered(FOLDER_PREFIX, listing.failure()));
         }
-        List<String> listed = list(source, repo, branch);
-        for (int i = 0; i < listed.size(); i++) {
-            String name = listed.get(i);
+        for (int i = 0; i < listing.files().size(); i++) {
+            String name = listing.files().get(i);
             if (i >= MAX_RULE_FILES) {
-                notDelivered.add(RuleFile.notDelivered(name,
-                        "not read: only the first " + MAX_RULE_FILES + " files of " + RuleFile.FOLDER + "/ are read"));
-                continue;
+                selection.notDelivered.add(RuleFile.notDelivered(name,
+                        "not read: only the first " + MAX_RULE_FILES + " files of " + FOLDER_PREFIX + " are read"));
+            } else if (hasControlCharacters(name)) {
+                selection.notDelivered.add(RuleFile.notDelivered(printable(name),
+                        "not read: its name has control characters"));
+            } else {
+                selection.folderFile(readOne(source, repo, branch, name));
             }
-            RuleFile file = readOne(source, repo, branch, name);
+        }
+        List<RuleFile> result = selection.result();
+        LOG.debugf("Rule files from %s@%s: %s", repo.full(), branch, result);
+        return result;
+    }
+
+    /** The files as they are read, sorted into the budget order. */
+    private static final class Selection {
+
+        private final Collection<String> changedPaths;
+        private final boolean diffTruncated;
+        private final List<RuleFile> blocking = new ArrayList<>();
+        private final List<RuleFile> others = new ArrayList<>();
+        private final List<RuleFile> notDelivered = new ArrayList<>();
+        private RuleFile main;
+
+        Selection(Collection<String> changedPaths, boolean diffTruncated) {
+            this.changedPaths = changedPaths;
+            this.diffTruncated = diffTruncated;
+        }
+
+        void main(RuleFile file) {
+            if (file != null && file.delivered()) {
+                main = file;
+            } else if (file != null) {
+                notDelivered.add(file);
+            }
+        }
+
+        void folderFile(RuleFile file) {
             if (file == null) {
-                continue;
+                return;
             }
             if (!file.delivered()) {
                 notDelivered.add(file);
-                continue;
+                return;
             }
             RuleFileHeader header = file.header();
             if (header.malformed() == null && !diffTruncated && !header.matchesAny(changedPaths)) {
-                continue;
+                return;
             }
             (header.blocking() ? blocking : others).add(file);
         }
-        List<RuleFile> ordered = new ArrayList<>(blocking);
-        if (main != null && main.delivered()) {
-            ordered.add(main);
+
+        List<RuleFile> result() {
+            List<RuleFile> ordered = new ArrayList<>(blocking);
+            if (main != null) {
+                ordered.add(main);
+            }
+            ordered.addAll(others);
+            List<RuleFile> kept = withinTotal(ordered);
+            kept.addAll(notDelivered);
+            return kept;
         }
-        ordered.addAll(others);
-        List<RuleFile> result = withinTotal(ordered);
-        result.addAll(notDelivered);
-        LOG.debugf("Rule files from %s@%s: %s", repo.full(), branch, result);
-        return result;
     }
 
     /** The delivered files in order while they fit {@link #MAX_RULE_BYTES}; each one after that is named only. */
@@ -110,31 +148,34 @@ final class RepoRuleFiles {
         return kept;
     }
 
-    /** The Markdown files directly in {@code .codespire.d/}, by name; none when it cannot be listed. */
-    private static List<String> list(DiffSource source, RepoRef repo, String branch) {
+    /** The Markdown files directly in {@code .codespire.d/}, by name, or why the folder could not be listed. */
+    private static Listing list(DiffSource source, RepoRef repo, String branch) {
         List<String> files;
         try {
             files = source.listFilesOnBranch(repo, branch, RuleFile.FOLDER);
         } catch (RuntimeException e) {
-            LOG.debugf("No %s/ listing for %s@%s: %s", RuleFile.FOLDER, repo.full(), branch, e.getMessage());
-            return List.of();
+            LOG.infof("%s/ not listed for %s@%s: %s", RuleFile.FOLDER, repo.full(), branch, e.getMessage());
+            return new Listing(List.of(), "not read: the forge did not list the folder (" + reason(e) + ")");
         }
-        return files.stream()
+        return new Listing(files.stream()
                 .filter(path -> path.startsWith(FOLDER_PREFIX) && path.indexOf('/', FOLDER_PREFIX.length()) < 0)
                 .filter(path -> path.toLowerCase(Locale.ROOT).endsWith(".md"))
                 .distinct()
                 .sorted(Comparator.naturalOrder())
-                .toList();
+                .toList(), null);
     }
 
-    /** The file, a not-delivered entry when it is over the size limit, or null when it is absent or unreadable. */
+    /**
+     * The file; a not-delivered entry when it is over the size limit or the forge failed to return it; null only when
+     * it is absent (the forge's 404) or empty.
+     */
     private static RuleFile readOne(DiffSource source, RepoRef repo, String branch, String name) {
         String text;
         try {
             text = source.fetchTextFileOnBranch(repo, branch, name);
         } catch (RuntimeException e) {
-            LOG.debugf("Rule file %s unreadable on %s@%s: %s", name, repo.full(), branch, e.getMessage());
-            return null;
+            LOG.infof("Rule file %s not read on %s@%s: %s", name, repo.full(), branch, e.getMessage());
+            return RuleFile.notDelivered(name, "not read: the forge did not return it (" + reason(e) + ")");
         }
         if (text == null || text.isBlank()) {
             return null;
@@ -143,6 +184,21 @@ final class RepoRuleFiles {
             return RuleFile.notDelivered(name, "not read: a rule file is at most " + MAX_RULE_FILE_BYTES / 1024 + " KiB");
         }
         return RuleFile.of(name, text);
+    }
+
+    /** The failure's kind only: a message may carry a response body, and the note is posted on the pull request. */
+    private static String reason(RuntimeException e) {
+        return e.getClass().getSimpleName();
+    }
+
+    private static boolean hasControlCharacters(String name) {
+        return name.chars().anyMatch(c -> c < 0x20 || c == 0x7f);
+    }
+
+    private static String printable(String name) {
+        StringBuilder out = new StringBuilder();
+        name.chars().forEach(c -> out.append(c < 0x20 || c == 0x7f ? '?' : (char) c));
+        return out.toString();
     }
 
     private static int bytes(String text) {

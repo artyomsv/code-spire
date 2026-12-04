@@ -57,6 +57,15 @@ class BitbucketRuleFolderTest {
         assertEquals(List.of(), source.listFilesOnBranch(REPO, "main", ".codespire.d"));
     }
 
+    /** A listed rule file's name is path data: a space, {@code ?} or {@code #} in it never reaches the query. */
+    @Test
+    void aHostileFileNameIsReadAsAPath() {
+        server.stubFor(get(urlEqualTo("/repositories/TEST-owner/TEST-repo/src/main/.codespire.d/Java%20Style%3Fx%23.md"))
+                .willReturn(aResponse().withStatus(200).withBody("TEST rules")));
+
+        assertEquals("TEST rules", source.fetchTextFileOnBranch(REPO, "main", ".codespire.d/Java Style?x#.md"));
+    }
+
     private void stub(int page, int status, String body) {
         server.stubFor(get(urlEqualTo(URL + page)).willReturn(aResponse().withStatus(status)
                 .withHeader("Content-Type", "application/json").withBody(body)));

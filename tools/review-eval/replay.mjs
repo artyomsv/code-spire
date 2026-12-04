@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { restrictedCheckout } from './checkout.mjs';
 import {
   auditTranscript, containerArguments, egressProxyConfig, extractJson, fillPrompt, modelHosts, recordAnswer, ruleFileName,
-  ruleInput, validateAnswer,
+  ruleFilesFromLsTree, ruleInput, validateAnswer,
 } from './lib.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -109,8 +109,7 @@ function writeRuleInputs(inputs, source, base) {
     // no .codespire at the base: nothing to write for it
   }
   try {
-    names.push(...git(['ls-tree', '--name-only', base, '.codespire.d/']).split('\n')
-      .filter((file) => file.toLowerCase().endsWith('.md')).sort());
+    names.push(...ruleFilesFromLsTree(git(['ls-tree', '-z', base, '.codespire.d/'])));
   } catch {
     // no .codespire.d/ at the base
   }

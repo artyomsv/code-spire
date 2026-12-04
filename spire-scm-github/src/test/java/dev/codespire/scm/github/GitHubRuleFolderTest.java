@@ -59,6 +59,19 @@ class GitHubRuleFolderTest {
         assertEquals(List.of(), source.listFilesOnBranch(REPO, "TEST/main", ".codespire.d"));
     }
 
+    /**
+     * A listed rule file's name is the target tree's own text. Unencoded, a name carrying {@code ?ref=} would read
+     * another branch; encoded, it is only a path, and the target branch is the one ref sent.
+     */
+    @Test
+    void aHostileFileNameIsReadAsAPathOnTheTargetBranchOnly() {
+        server.stubFor(get(urlEqualTo("/repos/TEST-owner/TEST-repo/contents/.codespire.d/a%20b%3Fref%3DTEST-feature%26x"
+                + "%3D%25%23.md?ref=TEST%2Fmain")).willReturn(aResponse().withStatus(200).withBody("TEST base rules")));
+
+        assertEquals("TEST base rules", source.fetchTextFileOnBranch(REPO, "TEST/main",
+                ".codespire.d/a b?ref=TEST-feature&x=%#.md"));
+    }
+
     private void stub(int status, String body) {
         server.stubFor(get(urlEqualTo(URL)).willReturn(aResponse().withStatus(status)
                 .withHeader("Content-Type", "application/json").withBody(body)));

@@ -65,8 +65,8 @@ public record RuleSelection(String text, List<String> notes, boolean cut, List<S
         return new RuleSelection(text.toString(), notes, cut, delivered);
     }
 
-    /** A file name in a code span; a backtick in it would end the span early. */
+    /** A file name in a code span on one line; a backtick or a line break in it would end the span early. */
     static String code(String name) {
-        return "`" + name.replace('`', '\'') + "`";
+        return "`" + name.replace('`', '\'').replace('\r', ' ').replace('\n', ' ') + "`";
     }
 }

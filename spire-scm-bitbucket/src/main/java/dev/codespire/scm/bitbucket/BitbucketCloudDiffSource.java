@@ -11,6 +11,8 @@ import dev.codespire.contract.scm.PullRequest;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.diff.UnifiedDiffParser;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /**
@@ -149,7 +151,7 @@ public class BitbucketCloudDiffSource implements DiffSource, IdentitySource {
     @Override
     public String fetchTextFileOnBranch(RepoRef repo, String branch, String path) {
         try {
-            return client.getText("/repositories/" + repo.full() + "/src/" + branch + "/" + path);
+            return client.getText("/repositories/" + repo.full() + "/src/" + branch + "/" + encodedPath(path));
         } catch (BitbucketApiException e) {
             if (e.isNotFound()) {
                 return null;
@@ -168,7 +170,7 @@ public class BitbucketCloudDiffSource implements DiffSource, IdentitySource {
      */
     @Override
     public List<String> listFilesOnBranch(RepoRef repo, String branch, String folder) {
-        String path = "/repositories/" + repo.full() + "/src/" + branch + "/" + folder + "/?pagelen=100&page=";
+        String path = "/repositories/" + repo.full() + "/src/" + branch + "/" + encodedPath(folder) + "/?pagelen=100&page=";
         List<String> files = new java.util.ArrayList<>();
         for (int page = 1; page <= SRC_MAX_PAGES; page++) {
             JsonNode listing;
@@ -190,6 +192,22 @@ public class BitbucketCloudDiffSource implements DiffSource, IdentitySource {
             }
         }
         return files;
+    }
+
+    /**
+     * A repository path as URL path data: each segment percent-encoded, the separators kept. A path is the target
+     * tree's own text (a listed rule file's name), so a {@code ?}, {@code #} or {@code &} in it must never reach the
+     * query: unencoded, a name like {@code a.md?ref=other} would read another branch.
+     */
+    static String encodedPath(String path) {
+        StringBuilder out = new StringBuilder();
+        for (String segment : path.split("/", -1)) {
+            if (!out.isEmpty()) {
+                out.append('/');
+            }
+            out.append(URLEncoder.encode(segment, StandardCharsets.UTF_8).replace("+", "%20"));
+        }
+        return out.toString();
     }
 
     private String prPath(RepoRef repo, long prId) {

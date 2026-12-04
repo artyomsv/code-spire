@@ -109,7 +109,7 @@ public class GitHubDiffSource implements DiffSource, IdentitySource {
     @Override
     public String fetchTextFileOnBranch(RepoRef repo, String branch, String path) {
         try {
-            return client.getRaw("/repos/" + repo.full() + "/contents/" + path
+            return client.getRaw("/repos/" + repo.full() + "/contents/" + encodedPath(path)
                     + "?ref=" + URLEncoder.encode(branch, StandardCharsets.UTF_8));
         } catch (GitHubApiException e) {
             if (e.isNotFound()) {
@@ -128,7 +128,7 @@ public class GitHubDiffSource implements DiffSource, IdentitySource {
     public List<String> listFilesOnBranch(RepoRef repo, String branch, String folder) {
         JsonNode entries;
         try {
-            entries = client.getJson("/repos/" + repo.full() + "/contents/" + folder
+            entries = client.getJson("/repos/" + repo.full() + "/contents/" + encodedPath(folder)
                     + "?ref=" + URLEncoder.encode(branch, StandardCharsets.UTF_8));
         } catch (GitHubApiException e) {
             if (e.isNotFound()) {
@@ -146,6 +146,22 @@ public class GitHubDiffSource implements DiffSource, IdentitySource {
             }
         }
         return files;
+    }
+
+    /**
+     * A repository path as URL path data: each segment percent-encoded, the separators kept. A path is the target
+     * tree's own text (a listed rule file's name), so a {@code ?}, {@code #} or {@code &} in it must never reach the
+     * query: unencoded, a name like {@code a.md?ref=other} would read another branch.
+     */
+    static String encodedPath(String path) {
+        StringBuilder out = new StringBuilder();
+        for (String segment : path.split("/", -1)) {
+            if (!out.isEmpty()) {
+                out.append('/');
+            }
+            out.append(URLEncoder.encode(segment, StandardCharsets.UTF_8).replace("+", "%20"));
+        }
+        return out.toString();
     }
 
     private String prPath(RepoRef repo, long prId) {

@@ -43,16 +43,25 @@ public record RuleFileHeader(List<String> paths, boolean blocking, String malfor
         if (!lines[0].strip().equals(FENCE)) {
             return NONE;
         }
-        int end = -1;
-        for (int i = 1; i < lines.length; i++) {
-            if (lines[i].strip().equals(FENCE)) {
-                end = i;
-                break;
-            }
-        }
+        int end = closingFence(lines);
         if (end < 0) {
             return malformed("the header has no closing ---");
         }
+        return readKeys(lines, end);
+    }
+
+    /** The index of the line that closes the header, or -1. */
+    private static int closingFence(String[] lines) {
+        for (int i = 1; i < lines.length; i++) {
+            if (lines[i].strip().equals(FENCE)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /** The {@code key: value} lines between the fences; the first problem makes the whole header malformed. */
+    private static RuleFileHeader readKeys(String[] lines, int end) {
         List<String> paths = List.of();
         boolean blocking = false;
         for (int i = 1; i < end; i++) {
@@ -66,33 +75,36 @@ public record RuleFileHeader(List<String> paths, boolean blocking, String malfor
             }
             String key = line.substring(0, colon).strip();
             String value = line.substring(colon + 1).strip();
+            String problem;
             switch (key) {
                 case "paths" -> {
-                    List<String> globs = quotedList(value);
-                    if (globs == null) {
-                        return malformed("paths must be a list of quoted globs, like [\"**/*.java\"]");
-                    }
-                    for (String glob : globs) {
-                        try {
-                            glob(glob);
-                        } catch (IllegalArgumentException e) {
-                            return malformed("the paths glob \"" + glob + "\" is not supported: " + e.getMessage());
-                        }
-                    }
-                    paths = globs;
+                    paths = quotedList(value);
+                    problem = paths == null ? "paths must be a list of quoted globs, like [\"**/*.java\"]"
+                            : unsupportedGlob(paths);
                 }
                 case "blocking" -> {
-                    if (!value.equalsIgnoreCase("true") && !value.equalsIgnoreCase("false")) {
-                        return malformed("blocking must be true or false");
-                    }
                     blocking = value.equalsIgnoreCase("true");
+                    problem = blocking || value.equalsIgnoreCase("false") ? null : "blocking must be true or false";
                 }
-                default -> {
-                    return malformed("the header key \"" + key + "\" is unknown (only paths and blocking are read)");
-                }
+                default -> problem = "the header key \"" + key + "\" is unknown (only paths and blocking are read)";
+            }
+            if (problem != null) {
+                return malformed(problem);
             }
         }
         return new RuleFileHeader(paths, blocking, null);
+    }
+
+    /** Why the first glob that cannot be matched is refused, or null when all can. */
+    private static String unsupportedGlob(List<String> globs) {
+        for (String glob : globs) {
+            try {
+                glob(glob);
+            } catch (IllegalArgumentException e) {
+                return "the paths glob \"" + glob + "\" is not supported: " + e.getMessage();
+            }
+        }
+        return null;
     }
 
     /** True when no {@code paths} were given, or any glob matches any of the changed paths. */
