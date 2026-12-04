@@ -270,7 +270,7 @@ public sealed interface IntegrationEvent {
          */
         public DiffFetched withRuleFiles(List<RuleFile> files) {
             return new DiffFetched(reviewId, prId, commit, changedFiles, languages, sizeBytes, truncated,
-                    references, repoRules, codeReferences, linkSources, files, List.of());
+                    references, repoRules, codeReferences, linkSources, files, ciContext);
         }
 
         // Without link sources — a same-repository pull request, and any replayed record.
