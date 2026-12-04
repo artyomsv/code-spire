@@ -8,6 +8,7 @@ import dev.codespire.contract.review.Severity;
 import dev.codespire.diff.UnifiedDiffParser;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -16,6 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 /** The re-review scope bound (review quality increment 3, design §3): which new findings a later round may post. */
 class NewFindingScopeTest {
@@ -106,11 +108,26 @@ class NewFindingScopeTest {
     }
 
     @Test
-    void aBinaryOrTooLargeFileIsWhollyInScope() {
-        Map<String, Set<Integer>> lines = Map.of("src/Big.java", NewFindingScope.WHOLE_FILE);
-        ReviewResult bounded = NewFindingScope.bound(result(finding("src/Big.java", 900, Severity.NIT)),
+    void aBinaryFileIsWhollyInScope() {
+        Map<String, Set<Integer>> lines = NewFindingScope.changedNewLines(UnifiedDiffParser.parse("""
+                diff --git a/img/logo.png b/img/logo.png
+                Binary files a/img/logo.png and b/img/logo.png differ
+                """));
+        ReviewResult bounded = NewFindingScope.bound(result(finding("img/logo.png", 900, Severity.NIT)),
                 new InterHeadDiff.Changed(PRIOR, lines));
         assertEquals(1, bounded.findings().size());
+    }
+
+    /** A model-supplied range is not capped by the parser: the check must not walk it line by line. */
+    @Test
+    void aHugeRangeIsCheckedAgainstTheChangedLinesOnly() {
+        Finding huge = new Finding("src/B.java", new LineRange(1, Integer.MAX_VALUE), Severity.MINOR, "TEST message",
+                null);
+        Finding hugeOnAChange = new Finding("src/A.java", new LineRange(1, Integer.MAX_VALUE), Severity.MINOR,
+                "TEST message", null);
+        ReviewResult bounded = assertTimeoutPreemptively(Duration.ofSeconds(5),
+                () -> NewFindingScope.bound(result(huge, hugeOnAChange), changed()));
+        assertEquals(List.of("src/A.java"), bounded.findings().stream().map(Finding::path).toList());
     }
 
     @Test

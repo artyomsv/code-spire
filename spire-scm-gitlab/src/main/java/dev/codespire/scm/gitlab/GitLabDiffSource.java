@@ -116,7 +116,29 @@ public class GitLabDiffSource implements DiffSource, IdentitySource {
      */
     public String fetchCompareDiff(RepoRef repo, String base, String head) {
         String path = "/projects/" + encodedProject(repo) + "/repository/compare?from=" + base + "&to=" + head;
-        return synthesizeUnifiedDiff(client.getJson(path).path("diffs"));
+        JsonNode compare = client.getJson(path);
+        if (isIncomplete(compare)) {
+            return null; // the port's "cannot compare": callers fall back to the full diff and bound nothing
+        }
+        return synthesizeUnifiedDiff(compare.path("diffs"));
+    }
+
+    /**
+     * A compare that timed out lists only some files, and a too-large or collapsed file comes with an empty
+     * {@code diff} (GitLab's documented compare attributes). Read as text, either looks like "this did not change",
+     * which would let a re-review drop real findings and reconcile miss a fix. So an incomplete compare is no compare.
+     */
+    static boolean isIncomplete(JsonNode compare) {
+        if (compare.path("compare_timeout").asBoolean(false)) {
+            return true;
+        }
+        for (JsonNode change : compare.path("diffs")) {
+            boolean omitted = change.path("too_large").asBoolean(false) || change.path("collapsed").asBoolean(false);
+            if (omitted && change.path("diff").asText("").isEmpty()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

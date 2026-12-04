@@ -80,9 +80,11 @@ final class NewFindingScope {
         if (lines == WHOLE_FILE) {
             return true;
         }
-        int end = Math.max(finding.range().startLine(), finding.range().endLine());
-        for (int line = finding.range().startLine(); line <= end; line++) {
-            if (lines.contains(line)) {
+        int start = finding.range().startLine();
+        int end = Math.max(start, finding.range().endLine());
+        // Walk the changed lines, never the range: a model-supplied range is not capped and may end at MAX_VALUE.
+        for (int line : lines) {
+            if (line >= start && line <= end) {
                 return true;
             }
         }
