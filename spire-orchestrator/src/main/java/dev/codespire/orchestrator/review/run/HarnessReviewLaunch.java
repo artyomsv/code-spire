@@ -144,7 +144,7 @@ public class HarnessReviewLaunch {
                 () -> new IllegalStateException("The pull request of " + prepared.reviewId() + " is not recorded"));
         return new ReviewRunRequest(onHarness.repositoryId(), binding(prepared),
                 new RunFunding.Choice(harness.harness(), harness.model(), harness.effort(), harness.subscription()),
-                prompt(prepared, target), prepared.inputs(), 0);
+                prompt(prepared, target), prepared.inputs(), wallClock(prepared));
     }
 
     /** The run's wall clock from the diff measured at this head (6c); the base when none was measured. */
