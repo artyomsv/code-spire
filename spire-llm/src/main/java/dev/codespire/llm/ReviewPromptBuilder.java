@@ -199,7 +199,7 @@ public final class ReviewPromptBuilder {
             if (ContextItem.ruleKind(item)) {
                 continue; // the rules have their own slot, {{rules}}, and their own budget (increment 4a)
             }
-            if (ContextItem.ciKind(item) || ContextItem.INPUT_NOT_READ.equals(item.kind())) {
+            if (ContextItem.ciKind(item)) {
                 continue; // the CI state goes first through renderCi; a note is for the summary only (6a)
             }
             boolean isCodeSnippet = ContextItem.CODE_SNIPPET.equals(item.kind());
