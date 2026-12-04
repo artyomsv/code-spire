@@ -138,9 +138,11 @@ public class HarnessReviewStart {
      * persists it, so the verdict ids stay those the agent read (plan call 3).
      */
     private Decision prepare(IntegrationEvent.ContextAssembled event, String harness, int round) {
-        // The API path skips reconcile when nothing is open (plan call 6), so an empty reconcile is never charged.
-        PriorRun prior = projection.priorRunFor(event.reviewId()).filter(run -> !run.findings().isEmpty()).orElse(null);
-        ReviewRunBinding.Kind kind = prior == null ? ReviewRunBinding.Kind.REVIEW : ReviewRunBinding.Kind.RECONCILE;
+        // The API path skips reconcile when nothing is open (plan call 6), so an empty reconcile is never charged. A
+        // REVIEW still carries the prior run's head: the worker bounds new findings to lines changed since it (§3).
+        PriorRun prior = projection.priorRunFor(event.reviewId()).orElse(null);
+        ReviewRunBinding.Kind kind = prior == null || prior.findings().isEmpty()
+                ? ReviewRunBinding.Kind.REVIEW : ReviewRunBinding.Kind.RECONCILE;
         Optional<String> credential = credentials.packForReview(event.reviewId());
         if (credential.isEmpty()) {
             return new Refused(harness, CREDENTIAL_UNAVAILABLE);

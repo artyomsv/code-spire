@@ -1,0 +1,23 @@
+{
+  "summary": "The diff adds asynchronous sign-in execution, progress reporting, and heartbeat recovery. Two gaps remain: shutdown can leave a Docker container behind, and the UI does not display the new progress or failure reasons. Tests and build configuration were reviewed without running them.",
+  "findings": [
+    {
+      "path": "spire-run-worker/src/main/java/dev/codespire/runworker/SignInSession.java",
+      "line": 111,
+      "endLine": 112,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "When runtime.start() returns after shutdown begins, stopOwned() only cancels the unit, and returning empty skips follow() and its destruction finally block. Docker cancel() only stops the container, so this path leaves it and any written credential behind until the 30-minute abandonment sweep. Ensure this early-return path also destroys the owned unit, and extend the shutdown-during-start test to assert removal.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/factory/HarnessSignIns.java",
+      "line": 67,
+      "endLine": 68,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "The new progress fields reach REST responses but have no UI consumer: HarnessSignInView and HarnessSubscriptionSignIn are unchanged. During a cold image pull, operators still see 'This takes a few seconds'; worker_lost, worker_stopped, and the new startup failures all display the generic failure sentence. This leaves the advertised progress and actionable recovery feedback absent. Update the TypeScript view, render the reported steps, and map the new failure reasons in the sign-in panel.",
+      "suggestion": null
+    }
+  ]
+}

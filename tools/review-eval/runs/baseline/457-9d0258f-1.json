@@ -1,0 +1,14 @@
+{
+  "summary": "Found one correctness regression in conversation pending-state tracking. Tests and build configuration were inspected; no builds or tests were run.",
+  "findings": [
+    {
+      "path": "spire-ui/src/components/ConversationDecline.tsx",
+      "line": 60,
+      "endLine": 60,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "Named replies now remain pending indefinitely when their harness run fails or is refused: FollowUpFailed and FollowUpRefused are excluded from threadEventsOf and never reach endReply. For example, reply A fails, then reply B is successfully answered; B's answer removes only B, leaving the conversation showing “responding…” forever despite no outstanding work. Previously, B's answer cleared that indicator. Persist the triggering comment ID on failure/refusal events and include them as terminal events in this matcher, while excluding them from displayed message counts.",
+      "suggestion": null
+    }
+  ]
+}

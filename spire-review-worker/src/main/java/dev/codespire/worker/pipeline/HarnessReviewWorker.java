@@ -127,6 +127,7 @@ public class HarnessReviewWorker {
         HarnessReviewInputs inputs = command.kind() == ReviewRunBinding.Kind.RECONCILE
                 ? HarnessReviewInputFiles.reReview(pr, context, prior(command, clients))
                 : HarnessReviewInputFiles.firstReview(pr, context);
+        new HarnessScope(idempotency, scm).remember(command);
         results.emit(new HarnessReviewPrepared(command.reviewId(), command.prId(), command.commit(),
                 command.round(), command.kind(), inputs));
     }
@@ -193,11 +194,12 @@ public class HarnessReviewWorker {
             return outcome(command, ReviewResult.degraded(OVER_CAP_SUMMARY, command.usage()), List.of());
         }
         ReviewResult parsed = FindingsParser.parse(new Completion(command.answerText(), command.usage(), false));
+        HarnessScope scope = new HarnessScope(idempotency, scm);
         if (command.kind() != ReviewRunBinding.Kind.RECONCILE) {
-            return outcome(command, parsed, List.of());
+            return outcome(command, scope.bound(command, parsed), List.of());
         }
         List<FindingVerdict> verdicts = verdicts(command);
-        return outcome(command, ReconcileSteps.dropAnchorCollisions(parsed, verdicts), verdicts);
+        return outcome(command, scope.bound(command, ReconcileSteps.dropAnchorCollisions(parsed, verdicts)), verdicts);
     }
 
     /**

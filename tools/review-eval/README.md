@@ -93,8 +93,33 @@ Issues per class: correctness 58, docs 16, rules 34, security 8, tests 8.
 
 ## Results
 
-Not measured yet. The baseline (tag `baseline`) is one run of the current prompt over all 59 heads, in the
-container, plus a second run of #458, #485 and #486 to show the run-to-run spread.
+### Baseline (tag `baseline`, measured 2026-12-03)
+
+The prompt before increment 2a (master at `f6de2a9f`), Codex CLI 0.156.1 in `spire-agent-codex:0.1.4`, model
+`gpt-6-astra`, effort `high`, behind the egress proxy. Run 1 covers all 59 heads; run 2 repeats #458, #485 and #486.
+Matches were judged per head by one agent and re-judged by a second (README rule above); the second dropped none
+and added none. The match files are `runs/baseline/*.matches.json`.
+
+| PR | issues | found (run 1) | recall | replay findings | rejected share |
+|---|---|---|---|---|---|
+| #456 | 23 | 3 | 0.13 | 6 | 0.00 |
+| #457 | 20 | 2 | 0.10 | 27 | 0.00 |
+| #458 | 3 | 0 | 0.00 | 3 | 0.33 |
+| #459 | 2 | 1 | 0.50 | 1 | 0.00 |
+| #461 | 44 | 3 | 0.07 | 39 | 0.03 |
+| #462 | 3 | 1 | 0.33 | 2 | 0.00 |
+| #467 | 4 | 2 | 0.50 | 4 | 0.00 |
+| #468 | 14 | 7 | 0.50 | 18 | 0.06 |
+| #483 | 1 | 0 | 0.00 | 0 | 0.00 |
+| #484 | 2 | 0 | 0.00 | 0 | 0.00 |
+| #485 | 6 | 1 | 0.17 | 5 | 0.20 |
+| #486 | 2 | 1 | 0.50 | 1 | 0.00 |
+| **all** | 124 | 21 | **0.233** mean (0.17 pooled) | 106 | 0.051 mean |
+
+- **Recall by class:** correctness only. No rules, docs, tests or security issue was found in any pull request.
+- **Spread:** run 2 gave the same recall and rejected share as run 1 on all three pull requests (0.00, 0.17, 0.50).
+  Three small pull requests are a weak sample, so the spread is stated as "no difference seen", not as zero.
+- Increment 2a is measured against these numbers: mean recall above 0.233, rejected share under 0.25.
 
 `runs/baseline-local` holds 39 earlier answers from the host's Codex CLI (0.166.0) before the container. Their
 transcripts pass the audit, but they ran outside a filesystem boundary and on another CLI version, so they are

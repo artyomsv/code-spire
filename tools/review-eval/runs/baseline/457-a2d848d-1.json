@@ -1,0 +1,23 @@
+{
+  "summary": "The decline event reaches the orchestrator, but its handling can clear another reply's progress and duplicate history on redelivery. Conversation panels also ignore the new event, leaving their responding indicator stuck. Validation was limited to reading code and tests; no builds or tests were run.",
+  "findings": [
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/pipeline/FollowUpDeclines.java",
+      "line": 29,
+      "endLine": 31,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "The handler ignores triggeringCommentId and unconditionally clears the review-wide flag. If reply A has a harness answer running while reply B is declined, B hides A's responding indicator. Redelivering B also appends another history entry and can clear a newer reply's flag, violating .codespire's idempotent-handler rule. Track outstanding replies by their identity and atomically finish only the matching reply, recording its decline once and retaining answering while others remain.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/pipeline/FollowUpDeclines.java",
+      "line": 29,
+      "endLine": 29,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "The new event is persisted but never consumed by the conversation UI: findingRow and generalDiscussionCard retain only AuthorReplied and FollowUpGenerated, and FindingConversation derives its responding indicator from those turns. After a multi-party reply is declined, an existing conversation therefore keeps showing responding indefinitely even though the header clears, and its decline reason is absent. Pass decline outcomes through both conversation paths and use them to end the corresponding pending reply and display its reason.",
+      "suggestion": null
+    }
+  ]
+}

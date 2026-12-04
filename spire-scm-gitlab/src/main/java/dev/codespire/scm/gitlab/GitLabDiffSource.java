@@ -116,7 +116,38 @@ public class GitLabDiffSource implements DiffSource, IdentitySource {
      */
     public String fetchCompareDiff(RepoRef repo, String base, String head) {
         String path = "/projects/" + encodedProject(repo) + "/repository/compare?from=" + base + "&to=" + head;
-        return synthesizeUnifiedDiff(client.getJson(path).path("diffs"));
+        JsonNode compare = client.getJson(path);
+        if (isIncomplete(compare)) {
+            return null; // the port's "cannot compare": callers fall back to the full diff and bound nothing
+        }
+        return synthesizeUnifiedDiff(compare.path("diffs"));
+    }
+
+    /**
+     * A compare that timed out lists only some files, and a file GitLab left out comes with an empty {@code diff}:
+     * flagged {@code too_large} or {@code collapsed} from GitLab 18.4, unflagged before it (17.x prunes an oversized
+     * patch to an empty string). Read as text, any of these looks like "this did not change", which would let a
+     * re-review drop real findings and reconcile miss a fix. So an incomplete compare is no compare. Only an
+     * unflagged deletion may have an empty diff and still be complete: it has no new-side lines. A rename may not,
+     * because an edited rename whose patch was pruned arrives exactly like a pure one, and the compare carries no
+     * blob ids to tell them apart; a pure rename therefore costs the round its bound, which fails open.
+     */
+    static boolean isIncomplete(JsonNode compare) {
+        if (compare.path("compare_timeout").asBoolean(false) || !compare.path("diffs").isArray()) {
+            return true;
+        }
+        for (JsonNode change : compare.path("diffs")) {
+            if (change.path("diff").asText("").isEmpty() && isOmitted(change)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** An empty diff means left out, unless the entry is an unflagged deletion. */
+    private static boolean isOmitted(JsonNode change) {
+        boolean isFlagged = change.path("too_large").asBoolean(false) || change.path("collapsed").asBoolean(false);
+        return isFlagged || !change.path("deleted_file").asBoolean(false);
     }
 
     /**

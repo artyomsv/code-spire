@@ -1,0 +1,32 @@
+{
+  "summary": "The command handoff addresses the acknowledgement timeout, but progress and lost-worker recovery remain unconnected, and two shutdown paths leave units behind. Reviewed code, tests and build configuration without executing builds or tests.",
+  "findings": [
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/factory/HarnessSignIns.java",
+      "line": 233,
+      "endLine": 234,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "Every progress event and heartbeat is acknowledged but discarded here. Consequently, no steps reach the screen, and a hard-killed worker never triggers worker_lost or a recovery Cancel: the row waits for its existing expiry and the pod remains until the age-based sweep. Implement progress/heartbeat persistence, the guarded stale-owner timeout and Cancel, and expose progress through the view and UI.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-run-worker/src/main/java/dev/codespire/runworker/HarnessSignInWorker.java",
+      "line": 189,
+      "endLine": 190,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "The shutdown pass excludes units still inside runtime.start(), even after their pods exist. Kubernetes start waits through image pulling and sealing before units.own() runs, so SIGTERM during a cold pull leaves the pod untouched and sends no worker_stopped result. The later isStopping check cannot help if the process exits before start returns. Track ownership at creation and cancel those starting units during shutdown, retaining the later check for creates that finish concurrently.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-run-worker/src/main/java/dev/codespire/runworker/SignInSession.java",
+      "line": 109,
+      "endLine": 112,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "When start returns after shutdown begins, this early return bypasses follow() and its destroy finally block. stopOwned() only calls cancel(); on Docker that stops the container without removing it. The session then forgets the handle, leaving the container and any written credential until the abandonment sweep. Ensure every successfully acquired handle passes through destruction, including this shutdown branch.",
+      "suggestion": null
+    }
+  ]
+}

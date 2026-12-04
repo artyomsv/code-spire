@@ -1,0 +1,23 @@
+{
+  "summary": "Two failure-path defects affect the Kubernetes runtime: transient network failures can incorrectly authorize agent startup, and cancellation bookkeeping failures can prevent resource cleanup. Build and test changes were reviewed statically; nothing was executed.",
+  "findings": [
+    {
+      "path": "spire-publisher/src/main/java/dev/codespire/publisher/FetchClosed.java",
+      "line": 49,
+      "endLine": 54,
+      "severity": "MAJOR",
+      "category": "SECURITY",
+      "message": "Every failed connection counts as proof that the fetch proxy closed, but Seal.SocketConnector also returns false for timeouts and other connection errors. A brief network outage covering the close request and three probes therefore returns success while the proxy remains listening. When connectivity recovers, the agent can reach the forge through that proxy, bypassing the intended model-only egress boundary. Distinguish confirmed connection refusals from inconclusive failures and allow startup only after consecutive confirmed refusals; timeouts must not count.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/KubernetesRunRuntime.java",
+      "line": 220,
+      "endLine": 223,
+      "severity": "MAJOR",
+      "category": "ERROR_HANDLING",
+      "message": "Cancellation aborts all cleanup if markCancelled's ConfigMap read or update fails. For example, a transient failure reading the anchor prevents either pod or any Secret from being deleted, even when subsequent deletion requests would succeed. RunControlListener catches the exception without retrying, leaving the paid agent running until its deadline. Attempt the cancellation mark first, but independently attempt attachment closure, both pod deletions and every Secret deletion despite failures, then report the collected errors.",
+      "suggestion": null
+    }
+  ]
+}

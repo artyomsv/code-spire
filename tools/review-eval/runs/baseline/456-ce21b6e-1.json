@@ -1,0 +1,23 @@
+{
+  "summary": "Two reliability defects undermine the new limits: SDK retries bypass the large-call timeout guard, and settings read failures remove the configured diff cap. Tests and build configuration were inspected without running builds or tests.",
+  "findings": [
+    {
+      "path": "spire-review-worker/src/main/java/dev/codespire/worker/pipeline/PaidCalls.java",
+      "line": 21,
+      "endLine": 25,
+      "severity": "MAJOR",
+      "category": "ERROR_HANDLING",
+      "message": "This guard executes after the provider's internal retries. The OpenAI-compatible adapter leaves LangChain4j 1.23's [two default retries](https://raw.githubusercontent.com/langchain4j/langchain4j/1.23.0/langchain4j-open-ai/src/main/java/dev/langchain4j/model/openai/OpenAiChatModel.java) enabled, and its [retry loop](https://raw.githubusercontent.com/langchain4j/langchain4j/1.23.0/langchain4j-core/src/main/java/dev/langchain4j/internal/RetryUtils.java) retries timeouts. A large prompt can therefore be sent three times before reaching this catch, risking repeated charges. With the new 600-second timeout, one call can also exceed the 1,800-second Kafka acknowledgement limit and fail the consumer channel. Disable SDK retries for these calls so the worker controls retry decisions, and verify the request count through the real adapter.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/settings/ReviewDiffLimit.java",
+      "line": 35,
+      "endLine": 43,
+      "severity": "MAJOR",
+      "category": "ERROR_HANDLING",
+      "message": "AppSettingRepository.get() returns Optional.empty() on SQLException, so a transient read failure is interpreted as an unset limit. If an operator configured a 90,000-token cap and the catalog window is known, the credential instead carries null and permits hundreds of thousands of tokens, bypassing the operator's cost control. Invalid stored values also become unlimited here. Use a read API that distinguishes a missing setting from a failed read, and fall back to the documented 24,000-token cap with a WARN for failed reads or invalid values; only a genuinely absent setting should mean unlimited.",
+      "suggestion": null
+    }
+  ]
+}

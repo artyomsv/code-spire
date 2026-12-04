@@ -1,0 +1,99 @@
+package dev.codespire.worker.pipeline;
+
+import dev.codespire.contract.llm.Completion;
+import dev.codespire.contract.llm.ModelParams;
+import dev.codespire.contract.llm.Prompt;
+import dev.codespire.contract.port.LlmProvider;
+import dev.codespire.contract.review.Finding;
+import dev.codespire.contract.review.ModelUsage;
+import dev.codespire.contract.review.PriorRun;
+import dev.codespire.contract.review.ReviewResult;
+import dev.codespire.llm.DiffBudget;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * The API path's re-review scope bound (review quality increment 3): a later review with no open prior findings runs
+ * a plain REVIEW, and that is the round that widens, so the bound applies to it.
+ */
+class ReviewWorkerScopeBoundTest extends ReviewWorkerInputLimitFixture {
+
+    /** The model reports two MINOR findings in src/A.java: line 2 (changed since the prior head) and line 3 (not). */
+    private static final String ANSWER = """
+            {"summary":"TEST summary","findings":[
+              {"path":"src/A.java","line":2,"endLine":2,"severity":"MINOR","message":"TEST on a changed line"},
+              {"path":"src/A.java","line":3,"endLine":3,"severity":"MINOR","message":"TEST on an unchanged line"}]}
+            """;
+
+    private static final PriorRun NOTHING_OPEN = new PriorRun("aaa1111111111111111111111111111111111111", null,
+            List.of());
+
+    @BeforeEach
+    void answerWithTwoFindings() {
+        worker.llm = llm(new LlmProvider() {
+            @Override
+            public String id() {
+                return "test-llm";
+            }
+
+            @Override
+            public CompletionStage<Completion> complete(Prompt prompt, ModelParams params) {
+                return CompletableFuture.completedFuture(new Completion(ANSWER, ModelUsage.of("m", 1, 1)));
+            }
+        }, DiffBudget.Limits.UNKNOWN);
+        compareDiff = """
+                diff --git a/src/A.java b/src/A.java
+                --- a/src/A.java
+                +++ b/src/A.java
+                @@ -1,2 +1,3 @@
+                 TEST line 0
+                +TEST line 1
+                 TEST line 2
+                """;
+    }
+
+    @Test
+    void aReReviewWithNothingOpenDropsANewMinorOnAnUnchangedLine() {
+        worker.generateReview(followUp(NOTHING_OPEN));
+
+        ReviewResult result = lastReviewGenerated().result();
+        assertEquals(List.of(2), result.findings().stream().map(f -> f.range().startLine()).toList());
+        assertTrue(result.summary().contains("1 new finding below Major was not posted"), result.summary());
+    }
+
+    @Test
+    void aFirstReviewIsNotBounded() {
+        worker.generateReview(firstReview());
+
+        assertEquals(2, lastReviewGenerated().result().findings().size());
+    }
+
+    @Test
+    void aPriorHeadThatCannotBeComparedKeepsEveryFindingAndSaysSo() {
+        compareDiff = null;
+
+        worker.generateReview(followUp(NOTHING_OPEN));
+
+        ReviewResult result = lastReviewGenerated().result();
+        assertEquals(2, result.findings().size());
+        assertTrue(result.summary().contains("could not be compared"), result.summary());
+    }
+
+    @Test
+    void theStoredResultIsTheBoundedOne() {
+        worker.generateReview(followUp(NOTHING_OPEN));
+        emitted.clear();
+
+        worker.generateReview(followUp(NOTHING_OPEN)); // a redelivery re-emits what was stored
+
+        List<Finding> findings = lastReviewGenerated().result().findings();
+        assertEquals(1, findings.size(), "the redelivery re-emits the bounded result, never the raw answer");
+    }
+}

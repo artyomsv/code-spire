@@ -1,0 +1,4 @@
+{
+  "summary": "Reviewed the diff, target-branch rules, changed methods and callers, tests, and build configuration. No defects meeting the requested confidence and materiality threshold were identified. Builds and tests were not run.",
+  "findings": []
+}

@@ -1,0 +1,23 @@
+{
+  "summary": "The diff adds only a design and implementation plan; runtime behavior and tests are unchanged. Two inconsistencies in the planned progress contract would prevent the UI from displaying the specified steps and timing accurately. No builds or tests were run.",
+  "findings": [
+    {
+      "path": "docs/superpowers/plans/2026-12-01-m5-signin-progress-recovery.md",
+      "line": 102,
+      "endLine": 102,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "Putting WAITING_FOR_APPROVAL last orders it after COLLECTING. With the required monotonic progress guard, a sign-in that advances from approval to collecting would have COLLECTING rejected as a backwards step, so the planned 'Saving the seat' status cannot appear. Place WAITING_FOR_APPROVAL immediately before COLLECTING, matching Task 6's lifecycle.",
+      "suggestion": null
+    },
+    {
+      "path": "docs/superpowers/plans/2026-12-01-m5-signin-progress-recovery.md",
+      "line": 112,
+      "endLine": 112,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "Completed steps cannot show their individual times from the proposed single stepAt field: Task 5 overwrites it whenever the current step changes. A reopened panel, or a poll that skips several transitions, cannot recover those timestamps. Preserve and expose timestamps per observed step to support this requirement; otherwise restrict timing to the current step.",
+      "suggestion": null
+    }
+  ]
+}

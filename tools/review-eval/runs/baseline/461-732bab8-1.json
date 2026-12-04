@@ -1,0 +1,32 @@
+{
+  "summary": "Static review found two defects in the new publisher utilities and a gap in cluster-test execution. Fetch closure can succeed without proving the proxy stopped, and publisher errors bypass stay mode. Builds and tests were inspected but not run.",
+  "findings": [
+    {
+      "path": "spire-publisher/src/main/java/dev/codespire/publisher/FetchClosed.java",
+      "line": 49,
+      "endLine": 54,
+      "severity": "MAJOR",
+      "category": "SECURITY",
+      "message": "Every failed connection counts as a refusal, but Seal.SocketConnector also returns false for timeouts and resolution errors. If a temporary network interruption drops the close request and the next three probes, this command exits successfully while tinyproxy remains running. Once connectivity recovers, the agent can reach the forge through that proxy. Distinguish explicit connection refusal from an inconclusive probe; only consecutive refusals should establish closure, while timeouts and resolution failures must not pass the check.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-publisher/src/main/java/dev/codespire/publisher/ReadOnlyPublisherMain.java",
+      "line": 62,
+      "endLine": 64,
+      "severity": "MAJOR",
+      "category": "ERROR_HANDLING",
+      "message": "Stay mode halts immediately when run() returns an error before TERM. For example, an invalid SPIRE_ARTIFACT_MAX_BYTES value returns 1 immediately, and a failure listing the handoff directory does the same. A native sidecar with restartPolicy Always then restarts while the agent is still running, repeating publication attempts and replacing the current container log. Preserve the failure exit code and wait for TERM on failure paths too, then exit with that recorded code.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-runtime-k8s/build.gradle.kts",
+      "line": 40,
+      "endLine": 45,
+      "severity": "MINOR",
+      "category": "TEST_COVERAGE",
+      "message": "Both cluster test tasks retain Gradle's default result reuse, although their inputs include externally built images and a running cluster. With org.gradle.caching=true, changing only spire-fetch-proxy.sh and rebuilding its image leaves the test task's declared inputs unchanged, allowing FetchProxyIT to reuse an earlier pass without exercising the changed script. Disable up-to-date and build-cache reuse for both test and openClusterTest so each invocation checks the supplied cluster and images.",
+      "suggestion": null
+    }
+  ]
+}

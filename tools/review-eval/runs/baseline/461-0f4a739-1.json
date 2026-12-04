@@ -1,0 +1,32 @@
+{
+  "summary": "Three defects affect the Kubernetes startup and shutdown guarantees: connection timeouts can falsely prove fetch-proxy closure, startup does not wait for the fetch proxy, and publisher failures bypass stay mode. Tests and build configuration were inspected without running builds or tests.",
+  "findings": [
+    {
+      "path": "spire-publisher/src/main/java/dev/codespire/publisher/FetchClosed.java",
+      "line": 49,
+      "endLine": 54,
+      "severity": "MAJOR",
+      "category": "SECURITY",
+      "message": "Seal.SocketConnector returns false for timeouts and other connection errors, but this branch counts all of them as explicit refusals. If a temporary network interruption drops the close request and the next three probes, the check succeeds while the fetch proxy remains running. When connectivity returns, the agent can reach the forge through it, violating the intended isolation. Distinguish connection refusals from timeouts and other failures; only explicit refusals should advance the closure count.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/UnitStart.java",
+      "line": 56,
+      "endLine": 58,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "This returns once the model and egress proxies start, regardless of whether fetch-proxy is listening or has failed. create then starts the unit pod, whose seal checks only the model proxy, so cloning can hit a refused connection and fail solely because fetch-proxy started later. Add a TCP startup probe on the fetch proxy's port and require it to pass here before creating the unit pod.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-publisher/src/main/java/dev/codespire/publisher/ReadOnlyPublisherMain.java",
+      "line": 62,
+      "endLine": 64,
+      "severity": "MINOR",
+      "category": "ERROR_HANDLING",
+      "message": "run returns immediately on publisher errors, such as a malformed SPIRE_ARTIFACT_MAX_BYTES, so stay mode halts without waiting for TERM. Since the publisher is a native sidecar with restartPolicy Always, Kubernetes repeatedly restarts it while the agent runs; subsequent log attachment can also miss the original failure. Preserve the failure exit code and wait for TERM on error paths before halting, with a regression test covering a publisher failure in stay mode.",
+      "suggestion": null
+    }
+  ]
+}

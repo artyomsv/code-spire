@@ -1,0 +1,32 @@
+{
+  "summary": "Found three concrete issues: fetch-proxy shutdown can be falsely confirmed, cancellation can skip resource cleanup, and a deadline assertion deterministically fails. Reviewed by inspection; no builds or tests were run.",
+  "findings": [
+    {
+      "path": "spire-publisher/src/main/java/dev/codespire/publisher/FetchClosed.java",
+      "line": 49,
+      "endLine": 54,
+      "severity": "MAJOR",
+      "category": "SECURITY",
+      "message": "The connector returns false for timeouts and other connection errors, but these are counted as confirmed refusals. If temporary packet loss prevents both the close request and three probes from reaching the proxy, this returns success while the proxy remains running. Once connectivity recovers, the untrusted agent can reach the forge through it. Distinguish explicit connection refusal from inconclusive failures and count only refusals toward closure.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/KubernetesRunRuntime.java",
+      "line": 220,
+      "endLine": 223,
+      "severity": "MAJOR",
+      "category": "ERROR_HANDLING",
+      "message": "A failed anchor GET or PATCH aborts cancellation before either pod or any Secret is deleted. Likewise, one failed deletion prevents subsequent cleanup attempts. The control listener catches the exception without retrying, leaving a cancelled agent running and spending until its deadline even when other cleanup requests could succeed. Attempt the cancellation mark first, then independently attempt attachment closure and every pod/Secret deletion, collecting failures afterward.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-runtime-k8s/src/test/java/dev/codespire/runtime/k8s/LifecycleTest.java",
+      "line": 464,
+      "endLine": 465,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "This assertion expects 750 seconds, but UnitPod.deadlineSeconds also includes the 60-second start timeout and 60-second seal deadline, so salvage.waitFor returns 870 seconds. The test therefore fails deterministically. Include both configured durations in the expectation to match the intended pod deadline.",
+      "suggestion": "        assertEquals(PodFixtures.CONFIG.initTimeout().plus(spec.wallClock())\n                .plus(PodFixtures.CONFIG.unitStartTimeout()).plus(PodFixtures.CONFIG.sealDeadline())\n                .plus(KubernetesRunRuntime.DRAIN_WINDOW), wait);"
+    }
+  ]
+}

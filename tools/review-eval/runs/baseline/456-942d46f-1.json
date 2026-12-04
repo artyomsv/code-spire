@@ -1,0 +1,14 @@
+{
+  "summary": "Found one retry-idempotency defect that can exhaust the retry budget prematurely. Reviewed the diff, relevant callers, tests, and build configuration without running builds or tests.",
+  "findings": [
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/pipeline/LimitReadRetry.java",
+      "line": 50,
+      "endLine": 53,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "A redelivered ContextAssembled consumes another attempt once the scheduler clears retry_at. For example, with maxAttempts=2, the original setting-read failure schedules attempt 2; after that retry is dispatched, redelivery of the original event with another read failure reads attempt=2 and terminally fails the review before the legitimate retry finishes. The commit guard cannot distinguish these events. This violates .codespire's handler-idempotency rule. Carry the originating attempt identity through ContextAssembled and condition retry scheduling and terminal failure on that identity, so an older delivery cannot consume the current attempt.",
+      "suggestion": null
+    }
+  ]
+}

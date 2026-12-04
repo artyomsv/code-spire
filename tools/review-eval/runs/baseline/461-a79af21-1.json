@@ -1,0 +1,23 @@
+{
+  "summary": "Two defects affect fetch-proxy isolation and cancellation reliability. Tests and build configuration were reviewed by reading only; no builds or tests were run.",
+  "findings": [
+    {
+      "path": "spire-publisher/src/main/java/dev/codespire/publisher/FetchClosed.java",
+      "line": 49,
+      "endLine": 54,
+      "severity": "MAJOR",
+      "category": "SECURITY",
+      "message": "Every unsuccessful connection counts as a refusal, but SocketConnector also returns false for timeouts and other connection errors. If a temporary network interruption prevents both the close signal and three subsequent probes from reaching the proxy, this returns success while the fetch proxy remains alive. The agent then starts and can reach the forge through that proxy when connectivity recovers, bypassing the intended isolation. Distinguish explicit connection refusal from inconclusive failures; only consecutive refusals should confirm closure, while timeouts and other errors must reset the count and fail closed at the deadline.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/KubernetesRunRuntime.java",
+      "line": 220,
+      "endLine": 223,
+      "severity": "MAJOR",
+      "category": "ERROR_HANDLING",
+      "message": "Cancellation stops at the first API error. For example, a failed ConfigMap read or patch in markCancelled prevents either pod from being deleted, even when pod deletion would succeed. Likewise, failure deleting the proxy skips the unit pod and all Secrets. RunControlListener catches the exception without retrying cancellation, leaving paid work running until its wall-clock limit. Attempt the cancellation mark, attachment closure, each pod deletion and each Secret deletion independently, then report accumulated failures after all cleanup attempts.",
+      "suggestion": null
+    }
+  ]
+}

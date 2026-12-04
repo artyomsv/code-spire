@@ -1,0 +1,32 @@
+{
+  "summary": "The limit-reporting flow has two seat-state defects: replayed failures can rest recovered seats again, and subsequent failures can shorten an existing rest. The new attention action also links to an unimplemented page. Review was source-only; no builds or tests were run.",
+  "findings": [
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/factory/RunCredentialFeedback.java",
+      "line": 124,
+      "endLine": 127,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "A replayed CREDENTIAL_RATE_LIMITED result rests the seat again. RunResultSaga invokes this feedback even when the terminal projection changes nothing. After the original reset expires, SeatLimitReset returns null and markRateLimited starts another default 900-second rest, refusing new reviews despite no new limit. This violates the repository's replay-safety rule. Persist a per-run claim atomically with the rest update so each failed run can rest its seat only once.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/factory/RunCredentialFeedback.java",
+      "line": 127,
+      "endLine": 127,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "The automatic feedback calls markRateLimited, which unconditionally replaces rate_limited_until. If one run establishes a six-hour vendor reset and another already-running request subsequently reports a headerless 429, its empty observation makes this call replace that reset with the 15-minute default. The seat then becomes selectable while still exhausted. Use an automatic-rest operation that atomically retains the later of the existing deadline and the new deadline, including the default.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/attention/RunAttentionRows.java",
+      "line": 133,
+      "endLine": 133,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "The attention action navigates to /usage, but this head contains neither an App route for that path nor the Usage page or endpoint. Clicking the action when all seats rest therefore opens an empty content area; the new work-item message also directs operators to this nonexistent screen. Implement and register the intended Usage page and its endpoint before exposing these references.",
+      "suggestion": null
+    }
+  ]
+}

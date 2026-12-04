@@ -1,0 +1,14 @@
+{
+  "summary": "Found one failure-classification defect: Kubernetes eviction can become a non-retryable agent or salvage failure instead of retryable sandbox loss. Runtime, worker integration, deployment, tests, and build changes were reviewed by inspection; no builds or tests were run.",
+  "findings": [
+    {
+      "path": "spire-runtime-k8s/src/main/java/dev/codespire/runtime/k8s/UnitOutcome.java",
+      "line": 49,
+      "endLine": 52,
+      "severity": "MAJOR",
+      "category": "ERROR_HANDLING",
+      "message": "Handle Evicted alongside the pod-level deadline reason. [Node-pressure eviction](https://kubernetes.io/docs/concepts/scheduling-eviction/node-pressure-eviction/) marks the pod Failed, so salvage can reach this method while the pod object still exists. If a review has emitted output and eviction kills its agent with exit 137, this returns salvaged(137), which the worker classifies as non-retryable AGENT_FAILED; an absent exit instead becomes non-retryable SALVAGE_FAILED. Both lose the eviction diagnosis and the retryable SANDBOX_LOST outcome. Add an explicit Evicted branch returning Finalization.vanished(...) with the eviction detail, and cover a retained evicted pod in the salvage tests.",
+      "suggestion": null
+    }
+  ]
+}

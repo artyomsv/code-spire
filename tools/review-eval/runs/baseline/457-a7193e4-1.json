@@ -1,0 +1,23 @@
+{
+  "summary": "Found two defects in reply completion and recovery: declined events replay onto the wrong topic, and failed harness replies can leave conversations permanently marked as responding. Tests and build configuration were reviewed statically; nothing was run or modified.",
+  "findings": [
+    {
+      "path": "spire-review-worker/src/main/java/dev/codespire/worker/pipeline/ReplyGate.java",
+      "line": 65,
+      "endLine": 65,
+      "severity": "MAJOR",
+      "category": "ERROR_HANDLING",
+      "message": "The new FollowUpDeclined event is missing from DlqTopics.RESULT_EVENT_TYPES. If processing a decline fails, such as during a database outage, DlqConsumer records its destination as cs.commands. Dashboard replay then marks it replayed, but ActionCommandDeserializer drops it as an unknown command, leaving the reply outstanding. Register FollowUpDeclined as a cs.results event and add a routing assertion.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-ui/src/components/ConversationDecline.tsx",
+      "line": 60,
+      "endLine": 62,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "The per-comment pending set never consumes FollowUpFailed or FollowUpRefused. If harness reply A fails and a later reply B in the same finding thread succeeds, A remains pending forever, so the conversation still shows responding even though the backend has cleared both marks. Previously B's answer cleared the indicator. Persist the triggering comment ID on these terminal events and include them in threadEventsOf and endReply processing.",
+      "suggestion": null
+    }
+  ]
+}

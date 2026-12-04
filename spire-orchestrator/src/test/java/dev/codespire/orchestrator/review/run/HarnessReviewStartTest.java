@@ -68,9 +68,12 @@ class HarnessReviewStartTest extends HarnessReviewStartFixture {
         assertTrue(dispatched.isEmpty(), dispatched.toString());
     }
 
-    /** The API path skips reconcile when nothing is open, so an empty reconcile is never charged. */
+    /**
+     * The API path skips reconcile when nothing is open, so an empty reconcile is never charged. The review still
+     * carries the prior run's head: the worker bounds its new findings to lines changed since it (increment 3).
+     */
     @Test
-    void aReReviewWithNoOpenFindingsIsPreparedAsAReview() {
+    void aReReviewWithNoOpenFindingsIsPreparedAsAReviewThatKnowsThePriorHead() {
         prior = Optional.of(new PriorRun("TEST-prior-commit", "TEST-summary-ref", List.of()));
 
         HarnessReviewStart.Decision decision = start().start(EVENT);
@@ -78,7 +81,7 @@ class HarnessReviewStartTest extends HarnessReviewStartFixture {
         assertEquals(new HarnessReviewStart.Preparing("TEST-harness"), decision);
         ActionCommand.PrepareHarnessReview prepare = onlyPrepare();
         assertEquals(ReviewRunBinding.Kind.REVIEW, prepare.kind());
-        assertNull(prepare.priorRun());
+        assertEquals("TEST-prior-commit", prepare.priorRun().headCommit());
     }
 
     /** A round that cannot be read is refused, never guessed (review of PR #368, code-quality/M-1). */

@@ -1,0 +1,14 @@
+{
+  "summary": "Found one settings-recovery defect that can leave API reviews blocked while the UI reports a successful save. Reviewed the diff, callers, tests, and build configuration without running builds or tests.",
+  "findings": [
+    {
+      "path": "spire-ui/src/components/generalSettingsForm.ts",
+      "line": 42,
+      "endLine": 44,
+      "severity": "MINOR",
+      "category": "ERROR_HANDLING",
+      "message": "An invalid stored limit (for example, a manually stored value of 10) blocks credential packing, but ReviewDiffLimit.shown() returns it as null, so both the field and loaded.diffLimit become blank. Following the error's instruction to save a blank limit therefore skips the PUT here and displays “Saved” without deleting the invalid row; API reviews remain blocked. Preserve the distinction between invalid and unset settings and provide an explicit clear action that sends null for an invalid row.",
+      "suggestion": null
+    }
+  ]
+}

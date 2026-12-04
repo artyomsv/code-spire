@@ -1,0 +1,32 @@
+{
+  "summary": "The new decline event handles quiet worker exits, but overlapping replies, redelivery, and conditional broadcasts still produce incorrect or stale conversation state. Source and tests were reviewed without running builds or tests.",
+  "findings": [
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/readmodel/AnsweringMarks.java",
+      "line": 25,
+      "endLine": 25,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "Starting reply B overwrites the only record of outstanding reply A. If A's harness run is still answering when B is declined during preparation, finish(B) clears answering even though A remains active. Track outstanding replies separately by review and triggering comment, remove only the finished reply, and keep answering true while any remain.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/pipeline/FollowUpEndings.java",
+      "line": 42,
+      "endLine": 44,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "Every redelivered decline appends another history entry, even when its mark was already finished. If an old decline is replayed after a newer answer in the same thread, lastConversationEvent treats that decline as current and incorrectly shows 'Not answered'. This violates .codespire's idempotent-handler rule. Record completion once per triggering comment and commit the decline entry atomically with that completion.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/readmodel/AnsweringMarks.java",
+      "line": 49,
+      "endLine": 50,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "A decline for A arriving after B starts appends A's history entry, but this conditional skips touch because the mark belongs to B. appendEvent does not broadcast, and ReviewDetail refreshes only when the summary's updatedAt changes, so A's conversation continues showing 'responding…' until another update or a manual refresh. Broadcast whenever a new decline entry is committed, even when answering stays true.",
+      "suggestion": null
+    }
+  ]
+}

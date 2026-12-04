@@ -1,0 +1,23 @@
+{
+  "summary": "Found two error-handling defects that undermine the input-cost controls: provider retries occur before the new timeout guard, and failed settings reads remove the configured diff cap. Reviewed the diff, callers, tests and build configuration without running builds or tests.",
+  "findings": [
+    {
+      "path": "spire-review-worker/src/main/java/dev/codespire/worker/pipeline/PaidCalls.java",
+      "line": 21,
+      "endLine": 25,
+      "severity": "MAJOR",
+      "category": "ERROR_HANDLING",
+      "message": "This guard receives the timeout only after the provider's internal retries finish. LangChain4j's OpenAI client defaults to two retries, and LangChain4jLlmProvider leaves that default enabled. A large request can therefore be sent three times before LargePromptTimedOut is thrown, potentially charging repeatedly; three 600-second attempts also exceed the new 1,800-second Kafka acknowledgement budget once overhead is included. Disable SDK retries for these calls and let the worker's classification control retries. The fake-provider tests bypass this layer. See the [pinned client implementation](https://raw.githubusercontent.com/langchain4j/langchain4j/1.23.0/langchain4j-open-ai/src/main/java/dev/langchain4j/model/openai/OpenAiChatModel.java).",
+      "suggestion": null
+    },
+    {
+      "path": "spire-orchestrator/src/main/java/dev/codespire/orchestrator/settings/ReviewDiffLimit.java",
+      "line": 35,
+      "endLine": 43,
+      "severity": "MAJOR",
+      "category": "ERROR_HANDLING",
+      "message": "AppSettingRepository.get returns Optional.empty() on SQLException, so a failed read of an operator's 24,000-token cap becomes indistinguishable from deliberately leaving the limit unset. Invalid stored values also return empty. WorkerLlmCredentials then packs a null cap, allowing hundreds of thousands of diff tokens on a large-window model and unexpectedly increasing spend. Distinguish a missing setting from a read failure, and return the documented 24,000-token fallback with a warning for failed reads and invalid values; reserve empty for a successfully confirmed absent setting.",
+      "suggestion": null
+    }
+  ]
+}

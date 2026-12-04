@@ -3118,3 +3118,19 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   Upgrading: no migration (`prompt_template.kind` has no CHECK). Roll in any order: an older worker ignores the new
   command member, and a newer worker reads a missing one as none. The first half is not run by any test
   (docs/UNVERIFIED.md, "Lens additions reach a review").
+
+- **Review quality, increment 3: the re-review scope bound (2026-12-03, Part of #391).** On a review after an earlier
+  posted one, a new finding below Major must sit on a line changed since the last reviewed head; Major and above may
+  be new anywhere. The review worker enforces it after parsing on both paths (`NewFindingScope.bound`), before the
+  result is stored, so a redelivery re-emits the bounded result. The inter-head diff is fetched on its own
+  (`InterHeadDiff`): no prior head bounds nothing; the same head again (a Re-run, or a blank compare) lets only Major
+  and above be new; a compare that fails or that the forge cannot make bounds nothing and, when a finding below Major
+  is present, says so in the summary. Changed lines are the added lines and the line where a removal happened; a
+  binary file is wholly in scope, and a GitLab compare that timed out, or that left a file out (an empty diff on any file but a deletion, a rename included, flagged too large or collapsed from GitLab 18.4 and unflagged before it), counts as no compare, so nothing is bounded; a pure rename changes no line. Each dropped finding is counted in the
+  summary. On a harness the orchestrator now sends the prior run with a REVIEW too (no open findings), the prepare
+  remembers its head under `harness:scope#<round>`, and the finish bounds the answer. The rule is enforced in code
+  only; the prompt does not state it yet. The baseline of increment 1 is recorded in `tools/review-eval/README.md`.
+
+  Upgrading: no migration, no wire change. A REVIEW `PrepareHarnessReview` may now carry a prior run with no findings;
+  an older worker ignores it, and a newer worker with an older orchestrator does not bound that round. Roll in any
+  order.

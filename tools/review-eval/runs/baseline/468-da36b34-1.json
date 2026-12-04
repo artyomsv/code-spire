@@ -1,0 +1,68 @@
+{
+  "summary": "The asynchronous handoff addresses the long-held Kafka record, but cancellation leaks permits, duplicate starts can fail healthy sign-ins, and cleanup, shutdown and failure reporting contain concrete defects. Several new tests directly contradict the implementation. Tests and build definitions were reviewed without execution.",
+  "findings": [
+    {
+      "path": "spire-run-worker/src/main/java/dev/codespire/runworker/HarnessSignInWorker.java",
+      "line": 94,
+      "endLine": 94,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "Every accepted Cancel acquires a start permit that is never released. After four cancellations, this worker permanently drops subsequent Starts and Cancels while acknowledging them. Cancels are also immediately lost when Starts occupy every permit. Dispatch cancellation independently of the start semaphore.",
+      "suggestion": "case HarnessSignInCommand.Cancel cancel -> threads.execute(reporting(cancel.signInId(), () -> cancel(cancel)));"
+    },
+    {
+      "path": "spire-run-worker/src/main/java/dev/codespire/runworker/SignInSession.java",
+      "line": 113,
+      "endLine": 113,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "AlreadyClaimed means another worker may be running this sign-in successfully. If a resent Start reaches a second worker during a slow startup, this Failed result closes the orchestrator's row; the real owner's subsequent Prompted and Completed results are ignored. Remove this report and leave the existing owner alone, as required by the repository's idempotent-handler rule.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-run-worker/src/main/java/dev/codespire/runworker/HarnessSignInWorker.java",
+      "line": 178,
+      "endLine": 178,
+      "severity": "MAJOR",
+      "category": "SECURITY",
+      "message": "The constant false prevents runtime.destroy from ever running. On Docker, cancel only stops the container; when its owner has died, cancellation leaves its filesystem and any credential behind until the age-based sweep. Remove the false condition so foreign-unit cancellation actually removes the container.",
+      "suggestion": "if (!runtime.destroy(found.get())) {"
+    },
+    {
+      "path": "spire-run-worker/src/main/java/dev/codespire/runworker/HarnessSignInWorker.java",
+      "line": 189,
+      "endLine": 189,
+      "severity": "MAJOR",
+      "category": "CORRECTNESS",
+      "message": "Reading stopping does not mark the worker as stopping. A Start delivered after shutdown takes its owned-unit snapshot still passes submitStart's guard and can create a unit that shutdown never cancels or reports. Set the flag before enumerating owned units.",
+      "suggestion": "stopping.set(true);"
+    },
+    {
+      "path": "spire-run-worker/src/main/java/dev/codespire/runworker/SignInSession.java",
+      "line": 118,
+      "endLine": 118,
+      "severity": "MAJOR",
+      "category": "ERROR_HANDLING",
+      "message": "An owned start failure is only logged, so image-pull and seal failures never send their new named result. The orchestrator keeps the row PENDING, retries the failed start and eventually reports sign_in_not_started instead of the actual cause. Publish Failed using the owned reason and its existing operator-facing sentence.",
+      "suggestion": "report(new HarnessSignInResult.Failed(signInId, owned.reason(), OwnedStartFailure.sentence(owned.reason())));"
+    },
+    {
+      "path": "spire-run-worker/src/main/java/dev/codespire/runworker/RunAckBudget.java",
+      "line": 121,
+      "endLine": 122,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "Math.max makes every configured sign-in threshold pass the five-minute minimum without changing Kafka's actual setting. A missing or undersized threshold therefore bypasses the startup guard; the new refusesAMissingSignInThreshold test also necessarily fails. Validate the actual configured value.",
+      "suggestion": "verifyQuickLane(new LaneSettings(SIGN_IN_CHANNEL, Duration.ofMillis(signInMaxAgeMs), signInPollRecords,\n                signInQueueSizeFactor));"
+    },
+    {
+      "path": "spire-run-worker/src/main/java/dev/codespire/runworker/HarnessSignInWorker.java",
+      "line": 216,
+      "endLine": 216,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "The empty delay does not postpone the sweep, contradicting the new theSweepWaitsPastStartup test. An abandoned unit can be destroyed before the results emitter is usable, losing its cleanup notification because later sweeps no longer find that unit. Supply the intended configurable startup delay.",
+      "suggestion": "delayed = \"${spire.harness-sign-in.sweep-delay:2m}\","
+    }
+  ]
+}

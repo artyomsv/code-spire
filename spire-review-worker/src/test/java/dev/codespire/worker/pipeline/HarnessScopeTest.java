@@ -1,0 +1,96 @@
+package dev.codespire.worker.pipeline;
+
+import dev.codespire.contract.command.ActionCommand.PrepareHarnessReview;
+import dev.codespire.contract.event.IntegrationEvent.HarnessReviewGenerated;
+import dev.codespire.contract.review.ReviewResult;
+import dev.codespire.contract.review.ReviewRunBinding;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static dev.codespire.worker.pipeline.HarnessReviewWorkerFixture.COMMIT;
+import static dev.codespire.worker.pipeline.HarnessReviewWorkerFixture.PRIOR_HEAD;
+import static dev.codespire.worker.pipeline.HarnessReviewWorkerFixture.REPO;
+import static dev.codespire.worker.pipeline.HarnessReviewWorkerFixture.REVIEW_ID;
+import static dev.codespire.worker.pipeline.HarnessReviewWorkerFixture.ROUND;
+import static dev.codespire.worker.pipeline.HarnessReviewWorkerFixture.answer;
+import static dev.codespire.worker.pipeline.HarnessReviewWorkerFixture.finish;
+import static dev.codespire.worker.pipeline.HarnessReviewWorkerFixture.prepareReview;
+import static dev.codespire.worker.pipeline.HarnessReviewWorkerFixture.prior;
+import static dev.codespire.worker.pipeline.HarnessReviewWorkerFixture.priorA;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * The harness path's re-review scope bound (review quality increment 3): the prepare remembers the prior head, the
+ * finish bounds the parsed answer to lines changed since it. The fixture's compare changes src/A.java line 3 only.
+ */
+class HarnessScopeTest {
+
+    private HarnessReviewWorkerFixture fx;
+
+    @BeforeEach
+    void setUp() {
+        fx = new HarnessReviewWorkerFixture();
+    }
+
+    private static String minor(String path, int line) {
+        return "{\"path\":\"" + path + "\",\"line\":" + line + ",\"endLine\":" + line
+                + ",\"severity\":\"MINOR\",\"message\":\"TEST-MINOR\",\"suggestion\":null}";
+    }
+
+    private String remembered() {
+        return fx.idempotency.postedFor(REVIEW_ID, COMMIT).get(HarnessScope.scopeKey(ROUND));
+    }
+
+    private static PrepareHarnessReview reviewAfterAnEarlierOne() {
+        return new PrepareHarnessReview(REVIEW_ID, REPO, 7, COMMIT, null, null, prior(), ROUND,
+                ReviewRunBinding.Kind.REVIEW);
+    }
+
+    @Test
+    void aReviewAfterAnEarlierOneRemembersThePriorHead() {
+        fx.worker.prepare(reviewAfterAnEarlierOne());
+        assertEquals(PRIOR_HEAD, remembered());
+    }
+
+    @Test
+    void aFirstReviewRemembersNothing() {
+        fx.worker.prepare(prepareReview(null));
+        assertNull(remembered());
+    }
+
+    @Test
+    void aRememberedHeadBoundsTheFinishedReview() {
+        fx.worker.prepare(reviewAfterAnEarlierOne());
+
+        fx.worker.finish(finish(ReviewRunBinding.Kind.REVIEW, answer(minor("src/A.java", 3) + ","
+                + minor("src/B.java", 9), "")));
+
+        ReviewResult result = fx.last(HarnessReviewGenerated.class).result();
+        assertEquals(List.of("src/A.java"), result.findings().stream().map(f -> f.path()).toList());
+        assertTrue(result.summary().contains("1 new finding below Major was not posted"), result.summary());
+    }
+
+    @Test
+    void aRoundWithNoRememberedHeadIsNotBounded() {
+        fx.worker.finish(finish(ReviewRunBinding.Kind.REVIEW, answer(minor("src/A.java", 3) + ","
+                + minor("src/B.java", 9), "")));
+
+        assertEquals(2, fx.last(HarnessReviewGenerated.class).result().findings().size());
+    }
+
+    @Test
+    void aReReviewIsBoundedToo() throws Exception {
+        fx.seedPreparedPrior(true, priorA());
+        fx.idempotency.claim(REVIEW_ID, COMMIT, HarnessScope.scopeKey(ROUND));
+        fx.idempotency.markPosted(REVIEW_ID, COMMIT, HarnessScope.scopeKey(ROUND), PRIOR_HEAD);
+
+        fx.worker.finish(finish(ReviewRunBinding.Kind.RECONCILE, answer(minor("src/B.java", 9),
+                HarnessReviewWorkerFixture.verdict(1, "still-open"))));
+
+        assertEquals(0, fx.last(HarnessReviewGenerated.class).result().findings().size());
+    }
+}

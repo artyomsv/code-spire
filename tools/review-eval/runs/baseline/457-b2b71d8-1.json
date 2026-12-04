@@ -1,0 +1,14 @@
+{
+  "summary": "The per-reply tracking and compact list changes include focused tests, but the new conversation matcher can retain a failed reply indefinitely. Tests and build configuration were reviewed without execution.",
+  "findings": [
+    {
+      "path": "spire-ui/src/components/ConversationDecline.tsx",
+      "line": 60,
+      "endLine": 60,
+      "severity": "MINOR",
+      "category": "CORRECTNESS",
+      "message": "If harness reply A fails or is refused and a later reply B succeeds, A remains in `waiting` forever. HarnessReplyResults and HarnessReplyLaunch record FollowUpFailed/FollowUpRefused, but this matcher ignores them, and B's answer now clears only B. Unlike the previous last-turn check, the conversation therefore keeps showing “responding…” even after subsequent successful answers and with no work outstanding. Carry the triggering comment ID on those terminal events and consume them here, including them in threadEventsOf while excluding them from message counts.",
+      "suggestion": null
+    }
+  ]
+}

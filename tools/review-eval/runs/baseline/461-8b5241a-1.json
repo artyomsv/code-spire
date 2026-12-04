@@ -1,0 +1,23 @@
+{
+  "summary": "The review identified two defects in the new lifecycle safeguards: connection timeouts can incorrectly prove the fetch proxy closed, and publisher failures bypass the stay-until-TERM behavior. Assessment was by source inspection; no builds or tests were run.",
+  "findings": [
+    {
+      "path": "spire-publisher/src/main/java/dev/codespire/publisher/FetchClosed.java",
+      "line": 49,
+      "endLine": 54,
+      "severity": "MAJOR",
+      "category": "SECURITY",
+      "message": "Every failed connection counts as a refusal, but Seal.SocketConnector also returns false for timeouts and other I/O errors. If connectivity temporarily drops during the close request and the next three probes, this command exits successfully while tinyproxy remains running. When connectivity recovers, the agent can reach the forge proxy, defeating the isolation gate. Distinguish explicit connection refusal from timeout or unknown failure, count only refusals, and fail at the deadline if closure remains unproven.",
+      "suggestion": null
+    },
+    {
+      "path": "spire-publisher/src/main/java/dev/codespire/publisher/ReadOnlyPublisherMain.java",
+      "line": 62,
+      "endLine": 64,
+      "severity": "MAJOR",
+      "category": "ERROR_HANDLING",
+      "message": "Stay mode halts immediately when run() returns an error, without waiting for TERM. For example, an invalid SPIRE_ARTIFACT_MAX_BYTES causes run() to emit PUBLISHER_FAILED and return 1 immediately. The intended native sidecar uses restartPolicy Always, so Kubernetes repeatedly restarts it while the agent runs, producing repeated failures and breaking the promised single publisher lifetime. [Kubernetes restart semantics](https://kubernetes.io/docs/reference/kubernetes-api/core/pod-v1/) confirm this behavior. Preserve the failure exit code and wait for the TERM latch on error paths before halting; add a regression case with an invalid artifact cap.",
+      "suggestion": null
+    }
+  ]
+}

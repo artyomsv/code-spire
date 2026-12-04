@@ -20,6 +20,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.put;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GitLabReconciliationTest {
@@ -67,6 +68,92 @@ class GitLabReconciliationTest {
         assertEquals(1, parsed.getFirst().hunks().size());
         // The OLD-side range is what downgradeUntouched tests a prior finding's line against.
         assertEquals(8, parsed.getFirst().hunks().getFirst().oldStart());
+    }
+
+    /** A file GitLab left out of the compare must not read as "unchanged": the compare is incomplete, so none. */
+    @Test
+    void aCompareWithATooLargeFileIsNoCompare() {
+        stubCompare("""
+                {"diffs":[{"old_path":"src/A.java","new_path":"src/A.java","diff":"@@ -1 +1 @@\\n-x\\n+y\\n"},
+                          {"old_path":"src/Big.java","new_path":"src/Big.java","too_large":true,"diff":""}]}""");
+        assertNull(new GitLabDiffSource(client).fetchCompareDiff(repo, "aaa", "bbb"));
+    }
+
+    /** GitLab before 18.4 sends no flag: an oversized patch is just an empty diff on a changed file. */
+    @Test
+    void anUnflaggedEmptyDiffOnAChangedFileIsNoCompare() {
+        stubCompare("""
+                {"diffs":[{"old_path":"src/A.java","new_path":"src/A.java","diff":"@@ -1 +1 @@\\n-x\\n+y\\n"},
+                          {"old_path":"src/Big.java","new_path":"src/Big.java","diff":""}]}""");
+        assertNull(new GitLabDiffSource(client).fetchCompareDiff(repo, "aaa", "bbb"));
+    }
+
+    /** A deletion has no new-side lines, so its empty diff leaves the compare complete. */
+    @Test
+    void aDeletionWithAnEmptyDiffStillCompares() {
+        stubCompare("""
+                {"diffs":[{"old_path":"src/A.java","new_path":"src/A.java","diff":"@@ -1 +1 @@\\n-x\\n+y\\n"},
+                          {"old_path":"src/Gone.java","new_path":"src/Gone.java","deleted_file":true,"diff":""}]}""");
+        assertEquals(2, UnifiedDiffParser.parse(new GitLabDiffSource(client).fetchCompareDiff(repo, "aaa", "bbb"))
+                .size());
+    }
+
+    /**
+     * Before 18.4 an edited rename whose patch was pruned arrives unflagged with an empty diff, exactly like a pure
+     * rename; the compare has no blob ids to tell them apart, so an empty rename is no compare.
+     */
+    @Test
+    void anUnflaggedEmptyRenameIsNoCompare() {
+        stubCompare("""
+                {"diffs":[{"old_path":"src/Old.java","new_path":"src/New.java","renamed_file":true,"diff":""}]}""");
+        assertNull(new GitLabDiffSource(client).fetchCompareDiff(repo, "aaa", "bbb"));
+    }
+
+    /** A flagged rename with an empty diff was left out, not merely renamed. */
+    @Test
+    void aTooLargeRenameIsNoCompare() {
+        stubCompare("""
+                {"diffs":[{"old_path":"src/Old.java","new_path":"src/New.java","renamed_file":true,"too_large":true,
+                           "diff":""}]}""");
+        assertNull(new GitLabDiffSource(client).fetchCompareDiff(repo, "aaa", "bbb"));
+    }
+
+    @Test
+    void aCompareWithNoDiffListIsNoCompare() {
+        stubCompare("""
+                {"commits":[]}""");
+        assertNull(new GitLabDiffSource(client).fetchCompareDiff(repo, "aaa", "bbb"));
+    }
+
+    @Test
+    void aCompareWithACollapsedFileIsNoCompare() {
+        stubCompare("""
+                {"diffs":[{"old_path":"src/A.java","new_path":"src/A.java","collapsed":true,"diff":""}]}""");
+        assertNull(new GitLabDiffSource(client).fetchCompareDiff(repo, "aaa", "bbb"));
+    }
+
+    /** A timed-out compare may list no files at all; that is not "nothing changed". */
+    @Test
+    void aCompareThatTimedOutIsNoCompare() {
+        stubCompare("""
+                {"compare_timeout":true,"diffs":[]}""");
+        assertNull(new GitLabDiffSource(client).fetchCompareDiff(repo, "aaa", "bbb"));
+    }
+
+    /** A collapsed flag on a file whose diff is present still compares: nothing was left out. */
+    @Test
+    void aCollapsedFileWithItsDiffStillCompares() {
+        stubCompare("""
+                {"diffs":[{"old_path":"src/A.java","new_path":"src/A.java","collapsed":true,
+                           "diff":"@@ -1 +1 @@\\n-x\\n+y\\n"}]}""");
+        assertEquals(1, UnifiedDiffParser.parse(new GitLabDiffSource(client).fetchCompareDiff(repo, "aaa", "bbb"))
+                .size());
+    }
+
+    private void stubCompare(String body) {
+        wireMock.stubFor(get(urlEqualTo("/projects/ws%2Frepo/repository/compare?from=aaa&to=bbb"))
+                .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
+                        .withBody(body)));
     }
 
     /** A rename in the incremental diff still has to parse — the header carries both paths. */

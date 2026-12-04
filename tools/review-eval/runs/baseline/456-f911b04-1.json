@@ -1,0 +1,4 @@
+{
+  "summary": "Reviewed the diff, affected callers, target-branch rules, and tests. No introduced defects met the confidence threshold for reporting. Builds and tests were inspected but not executed.",
+  "findings": []
+}

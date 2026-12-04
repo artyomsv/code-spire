@@ -1,0 +1,29 @@
+{
+  "matched": [
+    {
+      "issueId": "I4",
+      "findingIndex": 0
+    },
+    {
+      "issueId": "I5",
+      "findingIndex": 1
+    },
+    {
+      "issueId": "I6",
+      "findingIndex": 2
+    },
+    {
+      "issueId": "I7",
+      "findingIndex": 3
+    },
+    {
+      "issueId": "I8",
+      "findingIndex": 5
+    },
+    {
+      "issueId": "I9",
+      "findingIndex": 6
+    }
+  ],
+  "rejectedFindingIndexes": []
+}
