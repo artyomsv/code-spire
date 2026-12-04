@@ -3134,3 +3134,23 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   Upgrading: no migration, no wire change. A REVIEW `PrepareHarnessReview` may now carry a prior run with no findings;
   an older worker ignores it, and a newer worker with an older orchestrator does not bound that round. Roll in any
   order.
+
+- **Review quality, increment 4a: `.codespire.d/` rule files and their delivery (2026-12-04, Part of #391).** A
+  repository may keep more rule files in `.codespire.d/*.md`, each with an optional header: `paths` (globs; the file
+  loads only when the change touches a match) and `blocking`. A header that cannot be read loads the file always and
+  non-blocking, and the summary says so. The diff worker reads `.codespire` and the folder from the target branch
+  (`DiffSource.listFilesOnBranch`, per forge; `RepoRuleFiles`: at most 20 files, 32 KiB each, 128 KiB together, every
+  file when the diff is truncated) and orders them for the budget: blocking files, `.codespire`, the rest. They ride
+  as `ruleFiles` on `DiffFetched`, `GatherContext` and `ContextRequest`, and the rules provider contributes one item
+  per file. An API review gets them in `{{rules}}` with their own window-scaled budget (6,000 tokens at 200k), whole
+  files only; a stored override without `{{rules}}` gets the block after its context. A harness review gets
+  `/inputs/rules-<name>.md` (96 KiB together; the input cap grows from 224 to 320 KiB), and its prompt no longer tells
+  the agent to `git show` `.codespire`, `CLAUDE.md` and `AGENTS.md`. Every file not sent, not read or with an
+  unreadable header is named in the summary's "Rule files" note (`ReviewResult.ruleNotes`; on a harness persisted
+  under `harness:rules#<round>`). The replay writes the base commit's rule files. The severity cap and `Finding.rule`
+  are increment 4b.
+
+  Upgrading: no migration. `ruleFiles` is a new component; `repoRules` still carries `.codespire`, so an older reader
+  keeps today's behaviour and a newer reader of an older message delivers `.codespire` alone. Roll the review worker
+  and the orchestrator in any order. Stored REVIEW prompt overrides show as drifted, because the default body gained
+  `{{rules}}`; they keep working, with the rules added after their context.
