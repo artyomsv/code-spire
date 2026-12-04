@@ -358,7 +358,8 @@ public class ContextWorker {
         for (ContextContribution c : contributions) {
             if (c.status() == ContribStatus.OK && c.items() != null) {
                 for (ContextItem item : c.items()) {
-                    if (CODE_SNIPPET_KIND.equals(item.kind())) {
+                    if (CODE_SNIPPET_KIND.equals(item.kind()) || ContextItem.ciKind(item)
+                            || ContextItem.INPUT_NOT_READ.equals(item.kind())) {
                         continue;
                     }
                     sb.append(item.title()).append('\n').append(item.body()).append('\n');

@@ -200,7 +200,7 @@ public class GitHubIngress implements ScmIngress {
         String head = pr.path("head").path("repo").path("full_name").asText("");
         String base = pr.path("base").path("repo").path("full_name").asText("");
         if (head.isBlank() || base.isBlank()) {
-            return false;
+            return null;
         }
         return !head.equals(base);
     }
