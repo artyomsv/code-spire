@@ -253,7 +253,7 @@ public class AttentionQueries {
                                       AND r.kind IN ('REVIEW', 'RECONCILE')
                                       AND r.ended_at IS NULL
                                       AND r.started_at > now() - make_interval(secs =>
-                                          %d + %d))
+                                          COALESCE(r.wall_clock_seconds, %d) + %d))
                  ORDER BY updated_at DESC, review_id
                 """.formatted(CHECKS_WAIT_MARGIN, LEGACY_RUN_WALL_CLOCK_SECONDS, ACTIVE_RUN_MARGIN_SECONDS),
                 stuckMinutes, "REVIEW_STUCK",
