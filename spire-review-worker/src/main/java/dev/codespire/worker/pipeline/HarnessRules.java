@@ -48,8 +48,8 @@ final class HarnessRules {
     /** The parsed result with the round's rule notes, its rule findings capped (4b). */
     ReviewResult applied(FinishHarnessReview command, ReviewResult result) {
         // Then a finding with no failure scenario is left out and counted (review quality increment 7a).
-        return UnprovenFindings.dropped(RuleSeverityCap.apply(noted(command, result),
-                Set.copyOf(read(command, blockingKey(command.round())))));
+        return RuleSeverityCap.apply(noted(command, result),
+                Set.copyOf(read(command, blockingKey(command.round()))));
     }
 
     /**
