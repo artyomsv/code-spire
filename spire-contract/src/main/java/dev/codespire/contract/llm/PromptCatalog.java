@@ -30,7 +30,8 @@ public final class PromptCatalog {
                   "severity": "BLOCKER|MAJOR|MINOR|INFO|NIT",
                   "category": "NAMING|ERROR_HANDLING|TEST_COVERAGE|PERFORMANCE|SECURITY|CORRECTNESS|STYLE|DOCS|COMPLEXITY|RULES|OTHER",
                   "message": "what is wrong and why it matters",
-                  "suggestion": "replacement code, or null"
+                  "suggestion": "replacement code, or null",
+                  "rule": "the repository rule file the finding breaks (.codespire or .codespire.d/<name>.md), or null"
                 }
               ]
             }
@@ -69,8 +70,8 @@ public final class PromptCatalog {
     private static final String RULES_LENS = """
             Rules lens:
             - Check the change against each repository rule you were given, one by one.
-            - Name the rule a finding breaks, and use category RULES.
-            - A rule break alone is MINOR, or MAJOR when the rule says it blocks; never BLOCKER.""";
+            - Name the rule a finding breaks, use category RULES, and set "rule" to the file it is in.
+            - A rule break alone is MINOR, or MAJOR when its file is blocking; never BLOCKER.""";
 
     private static final String TESTS_LENS = """
             Tests and docs lens:
@@ -104,7 +105,7 @@ public final class PromptCatalog {
             issue; INFO = a worthwhile non-defect note; NIT = trivial. Prefer MAJOR/MINOR and reserve \
             BLOCKER for true stoppers. Offer a suggestion only when you are confident it is correct in \
             context; otherwise leave it null. Every message states what is wrong AND why it matters. \
-            A break of a repository rule alone is MINOR, or MAJOR when the rule says it blocks; never \
+            A break of a repository rule alone is MINOR, or MAJOR when its rule file is blocking; never \
             BLOCKER.
 
             When a defect admits more than one fix, let the surrounding code's expressed intent decide \

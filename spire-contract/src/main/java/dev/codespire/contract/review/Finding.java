@@ -11,9 +11,19 @@ package dev.codespire.contract.review;
  * operator-customizable per repository since E16, so a customized {@code REVIEW} template does not
  * ask for the field, and every value stored before this component existed has none either. Those
  * findings degrade to severity-and-path grouping rather than failing.
+ *
+ * <p>{@code rule} is nullable: the repository rule file a finding says it breaks ({@code .codespire} or
+ * {@code .codespire.d/<name>.md}, review quality increment 4b). It is model text, so the review worker resolves it
+ * against the files it delivered before it caps the severity; an unknown name counts as non-blocking.
  */
 public record Finding(String path, LineRange range, Severity severity, FindingCategory category,
-                      String message, String suggestion) {
+                      String message, String suggestion, String rule) {
+
+    /** The shape before {@code rule} existed: no rule cited. */
+    public Finding(String path, LineRange range, Severity severity, FindingCategory category,
+                   String message, String suggestion) {
+        this(path, range, severity, category, message, suggestion, null);
+    }
 
     /**
      * The shape before {@code category} existed. Kept so the thirty-odd construction sites that do
@@ -32,6 +42,16 @@ public record Finding(String path, LineRange range, Severity severity, FindingCa
      * components once, next to the record, so there is one place to update rather than a search.
      */
     public Finding withCategory(FindingCategory replacement) {
-        return new Finding(path, range, severity, replacement, message, suggestion);
+        return new Finding(path, range, severity, replacement, message, suggestion, rule);
+    }
+
+    /** Same finding, another severity: the rule severity cap lowers one (increment 4b). */
+    public Finding withSeverity(Severity replacement) {
+        return new Finding(path, range, replacement, category, message, suggestion, rule);
+    }
+
+    /** Same finding, citing another rule file, or none. */
+    public Finding withRule(String replacement) {
+        return new Finding(path, range, severity, category, message, suggestion, replacement);
     }
 }

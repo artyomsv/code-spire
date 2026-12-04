@@ -128,7 +128,7 @@ public class HarnessReviewWorker {
                 ? HarnessReviewInputFiles.reReview(pr, context, prior(command, clients))
                 : HarnessReviewInputFiles.firstReview(pr, context);
         new HarnessScope(idempotency, scm).remember(command);
-        new HarnessRules(idempotency).remember(command, HarnessReviewInputFiles.rules(context).notes());
+        new HarnessRules(idempotency).remember(command, HarnessReviewInputFiles.rules(context));
         results.emit(new HarnessReviewPrepared(command.reviewId(), command.prId(), command.commit(),
                 command.round(), command.kind(), inputs));
     }
@@ -196,7 +196,7 @@ public class HarnessReviewWorker {
             return outcome(command, rules.noted(command, ReviewResult.degraded(OVER_CAP_SUMMARY, command.usage())),
                     List.of());
         }
-        ReviewResult parsed = rules.noted(command,
+        ReviewResult parsed = rules.applied(command,
                 FindingsParser.parse(new Completion(command.answerText(), command.usage(), false)));
         HarnessScope scope = new HarnessScope(idempotency, scm);
         if (command.kind() != ReviewRunBinding.Kind.RECONCILE) {

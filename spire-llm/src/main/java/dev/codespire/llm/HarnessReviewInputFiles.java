@@ -97,14 +97,16 @@ public final class HarnessReviewInputFiles {
      * posted summary lists about them.
      *
      * @param files one input file per rule file sent, whole, in the diff worker's budget order
+     * @param blocking the names of the files sent whose header is {@code blocking: true} (increment 4b)
      * @param notes one Markdown line per file not sent (over {@link #RULES_MAX_BYTES}), not delivered (a fetch limit),
      *              or with a header that could not be read; the same wording as the API path's
      */
-    public record Rules(List<HarnessReviewInputs.InputFile> files, List<String> notes) {
+    public record Rules(List<HarnessReviewInputs.InputFile> files, List<String> notes, Set<String> blocking) {
 
         public Rules {
             files = List.copyOf(files);
             notes = List.copyOf(notes);
+            blocking = Set.copyOf(blocking);
         }
     }
 
@@ -113,6 +115,7 @@ public final class HarnessReviewInputFiles {
         RuleSelection all = RuleSelection.byFile(context, 0);
         List<String> notes = new ArrayList<>(all.notes());
         List<HarnessReviewInputs.InputFile> files = new ArrayList<>();
+        List<String> sent = new ArrayList<>();
         Set<String> taken = new HashSet<>();
         int used = 0;
         for (ContextItem item : context) {
@@ -131,8 +134,9 @@ public final class HarnessReviewInputFiles {
             }
             used += size;
             files.add(new HarnessReviewInputs.InputFile(ruleFileName(item.title(), taken), text));
+            sent.add(item.title());
         }
-        return new Rules(files, notes);
+        return new Rules(files, notes, RuleSelection.blockingAmong(context, sent));
     }
 
     /**

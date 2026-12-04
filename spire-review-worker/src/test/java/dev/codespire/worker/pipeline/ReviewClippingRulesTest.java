@@ -1,8 +1,12 @@
 package dev.codespire.worker.pipeline;
 
 import dev.codespire.contract.llm.Prompt;
+import dev.codespire.contract.review.Finding;
+import dev.codespire.contract.review.FindingCategory;
+import dev.codespire.contract.review.LineRange;
 import dev.codespire.contract.review.ModelUsage;
 import dev.codespire.contract.review.ReviewResult;
+import dev.codespire.contract.review.Severity;
 import dev.codespire.llm.PromptSize;
 import dev.codespire.llm.ReviewPromptBuilder;
 import org.junit.jupiter.api.Test;
@@ -22,7 +26,7 @@ class ReviewClippingRulesTest {
     @Test
     void notesReachAResultWithNothingCut() {
         ReviewPromptBuilder.Built built = new ReviewPromptBuilder.Built(new Prompt("s", "u"), List.of(), Set.of(),
-                PromptSize.WITHIN_DEFAULT, NOTES);
+                PromptSize.WITHIN_DEFAULT, new ReviewPromptBuilder.Rules(NOTES, Set.of()));
 
         ReviewResult result = ReviewClipping.apply(PARSED, built, null);
 
@@ -30,10 +34,29 @@ class ReviewClippingRulesTest {
         assertFalse(result.truncated(), "a note is not a cut");
     }
 
+    /** The API path caps rule findings with the blocking files the prompt sent (4b). */
+    @Test
+    void ruleFindingsAreCappedByTheSentBlockingFiles() {
+        ReviewPromptBuilder.Built built = new ReviewPromptBuilder.Built(new Prompt("s", "u"), List.of(), Set.of(),
+                PromptSize.WITHIN_DEFAULT, new ReviewPromptBuilder.Rules(List.of(), Set.of(".codespire.d/secrets.md")));
+        ReviewResult parsed = new ReviewResult(List.of(
+                rule(".codespire.d/secrets.md"), rule(".codespire"), rule(null)), "TEST", ModelUsage.of("m", 1, 1));
+
+        ReviewResult result = ReviewClipping.apply(parsed, built, null);
+
+        assertEquals(List.of(Severity.MAJOR, Severity.MINOR, Severity.MINOR),
+                result.findings().stream().map(Finding::severity).toList());
+    }
+
+    private static Finding rule(String file) {
+        return new Finding("src/A.java", new LineRange(3, 3), Severity.BLOCKER, FindingCategory.RULES, "TEST", null,
+                file);
+    }
+
     @Test
     void notesReachAResultWhoseRulesWereCut() {
         ReviewPromptBuilder.Built built = new ReviewPromptBuilder.Built(new Prompt("s", "u"), List.of(),
-                Set.of("rules"), PromptSize.WITHIN_DEFAULT, NOTES);
+                Set.of("rules"), PromptSize.WITHIN_DEFAULT, new ReviewPromptBuilder.Rules(NOTES, Set.of()));
 
         ReviewResult result = ReviewClipping.apply(PARSED, built, null);
 

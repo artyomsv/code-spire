@@ -149,3 +149,6 @@ ContextRequest(reviewId: java.lang.String, repo: dev.codespire.contract.scm.Repo
 
 # RuleFile
 RuleFile(name: java.lang.String, text: java.lang.String, note: java.lang.String)
+
+# Finding
+Finding(path: java.lang.String, range: dev.codespire.contract.review.LineRange, severity: dev.codespire.contract.review.Severity, category: dev.codespire.contract.review.FindingCategory, message: java.lang.String, suggestion: java.lang.String, rule: java.lang.String)

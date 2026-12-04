@@ -63,6 +63,20 @@ class RuleSelectionTest {
         assertTrue(selection.notes().getFirst().contains("not blocking"), selection.notes().toString());
     }
 
+    /** Only a sent folder file whose header reads blocking counts (4b). */
+    @Test
+    void onlyASentFileWithABlockingHeaderIsBlocking() {
+        List<ContextItem> context = List.of(
+                rule(".codespire.d/secrets.md", "---\nblocking: true\n---\n- TEST"),
+                rule(".codespire.d/unsent.md", "---\nblocking: true\n---\n- TEST"),
+                rule(".codespire.d/odd.md", "---\nblocking: true\npaths: [\"*.{a,b}\"]\n---\n- TEST"),
+                rule(".codespire.d/plain.md", "- TEST"),
+                rule(".codespire", "---\nblocking: true\n---\n- TEST"));
+
+        assertEquals(java.util.Set.of(".codespire.d/secrets.md"), RuleSelection.blockingAmong(context,
+                List.of(".codespire.d/secrets.md", ".codespire.d/odd.md", ".codespire.d/plain.md", ".codespire")));
+    }
+
     @Test
     void aBacktickInAFileNameCannotEndTheCodeSpan() {
         assertEquals("`a'b.md`", RuleSelection.code("a`b.md"));
