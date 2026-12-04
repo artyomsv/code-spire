@@ -141,7 +141,7 @@ public class GitHubDiffSource implements DiffSource, IdentitySource {
         }
         List<String> files = new ArrayList<>();
         for (JsonNode entry : entries) {
-            if ("file".equals(entry.path("type").asText()) && !entry.path("path").asText().isEmpty()) {
+            if (!entry.path("path").asText().isEmpty()) {
                 files.add(entry.path("path").asText());
             }
         }
