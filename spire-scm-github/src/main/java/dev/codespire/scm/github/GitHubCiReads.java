@@ -147,7 +147,7 @@ final class GitHubCiReads {
             return null;
         }
         Matcher job = JOB_PAGE.matcher(run.path("details_url").asText(""));
-        return job.find() ? job.group(1) : null;
+        return job.find() ? run.path("id").asText() : null;
     }
 
     private static Iterable<JsonNode> iterable(JsonNode node) {
