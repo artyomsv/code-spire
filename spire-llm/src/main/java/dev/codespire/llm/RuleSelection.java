@@ -75,7 +75,7 @@ public record RuleSelection(String text, List<String> notes, boolean cut, List<S
     public static Set<String> blockingAmong(List<ContextItem> context, List<String> sent) {
         Set<String> blocking = new LinkedHashSet<>();
         for (ContextItem item : context) {
-            if (ContextItem.RULE.equals(item.kind())
+            if (ContextItem.RULE.equals(item.kind()) && sent.contains(item.title())
                     && !RuleFile.MAIN.equals(item.title()) && RuleFileHeader.parse(item.body()).blocking()) {
                 blocking.add(item.title());
             }
