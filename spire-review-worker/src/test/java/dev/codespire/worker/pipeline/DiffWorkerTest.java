@@ -137,6 +137,8 @@ class DiffWorkerTest {
         assertEquals(".codespire", rulesPathRead);
         DiffFetched fetched = assertInstanceOf(DiffFetched.class, emitted.getFirst());
         assertEquals("Money is always in millicents.", fetched.repoRules());
+        assertEquals(List.of(dev.codespire.contract.review.RuleFile.of(".codespire", "Money is always in millicents.")),
+                fetched.ruleFiles(), "the rule files ride on the event, the legacy text beside them");
     }
 
     /** Absent rules are the common case and must not disturb the review. */

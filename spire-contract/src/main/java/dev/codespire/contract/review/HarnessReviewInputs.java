@@ -18,8 +18,14 @@ import java.util.regex.Pattern;
  */
 public record HarnessReviewInputs(List<InputFile> files) {
 
-    /** The total UTF-8 bytes of every file's text. */
-    public static final int MAX_BYTES = 224 * 1024;
+    /**
+     * The total UTF-8 bytes of every file's text: the context (128 KiB), the prior findings (96 KiB) and the rule files
+     * (96 KiB, increment 4a). Far under Kafka's 1 MB message and the Kubernetes arm's 768 KiB Secret.
+     */
+    public static final int MAX_BYTES = 320 * 1024;
+
+    /** The name prefix of each repository rule file ({@code rules-<name>.md}); flat, as every input name is. */
+    public static final String RULES_PREFIX = "rules-";
 
     public static final String CONTEXT = "context.md";
 

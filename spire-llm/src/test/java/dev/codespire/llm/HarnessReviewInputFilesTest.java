@@ -103,7 +103,7 @@ class HarnessReviewInputFilesTest {
         String context = file(HarnessReviewInputFiles.firstReview(pr(), List.of(issue("TEST-ISSUE-BODY"), snippet())),
                 HarnessReviewInputs.CONTEXT);
 
-        int linked = context.indexOf("## Linked issues, documents and rules");
+        int linked = context.indexOf("## Linked issues and documents");
         int definitions = context.indexOf("## Definitions of the symbols the change touches");
         assertTrue(linked >= 0 && definitions > linked, context);
         String linkedSection = context.substring(linked, definitions);
@@ -117,7 +117,7 @@ class HarnessReviewInputFilesTest {
     void aReviewWithNoContextSaysNone() {
         String context = file(HarnessReviewInputFiles.firstReview(pr(), List.of()), HarnessReviewInputs.CONTEXT);
 
-        assertTrue(context.contains("## Linked issues, documents and rules\nNone."), context);
+        assertTrue(context.contains("## Linked issues and documents\nNone."), context);
         assertTrue(context.contains("## Definitions of the symbols the change touches\nNone."), context);
         assertTrue(context.contains("Title: TEST-TITLE"), "the pull request's own text is still there: " + context);
     }
@@ -213,7 +213,7 @@ class HarnessReviewInputFilesTest {
         }
         assertTrue(total <= HarnessReviewInputs.MAX_BYTES, "total bytes: " + total);
         assertTrue(HarnessReviewInputFiles.CONTEXT_MAX_BYTES + HarnessReviewInputFiles.PRIOR_FINDINGS_MAX_BYTES
-                <= HarnessReviewInputs.MAX_BYTES, "the two caps fit the contract cap");
+                + HarnessReviewInputFiles.RULES_MAX_BYTES <= HarnessReviewInputs.MAX_BYTES, "the three caps fit the contract cap");
     }
 
     private static ThreadTranscript replyThread(String humanText) {

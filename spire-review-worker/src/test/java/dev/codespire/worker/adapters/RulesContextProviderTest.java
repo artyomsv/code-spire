@@ -5,9 +5,11 @@ import dev.codespire.contract.review.ContextContribution;
 import dev.codespire.contract.review.ContextItem;
 import dev.codespire.contract.review.ContextRequest;
 import dev.codespire.contract.review.ContribStatus;
+import dev.codespire.contract.review.RuleFile;
 import dev.codespire.contract.scm.RepoRef;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -15,15 +17,16 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** The repository's own {@code .codespire} rules, contributed as RULE context (EVENT-MODEL S4). */
+/** The repository's own rule files, contributed as RULE context (EVENT-MODEL S4, review quality increment 4a). */
 class RulesContextProviderTest {
 
     private static final RepoRef REPO = new RepoRef("sandbox", "demo-repo");
 
     private final RulesContextProvider provider = new RulesContextProvider();
 
+    /** A message from before rule files existed still delivers its {@code repoRules} as {@code .codespire}. */
     @Test
-    void contributesTheRepositoryRulesAsARuleItem() {
+    void contributesTheLegacyRulesTextAsTheMainRuleFile() {
         String rules = "Money is always in millicents.\nNever use var in Java.";
 
         ContextContribution contribution = provider.contribute(request(rules)).toCompletableFuture().join();
@@ -31,8 +34,8 @@ class RulesContextProviderTest {
         assertEquals(ContribStatus.OK, contribution.status());
         assertEquals(RulesContextProvider.SOURCE, contribution.source());
         ContextItem item = contribution.items().get(0);
-        assertEquals("RULE", item.kind());
-        assertTrue(item.title().contains(".codespire"));
+        assertEquals(ContextItem.RULE, item.kind());
+        assertEquals(".codespire", item.title());
         assertTrue(item.body().contains("millicents"));
         assertNull(item.uri(), "rules have no external address to link to");
     }
@@ -51,19 +54,32 @@ class RulesContextProviderTest {
         assertFalse(provider.supports(request("   ")), "a whitespace-only file is no rules at all");
     }
 
-    /**
-     * Truncating beats dropping: the first conventions in a file are the ones a team put first, and a
-     * silently discarded file would be indistinguishable from a repository having none.
-     */
+    /** Each rule file is its own item, in the diff worker's order, and an undelivered one is named with its reason. */
     @Test
-    void truncatesAnOversizedRulesFileInsteadOfDiscardingIt() {
-        String oversized = "R".repeat(RulesContextProvider.MAX_CHARS + 500);
+    void contributesOneItemPerRuleFileInOrder() {
+        ContextRequest request = request("TEST legacy").withRuleFiles(List.of(
+                RuleFile.of(".codespire.d/java.md", "---\nblocking: true\n---\nTEST java"),
+                RuleFile.of(".codespire", "TEST main"),
+                RuleFile.notDelivered(".codespire.d/huge.md", "TEST too large")));
 
-        ContextItem item = provider.contribute(request(oversized)).toCompletableFuture().join().items().get(0);
+        List<ContextItem> items = provider.contribute(request).toCompletableFuture().join().items();
 
-        assertTrue(item.body().length() <= RulesContextProvider.MAX_CHARS + 1,
-                "clipped to the cap plus the ellipsis, was " + item.body().length());
-        assertTrue(item.body().endsWith("…"), "truncation is visible, not silent");
+        assertEquals(List.of(".codespire.d/java.md", ".codespire", ".codespire.d/huge.md"),
+                items.stream().map(ContextItem::title).toList());
+        assertEquals(List.of(ContextItem.RULE, ContextItem.RULE, ContextItem.RULE_NOT_DELIVERED),
+                items.stream().map(ContextItem::kind).toList());
+        assertTrue(items.get(0).body().contains("blocking: true"), "the header travels with the text");
+        assertEquals("TEST too large", items.get(2).body());
+    }
+
+    /** A large file is no longer clipped here: the review budgets the rules and cuts at file boundaries. */
+    @Test
+    void aLargeRulesFileIsNotClippedHere() {
+        String large = "R".repeat(20_000);
+
+        ContextItem item = provider.contribute(request(large)).toCompletableFuture().join().items().get(0);
+
+        assertEquals(large, item.body());
     }
 
     private static ContextRequest request(String rules) {

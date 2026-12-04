@@ -45,6 +45,7 @@ import java.util.Map;
 public class PromptSampleRenderer {
 
     private static final String CONTEXT_UNAVAILABLE = "«context not shown in preview»";
+    private static final String RULES_UNAVAILABLE = "«the repository's rule files are not shown in preview»";
     private static final String DESCRIPTION_UNAVAILABLE = "«description not shown in preview»";
     private static final String NONE = "(none)";
 
@@ -133,6 +134,7 @@ public class PromptSampleRenderer {
                 values.put("pr_title", review.title());
                 values.put("pr_description", fetchDescriptionOrMarker(provider, repo, review.pr()));
                 values.put("context", CONTEXT_UNAVAILABLE);
+                values.put("rules", RULES_UNAVAILABLE);
                 values.put("prior_findings", renderFindings(openFindings));
                 values.put("diff", diffText);
             }

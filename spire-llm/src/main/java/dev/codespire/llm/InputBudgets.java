@@ -47,6 +47,23 @@ public final class InputBudgets {
         return Map.copyOf(budgets);
     }
 
+    /**
+     * One background variable's budget for this render: the window-scaled one from {@code background} when the
+     * window is known and larger than the reference, else the palette's; 0 when the kind has no such variable.
+     */
+    static int budgetFor(PromptKind kind, String name, Map<String, Integer> background) {
+        Integer scaled = background.get(name);
+        if (scaled != null) {
+            return scaled;
+        }
+        for (PromptVariable variable : PromptCatalog.palette(kind)) {
+            if (variable.name().equals(name)) {
+                return variable.maxTokens();
+            }
+        }
+        return 0;
+    }
+
     /** The budgets for a render: the background budgets plus the diff's. */
     static Map<String, Integer> withDiff(Map<String, Integer> background, int diffBudget) {
         Map<String, Integer> all = new HashMap<>(background);

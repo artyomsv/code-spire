@@ -25,15 +25,35 @@ import java.util.List;
  */
 public record ReviewResult(List<Finding> findings, String summary, ModelUsage usage,
                            boolean truncated, boolean degraded, List<String> omittedFiles,
-                           List<String> clippedInputs) {
+                           List<String> clippedInputs, List<String> ruleNotes) {
 
     /** The name of the diff in {@link #clippedInputs}. */
     public static final String DIFF_INPUT = "diff";
+
+    /** The name of the repository rules in {@link #clippedInputs}. */
+    public static final String RULES_INPUT = "rules";
 
     public ReviewResult {
         findings = findings == null ? null : List.copyOf(findings);
         omittedFiles = omittedFiles == null ? List.of() : List.copyOf(omittedFiles);
         clippedInputs = clippedInputs == null ? List.of() : List.copyOf(clippedInputs);
+        ruleNotes = ruleNotes == null ? List.of() : List.copyOf(ruleNotes);
+    }
+
+    /**
+     * Convenience: no rule notes — every result written before review quality increment 4a. {@code ruleNotes} are
+     * one-line Markdown notes about the repository's rule files (one not sent, one with a header that could not be
+     * read), which the posted summary lists; they never come from the model.
+     */
+    public ReviewResult(List<Finding> findings, String summary, ModelUsage usage,
+                        boolean truncated, boolean degraded, List<String> omittedFiles,
+                        List<String> clippedInputs) {
+        this(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, List.of());
+    }
+
+    /** The same result with notes about the repository's rule files; the other components are carried over. */
+    public ReviewResult withRuleNotes(List<String> ruleNotes) {
+        return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes);
     }
 
     /** Convenience: no named inputs — every result written before the clipped inputs were named. */
@@ -74,7 +94,7 @@ public record ReviewResult(List<Finding> findings, String summary, ModelUsage us
      * the components here instead means the next component is a compile error in one place.
      */
     public ReviewResult withTruncated(boolean truncated) {
-        return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs);
+        return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes);
     }
 
     /**
@@ -82,7 +102,7 @@ public record ReviewResult(List<Finding> findings, String summary, ModelUsage us
      * says whether anything was clipped, since a clipped context can make a review partial with every file seen.
      */
     public ReviewResult withOmittedFiles(List<String> omittedFiles) {
-        return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs);
+        return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes);
     }
 
     /**
@@ -90,7 +110,7 @@ public record ReviewResult(List<Finding> findings, String summary, ModelUsage us
      * {@link #withOmittedFiles} does not.
      */
     public ReviewResult withClippedInputs(List<String> clippedInputs) {
-        return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs);
+        return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes);
     }
 
     /**
@@ -107,11 +127,11 @@ public record ReviewResult(List<Finding> findings, String summary, ModelUsage us
 
     /** The same result with another summary — a review that started before CI finished says so in it. */
     public ReviewResult withSummary(String summary) {
-        return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs);
+        return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes);
     }
 
     /** The same result over a different finding list — the reconcile path drops anchor collisions. */
     public ReviewResult withFindings(List<Finding> findings) {
-        return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs);
+        return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes);
     }
 }

@@ -17,7 +17,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { restrictedCheckout } from './checkout.mjs';
 import {
-  auditTranscript, containerArguments, egressProxyConfig, extractJson, fillPrompt, modelHosts, recordAnswer, validateAnswer,
+  auditTranscript, containerArguments, egressProxyConfig, extractJson, fillPrompt, modelHosts, recordAnswer, ruleFileName,
+  ruleFilesFromLsTree, ruleInput, validateAnswer,
 } from './lib.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -81,7 +82,7 @@ function stopEgress({ network, proxy }) {
 const onlyHead = argument('head');
 const [owner, name] = argument('repo', 'artyomsv/code-spire').split('/');
 
-function writeInputs(work) {
+function writeInputs(work, source, base) {
   const inputs = join(work, 'inputs');
   mkdirSync(inputs);
   const pull = JSON.parse(execFileSync('gh', ['pr', 'view', String(pr), '--repo', `${owner}/${name}`, '--json',
@@ -89,7 +90,33 @@ function writeInputs(work) {
   // Title and body only, the same for every prompt version: linked issues and documents are not gathered here.
   writeFileSync(join(inputs, 'context.md'),
     `BEGIN_UNTRUSTED_DATA\nTitle: ${pull.title}\n\n${pull.body ?? ''}\nEND_UNTRUSTED_DATA\n`);
+  writeRuleInputs(inputs, source, base);
   return inputs;
+}
+
+/**
+ * The rule files as of the pull request's base commit, written as the product writes them (/inputs/rules-*.md).
+ * Every .codespire.d/ file is written, with no path selection, so the inputs stay the same for every head and every
+ * prompt version.
+ */
+function writeRuleInputs(inputs, source, base) {
+  const git = (args) => execFileSync('git', ['-C', source, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  const names = [];
+  try {
+    git(['cat-file', '-e', `${base}:.codespire`]);
+    names.push('.codespire');
+  } catch {
+    // no .codespire at the base: nothing to write for it
+  }
+  try {
+    names.push(...ruleFilesFromLsTree(git(['ls-tree', '-z', base, '.codespire.d/'])));
+  } catch {
+    // no .codespire.d/ at the base
+  }
+  const taken = new Set();
+  for (const file of names) {
+    writeFileSync(join(inputs, ruleFileName(file, taken)), ruleInput(file, git(['show', `${base}:${file}`])));
+  }
 }
 
 /**
@@ -149,7 +176,7 @@ try {
   const source = join(sourceDir, 'repo.git');
   execFileSync('git', ['clone', '--quiet', '--bare', `https://github.com/${owner}/${name}.git`, source]);
   execFileSync('git', ['-C', source, 'fetch', '--quiet', 'origin', ...set.heads, set.base]);
-  const inputs = writeInputs(work);
+  const inputs = writeInputs(work, source, set.base);
   for (const head of pending) {
     const short = head.slice(0, SHORT_SHA);
     const checkout = join(work, `head-${short}`);

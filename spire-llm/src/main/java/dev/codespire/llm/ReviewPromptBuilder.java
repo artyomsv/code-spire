@@ -8,6 +8,7 @@ import dev.codespire.contract.llm.PromptTemplate;
 import dev.codespire.contract.llm.TemplateWithAdditions;
 import dev.codespire.contract.review.ContextItem;
 import dev.codespire.contract.review.PriorFinding;
+import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.scm.PullRequest;
 import dev.codespire.contract.scm.FilePatch;
 
@@ -45,11 +46,18 @@ public final class ReviewPromptBuilder {
      * @param clippedInputs the fenced inputs cut to their budget ({@code diff} whenever a file was omitted)
      * @param size          whether more diff was sent than today's fixed budget allowed, so a timeout must not re-send it
      */
-    public record Built(Prompt prompt, List<String> omittedFiles, Set<String> clippedInputs, PromptSize size) {
+    public record Built(Prompt prompt, List<String> omittedFiles, Set<String> clippedInputs, PromptSize size,
+                        List<String> ruleNotes) {
 
         public Built {
             omittedFiles = List.copyOf(omittedFiles);
             clippedInputs = Collections.unmodifiableSet(new LinkedHashSet<>(clippedInputs));
+            ruleNotes = ruleNotes == null ? List.of() : List.copyOf(ruleNotes);
+        }
+
+        /** Without rule notes: a review with no rule file to name. */
+        public Built(Prompt prompt, List<String> omittedFiles, Set<String> clippedInputs, PromptSize size) {
+            this(prompt, omittedFiles, clippedInputs, size, List.of());
         }
 
         /** Whether any fenced input was clipped (the diff, the context, the prior findings). */
@@ -99,6 +107,10 @@ public final class ReviewPromptBuilder {
         values.put("code_context", renderContext(input.context(), true));
         values.put("prior_findings", renderAlreadyReported(input.alreadyReported()));
         Map<String, Integer> background = InputBudgets.forWindow(PromptKind.REVIEW, limits);
+        // Fitted here, whole files only, so the renderer never clips a rule mid-file (increment 4a).
+        RuleSelection rules = RuleSelection.byFile(input.context(),
+                InputBudgets.budgetFor(PromptKind.REVIEW, ReviewResult.RULES_INPUT, background));
+        values.put(ReviewResult.RULES_INPUT, rules.text());
         int budget = DiffBudget.forTemplate(review, values, limits);
         DiffSelection selection = DiffSelection.byFile(input.patches(), budget);
         values.put(DiffBudget.DIFF, selection.text());
@@ -108,8 +120,11 @@ public final class ReviewPromptBuilder {
         if (!selection.omittedFiles().isEmpty()) {
             clipped.add(DiffBudget.DIFF);
         }
+        if (rules.cut()) {
+            clipped.add(ReviewResult.RULES_INPUT);
+        }
         return new Built(rendered.prompt(), selection.omittedFiles(), clipped,
-                DiffBudget.sizeOf(selection.text(), budget, PromptKind.REVIEW));
+                DiffBudget.sizeOf(selection.text(), budget, PromptKind.REVIEW), rules.notes());
     }
 
     /**
@@ -120,6 +135,9 @@ public final class ReviewPromptBuilder {
     static String renderContext(List<ContextItem> context, boolean codeSnippets) {
         StringBuilder out = new StringBuilder();
         for (ContextItem item : context) {
+            if (ContextItem.ruleKind(item)) {
+                continue; // the rules have their own slot, {{rules}}, and their own budget (increment 4a)
+            }
             boolean isCodeSnippet = ContextItem.CODE_SNIPPET.equals(item.kind());
             if (isCodeSnippet != codeSnippets) {
                 continue;

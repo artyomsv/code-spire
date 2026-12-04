@@ -69,6 +69,18 @@ public interface DiffSource {
     }
 
     /**
+     * The files directly inside a folder at a BRANCH tip, as repository-relative paths, for the same reason and with
+     * the same target-branch rule as {@link #fetchTextFileOnBranch}: it lists {@code .codespire.d/} (review quality
+     * increment 4a). Subfolders are left out, never walked.
+     *
+     * @return the file paths; empty when the folder does not exist, is a file, or the provider cannot list one — no
+     *         rule folder is the normal case, so implementations swallow 404 rather than raising
+     */
+    default List<String> listFilesOnBranch(RepoRef repo, String branch, String folder) {
+        return List.of();
+    }
+
+    /**
      * Every human-readable comment on the pull request with its author's stable id (step 8b), read only for an
      * untrusted pull request so links can be kept from people with push access. Empty by default: a provider that
      * cannot list comments contributes no comment links, which is the safe answer (Bitbucket forks are refused

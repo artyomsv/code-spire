@@ -3,6 +3,7 @@ package dev.codespire.contract.review;
 import dev.codespire.contract.port.ScmType;
 import dev.codespire.contract.scm.RepoRef;
 
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -30,6 +31,10 @@ import java.util.Set;
  * code context provider works from a different vocabulary (file paths and symbols, not issue keys or
  * page links) and at a different volume, and {@code references} is deliberately recall-favouring in a
  * way that would flood a code-context provider fed tens to hundreds of identifiers per diff.
+ *
+ * <p>{@code ruleFiles} is {@code .codespire} plus the selected {@code .codespire.d/} files, already read from the
+ * target branch (review quality increment 4a). Empty for a request built before it existed; then
+ * {@link RuleFile#orLegacy} reads {@code repoRules}.
  */
 public record ContextRequest(String reviewId,
                              RepoRef repo,
@@ -39,12 +44,39 @@ public record ContextRequest(String reviewId,
                              Set<String> expectedSources,
                              ScmType scmType,
                              String repoRules,
-                             CodeReferences codeReferences) {
+                             CodeReferences codeReferences,
+                             List<RuleFile> ruleFiles) {
 
     public ContextRequest {
         references = references == null ? null : Set.copyOf(references);
         expectedSources = expectedSources == null ? null : Set.copyOf(expectedSources);
         codeReferences = codeReferences == null ? CodeReferences.empty() : codeReferences;
+        ruleFiles = ruleFiles == null ? List.of() : List.copyOf(ruleFiles);
+    }
+
+    // Without rule files — every construction site before increment 4a and any replayed record.
+    public ContextRequest(String reviewId,
+                          RepoRef repo,
+                          long prId,
+                          String commit,
+                          Set<String> references,
+                          Set<String> expectedSources,
+                          ScmType scmType,
+                          String repoRules,
+                          CodeReferences codeReferences) {
+        this(reviewId, repo, prId, commit, references, expectedSources, scmType, repoRules, codeReferences,
+                List.of());
+    }
+
+    /** This request with the given rule files; every other component is carried over. */
+    public ContextRequest withRuleFiles(List<RuleFile> files) {
+        return new ContextRequest(reviewId, repo, prId, commit, references, expectedSources, scmType, repoRules,
+                codeReferences, files);
+    }
+
+    /** The rule files, or {@code repoRules} as {@code .codespire} for a request written before they existed. */
+    public List<RuleFile> rules() {
+        return RuleFile.orLegacy(ruleFiles, repoRules);
     }
 
     // Without code references — every existing construction site and any replayed record.

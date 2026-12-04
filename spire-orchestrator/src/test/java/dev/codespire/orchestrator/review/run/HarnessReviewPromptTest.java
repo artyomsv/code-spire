@@ -38,8 +38,13 @@ class HarnessReviewPromptTest {
         assertTrue(prompt.contains(HEAD), "the head commit the checkout holds");
         assertTrue(prompt.contains("refs/spire-base/TEST-main"), "the target branch's ref in the checkout");
         assertTrue(prompt.contains("git diff $(git merge-base refs/spire-base/TEST-main HEAD) HEAD"), prompt);
-        assertTrue(prompt.contains("git show refs/spire-base/TEST-main:.codespire"),
-                "rules are read from the target branch, never from the change under review");
+        assertTrue(prompt.contains("/inputs/rules-*.md"),
+                "the rules come from Code Spire, which read them from the target branch (increment 4a)");
+        assertFalse(prompt.contains(":.codespire"),
+                "the agent no longer reads the rules itself: only Code Spire's delivery separates the target "
+                        + "branch's files from the change's");
+        assertFalse(prompt.contains("CLAUDE.md") || prompt.contains("AGENTS.md"),
+                "status documents are not rules (design §2)");
     }
 
     /** The same findings contract the API review's answer is parsed against, so FindingsParser reads it unchanged. */

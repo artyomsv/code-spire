@@ -29,6 +29,7 @@ public final class ClippedInputs {
             case "context" -> "the linked issues and documents (the model read only their start)";
             case "code_context" -> "the definitions of the code this change uses (the model saw fewer of them)";
             case "prior_findings" -> "the list of earlier findings (an earlier finding may be raised again)";
+            case "rules" -> "some of the repository rule files (the model did not apply the ones left out)";
             default -> "the " + input.replace('_', ' ');
         };
     }

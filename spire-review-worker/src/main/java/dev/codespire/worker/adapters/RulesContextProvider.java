@@ -12,7 +12,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
 /**
- * Contributes a repository's own review rules — its {@code .codespire} file — as context
+ * Contributes a repository's own review rules — {@code .codespire} and its {@code .codespire.d/} files — as context
  * (EVENT-MODEL S4, {@code ContextContributed{source=RULES}}).
  *
  * <p>The reviewer otherwise sees only the diff and the ticket: what a change does and what it was
@@ -36,12 +36,6 @@ import java.util.concurrent.CompletionStage;
 public class RulesContextProvider implements ContextProvider, FirstLevelOnly {
 
     public static final String SOURCE = "RULES";
-    static final String KIND = "RULE";
-    /** The path read from the target branch; public because {@code DiffWorker} does the reading. */
-    public static final String FILE = ".codespire";
-
-    /** One repo's conventions, not its documentation — a cap keeps rules from crowding out the diff. */
-    static final int MAX_CHARS = 8_000;
 
     @Override
     public String source() {
@@ -50,9 +44,15 @@ public class RulesContextProvider implements ContextProvider, FirstLevelOnly {
 
     @Override
     public boolean supports(ContextRequest request) {
-        return request.repoRules() != null && !request.repoRules().isBlank();
+        return !request.rules().isEmpty();
     }
 
+    /**
+     * One item per rule file, in the order the diff worker chose (the budget order): a delivered file as
+     * {@link ContextItem#RULE} with its name as the title, a file that was not delivered as
+     * {@link ContextItem#RULE_NOT_DELIVERED} with the reason as the body. No clip here: the review budgets the rules
+     * itself and cuts at file boundaries (review quality increment 4a).
+     */
     @Override
     public CompletionStage<ContextContribution> contribute(ContextRequest request) {
         if (!supports(request)) {
@@ -60,17 +60,11 @@ public class RulesContextProvider implements ContextProvider, FirstLevelOnly {
             return CompletableFuture.completedFuture(
                     new ContextContribution(SOURCE, ContribStatus.EMPTY, List.of(), 0));
         }
-        ContextItem item = new ContextItem(KIND, FILE + " — repository review rules",
-                clip(request.repoRules().strip()), null);
-        return CompletableFuture.completedFuture(
-                new ContextContribution(SOURCE, ContribStatus.OK, List.of(item), 0));
-    }
-
-    /**
-     * Truncates rather than dropping: half a rules file still carries its first and most important
-     * conventions, whereas discarding it silently would look identical to a repository having none.
-     */
-    private static String clip(String rules) {
-        return rules.length() <= MAX_CHARS ? rules : rules.substring(0, MAX_CHARS) + "…";
+        List<ContextItem> items = request.rules().stream()
+                .map(file -> file.delivered()
+                        ? new ContextItem(ContextItem.RULE, file.name(), file.text().strip(), null)
+                        : new ContextItem(ContextItem.RULE_NOT_DELIVERED, file.name(), file.note(), null))
+                .toList();
+        return CompletableFuture.completedFuture(new ContextContribution(SOURCE, ContribStatus.OK, items, 0));
     }
 }

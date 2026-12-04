@@ -15,6 +15,7 @@ import dev.codespire.diff.UnifiedDiffParser;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -108,7 +109,7 @@ public class GitHubDiffSource implements DiffSource, IdentitySource {
     @Override
     public String fetchTextFileOnBranch(RepoRef repo, String branch, String path) {
         try {
-            return client.getRaw("/repos/" + repo.full() + "/contents/" + path
+            return client.getRaw("/repos/" + repo.full() + "/contents/" + encodedPath(path)
                     + "?ref=" + URLEncoder.encode(branch, StandardCharsets.UTF_8));
         } catch (GitHubApiException e) {
             if (e.isNotFound()) {
@@ -116,6 +117,51 @@ public class GitHubDiffSource implements DiffSource, IdentitySource {
             }
             throw e;
         }
+    }
+
+    /**
+     * {@code GET /repos/{owner}/{repo}/contents/{folder}?ref={branch}}: a JSON array of the folder's entries, at most
+     * 1,000, unpaged. A 404 (no folder) and a non-array answer (the path is a file) are no files; subfolders, links
+     * and submodules are left out.
+     */
+    @Override
+    public List<String> listFilesOnBranch(RepoRef repo, String branch, String folder) {
+        JsonNode entries;
+        try {
+            entries = client.getJson("/repos/" + repo.full() + "/contents/" + encodedPath(folder)
+                    + "?ref=" + URLEncoder.encode(branch, StandardCharsets.UTF_8));
+        } catch (GitHubApiException e) {
+            if (e.isNotFound()) {
+                return List.of();
+            }
+            throw e;
+        }
+        if (entries == null || !entries.isArray()) {
+            return List.of();
+        }
+        List<String> files = new ArrayList<>();
+        for (JsonNode entry : entries) {
+            if ("file".equals(entry.path("type").asText()) && !entry.path("path").asText().isEmpty()) {
+                files.add(entry.path("path").asText());
+            }
+        }
+        return files;
+    }
+
+    /**
+     * A repository path as URL path data: each segment percent-encoded, the separators kept. A path is the target
+     * tree's own text (a listed rule file's name), so a {@code ?}, {@code #} or {@code &} in it must never reach the
+     * query: unencoded, a name like {@code a.md?ref=other} would read another branch.
+     */
+    static String encodedPath(String path) {
+        StringBuilder out = new StringBuilder();
+        for (String segment : path.split("/", -1)) {
+            if (!out.isEmpty()) {
+                out.append('/');
+            }
+            out.append(URLEncoder.encode(segment, StandardCharsets.UTF_8).replace("+", "%20"));
+        }
+        return out.toString();
     }
 
     private String prPath(RepoRef repo, long prId) {

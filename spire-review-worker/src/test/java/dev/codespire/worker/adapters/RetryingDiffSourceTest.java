@@ -210,6 +210,15 @@ class RetryingDiffSourceTest {
         assertEquals(1, slept.size());
     }
 
+    @Test
+    void folderListingDelegationPreservesCoordinatesResultAndRetry() {
+        FailingDiffSource delegate = new FailingDiffSource(1, 503);
+        assertEquals(List.of(".codespire.d/TEST-java.md"),
+                source(delegate).listFilesOnBranch(REPO, "TEST-main", ".codespire.d"));
+        assertEquals(2, delegate.calls);
+        assertEquals(1, slept.size());
+    }
+
     /** A fresh breaker per test, so one test's failures cannot open a circuit for the next. */
     private RetryingDiffSource source(DiffSource delegate) {
         // fixed seed: jitter is not the subject
@@ -264,6 +273,14 @@ class RetryingDiffSourceTest {
         @Override
         public List<dev.codespire.contract.scm.PullRequestComment> fetchPullRequestComments(RepoRef repo, long prId) {
             return guard(() -> List.of(new dev.codespire.contract.scm.PullRequestComment(null, "TEST-1")));
+        }
+
+        @Override
+        public List<String> listFilesOnBranch(RepoRef repo, String branch, String folder) {
+            assertEquals(REPO, repo);
+            assertEquals("TEST-main", branch);
+            assertEquals(".codespire.d", folder);
+            return guard(() -> List.of(".codespire.d/TEST-java.md"));
         }
 
         private <T> T guard(java.util.function.Supplier<T> success) {

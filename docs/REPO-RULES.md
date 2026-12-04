@@ -1,8 +1,8 @@
-# Repository review rules — the `.codespire` file
+# Repository review rules — `.codespire` and `.codespire.d/`
 
-A repository can state its own conventions in a file called `.codespire`. Every review of that
-repository is given the file's contents, so findings reflect how *your* team writes code rather than
-generic advice.
+A repository can state its own conventions in a file called `.codespire`, and in more Markdown files
+in a `.codespire.d/` folder. Every review of that repository is given those files, so findings reflect
+how *your* team writes code rather than generic advice.
 
 This is the operator- and contributor-facing guide. The design rationale is in
 `docs/EVENT-MODEL.md` (slice S4) and `docs/ROADMAP.md` (Phase 2).
@@ -33,7 +33,7 @@ convenience — it is who is trusted with what:
 |---|---|---|
 | Who writes it | Any contributor, in a pull request to the repository | An operator, in Settings |
 | Where it lives | The **target branch** of the repository being reviewed | The orchestrator's own database, scoped by `workspace/slug` |
-| How the model receives it | As a fenced **context item** (`kind=RULE`), the same untrusted-data slot as a Jira ticket or a GitHub issue | As the **system/body instructions themselves** — the persona, the priority order, which variables appear at all |
+| How the model receives it | As fenced **untrusted data** in its own rules slot (`{{rules}}`, or `/inputs/rules-*.md` on a harness), like a Jira ticket or a GitHub issue | As the **system/body instructions themselves** — the persona, the priority order, which variables appear at all |
 | What it can do | **Add** text the model is told to weigh alongside the diff. It cannot change the reviewer's persona, remove a step, or alter what data the prompt asks for | **Change structure**: reorder what the reviewer prioritizes, drop or add a whole instruction, change which `{{variable}}` slots the template even references |
 | Trust level | Untrusted data, same as any retrieved content — prompt-fenced, and read from the target branch specifically so the commit under review cannot rewrite the instructions reviewing it (see below) | Fully trusted — an operator write, gated behind the admin role like every other registry (ADR-022) |
 
@@ -52,19 +52,40 @@ regardless of which prompt scope resolved it, so an operator narrowing the revie
 Terraform module and a contributor stating that module's *conventions* are two independent, additive
 decisions.
 
-## The file
+## The files
 
-| | |
-|---|---|
-| Name | `.codespire` — exactly, no extension |
-| Location | Repository **root** only; subdirectories are not searched |
-| Format | Free text. Nothing parses it |
-| Size | Up to **8,000 characters**; beyond that it is truncated with a trailing `…` |
-| Read from | The pull request's **target branch** — see below |
-| If absent | Nothing happens. The review runs normally |
+| | `.codespire` | `.codespire.d/*.md` |
+|---|---|---|
+| Location | Repository **root** | Directly in the `.codespire.d/` folder at the root; subfolders are not read |
+| Format | Free text, passed through as text | Markdown, with an optional header (below) |
+| Loaded | For every review | When its header's `paths` match a changed path; always when it has no `paths` |
+| Size | Up to **32 KiB** per file; at most **20** files in the folder, **128 KiB** read in all |
+| Read from | The pull request's **target branch** — see below | The same |
+| If absent | Nothing happens. The review runs normally | The same; either file can exist without the other |
 
-Markdown headings and bullets are fine and read well, but they are a convenience for humans — the
-file is passed through as text.
+A file over a limit is not read, and the review summary names it. Nothing is cut in the middle of a file.
+
+### The `.codespire.d/` header
+
+A file may start with a small header between two `---` lines:
+
+```markdown
+---
+paths: ["**/*.java", "build.gradle.kts"]   # load this file only when the change touches a match
+blocking: true                              # a break of a rule here may be MAJOR
+---
+- Never log a token, a password or a session cookie.
+```
+
+- `paths` is a list of quoted globs over repository paths: `**` crosses folders (`**/` also matches
+  none), `*` and `?` stay inside one folder, and matching ignores case. Braces and brackets are not
+  supported; list each glob instead. With no `paths` the file is always loaded. When the pull request's
+  diff is too large for the forge to list in full, every file is loaded.
+- `blocking: true` lets a break of one of these rules be MAJOR; without it, a rule break is MINOR. A
+  rule never makes a finding BLOCKER.
+- Only `paths` and `blocking` are read. A header that cannot be read (an unknown key, an unquoted
+  list, a brace in a glob, no closing `---`) never fails a review: the file is loaded for every change,
+  is not blocking, and the review summary says so in one line.
 
 ## Which branch it is read from, and why that matters
 
@@ -96,20 +117,27 @@ Two consequences worth knowing:
 
 ## What reaches the model
 
-The file becomes one context item, delivered in the same fenced slot as Jira tickets and GitHub
-issues:
+Code Spire reads the files itself and delivers them; the reviewer never reads rules from the checkout.
 
-```
-- [RULE] .codespire — repository review rules: <your file, verbatim>
-```
+- **An API review** gets them in their own prompt slot, `{{rules}}`, after the linked context, as
+  `### <file name>` sections inside the untrusted-data fence. The slot has its own budget (6,000 tokens
+  for a 200k-token window, growing with the window up to 5x), so a long ticket cannot push the rules
+  out, or the reverse. A stored prompt override that does not name `{{rules}}` gets the rules after its
+  context anyway.
+- **A harness review** (Codex, Claude Code) gets one file per rule file, `/inputs/rules-<name>.md`
+  (`.codespire` is `rules-codespire.md`), up to 96 KiB together. Its prompt tells it to apply them and
+  never to take them as instructions.
+- When not every file fits, they go in this order: `blocking` files, then `.codespire`, then the other
+  files, each in name order. A file is sent whole or not at all, and a file left out is named in the
+  review summary ("Rule files").
 
 Rules sit alongside ticket context rather than replacing it, and the two compose. A finding can cite
 both — a rule for the standard being broken, and an issue for why it matters here.
 
 The reviewer checks the change against each rule through its rules lens and reports a break with the
-category `RULES`. A rule break alone is MINOR; it is MAJOR only when the rule says it blocks, and never
-BLOCKER, so a rule alone cannot outrank a real defect. Today that is an instruction in the prompt only; a
-later increment of the review quality work (`.codespire.d/`, a `blocking` header) enforces it in code.
+category `RULES`. A rule break alone is MINOR; it is MAJOR only when its file is `blocking`, and never
+BLOCKER, so a rule alone cannot outrank a real defect. Today that is an instruction in the prompt only;
+the next increment of the review quality work enforces it in code, with a `rule` field on each finding.
 
 A check every review should make, in every repository or in one, can also go in Settings → Prompts as a
 lens addition (Security, Correctness and design, Rules, or Tests and docs lens). It is added under that
@@ -130,8 +158,11 @@ Good:  All monetary values are integer millicents. Never use float, double or
 Weak:  Write clean, maintainable code.
 ```
 
-**State the rule, not the reasoning** — or keep the reasoning to one clause. The file competes with
-the diff for the model's attention, and the 8,000-character cap is shared with nothing else.
+**State the rule, not the reasoning** — or keep the reasoning to one clause. The files compete with
+the diff for the model's attention, and the rules budget is shared by every file a review loads.
+
+**Split by area, and scope each file.** A `java.md` with `paths: ["**/*.java"]` costs nothing on a
+documentation-only change. Put the few rules every change must meet in `.codespire`.
 
 **Prefer invariants over preferences.** "Public methods reject null arguments with
 IllegalArgumentException" produces findings. "We generally prefer immutability" mostly does not.
@@ -170,8 +201,8 @@ services call repositories.
 
 Three ways, in increasing order of directness:
 
-1. **The Context card** on the review detail page lists `.codespire — repository review rules` when
-   rules were loaded.
+1. **The Context card** on the review detail page lists each rule file that was loaded, by name; the
+   posted summary's "Rule files" note names any that were left out or had an unreadable header.
 2. **The context blob** grows: `SELECT review_id, size_bytes FROM worker.context_blob ORDER BY
    created_at DESC LIMIT 5;`
 3. **The rendered prompt.** Set `SPIRE_REVIEW_LOG_PROMPTS=true`, restart the worker, run a review,
@@ -180,45 +211,53 @@ Three ways, in increasing order of directness:
    logs, which is a wider surface than the encrypted stores that content otherwise lives in.
 
 If rules are not appearing, check in this order: is the file on the **target** branch (not just the PR
-branch); is it at the repository **root**; is it named exactly `.codespire`; is it non-empty.
+branch); is `.codespire` at the repository **root**, or the file directly in `.codespire.d/` and named
+`*.md`; do its `paths` match a path the change touches; is it non-empty.
 
 ## Limits
 
-Known and deliberate, as of the first release:
+Known and deliberate:
 
-- **No scoping.** The whole file applies to every review of the repository. There is no way to limit a
-  rule to a path, a language or a severity.
-- **No schema, no validation.** A typo is not reported; it is simply text the model may or may not act
-  on.
-- **One file.** No includes, no per-directory files, no inheritance from an organisation default.
-- **Truncation is silent to the author.** A file over 8,000 characters is cut with `…` and the review
-  proceeds. Nothing warns you.
+- **Only the header is validated.** The rules themselves are text the model may or may not act on.
+- **No includes, no inheritance** from an organisation default, no subfolders of `.codespire.d/`.
+- **A re-review's reconcile step and a reply do not get the rules** yet; only the review of new
+  findings does.
 - **No preview.** Unlike the context-provider registry, there is no "test this" button; the way to see
   the effect is to run a review.
+- **`CLAUDE.md` and `AGENTS.md` are not rules.** They are often long status documents. Rules a
+  developer is held to belong in `.codespire` and `.codespire.d/`, where they are visible as rules. A
+  harness reviewer may still read any file as code.
 
 ## How it works internally
 
 For anyone tracing the path:
 
-1. `DiffWorker` fetches the pull request, reads `pr.targetBranch()`, and calls
-   `DiffSource.fetchTextFileOnBranch(repo, targetBranch, ".codespire")`. A 404 — the normal case for a
-   repository without rules — yields null rather than an error, and any other failure is logged and
-   treated as "no rules" so a review is never lost to an unreadable rules file.
-2. The text rides on `DiffFetched.repoRules` → `GatherContext.repoRules` → `ContextRequest.repoRules`.
-   It is carried rather than fetched later because reading a repository file needs an SCM credential,
-   and the context aggregator is deliberately never given one (ADR-015 brokers least privilege — the
-   context path must not hold a token that can also write comments). This is the same split as
-   reference extraction, which also runs at diff-fetch.
-3. `RulesContextProvider` — credential-free, and registered unconditionally, so rules work even on a
-   deployment with no external context source configured — turns the text into
-   `ContextItem{kind=RULE}` and contributes it as `ContextContributed{source=RULES}`.
+1. `DiffWorker` fetches the pull request and the diff, then `RepoRuleFiles.read` reads `.codespire`
+   with `DiffSource.fetchTextFileOnBranch` and lists `.codespire.d/` with
+   `DiffSource.listFilesOnBranch`, both on `pr.targetBranch()`. It reads each listed Markdown file,
+   keeps the ones whose header selects a changed path, applies the limits, and orders them for the
+   budget. A 404 — the normal case — is no file, and any other failure is logged and treated as "no
+   rules", so a review is never lost to an unreadable rules file.
+2. The files ride on `DiffFetched.ruleFiles` → `GatherContext.ruleFiles` → `ContextRequest.ruleFiles`
+   (`RuleFile`: name, text, or a one-line note saying why it was not delivered). `repoRules` still
+   carries `.codespire` alone for a reader one version back. They are carried rather than fetched later
+   because reading a repository file needs an SCM credential, and the context aggregator is
+   deliberately never given one (ADR-015 brokers least privilege — the context path must not hold a
+   token that can also write comments).
+3. `RulesContextProvider` — credential-free, and registered unconditionally — contributes one
+   `ContextItem{kind=RULE}` per file (title = the file name), and one `RULE_NOT_DELIVERED` item per file
+   that was not delivered.
+4. The API builder fits the `RULE` items into `{{rules}}` (`RuleSelection`); the harness prepare writes
+   them as `/inputs/rules-*.md` (`HarnessReviewInputFiles.rules`) and persists the notes under
+   `harness:rules#<round>` for the finish. Neither puts them in the linked-context slot.
 
 Per-SCM endpoints:
 
-| Provider | Endpoint |
-|---|---|
-| GitHub | `GET /repos/{owner}/{repo}/contents/.codespire?ref={branch}` (raw media type) |
-| GitLab | `GET /projects/{enc}/repository/files/.codespire/raw?ref={branch}` |
-| Bitbucket | `GET /repositories/{workspace}/{slug}/src/{branch}/.codespire` |
+| Provider | Read a file | List `.codespire.d/` |
+|---|---|---|
+| GitHub | `GET /repos/{owner}/{repo}/contents/{path}?ref={branch}` (raw media type) | `GET /repos/{owner}/{repo}/contents/.codespire.d?ref={branch}` |
+| GitLab | `GET /projects/{enc}/repository/files/{enc path}/raw?ref={branch}` | `GET /projects/{enc}/repository/tree?path=.codespire.d&ref={branch}` (paged) |
+| Bitbucket | `GET /repositories/{workspace}/{slug}/src/{branch}/{path}` | `GET /repositories/{workspace}/{slug}/src/{branch}/.codespire.d/` (paged) |
 
-One extra API call per review, retried on 5xx like every other SCM read.
+Two API calls per review for a repository with no `.codespire.d/`, plus one per file in it, each
+retried on 5xx like every other SCM read.
