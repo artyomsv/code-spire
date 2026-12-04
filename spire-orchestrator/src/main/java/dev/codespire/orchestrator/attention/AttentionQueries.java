@@ -236,7 +236,6 @@ public class AttentionQueries {
                    AND updated_at < now() - make_interval(mins => ? + CASE lower(status)
                        WHEN 'waiting_for_checks' THEN %d ELSE 0 END)
                    AND (attention_ack_at IS NULL OR updated_at > attention_ack_at)
-                   AND (run_deadline_at IS NULL OR run_deadline_at < now())
                  ORDER BY updated_at DESC, review_id
                 """.formatted(CHECKS_WAIT_MARGIN), stuckMinutes, "REVIEW_STUCK",
                 "This review has not progressed for over " + stuckMinutes

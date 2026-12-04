@@ -242,7 +242,6 @@ public class ResultSaga {
                 }
                 projection.appendEvent(e.reviewId(), "result", "DiffFetched", e.changedFiles() + " files");
                 // Kept for the harness launch, which scales the run's wall clock with it (review quality 6c).
-                projection.setDiffSize(e.reviewId(), e.commit(), e.sizeBytes(), e.truncated());
                 projection.updateStage(e.reviewId(), ReviewProjection.STAGE_CONTEXT);
                 // Pack every enabled context credential (Jira + Confluence) — null when none is configured,
                 // in which case the worker assembles an empty context (the review still runs).
