@@ -200,7 +200,9 @@ public class HarnessReviewWorker {
                     List.of());
         }
         ReviewResult parsed = rules.applied(command,
-                FindingsParser.parse(new Completion(command.answerText(), command.usage(), false)));
+                FindingsParser.parse(new Completion(command.answerText(), command.usage(), false)))
+                // The agent's own count of the findings its last step removed (review quality increment 7b).
+                .withVerifyDropped(FindingsParser.verifyDropped(command.answerText()));
         HarnessScope scope = new HarnessScope(idempotency, scm);
         if (command.kind() != ReviewRunBinding.Kind.RECONCILE) {
             return outcome(command, scope.bound(command, parsed), List.of());

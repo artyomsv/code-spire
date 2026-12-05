@@ -290,4 +290,27 @@ class FindingsParserTest {
                 """, USAGE, false));
         assertFalse(result.degraded());
     }
+
+    /** Review quality 7b: the harness answer's own count of the findings its self-check removed. */
+    @Test
+    void theSelfCheckCountIsRead() {
+        assertEquals(2, FindingsParser.verifyDropped("""
+                { "summary": "TEST", "findings": [], "verifyDropped": 2 }"""));
+        assertEquals(3, FindingsParser.verifyDropped("""
+                { "summary": "TEST", "findings": [], "verifyDropped": "3" }"""));
+    }
+
+    @Test
+    void aMissingOrUnusableSelfCheckCountIsZero() {
+        assertEquals(0, FindingsParser.verifyDropped("""
+                { "summary": "TEST", "findings": [] }"""));
+        assertEquals(0, FindingsParser.verifyDropped("""
+                { "summary": "TEST", "findings": [], "verifyDropped": -4 }"""));
+        assertEquals(0, FindingsParser.verifyDropped("""
+                { "summary": "TEST", "findings": [], "verifyDropped": 1.5 }"""));
+        assertEquals(0, FindingsParser.verifyDropped("""
+                { "summary": "TEST", "findings": [], "verifyDropped": "several" }"""));
+        assertEquals(0, FindingsParser.verifyDropped("TEST not json"));
+        assertEquals(0, FindingsParser.verifyDropped(null));
+    }
 }

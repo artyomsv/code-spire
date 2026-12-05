@@ -130,6 +130,27 @@ class HarnessRulesTest {
         assertEquals(1, result.unprovenDropped());
     }
 
+    /** The agent's own count of the findings its self-check removed reaches the result (7b). */
+    @Test
+    void theFinishCarriesTheSelfCheckCount() {
+        String answer = answer(rule("MINOR", "CORRECTNESS", null), "");
+        String counted = answer.substring(0, answer.length() - 1) + ",\"verifyDropped\":2}";
+
+        fx.worker.finish(finish(ReviewRunBinding.Kind.REVIEW, counted));
+
+        ReviewResult result = fx.last(HarnessReviewGenerated.class).result();
+        assertEquals(2, result.verifyDropped());
+        assertEquals(List.of("TEST"), result.findings().stream().map(Finding::message).toList());
+    }
+
+    /** An answer that gives no count reads as nothing removed. */
+    @Test
+    void aFinishWithNoSelfCheckCountRemovedNothing() {
+        fx.worker.finish(finish(ReviewRunBinding.Kind.REVIEW, answer(rule("MINOR", "CORRECTNESS", null), "")));
+
+        assertEquals(0, fx.last(HarnessReviewGenerated.class).result().verifyDropped());
+    }
+
     private static String text(HarnessReviewInputs inputs, String name) {
         return inputs.files().stream().filter(f -> f.name().equals(name)).map(HarnessReviewInputs.InputFile::text)
                 .findFirst().orElse(null);

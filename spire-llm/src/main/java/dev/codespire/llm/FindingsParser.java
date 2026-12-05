@@ -66,6 +66,26 @@ public final class FindingsParser {
         return ReviewResult.degraded(summary, usage);
     }
 
+    /**
+     * How many findings the answer says its self-check removed (review quality increment 7b): the top-level
+     * {@code verifyDropped}, a whole number of zero or more. Absent, negative, fractional or unreadable is 0, so an
+     * answer that ignores the request reads as nothing removed. The count is the agent's own; nothing can check it.
+     */
+    public static int verifyDropped(String answer) {
+        JsonNode root = readLenient(answer);
+        if (root == null) {
+            return 0;
+        }
+        JsonNode count = root.path("verifyDropped");
+        if (count.isIntegralNumber() && count.canConvertToInt()) {
+            return Math.max(0, count.intValue());
+        }
+        if (count.isTextual() && count.asText("").strip().matches("\\d{1,6}")) {
+            return Integer.parseInt(count.asText().strip());
+        }
+        return 0;
+    }
+
     private static List<Finding> findings(JsonNode array) {
         List<Finding> findings = new ArrayList<>();
         if (!array.isArray()) {
