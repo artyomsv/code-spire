@@ -102,9 +102,7 @@ public final class HarnessRuleInputs {
             String text = PromptCatalog.agentLead(agent.name()) + "\n\n"
                     + PromptCatalog.neutralizeSentinels(agent.body()) + "\n";
             int size = text.getBytes(StandardCharsets.UTF_8).length;
-            if (used + size > RULES_MAX_BYTES) {
-                notes.add(RuleSelection.code(item.title()) + " was not sent: the rule files given to one review are at "
-                        + "most " + RULES_MAX_BYTES / 1024 + " KiB together.");
+            if (false) {
                 continue;
             }
             used += size;

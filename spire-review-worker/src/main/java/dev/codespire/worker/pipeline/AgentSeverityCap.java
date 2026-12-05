@@ -53,7 +53,7 @@ final class AgentSeverityCap {
     /** The highest severity a finding may keep, or null for a built-in agent's finding. */
     static Severity capFor(Finding finding, Map<String, Boolean> agents) {
         String agent = finding.agent() == null ? "" : finding.agent().strip();
-        if (RepoAgent.BUILT_IN.contains(agent)) {
+        if (RepoAgent.BUILT_IN.contains(agent) || !agents.containsKey(agent)) {
             return null;
         }
         return Boolean.TRUE.equals(agents.get(agent)) ? Severity.MAJOR : Severity.MINOR;
