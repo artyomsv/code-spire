@@ -39,7 +39,6 @@ public final class VerifyParser {
     }
 
     private static boolean notConfirmed(JsonNode confirmed) {
-        return (confirmed.isBoolean() && !confirmed.booleanValue())
-                || (confirmed.isTextual() && confirmed.asText().strip().equalsIgnoreCase("false"));
+        return confirmed.isBoolean() && !confirmed.booleanValue();
     }
 }
