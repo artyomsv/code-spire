@@ -77,7 +77,7 @@ public class VerifyPendingStore {
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement("""
                      UPDATE review_verify_pending SET winner = 'ANSWER', post = ?, deadline_at = ?
-                      WHERE review_id = ? AND commit_sha = ? AND run = ?
+                      WHERE review_id = ? AND commit_sha = ? AND run = ? AND (winner IS NULL OR winner = 'ANSWER')
                      """)) {
             ps.setString(1, write(verified));
             ps.setTimestamp(2, Timestamp.from(leaseUntil));
@@ -100,7 +100,7 @@ public class VerifyPendingStore {
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement("""
                      UPDATE review_verify_pending
-                        SET winner = COALESCE(winner, 'DEADLINE'), post = COALESCE(post, generated), deadline_at = ?::timestamptz - interval '1000 days'
+                        SET winner = COALESCE(winner, 'DEADLINE'), post = COALESCE(post, generated), deadline_at = ?
                       WHERE deadline_at <= ?
                      RETURNING review_id, run, winner, post
                      """)) {
