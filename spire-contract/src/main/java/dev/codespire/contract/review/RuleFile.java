@@ -43,7 +43,7 @@ public record RuleFile(String name, String text, String note) {
      * spec §1): it is a repository agent, never a rule, even when the rest of its header cannot be read.
      */
     public boolean agent() {
-        return false;
+        return !MAIN.equals(name) && text != null && "agent".equals(RuleFileHeader.declaredKind(text));
     }
 
     /**
