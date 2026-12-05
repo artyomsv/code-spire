@@ -275,7 +275,7 @@ public final class PromptCatalog {
         StringBuilder out = new StringBuilder();
         for (AgentPrompt agent : agents) {
             out.append(out.isEmpty() ? "" : "\n\n").append(agentLead(agent.name())).append('\n')
-                    .append(neutralizeSentinels(agent.body() == null ? "" : agent.body().strip()));
+                    .append(agent.body() == null ? "" : agent.body().strip());
         }
         return out.toString();
     }

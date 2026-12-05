@@ -35,7 +35,7 @@ final class AgentSeverityCap {
      * @return the result with every capped finding at or below its cap; the result itself when nothing was lowered
      */
     static ReviewResult apply(ReviewResult result, Map<String, Boolean> agents) {
-        if (agents.isEmpty() || result.findings() == null || result.findings().isEmpty()) {
+        if (result.findings() == null || result.findings().isEmpty()) {
             return result;
         }
         List<Finding> capped = new ArrayList<>();
