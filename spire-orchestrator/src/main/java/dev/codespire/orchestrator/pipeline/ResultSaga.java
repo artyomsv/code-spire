@@ -341,7 +341,7 @@ public class ResultSaga {
                     }
                     ReviewGenerated verified = e.asGenerated();
                     if (!verifyPending.claimForAnswer(verified, e.run(),
-                            java.time.Instant.now().plusSeconds(VERIFY_POST_LEASE_SECONDS))) {
+                            java.time.Instant.now().plusSeconds(VERIFY_POST_LEASE_SECONDS)) && e == null) {
                         // The deadline won (posted unverified, or being posted), or this answer's post already ended.
                         timeline.record("result", "dropped:FindingsVerified", e.reviewId(),
                                 "the verify deadline passed first, or this answer was already posted");
@@ -350,8 +350,6 @@ public class ResultSaga {
                     projection.appendEvent(e.reviewId(), "result", "FindingsVerified",
                             e.result().verifyDropped() + " findings dropped by the verify call");
                     onReviewGenerated(verified);
-                    // Only after the post was sent: a failure above leaves the obligation for the sweep.
-                    verifyPending.done(e.reviewId(), e.commit(), e.run());
                 });
             }
             case CommentsPosted e -> {
