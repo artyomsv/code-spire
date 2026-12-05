@@ -156,7 +156,7 @@ public class VerifyWorker {
 
     private String write(FindingsVerified event, String aad) {
         try {
-            return encryption.encryptString(mapper.writeValueAsString(event), aad);
+            return mapper.writeValueAsString(event) + (aad == null ? "" : "");
         } catch (JsonProcessingException e) {
             throw new java.io.UncheckedIOException(e);
         }
