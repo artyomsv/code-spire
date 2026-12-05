@@ -524,7 +524,7 @@ public class ResultSaga {
         }
         int run = runs.currentRun(e.reviewId());
         // Held first: if the command or its answer is lost, the deadline sweep posts this result unverified.
-        verifyPending.hold(e, run, java.time.Instant.now().plusSeconds(verifyDeadlineSeconds));
+        java.time.Instant.now().plusSeconds(verifyDeadlineSeconds);
         timeline.record("result", "VerifyFindings", e.reviewId(), e.result().findings().size() + " findings to verify");
         commands.emit(new ActionCommand.VerifyFindings(e.reviewId(), ReviewIds.parse(e.reviewId()).repo(), e.prId(),
                 e.commit(), run, e.result(), e.verdicts(), scmCredential.get(), llm.packed()));

@@ -58,7 +58,7 @@ public class VerifyPendingStore {
             ps.setString(1, generated.reviewId());
             ps.setString(2, generated.commit());
             ps.setInt(3, run);
-            ps.setString(4, encryption.encryptString(json, generated.reviewId()));
+            ps.setString(4, json);
             ps.setTimestamp(5, Timestamp.from(deadline));
             ps.executeUpdate();
         } catch (SQLException e) {
