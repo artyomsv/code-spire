@@ -22,7 +22,19 @@ final class PartialReviewNote {
     /** The note for a truncated result, then the rule file notes; empty when there is neither. */
     static String markdown(ReviewResult result) {
         return partial(result) + ruleNotes(result.ruleNotes()) + inputNotes(result.inputNotes())
-                + unproven(result.unprovenDropped());
+                + unproven(result.unprovenDropped()) + verified(result.verifyDropped());
+    }
+
+    /**
+     * How many findings the review's self-check removed because it could not confirm them against the code (review
+     * quality increment 7b). On a harness the count is the agent's own report.
+     */
+    static String verified(int dropped) {
+        if (dropped <= 0) {
+            return "";
+        }
+        return "> **Note:** the review's self-check removed " + dropped + (dropped == 1 ? " finding" : " findings")
+                + " it could not confirm against the code.\n\n";
     }
 
     /**

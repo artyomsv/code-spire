@@ -3135,6 +3135,17 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   an older worker ignores it, and a newer worker with an older orchestrator does not bound that round. Roll in any
   order.
 
+- **Review quality, increment 7b: a harness review checks its own findings (2026-12-05, Part of #391).** The harness
+  REVIEW and re-review prompts end the agent's work with a self-check: after every working rule, before the answer, it
+  reads each finding's cited lines, the code around them and their callers again, confirms the failure scenario and
+  removes what it cannot confirm. The answer gains `"verifyDropped"`, the number it removed; the finish reads it
+  (`FindingsParser.verifyDropped`, a whole number of zero or more, anything else 0) onto `ReviewResult.verifyDropped`,
+  and the posted summary says how many. The count is the agent's own report. `tools/review-eval/prompt.txt` follows.
+  The API path's verify call (its own command, charge kind and locked suffix) is 7c.
+
+  Upgrading: no migration. A result written before decodes with 0, and an older reader ignores the component. A
+  harness run launched by an older orchestrator has no self-check and gives no count. Roll in any order.
+
 - **Review quality, increment 7a: findings carry a failure scenario (2026-12-04, Part of #391).** `Finding` gains
   `scenario` (the concrete failing input or state and the wrong result; `withScenario`), the locked JSON contract asks
   for it and the parser reads it. Right after the rule cap, on both paths (`ReviewClipping`, `HarnessRules.applied`),

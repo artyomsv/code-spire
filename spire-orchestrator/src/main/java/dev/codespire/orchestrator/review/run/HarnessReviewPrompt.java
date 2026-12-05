@@ -48,6 +48,22 @@ public final class HarnessReviewPrompt {
             file.
             """;
 
+    /**
+     * The verify pass on a harness (review quality increment 7b, design §6): the last step of the same run, a check of
+     * every finding against the checkout before the answer is written. It follows every numbered rule, so a re-review's
+     * prior findings are judged before it runs.
+     */
+    private static final String SELF_CHECK = """
+            Last, before you write the answer, check every finding once more against the head commit: read its cited \
+            lines again, the code around them and their callers, and confirm that its failure scenario really \
+            happens. Remove every finding you cannot confirm.
+            """;
+
+    /** The count of the findings the self-check removed, which the posted summary states (7b). */
+    private static final String SELF_CHECK_ADDENDUM = """
+            Add one more member to that JSON object, the number of findings your last check removed (0 when none):
+              "verifyDropped": <number>""";
+
     private static final String ANSWER_SHAPE = """
             Write your answer as the whole content of the file named by $SPIRE_ARTIFACT: one JSON object and nothing \
             else, in this shape:
@@ -82,8 +98,8 @@ public final class HarnessReviewPrompt {
 
     /** A first review with the repository's lens additions under the lens bases (review quality increment 2b). */
     public static String compose(TemplateWithAdditions review, ReviewTarget target) {
-        return reviewSystem(review) + preamble(target) + ANSWER_SHAPE + lockedSuffix() + CONTRACT_MAPPING + "\n\n"
-                + LAST_LINE + "\n";
+        return reviewSystem(review) + preamble(target) + SELF_CHECK + ANSWER_SHAPE + lockedSuffix()
+                + SELF_CHECK_ADDENDUM + "\n\n" + CONTRACT_MAPPING + "\n\n" + LAST_LINE + "\n";
     }
 
     /**
@@ -96,9 +112,9 @@ public final class HarnessReviewPrompt {
 
     /** A re-review with the repository's lens additions under the lens bases. */
     public static String composeReReview(TemplateWithAdditions review, PromptTemplate reconcile, ReviewTarget target) {
-        return reviewSystem(review) + reconcile.system() + "\n\n" + preamble(target) + RE_REVIEW_RULES
-                + ANSWER_SHAPE + lockedSuffix() + VERDICTS_ADDENDUM + "\n\n" + CONTRACT_MAPPING + "\n\n" + LAST_LINE
-                + "\n";
+        return reviewSystem(review) + reconcile.system() + "\n\n" + preamble(target) + RE_REVIEW_RULES + SELF_CHECK
+                + ANSWER_SHAPE + lockedSuffix() + VERDICTS_ADDENDUM + "\n\n" + SELF_CHECK_ADDENDUM + "\n\n"
+                + CONTRACT_MAPPING + "\n\n" + LAST_LINE + "\n";
     }
 
     /** The repository's REVIEW system text, then the locked lens bases, which no override can drop. */

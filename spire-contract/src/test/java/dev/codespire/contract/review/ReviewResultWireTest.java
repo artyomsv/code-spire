@@ -47,6 +47,42 @@ class ReviewResultWireTest {
         assertEquals("TEST summary", old.summary());
     }
 
+    /** Review quality 7b: a result written before the self-check count decodes as nothing removed. */
+    @Test
+    void anOldResultDecodesWithNothingRemovedByAVerifyPass() throws Exception {
+        String legacy = """
+                {"findings":[],"summary":"TEST summary","usage":null,"truncated":false,"degraded":false,\
+                "unprovenDropped":1}""";
+
+        ReviewResult back = mapper.readValue(legacy, ReviewResult.class);
+
+        assertEquals(0, back.verifyDropped());
+        assertEquals(1, back.unprovenDropped());
+    }
+
+    @Test
+    void theVerifyCountRoundTrips() throws Exception {
+        ReviewResult current = new ReviewResult(List.of(), "TEST summary", null).withVerifyDropped(3);
+
+        assertEquals(3, mapper.readValue(mapper.writeValueAsString(current), ReviewResult.class).verifyDropped());
+    }
+
+    /** CLAUDE.md, "Adding a component to a wire record": every wither keeps the verify count (7b). */
+    @Test
+    void everyWitherKeepsTheVerifyCount() {
+        ReviewResult result = new ReviewResult(List.of(), "TEST summary", null).withVerifyDropped(2);
+
+        assertEquals(2, result.withTruncated(true).verifyDropped());
+        assertEquals(2, result.withOmittedFiles(List.of("src/TEST-A.java")).verifyDropped());
+        assertEquals(2, result.withClippedInputs(List.of("context")).verifyDropped());
+        assertEquals(2, result.withRuleNotes(List.of("TEST rule note")).verifyDropped());
+        assertEquals(2, result.withInputNotes(List.of("TEST input note")).verifyDropped());
+        assertEquals(2, result.withSummary("TEST other").verifyDropped());
+        assertEquals(2, result.withFindings(List.of()).verifyDropped());
+        assertEquals(2, result.withUnprovenDropped(List.of(), 1).verifyDropped());
+        assertEquals(1, result.withUnprovenDropped(List.of(), 1).unprovenDropped());
+    }
+
     @Test
     void omittedFilesRoundTrip() throws Exception {
         ReviewResult current = new ReviewResult(List.of(), "TEST summary", null, true, false)

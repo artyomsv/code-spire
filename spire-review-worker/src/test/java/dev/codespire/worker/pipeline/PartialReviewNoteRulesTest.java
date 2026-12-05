@@ -62,6 +62,16 @@ class PartialReviewNoteRulesTest {
                 PartialReviewNote.markdown(COMPLETE.withUnprovenDropped(List.of(), 3)));
     }
 
+    /** The findings the review's self-check removed are counted in the summary (7b). */
+    @Test
+    void selfCheckRemovalsAreCounted() {
+        assertEquals("", PartialReviewNote.verified(0));
+        assertEquals("> **Note:** the review's self-check removed 1 finding it could not confirm against the code.\n\n",
+                PartialReviewNote.verified(1));
+        assertEquals("> **Note:** the review's self-check removed 4 findings it could not confirm against the code."
+                + "\n\n", PartialReviewNote.markdown(COMPLETE.withVerifyDropped(4)));
+    }
+
     @Test
     void manyNotesAreCappedWithACount() {
         List<String> notes = new ArrayList<>();
