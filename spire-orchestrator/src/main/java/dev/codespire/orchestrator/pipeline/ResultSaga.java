@@ -554,7 +554,7 @@ public class ResultSaga {
             }
             switch (due.winner()) {
                 case DEADLINE -> postUnverified(post, "the verify call did not answer in time", "verify deadline passed");
-                case ANSWER -> postUnverified(post, "the verify call did not answer in time", "x");
+                case ANSWER -> onReviewGenerated(post);
             }
         });
     }
