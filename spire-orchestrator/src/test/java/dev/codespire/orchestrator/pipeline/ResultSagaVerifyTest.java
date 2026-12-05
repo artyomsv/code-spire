@@ -347,6 +347,33 @@ class ResultSagaVerifyTest {
         assertEquals(0, pending.size());
     }
 
+    /** The deadline won, but its post failed to send: the row stays, and the next sweep after the lease posts it. */
+    @Test
+    void aDeadlinePostThatFailsToSendIsPostedAgain() {
+        ResultSaga saga = saga();
+        saga.on(generated(finding(Severity.MAJOR)));
+        boolean[] failed = {false};
+        saga.commands = new CommandsEmitter() {
+            @Override
+            public void emit(ActionCommand command) {
+                if (command instanceof ActionCommand.PostComments && !failed[0]) {
+                    failed[0] = true;
+                    throw new IllegalStateException("TEST-broker-down");
+                }
+                emitted.add(command);
+            }
+        };
+
+        sweeper(saga).sweep(LATE);
+        assertEquals(0, posts(), emitted.toString());
+        assertEquals(1, pending.size(), "the obligation stays after a failed send");
+
+        sweeper(saga).sweep(LATE.plusSeconds(ResultSaga.VERIFY_POST_LEASE_SECONDS + 1));
+
+        assertEquals(1, posts(), emitted.toString());
+        assertEquals(0, pending.size());
+    }
+
     /** The deadline claimed first; an answer arriving before its post is not posted, and the sweep posts once. */
     @Test
     void anAnswerAfterTheDeadlineClaimedIsNotPosted() {
