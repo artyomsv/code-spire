@@ -39,6 +39,7 @@ public class VerifyDeadlineSweeper {
         for (VerifyPendingStore.Due due : pending.claimDue(now, now.plusSeconds(ResultSaga.VERIFY_POST_LEASE_SECONDS))) {
             String reviewId = due.post().reviewId();
             try {
+                pending.done(reviewId, due.post().commit(), due.run());
                 rounds.holding(reviewId, () -> {
                     saga.acceptVerifyPost(due);
                     return true;
