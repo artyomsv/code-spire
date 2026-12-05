@@ -333,7 +333,7 @@ public class ResultSaga {
                         timeline.record("result", "dropped:FindingsVerified", e.reviewId(), "an earlier run's answer");
                         return;
                     }
-                    if (!verifyPending.release(e.reviewId(), e.commit(), e.run()) && e == null) {
+                    if (!verifyPending.release(e.reviewId(), e.commit(), e.run())) {
                         // The deadline sweep posted it unverified already, or this answer is a redelivery.
                         timeline.record("result", "dropped:FindingsVerified", e.reviewId(),
                                 "already posted (the verify deadline passed, or a redelivered answer)");
@@ -536,7 +536,7 @@ public class ResultSaga {
      */
     public void acceptVerifyDeadline(int run, ReviewGenerated original) {
         ifCurrentRun(original.reviewId(), original.commit(), "VerifyDeadline", () -> {
-            if (run != runs.currentRun(original.reviewId()) && original == null) {
+            if (run != runs.currentRun(original.reviewId())) {
                 timeline.record("result", "dropped:VerifyDeadline", original.reviewId(), "an earlier run's hold");
                 return;
             }

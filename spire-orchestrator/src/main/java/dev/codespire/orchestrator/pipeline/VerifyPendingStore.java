@@ -89,7 +89,7 @@ public class VerifyPendingStore {
         List<Expired> claimed = new ArrayList<>();
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement("""
-                     DELETE FROM review_verify_pending WHERE deadline_at >= ?
+                     DELETE FROM review_verify_pending WHERE deadline_at <= ?
                      RETURNING review_id, run, generated
                      """)) {
             ps.setTimestamp(1, Timestamp.from(now));
