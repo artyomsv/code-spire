@@ -7,6 +7,7 @@ import dev.codespire.contract.event.IntegrationEvent.ContextAssembled;
 import dev.codespire.contract.event.IntegrationEvent.DiffFetched;
 import dev.codespire.contract.event.IntegrationEvent.FindingConfirmed;
 import dev.codespire.contract.event.IntegrationEvent.FindingRefused;
+import dev.codespire.contract.event.IntegrationEvent.FindingsVerified;
 import dev.codespire.contract.event.IntegrationEvent.FollowUpDeclined;
 import dev.codespire.contract.event.IntegrationEvent.FollowUpGenerated;
 import dev.codespire.contract.event.IntegrationEvent.FollowUpPosted;
@@ -129,6 +130,23 @@ public class ResultSaga {
     /** The spend/call cap (Task 6), shared with {@link ConversationSaga}'s follow-up gate so the two cannot drift. */
     @Inject
     dev.codespire.orchestrator.caps.SpendGate spendGate;
+
+    /** An API review's result while its verify call runs (7c): the answer or the deadline sweep posts it, never both. */
+    @Inject
+    VerifyPendingStore verifyPending;
+
+    /**
+     * How long a verify call may take before the review is posted unverified (7c). Above the worker's LLM timeout
+     * (600 s) and its command ack age, so only a lost command or answer reaches it.
+     */
+    @ConfigProperty(name = "spire.review.verify-deadline-seconds", defaultValue = "1800")
+    long verifyDeadlineSeconds;
+
+    /**
+     * How long a won post may take before the sweep posts it again (7c): a crash or a failed send between the claim and
+     * the send leaves the obligation, and it is posted again after this lease. The post is idempotent downstream.
+     */
+    static final long VERIFY_POST_LEASE_SECONDS = 120;
 
     /** Which links a review loads: all on a same-repository pull request, trusted authors' on a fork (steps 8, 8b). */
     @Inject
@@ -308,7 +326,33 @@ public class ResultSaga {
                 // superseded run's call_ref differs from the new run's because CallRefs.reviewSlot keys
                 // on the commit. Everything AFTER this still belongs to the current run only.
                 chargeGeneratedCalls(e);
-                ifCurrentRun(e.reviewId(), e.commit(), "ReviewGenerated", () -> onReviewGenerated(e));
+                // Review quality 7c: an API review's findings are verified before they are posted. A harness review
+                // never comes this way (acceptHarnessOutcome); its run checks its own findings (7b).
+                ifCurrentRun(e.reviewId(), e.commit(), "ReviewGenerated", () -> verifyThenPost(e));
+            }
+            case FindingsVerified e -> {
+                // Charged first and outside the staleness guard, for the reason ReviewGenerated's charge is.
+                chargeVerifyCall(e);
+                ifCurrentRun(e.reviewId(), e.commit(), "FindingsVerified", () -> {
+                    if (e.run() != runs.currentRun(e.reviewId())) {
+                        // A re-run on the same commit: the earlier run's answer is charged above, never posted.
+                        timeline.record("result", "dropped:FindingsVerified", e.reviewId(), "an earlier run's answer");
+                        return;
+                    }
+                    ReviewGenerated verified = e.asGenerated();
+                    if (!verifyPending.claimForAnswer(verified, e.run(),
+                            java.time.Instant.now().plusSeconds(VERIFY_POST_LEASE_SECONDS))) {
+                        // The deadline won (posted unverified, or being posted), or this answer's post already ended.
+                        timeline.record("result", "dropped:FindingsVerified", e.reviewId(),
+                                "the verify deadline passed first, or this answer was already posted");
+                        return;
+                    }
+                    projection.appendEvent(e.reviewId(), "result", "FindingsVerified",
+                            e.result().verifyDropped() + " findings dropped by the verify call");
+                    onReviewGenerated(verified);
+                    // Only after the post was sent: a failure above leaves the obligation for the sweep.
+                    verifyPending.done(e.reviewId(), e.commit(), e.run());
+                });
             }
             case CommentsPosted e -> {
                 projection.appendEvent(e.reviewId(), "result", "CommentsPosted", e.inline().size() + " inline comments");
@@ -459,6 +503,76 @@ public class ResultSaga {
         String threadRef = e.threadRef() == null ? null : threads.rootOf(e.reviewId(), e.threadRef()).value();
         projection.appendEvent(e.reviewId(), "result", "ArchivedNotified",
                 "told the pull request this review is archived", threadRef);
+    }
+
+    /**
+     * The verify pass on the API path (review quality increment 7c, design §6): with a MINOR or higher finding to
+     * check, one {@code VerifyFindings} call, under the same pre-spend checks as the review call; its
+     * {@code FindingsVerified} then posts. With nothing to check the review posts at once. A verify that may not be
+     * paid for, or has no SCM credential, posts the review unverified with a note: the review was already paid for, and
+     * losing it costs more than an unchecked finding.
+     */
+    private void verifyThenPost(ReviewGenerated e) {
+        if (e.result().degraded() || e.result().findings().stream().noneMatch(ResultSaga::verifiable)) {
+            onReviewGenerated(e);
+            return;
+        }
+        DefaultLlm llm = workerLlmCredentials.resolveForReview(e.reviewId());
+        if (!llm.isSpendable()) {
+            postUnverified(e, "the review's model may not be paid for now", llm.detail());
+            return;
+        }
+        dev.codespire.orchestrator.caps.SpendGate.Decision spendDecision = spendGate.decide();
+        if (spendDecision.refused()) {
+            postUnverified(e, "a spending cap refused the call", spendDecision.refusal().logDetail());
+            return;
+        }
+        java.util.Optional<String> scmCredential = workerCredentials.packForReview(e.reviewId());
+        if (scmCredential.isEmpty()) {
+            postUnverified(e, "the repository's account is unavailable", "no enabled SCM provider");
+            return;
+        }
+        int run = runs.currentRun(e.reviewId());
+        // Held first: if the command or its answer is lost, the deadline sweep posts this result unverified.
+        verifyPending.hold(e, run, java.time.Instant.now().plusSeconds(verifyDeadlineSeconds));
+        timeline.record("result", "VerifyFindings", e.reviewId(), e.result().findings().size() + " findings to verify");
+        commands.emit(new ActionCommand.VerifyFindings(e.reviewId(), ReviewIds.parse(e.reviewId()).repo(), e.prId(),
+                e.commit(), run, e.result(), e.verdicts(), scmCredential.get(), llm.packed()));
+    }
+
+    /**
+     * A post obligation the sweep handed out (7c): the deadline won (post the original unverified), or a won post never
+     * completed (post it again). Posted only while the run that sent the verify is the current one; a superseded or
+     * re-run review drops it.
+     */
+    public void acceptVerifyPost(VerifyPendingStore.Due due) {
+        ReviewGenerated post = due.post();
+        ifCurrentRun(post.reviewId(), post.commit(), "VerifyPost", () -> {
+            if (due.run() != runs.currentRun(post.reviewId())) {
+                timeline.record("result", "dropped:VerifyPost", post.reviewId(), "an earlier run's post");
+                return;
+            }
+            switch (due.winner()) {
+                case DEADLINE -> postUnverified(post, "the verify call did not answer in time", "verify deadline passed");
+                case ANSWER -> onReviewGenerated(post);
+            }
+        });
+    }
+
+    /** INFO and NIT never block, and 7a lets them stand without a scenario, so they are not verified. */
+    private static boolean verifiable(dev.codespire.contract.review.Finding finding) {
+        return finding.severity() != dev.codespire.contract.review.Severity.INFO
+                && finding.severity() != dev.codespire.contract.review.Severity.NIT;
+    }
+
+    /** Posts the review as generated, with a note in its summary that its findings were not verified, and why. */
+    private void postUnverified(ReviewGenerated e, String reason, String detail) {
+        timeline.record("result", "skipped:VerifyFindings", e.reviewId(), detail);
+        LOG.warnf("Posting %s unverified — %s", e.reviewId(), detail);
+        List<String> notes = new java.util.ArrayList<>(e.result().inputNotes());
+        notes.add("The findings were not verified: " + reason + ".");
+        onReviewGenerated(new ReviewGenerated(e.reviewId(), e.prId(), e.commit(), e.result().withInputNotes(notes),
+                e.verdicts(), e.reconcileUsage()));
     }
 
     /**
@@ -849,6 +963,16 @@ public class ResultSaga {
         }
     }
 
+    /** The verify call one {@code FindingsVerified} stands for (7c), in the same run slot as its review call. */
+    private void chargeVerifyCall(FindingsVerified e) {
+        if (e.verifyUsage() == null) {
+            return; // no call was paid for: nothing to check, or the call failed before it answered
+        }
+        // The run that sent the call, carried on the answer: a replay after the next run started keeps its key.
+        String slot = CallRefs.reviewSlot(e.commit(), e.run());
+        charge(new ChargeRequest(e.reviewId(), slot, ChargeKind.VERIFY), e.verifyUsage());
+    }
+
     /** Price a call and append its lines. */
     private void charge(ChargeRequest request, ModelUsage usage) {
         List<ChargeLine> lines = llmModels.priceCall(usage.model(), usage);
@@ -901,6 +1025,7 @@ public class ResultSaga {
             case DiffFetched e -> e.reviewId();
             case ContextAssembled e -> e.reviewId();
             case ReviewGenerated e -> e.reviewId();
+            case FindingsVerified e -> e.reviewId();
             case CommentsPosted e -> e.reviewId();
             case FollowUpGenerated e -> e.reviewId();
             case FollowUpPosted e -> e.reviewId();

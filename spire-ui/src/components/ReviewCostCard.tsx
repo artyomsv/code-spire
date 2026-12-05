@@ -11,6 +11,7 @@ const CALL_KIND_LABEL: Record<ChargeKind, string> = {
   REVIEW: 'Review',
   RECONCILE: 'Reconcile',
   FOLLOWUP: 'Follow-up',
+  VERIFY: 'Verify',
 };
 
 /**

@@ -14,11 +14,11 @@ final class DlqTopics {
     static final String INTEGRATION = "cs.integration";
 
     private static final Set<String> ACTION_COMMAND_TYPES = Set.of(
-            "FetchDiff", "GatherContext", "GenerateReview", "PostComments", "AnswerFollowUp",
+            "FetchDiff", "GatherContext", "GenerateReview", "VerifyFindings", "PostComments", "AnswerFollowUp",
             "PrepareHarnessReview", "FinishHarnessReview", "PrepareHarnessReply", "PostHarnessReply");
 
     private static final Set<String> RESULT_EVENT_TYPES = Set.of(
-            "DiffFetched", "ContextAssembled", "ReviewGenerated", "CommentsPosted",
+            "DiffFetched", "ContextAssembled", "ReviewGenerated", "FindingsVerified", "CommentsPosted",
             "ReviewFailed", "FollowUpGenerated", "FollowUpPosted", "HarnessReviewPrepared", "HarnessReviewGenerated",
             "HarnessReviewFailed", "HarnessReplyPrepared");
 

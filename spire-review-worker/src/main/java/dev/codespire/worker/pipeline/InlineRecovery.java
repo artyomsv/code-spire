@@ -16,7 +16,7 @@ final class InlineRecovery {
     private static final Set<String> NON_INLINE_KEYS = Set.of(ReviewWorker.SUMMARY_KEY, NativeReviewPost.REVIEW_KEY,
             ReviewWorker.LLM_KEY, ReconcileCall.RECONCILE_KEY, VerdictLabels.CLAIM_KEY);
     /** Claim slots that are not posted inline comments, by prefix. */
-    private static final List<String> NON_INLINE_PREFIXES = List.of("reply:", "resolve:", HarnessReviewWorker.CLAIM_PREFIX,
+    private static final List<String> NON_INLINE_PREFIXES = List.of("reply:", "resolve:", VerifyWorker.VERIFY_KEY_PREFIX, HarnessReviewWorker.CLAIM_PREFIX,
             ChecksFailedLabel.CLAIM_PREFIX);
 
     private InlineRecovery() {

@@ -46,6 +46,7 @@ import java.util.Set;
         @JsonSubTypes.Type(value = IntegrationEvent.ContextContributed.class, name = "ContextContributed"),
         @JsonSubTypes.Type(value = IntegrationEvent.ContextAssembled.class, name = "ContextAssembled"),
         @JsonSubTypes.Type(value = IntegrationEvent.ReviewGenerated.class, name = "ReviewGenerated"),
+        @JsonSubTypes.Type(value = IntegrationEvent.FindingsVerified.class, name = "FindingsVerified"),
         @JsonSubTypes.Type(value = IntegrationEvent.ReviewFailed.class, name = "ReviewFailed"),
         @JsonSubTypes.Type(value = IntegrationEvent.CommentsPosted.class, name = "CommentsPosted"),
         @JsonSubTypes.Type(value = IntegrationEvent.FollowUpGenerated.class, name = "FollowUpGenerated"),
@@ -324,6 +325,27 @@ public sealed interface IntegrationEvent {
 
         public ReviewGenerated(String reviewId, long prId, String commit, ReviewResult result) {
             this(reviewId, prId, commit, result, List.of(), null);
+        }
+    }
+
+    /**
+     * The answer to a {@code VerifyFindings} (review quality increment 7c): the review's result without the findings
+     * the verify call could not confirm, counted on {@code result.verifyDropped()}, and the reconcile verdicts carried
+     * through. {@code verifyUsage} is the verify call's usage, null when no call was paid for; the review and
+     * reconcile calls were charged on {@code ReviewGenerated}. A verify that could not run carries the result
+     * unchanged, with a note on its inputs. {@code run} is the run that sent the {@code VerifyFindings}: the charge
+     * is keyed to it, and only that run posts the answer.
+     */
+    record FindingsVerified(String reviewId, long prId, String commit, int run, ReviewResult result,
+                            List<FindingVerdict> verdicts, ModelUsage verifyUsage) implements IntegrationEvent {
+
+        public FindingsVerified {
+            verdicts = verdicts == null ? List.of() : List.copyOf(verdicts);
+        }
+
+        /** The {@code ReviewGenerated} the post that follows reads: the same review, its calls already charged. */
+        public ReviewGenerated asGenerated() {
+            return new ReviewGenerated(reviewId, prId, commit, result, verdicts, null);
         }
     }
 

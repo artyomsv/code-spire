@@ -198,6 +198,7 @@ final class HarnessSagaFakes {
             }
         };
         wireCharges(saga);
+        saga.verifyPending = new InMemoryVerifyPending();
     }
 
     /** What a charge reaches: a price and the round it is filed under. */

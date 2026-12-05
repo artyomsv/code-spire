@@ -13,6 +13,11 @@ public enum ChargeKind {
     /** A conversation follow-up answer. */
     FOLLOWUP,
     /**
+     * The API review's verify call (review quality increment 7c), which checks the review's findings against the diff
+     * before they are posted. Admitted by the V128 {@code llm_charge_kind} CHECK.
+     */
+    VERIFY,
+    /**
      * A factory run that builds a work item or a REST request: one agent, one wall clock, one branch.
      *
      * <p>The run is charged as ONE call although the agent made many model calls inside its

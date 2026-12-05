@@ -154,6 +154,12 @@ describe('ReviewCostCard', () => {
     expect(document.querySelector('.usage-calls')?.lastElementChild).toHaveClass('usage-total');
   });
 
+  it('names the verify call', () => {
+    render(<ReviewCostCard lines={[line({ callRef: 'CANARY-VERIFY', kind: 'VERIFY' })]} unpricedCalls={0} />);
+
+    expect(document.querySelector('.usage-kind')).toHaveTextContent('Verify');
+  });
+
   it('shows a seat call at its API price and gives a seat-only review no Total', () => {
     render(
       <ReviewCostCard

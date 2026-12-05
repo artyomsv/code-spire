@@ -45,6 +45,12 @@ class LlmMockContractTest {
 
     private static final String FOLLOWUP = "Respond with ONLY the reply to post in the thread";
 
+    /**
+     * The verify call (review quality 7c), told apart by its locked contract's last line. A fragment with no quotes:
+     * the request body is JSON, so a quoted fragment would arrive escaped and never match.
+     */
+    private static final String VERIFY = "Give one entry for every numbered finding.";
+
     /** Exactly how DiffRenderer writes an added line: line number, space, '+', content. */
     private static final String ADDED_A = "7 +        return numerator / denominator;  // E2E-DEFECT-A";
 
@@ -110,6 +116,18 @@ class LlmMockContractTest {
         assertTrue(content.contains("E2E-FINDING-D"), content);
         assertFalse(content.contains("E2E-FINDING-A"),
                 "a new defect must not drag the already-reported ones back in: " + content);
+    }
+
+    /**
+     * The verify prompt carries the review's findings and the added defect lines, so it must not reach a review
+     * mapping: an answer with findings would be read as no checks, and every finding would be posted unverified.
+     */
+    @Test
+    void aVerifyPromptKeepsEveryFinding() {
+        String content = completion(VERIFY + "\n" + ALREADY_REPORTED + "\n" + ADDED_A);
+
+        assertTrue(content.contains("\"checks\""), content);
+        assertFalse(content.contains("\"findings\""), content);
     }
 
     @Test
