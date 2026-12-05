@@ -307,6 +307,30 @@ tasks.register("testServices") {
     dependsOn(serviceTestModules.map { ":$it:test" })
 }
 
+/*
+ * CI splits the service tier over several runners (ci.yml): one job for the modules that drive the
+ * Docker daemon, three for spire-orchestrator (-PtestShard, see its build file), one for the rest.
+ * The rest is derived, so a module added to serviceTestModules is tested by CI without a workflow
+ * edit. `testServices` above stays the one task that runs the whole tier, locally and anywhere else.
+ */
+val dockerServiceTestModules = listOf("spire-runtime-docker", "spire-agent-image")
+val shardedServiceTestModules = listOf("spire-orchestrator")
+require(serviceTestModules.containsAll(dockerServiceTestModules + shardedServiceTestModules)) {
+    "every CI part of the service tier must be in serviceTestModules"
+}
+
+tasks.register("testServicesDocker") {
+    group = "verification"
+    description = "The part of testServices whose tests drive the Docker daemon itself. CI runs it on its own runner."
+    dependsOn(dockerServiceTestModules.map { ":$it:test" })
+}
+
+tasks.register("testServicesRest") {
+    group = "verification"
+    description = "testServices without the Docker-driving modules and without spire-orchestrator, which CI shards."
+    dependsOn((serviceTestModules - dockerServiceTestModules - shardedServiceTestModules).map { ":$it:test" })
+}
+
 tasks.register("testKubernetes") {
     group = "verification"
     description = "Runs the tests that drive a real Kubernetes cluster (kind with a policy-enforcing CNI). " +
