@@ -1,14 +1,19 @@
 package dev.codespire.llm;
 
+import dev.codespire.contract.llm.PromptCatalog;
 import dev.codespire.contract.review.ContextItem;
 import dev.codespire.contract.review.HarnessReviewInputs;
+import dev.codespire.contract.review.RepoAgent;
 import dev.codespire.contract.review.RuleFile;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -46,17 +51,24 @@ public final class HarnessRuleInputs {
      * @param notes    one Markdown line per file not sent (over the cap), not delivered (a fetch limit), or with a header
      *                 that could not be read; the same wording as the API path's
      * @param blocking the names of the files sent whose header is {@code blocking: true} (increment 4b)
+     * @param agents   the repository agents sent, each with whether it is blocking (review agents, spec §1)
      */
-    public record Rules(List<HarnessReviewInputs.InputFile> files, List<String> notes, Set<String> blocking) {
+    public record Rules(List<HarnessReviewInputs.InputFile> files, List<String> notes, Set<String> blocking,
+                        Map<String, Boolean> agents) {
 
         public Rules {
             files = List.copyOf(files);
             notes = List.copyOf(notes);
             blocking = Set.copyOf(blocking);
+            agents = Collections.unmodifiableMap(new LinkedHashMap<>(agents));
         }
     }
 
-    /** The rule files that fit {@link #RULES_MAX_BYTES} together, each whole or not at all. */
+    /**
+     * The rule files, then the repository agents, that fit {@link #RULES_MAX_BYTES} together, each whole or not at
+     * all. An agent file is its locked lead and its instructions, not fenced: it is the repository's instructions
+     * under a locked limit, not data (review agents, spec §1).
+     */
     public static Rules rules(List<ContextItem> context) {
         List<String> notes = new ArrayList<>(RuleSelection.byFile(context, 0).notes());
         List<HarnessReviewInputs.InputFile> files = new ArrayList<>();
@@ -78,7 +90,39 @@ public final class HarnessRuleInputs {
             files.add(new HarnessReviewInputs.InputFile(ruleFileName(item.title(), taken), text));
             sent.add(item.title());
         }
-        return new Rules(files, notes, RuleSelection.blockingAmong(context, sent));
+        List<ContextItem> sentAgents = new ArrayList<>();
+        for (ContextItem item : context) {
+            if (!ContextItem.AGENT.equals(item.kind())) {
+                continue;
+            }
+            RepoAgent agent = RepoAgent.parse(item.title(), item.body());
+            if (agent.malformed() != null) {
+                continue;
+            }
+            String text = PromptCatalog.agentLead(agent.name()) + "\n\n"
+                    + PromptCatalog.neutralizeSentinels(agent.body()) + "\n";
+            int size = text.getBytes(StandardCharsets.UTF_8).length;
+            if (used + size > RULES_MAX_BYTES) {
+                notes.add(RuleSelection.code(item.title()) + " was not sent: the rule files given to one review are at "
+                        + "most " + RULES_MAX_BYTES / 1024 + " KiB together.");
+                continue;
+            }
+            used += size;
+            files.add(new HarnessReviewInputs.InputFile(agentFileName(agent.name(), taken), text));
+            sentAgents.add(item);
+        }
+        AgentSelection agents = AgentSelection.of(sentAgents);
+        notes.addAll(agents.notes());
+        return new Rules(files, notes, RuleSelection.blockingAmong(context, sent), agents.blocking());
+    }
+
+    /** {@code agents-<name>.md}: an agent's name is already a valid slug, and unique in one review. */
+    static String agentFileName(String name, Set<String> taken) {
+        String candidate = HarnessReviewInputs.AGENTS_PREFIX + name + ".md";
+        for (int n = 2; !taken.add(candidate); n++) {
+            candidate = HarnessReviewInputs.AGENTS_PREFIX + name + "-" + n + ".md";
+        }
+        return candidate;
     }
 
     /** The name is the target tree's text too, so it goes inside the fence with the body (review of PR #491). */

@@ -48,6 +48,22 @@ class ReviewClippingRulesTest {
                 result.findings().stream().map(Finding::severity).toList());
     }
 
+    /** The API path caps repository agents' findings with the agents the prompt sent, failing closed (agents, §1). */
+    @Test
+    void agentFindingsAreCappedByTheSentAgents() {
+        ReviewPromptBuilder.Built built = new ReviewPromptBuilder.Built(new Prompt("s", "u"), List.of(), Set.of(),
+                PromptSize.WITHIN_DEFAULT, new ReviewPromptBuilder.Rules(List.of(), Set.of(), java.util.Map.of("db", false)));
+        ReviewResult parsed = new ReviewResult(List.of(rule(null).withCategory(FindingCategory.CORRECTNESS)
+                .withAgent("db"), rule(null).withCategory(FindingCategory.CORRECTNESS),
+                rule(null).withCategory(FindingCategory.CORRECTNESS).withAgent("correctness")), "TEST",
+                ModelUsage.of("m", 1, 1));
+
+        ReviewResult result = ReviewClipping.apply(parsed, built, null);
+
+        assertEquals(List.of(Severity.MINOR, Severity.MINOR, Severity.BLOCKER),
+                result.findings().stream().map(Finding::severity).toList());
+    }
+
     private static Finding rule(String file) {
         return new Finding("src/A.java", new LineRange(3, 3), Severity.BLOCKER, FindingCategory.RULES, "TEST", null,
                 file, "TEST scenario");
