@@ -240,4 +240,10 @@ class VerifyWorkerTest {
 
         assertEquals(List.of(verdict), last().verdicts());
     }
+
+    /** The claim slot is never a posted inline comment, so a later PostComments does not recover it as one. */
+    @Test
+    void theClaimSlotIsNotAnInlineComment() {
+        assertTrue(!InlineRecovery.isInline(VerifyWorker.VERIFY_KEY));
+    }
 }
