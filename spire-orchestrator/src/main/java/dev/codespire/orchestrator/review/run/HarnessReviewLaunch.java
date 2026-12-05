@@ -178,9 +178,10 @@ public class HarnessReviewLaunch {
         TemplateWithAdditions review =
                 new TemplateWithAdditions(template(PromptKind.REVIEW, repo), promptTemplates.lensAdditions(repo));
         return switch (prepared.kind()) {
-            case REVIEW -> HarnessReviewPrompt.compose(review, reviewTarget);
+            // The agent lines are added only when the prepare wrote an agent file (review agents, spec §1).
+            case REVIEW -> HarnessReviewPrompt.compose(review, reviewTarget, prepared.inputs().agentFiles());
             case RECONCILE -> HarnessReviewPrompt.composeReReview(review, template(PromptKind.RECONCILE, repo),
-                    reviewTarget);
+                    reviewTarget, prepared.inputs().agentFiles());
             case FOLLOWUP -> throw new IllegalStateException("A reply is not prepared as a review run (step 7)");
         };
     }
