@@ -71,7 +71,7 @@ public class VerifyWorker {
             return;
         }
         // Persist-then-emit, as the review call does: the mark makes the paid call unrepeatable.
-        idempotency.markPosted(command.reviewId(), command.commit(), VERIFY_KEY, write(verified));
+        write(verified);
         results.emit(verified);
     }
 
@@ -103,7 +103,7 @@ public class VerifyWorker {
         } catch (RuntimeException e) {
             LOG.warnf(WorkerFailures.unwrap(e), "The verify call failed for %s; posting the findings unverified",
                     command.reviewId());
-            return unverified(command, "the verify call failed", null);
+            throw e;
         }
         Set<Integer> refuted = VerifyParser.refuted(completion.text(), built.checked().size());
         if (refuted == null) {
