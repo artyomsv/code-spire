@@ -71,6 +71,8 @@ class VerifyWorkerTest {
         diffFailure = null;
         worker = new VerifyWorker();
         worker.mapper = new ObjectMapper();
+        worker.encryption = new dev.codespire.encryption.EncryptionService(
+                dev.codespire.encryption.EncryptionService.generateKeysetBase64());
         worker.promptLog = new PromptLog();
         worker.idempotency = new ReviewWorkerTest.InMemoryIdempotency();
         worker.results = new ResultsEmitter() {
@@ -282,6 +284,18 @@ class VerifyWorkerTest {
 
         assertEquals(2, calls.size(), "run 2 pays for its own call");
         assertEquals(2, last().run(), "and its answer is run 2's");
+    }
+
+    /** The stored answer is encrypted at rest: findings may quote source (mole's finding on the replay payload). */
+    @Test
+    void theStoredAnswerIsEncrypted() {
+        ReviewWorkerTest.InMemoryIdempotency store = new ReviewWorkerTest.InMemoryIdempotency();
+        worker.idempotency = store;
+
+        worker.verify(command(finding(Severity.MAJOR, "TEST-secret-quote")));
+
+        String stored = store.postedFor(REVIEW_ID, COMMIT).get(VerifyWorker.verifyKey(1));
+        assertTrue(stored != null && !stored.contains("TEST-secret-quote"), "never plain: " + stored);
     }
 
     /** The claim slot is never a posted inline comment, so a later PostComments does not recover it as one. */

@@ -8,6 +8,7 @@ import dev.codespire.contract.llm.Completion;
 import dev.codespire.contract.review.Finding;
 import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.scm.Diff;
+import dev.codespire.encryption.EncryptionService;
 import dev.codespire.llm.PromptSize;
 import dev.codespire.llm.VerifyParser;
 import dev.codespire.llm.VerifyPrompt;
@@ -60,10 +61,14 @@ public class VerifyWorker {
     @Inject
     ObjectMapper mapper;
 
+    /** The stored answer quotes findings, which may quote source: it is encrypted at rest (ADR-014). */
+    @Inject
+    EncryptionService encryption;
+
     public void verify(VerifyFindings command) {
         switch (idempotency.claim(command.reviewId(), command.commit(), verifyKey(command.run()))) {
             case CommentIdempotencyStore.Claim.AlreadyPosted already -> {
-                FindingsVerified stored = read(already.postedRef());
+                FindingsVerified stored = read(already.postedRef(), aad(command));
                 if (stored != null) {
                     LOG.infof("Re-emitting FindingsVerified for %s from the persisted outcome", command.reviewId());
                     results.emit(stored);
@@ -77,7 +82,8 @@ public class VerifyWorker {
             return;
         }
         // Persist-then-emit, as the review call does: the mark makes the paid call unrepeatable.
-        idempotency.markPosted(command.reviewId(), command.commit(), verifyKey(command.run()), write(verified));
+        idempotency.markPosted(command.reviewId(), command.commit(), verifyKey(command.run()),
+                write(verified, aad(command)));
         results.emit(verified);
     }
 
@@ -143,18 +149,31 @@ public class VerifyWorker {
                 command.result().withInputNotes(notes), command.verdicts(), paid == null ? null : paid.usage());
     }
 
-    private String write(FindingsVerified event) {
+    /** Bound to the review, the commit and the run's slot, so a stored answer cannot be replayed under another. */
+    private static String aad(VerifyFindings command) {
+        return command.reviewId() + "|" + command.commit() + "|" + verifyKey(command.run());
+    }
+
+    private String write(FindingsVerified event, String aad) {
         try {
-            return mapper.writeValueAsString(event);
+            return encryption.encryptString(mapper.writeValueAsString(event), aad);
         } catch (JsonProcessingException e) {
             throw new java.io.UncheckedIOException(e);
         }
     }
 
-    private FindingsVerified read(String payload) {
+    /**
+     * The stored answer, or null when it cannot be read; the redelivery then emits nothing, and the orchestrator's
+     * deadline posts the review unverified.
+     */
+    private FindingsVerified read(String payload, String aad) {
+        if (payload == null) {
+            return null;
+        }
         try {
-            return mapper.readValue(payload, FindingsVerified.class);
-        } catch (JsonProcessingException | IllegalArgumentException e) {
+            return mapper.readValue(encryption.decryptString(payload, aad), FindingsVerified.class);
+        } catch (JsonProcessingException | RuntimeException e) {
+            LOG.warnf("The stored verify answer of %s could not be read; nothing is re-emitted", aad);
             return null;
         }
     }
