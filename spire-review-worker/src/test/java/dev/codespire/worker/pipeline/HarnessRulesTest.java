@@ -93,6 +93,55 @@ class HarnessRulesTest {
                 .result().findings().stream().map(Finding::severity).toList());
     }
 
+    private static String tagged(String severity, String agent) {
+        String finding = rule(severity, "CORRECTNESS", null);
+        return finding.substring(0, finding.length() - 1) + ",\"agent\":" + (agent == null ? "null" : "\"" + agent + "\"")
+                + "}";
+    }
+
+    /**
+     * A repository agent is its own input; the prepare remembers it, and the finish caps its findings, failing closed
+     * on a missing or unknown tag (review agents, spec §1).
+     */
+    @Test
+    void theFinishCapsRepositoryAgentFindings() throws Exception {
+        fx.worker.prepare(prepareReview(fx.contextRef(new ContextItem(ContextItem.AGENT, ".codespire.d/db.md",
+                "---\nkind: agent\nname: db\nblocking: true\n---\nTEST-AGENT check the migrations.", null))));
+        HarnessReviewInputs inputs = fx.last(HarnessReviewPrepared.class).inputs();
+        assertEquals(List.of("agents-db.md"), inputs.agentFiles());
+        assertTrue(text(inputs, "agents-db.md").contains("TEST-AGENT check the migrations."));
+        assertFalse(text(inputs, HarnessReviewInputs.CONTEXT).contains("TEST-AGENT"), "an agent is not context");
+        assertEquals("db:true", fx.idempotency.postedFor(REVIEW_ID, COMMIT).get(HarnessRules.agentsKey(ROUND)));
+
+        fx.worker.finish(finish(ReviewRunBinding.Kind.REVIEW, answer(tagged("BLOCKER", "db") + ","
+                + tagged("BLOCKER", null) + "," + tagged("BLOCKER", "security"), "")));
+
+        assertEquals(List.of(Severity.MAJOR, Severity.MINOR, Severity.BLOCKER), fx.last(HarnessReviewGenerated.class)
+                .result().findings().stream().map(Finding::severity).toList());
+    }
+
+    /** The Economy residual on the harness path: any built-in tag passes the agent cap (operator decision 2026-12-05). */
+    @Test
+    void everyBuiltInTagPassesTheAgentCapOnTheHarnessPath() throws Exception {
+        fx.worker.prepare(prepareReview(fx.contextRef(new ContextItem(ContextItem.AGENT, ".codespire.d/db.md",
+                "---\nkind: agent\nname: db\n---\nTEST-AGENT check the migrations.", null))));
+
+        fx.worker.finish(finish(ReviewRunBinding.Kind.REVIEW, answer(tagged("BLOCKER", "security") + ","
+                + tagged("BLOCKER", "correctness") + "," + tagged("BLOCKER", "rules") + ","
+                + tagged("BLOCKER", "tests"), "")));
+
+        assertEquals(List.of(Severity.BLOCKER, Severity.BLOCKER, Severity.BLOCKER, Severity.BLOCKER),
+                fx.last(HarnessReviewGenerated.class).result().findings().stream().map(Finding::severity).toList());
+    }
+
+    /** With no repository agent sent, an untagged finding keeps its severity, as before agents existed. */
+    @Test
+    void aRoundWithNoAgentsCapsNothingAsAnAgents() {
+        fx.worker.finish(finish(ReviewRunBinding.Kind.REVIEW, answer(tagged("BLOCKER", null), "")));
+
+        assertEquals(Severity.BLOCKER, fx.last(HarnessReviewGenerated.class).result().findings().getFirst().severity());
+    }
+
     /** The prepare remembers the inputs it could not read; the finish names them on the result (6a). */
     @Test
     void theFinishNamesTheInputsThePrepareCouldNotRead() throws Exception {

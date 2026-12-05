@@ -1,15 +1,10 @@
 package dev.codespire.worker.pipeline;
 
 import dev.codespire.contract.port.DiffSource;
-import dev.codespire.contract.port.ScmType;
 import dev.codespire.contract.review.RuleFile;
-import dev.codespire.contract.scm.Diff;
-import dev.codespire.contract.scm.PullRequest;
 import dev.codespire.contract.scm.RepoRef;
 import org.junit.jupiter.api.Test;
 
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -20,14 +15,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** Which rule files a review gets, read from the target branch (review quality increment 4a, design §2). */
 class RepoRuleFilesTest {
 
-    private static final RepoRef REPO = new RepoRef("TEST-WS", "TEST-REPO");
+    private static final RepoRef REPO = RuleFilesFake.REPO;
     private static final String JAVA = "---\npaths: [\"**/*.java\"]\n---\n- TEST java rule\n";
     private static final String UI = "---\npaths: [\"spire-ui/**\"]\n---\n- TEST ui rule\n";
     private static final String BLOCKING = "---\nblocking: true\n---\n- TEST blocking rule\n";
 
-    private final Map<String, String> files = new LinkedHashMap<>();
-    private final List<String> branchesRead = new ArrayList<>();
-    private final List<String> branchesReadPaths = new ArrayList<>();
+    private final RuleFilesFake fake = new RuleFilesFake();
+    private final Map<String, String> files = fake.files;
+    private final List<String> branchesRead = fake.branchesRead;
+    private final List<String> branchesReadPaths = fake.branchesReadPaths;
 
     @Test
     void readsFromTheTargetBranchOnly() {
@@ -183,38 +179,14 @@ class RepoRuleFilesTest {
     }
 
     private List<RuleFile> read(List<String> changed, boolean truncated) {
-        return RepoRuleFiles.read(source(), REPO, "TEST-main", changed, truncated);
+        return fake.read(changed, truncated);
     }
 
     private static List<String> names(List<RuleFile> rules) {
-        return rules.stream().map(RuleFile::name).toList();
+        return RuleFilesFake.names(rules);
     }
 
     private DiffSource source() {
-        return new DiffSource() {
-            @Override public ScmType type() { return ScmType.GITHUB; }
-            @Override public String apiHost() { return "api.example.invalid"; }
-            @Override public PullRequest fetchPullRequest(RepoRef repo, long prId) { return null; }
-            @Override public Diff fetchDiff(RepoRef repo, long prId, String commit) { return null; }
-
-            @Override
-            public String fetchTextFileOnBranch(RepoRef repo, String branch, String path) {
-                branchesRead.add(branch);
-                branchesReadPaths.add(path);
-                if ("FAIL-READ".equals(files.get(path))) {
-                    throw new IllegalStateException("TEST response body with a TEST-token");
-                }
-                return files.get(path);
-            }
-
-            @Override
-            public List<String> listFilesOnBranch(RepoRef repo, String branch, String folder) {
-                branchesRead.add(branch);
-                if (files.containsKey("FAIL-LISTING")) {
-                    throw new IllegalStateException("TEST listing failure");
-                }
-                return files.keySet().stream().filter(name -> name.startsWith(folder + "/")).toList();
-            }
-        };
+        return fake.source();
     }
 }

@@ -1,8 +1,8 @@
 package dev.codespire.contract.review;
 
 /**
- * kind: JIRA_TICKET | CONFLUENCE_PAGE | ISSUE | PULL_REQUEST | EPIC | RULE | RULE_NOT_DELIVERED | CODE_SNIPPET |
- * MEMORY_NOTE | CI_CHECKS | CI_LOG | SCANNING_ALERT | INPUT_NOT_READ.
+ * kind: JIRA_TICKET | CONFLUENCE_PAGE | ISSUE | PULL_REQUEST | EPIC | RULE | RULE_NOT_DELIVERED | AGENT |
+ * CODE_SNIPPET | MEMORY_NOTE | CI_CHECKS | CI_LOG | SCANNING_ALERT | INPUT_NOT_READ.
  */
 public record ContextItem(String kind, String title, String body, String uri) {
 
@@ -34,6 +34,13 @@ public record ContextItem(String kind, String title, String body, String uri) {
     public static final String RULE_NOT_DELIVERED = "RULE_NOT_DELIVERED";
 
     /**
+     * A repository agent file ({@link RepoAgent}) from the target branch: the title is the file's name, the body the
+     * whole file. Its body is instructions under a locked lead, so it goes into the review's system text, never into
+     * the linked-issue context (review agents, spec §1).
+     */
+    public static final String AGENT = "AGENT";
+
+    /**
      * The head commit's CI checks, one item: the title names the commit, the body lists each check's name and
      * conclusion (review quality increment 6a).
      */
@@ -57,10 +64,10 @@ public record ContextItem(String kind, String title, String body, String uri) {
     }
 
     /**
-     * True for both rule kinds, which never go into the linked-issue context. Static, not an {@code isX()} accessor:
-     * Jackson would write that as a property of every stored item.
+     * True for both rule kinds and for a repository agent, none of which go into the linked-issue context. Static, not
+     * an {@code isX()} accessor: Jackson would write that as a property of every stored item.
      */
     public static boolean ruleKind(ContextItem item) {
-        return RULE.equals(item.kind()) || RULE_NOT_DELIVERED.equals(item.kind());
+        return RULE.equals(item.kind()) || RULE_NOT_DELIVERED.equals(item.kind()) || AGENT.equals(item.kind());
     }
 }

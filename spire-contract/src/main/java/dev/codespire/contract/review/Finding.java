@@ -17,7 +17,17 @@ package dev.codespire.contract.review;
  * against the files it delivered before it caps the severity; an unknown name counts as non-blocking.
  */
 public record Finding(String path, LineRange range, Severity severity, FindingCategory category,
-                      String message, String suggestion, String rule, String scenario) {
+                      String message, String suggestion, String rule, String scenario, String agent) {
+
+    /**
+     * Without an agent tag: every finding written before review agents (spec §1). {@code agent} is the lens or
+     * repository agent that found it (a built-in name, or a {@code .codespire.d/} agent's name); in a combined call it
+     * is model text, so the agent severity cap fails closed on it.
+     */
+    public Finding(String path, LineRange range, Severity severity, FindingCategory category,
+                   String message, String suggestion, String rule, String scenario) {
+        this(path, range, severity, category, message, suggestion, rule, scenario, null);
+    }
 
     /**
      * Without a failure scenario: every finding written before review quality increment 7a. {@code scenario} is the
@@ -52,21 +62,26 @@ public record Finding(String path, LineRange range, Severity severity, FindingCa
      * components once, next to the record, so there is one place to update rather than a search.
      */
     public Finding withCategory(FindingCategory replacement) {
-        return new Finding(path, range, severity, replacement, message, suggestion, rule, scenario);
+        return new Finding(path, range, severity, replacement, message, suggestion, rule, scenario, agent);
     }
 
     /** Same finding, another severity: the rule severity cap lowers one (increment 4b). */
     public Finding withSeverity(Severity replacement) {
-        return new Finding(path, range, replacement, category, message, suggestion, rule, scenario);
+        return new Finding(path, range, replacement, category, message, suggestion, rule, scenario, agent);
     }
 
     /** Same finding, citing another rule file, or none. */
     public Finding withRule(String replacement) {
-        return new Finding(path, range, severity, category, message, suggestion, replacement, scenario);
+        return new Finding(path, range, severity, category, message, suggestion, replacement, scenario, agent);
     }
 
     /** The same finding with another failure scenario (7a); the other components are carried over. */
     public Finding withScenario(String replacement) {
-        return new Finding(path, range, severity, category, message, suggestion, rule, replacement);
+        return new Finding(path, range, severity, category, message, suggestion, rule, replacement, agent);
+    }
+
+    /** The same finding, tagged with another agent, or none. */
+    public Finding withAgent(String replacement) {
+        return new Finding(path, range, severity, category, message, suggestion, rule, scenario, replacement);
     }
 }

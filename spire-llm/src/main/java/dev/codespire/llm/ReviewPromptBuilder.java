@@ -74,6 +74,11 @@ public final class ReviewPromptBuilder {
             return rules.notes();
         }
 
+        /** The repository agents in the prompt and whether each is blocking, for the agent severity cap. */
+        public Map<String, Boolean> agents() {
+            return rules.agents();
+        }
+
         /** The sent rule files that are blocking, for the severity cap (increment 4b). */
         public Set<String> blockingRules() {
             return rules.blocking();
@@ -88,16 +93,24 @@ public final class ReviewPromptBuilder {
     /**
      * The repository rule files' outcome for one prompt.
      *
-     * @param notes    one Markdown line per file not sent, not delivered, or with an unreadable header
+     * @param notes    one Markdown line per file not sent, not delivered, or with an unreadable header, then the
+     *                 repository agents' lines (review agents, spec §1)
      * @param blocking the names of the sent files whose header is {@code blocking: true}
+     * @param agents   the repository agents in the prompt, each with whether it is blocking; empty when none
      */
-    public record Rules(List<String> notes, Set<String> blocking) {
+    public record Rules(List<String> notes, Set<String> blocking, Map<String, Boolean> agents) {
 
         public static final Rules NONE = new Rules(List.of(), Set.of());
 
         public Rules {
             notes = notes == null ? List.of() : List.copyOf(notes);
             blocking = blocking == null ? Set.of() : Set.copyOf(blocking);
+            agents = agents == null ? Map.of() : Collections.unmodifiableMap(new java.util.LinkedHashMap<>(agents));
+        }
+
+        /** Without repository agents. */
+        public Rules(List<String> notes, Set<String> blocking) {
+            this(notes, blocking, Map.of());
         }
     }
 
@@ -134,23 +147,19 @@ public final class ReviewPromptBuilder {
 
     /** The same as {@link #build(ReviewInput, PromptTemplate, DiffBudget.Limits)}, with lens additions (2b). */
     public static Built buildWithAdditions(ReviewInput input, TemplateWithAdditions review, DiffBudget.Limits limits) {
-        PullRequest pr = input.pr();
-        Map<String, String> values = new HashMap<>();
-        values.put("pr_title", pr.title() == null ? "" : pr.title());
-        values.put("pr_description", pr.description() == null ? "" : pr.description());
-        // The CI state goes first: the context is cut from its end, and a failed check is the stronger lead (6a).
-        values.put("context", renderCi(input.context()) + renderContext(input.context(), false));
-        values.put("code_context", renderContext(input.context(), true));
-        values.put("prior_findings", renderAlreadyReported(input.alreadyReported()));
+        Map<String, String> values = backgroundValues(input);
         Map<String, Integer> background = InputBudgets.forWindow(PromptKind.REVIEW, limits);
         // Fitted here, whole files only, so the renderer never clips a rule mid-file (increment 4a).
         RuleSelection rules = RuleSelection.byFile(input.context(),
                 InputBudgets.budgetFor(PromptKind.REVIEW, ReviewResult.RULES_INPUT, background));
         values.put(ReviewResult.RULES_INPUT, rules.text());
-        int budget = DiffBudget.forTemplate(review, values, limits);
+        // The repository agents go into the locked system text, under their lead (review agents, spec §1).
+        AgentSelection agents = AgentSelection.of(input.context());
+        TemplateWithAdditions withAgents = agents.prompts().isEmpty() ? review : review.withAgents(agents.prompts());
+        int budget = DiffBudget.forTemplate(withAgents, values, limits);
         DiffSelection selection = DiffSelection.byFile(input.patches(), budget);
         values.put(DiffBudget.DIFF, selection.text());
-        PromptRenderer.Rendered rendered = PromptRenderer.render(review, values,
+        PromptRenderer.Rendered rendered = PromptRenderer.render(withAgents, values,
                 InputBudgets.withDiff(background, budget));
         Set<String> clipped = new LinkedHashSet<>(rendered.clippedVariables());
         if (!selection.omittedFiles().isEmpty()) {
@@ -161,8 +170,28 @@ public final class ReviewPromptBuilder {
         }
         return new Built(rendered.prompt(), selection.omittedFiles(), clipped,
                 DiffBudget.sizeOf(selection.text(), budget, PromptKind.REVIEW),
-                new Rules(rules.notes(), RuleSelection.blockingAmong(input.context(), rules.delivered())),
+                new Rules(concat(rules.notes(), agents.notes()),
+                        RuleSelection.blockingAmong(input.context(), rules.delivered()), agents.blocking()),
                 inputNotes(input.context()));
+    }
+
+    /** The pull request's text, the context, the code context and the prior findings, before rules and diff. */
+    private static Map<String, String> backgroundValues(ReviewInput input) {
+        PullRequest pr = input.pr();
+        Map<String, String> values = new HashMap<>();
+        values.put("pr_title", pr.title() == null ? "" : pr.title());
+        values.put("pr_description", pr.description() == null ? "" : pr.description());
+        // The CI state goes first: the context is cut from its end, and a failed check is the stronger lead (6a).
+        values.put("context", renderCi(input.context()) + renderContext(input.context(), false));
+        values.put("code_context", renderContext(input.context(), true));
+        values.put("prior_findings", renderAlreadyReported(input.alreadyReported()));
+        return values;
+    }
+
+    private static List<String> concat(List<String> first, List<String> second) {
+        List<String> all = new java.util.ArrayList<>(first);
+        all.addAll(second);
+        return all;
     }
 
     /** The notes on inputs not read (6a), in order: built by the worker, never shown to the model. */

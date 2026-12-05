@@ -27,6 +27,12 @@ public record HarnessReviewInputs(List<InputFile> files) {
     /** The name prefix of each repository rule file ({@code rules-<name>.md}); flat, as every input name is. */
     public static final String RULES_PREFIX = "rules-";
 
+    /**
+     * The name prefix of each repository agent ({@code agents-<name>.md}, review agents, spec §1): its locked lead, then
+     * its instructions. The orchestrator adds the agent lines to the prompt only when a prepared review has one.
+     */
+    public static final String AGENTS_PREFIX = "agents-";
+
     public static final String CONTEXT = "context.md";
 
     public static final String PRIOR_FINDINGS = "prior-findings.md";
@@ -70,6 +76,11 @@ public record HarnessReviewInputs(List<InputFile> files) {
         public String toString() {
             return name + "=" + bytes() + " bytes";
         }
+    }
+
+    /** The names of the repository agent files, in order; empty when the review runs no repository agent. */
+    public List<String> agentFiles() {
+        return files.stream().map(InputFile::name).filter(name -> name.startsWith(AGENTS_PREFIX)).toList();
     }
 
     /** Every file's text by its name, in order. */

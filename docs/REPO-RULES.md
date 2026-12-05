@@ -86,6 +86,43 @@ blocking: true                              # a break of a rule here may be MAJO
 - Only `paths` and `blocking` are read. A header that cannot be read (an unknown key, an unquoted
   list, a brace in a glob, no closing `---`) never fails a review: the file is loaded for every change,
   is not blocking, and the review summary says so in one line.
+- A `kind:` key is read first. `kind: agent` makes the file a repository agent (below); any other
+  value skips the file, named in the summary, so a mistyped kind never becomes an always-on rule.
+
+### Repository agents (`kind: agent`)
+
+A file in `.codespire.d/` whose header says `kind: agent` is a **repository agent**: one more
+reviewer, for one concern of this repository (database migrations, a public API, accessibility).
+It is never a rule file, even when the rest of its header cannot be read.
+
+```markdown
+---
+kind: agent
+name: migrations                 # a-z, 0-9 and -, 1 to 32 characters; not security, correctness, rules or tests
+paths: ["**/db/migration/**"]    # optional: run only when the change touches a match
+blocking: true                   # optional: its findings may be MAJOR; absent = at most MINOR
+run: separate                    # optional: separate | combined (read, not used yet)
+model: strong                    # optional: strong | cheap (read, not used yet)
+---
+You review database migrations. Check the locks taken on large tables, a rollback path, and data loss.
+```
+
+- **Economy only, for now.** Every agent runs inside the one review call (API) or run (harness),
+  after the four built-in lenses, on the repository's review model. A file that asks for `run:
+  separate` or `model: cheap` runs combined anyway, and the summary says so.
+- **A locked lead** goes above each agent's instructions: it adds checks only, and cannot remove a
+  lens, change the severity rules or the answer's shape, or ask for fewer findings.
+- **Severity is capped in code.** A repository agent's finding is at most MINOR, or MAJOR with
+  `blocking: true`; only the built-in security and correctness lenses may give BLOCKER. When agents
+  are in the prompt, a finding that names no lens or agent is capped as a non-blocking agent's.
+- **Limits.** At most 4 repository agents run in one review, in name order. Agent files count
+  towards the 20 files, 32 KiB per file and 128 KiB in total of `.codespire.d/`, after the rule
+  files. The instructions after the header are at most 4,000 characters.
+- **Selection.** An agent with `paths` runs only when a changed file matches. Unlike a rule file, a
+  truncated diff does not select every agent.
+- **Skipped, never guessed.** A header that cannot be read, two files with one `name`, instructions
+  over the limit, or a `kind` other than `agent`: the file does not run, and the summary names it
+  with the reason.
 
 ## Which branch it is read from, and why that matters
 

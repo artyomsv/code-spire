@@ -117,4 +117,14 @@ class RuleFileHeaderTest {
         RuleFile main = RuleFile.of(RuleFile.MAIN, "---\npaths: [\"x/**\"]\nblocking: true\n---\n");
         assertSame(RuleFileHeader.NONE, main.header());
     }
+
+    @Test
+    void declaredKindReadsOnlyAClosedHeader() {
+        assertEquals("agent", RuleFileHeader.declaredKind("---\nkind: Agent   # an agent\n---\nx"));
+        assertEquals("rule", RuleFileHeader.declaredKind("---\r\npaths: [\"a\"]\r\nkind: rule\r\n---\r\nx"));
+        assertNull(RuleFileHeader.declaredKind("---\nkind: agent\nx"));
+        assertNull(RuleFileHeader.declaredKind("no header"));
+        assertNull(RuleFileHeader.declaredKind("---\npaths: [\"a\"]\n---\n"));
+        assertNull(RuleFileHeader.declaredKind(null));
+    }
 }

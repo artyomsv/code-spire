@@ -5,7 +5,9 @@ import dev.codespire.contract.command.ActionCommand.PrepareHarnessReview;
 import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.llm.HarnessRuleInputs;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -38,18 +40,41 @@ final class HarnessRules {
         return HarnessReviewWorker.CLAIM_PREFIX + "blocking#" + round;
     }
 
-    /** Persists the notes and the blocking names once per round; an empty list stores nothing. */
+    /**
+     * The repository agents sent to the round, as {@code name:true|false} lines (review agents, spec §1). A round an
+     * older worker prepared has none, and then had no agent files either, so nothing is capped as an agent's.
+     */
+    static String agentsKey(int round) {
+        return HarnessReviewWorker.CLAIM_PREFIX + "agents#" + round;
+    }
+
+    /** Persists the notes, the blocking names and the agents once per round; an empty list stores nothing. */
     void remember(PrepareHarnessReview command, HarnessRuleInputs.Rules rules, List<String> inputNotes) {
         store(command, rulesKey(command.round()), rules.notes());
         store(command, inputsKey(command.round()), inputNotes);
         store(command, blockingKey(command.round()), rules.blocking().stream().sorted().toList());
+        store(command, agentsKey(command.round()), rules.agents().entrySet().stream()
+                .map(agent -> agent.getKey() + ":" + agent.getValue()).toList());
     }
 
-    /** The parsed result with the round's rule notes, its rule findings capped (4b). */
+    /** The parsed result with the round's rule notes, its rule findings (4b) and repository agents' findings capped. */
     ReviewResult applied(FinishHarnessReview command, ReviewResult result) {
+        ReviewResult ruled = RuleSeverityCap.apply(noted(command, result),
+                Set.copyOf(read(command, blockingKey(command.round()))));
         // Then a finding with no failure scenario is left out and counted (review quality increment 7a).
-        return UnprovenFindings.dropped(RuleSeverityCap.apply(noted(command, result),
-                Set.copyOf(read(command, blockingKey(command.round())))));
+        return UnprovenFindings.dropped(AgentSeverityCap.apply(ruled, agents(command)));
+    }
+
+    /** The agents the prepare stored for the round, each with whether it is blocking. */
+    Map<String, Boolean> agents(FinishHarnessReview command) {
+        Map<String, Boolean> agents = new LinkedHashMap<>();
+        for (String line : read(command, agentsKey(command.round()))) {
+            int colon = line.lastIndexOf(':');
+            if (colon > 0) {
+                agents.put(line.substring(0, colon), Boolean.parseBoolean(line.substring(colon + 1)));
+            }
+        }
+        return agents;
     }
 
     /**

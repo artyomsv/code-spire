@@ -1,6 +1,7 @@
 package dev.codespire.worker.pipeline;
 
 import dev.codespire.contract.port.DiffSource;
+import dev.codespire.contract.review.RepoAgent;
 import dev.codespire.contract.review.RuleFile;
 import dev.codespire.contract.review.RuleFileHeader;
 import dev.codespire.contract.scm.RepoRef;
@@ -12,6 +13,8 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * Reads a repository's rule files from the pull request's TARGET branch (review quality increment 4a, design §2):
@@ -36,6 +39,9 @@ final class RepoRuleFiles {
     /** All delivered files together, in UTF-8 bytes. */
     static final int MAX_RULE_BYTES = 128 * 1024;
 
+    /** Repository agents run in one review, in name order; the built-in agents are not counted (spec §1). */
+    static final int MAX_REPO_AGENTS = 4;
+
     private static final String FOLDER_PREFIX = RuleFile.FOLDER + "/";
 
     private RepoRuleFiles() {
@@ -47,7 +53,8 @@ final class RepoRuleFiles {
 
     /**
      * The rule files for one review, in budget order: {@code blocking} files by name, then {@code .codespire}, then
-     * the other selected files by name, then the files that were not delivered. Empty when there is no target branch.
+     * the other selected files by name, then the selected repository agents by name, then the files that were not
+     * delivered or agents that do not run. Empty when there is no target branch.
      *
      * @param changedPaths  the diff's paths; a file whose header selects none of them is not loaded
      * @param diffTruncated true when the diff lists only part of the change: every file is then selected, because a
@@ -89,6 +96,7 @@ final class RepoRuleFiles {
         private final List<RuleFile> blocking = new ArrayList<>();
         private final List<RuleFile> others = new ArrayList<>();
         private final List<RuleFile> notDelivered = new ArrayList<>();
+        private final List<RuleFile> agents = new ArrayList<>();
         private RuleFile main;
 
         Selection(Collection<String> changedPaths, boolean diffTruncated) {
@@ -112,6 +120,17 @@ final class RepoRuleFiles {
                 notDelivered.add(file);
                 return;
             }
+            // Classified before the rule header is read: an agent file is never a rule (review agents, spec §1).
+            String kind = RuleFileHeader.declaredKind(file.text());
+            if ("agent".equals(kind)) {
+                agents.add(file);
+                return;
+            }
+            if (kind != null) {
+                notDelivered.add(RuleFile.notDelivered(file.name(),
+                        "not read: the header kind \"" + kind + "\" is unknown (only agent is read)"));
+                return;
+            }
             RuleFileHeader header = file.header();
             if (header.malformed() == null && !diffTruncated && !header.matchesAny(changedPaths)) {
                 return;
@@ -125,10 +144,59 @@ final class RepoRuleFiles {
                 ordered.add(main);
             }
             ordered.addAll(others);
+            ordered.addAll(selectedAgents());
             List<RuleFile> kept = withinTotal(ordered);
             kept.addAll(notDelivered);
             return kept;
         }
+
+        /**
+         * The agents that run, in the order of their declared names (not their file names, so renaming a file never
+         * swaps a reviewer), after the rules in the budget; each one that does not run is named. Unlike a rule file,
+         * an agent is not selected by a truncated diff: it would multiply what a review runs.
+         */
+        private List<RuleFile> selectedAgents() {
+            List<Candidate> candidates = agents.stream()
+                    .map(file -> new Candidate(file, RepoAgent.parse(file.name(), file.text())))
+                    .sorted(Candidate.BY_DECLARED_NAME).toList();
+            Map<String, Long> names = candidates.stream().filter(c -> c.agent().malformed() == null)
+                    .collect(Collectors.groupingBy(c -> c.agent().name(), Collectors.counting()));
+            List<RuleFile> selected = new ArrayList<>();
+            for (Candidate candidate : candidates) {
+                String skipped = skipReason(candidate.agent(), names, selected.size());
+                if (skipped == null) {
+                    selected.add(candidate.file());
+                } else {
+                    notDelivered.add(RuleFile.notDelivered(candidate.file().name(), skipped));
+                }
+            }
+            return selected;
+        }
+
+        /** Why an agent does not run, or null when it runs; {@code running} agents were already selected. */
+        private String skipReason(RepoAgent agent, Map<String, Long> names, int running) {
+            if (agent.malformed() != null) {
+                return "not run: its agent header could not be read (" + agent.malformed() + ")";
+            }
+            if (names.get(agent.name()) > 1) {
+                return "not run: another agent file has the name " + agent.name();
+            }
+            if (!agent.matchesAny(changedPaths)) {
+                return "not run: its paths match no changed file";
+            }
+            return running >= MAX_REPO_AGENTS
+                    ? "not run: at most " + MAX_REPO_AGENTS + " repository agents run in one review" : null;
+        }
+    }
+
+    /** An agent file and what its header declares. */
+    private record Candidate(RuleFile file, RepoAgent agent) {
+
+        /** By declared name; a file whose header cannot be read has none, and sorts first by its file name. */
+        static final Comparator<Candidate> BY_DECLARED_NAME = Comparator
+                .comparing((Candidate c) -> c.agent().malformed() == null ? c.agent().name() : "",
+                        Comparator.naturalOrder())
+                .thenComparing(c -> c.file().name());
     }
 
     /** The delivered files in order while they fit {@link #MAX_RULE_BYTES}; each one after that is named only. */

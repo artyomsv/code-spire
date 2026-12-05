@@ -148,6 +148,6 @@ public final class PromptRenderer {
      * variant reads equivalently for review purposes but never matches the real sentinels.
      */
     static String neutralizeSentinels(String untrusted) {
-        return untrusted == null ? "" : untrusted.replace("UNTRUSTED_DATA", "UNTRUSTED-DATA");
+        return dev.codespire.contract.llm.Sentinels.neutralize(untrusted);
     }
 }

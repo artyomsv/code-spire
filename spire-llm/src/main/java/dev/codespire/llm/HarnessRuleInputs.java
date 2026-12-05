@@ -1,14 +1,20 @@
 package dev.codespire.llm;
 
+import dev.codespire.contract.llm.AgentPrompts;
+import dev.codespire.contract.llm.Sentinels;
 import dev.codespire.contract.review.ContextItem;
 import dev.codespire.contract.review.HarnessReviewInputs;
+import dev.codespire.contract.review.RepoAgent;
 import dev.codespire.contract.review.RuleFile;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -46,39 +52,85 @@ public final class HarnessRuleInputs {
      * @param notes    one Markdown line per file not sent (over the cap), not delivered (a fetch limit), or with a header
      *                 that could not be read; the same wording as the API path's
      * @param blocking the names of the files sent whose header is {@code blocking: true} (increment 4b)
+     * @param agents   the repository agents sent, each with whether it is blocking (review agents, spec §1)
      */
-    public record Rules(List<HarnessReviewInputs.InputFile> files, List<String> notes, Set<String> blocking) {
+    public record Rules(List<HarnessReviewInputs.InputFile> files, List<String> notes, Set<String> blocking,
+                        Map<String, Boolean> agents) {
 
         public Rules {
             files = List.copyOf(files);
             notes = List.copyOf(notes);
             blocking = Set.copyOf(blocking);
+            agents = Collections.unmodifiableMap(new LinkedHashMap<>(agents));
         }
     }
 
-    /** The rule files that fit {@link #RULES_MAX_BYTES} together, each whole or not at all. */
+    /**
+     * The rule files, then the repository agents, that fit {@link #RULES_MAX_BYTES} together, each whole or not at
+     * all. An agent file is its locked lead and its instructions, not fenced: it is the repository's instructions
+     * under a locked limit, not data (review agents, spec §1).
+     */
     public static Rules rules(List<ContextItem> context) {
-        List<String> notes = new ArrayList<>(RuleSelection.byFile(context, 0).notes());
-        List<HarnessReviewInputs.InputFile> files = new ArrayList<>();
+        Budget budget = new Budget(new ArrayList<>(RuleSelection.byFile(context, 0).notes()));
         List<String> sent = new ArrayList<>();
-        Set<String> taken = new HashSet<>();
-        int used = 0;
         for (ContextItem item : context) {
-            if (!ContextItem.RULE.equals(item.kind())) {
-                continue;
+            if (ContextItem.RULE.equals(item.kind())
+                    && budget.add(item.title(), ruleFileName(item.title(), budget.taken), fenced(item))) {
+                sent.add(item.title());
             }
-            String text = fenced(item);
+        }
+        List<ContextItem> sentAgents = new ArrayList<>();
+        for (ContextItem item : context) {
+            RepoAgent agent = ContextItem.AGENT.equals(item.kind()) ? RepoAgent.parse(item.title(), item.body()) : null;
+            if (agent != null && agent.malformed() == null && budget.add(item.title(),
+                    agentFileName(agent.name(), budget.taken), agentText(agent))) {
+                sentAgents.add(item);
+            }
+        }
+        AgentSelection agents = AgentSelection.of(sentAgents);
+        budget.notes.addAll(agents.notes());
+        return new Rules(budget.files, budget.notes, RuleSelection.blockingAmong(context, sent), agents.blocking());
+    }
+
+    /** An agent's input file: its locked lead, then its instructions with fence sentinels neutralized. */
+    private static String agentText(RepoAgent agent) {
+        return AgentPrompts.lead(agent.name()) + "\n\n" + Sentinels.neutralize(agent.body()) + "\n";
+    }
+
+    /** The files written so far against {@link #RULES_MAX_BYTES}, the names taken and the notes on files left out. */
+    private static final class Budget {
+
+        private final List<HarnessReviewInputs.InputFile> files = new ArrayList<>();
+        private final Set<String> taken = new HashSet<>();
+        private final List<String> notes;
+        private int used;
+
+        Budget(List<String> notes) {
+            this.notes = notes;
+        }
+
+        /** Writes {@code text} as {@code inputName} when it fits; otherwise names {@code source} as not sent. */
+        boolean add(String source, String inputName, String text) {
             int size = text.getBytes(StandardCharsets.UTF_8).length;
             if (used + size > RULES_MAX_BYTES) {
-                notes.add(RuleSelection.code(item.title()) + " was not sent: the rule files given to one review are at "
+                taken.remove(inputName);
+                notes.add(RuleSelection.code(source) + " was not sent: the rule files given to one review are at "
                         + "most " + RULES_MAX_BYTES / 1024 + " KiB together.");
-                continue;
+                return false;
             }
             used += size;
-            files.add(new HarnessReviewInputs.InputFile(ruleFileName(item.title(), taken), text));
-            sent.add(item.title());
+            files.add(new HarnessReviewInputs.InputFile(inputName, text));
+            return true;
         }
-        return new Rules(files, notes, RuleSelection.blockingAmong(context, sent));
+    }
+
+    /** {@code agents-<name>.md}: an agent's name is already a valid slug, and unique in one review. */
+    static String agentFileName(String name, Set<String> taken) {
+        String candidate = HarnessReviewInputs.AGENTS_PREFIX + name + ".md";
+        for (int n = 2; !taken.add(candidate); n++) {
+            candidate = HarnessReviewInputs.AGENTS_PREFIX + name + "-" + n + ".md";
+        }
+        return candidate;
     }
 
     /** The name is the target tree's text too, so it goes inside the fence with the body (review of PR #491). */

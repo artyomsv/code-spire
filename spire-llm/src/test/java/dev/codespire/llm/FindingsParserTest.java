@@ -70,6 +70,21 @@ class FindingsParserTest {
                 result.findings().stream().map(f -> f.rule()).toList());
     }
 
+    /** The lens or repository agent that found it (review agents, §1): stripped; absent, null or blank is none. */
+    @Test
+    void readsTheAgentTag() {
+        ReviewResult result = parse("""
+                { "summary": "s",
+                  "findings": [
+                    { "path": "a", "line": 1, "severity": "MINOR", "message": "m", "agent": " db " },
+                    { "path": "b", "line": 1, "severity": "MINOR", "message": "m", "agent": null },
+                    { "path": "c", "line": 1, "severity": "MINOR", "message": "m" }
+                  ] }
+                """, USAGE);
+        assertEquals(java.util.Arrays.asList("db", null, null),
+                result.findings().stream().map(f -> f.agent()).toList());
+    }
+
     /** The failure scenario a finding rests on (7a): stripped, and null when absent, blank or the word "null". */
     @Test
     void readsTheFailureScenario() {
