@@ -3135,6 +3135,16 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   an older worker ignores it, and a newer worker with an older orchestrator does not bound that round. Roll in any
   order.
 
+- **Review quality, increment 7a: findings carry a failure scenario (2026-12-04, Part of #391).** `Finding` gains
+  `scenario` (the concrete failing input or state and the wrong result; `withScenario`), the locked JSON contract asks
+  for it and the parser reads it. Right after the rule cap, on both paths (`ReviewClipping`, `HarnessRules.applied`),
+  a MINOR or higher finding with no scenario is left out (`UnprovenFindings`) and counted on
+  `ReviewResult.unprovenDropped`; INFO and NIT need none. The posted summary says how many were left out, and each
+  posted finding shows its scenario under the message. The e2e LLM mock's findings carry one. The verify pass is 7b.
+
+  Upgrading: no migration. A finding written before has no scenario and was posted before; nothing re-reads it. An
+  older reader ignores both new components. Roll in any order.
+
 - **Review quality, increment 6c: a harness review's wall clock scales with its diff (2026-12-04, Part of #391).**
   The orchestrator keeps the diff a review measured (`DiffFetched` size and truncation, per commit, V127) and a harness
   review launch sizes the run from it (`ReviewWallClock`): the base `review-wall-clock-seconds` (900) plus 3 s per KiB,

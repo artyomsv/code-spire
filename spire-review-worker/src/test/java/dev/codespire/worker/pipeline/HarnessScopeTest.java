@@ -38,7 +38,7 @@ class HarnessScopeTest {
 
     private static String minor(String path, int line) {
         return "{\"path\":\"" + path + "\",\"line\":" + line + ",\"endLine\":" + line
-                + ",\"severity\":\"MINOR\",\"message\":\"TEST-MINOR\",\"suggestion\":null}";
+                + ",\"severity\":\"MINOR\",\"message\":\"TEST-MINOR\",\"scenario\":\"TEST scenario\",\"suggestion\":null}";
     }
 
     private String remembered() {

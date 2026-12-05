@@ -166,7 +166,7 @@ final class HarnessReviewWorkerFixture {
 
     static String finding(String path, int line) {
         return "{\"path\":\"" + path + "\",\"line\":" + line + ",\"endLine\":" + line
-                + ",\"severity\":\"MAJOR\",\"message\":\"TEST-NEW-FINDING\",\"suggestion\":null}";
+                + ",\"severity\":\"MAJOR\",\"message\":\"TEST-NEW-FINDING\",\"scenario\":\"TEST scenario\",\"suggestion\":null}";
     }
 
     static String answer(String findingsJson, String verdictsJson) {

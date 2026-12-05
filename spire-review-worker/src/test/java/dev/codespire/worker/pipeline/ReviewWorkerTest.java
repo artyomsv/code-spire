@@ -22,6 +22,7 @@ import dev.codespire.contract.port.ThreadSource;
 import dev.codespire.contract.review.AssembledContext;
 import dev.codespire.contract.review.ContextItem;
 import dev.codespire.contract.review.Finding;
+import dev.codespire.contract.review.FindingCategory;
 import dev.codespire.contract.review.FindingVerdict;
 import dev.codespire.contract.review.LineRange;
 import dev.codespire.contract.review.ModelUsage;
@@ -588,6 +589,20 @@ class ReviewWorkerTest {
         assertFalse(body.contains("<b>"), "no raw HTML: " + body);
     }
 
+    /** A posted finding shows its failure scenario under the message (review quality increment 7a). */
+    @Test
+    void aPostedFindingShowsItsFailureScenario() {
+        sink.nativeReviews = true;
+        idempotency.claim(REVIEW_ID, COMMIT, "REVIEW");
+        sink.foundReview = Optional.of(new PostedReview("rv-9", ReviewVerdict.APPROVE, Map.of(), "https://forge.example.test/TEST/rv-9"));
+        Finding finding = new Finding("src/A.java", new LineRange(2, 2), Severity.MAJOR, FindingCategory.CORRECTNESS,
+                "TEST divides by the count", null, null, "TEST an empty list gives a count of 0");
+        worker.postComments(nativeCommand(List.of(finding), ReviewVerdict.APPROVE, true));
+        assertTrue(sink.inlineBodies.getFirst().contains(
+                "TEST divides by the count\n\n**Failure scenario:** TEST an empty list gives a count of 0"),
+                sink.inlineBodies.getFirst());
+    }
+
     /** The same shared comment, posted one by one on the fallback, is escaped whole too. */
     @Test
     void aSharedCommentOnTheFallbackIsEscapedWhole() {
@@ -771,6 +786,24 @@ class ReviewWorkerTest {
         assertTrue(posted.inline().isEmpty(), "no detached inline comment");
         assertEquals(0, sink.inlinePosts.size(), "postInline never attempted for unanchorable line");
         assertTrue(sink.summaryBody.contains("Not anchorable"), "folded into the summary");
+    }
+
+    /** A finding the summary carries, unanchorable or failed inline, keeps its failure scenario (7a, PR #497). */
+    @Test
+    void aFindingPostedOnlyInTheSummaryKeepsItsScenario() {
+        sink.failOnInline = 1; // the first anchorable finding's inline post fails
+        worker.postComments(postCommand(List.of(
+                scenario(finding("src/A.java", 1), "TEST a failed post\nover two lines"),
+                scenario(finding("src/A.java", 999), "TEST an unanchorable line"))));
+
+        assertTrue(sink.summaryBody.contains("msg 1\n  **Failure scenario:** TEST a failed post over two lines\n"),
+                sink.summaryBody);
+        assertTrue(sink.summaryBody.contains("msg 999\n  **Failure scenario:** TEST an unanchorable line\n"),
+                sink.summaryBody);
+    }
+
+    private static Finding scenario(Finding finding, String scenario) {
+        return finding.withSeverity(Severity.MAJOR).withScenario(scenario);
     }
 
     @Test
@@ -1125,8 +1158,8 @@ class ReviewWorkerTest {
         reconcileResponse = "{\"verdicts\":[{\"id\":1,\"status\":\"still-open\",\"note\":\"not fixed\"}]}";
         reviewResponse = """
                 {"summary":"s","findings":[
-                  {"path":"src/Demo.java","line":5,"endLine":5,"severity":"MAJOR","message":"leak","suggestion":null},
-                  {"path":"src/Other.java","line":9,"endLine":9,"severity":"MAJOR","message":"new issue","suggestion":null}
+                  {"path":"src/Demo.java","line":5,"endLine":5,"severity":"MAJOR","message":"leak","scenario":"TEST scenario","suggestion":null},
+                  {"path":"src/Other.java","line":9,"endLine":9,"severity":"MAJOR","message":"new issue","scenario":"TEST scenario","suggestion":null}
                 ]}
                 """;
         worker.generateReview(generateCommand(priorStillOpenAtDemo5()));
@@ -1140,8 +1173,8 @@ class ReviewWorkerTest {
         reconcileResponse = "{\"verdicts\":[{\"id\":1,\"status\":\"unchanged\",\"note\":\"not touched\"}]}";
         reviewResponse = """
                 {"summary":"s","findings":[
-                  {"path":"src/Demo.java","line":5,"endLine":5,"severity":"MAJOR","message":"leak","suggestion":null},
-                  {"path":"src/Other.java","line":9,"endLine":9,"severity":"MAJOR","message":"new issue","suggestion":null}
+                  {"path":"src/Demo.java","line":5,"endLine":5,"severity":"MAJOR","message":"leak","scenario":"TEST scenario","suggestion":null},
+                  {"path":"src/Other.java","line":9,"endLine":9,"severity":"MAJOR","message":"new issue","scenario":"TEST scenario","suggestion":null}
                 ]}
                 """;
         worker.generateReview(generateCommand(priorStillOpenAtDemo5()));
@@ -1176,7 +1209,7 @@ class ReviewWorkerTest {
         reconcileResponse = "{\"verdicts\":[{\"id\":1,\"status\":\"still-open\",\"note\":\"not fixed\"}]}";
         reviewResponse = """
                 {"summary":"s","findings":[
-                  {"path":"src/New.java","line":5,"endLine":5,"severity":"MAJOR","message":"leak","suggestion":null}
+                  {"path":"src/New.java","line":5,"endLine":5,"severity":"MAJOR","message":"leak","scenario":"TEST scenario","suggestion":null}
                 ]}
                 """;
         PriorRun prior = new PriorRun("aaa111", "sum-1",
@@ -1335,7 +1368,7 @@ class ReviewWorkerTest {
         reviewOutputCapped = true;
         reviewResponse = """
                 {"summary":"s","findings":[
-                  {"path":"src/Demo.java","line":5,"endLine":5,"severity":"MAJOR","message":"real","suggestion":null}
+                  {"path":"src/Demo.java","line":5,"endLine":5,"severity":"MAJOR","message":"real","scenario":"TEST scenario","suggestion":null}
                 ]}
                 """;
         worker.generateReview(new GenerateReview(REVIEW_ID, REPO, 9, COMMIT, null, 1, null, null, null));

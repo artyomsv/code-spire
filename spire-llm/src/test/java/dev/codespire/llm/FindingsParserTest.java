@@ -70,6 +70,22 @@ class FindingsParserTest {
                 result.findings().stream().map(f -> f.rule()).toList());
     }
 
+    /** The failure scenario a finding rests on (7a): stripped, and null when absent, blank or the word "null". */
+    @Test
+    void readsTheFailureScenario() {
+        ReviewResult result = parse("""
+                { "summary": "s",
+                  "findings": [
+                    { "path": "a", "line": 1, "severity": "MINOR", "message": "m", "scenario": " id is null " },
+                    { "path": "b", "line": 1, "severity": "MINOR", "message": "m", "scenario": null },
+                    { "path": "c", "line": 1, "severity": "MINOR", "message": "m", "scenario": "null" },
+                    { "path": "d", "line": 1, "severity": "MINOR", "message": "m" }
+                  ] }
+                """, USAGE);
+        assertEquals(java.util.Arrays.asList("id is null", null, null, null),
+                result.findings().stream().map(f -> f.scenario()).toList());
+    }
+
     /** The rules lens asks for RULES; models write labels in lower case. */
     @Test
     void parsesTheRulesCategory() {

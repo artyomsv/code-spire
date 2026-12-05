@@ -28,8 +28,8 @@ class ReviewWorkerScopeBoundTest extends ReviewWorkerInputLimitFixture {
     /** The model reports two MINOR findings in src/A.java: line 2 (changed since the prior head) and line 3 (not). */
     private static final String ANSWER = """
             {"summary":"TEST summary","findings":[
-              {"path":"src/A.java","line":2,"endLine":2,"severity":"MINOR","message":"TEST on a changed line"},
-              {"path":"src/A.java","line":3,"endLine":3,"severity":"MINOR","message":"TEST on an unchanged line"}]}
+              {"path":"src/A.java","line":2,"endLine":2,"severity":"MINOR","message":"TEST on a changed line","scenario":"TEST scenario"},
+              {"path":"src/A.java","line":3,"endLine":3,"severity":"MINOR","message":"TEST on an unchanged line","scenario":"TEST scenario"}]}
             """;
 
     private static final PriorRun NOTHING_OPEN = new PriorRun("aaa1111111111111111111111111111111111111", null,

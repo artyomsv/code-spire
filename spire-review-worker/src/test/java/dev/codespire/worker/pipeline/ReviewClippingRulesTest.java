@@ -50,7 +50,31 @@ class ReviewClippingRulesTest {
 
     private static Finding rule(String file) {
         return new Finding("src/A.java", new LineRange(3, 3), Severity.BLOCKER, FindingCategory.RULES, "TEST", null,
-                file);
+                file, "TEST scenario");
+    }
+
+    /** A MINOR or higher finding with no failure scenario is left out and counted; INFO and NIT need none (7a). */
+    @Test
+    void aFindingWithNoFailureScenarioIsLeftOutAndCounted() {
+        ReviewPromptBuilder.Built built = new ReviewPromptBuilder.Built(new Prompt("s", "u"), List.of(), Set.of(),
+                PromptSize.WITHIN_DEFAULT, ReviewPromptBuilder.Rules.NONE);
+        ReviewResult parsed = new ReviewResult(List.of(
+                plain(Severity.MAJOR, "TEST proven", "TEST a null id reaches line 3"),
+                plain(Severity.BLOCKER, "TEST unproven", null),
+                plain(Severity.MINOR, "TEST blank", "  "),
+                plain(Severity.INFO, "TEST info", null),
+                plain(Severity.NIT, "TEST nit", null)), "TEST", ModelUsage.of("m", 1, 1));
+
+        ReviewResult result = ReviewClipping.apply(parsed, built, null);
+
+        assertEquals(List.of("TEST proven", "TEST info", "TEST nit"),
+                result.findings().stream().map(Finding::message).toList());
+        assertEquals(2, result.unprovenDropped());
+    }
+
+    private static Finding plain(Severity severity, String message, String scenario) {
+        return new Finding("src/A.java", new LineRange(3, 3), severity, FindingCategory.CORRECTNESS, message, null,
+                null, scenario);
     }
 
     /** The inputs the review could not read reach the result beside the rule notes (6a). */

@@ -596,6 +596,10 @@ public class ReviewWorker {
     private String renderInline(Finding finding) {
         StringBuilder sb = new StringBuilder();
         sb.append("**").append(finding.severity()).append("** ").append(finding.message());
+        if (finding.scenario() != null && !finding.scenario().isBlank()) {
+            // The concrete failing input or state the finding rests on (review quality increment 7a).
+            sb.append("\n\n**Failure scenario:** ").append(finding.scenario().strip());
+        }
         if (finding.suggestion() != null && !finding.suggestion().isBlank()) {
             // fenced code block: rendered inert, applied only by a human
             sb.append("\n\nSuggestion:\n```\n").append(finding.suggestion()).append("\n```");
@@ -637,6 +641,12 @@ public class ReviewWorker {
         for (Finding f : findings) {
             sb.append("- `").append(f.path()).append(':').append(f.range().startLine())
                     .append("` — ").append(f.severity()).append(' ').append(f.message()).append('\n');
+            if (f.scenario() != null && !f.scenario().isBlank()) {
+                // A finding posted only here keeps its evidence too (7a, review of PR #497); one line, so the list
+                // item stays one item.
+                sb.append("  **Failure scenario:** ").append(f.scenario().strip().replaceAll("\\s*\\R\\s*", " "))
+                        .append('\n');
+            }
         }
     }
 
