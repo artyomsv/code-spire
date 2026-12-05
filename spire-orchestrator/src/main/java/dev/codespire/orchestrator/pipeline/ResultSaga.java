@@ -131,6 +131,17 @@ public class ResultSaga {
     @Inject
     dev.codespire.orchestrator.caps.SpendGate spendGate;
 
+    /** An API review's result while its verify call runs (7c): the answer or the deadline sweep posts it, never both. */
+    @Inject
+    VerifyPendingStore verifyPending;
+
+    /**
+     * How long a verify call may take before the review is posted unverified (7c). Above the worker's LLM timeout
+     * (600 s) and its command ack age, so only a lost command or answer reaches it.
+     */
+    @ConfigProperty(name = "spire.review.verify-deadline-seconds", defaultValue = "1800")
+    long verifyDeadlineSeconds;
+
     /** Which links a review loads: all on a same-repository pull request, trusted authors' on a fork (steps 8, 8b). */
     @Inject
     ContextLinks contextLinks;
@@ -322,6 +333,12 @@ public class ResultSaga {
                         timeline.record("result", "dropped:FindingsVerified", e.reviewId(), "an earlier run's answer");
                         return;
                     }
+                    if (!verifyPending.release(e.reviewId(), e.commit(), e.run())) {
+                        // The deadline sweep posted it unverified already, or this answer is a redelivery.
+                        timeline.record("result", "dropped:FindingsVerified", e.reviewId(),
+                                "already posted (the verify deadline passed, or a redelivered answer)");
+                        return;
+                    }
                     projection.appendEvent(e.reviewId(), "result", "FindingsVerified",
                             e.result().verifyDropped() + " findings dropped by the verify call");
                     onReviewGenerated(e.asGenerated());
@@ -505,9 +522,26 @@ public class ResultSaga {
             postUnverified(e, "the repository's account is unavailable", "no enabled SCM provider");
             return;
         }
+        int run = runs.currentRun(e.reviewId());
+        // Held first: if the command or its answer is lost, the deadline sweep posts this result unverified.
+        verifyPending.hold(e, run, java.time.Instant.now().plusSeconds(verifyDeadlineSeconds));
         timeline.record("result", "VerifyFindings", e.reviewId(), e.result().findings().size() + " findings to verify");
         commands.emit(new ActionCommand.VerifyFindings(e.reviewId(), ReviewIds.parse(e.reviewId()).repo(), e.prId(),
-                e.commit(), runs.currentRun(e.reviewId()), e.result(), e.verdicts(), scmCredential.get(), llm.packed()));
+                e.commit(), run, e.result(), e.verdicts(), scmCredential.get(), llm.packed()));
+    }
+
+    /**
+     * The deadline sweep claimed this review's held result: its verify call never answered (7c). Posted unverified when
+     * the run that sent it is still the current one; a superseded or re-run review drops it.
+     */
+    public void acceptVerifyDeadline(int run, ReviewGenerated original) {
+        ifCurrentRun(original.reviewId(), original.commit(), "VerifyDeadline", () -> {
+            if (run != runs.currentRun(original.reviewId())) {
+                timeline.record("result", "dropped:VerifyDeadline", original.reviewId(), "an earlier run's hold");
+                return;
+            }
+            postUnverified(original, "the verify call did not answer in time", "verify deadline passed");
+        });
     }
 
     /** INFO and NIT never block, and 7a lets them stand without a scenario, so they are not verified. */

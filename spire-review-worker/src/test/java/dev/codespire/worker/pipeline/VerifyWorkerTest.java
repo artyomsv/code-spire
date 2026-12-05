@@ -268,9 +268,26 @@ class VerifyWorkerTest {
         assertEquals(3, last().run());
     }
 
+    /**
+     * A Re-run clears the claims while run 1's command is still queued: run 1's late command fills only run 1's slot,
+     * so run 2's command makes its own call and answers for run 2 (mole's finding on the claim key).
+     */
+    @Test
+    void anEarlierRunsLateCommandDoesNotFillTheNextRunsSlot() {
+        answer = "{\"checks\": [{\"id\": 1, \"confirmed\": false}]}";
+        ReviewResult result = new ReviewResult(List.of(finding(Severity.MAJOR, "TEST")), "TEST", null);
+
+        worker.verify(new VerifyFindings(REVIEW_ID, REPO, 7, COMMIT, 1, result, List.of(), null, null));
+        worker.verify(new VerifyFindings(REVIEW_ID, REPO, 7, COMMIT, 2, result, List.of(), null, null));
+
+        assertEquals(2, calls.size(), "run 2 pays for its own call");
+        assertEquals(2, last().run(), "and its answer is run 2's");
+    }
+
     /** The claim slot is never a posted inline comment, so a later PostComments does not recover it as one. */
     @Test
     void theClaimSlotIsNotAnInlineComment() {
-        assertTrue(!InlineRecovery.isInline(VerifyWorker.VERIFY_KEY));
+        assertTrue(!InlineRecovery.isInline(VerifyWorker.verifyKey(1)));
+        assertTrue(!InlineRecovery.isInline(VerifyWorker.verifyKey(12)));
     }
 }

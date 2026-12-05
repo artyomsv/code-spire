@@ -39,6 +39,12 @@ class ResultSagaVerifyTest {
     private final List<ActionCommand> emitted = new ArrayList<>();
     private final List<RecordCommand> recorded = new ArrayList<>();
     private final List<String> timelineLines = new ArrayList<>();
+    private final InMemoryVerifyPending pending = new InMemoryVerifyPending();
+
+    /** What verifyThenPost holds before it sends the command, for a test that starts at the answer. */
+    private void held(ReviewResult result) {
+        pending.hold(new ReviewGenerated(REVIEW_ID, PR, COMMIT, result), 1, java.time.Instant.now().plusSeconds(1800));
+    }
 
     private static Finding finding(Severity severity) {
         return new Finding("src/TEST.java", new LineRange(3, 3), severity, null, "TEST-" + severity, null);
@@ -135,6 +141,8 @@ class ResultSagaVerifyTest {
         ReviewResult verified = new ReviewResult(List.of(finding(Severity.MAJOR)), "TEST-summary",
                 ModelUsage.of("TEST-model", 10, 5)).withVerifyDropped(2);
 
+        held(verified);
+
         saga().on(new FindingsVerified(REVIEW_ID, PR, COMMIT, 1, verified, List.of(), ModelUsage.of("TEST-model", 4, 1)));
 
         assertEquals(List.of(ChargeKind.VERIFY), projection.charges.stream().map(c -> c.kind()).toList());
@@ -145,6 +153,8 @@ class ResultSagaVerifyTest {
 
     @Test
     void aVerifyThatPaidNothingIsNotCharged() {
+        held(generated(finding(Severity.MAJOR)).result());
+
         saga().on(new FindingsVerified(REVIEW_ID, PR, COMMIT, 1, generated(finding(Severity.MAJOR)).result(), List.of(),
                 null));
 
@@ -209,6 +219,80 @@ class ResultSagaVerifyTest {
         };
     }
 
+    /** The answer before the deadline posts once, and the deadline then finds nothing to claim (H-1). */
+    @Test
+    void anAnswerBeforeTheDeadlineWins() {
+        ResultSaga saga = saga();
+        ReviewGenerated generated = generated(finding(Severity.MAJOR));
+
+        saga.on(generated);
+        saga.on(new FindingsVerified(REVIEW_ID, PR, COMMIT, 1, generated.result(), List.of(), null));
+
+        assertEquals(1, emitted.stream().filter(ActionCommand.PostComments.class::isInstance).count(), emitted.toString());
+        assertTrue(pending.claimExpired(java.time.Instant.now().plusSeconds(100_000)).isEmpty(), "nothing left to sweep");
+    }
+
+    /**
+     * A verify that never answers: the deadline posts the review unverified, and the late answer is charged but never
+     * posted. Exactly one PostComments (H-1).
+     */
+    @Test
+    void aLostAnswerPostsUnverifiedAtTheDeadlineAndALateAnswerIsNotPostedAgain() {
+        ResultSaga saga = saga();
+        ReviewGenerated generated = generated(finding(Severity.MAJOR));
+        saga.on(generated);
+        assertInstanceOf(ActionCommand.VerifyFindings.class, emitted.getLast());
+
+        for (var expired : pending.claimExpired(java.time.Instant.now().plusSeconds(saga.verifyDeadlineSeconds + 1))) {
+            saga.acceptVerifyDeadline(expired.run(), expired.generated());
+        }
+        saga.on(new FindingsVerified(REVIEW_ID, PR, COMMIT, 1, generated.result(), List.of(),
+                ModelUsage.of("TEST-model", 4, 1)));
+
+        List<ActionCommand.PostComments> posts = emitted.stream().filter(ActionCommand.PostComments.class::isInstance)
+                .map(ActionCommand.PostComments.class::cast).toList();
+        assertEquals(1, posts.size(), emitted.toString());
+        assertEquals(List.of("The findings were not verified: the verify call did not answer in time."),
+                posts.getFirst().findings().inputNotes());
+        assertTrue(projection.charges.stream().anyMatch(c -> c.kind() == ChargeKind.VERIFY), "the late call is charged");
+    }
+
+    /** Before the deadline nothing is claimed. */
+    @Test
+    void nothingIsSweptBeforeTheDeadline() {
+        ResultSaga saga = saga();
+        saga.on(generated(finding(Severity.MAJOR)));
+
+        assertTrue(pending.claimExpired(java.time.Instant.now()).isEmpty());
+        assertEquals(1, pending.size());
+    }
+
+    /** A deadline of an earlier run (a Re-run on the same commit) posts nothing. */
+    @Test
+    void anEarlierRunsDeadlinePostsNothing() {
+        ResultSaga saga = saga();
+        saga.runs = runs(2);
+
+        saga.acceptVerifyDeadline(1, generated(finding(Severity.MAJOR)));
+
+        assertTrue(emitted.isEmpty(), emitted.toString());
+        assertTrue(timelineLines.contains("dropped:VerifyDeadline"), timelineLines.toString());
+    }
+
+    /** A redelivered answer posts nothing the second time. */
+    @Test
+    void aRedeliveredAnswerPostsOnce() {
+        ResultSaga saga = saga();
+        ReviewResult result = generated(finding(Severity.MAJOR)).result();
+        held(result);
+        FindingsVerified answer = new FindingsVerified(REVIEW_ID, PR, COMMIT, 1, result, List.of(), null);
+
+        saga.on(answer);
+        saga.on(answer);
+
+        assertEquals(1, emitted.stream().filter(ActionCommand.PostComments.class::isInstance).count(), emitted.toString());
+    }
+
     /** A harness review checks its own findings (7b); its outcome is never sent to the verify call. */
     @Test
     void aHarnessOutcomeIsNeverVerifiedHere() {
@@ -229,6 +313,8 @@ class ResultSagaVerifyTest {
         saga.projection = projection;
         HarnessSagaFakes.wireRepository(saga);
         HarnessSagaFakes.wireCalls(saga);
+        saga.verifyPending = pending;
+        saga.verifyDeadlineSeconds = 1800;
         return saga;
     }
 }

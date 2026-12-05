@@ -26,15 +26,21 @@ import java.util.Set;
  * (ADR-011), sends the MINOR or higher findings with their files' diff in one paid call, and drops each finding the
  * answer did not confirm, counting it on {@link ReviewResult#verifyDropped()}. It fails open: a diff it cannot read, a
  * failed call or an unreadable answer keeps every finding and adds an input note, so a review is never lost to its
- * own check. One claim per commit ({@link #VERIFY_KEY}) keeps a redelivered command from paying twice.
+ * own check. One claim per commit and run ({@link #verifyKey}) keeps a redelivered command from paying twice, and keeps
+ * an earlier run's command, still queued when a Re-run cleared the claims, from filling the new run's slot.
  */
 @ApplicationScoped
 public class VerifyWorker {
 
     private static final Logger LOG = Logger.getLogger(VerifyWorker.class);
 
-    /** Idempotency slot for the verify call; it holds the emitted event, so a redelivery re-emits it. */
-    static final String VERIFY_KEY = "LLM:verify";
+    /** The prefix of the verify call's idempotency slots; each holds the emitted event, so a redelivery re-emits it. */
+    static final String VERIFY_KEY_PREFIX = "LLM:verify#";
+
+    /** The slot of one run's verify call. */
+    static String verifyKey(int run) {
+        return VERIFY_KEY_PREFIX + run;
+    }
 
     @Inject
     WorkerScmClients scm;
@@ -55,7 +61,7 @@ public class VerifyWorker {
     ObjectMapper mapper;
 
     public void verify(VerifyFindings command) {
-        switch (idempotency.claim(command.reviewId(), command.commit(), VERIFY_KEY)) {
+        switch (idempotency.claim(command.reviewId(), command.commit(), verifyKey(command.run()))) {
             case CommentIdempotencyStore.Claim.AlreadyPosted already -> {
                 FindingsVerified stored = read(already.postedRef());
                 if (stored != null) {
@@ -71,7 +77,7 @@ public class VerifyWorker {
             return;
         }
         // Persist-then-emit, as the review call does: the mark makes the paid call unrepeatable.
-        idempotency.markPosted(command.reviewId(), command.commit(), VERIFY_KEY, write(verified));
+        idempotency.markPosted(command.reviewId(), command.commit(), verifyKey(command.run()), write(verified));
         results.emit(verified);
     }
 

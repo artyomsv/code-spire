@@ -428,8 +428,13 @@ class ResultSagaRetryTest {
         saga.preferenceFilter = filterHiding(hidden);
 
         // A BLOCKER is verified first (review quality 7c), so the post follows the verify call's answer.
+        ReviewResult generated = new ReviewResult(List.of(hidden, kept), "s", ModelUsage.of(null, 0, 0));
+        InMemoryVerifyPending pending = new InMemoryVerifyPending();
+        pending.hold(new ReviewGenerated(REVIEW_ID, 412L, COMMIT, generated), 1,
+                java.time.Instant.now().plusSeconds(1800));
+        saga.verifyPending = pending;
         saga.on(new dev.codespire.contract.event.IntegrationEvent.FindingsVerified(REVIEW_ID, 412L, COMMIT, 1,
-                new ReviewResult(List.of(hidden, kept), "s", ModelUsage.of(null, 0, 0)), List.of(), null));
+                generated, List.of(), null));
 
         assertEquals(1, carriedForward.size(), "the carry-forward is written once");
         assertEquals(List.of(kept), carriedForward.get(0).findings(),
