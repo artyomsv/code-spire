@@ -3145,10 +3145,11 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   `FindingsVerified` is charged as `VERIFY` (V128) outside the stale-run guard, then posts. INFO and NIT are never
   checked; with none to check, no call is made. It fails open: a cap or an unpriceable model refuses the call, an
   unreadable diff, a failed call or an unreadable answer all post the review unverified with a note in "Inputs not
-  read". The saga holds the result before it sends the command (`review_verify_pending`, V129, encrypted): the answer
-  and a 30-second deadline sweep (`spire.review.verify-deadline-seconds`, default 1800) each delete the hold, and only
-  the one that deletes it posts, so a lost command or answer posts the review unverified at the deadline and a late
-  answer is only charged. The command, its claim (`LLM:verify#<run>`) and its answer carry the run, so a replay keeps
+  read". The saga holds the result before it sends the command (`review_verify_pending`, V129, encrypted). The first of the
+  answer and the deadline (`spire.review.verify-deadline-seconds`, default 1800; a 30-second sweep) becomes the winner,
+  stores what it posts and leases the row for 120 s; the row is deleted only after the post was sent, so a lost command
+  or answer posts the review unverified at the deadline, a crash or failed send is posted again when the lease ends,
+  and a late answer is only charged. The command, its claim (`LLM:verify#<run>`) and its answer carry the run, so a replay keeps
   its charge key and a same-commit re-run never posts an earlier run's answer. A harness review never takes this path (7b). The review cost card names the call "Verify"; the e2e mock
   answers it with `verify-keep.json`.
 

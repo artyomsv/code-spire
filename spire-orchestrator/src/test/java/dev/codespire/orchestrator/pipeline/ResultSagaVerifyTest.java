@@ -219,22 +219,53 @@ class ResultSagaVerifyTest {
         };
     }
 
-    /** The answer before the deadline posts once, and the deadline then finds nothing to claim (H-1). */
+    private static final java.time.Instant LATE = java.time.Instant.now().plusSeconds(100_000);
+
+    private long posts() {
+        return emitted.stream().filter(ActionCommand.PostComments.class::isInstance).count();
+    }
+
+    private ActionCommand.PostComments lastPost() {
+        return emitted.stream().filter(ActionCommand.PostComments.class::isInstance)
+                .map(ActionCommand.PostComments.class::cast).reduce((a, b) -> b).orElseThrow();
+    }
+
+    /** The real sweeper over this test's store and saga, with a round lock that runs the work on the caller. */
+    private VerifyDeadlineSweeper sweeper(ResultSaga saga) {
+        VerifyDeadlineSweeper sweeper = new VerifyDeadlineSweeper();
+        sweeper.pending = pending;
+        sweeper.saga = saga;
+        sweeper.rounds = new dev.codespire.orchestrator.review.run.ReviewRoundLock() {
+            @Override
+            public <T> T holding(String reviewId, java.util.function.Supplier<T> work) {
+                return work.get();
+            }
+        };
+        return sweeper;
+    }
+
+    private static FindingsVerified answer(ReviewGenerated generated) {
+        return new FindingsVerified(REVIEW_ID, PR, COMMIT, 1, generated.result(), List.of(),
+                ModelUsage.of("TEST-model", 4, 1));
+    }
+
+    /** The answer before the deadline posts once, and its obligation is gone: a later sweep posts nothing (H-1). */
     @Test
     void anAnswerBeforeTheDeadlineWins() {
         ResultSaga saga = saga();
         ReviewGenerated generated = generated(finding(Severity.MAJOR));
 
         saga.on(generated);
-        saga.on(new FindingsVerified(REVIEW_ID, PR, COMMIT, 1, generated.result(), List.of(), null));
+        saga.on(answer(generated));
+        sweeper(saga).sweep(LATE);
 
-        assertEquals(1, emitted.stream().filter(ActionCommand.PostComments.class::isInstance).count(), emitted.toString());
-        assertTrue(pending.claimExpired(java.time.Instant.now().plusSeconds(100_000)).isEmpty(), "nothing left to sweep");
+        assertEquals(1, posts(), emitted.toString());
+        assertEquals(0, pending.size());
     }
 
     /**
-     * A verify that never answers: the deadline posts the review unverified, and the late answer is charged but never
-     * posted. Exactly one PostComments (H-1).
+     * A verify that never answers: the sweep posts the review unverified at the deadline, and the late answer is
+     * charged but never posted. One post, one VERIFY charge (H-1).
      */
     @Test
     void aLostAnswerPostsUnverifiedAtTheDeadlineAndALateAnswerIsNotPostedAgain() {
@@ -243,54 +274,119 @@ class ResultSagaVerifyTest {
         saga.on(generated);
         assertInstanceOf(ActionCommand.VerifyFindings.class, emitted.getLast());
 
-        for (var expired : pending.claimExpired(java.time.Instant.now().plusSeconds(saga.verifyDeadlineSeconds + 1))) {
-            saga.acceptVerifyDeadline(expired.run(), expired.generated());
-        }
-        saga.on(new FindingsVerified(REVIEW_ID, PR, COMMIT, 1, generated.result(), List.of(),
-                ModelUsage.of("TEST-model", 4, 1)));
+        sweeper(saga).sweep(LATE);
+        saga.on(answer(generated));
 
-        List<ActionCommand.PostComments> posts = emitted.stream().filter(ActionCommand.PostComments.class::isInstance)
-                .map(ActionCommand.PostComments.class::cast).toList();
-        assertEquals(1, posts.size(), emitted.toString());
+        assertEquals(1, posts(), emitted.toString());
         assertEquals(List.of("The findings were not verified: the verify call did not answer in time."),
-                posts.getFirst().findings().inputNotes());
-        assertTrue(projection.charges.stream().anyMatch(c -> c.kind() == ChargeKind.VERIFY), "the late call is charged");
+                lastPost().findings().inputNotes());
+        assertEquals(1, projection.charges.stream().filter(c -> c.kind() == ChargeKind.VERIFY).count(),
+                "the late call is charged once");
+        assertEquals(0, pending.size());
     }
 
-    /** Before the deadline nothing is claimed. */
     @Test
     void nothingIsSweptBeforeTheDeadline() {
         ResultSaga saga = saga();
         saga.on(generated(finding(Severity.MAJOR)));
 
-        assertTrue(pending.claimExpired(java.time.Instant.now()).isEmpty());
+        sweeper(saga).sweep(java.time.Instant.now());
+
+        assertEquals(0, posts(), emitted.toString());
         assertEquals(1, pending.size());
     }
 
-    /** A deadline of an earlier run (a Re-run on the same commit) posts nothing. */
+    /**
+     * A crash after the deadline claimed the row and before it posted: nothing was sent, the row is still there, and a
+     * fresh sweeper posts it once its lease ends (H-1, round 2).
+     */
     @Test
-    void anEarlierRunsDeadlinePostsNothing() {
+    void aCrashBetweenTheDeadlineClaimAndThePostIsPostedByTheNextSweep() {
         ResultSaga saga = saga();
-        saga.runs = runs(2);
+        saga.on(generated(finding(Severity.MAJOR)));
 
-        saga.acceptVerifyDeadline(1, generated(finding(Severity.MAJOR)));
+        pending.claimDue(LATE, LATE.plusSeconds(ResultSaga.VERIFY_POST_LEASE_SECONDS)); // the claim, then the crash
+        sweeper(saga).sweep(LATE);
+        assertEquals(0, posts(), "still leased: " + emitted);
 
-        assertTrue(emitted.isEmpty(), emitted.toString());
-        assertTrue(timelineLines.contains("dropped:VerifyDeadline"), timelineLines.toString());
+        sweeper(saga).sweep(LATE.plusSeconds(ResultSaga.VERIFY_POST_LEASE_SECONDS + 1));
+
+        assertEquals(1, posts(), emitted.toString());
+        assertEquals(List.of("The findings were not verified: the verify call did not answer in time."),
+                lastPost().findings().inputNotes());
+        assertEquals(0, pending.size());
     }
 
-    /** A redelivered answer posts nothing the second time. */
+    /** The answer won, but its post failed to send: the obligation stays, and the sweep posts the verified result. */
+    @Test
+    void anAnswersFailedSendIsPostedAgainAfterItsLease() {
+        ResultSaga saga = saga();
+        ReviewGenerated generated = generated(finding(Severity.MAJOR));
+        saga.on(generated);
+        boolean[] failed = {false};
+        saga.commands = new CommandsEmitter() {
+            @Override
+            public void emit(ActionCommand command) {
+                if (command instanceof ActionCommand.PostComments && !failed[0]) {
+                    failed[0] = true;
+                    throw new IllegalStateException("TEST-broker-down");
+                }
+                emitted.add(command);
+            }
+        };
+        ReviewResult verified = generated.result().withVerifyDropped(0);
+
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () -> saga.on(
+                new FindingsVerified(REVIEW_ID, PR, COMMIT, 1, verified, List.of(), null)));
+        assertEquals(VerifyPendingStore.Winner.ANSWER, pending.winnerOf(REVIEW_ID, COMMIT, 1), "the obligation stays");
+
+        sweeper(saga).sweep(LATE);
+
+        assertEquals(1, posts(), emitted.toString());
+        assertTrue(lastPost().findings().inputNotes().isEmpty(), "the verified result, not an unverified one");
+        assertEquals(0, pending.size());
+    }
+
+    /** The deadline claimed first; an answer arriving before its post is not posted, and the sweep posts once. */
+    @Test
+    void anAnswerAfterTheDeadlineClaimedIsNotPosted() {
+        ResultSaga saga = saga();
+        ReviewGenerated generated = generated(finding(Severity.MAJOR));
+        saga.on(generated);
+        pending.claimDue(LATE, LATE.plusSeconds(ResultSaga.VERIFY_POST_LEASE_SECONDS));
+
+        saga.on(answer(generated));
+        assertEquals(0, posts(), emitted.toString());
+        sweeper(saga).sweep(LATE.plusSeconds(ResultSaga.VERIFY_POST_LEASE_SECONDS + 1));
+
+        assertEquals(1, posts(), emitted.toString());
+    }
+
+    /** An earlier run's obligation (a Re-run on the same commit) posts nothing and is cleared. */
+    @Test
+    void anEarlierRunsObligationPostsNothing() {
+        ResultSaga saga = saga();
+        saga.on(generated(finding(Severity.MAJOR)));
+        saga.runs = runs(2);
+
+        sweeper(saga).sweep(LATE);
+
+        assertEquals(0, posts(), emitted.toString());
+        assertTrue(timelineLines.contains("dropped:VerifyPost"), timelineLines.toString());
+        assertEquals(0, pending.size());
+    }
+
+    /** A redelivered answer after its post completed posts nothing. */
     @Test
     void aRedeliveredAnswerPostsOnce() {
         ResultSaga saga = saga();
-        ReviewResult result = generated(finding(Severity.MAJOR)).result();
-        held(result);
-        FindingsVerified answer = new FindingsVerified(REVIEW_ID, PR, COMMIT, 1, result, List.of(), null);
+        ReviewGenerated generated = generated(finding(Severity.MAJOR));
+        saga.on(generated);
 
-        saga.on(answer);
-        saga.on(answer);
+        saga.on(answer(generated));
+        saga.on(answer(generated));
 
-        assertEquals(1, emitted.stream().filter(ActionCommand.PostComments.class::isInstance).count(), emitted.toString());
+        assertEquals(1, posts(), emitted.toString());
     }
 
     /** A harness review checks its own findings (7b); its outcome is never sent to the verify call. */

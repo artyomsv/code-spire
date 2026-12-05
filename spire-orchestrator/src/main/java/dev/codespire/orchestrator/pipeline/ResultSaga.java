@@ -142,6 +142,12 @@ public class ResultSaga {
     @ConfigProperty(name = "spire.review.verify-deadline-seconds", defaultValue = "1800")
     long verifyDeadlineSeconds;
 
+    /**
+     * How long a won post may take before the sweep posts it again (7c): a crash or a failed send between the claim and
+     * the send leaves the obligation, and it is posted again after this lease. The post is idempotent downstream.
+     */
+    static final long VERIFY_POST_LEASE_SECONDS = 120;
+
     /** Which links a review loads: all on a same-repository pull request, trusted authors' on a fork (steps 8, 8b). */
     @Inject
     ContextLinks contextLinks;
@@ -333,15 +339,19 @@ public class ResultSaga {
                         timeline.record("result", "dropped:FindingsVerified", e.reviewId(), "an earlier run's answer");
                         return;
                     }
-                    if (!verifyPending.release(e.reviewId(), e.commit(), e.run())) {
-                        // The deadline sweep posted it unverified already, or this answer is a redelivery.
+                    ReviewGenerated verified = e.asGenerated();
+                    if (!verifyPending.claimForAnswer(verified, e.run(),
+                            java.time.Instant.now().plusSeconds(VERIFY_POST_LEASE_SECONDS))) {
+                        // The deadline won (posted unverified, or being posted), or this answer's post already ended.
                         timeline.record("result", "dropped:FindingsVerified", e.reviewId(),
-                                "already posted (the verify deadline passed, or a redelivered answer)");
+                                "the verify deadline passed first, or this answer was already posted");
                         return;
                     }
                     projection.appendEvent(e.reviewId(), "result", "FindingsVerified",
                             e.result().verifyDropped() + " findings dropped by the verify call");
-                    onReviewGenerated(e.asGenerated());
+                    onReviewGenerated(verified);
+                    // Only after the post was sent: a failure above leaves the obligation for the sweep.
+                    verifyPending.done(e.reviewId(), e.commit(), e.run());
                 });
             }
             case CommentsPosted e -> {
@@ -531,16 +541,21 @@ public class ResultSaga {
     }
 
     /**
-     * The deadline sweep claimed this review's held result: its verify call never answered (7c). Posted unverified when
-     * the run that sent it is still the current one; a superseded or re-run review drops it.
+     * A post obligation the sweep handed out (7c): the deadline won (post the original unverified), or a won post never
+     * completed (post it again). Posted only while the run that sent the verify is the current one; a superseded or
+     * re-run review drops it.
      */
-    public void acceptVerifyDeadline(int run, ReviewGenerated original) {
-        ifCurrentRun(original.reviewId(), original.commit(), "VerifyDeadline", () -> {
-            if (run != runs.currentRun(original.reviewId())) {
-                timeline.record("result", "dropped:VerifyDeadline", original.reviewId(), "an earlier run's hold");
+    public void acceptVerifyPost(VerifyPendingStore.Due due) {
+        ReviewGenerated post = due.post();
+        ifCurrentRun(post.reviewId(), post.commit(), "VerifyPost", () -> {
+            if (due.run() != runs.currentRun(post.reviewId())) {
+                timeline.record("result", "dropped:VerifyPost", post.reviewId(), "an earlier run's post");
                 return;
             }
-            postUnverified(original, "the verify call did not answer in time", "verify deadline passed");
+            switch (due.winner()) {
+                case DEADLINE -> postUnverified(post, "the verify call did not answer in time", "verify deadline passed");
+                case ANSWER -> onReviewGenerated(post);
+            }
         });
     }
 
