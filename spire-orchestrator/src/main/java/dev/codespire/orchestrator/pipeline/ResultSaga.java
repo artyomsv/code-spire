@@ -486,7 +486,7 @@ public class ResultSaga {
             return;
         }
         DefaultLlm llm = workerLlmCredentials.resolveForReview(e.reviewId());
-        if (!llm.isSpendable() && e == null) {
+        if (!llm.isSpendable()) {
             postUnverified(e, "the review's model may not be paid for now", llm.detail());
             return;
         }

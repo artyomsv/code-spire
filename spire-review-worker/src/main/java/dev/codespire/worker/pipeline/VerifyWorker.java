@@ -107,7 +107,7 @@ public class VerifyWorker {
         }
         Set<Integer> refuted = VerifyParser.refuted(completion.text(), built.checked().size());
         if (refuted == null) {
-            return unverified(command, "the verify call's answer could not be read", null);
+            return unverified(command, "the verify call's answer could not be read", completion);
         }
         return new FindingsVerified(command.reviewId(), command.prId(), command.commit(),
                 withoutRefuted(command.result(), built.checked(), refuted), command.verdicts(), completion.usage());

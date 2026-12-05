@@ -103,6 +103,6 @@ public final class VerifyPrompt {
     }
 
     private static String fenced(String untrusted) {
-        return PromptRenderer.FENCE_OPEN + untrusted + PromptRenderer.FENCE_CLOSE;
+        return PromptRenderer.FENCE_OPEN + PromptRenderer.neutralizeSentinels(untrusted) + PromptRenderer.FENCE_CLOSE;
     }
 }
