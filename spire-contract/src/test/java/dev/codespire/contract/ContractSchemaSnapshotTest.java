@@ -173,7 +173,8 @@ class ContractSchemaSnapshotTest {
             dev.codespire.contract.review.ReviewRunBinding.class,
             // The rule files ride inside ContextRequested and as a list on DiffFetched/GatherContext (4a).
             dev.codespire.contract.review.ContextRequest.class, dev.codespire.contract.review.RuleFile.class,
-            // A finding rides inside every ReviewResult; its rule file is the 4b component.
+            // A finding rides inside every ReviewResult; its rule file is the 4b component, its agent the review
+            // agents one.
             dev.codespire.contract.review.Finding.class);
 
     /**
