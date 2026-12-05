@@ -68,6 +68,24 @@ tasks.test {
     // Recovery tests kill and restart the actual packaged scanner on isolated Dev Services.
     dependsOn("quarkusBuild")
     systemProperty("spire.test.packaged-app", layout.buildDirectory.file("quarkus-app/quarkus-run.jar").get().asFile.absolutePath)
+    // CI runs this suite on three runners at once (ci.yml, the services-orchestrator job): with
+    // -PtestShard=<k>/<n> this run keeps only the test classes whose top-level class name hashes to
+    // k-1 modulo n, so the n runs together cover every class exactly once. A nested class goes with
+    // its top-level class. Without the property every class runs, as before.
+    providers.gradleProperty("testShard").orNull?.let { shard ->
+        val parts = shard.split("/").mapNotNull(String::toIntOrNull)
+        require(parts.size == 2 && parts[1] >= 1 && parts[0] in 1..parts[1]) {
+            "testShard must be <k>/<n> with 1 <= k <= n, got '$shard'"
+        }
+        val (index, count) = parts
+        exclude { element ->
+            !element.isDirectory && element.name.endsWith(".class") &&
+                Math.floorMod(
+                    element.relativePath.pathString.removeSuffix(".class").substringBefore('$').hashCode(),
+                    count,
+                ) != index - 1
+        }
+    }
 }
 
 // The bundled model catalog: the copy the app uses before its first fetch, on a new database, and
