@@ -164,8 +164,8 @@ final class RepoRuleFiles {
                 String skipped = agent.malformed() != null
                         ? "not run: its agent header could not be read (" + agent.malformed() + ")"
                         : names.get(agent.name()) > 1 ? "not run: another agent file has the name " + agent.name()
-                        : !diffTruncated && !agent.matchesAny(changedPaths) ? "not run: its paths match no changed file"
-                        : selected.size() >= Integer.MAX_VALUE
+                        : !agent.matchesAny(changedPaths) ? "not run: its paths match no changed file"
+                        : selected.size() >= MAX_REPO_AGENTS
                         ? "not run: at most " + MAX_REPO_AGENTS + " repository agents run in one review"
                         : null;
                 if (skipped == null) {
