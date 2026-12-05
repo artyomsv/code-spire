@@ -125,7 +125,7 @@ public class VerifyWorker {
                 kept.add(result.findings().get(i));
             }
         }
-        return result.withFindings(kept);
+        return result.withFindings(kept).withVerifyDropped(result.verifyDropped() + dropped.size());
     }
 
     private static FindingsVerified unverified(VerifyFindings command, String reason, Completion paid) {

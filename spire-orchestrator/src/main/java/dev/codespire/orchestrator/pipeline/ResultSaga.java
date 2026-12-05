@@ -311,7 +311,7 @@ public class ResultSaga {
                 chargeGeneratedCalls(e);
                 // Review quality 7c: an API review's findings are verified before they are posted. A harness review
                 // never comes this way (acceptHarnessOutcome); its run checks its own findings (7b).
-                ifCurrentRun(e.reviewId(), e.commit(), "ReviewGenerated", () -> onReviewGenerated(e));
+                ifCurrentRun(e.reviewId(), e.commit(), "ReviewGenerated", () -> verifyThenPost(e));
             }
             case FindingsVerified e -> {
                 // Charged first and outside the staleness guard, for the reason ReviewGenerated's charge is.
@@ -915,7 +915,7 @@ public class ResultSaga {
             return; // no call was paid for: nothing to check, or the call failed before it answered
         }
         String slot = CallRefs.reviewSlot(e.commit(), runs.currentRun(e.reviewId()));
-        charge(new ChargeRequest(e.reviewId(), slot, ChargeKind.REVIEW), e.verifyUsage());
+        charge(new ChargeRequest(e.reviewId(), slot, ChargeKind.VERIFY), e.verifyUsage());
     }
 
     /** Price a call and append its lines. */

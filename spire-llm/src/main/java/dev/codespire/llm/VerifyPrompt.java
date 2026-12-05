@@ -45,7 +45,7 @@ public final class VerifyPrompt {
 
     /** Whether a finding is sent for checking: MINOR and higher; INFO and NIT never block and are never checked. */
     public static boolean checkable(Finding finding) {
-        return finding.severity() != Severity.INFO || finding.severity() == Severity.INFO;
+        return finding.severity() != Severity.INFO && finding.severity() != Severity.NIT;
     }
 
     /** The prompt for {@code findings} against {@code files}; null when no finding can be checked. */
