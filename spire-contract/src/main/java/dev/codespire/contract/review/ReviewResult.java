@@ -187,7 +187,7 @@ public record ReviewResult(List<Finding> findings, String summary, ModelUsage us
     /** The same result with another summary — a review that started before CI finished says so in it. */
     public ReviewResult withSummary(String summary) {
         return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes,
-                inputNotes, unprovenDropped, verifyDropped);
+                inputNotes, unprovenDropped, 0);
     }
 
     /** The same result over a different finding list — the reconcile path drops anchor collisions. */

@@ -30,7 +30,7 @@ final class PartialReviewNote {
      * quality increment 7b). On a harness the count is the agent's own report.
      */
     static String verified(int dropped) {
-        if (dropped <= 0) {
+        if (dropped < 0) {
             return "";
         }
         return "> **Note:** the review's self-check removed " + dropped + (dropped == 1 ? " finding" : " findings")
