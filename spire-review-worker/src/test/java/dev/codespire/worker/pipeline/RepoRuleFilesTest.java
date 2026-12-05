@@ -182,6 +182,119 @@ class RepoRuleFilesTest {
         assertEquals(List.of(), RepoRuleFiles.read(source(), REPO, " ", List.of("x"), false));
     }
 
+    private static String agent(String name, String paths) {
+        return "---\nkind: agent\nname: " + name + "\n" + (paths == null ? "" : "paths: [\"" + paths + "\"]\n")
+                + "---\nTEST check " + name + ".\n";
+    }
+
+    @Test
+    void agentsAreReadOnlyFromTheTargetBranch() {
+        files.put(".codespire.d/db.md", agent("db", null));
+
+        read(List.of("x"), false);
+
+        assertTrue(branchesReadPaths.contains(".codespire.d/db.md"));
+        assertTrue(branchesRead.stream().allMatch("TEST-main"::equals), branchesRead.toString());
+    }
+
+    @Test
+    void aSelectedAgentFollowsTheRules() {
+        files.put(".codespire.d/a-db.md", agent("db", "**/*.sql"));
+        files.put(".codespire.d/b-java.md", JAVA);
+
+        List<RuleFile> read = read(List.of("V1.sql", "A.java"), false);
+
+        assertEquals(List.of(".codespire.d/b-java.md", ".codespire.d/a-db.md"), names(read));
+        assertTrue(read.stream().allMatch(RuleFile::delivered));
+        assertTrue(read.get(1).agent());
+    }
+
+    @Test
+    void anAgentWhosePathsMatchNothingIsNamed() {
+        files.put(".codespire.d/db.md", agent("db", "**/*.sql"));
+
+        List<RuleFile> read = read(List.of("A.java"), false);
+
+        assertEquals("not run: its paths match no changed file", read.getFirst().note());
+    }
+
+    @Test
+    void aTruncatedDiffDoesNotSelectEveryAgent() {
+        files.put(".codespire.d/db.md", agent("db", "**/*.sql"));
+        files.put(".codespire.d/sql.md", "---\npaths: [\"**/*.sql\"]\n---\n- TEST sql rule\n");
+
+        List<RuleFile> read = read(List.of("A.java"), true);
+
+        assertEquals(List.of(".codespire.d/sql.md", ".codespire.d/db.md"), names(read));
+        assertTrue(read.get(0).delivered());
+        assertFalse(read.get(1).delivered());
+    }
+
+    @Test
+    void aMalformedAgentIsSkippedNotRunAsARule() {
+        files.put(".codespire.d/db.md", "---\nkind: agent\nname: db\nrun: both\n---\nTEST check.\n");
+
+        List<RuleFile> read = read(List.of("x"), false);
+
+        assertEquals(1, read.size());
+        assertFalse(read.getFirst().delivered());
+        assertEquals("not run: its agent header could not be read (run must be separate or combined)",
+                read.getFirst().note());
+    }
+
+    @Test
+    void anUnknownKindIsSkipped() {
+        files.put(".codespire.d/x.md", "---\nkind: rule\n---\n- TEST rule\n");
+
+        List<RuleFile> read = read(List.of("x"), false);
+
+        assertFalse(read.getFirst().delivered());
+        assertEquals("not read: the header kind \"rule\" is unknown (only agent is read)", read.getFirst().note());
+    }
+
+    @Test
+    void aDuplicateNameSkipsBoth() {
+        files.put(".codespire.d/a.md", agent("db", null));
+        files.put(".codespire.d/b.md", agent("db", null));
+
+        List<RuleFile> read = read(List.of("x"), false);
+
+        assertEquals(List.of(".codespire.d/a.md", ".codespire.d/b.md"), names(read));
+        assertTrue(read.stream().noneMatch(RuleFile::delivered));
+        assertTrue(read.stream().allMatch(f -> f.note().equals("not run: another agent file has the name db")));
+    }
+
+    @Test
+    void atMostFourAgents() {
+        for (String name : List.of("f", "e", "d", "c", "b", "a")) {
+            files.put(".codespire.d/" + name + ".md", agent(name, null));
+        }
+
+        List<RuleFile> read = read(List.of("x"), false);
+
+        assertEquals(List.of(".codespire.d/a.md", ".codespire.d/b.md", ".codespire.d/c.md", ".codespire.d/d.md"),
+                names(read.stream().filter(RuleFile::delivered).toList()));
+        assertEquals(List.of(".codespire.d/e.md", ".codespire.d/f.md"),
+                names(read.stream().filter(f -> !f.delivered()).toList()));
+        assertTrue(read.stream().filter(f -> !f.delivered())
+                .allMatch(f -> f.note().equals("not run: at most 4 repository agents run in one review")));
+    }
+
+    @Test
+    void agentsComeAfterRulesInTheTotalBudget() {
+        String big = "x".repeat(RepoRuleFiles.MAX_RULE_FILE_BYTES);
+        for (int i = 0; i < 4; i++) {
+            files.put(".codespire.d/r" + i + ".md", big);
+        }
+        files.put(".codespire.d/a-db.md", agent("db", null));
+
+        List<RuleFile> read = read(List.of("x"), false);
+
+        RuleFile db = read.stream().filter(f -> f.name().equals(".codespire.d/a-db.md")).findFirst().orElseThrow();
+        assertFalse(db.delivered());
+        assertTrue(read.stream().filter(f -> f.name().startsWith(".codespire.d/r")).allMatch(RuleFile::delivered));
+    }
+
     private List<RuleFile> read(List<String> changed, boolean truncated) {
         return RepoRuleFiles.read(source(), REPO, "TEST-main", changed, truncated);
     }

@@ -62,7 +62,8 @@ public class RulesContextProvider implements ContextProvider, FirstLevelOnly {
         }
         List<ContextItem> items = request.rules().stream()
                 .map(file -> file.delivered()
-                        ? new ContextItem(ContextItem.RULE, file.name(), file.text().strip(), null)
+                        ? new ContextItem(file.agent() ? ContextItem.AGENT : ContextItem.RULE, file.name(),
+                                file.text().strip(), null)
                         : new ContextItem(ContextItem.RULE_NOT_DELIVERED, file.name(), file.note(), null))
                 .toList();
         return CompletableFuture.completedFuture(new ContextContribution(SOURCE, ContribStatus.OK, items, 0));

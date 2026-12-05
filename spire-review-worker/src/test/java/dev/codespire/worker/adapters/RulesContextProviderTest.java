@@ -72,6 +72,19 @@ class RulesContextProviderTest {
         assertEquals("TEST too large", items.get(2).body());
     }
 
+    /** A repository agent file is an AGENT item, never a RULE one (review agents, spec §1). */
+    @Test
+    void anAgentFileIsAnAgentItem() {
+        ContextRequest request = request("TEST legacy").withRuleFiles(List.of(
+                RuleFile.of(".codespire.d/db.md", "---\nkind: agent\nname: db\n---\nTEST check")));
+
+        ContextItem item = provider.contribute(request).toCompletableFuture().join().items().getFirst();
+
+        assertEquals(ContextItem.AGENT, item.kind());
+        assertEquals(".codespire.d/db.md", item.title());
+        assertTrue(item.body().contains("name: db"), "the header travels with the text");
+    }
+
     /** A large file is no longer clipped here: the review budgets the rules and cuts at file boundaries. */
     @Test
     void aLargeRulesFileIsNotClippedHere() {
