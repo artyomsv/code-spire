@@ -20,6 +20,17 @@ class FindingRuleTest {
     }
 
     @Test
+    void everyWitherKeepsTheAgent() {
+        Finding tagged = ORIGINAL.withAgent("migrations");
+        assertEquals("migrations", tagged.agent());
+        assertEquals("migrations", tagged.withCategory(FindingCategory.STYLE).agent());
+        assertEquals("migrations", tagged.withSeverity(Severity.MINOR).agent());
+        assertEquals("migrations", tagged.withRule(null).agent());
+        assertEquals("migrations", tagged.withScenario("TEST scenario").agent());
+        assertNull(ORIGINAL.agent());
+    }
+
+    @Test
     void theSeverityWitherKeepsEveryOtherComponent() {
         Finding lowered = ORIGINAL.withSeverity(Severity.MINOR);
         assertEquals(new Finding("src/A.java", new LineRange(3, 7), Severity.MINOR, FindingCategory.RULES,

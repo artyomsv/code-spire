@@ -50,6 +50,56 @@ public record RuleFileHeader(List<String> paths, boolean blocking, String malfor
         return readKeys(lines, end);
     }
 
+    /**
+     * The lower-cased value of the {@code kind:} line in a closed header, or null when there is no header, the header
+     * has no closing {@code ---}, or it has no {@code kind} key (review agents, spec §1). Read before the rule header,
+     * so a file that says {@code kind: agent} is never a rule, whatever else its header holds.
+     */
+    public static String declaredKind(String text) {
+        String[] lines = headerLines(text);
+        if (lines == null) {
+            return null;
+        }
+        for (String raw : lines) {
+            String line = withoutComment(raw).strip();
+            int colon = line.indexOf(':');
+            if (colon > 0 && line.substring(0, colon).strip().equals("kind")) {
+                return unquoted(line.substring(colon + 1).strip()).toLowerCase(java.util.Locale.ROOT);
+            }
+        }
+        return null;
+    }
+
+    /** The value without one pair of surrounding quotes. */
+    static String unquoted(String value) {
+        boolean quoted = value.length() >= 2 && (value.charAt(0) == '"' || value.charAt(0) == '\'')
+                && value.charAt(value.length() - 1) == value.charAt(0);
+        return quoted ? value.substring(1, value.length() - 1) : value;
+    }
+
+    /** The lines of a header, without the fences; null when {@code text} has no closed header. */
+    static String[] headerLines(String text) {
+        if (text == null) {
+            return null;
+        }
+        String[] lines = (text.startsWith("﻿") ? text.substring(1) : text).split("\r?\n", -1);
+        if (!lines[0].strip().equals(FENCE)) {
+            return null;
+        }
+        int end = closingFence(lines);
+        return end < 0 ? null : java.util.Arrays.copyOfRange(lines, 1, end);
+    }
+
+    /** The text after a closed header, or the whole text when there is none. */
+    static String bodyAfterHeader(String text) {
+        String[] lines = (text.startsWith("﻿") ? text.substring(1) : text).split("\r?\n", -1);
+        if (!lines[0].strip().equals(FENCE)) {
+            return text;
+        }
+        int end = closingFence(lines);
+        return end < 0 ? text : String.join("\n", java.util.Arrays.copyOfRange(lines, end + 1, lines.length));
+    }
+
     /** The index of the line that closes the header, or -1. */
     private static int closingFence(String[] lines) {
         for (int i = 1; i < lines.length; i++) {
@@ -172,7 +222,7 @@ public record RuleFileHeader(List<String> paths, boolean blocking, String malfor
     }
 
     /** The line up to a {@code #} that is outside quotes. */
-    private static String withoutComment(String line) {
+    static String withoutComment(String line) {
         char quote = 0;
         for (int i = 0; i < line.length(); i++) {
             char c = line.charAt(i);
@@ -188,7 +238,7 @@ public record RuleFileHeader(List<String> paths, boolean blocking, String malfor
     }
 
     /** {@code ["a", 'b']} as a list; null when the value is not a bracketed list of quoted strings. */
-    private static List<String> quotedList(String value) {
+    static List<String> quotedList(String value) {
         if (!value.startsWith("[") || !value.endsWith("]")) {
             return null;
         }

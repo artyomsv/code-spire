@@ -39,6 +39,14 @@ public record RuleFile(String name, String text, String note) {
     }
 
     /**
+     * True for a delivered {@code .codespire.d/} file whose closed header says {@code kind: agent} (review agents,
+     * spec §1): it is a repository agent, never a rule, even when the rest of its header cannot be read.
+     */
+    public boolean agent() {
+        return !MAIN.equals(name) && text != null && "agent".equals(RuleFileHeader.declaredKind(text));
+    }
+
+    /**
      * The files a message carries, or, for a message written before {@code ruleFiles} existed, its {@code repoRules}
      * text as the one {@code .codespire} file. Empty when there are no rules.
      */
