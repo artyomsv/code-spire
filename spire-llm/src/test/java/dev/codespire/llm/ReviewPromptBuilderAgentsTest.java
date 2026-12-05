@@ -1,0 +1,75 @@
+package dev.codespire.llm;
+
+import dev.codespire.contract.review.ContextItem;
+import dev.codespire.contract.scm.PullRequest;
+import dev.codespire.diff.UnifiedDiffParser;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** Repository agents in the API review prompt, and the no-agent prompt's recorded baseline (review agents, spec §1). */
+class ReviewPromptBuilderAgentsTest {
+
+    private static final PullRequest PR = ReviewPromptBuilderTest.PR;
+
+    private static final String DIFF = ReviewPromptBuilderTest.DIFF;
+
+    private static final ContextItem DB_AGENT = new ContextItem(ContextItem.AGENT, ".codespire.d/db.md",
+            "---\nkind: agent\nname: db\nblocking: true\n---\nTEST-AGENT check the migrations.", null);
+
+    /** A repository with agent files none of which run gets today's prompt, byte for byte (review agents, §1). */
+    @Test
+    void noSelectedAgentKeepsThePinnedPrompt() {
+        ContextItem skipped = new ContextItem(ContextItem.RULE_NOT_DELIVERED, ".codespire.d/db.md",
+                "not run: its paths match no changed file", null);
+
+        ReviewPromptBuilder.Built with = ReviewPromptBuilder.build(PR, UnifiedDiffParser.parse(DIFF), List.of(skipped));
+        ReviewPromptBuilder.Built without = ReviewPromptBuilder.build(PR, UnifiedDiffParser.parse(DIFF), List.of());
+
+        assertEquals(without.prompt().system(), with.prompt().system());
+        assertEquals(without.prompt().user(), with.prompt().user());
+        assertTrue(with.agents().isEmpty());
+    }
+
+    /**
+     * Pins the API review prompt with no repository agent to a recorded text (review of PR #500), so a change to the
+     * no-agent path fails here rather than comparing the builder with itself.
+     */
+    @Test
+    void theNoAgentPromptMatchesItsBaseline() throws java.io.IOException {
+        java.nio.file.Path baseline = java.nio.file.Path.of("src", "test", "resources", "prompt-baselines",
+                "api-review-no-agents.txt");
+        ReviewPromptBuilder.Built built = ReviewPromptBuilder.build(PR, UnifiedDiffParser.parse(DIFF), List.of());
+        String composed = built.prompt().system() + "\n=====USER=====\n" + built.prompt().user();
+
+        assertEquals(java.nio.file.Files.readString(baseline, java.nio.charset.StandardCharsets.UTF_8)
+                .replace("\r\n", "\n"), composed, "The no-agent API prompt changed. If on purpose, replace " + baseline
+                + " with the composed text in this failure (the JUnit XML in the CI test-results artifact).");
+    }
+
+    @Test
+    void oneAgentIsInTheSystemMessage() {
+        ReviewPromptBuilder.Built built =
+                ReviewPromptBuilder.build(PR, UnifiedDiffParser.parse(DIFF), List.of(DB_AGENT));
+
+        String system = built.prompt().system();
+        assertTrue(system.contains(dev.codespire.contract.llm.AgentPrompts.lead("db")
+                + "\nTEST-AGENT check the migrations."), system);
+        assertTrue(system.contains("\"agent\":"), system);
+        assertFalse(system.contains("kind: agent"), "the header is not instructions");
+        assertEquals(java.util.Map.of("db", true), built.agents());
+        assertTrue(built.ruleNotes().contains("Repository agents applied: `db`."), built.ruleNotes().toString());
+    }
+
+    @Test
+    void agentTextNeverReachesTheLinkedContext() {
+        ReviewPromptBuilder.Built built =
+                ReviewPromptBuilder.build(PR, UnifiedDiffParser.parse(DIFF), List.of(DB_AGENT));
+
+        assertFalse(built.prompt().user().contains("TEST-AGENT"), built.prompt().user());
+    }
+}

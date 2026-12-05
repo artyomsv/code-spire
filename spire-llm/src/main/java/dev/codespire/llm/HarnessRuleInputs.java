@@ -1,7 +1,7 @@
 package dev.codespire.llm;
 
 import dev.codespire.contract.llm.AgentPrompts;
-import dev.codespire.contract.llm.PromptCatalog;
+import dev.codespire.contract.llm.Sentinels;
 import dev.codespire.contract.review.ContextItem;
 import dev.codespire.contract.review.HarnessReviewInputs;
 import dev.codespire.contract.review.RepoAgent;
@@ -94,7 +94,7 @@ public final class HarnessRuleInputs {
 
     /** An agent's input file: its locked lead, then its instructions with fence sentinels neutralized. */
     private static String agentText(RepoAgent agent) {
-        return AgentPrompts.lead(agent.name()) + "\n\n" + PromptCatalog.neutralizeSentinels(agent.body()) + "\n";
+        return AgentPrompts.lead(agent.name()) + "\n\n" + Sentinels.neutralize(agent.body()) + "\n";
     }
 
     /** The files written so far against {@link #RULES_MAX_BYTES}, the names taken and the notes on files left out. */

@@ -9,22 +9,20 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Repository agents in the locked REVIEW text (review agents, spec §1, increment 1). */
-class PromptCatalogAgentsTest {
+class AgentPromptsTest {
 
     private static final List<AgentPrompt> ONE = List.of(new AgentPrompt("db", "TEST check the migrations."));
 
     @Test
     void noAgentsIsByteIdentical() {
-        String today = PromptCatalog.reviewLenses(LensAdditions.NONE) + "\n\n"
-                + PromptCatalog.lockedSystemSuffix(PromptKind.REVIEW);
-        assertEquals(today, PromptCatalog.lockedText(PromptKind.REVIEW, LensAdditions.NONE, List.of()));
-        assertEquals(today, PromptCatalog.lockedText(PromptKind.REVIEW, LensAdditions.NONE));
+        assertEquals(PromptCatalog.lockedText(PromptKind.REVIEW, LensAdditions.NONE),
+                AgentPrompts.lockedReviewText(LensAdditions.NONE, List.of()));
         assertEquals("", AgentPrompts.block(List.of()));
     }
 
     @Test
     void agentsGoBetweenTheLensesAndTheSuffix() {
-        String text = PromptCatalog.lockedText(PromptKind.REVIEW, LensAdditions.NONE, ONE);
+        String text = AgentPrompts.lockedReviewText(LensAdditions.NONE, ONE);
         int lead = text.indexOf(AgentPrompts.lead("db"));
         assertTrue(lead > text.indexOf(PromptCatalog.lensBase(PromptKind.LENS_TESTS)), "after the lenses");
         assertTrue(lead < text.indexOf("SECURITY:"), "before the locked suffix");
@@ -42,7 +40,7 @@ class PromptCatalogAgentsTest {
     void theAgentVariantAsksForTheAgentField() {
         assertTrue(AgentPrompts.reviewSuffix().contains("\"agent\":"));
         assertFalse(PromptCatalog.lockedSystemSuffix(PromptKind.REVIEW).contains("\"agent\":"));
-        assertTrue(PromptCatalog.lockedText(PromptKind.REVIEW, LensAdditions.NONE, ONE).contains("\"agent\":"));
+        assertTrue(AgentPrompts.lockedReviewText(LensAdditions.NONE, ONE).contains("\"agent\":"));
     }
 
     @Test
@@ -59,5 +57,13 @@ class PromptCatalogAgentsTest {
         assertTrue(plain.agents().isEmpty());
         assertFalse(plain.system().contains("\"agent\":"));
         assertTrue(plain.withAgents(ONE).system().contains(AgentPrompts.lead("db")));
+    }
+
+    /** Agents never reach a kind other than REVIEW. */
+    @Test
+    void otherKindsIgnoreAgents() {
+        TemplateWithAdditions reconcile = TemplateWithAdditions.of(PromptCatalog.defaultTemplate(PromptKind.RECONCILE))
+                .withAgents(ONE);
+        assertFalse(reconcile.system().contains(AgentPrompts.lead("db")));
     }
 }

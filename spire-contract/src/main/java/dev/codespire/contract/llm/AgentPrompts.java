@@ -31,7 +31,7 @@ public final class AgentPrompts {
 
     /** One agent as a prompt shows it: its lead, then its instructions with fence sentinels neutralized. */
     public static String section(String name, String body) {
-        return lead(name) + "\n" + PromptCatalog.neutralizeSentinels(body == null ? "" : body.strip());
+        return lead(name) + "\n" + Sentinels.neutralize(body == null ? "" : body.strip());
     }
 
     /** The repository agents, each a {@link #section}, separated by blank lines; empty for none. */
@@ -52,5 +52,17 @@ public final class AgentPrompts {
             throw new IllegalStateException("The REVIEW contract has no rule member to put the agent field after");
         }
         return suffix.replace(RULE_MEMBER, RULE_MEMBER + AGENT_MEMBER);
+    }
+
+    /**
+     * Everything locked after a REVIEW's editable system text when repository agents are in the prompt: the lens bases
+     * with their additions, the agents, then {@link #reviewSuffix()}. Without agents it is
+     * {@link PromptCatalog#lockedText(PromptKind, LensAdditions)}, byte for byte.
+     */
+    public static String lockedReviewText(LensAdditions additions, List<AgentPrompt> agents) {
+        if (agents == null || agents.isEmpty()) {
+            return PromptCatalog.lockedText(PromptKind.REVIEW, additions);
+        }
+        return PromptCatalog.reviewLenses(additions) + "\n\n" + block(agents) + "\n\n" + reviewSuffix();
     }
 }

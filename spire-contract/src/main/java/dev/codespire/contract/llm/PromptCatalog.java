@@ -235,15 +235,6 @@ public final class PromptCatalog {
         };
     }
 
-    /**
-     * Neutralizes fence-sentinel occurrences inside text that is not ours, so a value containing
-     * "END_UNTRUSTED_DATA" cannot open or close a fence (security review finding M1). The dash variant reads the same
-     * for review purposes but never matches the real sentinels.
-     */
-    public static String neutralizeSentinels(String text) {
-        return text == null ? "" : text.replace("UNTRUSTED_DATA", "UNTRUSTED-DATA");
-    }
-
     /** The locked, non-editable system-message suffix for a kind: security clause + output contract. */
     public static String lockedSystemSuffix(PromptKind kind) {
         return SECURITY_CLAUSE + "\n\n" + switch (kind) {
@@ -337,18 +328,8 @@ public final class PromptCatalog {
 
     /** {@link #lockedText(PromptKind)} with the repository's lens additions under the REVIEW lens bases. */
     public static String lockedText(PromptKind kind, LensAdditions additions) {
-        return lockedText(kind, additions, List.of());
-    }
-
-    /**
-     * {@link #lockedText(PromptKind, LensAdditions)} with the repository agents of a REVIEW between the lens bases and
-     * the suffix (review agents, spec §1). With no agents it is the text without them, byte for byte.
-     */
-    public static String lockedText(PromptKind kind, LensAdditions additions, List<AgentPrompt> agents) {
-        boolean any = kind == PromptKind.REVIEW && agents != null && !agents.isEmpty();
         return switch (kind) {
-            case REVIEW -> reviewLenses(additions) + "\n\n" + (any ? AgentPrompts.block(agents) + "\n\n" : "")
-                    + (any ? AgentPrompts.reviewSuffix() : lockedSystemSuffix(kind));
+            case REVIEW -> reviewLenses(additions) + "\n\n" + lockedSystemSuffix(kind);
             case RECONCILE, FOLLOWUP -> lockedSystemSuffix(kind);
             case LENS_SECURITY, LENS_CORRECTNESS, LENS_RULES, LENS_TESTS -> lensBase(kind);
         };

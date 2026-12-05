@@ -38,6 +38,8 @@ public record TemplateWithAdditions(PromptTemplate template, LensAdditions addit
 
     /** The full system message: the editable system text, then everything locked after it. */
     public String system() {
-        return template.system() + "\n\n" + PromptCatalog.lockedText(template.kind(), additions, agents);
+        String locked = template.kind() == PromptKind.REVIEW ? AgentPrompts.lockedReviewText(additions, agents)
+                : PromptCatalog.lockedText(template.kind(), additions);
+        return template.system() + "\n\n" + locked;
     }
 }
