@@ -98,7 +98,7 @@ public final class HarnessReviewPrompt {
 
     /** A first review with the repository's lens additions under the lens bases (review quality increment 2b). */
     public static String compose(TemplateWithAdditions review, ReviewTarget target) {
-        return reviewSystem(review) + preamble(target) + ANSWER_SHAPE + lockedSuffix()
+        return reviewSystem(review) + preamble(target) + SELF_CHECK + ANSWER_SHAPE + lockedSuffix()
                 + SELF_CHECK_ADDENDUM + "\n\n" + CONTRACT_MAPPING + "\n\n" + LAST_LINE + "\n";
     }
 
@@ -112,7 +112,7 @@ public final class HarnessReviewPrompt {
 
     /** A re-review with the repository's lens additions under the lens bases. */
     public static String composeReReview(TemplateWithAdditions review, PromptTemplate reconcile, ReviewTarget target) {
-        return reviewSystem(review) + reconcile.system() + "\n\n" + preamble(target) + RE_REVIEW_RULES
+        return reviewSystem(review) + reconcile.system() + "\n\n" + preamble(target) + RE_REVIEW_RULES + SELF_CHECK
                 + ANSWER_SHAPE + lockedSuffix() + VERDICTS_ADDENDUM + "\n\n" + SELF_CHECK_ADDENDUM + "\n\n"
                 + CONTRACT_MAPPING + "\n\n" + LAST_LINE + "\n";
     }

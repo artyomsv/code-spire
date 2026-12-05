@@ -22,7 +22,7 @@ final class PartialReviewNote {
     /** The note for a truncated result, then the rule file notes; empty when there is neither. */
     static String markdown(ReviewResult result) {
         return partial(result) + ruleNotes(result.ruleNotes()) + inputNotes(result.inputNotes())
-                + unproven(result.unprovenDropped());
+                + unproven(result.unprovenDropped()) + verified(result.verifyDropped());
     }
 
     /**
