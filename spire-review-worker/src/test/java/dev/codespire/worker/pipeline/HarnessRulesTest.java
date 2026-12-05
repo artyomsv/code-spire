@@ -120,6 +120,20 @@ class HarnessRulesTest {
                 .result().findings().stream().map(Finding::severity).toList());
     }
 
+    /** The Economy residual on the harness path: any built-in tag passes the agent cap (operator decision 2026-12-05). */
+    @Test
+    void everyBuiltInTagPassesTheAgentCapOnTheHarnessPath() throws Exception {
+        fx.worker.prepare(prepareReview(fx.contextRef(new ContextItem(ContextItem.AGENT, ".codespire.d/db.md",
+                "---\nkind: agent\nname: db\n---\nTEST-AGENT check the migrations.", null))));
+
+        fx.worker.finish(finish(ReviewRunBinding.Kind.REVIEW, answer(tagged("BLOCKER", "security") + ","
+                + tagged("BLOCKER", "correctness") + "," + tagged("BLOCKER", "rules") + ","
+                + tagged("BLOCKER", "tests"), "")));
+
+        assertEquals(List.of(Severity.BLOCKER, Severity.BLOCKER, Severity.BLOCKER, Severity.BLOCKER),
+                fx.last(HarnessReviewGenerated.class).result().findings().stream().map(Finding::severity).toList());
+    }
+
     /** With no repository agent sent, an untagged finding keeps its severity, as before agents existed. */
     @Test
     void aRoundWithNoAgentsCapsNothingAsAnAgents() {

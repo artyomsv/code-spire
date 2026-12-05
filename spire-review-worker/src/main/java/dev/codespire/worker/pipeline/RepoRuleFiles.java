@@ -151,31 +151,52 @@ final class RepoRuleFiles {
         }
 
         /**
-         * The agents that run, in name order, after the rules in the budget; each one that does not run is named.
-         * Unlike a rule file, an agent is not selected by a truncated diff: it would multiply what a review runs.
+         * The agents that run, in the order of their declared names (not their file names, so renaming a file never
+         * swaps a reviewer), after the rules in the budget; each one that does not run is named. Unlike a rule file,
+         * an agent is not selected by a truncated diff: it would multiply what a review runs.
          */
         private List<RuleFile> selectedAgents() {
-            Map<String, Long> names = agents.stream().map(file -> RepoAgent.parse(file.name(), file.text()))
-                    .filter(agent -> agent.malformed() == null)
-                    .collect(Collectors.groupingBy(RepoAgent::name, Collectors.counting()));
+            List<Candidate> candidates = agents.stream()
+                    .map(file -> new Candidate(file, RepoAgent.parse(file.name(), file.text())))
+                    .sorted(Candidate.BY_DECLARED_NAME).toList();
+            Map<String, Long> names = candidates.stream().filter(c -> c.agent().malformed() == null)
+                    .collect(Collectors.groupingBy(c -> c.agent().name(), Collectors.counting()));
             List<RuleFile> selected = new ArrayList<>();
-            for (RuleFile file : agents) {
-                RepoAgent agent = RepoAgent.parse(file.name(), file.text());
-                String skipped = agent.malformed() != null
-                        ? "not run: its agent header could not be read (" + agent.malformed() + ")"
-                        : names.get(agent.name()) > 1 ? "not run: another agent file has the name " + agent.name()
-                        : !agent.matchesAny(changedPaths) ? "not run: its paths match no changed file"
-                        : selected.size() >= MAX_REPO_AGENTS
-                        ? "not run: at most " + MAX_REPO_AGENTS + " repository agents run in one review"
-                        : null;
+            for (Candidate candidate : candidates) {
+                String skipped = skipReason(candidate.agent(), names, selected.size());
                 if (skipped == null) {
-                    selected.add(file);
+                    selected.add(candidate.file());
                 } else {
-                    notDelivered.add(RuleFile.notDelivered(file.name(), skipped));
+                    notDelivered.add(RuleFile.notDelivered(candidate.file().name(), skipped));
                 }
             }
             return selected;
         }
+
+        /** Why an agent does not run, or null when it runs; {@code running} agents were already selected. */
+        private String skipReason(RepoAgent agent, Map<String, Long> names, int running) {
+            if (agent.malformed() != null) {
+                return "not run: its agent header could not be read (" + agent.malformed() + ")";
+            }
+            if (names.get(agent.name()) > 1) {
+                return "not run: another agent file has the name " + agent.name();
+            }
+            if (!agent.matchesAny(changedPaths)) {
+                return "not run: its paths match no changed file";
+            }
+            return running >= MAX_REPO_AGENTS
+                    ? "not run: at most " + MAX_REPO_AGENTS + " repository agents run in one review" : null;
+        }
+    }
+
+    /** An agent file and what its header declares. */
+    private record Candidate(RuleFile file, RepoAgent agent) {
+
+        /** By declared name; a file whose header cannot be read has none, and sorts first by its file name. */
+        static final Comparator<Candidate> BY_DECLARED_NAME = Comparator
+                .comparing((Candidate c) -> c.agent().malformed() == null ? c.agent().name() : "",
+                        Comparator.naturalOrder())
+                .thenComparing(c -> c.file().name());
     }
 
     /** The delivered files in order while they fit {@link #MAX_RULE_BYTES}; each one after that is named only. */

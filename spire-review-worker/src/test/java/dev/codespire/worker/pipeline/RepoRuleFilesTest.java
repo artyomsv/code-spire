@@ -280,6 +280,22 @@ class RepoRuleFilesTest {
                 .allMatch(f -> f.note().equals("not run: at most 4 repository agents run in one review")));
     }
 
+    /** The cap follows the declared names, so renaming a file never swaps a reviewer (review of PR #500). */
+    @Test
+    void theCapFollowsDeclaredNamesNotFileNames() {
+        files.put(".codespire.d/a.md", agent("z", null));
+        files.put(".codespire.d/b.md", agent("a", null));
+        files.put(".codespire.d/c.md", agent("b", null));
+        files.put(".codespire.d/d.md", agent("c", null));
+        files.put(".codespire.d/e.md", agent("d", null));
+
+        List<RuleFile> read = read(List.of("x"), false);
+
+        assertEquals(List.of(".codespire.d/b.md", ".codespire.d/c.md", ".codespire.d/d.md", ".codespire.d/e.md"),
+                names(read.stream().filter(RuleFile::delivered).toList()));
+        assertEquals(List.of(".codespire.d/a.md"), names(read.stream().filter(f -> !f.delivered()).toList()));
+    }
+
     @Test
     void agentsComeAfterRulesInTheTotalBudget() {
         String big = "x".repeat(RepoRuleFiles.MAX_RULE_FILE_BYTES);

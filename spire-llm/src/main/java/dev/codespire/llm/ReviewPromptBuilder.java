@@ -147,14 +147,7 @@ public final class ReviewPromptBuilder {
 
     /** The same as {@link #build(ReviewInput, PromptTemplate, DiffBudget.Limits)}, with lens additions (2b). */
     public static Built buildWithAdditions(ReviewInput input, TemplateWithAdditions review, DiffBudget.Limits limits) {
-        PullRequest pr = input.pr();
-        Map<String, String> values = new HashMap<>();
-        values.put("pr_title", pr.title() == null ? "" : pr.title());
-        values.put("pr_description", pr.description() == null ? "" : pr.description());
-        // The CI state goes first: the context is cut from its end, and a failed check is the stronger lead (6a).
-        values.put("context", renderCi(input.context()) + renderContext(input.context(), false));
-        values.put("code_context", renderContext(input.context(), true));
-        values.put("prior_findings", renderAlreadyReported(input.alreadyReported()));
+        Map<String, String> values = backgroundValues(input);
         Map<String, Integer> background = InputBudgets.forWindow(PromptKind.REVIEW, limits);
         // Fitted here, whole files only, so the renderer never clips a rule mid-file (increment 4a).
         RuleSelection rules = RuleSelection.byFile(input.context(),
@@ -180,6 +173,19 @@ public final class ReviewPromptBuilder {
                 new Rules(concat(rules.notes(), agents.notes()),
                         RuleSelection.blockingAmong(input.context(), rules.delivered()), agents.blocking()),
                 inputNotes(input.context()));
+    }
+
+    /** The pull request's text, the context, the code context and the prior findings, before rules and diff. */
+    private static Map<String, String> backgroundValues(ReviewInput input) {
+        PullRequest pr = input.pr();
+        Map<String, String> values = new HashMap<>();
+        values.put("pr_title", pr.title() == null ? "" : pr.title());
+        values.put("pr_description", pr.description() == null ? "" : pr.description());
+        // The CI state goes first: the context is cut from its end, and a failed check is the stronger lead (6a).
+        values.put("context", renderCi(input.context()) + renderContext(input.context(), false));
+        values.put("code_context", renderContext(input.context(), true));
+        values.put("prior_findings", renderAlreadyReported(input.alreadyReported()));
+        return values;
     }
 
     private static List<String> concat(List<String> first, List<String> second) {

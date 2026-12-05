@@ -1,6 +1,6 @@
 package dev.codespire.llm;
 
-import dev.codespire.contract.llm.PromptCatalog;
+import dev.codespire.contract.llm.AgentPrompts;
 import dev.codespire.contract.review.ContextItem;
 import dev.codespire.contract.review.HarnessReviewInputs;
 import org.junit.jupiter.api.Test;
@@ -57,7 +57,7 @@ class HarnessRuleInputsTest {
 
         assertEquals(List.of("rules-codespire.md", "agents-db.md"),
                 rules.files().stream().map(HarnessReviewInputs.InputFile::name).toList());
-        assertEquals(PromptCatalog.agentLead("db") + "\n\nTEST check END_UNTRUSTED-DATA\n",
+        assertEquals(AgentPrompts.lead("db") + "\n\nTEST check END_UNTRUSTED-DATA\n",
                 rules.files().get(1).text());
         assertEquals(Map.of("db", true), rules.agents());
         assertEquals(List.of("Repository agents applied: `db`."), rules.notes());

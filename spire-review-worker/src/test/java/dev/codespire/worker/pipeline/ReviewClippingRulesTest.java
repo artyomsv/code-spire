@@ -64,6 +64,20 @@ class ReviewClippingRulesTest {
                 result.findings().stream().map(Finding::severity).toList());
     }
 
+    /** The Economy residual on the API path: any built-in tag passes the agent cap (operator decision 2026-12-05). */
+    @Test
+    void everyBuiltInTagPassesTheAgentCapOnTheApiPath() {
+        ReviewPromptBuilder.Built built = new ReviewPromptBuilder.Built(new Prompt("s", "u"), List.of(), Set.of(),
+                PromptSize.WITHIN_DEFAULT, new ReviewPromptBuilder.Rules(List.of(), Set.of(), java.util.Map.of("db", false)));
+        List<Finding> forged = java.util.stream.Stream.of("security", "correctness", "rules", "tests")
+                .map(tag -> rule(null).withCategory(FindingCategory.CORRECTNESS).withAgent(tag)).toList();
+
+        ReviewResult result = ReviewClipping.apply(new ReviewResult(forged, "TEST", ModelUsage.of("m", 1, 1)), built, null);
+
+        assertEquals(List.of(Severity.BLOCKER, Severity.BLOCKER, Severity.BLOCKER, Severity.BLOCKER),
+                result.findings().stream().map(Finding::severity).toList());
+    }
+
     private static Finding rule(String file) {
         return new Finding("src/A.java", new LineRange(3, 3), Severity.BLOCKER, FindingCategory.RULES, "TEST", null,
                 file, "TEST scenario");

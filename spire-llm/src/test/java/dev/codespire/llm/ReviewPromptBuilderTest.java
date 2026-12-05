@@ -341,12 +341,28 @@ class ReviewPromptBuilderTest {
         assertTrue(with.agents().isEmpty());
     }
 
+    /**
+     * Pins the API review prompt with no repository agent to a recorded text (review of PR #500), so a change to the
+     * no-agent path fails here rather than comparing the builder with itself.
+     */
+    @Test
+    void theNoAgentPromptMatchesItsBaseline() throws java.io.IOException {
+        java.nio.file.Path baseline = java.nio.file.Path.of("src", "test", "resources", "prompt-baselines",
+                "api-review-no-agents.txt");
+        ReviewPromptBuilder.Built built = ReviewPromptBuilder.build(PR, UnifiedDiffParser.parse(DIFF), List.of());
+        String composed = built.prompt().system() + "\n=====USER=====\n" + built.prompt().user();
+
+        assertEquals(java.nio.file.Files.readString(baseline, java.nio.charset.StandardCharsets.UTF_8)
+                .replace("\r\n", "\n"), composed, "The no-agent API prompt changed. If on purpose, replace " + baseline
+                + " with the composed text in this failure (the JUnit XML in the CI test-results artifact).");
+    }
+
     @Test
     void oneAgentIsInTheSystemMessage() {
         ReviewPromptBuilder.Built built = ReviewPromptBuilder.build(PR, UnifiedDiffParser.parse(DIFF), List.of(DB_AGENT));
 
         String system = built.prompt().system();
-        assertTrue(system.contains(dev.codespire.contract.llm.PromptCatalog.agentLead("db")
+        assertTrue(system.contains(dev.codespire.contract.llm.AgentPrompts.lead("db")
                 + "\nTEST-AGENT check the migrations."), system);
         assertTrue(system.contains("\"agent\":"), system);
         assertFalse(system.contains("kind: agent"), "the header is not instructions");

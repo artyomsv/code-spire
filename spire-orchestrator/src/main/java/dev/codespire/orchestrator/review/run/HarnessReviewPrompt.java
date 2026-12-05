@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.review.run;
 
+import dev.codespire.contract.llm.AgentPrompts;
 import dev.codespire.contract.llm.PromptCatalog;
 import dev.codespire.contract.llm.PromptKind;
 import dev.codespire.contract.llm.PromptTemplate;
@@ -100,8 +101,23 @@ public final class HarnessReviewPrompt {
      * The pull request a prompt names.
      *
      * @param targetBranch the pull request's target branch, kept in the checkout as {@code refs/spire-base/<target>}
+     * @param agentFiles   the repository agent input files the prepare wrote (review agents, spec §1); empty for none
      */
-    public record ReviewTarget(String workspace, String slug, long prId, String commit, String targetBranch) {
+    public record ReviewTarget(String workspace, String slug, long prId, String commit, String targetBranch,
+                               List<String> agentFiles) {
+
+        public ReviewTarget {
+            agentFiles = agentFiles == null ? List.of() : List.copyOf(agentFiles);
+        }
+
+        /** A review with no repository agent. */
+        public ReviewTarget(String workspace, String slug, long prId, String commit, String targetBranch) {
+            this(workspace, slug, prId, commit, targetBranch, List.of());
+        }
+
+        boolean hasAgents() {
+            return !agentFiles.isEmpty();
+        }
     }
 
     public static String compose(PromptTemplate review, ReviewTarget target) {
@@ -110,16 +126,7 @@ public final class HarnessReviewPrompt {
 
     /** A first review with the repository's lens additions under the lens bases (review quality increment 2b). */
     public static String compose(TemplateWithAdditions review, ReviewTarget target) {
-        return compose(review, target, List.of());
-    }
-
-    /**
-     * A first review with the repository agents the prepare wrote ({@code agentFiles}, review agents, spec §1). With
-     * none it is the prompt without agents, byte for byte.
-     */
-    public static String compose(TemplateWithAdditions review, ReviewTarget target, List<String> agentFiles) {
-        boolean agents = !agentFiles.isEmpty();
-        return reviewSystem(review) + preamble(target, agents) + SELF_CHECK + ANSWER_SHAPE + lockedSuffix(agents)
+        return reviewSystem(review) + preamble(target) + SELF_CHECK + ANSWER_SHAPE + lockedSuffix(target)
                 + SELF_CHECK_ADDENDUM + "\n\n" + CONTRACT_MAPPING + "\n\n" + LAST_LINE + "\n";
     }
 
@@ -133,16 +140,9 @@ public final class HarnessReviewPrompt {
 
     /** A re-review with the repository's lens additions under the lens bases. */
     public static String composeReReview(TemplateWithAdditions review, PromptTemplate reconcile, ReviewTarget target) {
-        return composeReReview(review, reconcile, target, List.of());
-    }
-
-    /** A re-review with the repository agents the prepare wrote; with none, the prompt without agents. */
-    public static String composeReReview(TemplateWithAdditions review, PromptTemplate reconcile, ReviewTarget target,
-                                         List<String> agentFiles) {
-        boolean agents = !agentFiles.isEmpty();
-        return reviewSystem(review) + reconcile.system() + "\n\n" + preamble(target, agents) + RE_REVIEW_RULES
-                + SELF_CHECK + ANSWER_SHAPE + lockedSuffix(agents) + VERDICTS_ADDENDUM + "\n\n" + SELF_CHECK_ADDENDUM
-                + "\n\n" + CONTRACT_MAPPING + "\n\n" + LAST_LINE + "\n";
+        return reviewSystem(review) + reconcile.system() + "\n\n" + preamble(target) + RE_REVIEW_RULES + SELF_CHECK
+                + ANSWER_SHAPE + lockedSuffix(target) + VERDICTS_ADDENDUM + "\n\n" + SELF_CHECK_ADDENDUM + "\n\n"
+                + CONTRACT_MAPPING + "\n\n" + LAST_LINE + "\n";
     }
 
     /** The repository's REVIEW system text, then the locked lens bases, which no override can drop. */
@@ -150,18 +150,20 @@ public final class HarnessReviewPrompt {
         return review.template().system() + "\n\n" + PromptCatalog.reviewLenses(review.additions()) + "\n\n";
     }
 
-    /** The preamble, with the agent line after rule 1 when there are agents. */
-    private static String preamble(ReviewTarget target, boolean agents) {
+    /** The preamble, with the agent line after rule 1 when the prepare wrote an agent file (review agents, §1). */
+    private static String preamble(ReviewTarget target) {
         String preamble = PREAMBLE.formatted(target.prId(), target.workspace(), target.slug(), target.commit(),
                 target.targetBranch());
-        if (!agents) {
+        if (!target.hasAgents()) {
             return preamble;
         }
         int rule2 = preamble.indexOf("2. Read every changed hunk");
         return preamble.substring(0, rule2) + AGENT_RULE + preamble.substring(rule2);
     }
 
-    private static String lockedSuffix(boolean agents) {
-        return PromptCatalog.lockedSystemSuffix(PromptKind.REVIEW, agents) + "\n\n";
+    /** The locked REVIEW suffix; with agents, the one whose findings contract asks for the agent. */
+    private static String lockedSuffix(ReviewTarget target) {
+        return (target.hasAgents() ? AgentPrompts.reviewSuffix() : PromptCatalog.lockedSystemSuffix(PromptKind.REVIEW))
+                + "\n\n";
     }
 }

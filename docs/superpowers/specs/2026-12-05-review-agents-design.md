@@ -94,7 +94,9 @@ API) without a Code Spire release.
   cap is strict. In a combined call the tag is model text, so the cap **fails closed**: when any repository agent is in
   the prompt, a finding whose `agent` is missing or not a built-in name is capped as a non-blocking repository agent's
   (MINOR). The residual: a repository agent's finding mis-tagged as a built-in escapes the cap; it is listed in
-  docs/UNVERIFIED.md.
+  docs/UNVERIFIED.md. Operator decision 2026-12-05 (review of PR #500): keep this residual in Economy rather than
+  cap every finding while agents share a call; a target-branch writer is already trusted, and the escape can only
+  raise a severity. Separate runs (increment 2) close it.
 - **Validation.** A malformed header, a duplicate name (both files skipped), a body over the limit or an unknown
   `run`/`model` value is one line in the summary's "Agents" note, and that file is skipped (not run as anything).
 - **Limits.** Agent files share the rule files' read limits (`MAX_RULE_FILES` 20 and the 32 KiB per file / 128 KiB

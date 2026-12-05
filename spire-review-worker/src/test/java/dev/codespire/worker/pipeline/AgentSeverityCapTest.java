@@ -35,6 +35,18 @@ class AgentSeverityCapTest {
         assertEquals(Severity.BLOCKER, capped(" correctness ", AGENTS));
     }
 
+    /**
+     * The stated residual of Economy, kept on purpose (operator decision 2026-12-05, review of PR #500): in one combined
+     * call the tag is model text, so a finding that names any built-in agent is not capped, whoever wrote it. Only a
+     * target-branch writer can add an agent, and the escape can only raise a severity. Separate runs (increment 2) tag
+     * in code. If this test fails, the residual was closed: update docs/UNVERIFIED.md and docs/REPO-RULES.md.
+     */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"security", "correctness", "rules", "tests"})
+    void aBuiltInTagIsNotCappedEvenWhenARepositoryAgentWroteIt(String builtIn) {
+        assertEquals(Severity.BLOCKER, capped(builtIn, Map.of("db", false)));
+    }
+
     @Test
     void blockingAgentCapsAtMajor() {
         assertEquals(Severity.MAJOR, capped("db", AGENTS));

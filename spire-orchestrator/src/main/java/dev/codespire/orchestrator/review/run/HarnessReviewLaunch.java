@@ -174,14 +174,15 @@ public class HarnessReviewLaunch {
     private String prompt(IntegrationEvent.HarnessReviewPrepared prepared, FixTargets.PushTarget target) {
         RepoRef repo = new RepoRef(target.workspace(), target.slug());
         HarnessReviewPrompt.ReviewTarget reviewTarget = new HarnessReviewPrompt.ReviewTarget(target.workspace(),
-                target.slug(), prepared.prId(), prepared.commit(), target.destBranch());
+                target.slug(), prepared.prId(), prepared.commit(), target.destBranch(),
+                // The agent lines are added only when the prepare wrote an agent file (review agents, spec §1).
+                prepared.inputs().agentFiles());
         TemplateWithAdditions review =
                 new TemplateWithAdditions(template(PromptKind.REVIEW, repo), promptTemplates.lensAdditions(repo));
         return switch (prepared.kind()) {
-            // The agent lines are added only when the prepare wrote an agent file (review agents, spec §1).
-            case REVIEW -> HarnessReviewPrompt.compose(review, reviewTarget, prepared.inputs().agentFiles());
+            case REVIEW -> HarnessReviewPrompt.compose(review, reviewTarget);
             case RECONCILE -> HarnessReviewPrompt.composeReReview(review, template(PromptKind.RECONCILE, repo),
-                    reviewTarget, prepared.inputs().agentFiles());
+                    reviewTarget);
             case FOLLOWUP -> throw new IllegalStateException("A reply is not prepared as a review run (step 7)");
         };
     }

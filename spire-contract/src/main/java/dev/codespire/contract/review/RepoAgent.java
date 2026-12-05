@@ -93,55 +93,63 @@ public record RepoAgent(String file, String name, List<String> paths, String run
         /** Why one {@code key: value} line cannot be read, or null after it was read. */
         String read(String key, String rawValue) {
             String value = RuleFileHeader.unquoted(rawValue);
-            switch (key) {
-                case "kind" -> kind = value.toLowerCase(java.util.Locale.ROOT);
-                case "name" -> {
-                    if (!NAME.matcher(value).matches()) {
-                        return "name must be 1 to 32 characters of a-z, 0-9 and -";
-                    }
-                    if (BUILT_IN.contains(value)) {
-                        return "the name " + value + " belongs to a built-in agent";
-                    }
-                    name = value;
+            return switch (key) {
+                case "kind" -> {
+                    kind = value.toLowerCase(java.util.Locale.ROOT);
+                    yield null;
                 }
-                case "paths" -> {
-                    List<String> globs = RuleFileHeader.quotedList(rawValue);
-                    if (globs == null) {
-                        return "paths must be a list of quoted globs, like [\"**/*.sql\"]";
-                    }
-                    for (String glob : globs) {
-                        try {
-                            RuleFileHeader.glob(glob);
-                        } catch (IllegalArgumentException e) {
-                            return "the paths glob \"" + glob + "\" is not supported: " + e.getMessage();
-                        }
-                    }
-                    paths = globs;
-                }
+                case "name" -> readName(value);
+                case "paths" -> readPaths(rawValue);
                 case "run" -> {
-                    if (!value.equals("separate") && !value.equals("combined")) {
-                        return "run must be separate or combined";
-                    }
                     run = value;
+                    yield notOneOf("run", value, List.of("separate", "combined"));
                 }
                 case "model" -> {
-                    if (!value.equals("strong") && !value.equals("cheap")) {
-                        return "model must be strong or cheap";
-                    }
                     model = value;
+                    yield notOneOf("model", value, List.of("strong", "cheap"));
                 }
                 case "blocking" -> {
-                    if (!value.equalsIgnoreCase("true") && !value.equalsIgnoreCase("false")) {
-                        return "blocking must be true or false";
-                    }
                     blocking = value.equalsIgnoreCase("true");
+                    yield notOneOf("blocking", value.toLowerCase(java.util.Locale.ROOT), List.of("true", "false"));
                 }
-                default -> {
-                    return "the header key \"" + key + "\" is unknown (kind, name, paths, run, model and blocking "
-                            + "are read)";
+                default -> "the header key \"" + key + "\" is unknown (kind, name, paths, run, model and blocking "
+                        + "are read)";
+            };
+        }
+
+        private String readName(String value) {
+            if (!NAME.matcher(value).matches()) {
+                return "name must be 1 to 32 characters of a-z, 0-9 and -";
+            }
+            if (BUILT_IN.contains(value)) {
+                return "the name " + value + " belongs to a built-in agent";
+            }
+            name = value;
+            return null;
+        }
+
+        private String readPaths(String rawValue) {
+            List<String> globs = RuleFileHeader.quotedList(rawValue);
+            if (globs == null) {
+                return "paths must be a list of quoted globs, like [\"**/*.sql\"]";
+            }
+            for (String glob : globs) {
+                try {
+                    RuleFileHeader.glob(glob);
+                } catch (IllegalArgumentException e) {
+                    return "the paths glob \"" + glob + "\" is not supported: " + e.getMessage();
                 }
             }
+            paths = globs;
             return null;
+        }
+
+        /**
+         * Why the value is not one of the allowed ones, or null when it is. A refused value stops the read, so the
+         * field it was set to is never used.
+         */
+        private static String notOneOf(String key, String value, List<String> allowed) {
+            return allowed.contains(value) ? null : key + " must be " + String.join(" or ", allowed);
         }
     }
 
