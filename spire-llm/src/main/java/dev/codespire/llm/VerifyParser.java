@@ -7,7 +7,7 @@ import java.util.Set;
 
 /**
  * Reads the verify call's answer (review quality increment 7c): {@code {"checks": [{"id": n, "confirmed": false}]}}.
- * Only an explicit {@code false} on a number the prompt gave removes a finding; a missing entry, an unknown number or
+ * Only a JSON boolean {@code false} on a number the prompt gave removes a finding (the text {@code "false"} does not); a missing entry, an unknown number or
  * any other value keeps it, so a muddled answer can only fail open.
  */
 public final class VerifyParser {
@@ -39,7 +39,6 @@ public final class VerifyParser {
     }
 
     private static boolean notConfirmed(JsonNode confirmed) {
-        return (confirmed.isBoolean() && !confirmed.booleanValue())
-                || (confirmed.isTextual() && confirmed.asText().strip().equalsIgnoreCase("false"));
+        return confirmed.isBoolean() && !confirmed.booleanValue();
     }
 }

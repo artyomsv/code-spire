@@ -225,8 +225,10 @@ public sealed interface ActionCommand {
      * higher finding of {@code result} against the diff lines around it, and drops the ones it cannot confirm. It is
      * its own command, so a {@code GenerateReview}'s ack budget (two calls) is unchanged. Findings ride inline
      * (ADR-011); {@code verdicts} are the review's reconcile verdicts, carried unchanged to the post that follows.
+     * {@code run} is the review run that sent it; the answer carries it back, so its charge key and its post belong to
+     * that run and no other.
      */
-    record VerifyFindings(String reviewId, RepoRef repo, long prId, String commit, ReviewResult result,
+    record VerifyFindings(String reviewId, RepoRef repo, long prId, String commit, int run, ReviewResult result,
                           List<FindingVerdict> verdicts, String scmCredential, String llmCredential)
             implements ActionCommand {
 

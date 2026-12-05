@@ -92,12 +92,14 @@ public class VerifyWorker {
         }
         VerifyPrompt.Built built = VerifyPrompt.build(command.result().findings(), diff.files());
         if (built == null) {
-            return new FindingsVerified(command.reviewId(), command.prId(), command.commit(), command.result(),
+            return new FindingsVerified(command.reviewId(), command.prId(), command.commit(), command.run(), command.result(),
                     command.verdicts(), null);
         }
-        WorkerLlmProvider.LlmClient client = llm.forCommand(command);
         Completion completion;
         try {
+            // The client is built inside the fail-open guard too: a credential that cannot be unpacked must post the
+            // review unverified, never leave it waiting for an answer that will not come.
+            WorkerLlmProvider.LlmClient client = llm.forCommand(command);
             completion = PaidCalls.complete(promptLog.tap("verify", client.provider()), client.params(),
                     new PaidCalls.Call(built.prompt(), PromptSize.WITHIN_DEFAULT));
         } catch (RuntimeException e) {
@@ -109,7 +111,7 @@ public class VerifyWorker {
         if (refuted == null) {
             return unverified(command, "the verify call's answer could not be read", completion);
         }
-        return new FindingsVerified(command.reviewId(), command.prId(), command.commit(),
+        return new FindingsVerified(command.reviewId(), command.prId(), command.commit(), command.run(),
                 withoutRefuted(command.result(), built.checked(), refuted), command.verdicts(), completion.usage());
     }
 
@@ -131,7 +133,7 @@ public class VerifyWorker {
     private static FindingsVerified unverified(VerifyFindings command, String reason, Completion paid) {
         List<String> notes = new ArrayList<>(command.result().inputNotes());
         notes.add("The findings were not verified: " + reason + ".");
-        return new FindingsVerified(command.reviewId(), command.prId(), command.commit(),
+        return new FindingsVerified(command.reviewId(), command.prId(), command.commit(), command.run(),
                 command.result().withInputNotes(notes), command.verdicts(), paid == null ? null : paid.usage());
     }
 

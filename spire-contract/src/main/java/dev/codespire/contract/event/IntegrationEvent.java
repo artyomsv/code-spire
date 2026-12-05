@@ -333,9 +333,10 @@ public sealed interface IntegrationEvent {
      * the verify call could not confirm, counted on {@code result.verifyDropped()}, and the reconcile verdicts carried
      * through. {@code verifyUsage} is the verify call's usage, null when no call was paid for; the review and
      * reconcile calls were charged on {@code ReviewGenerated}. A verify that could not run carries the result
-     * unchanged, with a note on its inputs.
+     * unchanged, with a note on its inputs. {@code run} is the run that sent the {@code VerifyFindings}: the charge
+     * is keyed to it, and only that run posts the answer.
      */
-    record FindingsVerified(String reviewId, long prId, String commit, ReviewResult result,
+    record FindingsVerified(String reviewId, long prId, String commit, int run, ReviewResult result,
                             List<FindingVerdict> verdicts, ModelUsage verifyUsage) implements IntegrationEvent {
 
         public FindingsVerified {

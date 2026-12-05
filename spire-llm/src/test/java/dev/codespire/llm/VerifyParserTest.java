@@ -16,10 +16,12 @@ class VerifyParserTest {
                 {"checks": [{"id": 1, "confirmed": true}, {"id": 2, "confirmed": false, "reason": "TEST"}]}""", 3));
     }
 
+    /** The contract asks for a JSON boolean; anything else, the text "false" included, keeps the finding (M-1). */
     @Test
-    void aFalseGivenAsTextRemovesToo() {
-        assertEquals(Set.of(1), VerifyParser.refuted("""
-                {"checks": [{"id": 1, "confirmed": "false"}]}""", 1));
+    void aFalseGivenAsTextKeepsTheFinding() {
+        assertEquals(Set.of(), VerifyParser.refuted("""
+                {"checks": [{"id": 1, "confirmed": "false"}, {"id": 2, "confirmed": " FALSE "},
+                            {"id": 3, "confirmed": null}]}""", 3));
     }
 
     @Test

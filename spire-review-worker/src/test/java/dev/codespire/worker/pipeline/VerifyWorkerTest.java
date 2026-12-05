@@ -144,7 +144,7 @@ class VerifyWorkerTest {
     }
 
     private static VerifyFindings command(Finding... findings) {
-        return new VerifyFindings(REVIEW_ID, REPO, 7, COMMIT, new ReviewResult(List.of(findings), "TEST-summary",
+        return new VerifyFindings(REVIEW_ID, REPO, 7, COMMIT, 1, new ReviewResult(List.of(findings), "TEST-summary",
                 ModelUsage.of("m", 10, 5)), List.of(), null, null);
     }
 
@@ -233,12 +233,39 @@ class VerifyWorkerTest {
     void theVerdictsRideThrough() {
         dev.codespire.contract.review.FindingVerdict verdict = new dev.codespire.contract.review.FindingVerdict(
                 "TEST-thread", "src/A.java", 2, dev.codespire.contract.review.FindingVerdict.Status.RESOLVED, "TEST-note");
-        VerifyFindings command = new VerifyFindings(REVIEW_ID, REPO, 7, COMMIT,
+        VerifyFindings command = new VerifyFindings(REVIEW_ID, REPO, 7, COMMIT, 1,
                 new ReviewResult(List.of(finding(Severity.MAJOR, "TEST")), "TEST", null), List.of(verdict), null, null);
 
         worker.verify(command);
 
         assertEquals(List.of(verdict), last().verdicts());
+    }
+
+    /** A client that cannot be built (a credential that will not unpack) posts the findings unverified (H-1). */
+    @Test
+    void aClientThatCannotBeBuiltPostsTheFindingsUnverified() {
+        worker.llm = new WorkerLlmProvider() {
+            @Override
+            public LlmClient forCommand(VerifyFindings command) {
+                throw new IllegalStateException("TEST-unpack");
+            }
+        };
+
+        worker.verify(command(finding(Severity.MAJOR, "TEST-kept")));
+
+        assertEquals(List.of("TEST-kept"), messages(last().result()));
+        assertEquals(List.of("The findings were not verified: the verify call failed."), last().result().inputNotes());
+    }
+
+    /** The run that sent the command rides back on the answer. */
+    @Test
+    void theAnswerCarriesTheRunThatAsked() {
+        VerifyFindings command = new VerifyFindings(REVIEW_ID, REPO, 7, COMMIT, 3,
+                new ReviewResult(List.of(finding(Severity.MAJOR, "TEST")), "TEST", null), List.of(), null, null);
+
+        worker.verify(command);
+
+        assertEquals(3, last().run());
     }
 
     /** The claim slot is never a posted inline comment, so a later PostComments does not recover it as one. */

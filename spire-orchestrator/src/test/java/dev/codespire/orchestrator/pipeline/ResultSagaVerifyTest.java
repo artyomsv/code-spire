@@ -59,6 +59,7 @@ class ResultSagaVerifyTest {
         assertEquals(generated.result(), verify.result());
         assertEquals("TEST-packed-llm", verify.llmCredential());
         assertEquals("TEST-packed-scm", verify.scmCredential());
+        assertEquals(1, verify.run(), "the run that sent it");
         assertTrue(emitted.stream().noneMatch(ActionCommand.PostComments.class::isInstance), emitted.toString());
         assertEquals(List.of(ChargeKind.REVIEW), projection.charges.stream().map(c -> c.kind()).toList(),
                 "the review call is charged at once");
@@ -134,7 +135,7 @@ class ResultSagaVerifyTest {
         ReviewResult verified = new ReviewResult(List.of(finding(Severity.MAJOR)), "TEST-summary",
                 ModelUsage.of("TEST-model", 10, 5)).withVerifyDropped(2);
 
-        saga().on(new FindingsVerified(REVIEW_ID, PR, COMMIT, verified, List.of(), ModelUsage.of("TEST-model", 4, 1)));
+        saga().on(new FindingsVerified(REVIEW_ID, PR, COMMIT, 1, verified, List.of(), ModelUsage.of("TEST-model", 4, 1)));
 
         assertEquals(List.of(ChargeKind.VERIFY), projection.charges.stream().map(c -> c.kind()).toList());
         assertTrue(projection.charges.getFirst().callRef().endsWith("|VERIFY"), projection.charges.toString());
@@ -144,7 +145,7 @@ class ResultSagaVerifyTest {
 
     @Test
     void aVerifyThatPaidNothingIsNotCharged() {
-        saga().on(new FindingsVerified(REVIEW_ID, PR, COMMIT, generated(finding(Severity.MAJOR)).result(), List.of(),
+        saga().on(new FindingsVerified(REVIEW_ID, PR, COMMIT, 1, generated(finding(Severity.MAJOR)).result(), List.of(),
                 null));
 
         assertTrue(projection.charges.isEmpty(), projection.charges.toString());
@@ -153,12 +154,59 @@ class ResultSagaVerifyTest {
 
     @Test
     void aStaleVerifyIsChargedButNotPosted() {
-        saga().on(new FindingsVerified(REVIEW_ID, PR, "fedcba9876543210fedcba9876543210fedcba98",
+        saga().on(new FindingsVerified(REVIEW_ID, PR, "fedcba9876543210fedcba9876543210fedcba98", 1,
                 generated(finding(Severity.MAJOR)).result(), List.of(), ModelUsage.of("TEST-model", 4, 1)));
 
         assertEquals(List.of(ChargeKind.VERIFY), projection.charges.stream().map(c -> c.kind()).toList(),
                 "a paid call is charged even when its run was superseded");
         assertTrue(emitted.isEmpty(), emitted.toString());
+    }
+
+    /**
+     * A replay of run 1's answer after run 2 started keeps run 1's charge key, so the ledger's ON CONFLICT dedupes it:
+     * one call, one charge (H-2).
+     */
+    @Test
+    void aReplayedAnswerKeepsItsRunsChargeKey() {
+        ResultSaga saga = saga();
+        FindingsVerified answer = new FindingsVerified(REVIEW_ID, PR, COMMIT, 1,
+                generated(finding(Severity.MAJOR)).result(), List.of(), ModelUsage.of("TEST-model", 4, 1));
+
+        saga.on(answer);
+        saga.runs = runs(2);
+        saga.on(answer);
+
+        assertEquals(List.of(REVIEW_ID + "|" + COMMIT + "|VERIFY", REVIEW_ID + "|" + COMMIT + "|VERIFY"),
+                projection.charges.stream().map(c -> c.callRef()).toList(),
+                "the same key both times, so the ledger keeps one");
+    }
+
+    /** A re-run on the same commit never posts the earlier run's answer (H-2). */
+    @Test
+    void anEarlierRunsAnswerOnTheSameCommitIsNotPosted() {
+        ResultSaga saga = saga();
+        saga.runs = runs(2);
+
+        saga.on(new FindingsVerified(REVIEW_ID, PR, COMMIT, 1, generated(finding(Severity.MAJOR)).result(), List.of(),
+                ModelUsage.of("TEST-model", 4, 1)));
+
+        assertTrue(emitted.isEmpty(), emitted.toString());
+        assertTrue(timelineLines.contains("dropped:FindingsVerified"), timelineLines.toString());
+        assertEquals(1, projection.charges.size(), "still charged: the call was paid for");
+    }
+
+    private static dev.codespire.orchestrator.llm.ReviewRuns runs(int current) {
+        return new dev.codespire.orchestrator.llm.ReviewRuns() {
+            @Override
+            public int currentRun(String reviewId) {
+                return current;
+            }
+
+            @Override
+            public int roundOrUnknown(String reviewId) {
+                return current;
+            }
+        };
     }
 
     /** A harness review checks its own findings (7b); its outcome is never sent to the verify call. */

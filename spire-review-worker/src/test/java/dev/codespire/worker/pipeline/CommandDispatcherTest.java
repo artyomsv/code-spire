@@ -141,7 +141,7 @@ class CommandDispatcherTest {
 
     @Test
     void verifyFindingsRoutesToTheVerifyWorker() {
-        dispatcher.on(new ActionCommand.VerifyFindings(REVIEW_ID, REPO, 7, "abc123",
+        dispatcher.on(new ActionCommand.VerifyFindings(REVIEW_ID, REPO, 7, "abc123", 1,
                 new dev.codespire.contract.review.ReviewResult(List.of(), "TEST", null), List.of(), null, null));
         assertEquals(List.of("verifyFindings"), calls);
     }

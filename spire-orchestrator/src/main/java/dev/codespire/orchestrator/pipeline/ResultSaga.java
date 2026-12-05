@@ -317,6 +317,11 @@ public class ResultSaga {
                 // Charged first and outside the staleness guard, for the reason ReviewGenerated's charge is.
                 chargeVerifyCall(e);
                 ifCurrentRun(e.reviewId(), e.commit(), "FindingsVerified", () -> {
+                    if (e.run() != runs.currentRun(e.reviewId())) {
+                        // A re-run on the same commit: the earlier run's answer is charged above, never posted.
+                        timeline.record("result", "dropped:FindingsVerified", e.reviewId(), "an earlier run's answer");
+                        return;
+                    }
                     projection.appendEvent(e.reviewId(), "result", "FindingsVerified",
                             e.result().verifyDropped() + " findings dropped by the verify call");
                     onReviewGenerated(e.asGenerated());
@@ -502,7 +507,7 @@ public class ResultSaga {
         }
         timeline.record("result", "VerifyFindings", e.reviewId(), e.result().findings().size() + " findings to verify");
         commands.emit(new ActionCommand.VerifyFindings(e.reviewId(), ReviewIds.parse(e.reviewId()).repo(), e.prId(),
-                e.commit(), e.result(), e.verdicts(), scmCredential.get(), llm.packed()));
+                e.commit(), runs.currentRun(e.reviewId()), e.result(), e.verdicts(), scmCredential.get(), llm.packed()));
     }
 
     /** INFO and NIT never block, and 7a lets them stand without a scenario, so they are not verified. */
@@ -914,7 +919,8 @@ public class ResultSaga {
         if (e.verifyUsage() == null) {
             return; // no call was paid for: nothing to check, or the call failed before it answered
         }
-        String slot = CallRefs.reviewSlot(e.commit(), runs.currentRun(e.reviewId()));
+        // The run that sent the call, carried on the answer: a replay after the next run started keeps its key.
+        String slot = CallRefs.reviewSlot(e.commit(), e.run());
         charge(new ChargeRequest(e.reviewId(), slot, ChargeKind.VERIFY), e.verifyUsage());
     }
 
