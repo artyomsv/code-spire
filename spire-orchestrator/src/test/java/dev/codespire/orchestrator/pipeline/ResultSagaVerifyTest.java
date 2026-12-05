@@ -107,8 +107,12 @@ class ResultSagaVerifyTest {
                 post.findings().inputNotes());
     }
 
+    /**
+     * With no SCM credential the verify call is skipped and the review goes on to its post, which needs the same
+     * credential and reports the missing provider as it always has. The verify step never swallows the review.
+     */
     @Test
-    void noScmCredentialPostsTheReviewUnverified() {
+    void noScmCredentialSkipsTheVerifyAndGoesOnToThePost() {
         ResultSaga saga = saga();
         saga.workerCredentials = new WorkerCredentials() {
             @Override
@@ -119,9 +123,10 @@ class ResultSagaVerifyTest {
 
         saga.on(generated(finding(Severity.MAJOR)));
 
-        ActionCommand.PostComments post = assertInstanceOf(ActionCommand.PostComments.class, emitted.getLast());
-        assertEquals(List.of("The findings were not verified: the repository's account is unavailable."),
-                post.findings().inputNotes());
+        assertTrue(emitted.stream().noneMatch(ActionCommand.VerifyFindings.class::isInstance), emitted.toString());
+        assertTrue(timelineLines.contains("skipped:VerifyFindings"), timelineLines.toString());
+        assertTrue(timelineLines.contains("skipped:PostComments"),
+                "the post reports the missing provider: " + timelineLines);
     }
 
     @Test
