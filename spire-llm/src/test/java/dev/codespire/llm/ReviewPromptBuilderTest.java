@@ -324,6 +324,43 @@ class ReviewPromptBuilderTest {
                 new DiffBudget.Limits(100, null)));
     }
 
+    private static final ContextItem DB_AGENT = new ContextItem(ContextItem.AGENT, ".codespire.d/db.md",
+            "---\nkind: agent\nname: db\nblocking: true\n---\nTEST-AGENT check the migrations.", null);
+
+    /** A repository with agent files none of which run gets today's prompt, byte for byte (review agents, §1). */
+    @Test
+    void noSelectedAgentKeepsThePinnedPrompt() {
+        ContextItem skipped = new ContextItem(ContextItem.RULE_NOT_DELIVERED, ".codespire.d/db.md",
+                "not run: its paths match no changed file", null);
+
+        ReviewPromptBuilder.Built with = ReviewPromptBuilder.build(PR, UnifiedDiffParser.parse(DIFF), List.of(skipped));
+        ReviewPromptBuilder.Built without = ReviewPromptBuilder.build(PR, UnifiedDiffParser.parse(DIFF), List.of());
+
+        assertEquals(without.prompt().system(), with.prompt().system());
+        assertEquals(without.prompt().user(), with.prompt().user());
+        assertTrue(with.agents().isEmpty());
+    }
+
+    @Test
+    void oneAgentIsInTheSystemMessage() {
+        ReviewPromptBuilder.Built built = ReviewPromptBuilder.build(PR, UnifiedDiffParser.parse(DIFF), List.of(DB_AGENT));
+
+        String system = built.prompt().system();
+        assertTrue(system.contains(dev.codespire.contract.llm.PromptCatalog.agentLead("db")
+                + "\nTEST-AGENT check the migrations."), system);
+        assertTrue(system.contains("\"agent\":"), system);
+        assertFalse(system.contains("kind: agent"), "the header is not instructions");
+        assertEquals(java.util.Map.of("db", true), built.agents());
+        assertTrue(built.ruleNotes().contains("Repository agents applied: `db`."), built.ruleNotes().toString());
+    }
+
+    @Test
+    void agentTextNeverReachesTheLinkedContext() {
+        ReviewPromptBuilder.Built built = ReviewPromptBuilder.build(PR, UnifiedDiffParser.parse(DIFF), List.of(DB_AGENT));
+
+        assertFalse(built.prompt().user().contains("TEST-AGENT"), built.prompt().user());
+    }
+
     private static ReviewPromptBuilder.ReviewInput input(String diff) {
         return new ReviewPromptBuilder.ReviewInput(PR, UnifiedDiffParser.parse(diff), List.of(), List.of());
     }

@@ -108,7 +108,8 @@ public final class FindingsParser {
                     node.path("message").asText("").trim(),
                     suggestion,
                     rule(node.path("rule")),
-                    rule(node.path("scenario"))));
+                    rule(node.path("scenario")),
+                    rule(node.path("agent"))));
         }
         return findings;
     }
