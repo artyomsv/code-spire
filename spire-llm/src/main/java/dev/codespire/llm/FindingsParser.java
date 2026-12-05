@@ -78,7 +78,7 @@ public final class FindingsParser {
         }
         JsonNode count = root.path("verifyDropped");
         if (count.isIntegralNumber() && count.canConvertToInt()) {
-            return Math.max(0, count.intValue());
+            return count.intValue();
         }
         if (count.isTextual() && count.asText("").strip().matches("\\d{1,6}")) {
             return Integer.parseInt(count.asText().strip());
