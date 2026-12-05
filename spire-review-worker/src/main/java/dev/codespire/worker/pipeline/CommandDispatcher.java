@@ -15,6 +15,7 @@ import dev.codespire.contract.command.ActionCommand.PostHarnessReply;
 import dev.codespire.contract.command.ActionCommand.PrepareHarnessReply;
 import dev.codespire.contract.command.ActionCommand.PrepareHarnessReview;
 import dev.codespire.contract.command.ActionCommand.RefuseFinding;
+import dev.codespire.contract.command.ActionCommand.VerifyFindings;
 import io.smallrye.reactive.messaging.annotations.Blocking;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -41,6 +42,9 @@ public class CommandDispatcher {
 
     @Inject
     ReviewWorker reviewWorker;
+
+    @Inject
+    VerifyWorker verifyWorker;
 
     @Inject
     HarnessReviewWorker harnessReviewWorker;
@@ -72,6 +76,7 @@ public class CommandDispatcher {
                 case FetchDiff c -> diffWorker.fetchDiff(c);
                 case GatherContext c -> contextWorker.gatherContext(c);
                 case GenerateReview c -> reviewWorker.generateReview(c);
+                case VerifyFindings c -> verifyWorker.verify(c);
                 case PostComments c -> reviewWorker.postComments(c);
                 case PrepareHarnessReview c -> harnessReviewWorker.prepare(c);
                 case FinishHarnessReview c -> harnessReviewWorker.finish(c);

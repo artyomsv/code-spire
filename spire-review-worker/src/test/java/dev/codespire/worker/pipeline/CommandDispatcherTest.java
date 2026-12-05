@@ -62,6 +62,13 @@ class CommandDispatcherTest {
             }
         };
         dispatcher.reviewWorker = recordingReviewWorker();
+        // Review quality 7c: the API path's verify call has its own worker.
+        dispatcher.verifyWorker = new VerifyWorker() {
+            @Override
+            public void verify(ActionCommand.VerifyFindings command) {
+                record("verifyFindings");
+            }
+        };
         dispatcher.followUpWorker = new FollowUpWorker() {
             @Override
             public void answer(AnswerFollowUp command) {
@@ -130,6 +137,13 @@ class CommandDispatcherTest {
     void gatherContextRoutesToTheContextWorker() {
         dispatcher.on(new GatherContext(REVIEW_ID, REPO, 7, "abc123", Set.of(), null, null, null));
         assertEquals(List.of("gatherContext"), calls);
+    }
+
+    @Test
+    void verifyFindingsRoutesToTheVerifyWorker() {
+        dispatcher.on(new ActionCommand.VerifyFindings(REVIEW_ID, REPO, 7, "abc123",
+                new dev.codespire.contract.review.ReviewResult(List.of(), "TEST", null), List.of(), null, null));
+        assertEquals(List.of("verifyFindings"), calls);
     }
 
     @Test

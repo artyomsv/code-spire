@@ -246,6 +246,33 @@ public final class PromptCatalog {
         };
     }
 
+    /**
+     * The verify call's system text (review quality increment 7c, design §6). Locked and not a {@link PromptKind}: no
+     * operator text takes part in the verify call. It leans towards keeping a finding when the code shown cannot
+     * decide it, so the check removes what the diff contradicts and does not cost recall on what it cannot see.
+     */
+    private static final String VERIFY_SYSTEM = """
+            You check another reviewer's findings on a pull request before they are posted. For each numbered \
+            finding, read the diff lines shown for its file and decide whether its failure scenario really happens \
+            in this code. Do not confirm a finding whose cited lines do not hold the problem it describes, whose \
+            scenario cannot happen given the code shown, or which misreads the code. When a finding depends on code \
+            that is not shown and nothing shown contradicts it, confirm it.""";
+
+    private static final String VERIFY_CONTRACT = """
+            Respond with ONLY a JSON object, no markdown fences, in exactly this shape:
+            {"checks": [{"id": <finding number>, "confirmed": true|false, "reason": "one sentence"}]}
+            Give one entry for every numbered finding.""";
+
+    /** The verify call's whole system message: its text, then the security clause and its output contract. */
+    public static String verifySystem() {
+        return VERIFY_SYSTEM + "\n\n" + lockedVerifySuffix();
+    }
+
+    /** The verify call's locked suffix: the security clause and the output contract, as every call kind has one. */
+    public static String lockedVerifySuffix() {
+        return SECURITY_CLAUSE + "\n\n" + VERIFY_CONTRACT;
+    }
+
     /** The four locked lens bases, one block, with no additions. */
     public static String reviewLenses() {
         return reviewLenses(LensAdditions.NONE);

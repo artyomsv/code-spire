@@ -7,6 +7,7 @@ import dev.codespire.contract.event.IntegrationEvent.ContextAssembled;
 import dev.codespire.contract.event.IntegrationEvent.DiffFetched;
 import dev.codespire.contract.event.IntegrationEvent.FindingConfirmed;
 import dev.codespire.contract.event.IntegrationEvent.FindingRefused;
+import dev.codespire.contract.event.IntegrationEvent.FindingsVerified;
 import dev.codespire.contract.event.IntegrationEvent.FollowUpDeclined;
 import dev.codespire.contract.event.IntegrationEvent.FollowUpGenerated;
 import dev.codespire.contract.event.IntegrationEvent.FollowUpPosted;
@@ -308,7 +309,18 @@ public class ResultSaga {
                 // superseded run's call_ref differs from the new run's because CallRefs.reviewSlot keys
                 // on the commit. Everything AFTER this still belongs to the current run only.
                 chargeGeneratedCalls(e);
-                ifCurrentRun(e.reviewId(), e.commit(), "ReviewGenerated", () -> onReviewGenerated(e));
+                // Review quality 7c: an API review's findings are verified before they are posted. A harness review
+                // never comes this way (acceptHarnessOutcome); its run checks its own findings (7b).
+                ifCurrentRun(e.reviewId(), e.commit(), "ReviewGenerated", () -> verifyThenPost(e));
+            }
+            case FindingsVerified e -> {
+                // Charged first and outside the staleness guard, for the reason ReviewGenerated's charge is.
+                chargeVerifyCall(e);
+                ifCurrentRun(e.reviewId(), e.commit(), "FindingsVerified", () -> {
+                    projection.appendEvent(e.reviewId(), "result", "FindingsVerified",
+                            e.result().verifyDropped() + " findings dropped by the verify call");
+                    onReviewGenerated(e.asGenerated());
+                });
             }
             case CommentsPosted e -> {
                 projection.appendEvent(e.reviewId(), "result", "CommentsPosted", e.inline().size() + " inline comments");
@@ -459,6 +471,54 @@ public class ResultSaga {
         String threadRef = e.threadRef() == null ? null : threads.rootOf(e.reviewId(), e.threadRef()).value();
         projection.appendEvent(e.reviewId(), "result", "ArchivedNotified",
                 "told the pull request this review is archived", threadRef);
+    }
+
+    /**
+     * The verify pass on the API path (review quality increment 7c, design §6): with a MINOR or higher finding to
+     * check, one {@code VerifyFindings} call, under the same pre-spend checks as the review call; its
+     * {@code FindingsVerified} then posts. With nothing to check the review posts at once. A verify that may not be
+     * paid for, or has no SCM credential, posts the review unverified with a note: the review was already paid for, and
+     * losing it costs more than an unchecked finding.
+     */
+    private void verifyThenPost(ReviewGenerated e) {
+        if (e.result().degraded() || e.result().findings().stream().noneMatch(ResultSaga::verifiable)) {
+            onReviewGenerated(e);
+            return;
+        }
+        DefaultLlm llm = workerLlmCredentials.resolveForReview(e.reviewId());
+        if (!llm.isSpendable()) {
+            postUnverified(e, "the review's model may not be paid for now", llm.detail());
+            return;
+        }
+        dev.codespire.orchestrator.caps.SpendGate.Decision spendDecision = spendGate.decide();
+        if (spendDecision.refused()) {
+            postUnverified(e, "a spending cap refused the call", spendDecision.refusal().logDetail());
+            return;
+        }
+        java.util.Optional<String> scmCredential = workerCredentials.packForReview(e.reviewId());
+        if (scmCredential.isEmpty()) {
+            postUnverified(e, "the repository's account is unavailable", "no enabled SCM provider");
+            return;
+        }
+        timeline.record("result", "VerifyFindings", e.reviewId(), e.result().findings().size() + " findings to verify");
+        commands.emit(new ActionCommand.VerifyFindings(e.reviewId(), ReviewIds.parse(e.reviewId()).repo(), e.prId(),
+                e.commit(), e.result(), e.verdicts(), scmCredential.get(), llm.packed()));
+    }
+
+    /** INFO and NIT never block, and 7a lets them stand without a scenario, so they are not verified. */
+    private static boolean verifiable(dev.codespire.contract.review.Finding finding) {
+        return finding.severity() != dev.codespire.contract.review.Severity.INFO
+                && finding.severity() != dev.codespire.contract.review.Severity.NIT;
+    }
+
+    /** Posts the review as generated, with a note in its summary that its findings were not verified, and why. */
+    private void postUnverified(ReviewGenerated e, String reason, String detail) {
+        timeline.record("result", "skipped:VerifyFindings", e.reviewId(), detail);
+        LOG.warnf("Posting %s unverified — %s", e.reviewId(), detail);
+        List<String> notes = new java.util.ArrayList<>(e.result().inputNotes());
+        notes.add("The findings were not verified: " + reason + ".");
+        onReviewGenerated(new ReviewGenerated(e.reviewId(), e.prId(), e.commit(), e.result().withInputNotes(notes),
+                e.verdicts(), e.reconcileUsage()));
     }
 
     /**
@@ -849,6 +909,15 @@ public class ResultSaga {
         }
     }
 
+    /** The verify call one {@code FindingsVerified} stands for (7c), in the same run slot as its review call. */
+    private void chargeVerifyCall(FindingsVerified e) {
+        if (e.verifyUsage() == null) {
+            return; // no call was paid for: nothing to check, or the call failed before it answered
+        }
+        String slot = CallRefs.reviewSlot(e.commit(), runs.currentRun(e.reviewId()));
+        charge(new ChargeRequest(e.reviewId(), slot, ChargeKind.VERIFY), e.verifyUsage());
+    }
+
     /** Price a call and append its lines. */
     private void charge(ChargeRequest request, ModelUsage usage) {
         List<ChargeLine> lines = llmModels.priceCall(usage.model(), usage);
@@ -901,6 +970,7 @@ public class ResultSaga {
             case DiffFetched e -> e.reviewId();
             case ContextAssembled e -> e.reviewId();
             case ReviewGenerated e -> e.reviewId();
+            case FindingsVerified e -> e.reviewId();
             case CommentsPosted e -> e.reviewId();
             case FollowUpGenerated e -> e.reviewId();
             case FollowUpPosted e -> e.reviewId();

@@ -3135,6 +3135,22 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   an older worker ignores it, and a newer worker with an older orchestrator does not bound that round. Roll in any
   order.
 
+- **Review quality, increment 7c: an API review verifies its findings before it posts (2026-12-05, Part of #391).**
+  On the API path, a `ReviewGenerated` with a MINOR or higher finding is not posted at once: after the same pre-spend
+  checks as the review call, the orchestrator sends `VerifyFindings`, and the worker (`VerifyWorker`, claim
+  `LLM:verify`) re-fetches the diff by commit and makes one call with a locked prompt (`PromptCatalog.verifySystem`,
+  not operator-editable): the findings numbered, each with its message and failure scenario, and the diff of the files
+  they cite (at most 20 findings and 24,000 tokens of diff). Only an explicit `"confirmed": false` drops a finding
+  (`VerifyParser`); the drops are counted on `ReviewResult.verifyDropped` and the summary says how many.
+  `FindingsVerified` is charged as `VERIFY` (V128) outside the stale-run guard, then posts. INFO and NIT are never
+  checked; with none to check, no call is made. It fails open: a cap or an unpriceable model refuses the call, an
+  unreadable diff, a failed call or an unreadable answer all post the review unverified with a note in "Inputs not
+  read". A harness review never takes this path (7b). The review cost card names the call "Verify"; the e2e mock
+  answers it with `verify-keep.json`.
+
+  Upgrading: V128 replaces the `llm_charge_kind` CHECK. Roll the review worker before the orchestrator: an older
+  worker ignores `VerifyFindings`, and its review would wait until `REVIEW_STUCK`.
+
 - **Review quality, increment 7b: a harness review checks its own findings (2026-12-05, Part of #391).** The harness
   REVIEW and re-review prompts end the agent's work with a self-check: after every working rule, before the answer, it
   reads each finding's cited lines, the code around them and their callers again, confirms the failure scenario and

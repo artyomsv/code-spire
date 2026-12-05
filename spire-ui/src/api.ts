@@ -331,7 +331,7 @@ export type TokenType = 'INPUT' | 'CACHED_INPUT' | 'CACHE_WRITE' | 'OUTPUT' | 'R
 export type PricingMode = 'METERED' | 'UNMETERED' | 'UNKNOWN';
 
 /** Which paid call a charge belongs to. Mirrors the server's ChargeKind; stored and sent as the name. */
-export type ChargeKind = 'REVIEW' | 'RECONCILE' | 'FOLLOWUP';
+export type ChargeKind = 'REVIEW' | 'RECONCILE' | 'FOLLOWUP' | 'VERIFY';
 
 /**
  * One token dimension of one LLM call, priced. `costMillicents` is null exactly when `pricingMode` is

@@ -1,0 +1,181 @@
+package dev.codespire.orchestrator.pipeline;
+
+import dev.codespire.contract.command.ActionCommand;
+import dev.codespire.contract.command.RecordCommand;
+import dev.codespire.contract.event.IntegrationEvent.FindingsVerified;
+import dev.codespire.contract.event.IntegrationEvent.ReviewGenerated;
+import dev.codespire.contract.review.Finding;
+import dev.codespire.contract.review.LineRange;
+import dev.codespire.contract.review.ModelUsage;
+import dev.codespire.contract.review.ReviewResult;
+import dev.codespire.contract.review.Severity;
+import dev.codespire.orchestrator.caps.CapRefusal;
+import dev.codespire.orchestrator.caps.SpendGate;
+import dev.codespire.orchestrator.llm.ChargeKind;
+import dev.codespire.orchestrator.llm.DefaultLlm;
+import dev.codespire.orchestrator.provider.WorkerCredentials;
+import dev.codespire.orchestrator.llm.WorkerLlmCredentials;
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+import static dev.codespire.orchestrator.pipeline.HarnessSagaFakes.COMMIT;
+import static dev.codespire.orchestrator.pipeline.HarnessSagaFakes.PR;
+import static dev.codespire.orchestrator.pipeline.HarnessSagaFakes.REVIEW_ID;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * The verify pass on the API path (review quality increment 7c): a review with a MINOR or higher finding sends
+ * {@code VerifyFindings} instead of posting; {@code FindingsVerified} is charged as VERIFY and posts. A verify that may
+ * not be paid for posts the review unverified, with a note. A harness outcome is never verified here.
+ */
+class ResultSagaVerifyTest {
+
+    private final HarnessSagaProjection projection = new HarnessSagaProjection();
+    private final List<ActionCommand> emitted = new ArrayList<>();
+    private final List<RecordCommand> recorded = new ArrayList<>();
+    private final List<String> timelineLines = new ArrayList<>();
+
+    private static Finding finding(Severity severity) {
+        return new Finding("src/TEST.java", new LineRange(3, 3), severity, null, "TEST-" + severity, null);
+    }
+
+    private static ReviewGenerated generated(Finding... findings) {
+        return new ReviewGenerated(REVIEW_ID, PR, COMMIT,
+                new ReviewResult(List.of(findings), "TEST-summary", ModelUsage.of("TEST-model", 10, 5)));
+    }
+
+    @Test
+    void aReviewWithAFindingToCheckIsVerifiedBeforeItPosts() {
+        ReviewGenerated generated = generated(finding(Severity.MAJOR), finding(Severity.NIT));
+
+        saga().on(generated);
+
+        ActionCommand.VerifyFindings verify = assertInstanceOf(ActionCommand.VerifyFindings.class, emitted.getLast());
+        assertEquals(generated.result(), verify.result());
+        assertEquals("TEST-packed-llm", verify.llmCredential());
+        assertEquals("TEST-packed-scm", verify.scmCredential());
+        assertTrue(emitted.stream().noneMatch(ActionCommand.PostComments.class::isInstance), emitted.toString());
+        assertEquals(List.of(ChargeKind.REVIEW), projection.charges.stream().map(c -> c.kind()).toList(),
+                "the review call is charged at once");
+    }
+
+    @Test
+    void onlyInfoAndNitsPostAtOnce() {
+        saga().on(generated(finding(Severity.INFO), finding(Severity.NIT)));
+
+        assertInstanceOf(ActionCommand.PostComments.class, emitted.getLast());
+        assertTrue(emitted.stream().noneMatch(ActionCommand.VerifyFindings.class::isInstance), emitted.toString());
+    }
+
+    @Test
+    void aRefusedCapPostsTheReviewUnverifiedWithANote() {
+        ResultSaga saga = saga();
+        saga.spendGate = new SpendGate() {
+            @Override
+            public Decision decide() {
+                return Decision.of(CapRefusal.spendCapReached(5_000, 1_000));
+            }
+        };
+
+        saga.on(generated(finding(Severity.MAJOR)));
+
+        ActionCommand.PostComments post = assertInstanceOf(ActionCommand.PostComments.class, emitted.getLast());
+        assertEquals(List.of("The findings were not verified: a spending cap refused the call."),
+                post.findings().inputNotes());
+        assertEquals(1, post.findings().findings().size(), "nothing is dropped unverified");
+    }
+
+    @Test
+    void anUnspendableModelPostsTheReviewUnverified() {
+        ResultSaga saga = saga();
+        saga.workerLlmCredentials = new WorkerLlmCredentials() {
+            @Override
+            public DefaultLlm resolveForReview(String reviewId) {
+                return DefaultLlm.notPriceable("TEST-model");
+            }
+        };
+
+        saga.on(generated(finding(Severity.MAJOR)));
+
+        ActionCommand.PostComments post = assertInstanceOf(ActionCommand.PostComments.class, emitted.getLast());
+        assertEquals(List.of("The findings were not verified: the review's model may not be paid for now."),
+                post.findings().inputNotes());
+    }
+
+    @Test
+    void noScmCredentialPostsTheReviewUnverified() {
+        ResultSaga saga = saga();
+        saga.workerCredentials = new WorkerCredentials() {
+            @Override
+            public Optional<String> packForReview(String reviewId) {
+                return Optional.empty();
+            }
+        };
+
+        saga.on(generated(finding(Severity.MAJOR)));
+
+        ActionCommand.PostComments post = assertInstanceOf(ActionCommand.PostComments.class, emitted.getLast());
+        assertEquals(List.of("The findings were not verified: the repository's account is unavailable."),
+                post.findings().inputNotes());
+    }
+
+    @Test
+    void theVerifiedFindingsAreChargedAsVerifyAndPosted() {
+        ReviewResult verified = new ReviewResult(List.of(finding(Severity.MAJOR)), "TEST-summary",
+                ModelUsage.of("TEST-model", 10, 5)).withVerifyDropped(2);
+
+        saga().on(new FindingsVerified(REVIEW_ID, PR, COMMIT, verified, List.of(), ModelUsage.of("TEST-model", 4, 1)));
+
+        assertEquals(List.of(ChargeKind.VERIFY), projection.charges.stream().map(c -> c.kind()).toList());
+        assertTrue(projection.charges.getFirst().callRef().endsWith("|VERIFY"), projection.charges.toString());
+        ActionCommand.PostComments post = assertInstanceOf(ActionCommand.PostComments.class, emitted.getLast());
+        assertEquals(2, post.findings().verifyDropped());
+    }
+
+    @Test
+    void aVerifyThatPaidNothingIsNotCharged() {
+        saga().on(new FindingsVerified(REVIEW_ID, PR, COMMIT, generated(finding(Severity.MAJOR)).result(), List.of(),
+                null));
+
+        assertTrue(projection.charges.isEmpty(), projection.charges.toString());
+        assertInstanceOf(ActionCommand.PostComments.class, emitted.getLast());
+    }
+
+    @Test
+    void aStaleVerifyIsChargedButNotPosted() {
+        saga().on(new FindingsVerified(REVIEW_ID, PR, "fedcba9876543210fedcba9876543210fedcba98",
+                generated(finding(Severity.MAJOR)).result(), List.of(), ModelUsage.of("TEST-model", 4, 1)));
+
+        assertEquals(List.of(ChargeKind.VERIFY), projection.charges.stream().map(c -> c.kind()).toList(),
+                "a paid call is charged even when its run was superseded");
+        assertTrue(emitted.isEmpty(), emitted.toString());
+    }
+
+    /** A harness review checks its own findings (7b); its outcome is never sent to the verify call. */
+    @Test
+    void aHarnessOutcomeIsNeverVerifiedHere() {
+        saga().acceptHarnessOutcome(generated(finding(Severity.MAJOR)));
+
+        assertInstanceOf(ActionCommand.PostComments.class, emitted.getLast());
+        assertTrue(emitted.stream().noneMatch(ActionCommand.VerifyFindings.class::isInstance), emitted.toString());
+    }
+
+    private ResultSaga saga() {
+        ResultSaga saga = new ResultSaga();
+        saga.findings = HarnessSagaFakes.SILENT_FINDINGS;
+        saga.preferenceFilter = HarnessSagaFakes.NO_PREFERENCES;
+        saga.lifecycle = HarnessSagaFakes.lifecycle(recorded);
+        saga.commands = HarnessSagaFakes.commands(emitted);
+        saga.timeline = HarnessSagaFakes.timeline(timelineLines);
+        saga.threads = HarnessSagaFakes.silentThreads();
+        saga.projection = projection;
+        HarnessSagaFakes.wireRepository(saga);
+        HarnessSagaFakes.wireCalls(saga);
+        return saga;
+    }
+}

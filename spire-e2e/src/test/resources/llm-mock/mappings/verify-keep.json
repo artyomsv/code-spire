@@ -1,0 +1,28 @@
+{
+  "priority": 5,
+  "request": {
+    "method": "POST",
+    "urlPath": "/v1/chat/completions",
+    "bodyPatterns": [{ "contains": "Give one entry for every numbered finding." }]
+  },
+  "response": {
+    "status": 200,
+    "headers": { "Content-Type": "application/json" },
+    "jsonBody": {
+      "id": "chatcmpl-e2e-verify-keep",
+      "object": "chat.completion",
+      "model": "e2e-mock-model",
+      "choices": [
+        {
+          "index": 0,
+          "finish_reason": "stop",
+          "message": {
+            "role": "assistant",
+            "content": "{\"checks\":[]}"
+          }
+        }
+      ],
+      "usage": { "prompt_tokens": 600, "completion_tokens": 10, "total_tokens": 610 }
+    }
+  }
+}

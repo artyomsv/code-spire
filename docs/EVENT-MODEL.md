@@ -92,7 +92,9 @@
   configured fallback chain.
 
 ### S6 — Automation + State Change: post the comments
-- **Saga:** on `ReviewGenerated` → `PostComments`.
+- **Saga:** on `ReviewGenerated` → `PostComments`. On the API path a review with a MINOR or higher finding goes
+  through one verify call first: `ReviewGenerated` → `VerifyFindings` → `FindingsVerified` → `PostComments`
+  (review quality 7c); a verify that may not be paid for posts the review unverified, with a note.
 - **Plugin (`CommentSink`):** posts inline findings + a summary comment as the **one bot account**.
 - **Event:** `CommentsPosted` → Decider → `ReviewCompleted {prId, commit}`.
 

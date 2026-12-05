@@ -427,8 +427,9 @@ class ResultSagaRetryTest {
                 Optional.of("packed-cred"));
         saga.preferenceFilter = filterHiding(hidden);
 
-        saga.on(new ReviewGenerated(REVIEW_ID, 412L, COMMIT,
-                new ReviewResult(List.of(hidden, kept), "s", ModelUsage.of(null, 0, 0))));
+        // A BLOCKER is verified first (review quality 7c), so the post follows the verify call's answer.
+        saga.on(new dev.codespire.contract.event.IntegrationEvent.FindingsVerified(REVIEW_ID, 412L, COMMIT,
+                new ReviewResult(List.of(hidden, kept), "s", ModelUsage.of(null, 0, 0)), List.of(), null));
 
         assertEquals(1, carriedForward.size(), "the carry-forward is written once");
         assertEquals(List.of(kept), carriedForward.get(0).findings(),

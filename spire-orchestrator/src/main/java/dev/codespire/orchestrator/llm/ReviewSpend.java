@@ -17,9 +17,10 @@ public record ReviewSpend(String reviewId, String callRef, ChargeKind kind, Stri
         Objects.requireNonNull(reviewId, "reviewId");
         Objects.requireNonNull(callRef, "callRef");
         Objects.requireNonNull(kind, "kind");
-        if (kind != ChargeKind.REVIEW && kind != ChargeKind.RECONCILE && kind != ChargeKind.FOLLOWUP) {
+        if (kind != ChargeKind.REVIEW && kind != ChargeKind.RECONCILE && kind != ChargeKind.FOLLOWUP
+                && kind != ChargeKind.VERIFY) {
             throw new IllegalArgumentException("review " + reviewId + " cannot be charged as " + kind
-                    + ", which is a run's kind; a review call is REVIEW, RECONCILE or FOLLOWUP");
+                    + ", which is a run's kind; a review call is REVIEW, RECONCILE, FOLLOWUP or VERIFY");
         }
     }
 }

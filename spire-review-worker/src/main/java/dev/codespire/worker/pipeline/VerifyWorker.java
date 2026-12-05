@@ -1,0 +1,153 @@
+package dev.codespire.worker.pipeline;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.codespire.contract.command.ActionCommand.VerifyFindings;
+import dev.codespire.contract.event.IntegrationEvent.FindingsVerified;
+import dev.codespire.contract.llm.Completion;
+import dev.codespire.contract.review.Finding;
+import dev.codespire.contract.review.ReviewResult;
+import dev.codespire.contract.scm.Diff;
+import dev.codespire.llm.PromptSize;
+import dev.codespire.llm.VerifyParser;
+import dev.codespire.llm.VerifyPrompt;
+import dev.codespire.worker.adapters.WorkerLlmProvider;
+import dev.codespire.worker.adapters.WorkerScmClients;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+import org.jboss.logging.Logger;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * The verify call on the API path (review quality increment 7c, design §6). It re-fetches the diff by commit
+ * (ADR-011), sends the MINOR or higher findings with their files' diff in one paid call, and drops each finding the
+ * answer did not confirm, counting it on {@link ReviewResult#verifyDropped()}. It fails open: a diff it cannot read, a
+ * failed call or an unreadable answer keeps every finding and adds an input note, so a review is never lost to its
+ * own check. One claim per commit ({@link #VERIFY_KEY}) keeps a redelivered command from paying twice.
+ */
+@ApplicationScoped
+public class VerifyWorker {
+
+    private static final Logger LOG = Logger.getLogger(VerifyWorker.class);
+
+    /** Idempotency slot for the verify call; it holds the emitted event, so a redelivery re-emits it. */
+    static final String VERIFY_KEY = "LLM:verify";
+
+    @Inject
+    WorkerScmClients scm;
+
+    @Inject
+    WorkerLlmProvider llm;
+
+    @Inject
+    CommentIdempotencyStore idempotency;
+
+    @Inject
+    ResultsEmitter results;
+
+    @Inject
+    PromptLog promptLog;
+
+    @Inject
+    ObjectMapper mapper;
+
+    public void verify(VerifyFindings command) {
+        switch (idempotency.claim(command.reviewId(), command.commit(), VERIFY_KEY)) {
+            case CommentIdempotencyStore.Claim.AlreadyPosted already -> {
+                FindingsVerified stored = read(already.postedRef());
+                if (stored != null) {
+                    LOG.infof("Re-emitting FindingsVerified for %s from the persisted outcome", command.reviewId());
+                    results.emit(stored);
+                }
+                return;
+            }
+            case CommentIdempotencyStore.Claim.Post ignored -> { }
+        }
+        FindingsVerified verified = verified(command);
+        if (verified == null) {
+            return;
+        }
+        // Persist-then-emit, as the review call does: the mark makes the paid call unrepeatable.
+        idempotency.markPosted(command.reviewId(), command.commit(), VERIFY_KEY, write(verified));
+        results.emit(verified);
+    }
+
+    /** The verified outcome; null when the commit is gone, as a superseded review's commands are abandoned. */
+    private FindingsVerified verified(VerifyFindings command) {
+        Diff diff;
+        try {
+            diff = scm.forCommand(command).diff().fetchDiff(command.repo(), command.prId(), command.commit());
+        } catch (RuntimeException e) {
+            Throwable cause = WorkerFailures.unwrap(e);
+            if (WorkerFailures.isCommitGone(cause)) {
+                LOG.infof("Abandoning VerifyFindings for %s: diff 404 — commit force-pushed away", command.reviewId());
+                return null;
+            }
+            LOG.warnf(cause, "VerifyFindings could not read the diff for %s; posting the findings unverified",
+                    command.reviewId());
+            return unverified(command, "the diff could not be read", null);
+        }
+        VerifyPrompt.Built built = VerifyPrompt.build(command.result().findings(), diff.files());
+        if (built == null) {
+            return new FindingsVerified(command.reviewId(), command.prId(), command.commit(), command.result(),
+                    command.verdicts(), null);
+        }
+        WorkerLlmProvider.LlmClient client = llm.forCommand(command);
+        Completion completion;
+        try {
+            completion = PaidCalls.complete(promptLog.tap("verify", client.provider()), client.params(),
+                    new PaidCalls.Call(built.prompt(), PromptSize.WITHIN_DEFAULT));
+        } catch (RuntimeException e) {
+            LOG.warnf(WorkerFailures.unwrap(e), "The verify call failed for %s; posting the findings unverified",
+                    command.reviewId());
+            return unverified(command, "the verify call failed", null);
+        }
+        Set<Integer> refuted = VerifyParser.refuted(completion.text(), built.checked().size());
+        if (refuted == null) {
+            return unverified(command, "the verify call's answer could not be read", completion);
+        }
+        return new FindingsVerified(command.reviewId(), command.prId(), command.commit(),
+                withoutRefuted(command.result(), built.checked(), refuted), command.verdicts(), completion.usage());
+    }
+
+    /** The result without the findings whose numbers were refuted, counting them on {@code verifyDropped}. */
+    static ReviewResult withoutRefuted(ReviewResult result, List<Integer> checked, Set<Integer> refuted) {
+        if (refuted.isEmpty()) {
+            return result;
+        }
+        List<Integer> dropped = refuted.stream().map(n -> checked.get(n - 1)).toList();
+        List<Finding> kept = new ArrayList<>();
+        for (int i = 0; i < result.findings().size(); i++) {
+            if (!dropped.contains(i)) {
+                kept.add(result.findings().get(i));
+            }
+        }
+        return result.withFindings(kept).withVerifyDropped(result.verifyDropped() + dropped.size());
+    }
+
+    private static FindingsVerified unverified(VerifyFindings command, String reason, Completion paid) {
+        List<String> notes = new ArrayList<>(command.result().inputNotes());
+        notes.add("The findings were not verified: " + reason + ".");
+        return new FindingsVerified(command.reviewId(), command.prId(), command.commit(),
+                command.result().withInputNotes(notes), command.verdicts(), paid == null ? null : paid.usage());
+    }
+
+    private String write(FindingsVerified event) {
+        try {
+            return mapper.writeValueAsString(event);
+        } catch (JsonProcessingException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+    private FindingsVerified read(String payload) {
+        try {
+            return mapper.readValue(payload, FindingsVerified.class);
+        } catch (JsonProcessingException | IllegalArgumentException e) {
+            return null;
+        }
+    }
+}

@@ -38,6 +38,7 @@ import java.util.Set;
         @JsonSubTypes.Type(value = ActionCommand.FetchDiff.class, name = "FetchDiff"),
         @JsonSubTypes.Type(value = ActionCommand.GatherContext.class, name = "GatherContext"),
         @JsonSubTypes.Type(value = ActionCommand.GenerateReview.class, name = "GenerateReview"),
+        @JsonSubTypes.Type(value = ActionCommand.VerifyFindings.class, name = "VerifyFindings"),
         @JsonSubTypes.Type(value = ActionCommand.PostComments.class, name = "PostComments"),
         @JsonSubTypes.Type(value = ActionCommand.AnswerFollowUp.class, name = "AnswerFollowUp"),
         @JsonSubTypes.Type(value = ActionCommand.NotifyTurnCap.class, name = "NotifyTurnCap"),
@@ -216,6 +217,21 @@ public sealed interface ActionCommand {
         public GenerateReview withLensAdditions(LensAdditions replacement) {
             return new GenerateReview(reviewId, repo, prId, commit, contextRef, attempt, providerOverride,
                     scmCredential, llmCredential, priorRun, reviewPrompt, reconcilePrompt, replacement);
+        }
+    }
+
+    /**
+     * The verify pass on the API path (review quality increment 7c, design §6): one paid call that checks each MINOR or
+     * higher finding of {@code result} against the diff lines around it, and drops the ones it cannot confirm. It is
+     * its own command, so a {@code GenerateReview}'s ack budget (two calls) is unchanged. Findings ride inline
+     * (ADR-011); {@code verdicts} are the review's reconcile verdicts, carried unchanged to the post that follows.
+     */
+    record VerifyFindings(String reviewId, RepoRef repo, long prId, String commit, ReviewResult result,
+                          List<FindingVerdict> verdicts, String scmCredential, String llmCredential)
+            implements ActionCommand {
+
+        public VerifyFindings {
+            verdicts = verdicts == null ? List.of() : List.copyOf(verdicts);
         }
     }
 

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.contract.command.ActionCommand.AnswerFollowUp;
 import dev.codespire.contract.command.ActionCommand.GenerateReview;
+import dev.codespire.contract.command.ActionCommand.VerifyFindings;
 import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.contract.llm.Completion;
 import dev.codespire.contract.llm.LlmCredential;
@@ -70,6 +71,18 @@ public class WorkerLlmProvider {
         LlmCredential cred = unpack(command.reviewId(), command.llmCredential());
         if (cred == null) {
             return stub; // no credential brokered — safe fallback (shouldn't happen in active mode)
+        }
+        return clientFor(cred, budget.timeout());
+    }
+
+    /** The verify call (review quality increment 7c) runs on the review's own provider and model. */
+    public LlmClient forCommand(VerifyFindings command) {
+        if ("stub".equals(mode)) {
+            return stub;
+        }
+        LlmCredential cred = unpack(command.reviewId(), command.llmCredential());
+        if (cred == null) {
+            return stub;
         }
         return clientFor(cred, budget.timeout());
     }
