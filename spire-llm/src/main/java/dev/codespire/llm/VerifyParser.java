@@ -31,7 +31,7 @@ public final class VerifyParser {
                 continue;
             }
             int number = id.intValue();
-            if (number <= count && notConfirmed(check.path("confirmed"))) {
+            if (number >= 1 && number <= count && notConfirmed(check.path("confirmed"))) {
                 refuted.add(number);
             }
         }

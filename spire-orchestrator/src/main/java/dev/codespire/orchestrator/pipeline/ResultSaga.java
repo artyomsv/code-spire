@@ -491,7 +491,7 @@ public class ResultSaga {
             return;
         }
         dev.codespire.orchestrator.caps.SpendGate.Decision spendDecision = spendGate.decide();
-        if (spendDecision.refused() && e == null) {
+        if (spendDecision.refused()) {
             postUnverified(e, "a spending cap refused the call", spendDecision.refusal().logDetail());
             return;
         }
@@ -507,7 +507,8 @@ public class ResultSaga {
 
     /** INFO and NIT never block, and 7a lets them stand without a scenario, so they are not verified. */
     private static boolean verifiable(dev.codespire.contract.review.Finding finding) {
-        return finding.severity() != dev.codespire.contract.review.Severity.NIT;
+        return finding.severity() != dev.codespire.contract.review.Severity.INFO
+                && finding.severity() != dev.codespire.contract.review.Severity.NIT;
     }
 
     /** Posts the review as generated, with a note in its summary that its findings were not verified, and why. */

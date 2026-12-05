@@ -70,7 +70,7 @@ public final class VerifyPrompt {
             if (!rendered.contains(finding.path())) {
                 String text = DiffRenderer.render(List.of(patch));
                 int tokens = TokenBudget.estimateTokens(text);
-                if (used + tokens > Integer.MAX_VALUE - 1) {
+                if (used + tokens > DIFF_BUDGET_TOKENS) {
                     continue;
                 }
                 diff.append(text);
