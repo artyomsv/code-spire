@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.pipeline;
 
 import dev.codespire.contract.command.ActionCommand.PostComments;
 import dev.codespire.contract.event.IntegrationEvent.ReviewGenerated;
+import dev.codespire.contract.review.FailedAgent;
 import dev.codespire.contract.review.FindingVerdict;
 import dev.codespire.contract.review.ModelUsage;
 import dev.codespire.contract.review.ReviewResult;
@@ -104,6 +105,35 @@ class ResultSagaPartialReviewTest {
                 .withOmittedFiles(List.of("src/TEST-big.lock"))));
 
         assertEquals(ReviewVerdict.REQUEST_CHANGES, post.verdict(), "a partial review can only understate a block");
+        assertEquals(Boolean.TRUE, post.verdictLabels(), "review: changes-requested still applies");
+    }
+
+    /**
+     * Review agents spec §6 (ReviewPostSettings): a review one of whose agents did not finish never approves and is
+     * never labelled approved; a blocking one still requests changes and is labelled so.
+     */
+    @Test
+    void aFailedAgentLabelsNothingApproved() {
+        PostComments post = postFor(firstReview(clean().withFailedAgents(
+                List.of(new FailedAgent("tests", "no answer before the deadline")))));
+
+        assertEquals(ReviewVerdict.APPROVE, post.assessment(), "the findings alone would approve");
+        assertEquals(ReviewVerdict.COMMENT, post.verdict());
+        assertEquals(Boolean.FALSE, post.reviewerMayApprove());
+        assertEquals(Boolean.FALSE, post.verdictLabels(), "no review: approved label");
+        assertTrue(fx.timelineLines.stream()
+                        .anyMatch(line -> line.contains(ReviewVerdictDecision.REASON_AGENT_FAILED)),
+                fx.timelineLines.toString());
+    }
+
+    @Test
+    void aFailedAgentWithBlockersStillRequestsChanges() {
+        fx.openBlockers = 1;
+
+        PostComments post = postFor(firstReview(clean().withFailedAgents(
+                List.of(new FailedAgent("tests", "no answer before the deadline")))));
+
+        assertEquals(ReviewVerdict.REQUEST_CHANGES, post.verdict());
         assertEquals(Boolean.TRUE, post.verdictLabels(), "review: changes-requested still applies");
     }
 

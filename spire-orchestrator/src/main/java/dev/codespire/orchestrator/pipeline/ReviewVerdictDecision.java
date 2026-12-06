@@ -21,6 +21,7 @@ public final class ReviewVerdictDecision {
     public static final String REASON_CHECKS_UNFINISHED = "checks_unfinished";
     public static final String REASON_CHECKS_UNCONFIRMED = "checks_unconfirmed";
     public static final String REASON_PARTIAL = "partial_review";
+    public static final String REASON_AGENT_FAILED = "agent_failed";
 
     public record Decision(ReviewVerdict assessment, ReviewVerdict verdict, boolean mayApprove, String reason) {
         /** The timeline line: what is posted, what the findings said, and why they differ when they do. */
@@ -114,6 +115,25 @@ public final class ReviewVerdictDecision {
      */
     public static boolean isPartial(ReviewResult result) {
         return result.diffNotWhole();
+    }
+
+    /**
+     * A review one of whose agents did not finish never approves (review agents, spec §6): an approving assessment is
+     * posted as a Comment with {@link #REASON_AGENT_FAILED}; a blocking one still requests changes, since a missing
+     * agent can only understate what blocks. The assessment is kept, as for the partial hold.
+     */
+    public static Decision holdForFailedAgents(Decision decision) {
+        if (decision.assessment() != ReviewVerdict.APPROVE) {
+            return decision;
+        }
+        String reason = decision.reason() == null ? REASON_AGENT_FAILED
+                : decision.reason() + " · " + REASON_AGENT_FAILED;
+        return new Decision(decision.assessment(), ReviewVerdict.COMMENT, false, reason);
+    }
+
+    /** Whether any of the review's agents did not finish: the rule {@link #holdForFailedAgents} applies to. */
+    public static boolean hasFailedAgents(ReviewResult result) {
+        return !result.failedAgents().isEmpty();
     }
 
     /** Why the bot may not change merge state here; null when it may. */

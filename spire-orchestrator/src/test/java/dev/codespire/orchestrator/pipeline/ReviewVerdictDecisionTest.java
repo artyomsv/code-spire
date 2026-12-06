@@ -97,4 +97,43 @@ class ReviewVerdictDecisionTest {
         assertFalse(decision.mayApprove());
         assertEquals("no_open_blockers · reviewer_identity_unknown", decision.reason());
     }
+
+    // --- review agents spec §6: a review whose agent did not finish never approves ---
+
+    @Test
+    void aFailedAgentHoldsAnApproval() {
+        ReviewVerdictDecision.Decision held =
+                ReviewVerdictDecision.holdForFailedAgents(decide(0, BlockApprovalAt.BLOCKER));
+
+        assertEquals(ReviewVerdict.APPROVE, held.assessment(), "the assessment is kept");
+        assertEquals(ReviewVerdict.COMMENT, held.verdict());
+        assertFalse(held.mayApprove());
+        assertEquals("no_open_blockers · agent_failed", held.reason());
+    }
+
+    @Test
+    void aFailedAgentKeepsRequestChanges() {
+        ReviewVerdictDecision.Decision blocked = decide(1, BlockApprovalAt.BLOCKER);
+
+        assertEquals(blocked, ReviewVerdictDecision.holdForFailedAgents(blocked));
+    }
+
+    @Test
+    void bothHoldsJoinTheirReasons() {
+        ReviewVerdictDecision.Decision held = ReviewVerdictDecision.holdForFailedAgents(
+                ReviewVerdictDecision.holdForPartialReview(decide(0, BlockApprovalAt.BLOCKER)));
+
+        assertEquals("no_open_blockers · partial_review · agent_failed", held.reason());
+        assertEquals(ReviewVerdict.COMMENT, held.verdict());
+    }
+
+    @Test
+    void noFailedAgentChangesNothing() {
+        dev.codespire.contract.review.ReviewResult clean = new dev.codespire.contract.review.ReviewResult(
+                java.util.List.of(), "TEST", null);
+
+        assertFalse(ReviewVerdictDecision.hasFailedAgents(clean));
+        assertTrue(ReviewVerdictDecision.hasFailedAgents(clean.withFailedAgents(java.util.List.of(
+                new dev.codespire.contract.review.FailedAgent("tests", "the call failed: TEST")))));
+    }
 }

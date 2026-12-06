@@ -72,7 +72,11 @@ final class ReviewPostSettings {
             case UNFINISHED, UNREADABLE -> ReviewVerdictDecision.holdForUnfinishedChecks(decision);
             case UNCONFIRMED -> ReviewVerdictDecision.holdForUnconfirmedChecks(decision);
         };
-        return ReviewVerdictDecision.isPartial(visible) ? ReviewVerdictDecision.holdForPartialReview(held) : held;
+        ReviewVerdictDecision.Decision whole =
+                ReviewVerdictDecision.isPartial(visible) ? ReviewVerdictDecision.holdForPartialReview(held) : held;
+        // A review whose agent did not finish never approves either (review agents, spec §6).
+        return ReviewVerdictDecision.hasFailedAgents(visible)
+                ? ReviewVerdictDecision.holdForFailedAgents(whole) : whole;
     }
 
     /** The result as posted: a review started before its checks finished says so ahead of its summary. */
@@ -90,14 +94,16 @@ final class ReviewPostSettings {
     /**
      * The repository's "Verdict labels" (V120); off for an unknown repository. The worker labels from the assessment,
      * as before V121 (ADR-047: "Reviewer may approve" off still labels approved). An approving review that started
-     * before its checks finished, whose run cannot be identified, or that did not see its whole diff (PR 456) sends no
+     * before its checks finished, whose run cannot be identified, that did not see its whole diff (PR 456), or one of
+     * whose agents did not finish (review agents, spec §6) sends no
      * label command, so no {@code review: approved} reaches a review that does not approve; a blocking one still
      * labels {@code review: changes-requested}, which an unfinished build or a partial review does not weaken.
      */
     boolean verdictLabels(ReviewGenerated generated, ReviewVerdictDecision.Decision decision) {
         boolean on = sources.projection().repositoryIdOf(generated.reviewId())
                 .flatMap(id -> sources.repositories().verdictLabels(id)).orElse(false);
-        boolean approvalHeld = ciHold(generated) != CiHold.NONE || ReviewVerdictDecision.isPartial(generated.result());
+        boolean approvalHeld = ciHold(generated) != CiHold.NONE || ReviewVerdictDecision.isPartial(generated.result())
+                || ReviewVerdictDecision.hasFailedAgents(generated.result());
         return on && !(decision.assessment() == ReviewVerdict.APPROVE && approvalHeld);
     }
 
