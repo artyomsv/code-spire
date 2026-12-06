@@ -10,13 +10,11 @@ import dev.codespire.contract.review.ContextItem;
 import dev.codespire.contract.review.Finding;
 import dev.codespire.contract.review.ModelUsage;
 import dev.codespire.contract.review.PriorFinding;
-import dev.codespire.contract.review.RepoAgent;
 import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.scm.Diff;
 import dev.codespire.contract.scm.PullRequest;
 import dev.codespire.encryption.EncryptionService;
 import dev.codespire.llm.AgentPlan;
-import dev.codespire.llm.AgentReviewPrompt;
 import dev.codespire.llm.FindingsParser;
 import dev.codespire.llm.LlmConfig;
 import dev.codespire.llm.ReviewPromptBuilder;
@@ -28,6 +26,7 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 
@@ -86,6 +85,9 @@ public class AgentReviewWorker {
 
     Clock clock = Clock.systemUTC();
 
+    /** What a lease adds to the call's timeout: the PR, diff and context reads before it, and the store after. */
+    static final long LEASE_MARGIN_SECONDS = 300;
+
     /** A failed answer: the reason the summary shows, the usage when the failure was paid for, and whether to retry. */
     private record Failure(String reason, ModelUsage usage, boolean retryable) {
     }
@@ -112,19 +114,40 @@ public class AgentReviewWorker {
     }
 
     /**
-     * Claims the agent's slot, then runs {@code claimed} (the lane acks its record there), then answers. A claim already
-     * posted re-emits the stored answer without paying.
+     * Claims the agent's slot under a lease, then runs {@code claimed} (the lane acks its record there), then answers.
+     * The lane is unordered, so a second delivery of one command can arrive while the first call runs: it finds the
+     * lease live and makes no call (the first answers; if it dies, the lease ends and the orchestrator's retry or
+     * deadline recovers). A claim already posted re-emits the stored answer without paying.
      */
     public void generate(GenerateAgentReview command, Runnable claimed) {
-        String key = keyOf(command.agent(), command.run());
-        CommentIdempotencyStore.Claim claim = idempotency.claim(command.reviewId(), command.commit(), key);
+        CommentIdempotencyStore.Slot slot = new CommentIdempotencyStore.Slot(command.reviewId(), command.commit(),
+                keyOf(command.agent(), command.run()));
+        CommentIdempotencyStore.Leased claim = idempotency.claimLeased(slot, lease());
         claimed.run();
-        if (claim instanceof CommentIdempotencyStore.Claim.AlreadyPosted already) {
-            results.emit(stored(command, already.postedRef()));
-            return;
+        switch (claim) {
+            case CommentIdempotencyStore.Leased.Posted posted -> results.emit(stored(command, posted.postedRef()));
+            case CommentIdempotencyStore.Leased.Held held -> LOG.infof("GenerateAgentReview %s for %s is answered by"
+                    + " another delivery; this one makes no call", label(command.agent()), command.reviewId());
+            case CommentIdempotencyStore.Leased.Won won -> {
+                try {
+                    owned(command, slot.anchorKey());
+                } finally {
+                    // Unless the answer was stored, the slot is freed for the next dispatch (a posted row is kept).
+                    idempotency.release(slot);
+                }
+            }
         }
+    }
+
+    /** How long a claim excludes another delivery: one call, plus the fetches and the store around it. */
+    Duration lease() {
+        return Duration.ofSeconds(timeoutSeconds + LEASE_MARGIN_SECONDS);
+    }
+
+    /** The owner's work: refuse an expired command, else answer, turning a failure into a failed answer. */
+    private void owned(GenerateAgentReview command, String key) {
         if (command.notAfter() != null && Instant.now(clock).isAfter(command.notAfter().minusSeconds(timeoutSeconds))) {
-            // Left NULL, so nothing is stored: the orchestrator's deadline is about to pass for this entry anyway.
+            // Nothing is stored: the orchestrator's deadline is about to pass for this entry anyway.
             results.emit(failure(command, new Failure(EXPIRED, null, false)));
             return;
         }
@@ -165,7 +188,8 @@ public class AgentReviewWorker {
     /** The paid call, then the tag, the caps and the notes; the answer is stored before it is announced. */
     private void call(GenerateAgentReview command, String key, Material material) {
         WorkerLlmProvider.LlmClient client = material.client();
-        ReviewPromptBuilder.Built built = prompt(command, material);
+        ReviewPromptBuilder.Built built = AgentCallPrompt.of(command,
+                new AgentCallPrompt.Basis(material.input(), material.plan(), client.limits()));
         // Only a separate agent marks its shared prefix: an Economy call never writes a cache it would not read.
         ModelParams params = command.agent() == null ? client.params() : client.params().withCacheSharedPrefix(true);
         Completion completion = PaidCalls.complete(promptLog.tap("review:" + label(command.agent()), client.provider()),
@@ -178,31 +202,6 @@ public class AgentReviewWorker {
                 write(result, aad(command.reviewId(), command.commit(), key)));
         results.emit(new AgentReviewGenerated(command.reviewId(), command.prId(), command.commit(), command.run(),
                 command.agent(), command.attempt(), count(result), result.usage(), null, false));
-    }
-
-    private static ReviewPromptBuilder.Built prompt(GenerateAgentReview command, Material material) {
-        ReviewPromptBuilder.Setup setup = new ReviewPromptBuilder.Setup(
-                ReviewPromptBuilder.review(command.reviewPrompt(), command.lensAdditions()), material.client().limits());
-        if (command.agent() == null) {
-            return ReviewPromptBuilder.buildCombined(material.input(), material.plan(), setup);
-        }
-        return AgentReviewPrompt.build(material.input(), reviewer(command.agent(), material.input().context()), setup);
-    }
-
-    /** A built-in agent by name, or the repository agent of that name in the capped context the plan was made from. */
-    static AgentReviewPrompt.Reviewer reviewer(String agent, List<ContextItem> context) {
-        if (AgentPlan.BUILT_IN_ORDER.contains(agent)) {
-            return AgentReviewPrompt.Reviewer.builtIn(agent);
-        }
-        for (ContextItem item : context) {
-            if (ContextItem.AGENT.equals(item.kind())) {
-                RepoAgent parsed = RepoAgent.parse(item.title(), item.body());
-                if (parsed.malformed() == null && agent.equals(parsed.name())) {
-                    return AgentReviewPrompt.Reviewer.repository(parsed);
-                }
-            }
-        }
-        throw new IllegalStateException("The plan holds agent " + agent + " but the context has no such agent");
     }
 
     /** Every finding of a separate run carries the agent's name, set here rather than read from the model's text. */

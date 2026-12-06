@@ -23,7 +23,10 @@ import dev.codespire.contract.scm.PullRequest;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.diff.UnifiedDiffParser;
 import dev.codespire.encryption.EncryptionService;
+import dev.codespire.contract.llm.LensAdditions;
+import dev.codespire.llm.AgentReviewPrompt;
 import dev.codespire.llm.DiffBudget;
+import dev.codespire.llm.ReviewPromptBuilder;
 import dev.codespire.worker.adapters.WorkerLlmProvider;
 import dev.codespire.worker.adapters.WorkerScmClients;
 import org.junit.jupiter.api.BeforeEach;
@@ -60,7 +63,12 @@ class AgentReviewWorkerTest {
     private static final String MIGRATIONS = "---\nkind: agent\nname: migrations\nrun: separate\n---\nTEST check locks.";
     private static final String DOCS = "---\nkind: agent\nname: docs\n---\nTEST check the docs.";
 
+    private static final PullRequest PR = new PullRequest(REPO, 7L, "TEST pr", "TEST", "feature/t", "main",
+            COMMIT, Author.of("TEST-id", "test", "Test"), "https://example.invalid");
+
     private AgentReviewWorker worker;
+    /** Runs once, inside the next model call: a second delivery of the command arriving while the first is paid for. */
+    private Runnable duringCall;
     private ReviewWorkerTest.InMemoryIdempotency idempotency;
     private List<IntegrationEvent> emitted;
     private List<Prompt> prompts;
@@ -183,6 +191,76 @@ class AgentReviewWorkerTest {
                 "another slot's AAD cannot read it");
     }
 
+    // --- one live handler per slot (review of PR #502) ---
+
+    @Test
+    void anOverlappingDuplicateMakesNoSecondCall() {
+        GenerateAgentReview command = command("security", ReviewDepth.THOROUGH, 1);
+        duringCall = () -> worker.generate(command);
+
+        worker.generate(command);
+
+        assertEquals(1, prompts.size(), "the duplicate found the first delivery's live lease and paid for nothing");
+        assertEquals(1, emitted.size(), "only the owner answers");
+        assertEquals(1, assertInstanceOf(AgentReviewGenerated.class, emitted.getFirst()).findings());
+    }
+
+    @Test
+    void anExpiredLeaseLetsALaterDeliveryClaim() {
+        GenerateAgentReview command = command("security", ReviewDepth.THOROUGH, 1);
+        idempotency.claimLeased(new CommentIdempotencyStore.Slot(REVIEW_ID, COMMIT, "LLM:agent:security#1"),
+                worker.lease()); // a handler that died mid-call
+
+        worker.generate(command);
+        assertEquals(0, prompts.size(), "within the lease nobody else calls");
+        assertTrue(emitted.isEmpty());
+        idempotency.lapseLeases();
+        worker.generate(command);
+
+        assertEquals(1, prompts.size(), "after the lease a later delivery owns the slot and answers");
+        assertInstanceOf(AgentReviewGenerated.class, emitted.getLast());
+    }
+
+    // --- the shared prefix across workers (review of PR #502) ---
+
+    /**
+     * Each worker builds only its own command's prompt, yet two agents with one slice must send the same system and
+     * first user message, with the diff the longest tail of the plan has room for, at every window.
+     */
+    @Test
+    void separateAgentsShareThePrefixAtTheBudgetEdge() {
+        context = List.of();
+        diffText = manyFiles();
+        LensAdditions longTests = new LensAdditions("", "", "", "- TEST check the tests. ".repeat(400));
+        boolean edgeSeen = false;
+        for (int window = 4_000; window <= 40_000; window += 100) {
+            limits = new DiffBudget.Limits(window, null);
+            worker.idempotency = new ReviewWorkerTest.InMemoryIdempotency();
+            prompts.clear();
+            worker.generate(withLenses("security", longTests));
+            worker.generate(withLenses("tests", longTests));
+            if (prompts.size() < 2) {
+                continue; // this window cannot hold the long agent's prompt; a larger one follows
+            }
+            assertEquals(prompts.get(0).system(), prompts.get(1).system(), "window " + window);
+            assertEquals(prompts.get(0).user(), prompts.get(1).user(), "window " + window);
+            edgeSeen = edgeSeen || !aloneUser("security", longTests).equals(prompts.get(1).user());
+        }
+        assertTrue(edgeSeen, "no window put a file between the short and the long tail: the edge was not tested");
+    }
+
+    /** The security agent's user message built for it alone, sized beside its own short tail only. */
+    private String aloneUser(String agent, LensAdditions additions) {
+        ReviewPromptBuilder.ReviewInput input = new ReviewPromptBuilder.ReviewInput(PR, UnifiedDiffParser.parse(diffText),
+                List.of(), List.of());
+        try {
+            return AgentReviewPrompt.build(input, AgentReviewPrompt.Reviewer.builtIn(agent),
+                    new ReviewPromptBuilder.Setup(ReviewPromptBuilder.review(null, additions), limits)).prompt().user();
+        } catch (DiffBudget.NoRoomForDiff tooSmall) {
+            return "";
+        }
+    }
+
     // --- refusals and failures ---
 
     @Test
@@ -247,6 +325,22 @@ class AgentReviewWorkerTest {
                 new ReviewAgents(run, depth, 4), null, null, null, null, notAfter, null, null);
     }
 
+    /** A Thorough built-in agent's command with the repository's lens additions. */
+    private static GenerateAgentReview withLenses(String agent, LensAdditions additions) {
+        return new GenerateAgentReview(REVIEW_ID, REPO, 7L, COMMIT, 1, agent, 1, "TEST-context",
+                new ReviewAgents(1, ReviewDepth.THOROUGH, 4), null, null, null, additions, NOW.plusSeconds(3600), null,
+                null);
+    }
+
+    /** Ten files of about 500 tokens each, so a window cuts the diff at a file boundary (AgentReviewPromptTest's). */
+    private static String manyFiles() {
+        StringBuilder diff = new StringBuilder();
+        for (int file = 0; file < 10; file++) {
+            diff.append(ReviewWorkerInputLimitFixture.fileDiff("src/TEST-" + file + ".java", 120));
+        }
+        return diff.toString();
+    }
+
     private static ContextItem agentItem(String name, String body) {
         return new ContextItem(ContextItem.AGENT, ".codespire.d/" + name + ".md", body, null);
     }
@@ -272,8 +366,7 @@ class AgentReviewWorkerTest {
 
             @Override
             public PullRequest fetchPullRequest(RepoRef repo, long prId) {
-                return new PullRequest(repo, prId, "TEST pr", "TEST", "feature/t", "main",
-                        COMMIT, Author.of("TEST-id", "test", "Test"), "https://example.invalid");
+                return PR;
             }
 
             @Override
@@ -305,6 +398,11 @@ class AgentReviewWorkerTest {
             public CompletionStage<Completion> complete(Prompt prompt, ModelParams sent) {
                 prompts.add(prompt);
                 params.add(sent);
+                Runnable overlapping = duringCall;
+                duringCall = null;
+                if (overlapping != null) {
+                    overlapping.run();
+                }
                 if (callFailure != null) {
                     return CompletableFuture.failedFuture(callFailure);
                 }

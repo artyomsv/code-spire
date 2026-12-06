@@ -8,6 +8,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -42,8 +43,72 @@ public class CommentIdempotencyStore {
         }
     }
 
+    /** One slot of the store. */
+    public record Slot(String reviewId, String commit, String anchorKey) {
+    }
+
+    /**
+     * Outcome of a leased claim (review agents, review of PR #502): a paid call on an unordered lane, where two
+     * deliveries of one command can run at once, so an unposted slot is owned only while its lease runs.
+     */
+    public sealed interface Leased {
+        /** This caller owns the slot until the lease ends: it makes the call. */
+        record Won() implements Leased {
+        }
+
+        /** The slot already holds its answer: replay it. */
+        record Posted(String postedRef) implements Leased {
+        }
+
+        /** Another handler holds a live lease: make no call; if it dies, the lease ends and a later delivery claims. */
+        record Held() implements Leased {
+        }
+    }
+
     @Inject
     DataSource dataSource;
+
+    /**
+     * Claims {@code slot} for {@code lease}: won when no row exists, or the row is unposted and its lease (counted from
+     * {@code created_at}) has passed. One statement, so of two concurrent callers only one can win: the second waits on
+     * the first's row and then finds its lease live.
+     */
+    public Leased claimLeased(Slot slot, Duration lease) {
+        String upsert = """
+                INSERT INTO comment_idempotency (review_id, commit, anchor_key) VALUES (?, ?, ?)
+                ON CONFLICT (review_id, commit, anchor_key) DO UPDATE SET created_at = now()
+                WHERE comment_idempotency.posted_ref IS NULL
+                  AND comment_idempotency.created_at <= now() - make_interval(secs => ?)
+                """;
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(upsert)) {
+            bind(ps, slot);
+            ps.setDouble(4, lease.toMillis() / 1000.0);
+            if (ps.executeUpdate() > 0) {
+                return new Leased.Won();
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("comment_idempotency leased claim failed", e);
+        }
+        String posted = postedFor(slot.reviewId(), slot.commit()).get(slot.anchorKey());
+        return posted == null ? new Leased.Held() : new Leased.Posted(posted);
+    }
+
+    /** Ends an unposted claim at once, so the next delivery (a retry) can claim the slot; a posted one is kept. */
+    public void release(Slot slot) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
+                "DELETE FROM comment_idempotency WHERE review_id = ? AND commit = ? AND anchor_key = ? AND posted_ref IS NULL")) {
+            bind(ps, slot);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new IllegalStateException("comment_idempotency release failed", e);
+        }
+    }
+
+    private static void bind(PreparedStatement ps, Slot slot) throws SQLException {
+        ps.setString(1, slot.reviewId());
+        ps.setString(2, slot.commit());
+        ps.setString(3, slot.anchorKey());
+    }
 
     public Claim claim(String reviewId, String commit, String anchorKey) {
         String upsert = """

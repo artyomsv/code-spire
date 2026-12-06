@@ -4,6 +4,7 @@ import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
 
@@ -83,5 +84,47 @@ class CommentIdempotencyStoreTest {
         // a forced re-review of a NEW commit gets fresh slots
         assertInstanceOf(CommentIdempotencyStore.Claim.Post.class,
                 store.claim(reviewId, "def", "SUMMARY"));
+    }
+
+    // --- leased claims: one live handler per separate review agent (review agents 2b, review of PR #502) ---
+
+    private static final Duration CALL = Duration.ofMinutes(15);
+
+    @Test
+    void aLiveAgentLeaseExcludesASecondHandler() {
+        CommentIdempotencyStore.Slot slot = new CommentIdempotencyStore.Slot(reviewId(), "abc", "LLM:agent:security#1");
+
+        assertInstanceOf(CommentIdempotencyStore.Leased.Won.class, store.claimLeased(slot, CALL));
+        assertInstanceOf(CommentIdempotencyStore.Leased.Held.class, store.claimLeased(slot, CALL),
+                "a second delivery while the first call runs must not pay for another");
+    }
+
+    @Test
+    void anExpiredLeaseIsReclaimed() {
+        CommentIdempotencyStore.Slot slot = new CommentIdempotencyStore.Slot(reviewId(), "abc", "LLM:combined#1");
+        store.claimLeased(slot, Duration.ZERO); // a handler that died mid-call
+
+        assertInstanceOf(CommentIdempotencyStore.Leased.Won.class, store.claimLeased(slot, Duration.ZERO),
+                "once the lease passed, a later delivery owns the slot");
+    }
+
+    @Test
+    void aPostedLeaseReplaysItsAnswer() {
+        CommentIdempotencyStore.Slot slot = new CommentIdempotencyStore.Slot(reviewId(), "abc", "LLM:agent:tests#1");
+        store.claimLeased(slot, CALL);
+        store.markPosted(slot.reviewId(), slot.commit(), slot.anchorKey(), "TEST-stored");
+
+        var posted = assertInstanceOf(CommentIdempotencyStore.Leased.Posted.class, store.claimLeased(slot, Duration.ZERO));
+        assertEquals("TEST-stored", posted.postedRef());
+    }
+
+    @Test
+    void aReleasedLeaseLetsTheRetryClaim() {
+        CommentIdempotencyStore.Slot slot = new CommentIdempotencyStore.Slot(reviewId(), "abc", "LLM:agent:docs#1");
+        store.claimLeased(slot, CALL);
+
+        store.release(slot); // the call failed: the second dispatch must be able to make it
+
+        assertInstanceOf(CommentIdempotencyStore.Leased.Won.class, store.claimLeased(slot, CALL));
     }
 }

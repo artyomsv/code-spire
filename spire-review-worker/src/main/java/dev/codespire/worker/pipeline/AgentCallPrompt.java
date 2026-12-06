@@ -1,0 +1,54 @@
+package dev.codespire.worker.pipeline;
+
+import dev.codespire.contract.command.ActionCommand.GenerateAgentReview;
+import dev.codespire.contract.review.ContextItem;
+import dev.codespire.contract.review.RepoAgent;
+import dev.codespire.llm.AgentPlan;
+import dev.codespire.llm.AgentReviewPrompt;
+import dev.codespire.llm.DiffBudget;
+import dev.codespire.llm.ReviewPromptBuilder;
+
+import java.util.List;
+
+/**
+ * The prompt of one agent lane call (review agents, increment 2): the combined group's, or a separate agent's built
+ * with every separate agent of the plan, so each worker, building only its own command, sizes the shared diff beside
+ * the same longest tail and the agents of one slice send the same system and first user message (review of PR #502).
+ */
+final class AgentCallPrompt {
+
+    private AgentCallPrompt() {
+    }
+
+    /** What the prompt is built from: the review input, the recomputed plan and the model's input limits. */
+    record Basis(ReviewPromptBuilder.ReviewInput input, AgentPlan plan, DiffBudget.Limits limits) {
+    }
+
+    static ReviewPromptBuilder.Built of(GenerateAgentReview command, Basis basis) {
+        ReviewPromptBuilder.Setup setup = new ReviewPromptBuilder.Setup(
+                ReviewPromptBuilder.review(command.reviewPrompt(), command.lensAdditions()), basis.limits());
+        if (command.agent() == null) {
+            return ReviewPromptBuilder.buildCombined(basis.input(), basis.plan(), setup);
+        }
+        List<String> separate = basis.plan().separate();
+        List<ReviewPromptBuilder.Built> all = AgentReviewPrompt.buildAll(basis.input(),
+                separate.stream().map(name -> reviewer(name, basis.input().context())).toList(), setup);
+        return all.get(separate.indexOf(command.agent()));
+    }
+
+    /** A built-in agent by name, or the repository agent of that name in the capped context the plan was made from. */
+    static AgentReviewPrompt.Reviewer reviewer(String agent, List<ContextItem> context) {
+        if (AgentPlan.BUILT_IN_ORDER.contains(agent)) {
+            return AgentReviewPrompt.Reviewer.builtIn(agent);
+        }
+        for (ContextItem item : context) {
+            if (ContextItem.AGENT.equals(item.kind())) {
+                RepoAgent parsed = RepoAgent.parse(item.title(), item.body());
+                if (parsed.malformed() == null && agent.equals(parsed.name())) {
+                    return AgentReviewPrompt.Reviewer.repository(parsed);
+                }
+            }
+        }
+        throw new IllegalStateException("The plan holds agent " + agent + " but the context has no such agent");
+    }
+}
