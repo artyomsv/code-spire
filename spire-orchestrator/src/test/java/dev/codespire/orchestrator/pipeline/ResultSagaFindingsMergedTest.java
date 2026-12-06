@@ -9,11 +9,13 @@ import dev.codespire.contract.review.LineRange;
 import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.review.ReviewVerdict;
 import dev.codespire.contract.review.Severity;
+import dev.codespire.orchestrator.provider.WorkerCredentials;
 import dev.codespire.orchestrator.repository.AgentFailurePolicy;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Optional;
 
 import static dev.codespire.orchestrator.pipeline.HarnessSagaFakes.COMMIT;
 import static dev.codespire.orchestrator.pipeline.HarnessSagaFakes.PR;
@@ -33,6 +35,8 @@ class ResultSagaFindingsMergedTest extends AgentResultsFixture {
 
     private ResultSaga saga;
     private RuntimeException verifyFailure;
+    /** The repository's account was disabled or removed: no SCM credential can be packed. */
+    private boolean providerGone;
 
     @BeforeEach
     void saga() {
@@ -64,6 +68,34 @@ class ResultSagaFindingsMergedTest extends AgentResultsFixture {
         saga.verifyDeadlineSeconds = 1800;
         saga.agentResults = results;
         results.saga = saga;
+        WorkerCredentials toggled = new WorkerCredentials() {
+            @Override
+            public Optional<String> packForReview(String reviewId) {
+                return providerGone ? Optional.empty() : Optional.of("TEST-packed-scm");
+            }
+        };
+        saga.workerCredentials = toggled;
+        results.workerCredentials = toggled;
+    }
+
+    /** Review of PR #502, H-2: a post the saga skipped (no account) is no handoff, so the fan-out keeps the review. */
+    @Test
+    void aSkippedPostKeepsTheFanOutUntilTheProviderIsBack() {
+        answerAll(List.of("security"));
+        FindingsMerged merged = new FindingsMerged(REVIEW_ID, PR, COMMIT, 1, result(Severity.INFO, List.of()), List.of(),
+                List.of("security"));
+        providerGone = true;
+
+        saga.on(merged);
+        assertTrue(commands.stream().noneMatch(ActionCommand.PostComments.class::isInstance), "nothing was posted");
+        assertFalse(fanOut.rows.isEmpty(), "and the fan-out still holds the paid review");
+        providerGone = false;
+        results.sweep(key(), NOW.plusSeconds(AgentFanOutStore.MERGE_LEASE_SECONDS));
+        saga.on(merged);
+
+        assertEquals(2, merges().size(), "the lapsed merge was sent again");
+        assertEquals(1, commands.stream().filter(ActionCommand.PostComments.class::isInstance).count());
+        assertTrue(fanOut.rows.isEmpty());
     }
 
     @Test

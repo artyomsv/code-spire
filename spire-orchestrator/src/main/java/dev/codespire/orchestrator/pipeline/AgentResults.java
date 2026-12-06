@@ -153,8 +153,10 @@ public class AgentResults {
             List<FailedAgent> failed = e.result().failedAgents();
             if (e.answered().isEmpty() || (!failed.isEmpty() && held.get().policy() == AgentFailurePolicy.FAIL_REVIEW)) {
                 saga.onReviewFailed(new ReviewFailed(key.reviewId(), key.commit(), "agents", failureText(failed), false, 1));
-            } else {
-                saga.verifyThenPost(e.asGenerated());
+            } else if (!saga.verifyThenPost(e.asGenerated())) {
+                // Nothing was sent (no account): the row keeps the review, and the sweep sends the merge again later.
+                timeline.record("result", "kept:FindingsMerged", e.reviewId(), "the post was not sent");
+                return false;
             }
             fanOut.close(key);
             return true;
