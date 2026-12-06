@@ -32,7 +32,7 @@ import java.util.Map;
  * run's (a transient error, a blank result, different rename detection) and re-deriving fresh exclusions from it would
  * carry OLD paths while the persisted verdicts carry the FIRST run's remapped NEW paths, a mixed state. The
  * AlreadyPosted branch instead rebuilds the exclusion list from the PERSISTED verdicts via
- * {@link #exclusionsFromPersisted}. Only the Post branch — a genuinely fresh reconcile — fetches the compare diff and
+ * {@link #exclusionsFrom}. Only the Post branch — a genuinely fresh reconcile — fetches the compare diff and
  * remaps prior findings through its renames.
  */
 final class ReconcileCall {
@@ -91,7 +91,7 @@ final class ReconcileCall {
         switch (ports.idempotency().claim(command.reviewId(), command.commit(), RECONCILE_KEY)) {
             case CommentIdempotencyStore.Claim.AlreadyPosted already -> {
                 ReconcileOutcome outcome = readOutcome(already.postedRef());
-                return new Reconciliation(exclusionsFromPersisted(outcome.verdicts(), prior.findings()), outcome);
+                return new Reconciliation(exclusionsFrom(outcome.verdicts(), prior.findings()), outcome);
             }
             case CommentIdempotencyStore.Claim.Post ignored -> { }
         }
@@ -128,10 +128,10 @@ final class ReconcileCall {
      * judged (threadRef when both are non-null, else path+line against the original — a verdict's own path/line
      * already reflect whatever rename the FIRST run followed) and rebuilt carrying the verdict's (fresher) path/line
      * with the matched finding's severity/message/threadRef. A verdict with no match is skipped; a prior finding with
-     * no matching verdict at all is appended with its original fields (carried un-verdicted).
+     * no matching verdict at all is appended with its original fields (carried un-verdicted). A separate review agent
+     * builds its list the same way from the verdicts its command carries (review agents, increment 2).
      */
-    private static List<PriorFinding> exclusionsFromPersisted(List<FindingVerdict> verdicts,
-                                                              List<PriorFinding> priorFindings) {
+    static List<PriorFinding> exclusionsFrom(List<FindingVerdict> verdicts, List<PriorFinding> priorFindings) {
         boolean[] matched = new boolean[priorFindings.size()];
         List<PriorFinding> exclusions = new ArrayList<>();
         for (FindingVerdict v : verdicts) {

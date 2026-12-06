@@ -2,6 +2,7 @@ package dev.codespire.worker.pipeline;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.codespire.contract.event.IntegrationEvent;
 import dev.codespire.contract.event.IntegrationEvent.CommentsPosted;
 import dev.codespire.contract.event.IntegrationEvent.ReviewFailed;
 import dev.codespire.contract.event.IntegrationEvent.ReviewGenerated;
@@ -121,18 +122,13 @@ public class ReviewWorker {
             WorkerLlmProvider.LlmClient client = llm.forCommand(command);
             ReconcileCall.Reconciliation reconciliation =
                     reconcileFirst(command, new ReconcileCall.Sources(clients, diff, client));
-
-            // Command-level dedup (finding H4): a redelivered GenerateReview for a
-            // commit whose LLM call already completed must not pay twice. A
-            // crashed claim (NULL) stays reclaimable — same semantics as comments.
-            switch (idempotency.claim(command.reviewId(), command.commit(), LLM_KEY)) {
-                case CommentIdempotencyStore.Claim.AlreadyPosted already -> {
-                    reEmitPersistedResult(command, already.postedRef(), reconciliation.outcome());
-                    return;
-                }
-                case CommentIdempotencyStore.Claim.Post ignored -> { }
+            // Review agents, increment 2: agents that run separately are announced, and this command makes no review call.
+            Optional<IntegrationEvent.AgentsPlanned> planned = LeadPlan.of(command, context, reconciliation.outcome());
+            if (planned.isPresent()) {
+                results.emit(planned.get());
+                return;
             }
-            runReviewCall(command, new ReviewMaterial(pr, diff, context, client,
+            claimThenReview(command, new ReviewMaterial(pr, diff, context, client,
                     InterHeadDiff.forReview(diffSource, command)), reconciliation);
         } catch (RuntimeException e) {
             Throwable cause = WorkerFailures.unwrap(e);
@@ -159,6 +155,22 @@ public class ReviewWorker {
             return ReconcileCall.Reconciliation.NONE;
         }
         return new ReconcileCall(new ReconcileCall.Ports(idempotency, promptLog, mapper)).run(command, sources);
+    }
+
+    /**
+     * Command-level dedup (finding H4): a redelivered GenerateReview for a commit whose LLM call already completed must
+     * not pay twice. A crashed claim (NULL) stays reclaimable — same semantics as comments.
+     */
+    private void claimThenReview(GenerateReview command, ReviewMaterial material,
+                                 ReconcileCall.Reconciliation reconciliation) {
+        switch (idempotency.claim(command.reviewId(), command.commit(), LLM_KEY)) {
+            case CommentIdempotencyStore.Claim.AlreadyPosted already -> {
+                reEmitPersistedResult(command, already.postedRef(), reconciliation.outcome());
+                return;
+            }
+            case CommentIdempotencyStore.Claim.Post ignored -> { }
+        }
+        runReviewCall(command, material, reconciliation);
     }
 
     /**
