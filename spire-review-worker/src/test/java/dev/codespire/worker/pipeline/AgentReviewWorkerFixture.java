@@ -134,6 +134,14 @@ abstract class AgentReviewWorkerFixture {
                 new ReviewAgents(run, depth, 4), null, null, null, null, notAfter, null, null, false);
     }
 
+    /** The orchestrator's next dispatch of {@code command}: the same entry as {@code attempt}. */
+    static GenerateAgentReview attempt(GenerateAgentReview command, int attempt) {
+        return new GenerateAgentReview(command.reviewId(), command.repo(), command.prId(), command.commit(), command.run(),
+                command.agent(), attempt, command.contextRef(), command.agents(), command.priorRun(), command.verdicts(),
+                command.reviewPrompt(), command.lensAdditions(), command.notAfter(), command.scmCredential(),
+                command.llmCredential(), command.replayOnly());
+    }
+
     /** A Thorough built-in agent's command with the repository's lens additions. */
     static GenerateAgentReview withLenses(String agent, LensAdditions additions) {
         return new GenerateAgentReview(REVIEW_ID, REPO, 7L, COMMIT, 1, agent, 1, "TEST-context",

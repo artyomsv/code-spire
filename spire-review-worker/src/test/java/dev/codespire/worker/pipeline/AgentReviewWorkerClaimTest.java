@@ -152,6 +152,73 @@ class AgentReviewWorkerClaimTest extends AgentReviewWorkerFixture {
         assertNull(replayed.failure());
     }
 
+    // --- one call per attempt (review of PR #502, mole): a failure is kept, so only the next attempt calls again ---
+
+    @Test
+    void aDuplicateOfAFailedAttemptReplaysItsFailureWithoutACall() {
+        GenerateAgentReview command = command("security", ReviewDepth.THOROUGH, 1);
+        callFailure = new IllegalStateException("TEST provider down");
+        worker.generate(command);
+        callFailure = null;
+
+        worker.generate(command); // a second copy of the same command, e.g. sent again before it was marked dispatched
+
+        assertEquals(1, prompts.size(), "the duplicate made no second call");
+        assertEquals(2, emitted.size());
+        assertEquals(emitted.getFirst(), emitted.getLast(), "the same failure, re-announced");
+    }
+
+    @Test
+    void aDuplicateOfANonRetryableTimeoutMakesNoCall() {
+        diffText = ReviewWorkerInputLimitFixture.largeDiff();
+        limits = ReviewWorkerInputLimitFixture.LARGE_WINDOW;
+        callFailure = ReviewWorkerInputLimitFixture.langChain4jTimeout();
+        GenerateAgentReview command = command("security", ReviewDepth.THOROUGH, 1);
+        worker.generate(command);
+        callFailure = null;
+
+        worker.generate(command);
+
+        assertEquals(1, prompts.size(), "the orchestrator's retry limit is not bypassed");
+        AgentReviewGenerated replayed = assertInstanceOf(AgentReviewGenerated.class, emitted.getLast());
+        assertEquals(AgentReviewWorker.CALL_FAILED, replayed.failure());
+        assertFalse(replayed.retryable());
+    }
+
+    @Test
+    void onlyTheNextAttemptCallsAgain() {
+        GenerateAgentReview first = command("security", ReviewDepth.THOROUGH, 1);
+        callFailure = new IllegalStateException("TEST provider down");
+        worker.generate(first);
+        callFailure = null;
+
+        worker.generate(attempt(first, 2));
+        worker.generate(first); // a late copy of attempt 1
+
+        assertEquals(2, prompts.size(), "attempt 2 called once; attempt 1 never again");
+        AgentReviewGenerated second = assertInstanceOf(AgentReviewGenerated.class, emitted.get(1));
+        assertEquals(2, second.attempt());
+        assertNull(second.failure());
+    }
+
+    @Test
+    void aReplayFindsTheLatestAttemptsAnswer() {
+        GenerateAgentReview first = command("security", ReviewDepth.THOROUGH, 1);
+        callFailure = new IllegalStateException("TEST provider down");
+        worker.generate(first);
+        callFailure = null;
+        emitFailure = new IllegalStateException("TEST broker gone");
+        assertThrows(IllegalStateException.class, () -> worker.generate(attempt(first, 2)));
+
+        worker.generate(attempt(first, 2).toReplay());
+
+        assertEquals(2, prompts.size());
+        AgentReviewGenerated replayed = assertInstanceOf(AgentReviewGenerated.class, emitted.getLast());
+        assertEquals(2, replayed.attempt());
+        assertEquals(1, replayed.findings());
+        assertNull(replayed.failure());
+    }
+
     @Test
     void anOverlappingDuplicateMakesNoSecondCall() {
         GenerateAgentReview command = command("security", ReviewDepth.THOROUGH, 1);

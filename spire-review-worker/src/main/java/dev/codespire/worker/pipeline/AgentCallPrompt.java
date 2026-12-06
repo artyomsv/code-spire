@@ -2,6 +2,7 @@ package dev.codespire.worker.pipeline;
 
 import dev.codespire.contract.command.ActionCommand.GenerateAgentReview;
 import dev.codespire.contract.review.ContextItem;
+import dev.codespire.contract.review.PriorFinding;
 import dev.codespire.contract.review.RepoAgent;
 import dev.codespire.llm.AgentPlan;
 import dev.codespire.llm.AgentReviewPrompt;
@@ -23,6 +24,14 @@ final class AgentCallPrompt {
 
     /** What the prompt is built from: the review input, the recomputed plan and the model's input limits. */
     record Basis(ReviewPromptBuilder.ReviewInput input, AgentPlan plan, DiffBudget.Limits limits) {
+    }
+
+    /** On a re-review: the prior findings, placed by the reconcile's verdicts, which the agent must not report again. */
+    static List<PriorFinding> exclusions(GenerateAgentReview command) {
+        if (command.priorRun() == null || command.priorRun().findings().isEmpty()) {
+            return List.of();
+        }
+        return ReconcileCall.exclusionsFrom(command.verdicts(), command.priorRun().findings());
     }
 
     static ReviewPromptBuilder.Built of(GenerateAgentReview command, Basis basis) {

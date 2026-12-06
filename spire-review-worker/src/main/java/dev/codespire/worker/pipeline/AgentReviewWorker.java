@@ -7,9 +7,7 @@ import dev.codespire.contract.event.IntegrationEvent.AgentReviewGenerated;
 import dev.codespire.contract.llm.Completion;
 import dev.codespire.contract.llm.ModelParams;
 import dev.codespire.contract.review.ContextItem;
-import dev.codespire.contract.review.Finding;
 import dev.codespire.contract.review.ModelUsage;
-import dev.codespire.contract.review.PriorFinding;
 import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.scm.Diff;
 import dev.codespire.contract.scm.PullRequest;
@@ -31,13 +29,10 @@ import java.time.Instant;
 import java.util.List;
 
 /**
- * One separate review agent's paid call on the agent lane (review agents, increment 2, Decisions 3, 4 and 6). It claims
- * the agent's run-bound slot, so a redelivery re-emits the stored answer and an earlier run's command still queued after
- * a Re-run fills only its own run's slot. It recomputes the review's plan and refuses an agent the plan does not hold,
- * builds the agent's prompt (the shared part first, its own text last) and makes one call. A separate agent's findings
- * are tagged with its name in code before the caps run, so its severity cap reads a tag the model never wrote; the
- * combined group keeps the fail-closed cap. The answer is stored encrypted under the claim; only its count and usage
- * travel on the event. A command still queued too close to its {@code notAfter} makes no call.
+ * One separate review agent's paid call on the agent lane (review agents 2, Decisions 3, 4 and 6), once per attempt
+ * under the agent's run-bound claim ({@link AgentClaims}). It recomputes the plan and refuses an agent it does not hold,
+ * builds the prompt (shared part first), makes one call, tags a separate agent's findings in code before the caps run,
+ * and stores the answer encrypted under the claim. A command queued too close to its {@code notAfter} makes no call.
  */
 @ApplicationScoped
 public class AgentReviewWorker {
@@ -52,7 +47,7 @@ public class AgentReviewWorker {
     static final String EXPIRED = "expired before it started";
     static final String NOT_PLANNED = "not in this review's plan";
     static final String UNREADABLE = "its stored answer could not be read";
-    /** A fixed category: the exception's text goes to this worker's log only (review of PR #502). */
+    /** A fixed category: the exception's text stays in this worker's log (review of PR #502). */
     static final String CALL_FAILED = "the call failed";
 
     @Inject
@@ -116,7 +111,7 @@ public class AgentReviewWorker {
 
     /**
      * Claims the agent's slot under a lease, runs {@code claimed} (the lane acks there), then answers. A second delivery
-     * during the call finds the lease live and makes no call; a claim already posted re-emits its answer without paying.
+     * during the call makes no call; a kept answer or failure is re-emitted; only the next attempt takes a failure over.
      */
     public void generate(GenerateAgentReview command, Runnable claimed) {
         if (command.replayOnly()) {
@@ -126,32 +121,39 @@ public class AgentReviewWorker {
         }
         CommentIdempotencyStore.Slot slot = new CommentIdempotencyStore.Slot(command.reviewId(), command.commit(),
                 keyOf(command.agent(), command.run()));
-        CommentIdempotencyStore.Leased claim = idempotency.claimLeased(slot, lease());
+        CommentIdempotencyStore.Leased claim = AgentClaims.claim(idempotency,
+                new AgentClaims.Request(slot, lease(), command.attempt()));
         claimed.run();
         switch (claim) {
-            case CommentIdempotencyStore.Leased.Posted posted -> results.emit(stored(command, posted.postedRef()));
+            case CommentIdempotencyStore.Leased.Posted posted -> announce(command, posted.postedRef());
             case CommentIdempotencyStore.Leased.Held held -> LOG.infof("GenerateAgentReview %s for %s is answered by"
                     + " another delivery; this one makes no call", label(command.agent()), command.reviewId());
             case CommentIdempotencyStore.Leased.Won won -> {
                 try {
                     owned(command, slot.anchorKey());
                 } finally {
-                    // Unless the answer was stored, the slot is freed for the next dispatch (a posted row is kept).
+                    // Unless an answer or a failure was kept, the slot is freed (an abandoned command said nothing).
                     idempotency.release(slot);
                 }
             }
         }
     }
 
-    /** A replay-only command (review of PR #502, H-1): announces a stored answer, else nothing; never claims or calls. */
+    /** A replay-only command (review of PR #502, H-1): announces what is kept for its attempt; never claims or calls. */
     private void replay(GenerateAgentReview command) {
-        String payload = idempotency.postedFor(command.reviewId(), command.commit())
-                .get(keyOf(command.agent(), command.run()));
-        if (payload == null) {
-            LOG.infof("Replay of %s for %s: nothing is stored yet", label(command.agent()), command.reviewId());
+        announce(command, idempotency.postedFor(command.reviewId(), command.commit())
+                .get(keyOf(command.agent(), command.run())));
+    }
+
+    /** Announces the answer or this attempt's failure the claim keeps; nothing for none or another attempt's failure. */
+    private void announce(GenerateAgentReview command, String payload) {
+        AgentReviewGenerated kept = payload == null ? null : stored(command, payload);
+        if (kept == null) {
+            LOG.infof("%s for %s: nothing is kept for attempt %d", label(command.agent()), command.reviewId(),
+                    command.attempt());
             return;
         }
-        results.emit(stored(command, payload));
+        results.emit(kept);
     }
 
     /** How long a claim excludes another delivery: one call, plus the fetches and the store around it. */
@@ -162,15 +164,15 @@ public class AgentReviewWorker {
     /** The owner's work: refuse an expired command, else answer, turning a failure into a failed answer. */
     private void owned(GenerateAgentReview command, String key) {
         if (command.notAfter() != null && Instant.now(clock).isAfter(command.notAfter().minusSeconds(timeoutSeconds))) {
-            // Nothing is stored: the orchestrator's deadline is about to pass for this entry anyway.
-            results.emit(failure(command, new Failure(EXPIRED, null, false)));
+            // No call: the orchestrator's deadline is about to pass for this entry anyway.
+            results.emit(recorded(command, key, new Failure(EXPIRED, null, false)));
             return;
         }
         AgentReviewGenerated answered;
         try {
             answered = answer(command, key);
         } catch (RuntimeException e) {
-            answered = failed(command, e);
+            answered = failed(command, key, e);
         }
         // Outside the guard: a lost emit of a stored answer is replayed later (PR #502, H-1), never announced as a failure.
         if (answered != null) {
@@ -178,15 +180,23 @@ public class AgentReviewWorker {
         }
     }
 
-    /** A failure before anything was stored, as its answer; null for a commit force-pushed away (nothing to say). */
-    private AgentReviewGenerated failed(GenerateAgentReview command, RuntimeException e) {
+    /** A failure before an answer was stored, kept and announced; null for a commit force-pushed away (nothing to say). */
+    private AgentReviewGenerated failed(GenerateAgentReview command, String key, RuntimeException e) {
         Throwable cause = WorkerFailures.unwrap(e);
         if (WorkerFailures.isCommitGone(cause)) {
             LOG.infof("Abandoning GenerateAgentReview for %s: diff 404, commit force-pushed away", command.reviewId());
             return null;
         }
         LOG.warnf(cause, "GenerateAgentReview %s failed for %s", label(command.agent()), command.reviewId());
-        return failure(command, new Failure(CALL_FAILED, null, WorkerFailures.isRetryable(cause)));
+        return recorded(command, key, new Failure(CALL_FAILED, null, WorkerFailures.isRetryable(cause)));
+    }
+
+    /** A failed outcome, kept on the attempt's claim before it is announced, so a copy of the command replays it. */
+    private AgentReviewGenerated recorded(GenerateAgentReview command, String key, Failure failure) {
+        AgentClaims.StoredFailure kept = new AgentClaims.StoredFailure(command.attempt(), failure.retryable(),
+                failure.reason());
+        idempotency.markPosted(command.reviewId(), command.commit(), key, AgentClaims.encode(kept));
+        return failure(command, failure);
     }
 
     /** Fetches what the call reads, refuses an agent the plan does not hold, then calls; null when abandoned. */
@@ -201,10 +211,10 @@ public class AgentReviewWorker {
         List<ContextItem> context = contextReader.load(command.contextRef(), command.agents().maxRepoAgents());
         AgentPlan plan = AgentPlan.forApi(command.agents().depth(), context);
         if (!plan.plans(command.agent())) {
-            return failure(command, new Failure(NOT_PLANNED, null, false));
+            return recorded(command, key, new Failure(NOT_PLANNED, null, false));
         }
         ReviewPromptBuilder.ReviewInput input = new ReviewPromptBuilder.ReviewInput(pr, diff.files(), context,
-                exclusions(command));
+                AgentCallPrompt.exclusions(command));
         return call(command, key, new Material(input, plan, llm.forCommand(command)));
     }
 
@@ -219,7 +229,7 @@ public class AgentReviewWorker {
                 params, new PaidCalls.Call(built.prompt(), built.size()));
         ReviewResult parsed = FindingsParser.parse(completion);
         ReviewResult result = ReviewClipping.forAgent(
-                command.agent() == null ? parsed : tagged(parsed, command.agent()), built);
+                command.agent() == null ? parsed : ReviewClipping.tagged(parsed, command.agent()), built);
         // Persist-then-emit, as the review call does: the mark makes the paid call unrepeatable.
         idempotency.markPosted(command.reviewId(), command.commit(), key,
                 write(result, aad(command.reviewId(), command.commit(), key)));
@@ -227,25 +237,16 @@ public class AgentReviewWorker {
                 command.agent(), command.attempt(), count(result), result.usage(), null, false);
     }
 
-    /** Every finding of a separate run carries the agent's name, set here rather than read from the model's text. */
-    static ReviewResult tagged(ReviewResult result, String agent) {
-        if (result.findings() == null || result.findings().isEmpty()) {
-            return result;
-        }
-        List<Finding> tagged = result.findings().stream().map(finding -> finding.withAgent(agent)).toList();
-        return result.withFindings(tagged);
-    }
-
-    /** On a re-review: the prior findings, placed by the reconcile's verdicts, which the agent must not report again. */
-    private static List<PriorFinding> exclusions(GenerateAgentReview command) {
-        if (command.priorRun() == null || command.priorRun().findings().isEmpty()) {
-            return List.of();
-        }
-        return ReconcileCall.exclusionsFrom(command.verdicts(), command.priorRun().findings());
-    }
-
-    /** The answer stored under the claim, re-announced; one that cannot be read is a failed agent. */
+    /**
+     * What the claim keeps, re-announced: this attempt's failure, or the answer (one that cannot be read is a failed
+     * agent); null for another attempt's failure, which is not this command's to announce.
+     */
     private AgentReviewGenerated stored(GenerateAgentReview command, String payload) {
+        java.util.Optional<AgentClaims.StoredFailure> kept = AgentClaims.failureOf(payload);
+        if (kept.isPresent()) {
+            return kept.get().attempt() != command.attempt() ? null
+                    : failure(command, new Failure(kept.get().reason(), null, kept.get().retryable()));
+        }
         String key = keyOf(command.agent(), command.run());
         ReviewResult result = read(payload, aad(command.reviewId(), command.commit(), key));
         if (result == null) {

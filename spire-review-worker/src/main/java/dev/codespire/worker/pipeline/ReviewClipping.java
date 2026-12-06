@@ -1,5 +1,6 @@
 package dev.codespire.worker.pipeline;
 
+import dev.codespire.contract.review.Finding;
 import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.llm.ReviewPromptBuilder;
 
@@ -16,6 +17,15 @@ import java.util.Set;
 final class ReviewClipping {
 
     private ReviewClipping() {
+    }
+
+    /** Every finding of a separate agent run carries the agent's name, set in code rather than read from the model. */
+    static ReviewResult tagged(ReviewResult result, String agent) {
+        if (result.findings() == null || result.findings().isEmpty()) {
+            return result;
+        }
+        List<Finding> tagged = result.findings().stream().map(finding -> finding.withAgent(agent)).toList();
+        return result.withFindings(tagged);
     }
 
     /** The parsed result, marked partial and naming what was cut when the review or its reconcile was clipped. */

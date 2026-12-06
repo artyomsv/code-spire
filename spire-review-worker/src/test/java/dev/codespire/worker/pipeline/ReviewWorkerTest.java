@@ -1688,6 +1688,17 @@ class ReviewWorkerTest {
             }
         }
 
+        @Override
+        public boolean reclaim(Slot slot, String expected) {
+            String key = slot.reviewId() + "|" + slot.commit() + "|" + slot.anchorKey();
+            if (slots.get(key) == null || !slots.get(key).equals(expected)) {
+                return false;
+            }
+            slots.put(key, null); // unposted, its lease live: this caller owns it
+            lapsed.remove(key);
+            return true;
+        }
+
         /** Every unposted claim's lease passes. */
         void lapseLeases() {
             slots.forEach((key, ref) -> {

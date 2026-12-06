@@ -9,7 +9,9 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The "never post twice, never silently lose" store (ADR-013 + review finding
@@ -116,6 +118,20 @@ class CommentIdempotencyStoreTest {
 
         var posted = assertInstanceOf(CommentIdempotencyStore.Leased.Posted.class, store.claimLeased(slot, Duration.ZERO));
         assertEquals("TEST-stored", posted.postedRef());
+    }
+
+    /** Review of PR #502, mole: a kept failure is taken over once, by the next attempt, and only from what was read. */
+    @Test
+    void aKeptFailureIsReclaimedOnce() {
+        CommentIdempotencyStore.Slot slot = new CommentIdempotencyStore.Slot(reviewId(), "abc", "LLM:agent:perf#1");
+        store.claimLeased(slot, CALL);
+        store.markPosted(slot.reviewId(), slot.commit(), slot.anchorKey(), "FAILED|1|true|the call failed");
+
+        assertFalse(store.reclaim(slot, "FAILED|0|true|another"), "only the outcome that was read");
+        assertTrue(store.reclaim(slot, "FAILED|1|true|the call failed"));
+        assertFalse(store.reclaim(slot, "FAILED|1|true|the call failed"), "a second delivery loses");
+        assertInstanceOf(CommentIdempotencyStore.Leased.Held.class, store.claimLeased(slot, CALL),
+                "the new attempt holds a live lease");
     }
 
     @Test

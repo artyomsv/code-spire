@@ -93,7 +93,24 @@ public class CommentIdempotencyStore {
         return posted == null ? new Leased.Held() : new Leased.Posted(posted);
     }
 
-    /** Ends an unposted claim at once, so the next delivery (a retry) can claim the slot; a posted one is kept. */
+    /**
+     * Takes over a slot that holds {@code expected}, an earlier attempt's kept failure, for the next attempt (review of
+     * PR #502): unposted again, its lease starting now. One statement, so of two deliveries of that attempt one wins.
+     */
+    public boolean reclaim(Slot slot, String expected) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
+                UPDATE comment_idempotency SET posted_ref = NULL, posted_at = NULL, created_at = now()
+                 WHERE review_id = ? AND commit = ? AND anchor_key = ? AND posted_ref = ?
+                """)) {
+            bind(ps, slot);
+            ps.setString(4, expected);
+            return ps.executeUpdate() == 1;
+        } catch (SQLException e) {
+            throw new IllegalStateException("comment_idempotency reclaim failed", e);
+        }
+    }
+
+    /** Ends an unposted claim at once, so the next delivery can claim it; a posted one (answer or failure) is kept. */
     public void release(Slot slot) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
                 "DELETE FROM comment_idempotency WHERE review_id = ? AND commit = ? AND anchor_key = ? AND posted_ref IS NULL")) {

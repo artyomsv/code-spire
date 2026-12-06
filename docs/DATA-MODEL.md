@@ -235,13 +235,17 @@ sent a dispatched but silent entry its paid command again, through the spend gat
 never past it) and V132's `replayed_at` (when the sweep sent it a replay-only command, once per attempt, a claim lease
 after the deadline: no gate, no credentials, and the worker only announces an answer already stored, so a worker that
 stored its answer and died before announcing it is recovered whatever the caps say; a sent entry fails for silence a
-lease after its replay, or three leases after the deadline if no replay could be sent); it goes with its fan-out row. The row is deleted after the post was sent, when the
-review fails, or by the sweep when its run is no longer current.
+lease after its replay, or three leases after the deadline if no replay could be sent); it goes with its fan-out row. The row is closed (V133 `closed_at`), never deleted,
+once the merged review was handed on (post or verify sent), when the review fails, or by the sweep when its run is no
+longer current: the closed row and its entries are the receipt that keeps a redelivered `AgentsPlanned` from opening the
+run again, and a closed row is never dispatched, swept or merged. Both go with their review (ON DELETE CASCADE).
 
 Each agent's answer is not stored here: the review worker stores it in `comment_idempotency` under its claim
 (`LLM:agent:<name>#<run>`, `LLM:combined#<run>`), as the serialized `ReviewResult` **Tink-encrypted with AAD =
-`review_id|commit|claim key`**, so a stored answer cannot be read under another slot. A dashboard Re-run deletes these
-claims with the others.
+`review_id|commit|claim key`**, so a stored answer cannot be read under another slot. An attempt that fails keeps its
+outcome on the claim instead, in the clear as `FAILED|<attempt>|<retryable>|<reason>` (a fixed reason, never an
+exception's text), so a second copy of that command re-announces the failure without a call; only the orchestrator's
+next attempt takes the claim over. A dashboard Re-run deletes these claims with the others.
 
 ## Seat limits (orchestrator V126)
 

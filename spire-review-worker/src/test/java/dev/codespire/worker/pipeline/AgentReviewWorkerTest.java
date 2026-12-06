@@ -132,8 +132,9 @@ class AgentReviewWorkerTest extends AgentReviewWorkerFixture {
         AgentReviewGenerated failed = assertInstanceOf(AgentReviewGenerated.class, emitted.getLast());
         assertTrue(failed.failure().startsWith(AgentReviewWorker.CALL_FAILED), failed.failure());
         assertTrue(failed.retryable(), "a 429 may pass on the second dispatch");
-        assertFalse(idempotency.postedFor(REVIEW_ID, COMMIT).containsKey("LLM:agent:security#1"),
-                "the claim stays open for that dispatch");
+        assertEquals(new AgentClaims.StoredFailure(1, true, AgentReviewWorker.CALL_FAILED),
+                AgentClaims.failureOf(idempotency.postedFor(REVIEW_ID, COMMIT).get("LLM:agent:security#1")).orElseThrow(),
+                "the claim keeps attempt 1's failure; only the second dispatch, attempt 2, takes it again");
     }
 
     /** Review of PR #502, M-1: an exception's text stays in the worker log; the event carries a fixed category. */
