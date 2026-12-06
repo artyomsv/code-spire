@@ -89,12 +89,7 @@ class AgentReviewWorkerPromptTest extends AgentReviewWorkerFixture {
      */
     @Test
     void anotherSlicesSizingFailureLeavesThisAgentAnswering() {
-        context = List.of(agentItem("migrations", "---
-kind: agent
-name: migrations
-paths: [\"db/**\"]
----
-"
+        context = List.of(agentItem("migrations", "---\nkind: agent\nname: migrations\npaths: [\"db/**\"]\n---\n"
                 + "TEST check locks."));
         diffText = ReviewWorkerInputLimitFixture.fileDiff("db/V1.sql", 3) + manyFiles();
         LensAdditions longTests = new LensAdditions("", "", "", "- TEST check the tests. ".repeat(400));
