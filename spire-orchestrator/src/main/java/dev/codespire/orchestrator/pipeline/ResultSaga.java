@@ -324,7 +324,8 @@ public class ResultSaga {
                         prior, prompts.review(), prompts.reconcile(), prompts.lensAdditions())
                         // The repository's depth (V130); a missing repository reviews in Economy.
                         .withAgents(new ReviewAgents(runs.currentRun(e.reviewId()), projection.repositoryIdOf(e.reviewId())
-                                .map(id -> agentSettings.of(id).depth()).orElse(ReviewDepth.DEFAULT), maxAgents.current())));
+                                .map(id -> agentSettings.of(id).depth()).orElse(ReviewDepth.DEFAULT), maxAgents.current())
+                                .withSeparateRuns())); // this orchestrator holds a fan-out (review of PR #502, H-3)
             });
             case ReviewGenerated e -> {
                 // OUTSIDE the staleness guard, and first — the same shape FollowUpGenerated has always

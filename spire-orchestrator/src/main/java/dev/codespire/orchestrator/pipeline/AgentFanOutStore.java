@@ -88,7 +88,8 @@ public class AgentFanOutStore {
     }
 
     private Held heldOf(FanOutKey key, ResultSet rs) throws SQLException {
-        ReviewAgents agents = new ReviewAgents(key.run(), ReviewDepth.valueOf(rs.getString(3)), rs.getInt(4));
+        ReviewAgents agents = new ReviewAgents(key.run(), ReviewDepth.valueOf(rs.getString(3)), rs.getInt(4))
+                .withSeparateRuns();
         return new Held(key, rs.getLong(1), rs.getString(2), agents, readVerdicts(key.reviewId(), rs.getString(5)),
                 AgentFailurePolicy.valueOf(rs.getString(6)), rs.getTimestamp(7).toInstant());
     }

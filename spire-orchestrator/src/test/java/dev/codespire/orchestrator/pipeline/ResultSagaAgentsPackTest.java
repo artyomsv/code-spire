@@ -40,7 +40,8 @@ class ResultSagaAgentsPackTest {
         saga(1, 2).on(CONTEXT);
 
         ActionCommand.GenerateReview generate = assertInstanceOf(ActionCommand.GenerateReview.class, emitted.getLast());
-        assertEquals(new ReviewAgents(1, ReviewDepth.ECONOMY, 2), generate.agents());
+        assertEquals(new ReviewAgents(1, ReviewDepth.ECONOMY, 2).withSeparateRuns(), generate.agents(),
+                "this orchestrator holds separate runs, so it says so (review of PR #502, H-3)");
     }
 
     @Test
@@ -48,7 +49,7 @@ class ResultSagaAgentsPackTest {
         saga(3, 2).on(CONTEXT);
 
         ActionCommand.GenerateReview generate = assertInstanceOf(ActionCommand.GenerateReview.class, emitted.getLast());
-        assertEquals(new ReviewAgents(3, ReviewDepth.ECONOMY, 2), generate.agents());
+        assertEquals(new ReviewAgents(3, ReviewDepth.ECONOMY, 2).withSeparateRuns(), generate.agents());
     }
 
     /** Review agents 2b: the repository's "Review depth" (V130) rides on the GenerateReview. */

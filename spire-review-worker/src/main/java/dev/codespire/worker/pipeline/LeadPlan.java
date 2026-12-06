@@ -22,6 +22,10 @@ final class LeadPlan {
     /** The plan to announce, or empty when every agent runs in the one call (today's path). */
     static Optional<AgentsPlanned> of(GenerateReview command, List<ContextItem> cappedContext,
                                       ReconcileCall.ReconcileOutcome reconcile) {
+        if (!command.agents().separateRuns()) {
+            // An orchestrator from before separate runs would drop the plan: every agent runs in the one call.
+            return Optional.empty();
+        }
         AgentPlan plan = AgentPlan.forApi(command.agents().depth(), cappedContext);
         if (!plan.fansOut()) {
             return Optional.empty();

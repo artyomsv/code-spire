@@ -39,8 +39,30 @@ class ReviewWorkerAgentsTest extends ReviewWorkerInputLimitFixture {
                 + "\n" + (run == null ? "" : "run: " + run + "\n") + "---\nTEST check " + name + ".", null);
     }
 
+    /** A command from an orchestrator that holds separate runs (review of PR #502, H-3). */
     private static GenerateReview at(GenerateReview command, ReviewDepth depth) {
-        return command.withAgents(new ReviewAgents(1, depth, 4));
+        return command.withAgents(new ReviewAgents(1, depth, 4).withSeparateRuns());
+    }
+
+    /** An orchestrator from before separate runs: it could not hold a fan-out, so nothing may fan out. */
+    @Test
+    void anOrchestratorWithoutSeparateRunsGetsOneCall() {
+        withContext(List.of(agent("migrations", "separate")));
+
+        worker.generateReview(firstReview().withAgents(new ReviewAgents(1, ReviewDepth.THOROUGH, 4)));
+
+        assertEquals(1, llmCalls.size(), "today's one call, with the agent combined");
+        assertInstanceOf(ReviewGenerated.class, emitted.getLast());
+        assertTrue(emitted.stream().noneMatch(AgentsPlanned.class::isInstance), "an older orchestrator would drop it");
+    }
+
+    @Test
+    void theCapabilityLetsARunSeparateFileFanOut() {
+        withContext(List.of(agent("migrations", "separate")));
+
+        worker.generateReview(at(firstReview(), ReviewDepth.ECONOMY));
+
+        assertEquals(List.of("migrations"), assertInstanceOf(AgentsPlanned.class, emitted.getLast()).separate());
     }
 
     @Test
