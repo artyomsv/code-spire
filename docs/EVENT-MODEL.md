@@ -95,6 +95,12 @@
 - **Saga:** on `ReviewGenerated` → `PostComments`. On the API path a review with a MINOR or higher finding goes
   through one verify call first: `ReviewGenerated` → `VerifyFindings` → `FindingsVerified` → `PostComments`
   (review quality 7c); a verify that may not be paid for posts the review unverified, with a note.
+- **Separate agents (API, review agents increment 2b):** when the plan runs an agent alone, the lead `GenerateReview`
+  reconciles and emits `AgentsPlanned` instead of a review call. The saga opens a fan-out row and sends one
+  `GenerateAgentReview` per entry on `cs.agent-reviews`; each `AgentReviewGenerated` is charged and marks its entry.
+  When every entry answered or failed (the sweep fails one past its deadline), `MergeFindings` → `FindingsMerged`
+  enters the verify step above as one `ReviewGenerated`. Nothing finished, or one failed under "Fail the review",
+  ends the review `ReviewFailed` (phase `agents`).
 - **Plugin (`CommentSink`):** posts inline findings + a summary comment as the **one bot account**.
 - **Event:** `CommentsPosted` → Decider → `ReviewCompleted {prId, commit}`.
 

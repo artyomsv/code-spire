@@ -249,7 +249,7 @@ agents must lift.
      its own review, on both paths.
    - *Worked if:* the tests above pass in CI, and a migrations agent on a replayed evaluation PR reports a migration
      finding.
-2. **Separate runs on the API.** Depth setting, `run:` override, fan-out, per-agent slices, caching order, per-agent
+2. **Separate runs on the API** (built: 2a PR #501, 2b PR #502; measured by 2c). Depth setting, `run:` override, fan-out, per-agent slices, caching order, per-agent
    charges, merge and dedupe, then one 7c verify. *Worked if:* recall per class rises over the `7c` replay at Thorough,
    and the cost per review at Standard stays within 2x of Economy on the set.
 3. **Separate runs on a harness.** One run per agent, merge in the finish step. *Worked if:* as 2, on the harness.

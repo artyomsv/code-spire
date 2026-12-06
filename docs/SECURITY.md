@@ -249,7 +249,12 @@ thread. This is a threat class distinct from the OWASP-web items above.
   report less"), is at most 4,000 characters, and has its fence sentinels neutralized. The lead is an
   instruction, not a guarantee. What is enforced in code is the severity: a repository agent's finding is
   at most MINOR, or MAJOR with `blocking: true`, and with agents in the prompt an untagged or unknown tag
-  is capped the same way. A finding mis-tagged with a built-in name escapes the cap (docs/UNVERIFIED.md).
+  is capped the same way. A finding mis-tagged with a built-in name escapes the cap (docs/UNVERIFIED.md). When an
+  agent runs separately (review agents increment 2b), its text is the last **user** message, after the fenced data,
+  and the system message (persona, agent mode, locked suffix; no untrusted text) says the rules there win; the data's
+  fence sentinels are neutralized so it cannot pose as that message. Its findings are tagged with its name in code, so
+  the severity cap is strict there. On Anthropic the shared prefix carries a `cache_control: ephemeral` marker; the
+  cached text is what the call sends anyway, under the same key.
 - **Output sanitization.** The model's output is sanitized before it becomes a PR comment — no raw HTML
   injection, and **suggestions are rendered as suggestions the human accepts**, never auto-applied.
 - **Untrusted retrieved content.** Jira/Confluence/issue text and repository code snippets get the same

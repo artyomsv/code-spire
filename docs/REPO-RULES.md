@@ -107,16 +107,16 @@ model: strong                    # optional: strong | cheap (read, not used yet)
 You review database migrations. Check the locks taken on large tables, a rollback path, and data loss.
 ```
 
-- **Economy only, for now.** Every agent runs inside the one review call (API) or run (harness),
-  after the four built-in lenses, on the repository's review model. A file that asks for `run:
-  separate` or `model: cheap` runs combined anyway, and the summary says so.
+- **Combined by default.** At the default depth (Economy) every agent runs inside the one review call (API) or
+  run (harness), after the four built-in lenses, on the repository's review model. `model: cheap` is not built
+  yet: such a file runs on the review model, and the summary says so.
 - **A locked lead** goes above each agent's instructions: it adds checks only, and cannot remove a
   lens, change the severity rules or the answer's shape, or ask for fewer findings.
 - **Severity is capped in code.** A repository agent's finding is at most MINOR, or MAJOR with
   `blocking: true`; only the built-in security and correctness lenses may give BLOCKER. When agents
   are in the prompt, a finding that names no lens or agent is capped as a non-blocking agent's.
-- **How each agent runs** (takes effect with separate runs on the API; until then every agent runs
-  combined). The repository's review depth decides, and an agent file's `run:` wins over it:
+- **How each agent runs** (on the API since review agents increment 2b). The repository's "Review depth"
+  (Settings → Repositories → Reviewing) decides, and an agent file's `run:` wins over it:
 
   | Depth | built-in lenses | agent, no `run:` | `run: separate` | `run: combined` |
   |---|---|---|---|---|
@@ -124,7 +124,14 @@ You review database migrations. Check the locks taken on large tables, a rollbac
   | Standard | combined | separate | separate | combined |
   | Thorough | separate (each) | separate | separate | combined |
 
-  On a harness every agent stays in the one run for now, and the summary says so when more was asked.
+  Each agent that runs separately is its own paid call, charged under its own name on the cost card, on its own
+  slice of the diff (an agent with `paths` sees only the files they match, and the rule files for them), with its
+  own text last so the shared part of the prompt can be cached. Their findings are merged once (two findings on one
+  line are one only when they share a category or a rule), checked by the one verify call, and posted as one
+  review. "When an agent fails" picks what happens when one does not finish: **Post what finished** (default; the
+  summary names it and the review never approves) or **Fail the review** (nothing is posted). A review where no
+  agent finished always fails. On a harness every agent stays in the one run until separate harness runs are built
+  (increment 3), and the summary says so when more was asked.
 - **Limits.** At most 4 repository agents run in one review by default, in name order; Settings →
   General → "Max repository agents per review" sets 0 to 16 (the four built-in lenses are not
   counted, and 0 runs none). The worker reads at most 16 agent files. Agents over the limit are named
