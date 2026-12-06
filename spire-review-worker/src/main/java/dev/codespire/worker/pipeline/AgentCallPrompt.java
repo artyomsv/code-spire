@@ -34,8 +34,7 @@ final class AgentCallPrompt {
         List<String> separate = basis.plan().separate();
         List<AgentReviewPrompt.Reviewer> plan = separate.stream().map(name -> reviewer(name, basis.input().context())).toList();
         // Only this agent's slice is built (review of PR #502): another slice with no room for its diff stays its own.
-        return AgentReviewPrompt.buildFor(basis.input(),
-                new AgentReviewPrompt.Among(plan, plan.get(separate.indexOf(command.agent()))), setup);
+        return AgentReviewPrompt.buildAll(basis.input(), plan, setup).get(separate.indexOf(command.agent()));
     }
 
     /** A built-in agent by name, or the repository agent of that name in the capped context the plan was made from. */
