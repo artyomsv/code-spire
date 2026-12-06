@@ -62,6 +62,29 @@ class AgentReviewWorkerAttemptTest extends AgentReviewWorkerFixture {
         assertEquals(3, emitted.size());
     }
 
+    /**
+     * Beaver's H-4 (review of PR #502): attempt 2's worker is slow, not dead. Its lease passes, a copy settles the claim
+     * as an unknown outcome, then the original finishes: its late answer neither overwrites the settled failure nor is
+     * announced as a second outcome.
+     */
+    @Test
+    void aSlowAttemptsLateAnswerNeverOverwritesItsSettledClaim() {
+        GenerateAgentReview second = attempt(failedFirstAttempt(), 2);
+        duringCall = () -> {
+            idempotency.lapseLeases();
+            worker.generate(second); // a copy after the lease settles attempt 2
+        };
+
+        worker.generate(second);
+
+        assertEquals(2, prompts.size(), "the copy paid for nothing");
+        assertEquals(2, emitted.size(), "attempt 1's failure and the settled outcome; the late answer is not announced");
+        AgentReviewGenerated settled = assertInstanceOf(AgentReviewGenerated.class, emitted.getLast());
+        assertEquals(AgentClaims.OUTCOME_UNKNOWN, settled.failure());
+        assertEquals(AgentClaims.encode(AgentClaims.unknownOutcome(2)), idempotency.outcome(SLOT, 2),
+                "the settled failure stays on the claim");
+    }
+
     /** A process death the test can throw past the worker's own catch of RuntimeException. */
     private static final class ProcessKilled extends Error {
     }

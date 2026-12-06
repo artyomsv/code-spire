@@ -9,8 +9,10 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The "never post twice, never silently lose" store (ADR-013 + review finding
@@ -112,6 +114,28 @@ class CommentIdempotencyStoreTest {
         var replayed = assertInstanceOf(CommentIdempotencyStore.Leased.Posted.class,
                 store.claimLeased(slot, Duration.ZERO, 1), "settled once: the next copy replays it");
         assertEquals(lapsed.postedRef(), replayed.postedRef());
+    }
+
+    /** Beaver's H-4 on the real store: a slow owner's late answer never overwrites the claim a copy settled. */
+    @Test
+    void aSettledClaimIsNeverOverwrittenByItsLateOwner() {
+        CommentIdempotencyStore.Slot slot = new CommentIdempotencyStore.Slot(reviewId(), "abc", "LLM:agent:slow#1");
+        store.claimLeased(slot, Duration.ZERO, 1); // a handler that is slow, not dead
+        store.claimLeased(slot, Duration.ZERO, 1); // a copy after the lease settles it
+
+        assertFalse(store.storeOwned(slot, 1, "TEST-late-answer"));
+        assertEquals(AgentClaims.encode(AgentClaims.unknownOutcome(1)), store.outcome(slot, 1), "the settled failure");
+    }
+
+    /** An owner keeps its outcome on its own live claim; an older attempt never writes on a newer attempt's claim. */
+    @Test
+    void onlyTheOwningAttemptStoresOnItsLiveClaim() {
+        CommentIdempotencyStore.Slot slot = new CommentIdempotencyStore.Slot(reviewId(), "abc", "LLM:agent:own#1");
+        store.claimLeased(slot, CALL, 2);
+
+        assertFalse(store.storeOwned(slot, 1, "TEST-older"), "attempt 1 does not own attempt 2's claim");
+        assertTrue(store.storeOwned(slot, 2, "TEST-answer-2"));
+        assertEquals("TEST-answer-2", store.outcome(slot, 2));
     }
 
     @Test

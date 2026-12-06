@@ -3,9 +3,11 @@ package dev.codespire.orchestrator.pipeline;
 import dev.codespire.contract.command.ActionCommand;
 import dev.codespire.contract.command.ActionCommand.GenerateAgentReview;
 import dev.codespire.contract.command.RecordCommand;
+import dev.codespire.contract.event.DomainEvent;
 import dev.codespire.contract.event.IntegrationEvent.AgentReviewGenerated;
 import dev.codespire.contract.event.IntegrationEvent.AgentsPlanned;
 import dev.codespire.contract.event.IntegrationEvent.ReviewFailed;
+import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.contract.llm.PromptKind;
 import dev.codespire.contract.llm.PromptTemplate;
 import dev.codespire.contract.review.ModelUsage;
@@ -14,10 +16,10 @@ import dev.codespire.contract.review.ReviewDepth;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.orchestrator.caps.CapRefusal;
 import dev.codespire.orchestrator.caps.SpendGate;
+import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.llm.ChargeLine;
 import dev.codespire.orchestrator.llm.DefaultLlm;
 import dev.codespire.orchestrator.llm.LlmModelRegistry;
-import dev.codespire.orchestrator.llm.ReviewRuns;
 import dev.codespire.orchestrator.llm.WorkerLlmCredentials;
 import dev.codespire.orchestrator.pipeline.AgentFanOut.FanOutKey;
 import dev.codespire.orchestrator.prompt.WorkerPromptTemplates;
@@ -70,7 +72,7 @@ abstract class AgentResultsFixture {
         results.projection = projection;
         results.commands = HarnessSagaFakes.commands(commands);
         results.timeline = HarnessSagaFakes.timeline(timelineLines);
-        results.lifecycle = HarnessSagaFakes.lifecycle(recorded);
+        results.lifecycle = lifecycle();
         results.agentSettings = SagaRepositoryFakes.defaultAgentSettings();
         results.deadlineSeconds = 3600;
         results.claimLeaseSeconds = 900; // the worker's default: a 600 s timeout plus 300 s
@@ -91,14 +93,8 @@ abstract class AgentResultsFixture {
         wireCalls();
     }
 
-    /** What a dispatch reaches: the run, a price, an LLM and an account, a spend gate, the prompts, the round lock. */
+    /** What a dispatch reaches: a price, an LLM and an account, a spend gate, the prompts, the round lock. */
     private void wireCalls() {
-        results.runs = new ReviewRuns() {
-            @Override
-            public int currentRun(String reviewId) {
-                return run;
-            }
-        };
         results.llmModels = new LlmModelRegistry() {
             @Override
             public List<ChargeLine> priceCall(String model, ModelUsage usage) {
@@ -134,6 +130,25 @@ abstract class AgentResultsFixture {
             @Override
             public <T> T holding(String reviewId, Supplier<T> work) {
                 return work.get();
+            }
+        };
+    }
+
+    /** The review in REVIEWING on {@link HarnessSagaFakes#COMMIT}, its round the fixture's {@link #run}. */
+    private ReviewLifecycleService lifecycle() {
+        ReviewLifecycleService recording = HarnessSagaFakes.lifecycle(recorded);
+        return new ReviewLifecycleService() {
+            @Override
+            public List<DomainEvent> handle(String reviewId, RecordCommand command) {
+                return recording.handle(reviewId, command);
+            }
+
+            @Override
+            public ReviewState currentState(String reviewId) {
+                ReviewState state = recording.currentState(reviewId);
+                return new ReviewState(state.reviewId(), state.repo(), state.prId(), state.status(),
+                        state.currentCommit(), state.reviewedCommits(), state.summaryCommentId(), state.threads(),
+                        state.raisedFindingComments(), run);
             }
         };
     }

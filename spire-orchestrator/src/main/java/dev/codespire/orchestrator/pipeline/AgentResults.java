@@ -19,7 +19,6 @@ import dev.codespire.orchestrator.llm.ChargeCall;
 import dev.codespire.orchestrator.llm.ChargeKind;
 import dev.codespire.orchestrator.llm.DefaultLlm;
 import dev.codespire.orchestrator.llm.LlmModelRegistry;
-import dev.codespire.orchestrator.llm.ReviewRuns;
 import dev.codespire.orchestrator.llm.WorkerLlmCredentials;
 import dev.codespire.orchestrator.pipeline.AgentFanOut.Answer;
 import dev.codespire.orchestrator.pipeline.AgentFanOut.Entry;
@@ -67,7 +66,6 @@ public class AgentResults {
     /** Fails a review whose agents did not finish; a CDI cycle with client proxies on both sides, as harness results are. */
     @Inject ResultSaga saga;
     @Inject ReviewLifecycleService lifecycle;
-    @Inject ReviewRuns runs;
     @Inject ReviewProjection projection;
     @Inject LlmModelRegistry llmModels;
     @Inject ReviewAgentSettings agentSettings;
@@ -278,11 +276,15 @@ public class AgentResults {
                 merge.held().verdicts(), scm.get()));
     }
 
-    /** The review is still on this commit and run: ADR-013's guard, plus the run a Re-run on the same head moved on. */
+    /**
+     * The review is still on this commit and run: ADR-013's guard, plus the run a Re-run on the same head moved on. The
+     * run is the round of the history loaded here, never the ledger's count, which reads as run 1 on a read failure and
+     * would close a live later run's fan-out for good (review of PR #502, mole; issue #503).
+     */
     boolean current(FanOutKey key, String phase) {
         ReviewState state = lifecycle.currentState(key.reviewId());
         if (state.isReviewing() && Objects.equals(key.commit(), state.currentCommit())
-                && key.run() == runs.currentRun(key.reviewId())) {
+                && key.run() == state.round()) {
             return true;
         }
         timeline.record("result", "dropped:" + phase, key.reviewId(), "stale run — superseded, re-run or cancelled");
