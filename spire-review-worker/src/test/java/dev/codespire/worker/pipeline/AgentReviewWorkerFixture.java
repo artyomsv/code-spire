@@ -67,7 +67,7 @@ abstract class AgentReviewWorkerFixture {
     AgentReviewWorker worker;
     /** Runs once, inside the next model call: a second delivery of the command arriving while the first is paid for. */
     Runnable duringCall;
-    ReviewWorkerTest.InMemoryIdempotency idempotency;
+    InMemoryAgentClaims idempotency;
     List<IntegrationEvent> emitted;
     List<Prompt> prompts;
     List<ModelParams> params;
@@ -81,7 +81,7 @@ abstract class AgentReviewWorkerFixture {
 
     @BeforeEach
     void setUp() {
-        idempotency = new ReviewWorkerTest.InMemoryIdempotency();
+        idempotency = new InMemoryAgentClaims();
         emitted = new ArrayList<>();
         prompts = new ArrayList<>();
         params = new ArrayList<>();

@@ -117,11 +117,11 @@ class AgentFanOutStoreIT {
     }
 
     /**
-     * Review of PR #502, H-1: a sent entry is not failed for silence until it was replayed, a lease past the deadline,
-     * and that replay had a lease to be answered; it is replayed once per attempt.
+     * Review of PR #502, H-1: a sent entry is replayed a lease past the deadline and again each lease while silent,
+     * up to the ceiling, where it fails once its last replay had a lease to be answered.
      */
     @Test
-    void aSentEntryFailsOnlyALeaseAfterItsReplay() throws SQLException {
+    void aSentEntryIsReplayedEachLeaseAndFailsAtTheCeiling() throws SQLException {
         String reviewId = review();
         FanOutKey key = key(reviewId);
         Instant deadline = Instant.now();
@@ -133,12 +133,15 @@ class AgentFanOutStoreIT {
         assertEquals(List.of(), unreplayedAt(key, deadline.plusSeconds(899)), "a call may still store its answer");
         assertEquals(List.of("security"), unreplayedAt(key, deadline.plusSeconds(900)));
         calls.markReplayed(key, "security", deadline.plusSeconds(900));
-        assertEquals(List.of(), unreplayedAt(key, deadline.plusSeconds(1000)), "replayed once");
-        assertEquals(0, failAt(key, deadline.plusSeconds(1799)));
-        assertEquals(1, failAt(key, deadline.plusSeconds(1800)), "its replay had a lease to be answered");
+        assertEquals(List.of(), unreplayedAt(key, deadline.plusSeconds(1799)), "not again within that replay's lease");
+        assertEquals(List.of("security"), unreplayedAt(key, deadline.plusSeconds(1800)), "a lost replay is sent again");
+        calls.markReplayed(key, "security", deadline.plusSeconds(1800));
+        assertEquals(0, failAt(key, deadline.plusSeconds(2699)));
+        assertEquals(List.of(), unreplayedAt(key, deadline.plusSeconds(2700)), "no replay past the ceiling");
+        assertEquals(1, failAt(key, deadline.plusSeconds(2700)), "its last replay had a lease to be answered");
     }
 
-    /** Review of PR #502, H-1: an entry whose replay could never be sent fails at the ceiling; a replayed one waits. */
+    /** Review of PR #502, H-1: past the ceiling, a just-replayed entry waits a lease; one never replayed, one more. */
     @Test
     void theCeilingFailsOnlyAnEntryNeverReplayed() throws SQLException {
         String reviewId = review();
@@ -150,8 +153,9 @@ class AgentFanOutStoreIT {
         calls.markReplayed(key, "tests", deadline.plusSeconds(2700)); // the first sweep back, just before the failure
 
         assertEquals(1, failAt(key, deadline.plusSeconds(2699)), "the combined group, never sent");
-        assertEquals(1, failAt(key, deadline.plusSeconds(2700)), "security only: tests was replayed just now");
-        assertEquals(1, failAt(key, deadline.plusSeconds(3600)), "tests, a lease after its replay");
+        assertEquals(0, failAt(key, deadline.plusSeconds(2700)), "tests was replayed just now; security never was");
+        assertEquals(2, failAt(key, deadline.plusSeconds(3600)), "tests a lease after its replay, security a lease"
+                + " past the ceiling");
     }
 
     private int failAt(FanOutKey key, Instant now) {

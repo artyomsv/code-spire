@@ -39,8 +39,10 @@ public final class AgentFanOut {
      * deadline, and a worker starts no call after {@code notAfter} (the deadline) minus its LLM timeout and holds its claim
      * for {@code lease} (that timeout plus a margin), so no answer can be stored later than a lease after the deadline.
      * Then the sweep sends each silent entry a replay-only command, which needs no spend, model or account and announces
-     * a stored answer, and the entry fails a lease after that replay; one whose replay could never be sent fails at the
-     * ceiling, {@code CEILING_LEASES} leases after the deadline. A paid re-send before the deadline stays as it was.
+     * a stored answer, and sends it again each lease while the entry stays silent, until the ceiling, {@code
+     * CEILING_LEASES} leases after the deadline, where an entry whose last replay is a lease old fails. A replay is a
+     * send, not a delivery: one lost in the lane is followed by the next. An entry no replay could ever be sent to fails
+     * a lease after the ceiling. A paid re-send before the deadline stays as it was.
      */
     public record Silence(Instant now, Duration lease) {
 
@@ -57,14 +59,19 @@ public final class AgentFanOut {
             return now.minus(lease);
         }
 
-        /** A replay sent at or before this had a lease to be answered: its entry fails. */
+        /** A replay sent at or before this had a lease to be answered: another is sent, or past the ceiling it fails. */
         Instant replayAnsweredBy() {
             return now.minus(lease);
         }
 
-        /** A fan-out whose deadline is at or before this fails a silent entry whose replay was never sent. */
+        /** A fan-out whose deadline is at or before this sends no further replay and fails a replayed silent entry. */
         Instant ceilingDeadline() {
             return now.minus(lease.multipliedBy(CEILING_LEASES));
+        }
+
+        /** A fan-out whose deadline is at or before this fails a silent entry no replay could be sent to. */
+        Instant unreplayedCeilingDeadline() {
+            return now.minus(lease.multipliedBy(CEILING_LEASES + 1));
         }
 
         /** A fan-out whose deadline is at or before this is near it: its silent entries are sent again. */

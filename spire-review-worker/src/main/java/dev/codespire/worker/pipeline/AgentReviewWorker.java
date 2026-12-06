@@ -105,26 +105,20 @@ public class AgentReviewWorker {
         return agent == null || agent.isBlank() ? combinedKey(run) : agentKey(agent, run);
     }
 
-    public void generate(GenerateAgentReview command) {
-        generate(command, () -> { });
-    }
-
     /**
-     * Claims the agent's slot under a lease, runs {@code claimed} (the lane acks there), then answers. A second delivery
-     * during the call makes no call; a kept answer or failure is re-emitted; only the next attempt takes a failure over.
+     * Claims the agent's slot for this attempt under a lease, then answers; the lane acknowledges the record only when
+     * this returns. A second delivery during the call makes no call; this attempt's kept answer or failure is re-emitted;
+     * an older attempt does nothing; only the next attempt takes a kept failure over (review of PR #502).
      */
-    public void generate(GenerateAgentReview command, Runnable claimed) {
-        if (command.replayOnly()) {
-            claimed.run();
-            replay(command);
-            return;
-        }
+    public void generate(GenerateAgentReview command) {
         CommentIdempotencyStore.Slot slot = new CommentIdempotencyStore.Slot(command.reviewId(), command.commit(),
                 keyOf(command.agent(), command.run()));
-        CommentIdempotencyStore.Leased claim = AgentClaims.claim(idempotency,
-                new AgentClaims.Request(slot, lease(), command.attempt()));
-        claimed.run();
-        switch (claim) {
+        if (command.replayOnly()) {
+            // Review of PR #502, H-1: announces what is kept for its attempt; never claims or calls.
+            announce(command, idempotency.outcome(slot, command.attempt()));
+            return;
+        }
+        switch (idempotency.claimLeased(slot, lease(), command.attempt())) {
             case CommentIdempotencyStore.Leased.Posted posted -> announce(command, posted.postedRef());
             case CommentIdempotencyStore.Leased.Held held -> LOG.infof("GenerateAgentReview %s for %s is answered by"
                     + " another delivery; this one makes no call", label(command.agent()), command.reviewId());
@@ -133,19 +127,13 @@ public class AgentReviewWorker {
                     owned(command, slot.anchorKey());
                 } finally {
                     // Unless an answer or a failure was kept, the slot is freed (an abandoned command said nothing).
-                    idempotency.release(slot);
+                    idempotency.release(slot, command.attempt());
                 }
             }
         }
     }
 
-    /** A replay-only command (review of PR #502, H-1): announces what is kept for its attempt; never claims or calls. */
-    private void replay(GenerateAgentReview command) {
-        announce(command, idempotency.postedFor(command.reviewId(), command.commit())
-                .get(keyOf(command.agent(), command.run())));
-    }
-
-    /** Announces the answer or this attempt's failure the claim keeps; nothing for none or another attempt's failure. */
+    /** Announces the answer or the failure the claim keeps for this attempt; nothing when it keeps none. */
     private void announce(GenerateAgentReview command, String payload) {
         AgentReviewGenerated kept = payload == null ? null : stored(command, payload);
         if (kept == null) {
@@ -237,15 +225,11 @@ public class AgentReviewWorker {
                 command.agent(), command.attempt(), count(result), result.usage(), null, false);
     }
 
-    /**
-     * What the claim keeps, re-announced: this attempt's failure, or the answer (one that cannot be read is a failed
-     * agent); null for another attempt's failure, which is not this command's to announce.
-     */
+    /** What the claim keeps for this attempt, re-announced: its failure, or its answer (unreadable is a failed agent). */
     private AgentReviewGenerated stored(GenerateAgentReview command, String payload) {
         java.util.Optional<AgentClaims.StoredFailure> kept = AgentClaims.failureOf(payload);
         if (kept.isPresent()) {
-            return kept.get().attempt() != command.attempt() ? null
-                    : failure(command, new Failure(kept.get().reason(), null, kept.get().retryable()));
+            return failure(command, new Failure(kept.get().reason(), null, kept.get().retryable()));
         }
         String key = keyOf(command.agent(), command.run());
         ReviewResult result = read(payload, aad(command.reviewId(), command.commit(), key));

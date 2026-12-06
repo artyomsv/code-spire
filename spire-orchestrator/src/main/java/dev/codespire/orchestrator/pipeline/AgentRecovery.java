@@ -12,7 +12,8 @@ import org.jboss.logging.Logger;
 /**
  * Recovers an agent's answer that was paid for and stored but never announced (review of PR #502, H-1): a worker that
  * stored its answer and died before emitting it. Once no call can store an answer any more (a lease past the deadline),
- * each silent entry is sent one replay-only command. It carries no credential and starts no call, so it is sent without
+ * each silent entry is sent a replay-only command, and another each lease it stays silent up to the ceiling (a send is
+ * not a delivery: a lost one is followed by the next). It carries no credential and starts no call, so it is sent without
  * the spend gate and the provider and account checks a paid dispatch passes: a cap reached since, or a provider switched
  * off, never loses an answer already paid for. The replayed answer is charged under the agent's own call ref (charged
  * once) and applied once, as any answer is. The sweep runs this before it fails anything for silence.

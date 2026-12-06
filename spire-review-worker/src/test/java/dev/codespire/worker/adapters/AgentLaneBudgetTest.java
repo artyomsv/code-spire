@@ -6,7 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** The agent lane holds a record for at most one call before its claim acks it (review agents, increment 2b). */
+/** The agent lane holds a record for a thread and its own call before it acks it (review agents 2b, PR #502). */
 class AgentLaneBudgetTest {
 
     @Test
@@ -18,6 +18,13 @@ class AgentLaneBudgetTest {
         assertNotNull(refusal, "a threshold equal to one call leaves no headroom");
         assertTrue(refusal.contains("agent-reviews-in"), refusal);
         assertTrue(refusal.contains("SPIRE_KAFKA_ACK_MAX_AGE_MS"), refusal);
+    }
+
+    /** Review of PR #502, H-1 round 4: a record is acknowledged after its own call, so it waits for two. */
+    @Test
+    void aRecordWaitsForAThreadAndItsOwnCall() {
+        assertTrue(AgentLaneBudget.needed(600) >= 2 * 600_000L, "a call to free a thread, then its own call");
+        assertNotNull(AgentLaneBudget.refusalFor(600, (int) (2 * 600_000L)), "no room for the fetches and the store");
     }
 
     @Test

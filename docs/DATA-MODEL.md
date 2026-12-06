@@ -232,10 +232,11 @@ DELETE CASCADE. `review_agent_call` has one row per entry (`agent` `''` is the c
 (`OUTSTANDING`, `ANSWERED`, `FAILED`), attempt, `dispatched_at` (set after the send, so an entry is sent once),
 `retry_at`, the failure reason (one of a fixed set, never an exception's text), V131's `resent_at` (when the sweep last
 sent a dispatched but silent entry its paid command again, through the spend gate, from 120 s before the deadline and
-never past it) and V132's `replayed_at` (when the sweep sent it a replay-only command, once per attempt, a claim lease
-after the deadline: no gate, no credentials, and the worker only announces an answer already stored, so a worker that
-stored its answer and died before announcing it is recovered whatever the caps say; a sent entry fails for silence a
-lease after its replay, or three leases after the deadline if no replay could be sent); it goes with its fan-out row. The row is closed (V133 `closed_at`), never deleted,
+never past it) and V132's `replayed_at` (when the sweep last sent it a replay-only command: a claim lease after the
+deadline, then each lease while it stays silent, up to three leases after the deadline; no gate, no credentials, and
+the worker only announces what is already stored, so a worker that stored its answer and died before announcing it is
+recovered whatever the caps say, and a lost replay is followed by the next; a sent entry fails at the ceiling once its
+last replay is a lease old, or a lease after the ceiling if no replay could be sent); it goes with its fan-out row. The row is closed (V133 `closed_at`), never deleted,
 once the merged review was handed on (post or verify sent), when the review fails, or by the sweep when its run is no
 longer current: the closed row and its entries are the receipt that keeps a redelivered `AgentsPlanned` from opening the
 run again, and a closed row is never dispatched, swept or merged. Both go with their review (ON DELETE CASCADE).
@@ -244,8 +245,10 @@ Each agent's answer is not stored here: the review worker stores it in `comment_
 (`LLM:agent:<name>#<run>`, `LLM:combined#<run>`), as the serialized `ReviewResult` **Tink-encrypted with AAD =
 `review_id|commit|claim key`**, so a stored answer cannot be read under another slot. An attempt that fails keeps its
 outcome on the claim instead, in the clear as `FAILED|<attempt>|<retryable>|<reason>` (a fixed reason, never an
-exception's text), so a second copy of that command re-announces the failure without a call; only the orchestrator's
-next attempt takes the claim over. A dashboard Re-run deletes these claims with the others.
+exception's text), so a second copy of that command re-announces the failure without a call. The worker's V6 `attempt`
+records the attempt that owns the claim (NULL reads as 1): only the orchestrator's next attempt takes a kept failure
+over, an older attempt's copy never takes the claim back nor reads a newer attempt's outcome, and its cleanup deletes
+only its own unposted claim. A dashboard Re-run deletes these claims with the others.
 
 ## Seat limits (orchestrator V126)
 

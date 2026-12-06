@@ -118,11 +118,9 @@ class AgentReviewWorkerClaimTest extends AgentReviewWorkerFixture {
     @Test
     void aReplayOnlyCommandNeverCallsTheModel() {
         GenerateAgentReview command = command("security", ReviewDepth.THOROUGH, 1);
-        boolean[] acked = {false};
 
-        worker.generate(command.toReplay(), () -> acked[0] = true);
+        worker.generate(command.toReplay());
 
-        assertTrue(acked[0], "its record is acked");
         assertEquals(0, prompts.size(), "nothing stored: no call");
         assertTrue(emitted.isEmpty(), "and no failure in place of an answer a call may still store");
         worker.generate(command);
@@ -235,7 +233,7 @@ class AgentReviewWorkerClaimTest extends AgentReviewWorkerFixture {
     void anExpiredLeaseLetsALaterDeliveryClaim() {
         GenerateAgentReview command = command("security", ReviewDepth.THOROUGH, 1);
         idempotency.claimLeased(new CommentIdempotencyStore.Slot(REVIEW_ID, COMMIT, "LLM:agent:security#1"),
-                worker.lease()); // a handler that died mid-call
+                worker.lease(), 1); // a handler that died mid-call
 
         worker.generate(command);
         assertEquals(0, prompts.size(), "within the lease nobody else calls");

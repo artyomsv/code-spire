@@ -145,7 +145,8 @@ public class AgentCallStore {
 
     /**
      * Entries sent but never answered, of a fan-out a lease past its deadline (no call can store an answer any more),
-     * not yet replayed this attempt: the sweep sends each a replay-only command, which needs no spend gate.
+     * never replayed this attempt, or replayed a lease ago with no answer and short of the ceiling: the sweep sends each a
+     * replay-only command, which needs no spend gate. A replay is a send, not a delivery, so a lost one is sent again.
      */
     public List<Entry> unreplayed(FanOutKey key, Silence silence) {
         List<Entry> entries = new ArrayList<>();
@@ -153,11 +154,14 @@ public class AgentCallStore {
                 SELECT c.agent, c.attempt FROM review_agent_call c JOIN review_agent_fanout f
                     ON f.review_id = c.review_id AND f.commit_sha = c.commit_sha AND f.run = c.run
                  WHERE c.review_id = ? AND c.commit_sha = ? AND c.run = ? AND c.state = 'OUTSTANDING'
-                   AND c.dispatched_at IS NOT NULL AND c.replayed_at IS NULL AND f.deadline_at <= ?
+                   AND c.dispatched_at IS NOT NULL AND f.deadline_at <= ?
+                   AND (c.replayed_at IS NULL OR (c.replayed_at <= ? AND f.deadline_at > ?))
                  ORDER BY c.agent
                 """, ps -> {
             bindKey(ps, key, 1);
             ps.setTimestamp(4, Timestamp.from(silence.replayFrom()));
+            ps.setTimestamp(5, Timestamp.from(silence.replayAnsweredBy()));
+            ps.setTimestamp(6, Timestamp.from(silence.ceilingDeadline()));
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     entries.add(new Entry(rs.getString(1), rs.getInt(2)));
@@ -167,7 +171,7 @@ public class AgentCallStore {
         });
     }
 
-    /** The entry's replay-only command was sent {@code at}: it fails a lease later unless answered. */
+    /** The entry's replay-only command was sent {@code at}: another follows a lease later while it stays silent. */
     public void markReplayed(FanOutKey key, String agent, Instant at) {
         sql().query(key.reviewId(), "UPDATE review_agent_call SET replayed_at = ? WHERE review_id = ? AND commit_sha = ?"
                 + " AND run = ? AND agent = ? AND state = 'OUTSTANDING'", ps -> {
@@ -190,8 +194,9 @@ public class AgentCallStore {
     }
 
     /**
-     * Past the deadline, fails every entry still outstanding that nothing can still answer: never sent, or replayed a
-     * lease ago with no answer, or never replayed (its replay could not be sent) past the ceiling. The number failed.
+     * Past the deadline, fails every entry still outstanding that nothing can still answer: never sent; or past the
+     * ceiling with its last replay a lease ago; or never replayed (no replay could be sent) a lease past the ceiling.
+     * The number failed.
      */
     public int failPastDeadline(FanOutKey key, Silence silence, String reason) {
         return sql().query(key.reviewId(), """
@@ -199,13 +204,15 @@ public class AgentCallStore {
                   FROM review_agent_fanout f
                  WHERE f.review_id = c.review_id AND f.commit_sha = c.commit_sha AND f.run = c.run
                    AND c.review_id = ? AND c.commit_sha = ? AND c.run = ? AND c.state = 'OUTSTANDING' AND f.deadline_at <= ?
-                   AND (c.dispatched_at IS NULL OR c.replayed_at <= ? OR (c.replayed_at IS NULL AND f.deadline_at <= ?))
+                   AND (c.dispatched_at IS NULL OR (c.replayed_at <= ? AND f.deadline_at <= ?)
+                        OR (c.replayed_at IS NULL AND f.deadline_at <= ?))
                 """, ps -> {
             ps.setString(1, reason);
             bindKey(ps, key, 2);
             ps.setTimestamp(5, Timestamp.from(silence.now()));
             ps.setTimestamp(6, Timestamp.from(silence.replayAnsweredBy()));
             ps.setTimestamp(7, Timestamp.from(silence.ceilingDeadline()));
+            ps.setTimestamp(8, Timestamp.from(silence.unreplayedCeilingDeadline()));
             return ps.executeUpdate();
         });
     }

@@ -11,23 +11,21 @@ import org.eclipse.microprofile.reactive.messaging.Message;
 import org.jboss.logging.Logger;
 import org.jboss.logging.MDC;
 
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Consumes {@code cs.agent-reviews}, the review worker's agent lane (review agents, increment 2): one separate agent's
  * paid call per record, unordered on the named pool {@code agent-reviews} ({@code SPIRE_REVIEW_AGENT_CONCURRENCY}), so
- * the agents of one review run side by side. A record is acked once its claim row is written, as the run worker's
- * review lane is: a worker that dies mid-call loses that command, and the orchestrator's deadline fails the agent.
- * Anything that is not a {@code GenerateAgentReview} is acked and not run.
+ * the agents of one review run side by side. A record is acked only once its work is done: its answer or failure was
+ * announced, or a live claim of another delivery answers it (review of PR #502, H-1). Any failure before that, a read,
+ * a call or an announcement, nacks it (dead-lettered for a replay), and the orchestrator's next replay or re-send asks
+ * again, so no outcome depends on one delivery. A worker that dies mid-call leaves its record unacked, and Kafka
+ * delivers it again. Anything that is not a {@code GenerateAgentReview} is acked and not run.
  */
 @ApplicationScoped
 public class AgentReviewDispatcher {
 
     private static final Logger LOG = Logger.getLogger(AgentReviewDispatcher.class);
-
-    private static final CompletionStage<Void> DONE = CompletableFuture.completedFuture(null);
 
     @Inject
     AgentReviewWorker worker;
@@ -42,20 +40,13 @@ public class AgentReviewDispatcher {
             return message.ack();
         }
         MDC.put("reviewId", command.reviewId());
-        AtomicBoolean acked = new AtomicBoolean();
         try {
-            worker.generate(command, () -> {
-                message.ack().toCompletableFuture().join();
-                acked.set(true);
-            });
-            return DONE;
+            worker.generate(command);
+            return message.ack();
         } catch (RuntimeException e) {
-            if (!acked.get()) {
-                // Before the claim: nothing was paid, and the failure strategy dead-letters the record for a replay.
-                return message.nack(e);
-            }
-            LOG.errorf(e, "GenerateAgentReview for %s failed after its record was acked", command.reviewId());
-            return DONE;
+            // Not done: a stored answer or failure is replayed by the next delivery, and a paid call is never repeated.
+            LOG.errorf(e, "GenerateAgentReview for %s did not finish; its record is not acknowledged", command.reviewId());
+            return message.nack(e);
         } finally {
             MDC.remove("reviewId");
         }

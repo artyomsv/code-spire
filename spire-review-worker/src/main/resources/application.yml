@@ -152,8 +152,10 @@ mp:
             records: 1
       # The agent lane (review agents, increment 2): one separate agent's call per record, read unordered on the pool
       # above so the agents of one review run side by side instead of holding the review's cs.commands partition in
-      # turn. AgentReviewDispatcher acks a record once its claim row is written, so a record is held at most one call
-      # waiting for a thread; AgentLaneBudget refuses to start when the threshold below does not cover that. Earliest:
+      # turn. AgentReviewDispatcher acks a record only once its answer or failure was announced (or a live claim answers
+      # it), so a record is held for one call waiting for a thread and then its own call; a failure before that nacks it
+      # (cs.dlq) and the orchestrator's next replay or re-send asks again. AgentLaneBudget refuses to start when the
+      # threshold below does not cover two calls (the default 1,800,000 ms covers 2 x 600 s + 300 s). Earliest:
       # a command sent before this group's first assignment still runs, and a claim or its notAfter stops a replay.
       agent-reviews-in:
         connector: smallrye-kafka

@@ -1661,52 +1661,8 @@ class ReviewWorkerTest {
     /** In-memory mirror of the store's claim semantics. */
     static class InMemoryIdempotency extends CommentIdempotencyStore {
 
-        private final Map<String, String> slots = new HashMap<>(); // key -> the recorded ref, or null
-        /** Unposted slots whose lease has passed, as time passing would (review agents 2b). */
-        private final java.util.Set<String> lapsed = new java.util.HashSet<>();
-
-        // Overridden: the agent lane claims under a lease, and the real store opens a database.
-        @Override
-        public Leased claimLeased(Slot slot, java.time.Duration lease) {
-            String key = slot.reviewId() + "|" + slot.commit() + "|" + slot.anchorKey();
-            if (slots.get(key) != null) {
-                return new Leased.Posted(slots.get(key));
-            }
-            if (slots.containsKey(key) && !lapsed.contains(key)) {
-                return new Leased.Held();
-            }
-            lapsed.remove(key);
-            slots.put(key, null);
-            return new Leased.Won();
-        }
-
-        @Override
-        public void release(Slot slot) {
-            String key = slot.reviewId() + "|" + slot.commit() + "|" + slot.anchorKey();
-            if (slots.containsKey(key) && slots.get(key) == null) {
-                slots.remove(key);
-            }
-        }
-
-        @Override
-        public boolean reclaim(Slot slot, String expected) {
-            String key = slot.reviewId() + "|" + slot.commit() + "|" + slot.anchorKey();
-            if (slots.get(key) == null || !slots.get(key).equals(expected)) {
-                return false;
-            }
-            slots.put(key, null); // unposted, its lease live: this caller owns it
-            lapsed.remove(key);
-            return true;
-        }
-
-        /** Every unposted claim's lease passes. */
-        void lapseLeases() {
-            slots.forEach((key, ref) -> {
-                if (ref == null) {
-                    lapsed.add(key);
-                }
-            });
-        }
+        /** Key {@code review|commit|anchor} to the recorded ref, or null; the agent lane's claims are InMemoryAgentClaims'. */
+        final Map<String, String> slots = new HashMap<>();
 
         @Override
         public Claim claim(String reviewId, String commit, String anchorKey) {

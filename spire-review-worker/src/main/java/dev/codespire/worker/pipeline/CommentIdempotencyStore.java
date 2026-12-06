@@ -69,52 +69,63 @@ public class CommentIdempotencyStore {
     DataSource dataSource;
 
     /**
-     * Claims {@code slot} for {@code lease}: won when no row exists, or the row is unposted and its lease (counted from
-     * {@code created_at}) has passed. One statement, so of two concurrent callers only one can win: the second waits on
-     * the first's row and then finds its lease live.
+     * Claims {@code slot} for {@code attempt} of an agent's call under {@code lease} (V6 records the owning attempt; NULL
+     * reads as 1). Won when no row exists; when the row is this attempt's, unposted, and its lease (from {@code
+     * created_at}) has passed, its owner having died; or when it keeps the failure of the attempt just before (the
+     * orchestrator's next dispatch takes it over, review of PR #502). An older attempt never takes a row over. One
+     * statement, so of two concurrent callers only one wins. Otherwise Posted with what the row keeps for this attempt,
+     * or Held: another delivery or attempt owns it.
      */
-    public Leased claimLeased(Slot slot, Duration lease) {
+    public Leased claimLeased(Slot slot, Duration lease, int attempt) {
         String upsert = """
-                INSERT INTO comment_idempotency (review_id, commit, anchor_key) VALUES (?, ?, ?)
-                ON CONFLICT (review_id, commit, anchor_key) DO UPDATE SET created_at = now()
-                WHERE comment_idempotency.posted_ref IS NULL
-                  AND comment_idempotency.created_at <= now() - make_interval(secs => ?)
+                INSERT INTO comment_idempotency (review_id, commit, anchor_key, attempt) VALUES (?, ?, ?, ?)
+                ON CONFLICT (review_id, commit, anchor_key) DO UPDATE
+                   SET created_at = now(), attempt = EXCLUDED.attempt, posted_ref = NULL, posted_at = NULL
+                 WHERE (comment_idempotency.posted_ref IS NULL
+                        AND COALESCE(comment_idempotency.attempt, 1) = EXCLUDED.attempt
+                        AND comment_idempotency.created_at <= now() - make_interval(secs => ?))
+                    OR (comment_idempotency.posted_ref LIKE ?
+                        AND COALESCE(comment_idempotency.attempt, 1) + 1 = EXCLUDED.attempt)
                 """;
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(upsert)) {
             bind(ps, slot);
-            ps.setDouble(4, lease.toMillis() / 1000.0);
+            ps.setInt(4, attempt);
+            ps.setDouble(5, lease.toMillis() / 1000.0);
+            ps.setString(6, AgentClaims.FAILED_PREFIX + "%");
             if (ps.executeUpdate() > 0) {
                 return new Leased.Won();
             }
         } catch (SQLException e) {
             throw new IllegalStateException("comment_idempotency leased claim failed", e);
         }
-        String posted = postedFor(slot.reviewId(), slot.commit()).get(slot.anchorKey());
-        return posted == null ? new Leased.Held() : new Leased.Posted(posted);
+        String kept = outcome(slot, attempt);
+        return kept == null ? new Leased.Held() : new Leased.Posted(kept);
     }
 
-    /**
-     * Takes over a slot that holds {@code expected}, an earlier attempt's kept failure, for the next attempt (review of
-     * PR #502): unposted again, its lease starting now. One statement, so of two deliveries of that attempt one wins.
-     */
-    public boolean reclaim(Slot slot, String expected) {
+    /** What the slot keeps for {@code attempt}, an answer or a failure; null for none, or for another attempt's row. */
+    public String outcome(Slot slot, int attempt) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
-                UPDATE comment_idempotency SET posted_ref = NULL, posted_at = NULL, created_at = now()
-                 WHERE review_id = ? AND commit = ? AND anchor_key = ? AND posted_ref = ?
+                SELECT posted_ref FROM comment_idempotency
+                 WHERE review_id = ? AND commit = ? AND anchor_key = ? AND COALESCE(attempt, 1) = ?
                 """)) {
             bind(ps, slot);
-            ps.setString(4, expected);
-            return ps.executeUpdate() == 1;
+            ps.setInt(4, attempt);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
         } catch (SQLException e) {
-            throw new IllegalStateException("comment_idempotency reclaim failed", e);
+            throw new IllegalStateException("comment_idempotency outcome read failed", e);
         }
     }
 
-    /** Ends an unposted claim at once, so the next delivery can claim it; a posted one (answer or failure) is kept. */
-    public void release(Slot slot) {
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
-                "DELETE FROM comment_idempotency WHERE review_id = ? AND commit = ? AND anchor_key = ? AND posted_ref IS NULL")) {
+    /** Ends {@code attempt}'s unposted claim at once; a kept answer or failure, or another attempt's claim, stays. */
+    public void release(Slot slot, int attempt) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
+                DELETE FROM comment_idempotency WHERE review_id = ? AND commit = ? AND anchor_key = ?
+                   AND posted_ref IS NULL AND COALESCE(attempt, 1) = ?
+                """)) {
             bind(ps, slot);
+            ps.setInt(4, attempt);
             ps.executeUpdate();
         } catch (SQLException e) {
             throw new IllegalStateException("comment_idempotency release failed", e);

@@ -94,8 +94,12 @@ class InMemoryAgentFanOut extends AgentFanOutStore {
             List<Entry> entries = new ArrayList<>();
             Row row = rows.get(key);
             if (row != null && !row.held.deadline().isAfter(silence.replayFrom())) {
+                boolean beforeCeiling = row.held.deadline().isAfter(silence.ceilingDeadline());
                 row.calls.forEach((agent, call) -> {
-                    if ("OUTSTANDING".equals(call.state) && call.dispatchedAt != null && call.replayedAt == null) {
+                    boolean again = call.replayedAt != null && !call.replayedAt.isAfter(silence.replayAnsweredBy())
+                            && beforeCeiling;
+                    if ("OUTSTANDING".equals(call.state) && call.dispatchedAt != null
+                            && (call.replayedAt == null || again)) {
                         entries.add(new Entry(agent, call.attempt));
                     }
                 });
@@ -160,11 +164,12 @@ class InMemoryAgentFanOut extends AgentFanOutStore {
                 return 0;
             }
             boolean pastCeiling = !row.held.deadline().isAfter(silence.ceilingDeadline());
+            boolean pastUnreplayedCeiling = !row.held.deadline().isAfter(silence.unreplayedCeilingDeadline());
             int failed = 0;
             for (Call call : row.calls.values()) {
                 boolean replayUnanswered = call.replayedAt != null && !call.replayedAt.isAfter(silence.replayAnsweredBy());
-                if ("OUTSTANDING".equals(call.state) && (call.dispatchedAt == null || replayUnanswered
-                        || (call.replayedAt == null && pastCeiling))) {
+                if ("OUTSTANDING".equals(call.state) && (call.dispatchedAt == null || (replayUnanswered && pastCeiling)
+                        || (call.replayedAt == null && pastUnreplayedCeiling))) {
                     call.state = "FAILED";
                     call.failure = reason;
                     failed++;

@@ -72,20 +72,38 @@ class AgentRecoveryTest extends AgentResultsFixture {
         assertRecovered(1);
     }
 
-    /** Nothing stored (the worker died mid-call): the replay makes no call, and the entry fails a lease after it. */
+    /**
+     * Review of PR #502, H-1 round 4: the one replay is lost in the lane (acknowledged, then its read failed). A replay
+     * is a send, not a delivery: the entry stays silent, so the next sweep a lease later sends another, which answers.
+     */
+    @Test
+    void aLostReplayIsFollowedByAnother() {
+        results.planned(planned(List.of("security"), false));
+        deliverFirst(100);
+        lane.store();
+        spendRefused = true;
+        lane.lostReplays = 1;
+        restart();
+        run(4500, 6300);
+
+        assertRecovered(1);
+        assertEquals(2, sent.stream().filter(GenerateAgentReview::replayOnly).count(), "4,500 s lost, 5,400 s answered");
+    }
+
+    /** Nothing stored (the worker died mid-call): the replays make no call, and the entry fails at the ceiling. */
     @Test
     void anEntryWithNothingStoredStillFails() {
         results.planned(planned(List.of("security"), false));
         deliverFirst(100);
         spendRefused = true;
-        run(120, 5370);
-        assertTrue(failures.isEmpty(), "replayed at 4,500 s; it has a lease to answer");
-        run(5400, 5400);
+        run(120, 6270);
+        assertTrue(failures.isEmpty(), "replayed at 4,500 s and 5,400 s; the last has a lease to answer");
+        run(6300, 6300);
 
         assertEquals(1, failures.size());
         assertTrue(failures.getFirst().error().contains(AgentResults.DEADLINE_FAILURE), failures.getFirst().error());
-        assertEquals(1, lane.calls, "the replay made no call");
-        assertEquals(1, sent.stream().filter(GenerateAgentReview::replayOnly).count());
+        assertEquals(1, lane.calls, "the replays made no call");
+        assertEquals(2, sent.stream().filter(GenerateAgentReview::replayOnly).count(), "bounded by the ceiling");
     }
 
     /** A replay that can never be sent does not hold the review forever: the ceiling fails it. */
@@ -94,11 +112,11 @@ class AgentRecoveryTest extends AgentResultsFixture {
         results.planned(planned(List.of("security"), false));
         deliverFirst(100); // the call never stores
         sendFailure = new IllegalStateException("TEST broker down");
-        run(3600, 6270);
+        run(3600, 7170);
         assertTrue(failures.isEmpty());
-        run(6300, 6300);
+        run(7200, 7200);
 
-        assertEquals(1, failures.size(), "three leases past the deadline");
+        assertEquals(1, failures.size(), "a lease past the ceiling");
     }
 
     private void assertRecovered(int paidSends) {
@@ -164,9 +182,13 @@ class AgentRecoveryTest extends AgentResultsFixture {
         Instant claimedAt;
         boolean stored;
         int calls;
+        /** Replays the lane loses: acknowledged, then their read or announcement failed. */
+        int lostReplays;
 
         void deliver(GenerateAgentReview command, Instant now) {
-            if (stored) {
+            if (command.replayOnly() && lostReplays > 0) {
+                lostReplays--;
+            } else if (stored) {
                 answers.add(answer("security", command.attempt()));
             } else if (command.replayOnly() || (claimedAt != null && now.isBefore(claimedAt.plusSeconds(900)))) {
                 return;

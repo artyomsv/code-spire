@@ -68,7 +68,7 @@ class AgentReviewWorkerPromptTest extends AgentReviewWorkerFixture {
         boolean edgeSeen = false;
         for (int window = 4_000; window <= 40_000; window += 100) {
             limits = new DiffBudget.Limits(window, null);
-            worker.idempotency = new ReviewWorkerTest.InMemoryIdempotency();
+            worker.idempotency = new InMemoryAgentClaims();
             prompts.clear();
             worker.generate(withLenses("security", longTests));
             worker.generate(withLenses("tests", longTests));
@@ -96,7 +96,7 @@ class AgentReviewWorkerPromptTest extends AgentReviewWorkerFixture {
         boolean isolated = false;
         for (int window = 2_000; window <= 40_000 && !isolated; window += 100) {
             limits = new DiffBudget.Limits(window, null);
-            worker.idempotency = new ReviewWorkerTest.InMemoryIdempotency();
+            worker.idempotency = new InMemoryAgentClaims();
             prompts.clear();
             worker.generate(withLenses("tests", longTests));
             boolean testsHadNoRoom = prompts.isEmpty();

@@ -44,7 +44,9 @@ class AgentFanOutSweeperTest extends AgentResultsFixture {
         sweeper.sweep(NOW.plusSeconds(3600));
         assertTrue(merges().isEmpty(), "a call may still store an answer: not failed at the deadline");
         sweeper.sweep(NOW.plusSeconds(3600 + 900)); // replayed: nothing is stored
-        sweeper.sweep(NOW.plusSeconds(3600 + 1800));
+        sweeper.sweep(NOW.plusSeconds(3600 + 1800)); // replayed again: still nothing
+        assertTrue(merges().isEmpty(), "short of the ceiling a silent entry is replayed, not failed");
+        sweeper.sweep(NOW.plusSeconds(3600 + 2700));
 
         assertEquals(List.of(new FailedAgent("tests", AgentResults.DEADLINE_FAILURE)), merges().getFirst().failed());
         assertEquals(List.of("security"), merges().getFirst().answered());
@@ -75,7 +77,8 @@ class AgentFanOutSweeperTest extends AgentResultsFixture {
 
     /**
      * Review of PR #502, H-1: with no answer at all, the entry is not failed at the deadline (a call may still store
-     * one), is replayed a lease later with no gate, and fails a lease after that: dispatch, re-send, replay, then fail.
+     * one), is replayed a lease later with no gate and again a lease after that, and fails at the ceiling: dispatch,
+     * re-send, two replays, then fail.
      * The composed recoveries are AgentRecoveryTest's.
      */
     @Test
@@ -88,7 +91,7 @@ class AgentFanOutSweeperTest extends AgentResultsFixture {
 
         assertEquals(1, failures.size(), "nothing ever answered: the review fails");
         assertTrue(failures.getFirst().error().contains(AgentResults.DEADLINE_FAILURE), failures.getFirst().error());
-        assertEquals(List.of(false, false, true), sent.stream().map(GenerateAgentReview::replayOnly).toList());
+        assertEquals(List.of(false, false, true, true), sent.stream().map(GenerateAgentReview::replayOnly).toList());
     }
 
     @Test

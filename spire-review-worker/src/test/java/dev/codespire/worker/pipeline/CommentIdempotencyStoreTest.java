@@ -9,9 +9,8 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 /**
  * The "never post twice, never silently lose" store (ADR-013 + review finding
@@ -96,51 +95,84 @@ class CommentIdempotencyStoreTest {
     void aLiveAgentLeaseExcludesASecondHandler() {
         CommentIdempotencyStore.Slot slot = new CommentIdempotencyStore.Slot(reviewId(), "abc", "LLM:agent:security#1");
 
-        assertInstanceOf(CommentIdempotencyStore.Leased.Won.class, store.claimLeased(slot, CALL));
-        assertInstanceOf(CommentIdempotencyStore.Leased.Held.class, store.claimLeased(slot, CALL),
+        assertInstanceOf(CommentIdempotencyStore.Leased.Won.class, store.claimLeased(slot, CALL, 1));
+        assertInstanceOf(CommentIdempotencyStore.Leased.Held.class, store.claimLeased(slot, CALL, 1),
                 "a second delivery while the first call runs must not pay for another");
     }
 
     @Test
     void anExpiredLeaseIsReclaimed() {
         CommentIdempotencyStore.Slot slot = new CommentIdempotencyStore.Slot(reviewId(), "abc", "LLM:combined#1");
-        store.claimLeased(slot, Duration.ZERO); // a handler that died mid-call
+        store.claimLeased(slot, Duration.ZERO, 1); // a handler that died mid-call
 
-        assertInstanceOf(CommentIdempotencyStore.Leased.Won.class, store.claimLeased(slot, Duration.ZERO),
+        assertInstanceOf(CommentIdempotencyStore.Leased.Won.class, store.claimLeased(slot, Duration.ZERO, 1),
                 "once the lease passed, a later delivery owns the slot");
     }
 
     @Test
     void aPostedLeaseReplaysItsAnswer() {
         CommentIdempotencyStore.Slot slot = new CommentIdempotencyStore.Slot(reviewId(), "abc", "LLM:agent:tests#1");
-        store.claimLeased(slot, CALL);
+        store.claimLeased(slot, CALL, 1);
         store.markPosted(slot.reviewId(), slot.commit(), slot.anchorKey(), "TEST-stored");
 
-        var posted = assertInstanceOf(CommentIdempotencyStore.Leased.Posted.class, store.claimLeased(slot, Duration.ZERO));
+        var posted = assertInstanceOf(CommentIdempotencyStore.Leased.Posted.class,
+                store.claimLeased(slot, Duration.ZERO, 1));
         assertEquals("TEST-stored", posted.postedRef());
     }
 
-    /** Review of PR #502, mole: a kept failure is taken over once, by the next attempt, and only from what was read. */
-    @Test
-    void aKeptFailureIsReclaimedOnce() {
-        CommentIdempotencyStore.Slot slot = new CommentIdempotencyStore.Slot(reviewId(), "abc", "LLM:agent:perf#1");
-        store.claimLeased(slot, CALL);
-        store.markPosted(slot.reviewId(), slot.commit(), slot.anchorKey(), "FAILED|1|true|the call failed");
+    private static final String FAILED_1 = "FAILED|1|true|the call failed";
 
-        assertFalse(store.reclaim(slot, "FAILED|0|true|another"), "only the outcome that was read");
-        assertTrue(store.reclaim(slot, "FAILED|1|true|the call failed"));
-        assertFalse(store.reclaim(slot, "FAILED|1|true|the call failed"), "a second delivery loses");
-        assertInstanceOf(CommentIdempotencyStore.Leased.Held.class, store.claimLeased(slot, CALL),
-                "the new attempt holds a live lease");
+    /** Review of PR #502, mole: a kept failure is replayed to its own attempt and taken over by the next one only. */
+    @Test
+    void aKeptFailureIsTakenOverOnlyByTheNextAttempt() {
+        CommentIdempotencyStore.Slot slot = new CommentIdempotencyStore.Slot(reviewId(), "abc", "LLM:agent:perf#1");
+        store.claimLeased(slot, CALL, 1);
+        store.markPosted(slot.reviewId(), slot.commit(), slot.anchorKey(), FAILED_1);
+
+        var replayed = assertInstanceOf(CommentIdempotencyStore.Leased.Posted.class, store.claimLeased(slot, CALL, 1));
+        assertEquals(FAILED_1, replayed.postedRef(), "a copy of attempt 1 replays its failure");
+        assertInstanceOf(CommentIdempotencyStore.Leased.Held.class, store.claimLeased(slot, CALL, 3), "no skipping");
+        assertInstanceOf(CommentIdempotencyStore.Leased.Won.class, store.claimLeased(slot, CALL, 2));
+        assertInstanceOf(CommentIdempotencyStore.Leased.Held.class, store.claimLeased(slot, CALL, 2), "once");
+        assertNull(store.outcome(slot, 1), "attempt 1 reads nothing of attempt 2's claim");
+    }
+
+    /**
+     * Beaver's trace on the real store: attempt 2 took over and its worker died; once its lease passed, a copy of
+     * attempt 1 still finds the claim attempt 2's and never takes it, while attempt 2's own copy does.
+     */
+    @Test
+    void anOlderAttemptNeverTakesALapsedNewerClaim() {
+        CommentIdempotencyStore.Slot slot = new CommentIdempotencyStore.Slot(reviewId(), "abc", "LLM:agent:docs#1");
+        store.claimLeased(slot, CALL, 1);
+        store.markPosted(slot.reviewId(), slot.commit(), slot.anchorKey(), FAILED_1);
+        store.claimLeased(slot, Duration.ZERO, 2); // attempt 2 takes over, then dies: its lease is already over
+
+        assertInstanceOf(CommentIdempotencyStore.Leased.Held.class, store.claimLeased(slot, Duration.ZERO, 1));
+        assertInstanceOf(CommentIdempotencyStore.Leased.Won.class, store.claimLeased(slot, Duration.ZERO, 2));
+    }
+
+    /** Beaver's interleaving on the real store: attempt 1's delayed cleanup leaves attempt 2's live claim. */
+    @Test
+    void anOlderAttemptsCleanupKeepsTheNewerClaim() {
+        CommentIdempotencyStore.Slot slot = new CommentIdempotencyStore.Slot(reviewId(), "abc", "LLM:agent:api#1");
+        store.claimLeased(slot, CALL, 1);
+        store.markPosted(slot.reviewId(), slot.commit(), slot.anchorKey(), FAILED_1);
+        store.claimLeased(slot, CALL, 2);
+
+        store.release(slot, 1);
+        store.markPosted(slot.reviewId(), slot.commit(), slot.anchorKey(), "TEST-answer-2");
+
+        assertEquals("TEST-answer-2", store.outcome(slot, 2), "attempt 2's answer was kept, not lost");
     }
 
     @Test
-    void aReleasedLeaseLetsTheRetryClaim() {
-        CommentIdempotencyStore.Slot slot = new CommentIdempotencyStore.Slot(reviewId(), "abc", "LLM:agent:docs#1");
-        store.claimLeased(slot, CALL);
+    void aReleasedLeaseLetsTheSameAttemptClaim() {
+        CommentIdempotencyStore.Slot slot = new CommentIdempotencyStore.Slot(reviewId(), "abc", "LLM:agent:sql#1");
+        store.claimLeased(slot, CALL, 1);
 
-        store.release(slot); // the call failed: the second dispatch must be able to make it
+        store.release(slot, 1); // abandoned: nothing was kept
 
-        assertInstanceOf(CommentIdempotencyStore.Leased.Won.class, store.claimLeased(slot, CALL));
+        assertInstanceOf(CommentIdempotencyStore.Leased.Won.class, store.claimLeased(slot, CALL, 1));
     }
 }
