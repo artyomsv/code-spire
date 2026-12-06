@@ -226,6 +226,14 @@ API) without a Code Spire release.
 | Agent file | `run` | separate, combined | the depth's |
 | Agent file | `model` | strong, cheap | strong |
 
+## Measured
+
+The 7c harness replay (2026-12-06, strict scoring: the same file and the same defect) found 52 of 124 known issues,
+against 21 for `baseline`. Mean recall rose from 0.233 to 0.472 and the rejected share fell from 0.051 to 0.017, while
+the findings grew from 106 to 492 (about 4.6x, mostly unmatched size-rule and docs notes). By class: correctness 21 →
+31 of 58, rules 0 → 17 of 34, docs 0 → 2 of 16, security 0 → 2 of 8, tests 0 → 0 of 8. Tests is the class separate
+agents must lift.
+
 ## Increments
 
 1. **Agent files and Economy.** The classification step, agent validation and limits, `paths` selection, the agents
