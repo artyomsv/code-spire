@@ -204,7 +204,7 @@ public class LangChain4jLlmProvider implements LlmProvider {
      * call never asks, since a cache write costs more than plain input and nothing would read it.
      */
     private UserMessage sharedUser(String user, ModelParams params) {
-        if (!id.startsWith(ANTHROPIC_ID_PREFIX)) {
+        if (!params.cacheSharedPrefix() || !id.startsWith(ANTHROPIC_ID_PREFIX)) {
             return UserMessage.from(user);
         }
         return UserMessage.builder().addContent(TextContent.from(user))

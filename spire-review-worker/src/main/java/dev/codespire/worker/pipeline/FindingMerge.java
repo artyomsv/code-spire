@@ -65,7 +65,7 @@ final class FindingMerge {
         }
         boolean sameCategory = a.category() != null && a.category() == b.category();
         boolean sameRule = a.rule() != null && a.rule().equals(b.rule());
-        return true;
+        return sameCategory || sameRule;
     }
 
     private static void add(List<Ranked> merged, Ranked next) {

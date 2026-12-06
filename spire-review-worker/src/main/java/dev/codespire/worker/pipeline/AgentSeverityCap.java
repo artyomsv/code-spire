@@ -58,7 +58,7 @@ final class AgentSeverityCap {
     static Severity capFor(Finding finding, Map<String, Boolean> agents) {
         String tag = finding.agent() == null ? "" : finding.agent();
         Severity highest = Severity.MINOR;
-        for (String name : new String[] {tag}) {
+        for (String name : tag.split(",", -1)) {
             Severity cap = capForName(name.strip(), agents);
             if (cap == null) {
                 return null;

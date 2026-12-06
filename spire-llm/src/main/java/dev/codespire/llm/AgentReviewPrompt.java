@@ -87,7 +87,7 @@ public final class AgentReviewPrompt {
         PromptRenderer.Rendered rendered = PromptRenderer.render(review, values,
                 InputBudgets.withDiff(background, budget));
         Set<String> clipped = ReviewPromptBuilder.clippedInputs(rendered, selection, rules);
-        Prompt prompt = new Prompt(review.agentSystem(), rendered.prompt().user() + tail, tail);
+        Prompt prompt = new Prompt(review.agentSystem(), rendered.prompt().user(), tail);
         return new ReviewPromptBuilder.Built(prompt, selection.omittedFiles(), clipped,
                 DiffBudget.sizeOf(selection.text(), budget, PromptKind.REVIEW),
                 new ReviewPromptBuilder.Rules(rules.notes(),
