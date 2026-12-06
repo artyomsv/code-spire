@@ -124,6 +124,7 @@ public class ResultSaga {
     @Inject
     dev.codespire.orchestrator.settings.ReviewMaxAgents maxAgents;
     @Inject dev.codespire.orchestrator.review.agents.ReviewAgentSettings agentSettings; // the depth (V130)
+    @Inject AgentResults agentResults; // separate agents' fan-out (review agents 2b); a CDI cycle, as harness results
 
     /** Max pipeline runs before a retryable failure fails terminally (C8), read on each failure (no restart). */
     @Inject
@@ -498,6 +499,9 @@ public class ResultSaga {
             // No commit guard and no round lock: a reply answers a thread, not a round (harness reviews, step 7).
             case HarnessReplyPrepared e -> harnessReplies.launch(e);
             case IntegrationEvent.ChecksFailedLabelled e -> checksFailedLabels.record(e); // round-guarded inside
+            // Review agents, increment 2: charged first, then applied under the round lock and the run guard inside.
+            case IntegrationEvent.AgentsPlanned e -> agentResults.planned(e);
+            case IntegrationEvent.AgentReviewGenerated e -> agentResults.answered(e);
             case ReviewFailed e -> ifCurrentRun(e.reviewId(), e.commit(), "ReviewFailed", () -> onReviewFailed(e));
             default -> LOG.debugf("No result reaction for %s", event.getClass().getSimpleName());
         }
@@ -714,7 +718,7 @@ public class ResultSaga {
      * budget is exhausted, the provider is gone, or the failure is permanent, the
      * run fails terminally so the aggregate leaves REVIEWING instead of stalling.
      */
-    private void onReviewFailed(ReviewFailed e) {
+    void onReviewFailed(ReviewFailed e) {
         projection.appendEvent(e.reviewId(), "result", "ReviewFailed", "failed at " + e.phase());
         ReviewIds.Parsed parsed = ReviewIds.parse(e.reviewId());
         int attempt = projection.currentAttempt(e.reviewId());
@@ -1050,6 +1054,9 @@ public class ResultSaga {
             case HarnessReviewFailed e -> e.reviewId();
             case HarnessReplyPrepared e -> e.reviewId();
             case IntegrationEvent.ChecksFailedLabelled e -> e.reviewId();
+            case IntegrationEvent.AgentsPlanned e -> e.reviewId();
+            case IntegrationEvent.AgentReviewGenerated e -> e.reviewId();
+            case IntegrationEvent.FindingsMerged e -> e.reviewId();
             default -> "";
         };
     }

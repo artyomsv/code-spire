@@ -28,6 +28,7 @@ final class LeadPlan {
         }
         return Optional.of(new AgentsPlanned(command.reviewId(), command.prId(), command.commit(),
                 command.agents().run(), plan.separate(), plan.hasCombined(),
-                reconcile == null ? List.of() : reconcile.verdicts(), reconcile == null ? null : reconcile.usage()));
+                reconcile == null ? List.of() : reconcile.verdicts(), reconcile == null ? null : reconcile.usage(),
+                command.contextRef(), command.agents()));
     }
 }

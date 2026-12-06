@@ -10,6 +10,7 @@ import dev.codespire.contract.review.FindingVerdict;
 import dev.codespire.contract.review.HarnessReviewInputs;
 import dev.codespire.contract.review.LinkSource;
 import dev.codespire.contract.review.ModelUsage;
+import dev.codespire.contract.review.ReviewAgents;
 import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.review.ReviewRunBinding;
 import dev.codespire.contract.review.ReviewVerdict;
@@ -356,14 +357,17 @@ public sealed interface IntegrationEvent {
      * The lead {@code GenerateReview} planned separate agents (review agents, increment 2): it made the reconcile call
      * (on a re-review) and no review call. {@code separate} names the agents that run alone; {@code combined} is true
      * when the combined group has agents left in it. {@code verdicts} and {@code reconcileUsage} are the reconcile's,
-     * empty and null on a first review. A redelivered lead emits an equal event.
+     * empty and null on a first review. {@code contextRef} and {@code agents} are the lead's, so every agent command of
+     * the review, a retry sent later included, recomputes the same plan. A redelivered lead emits an equal event.
      */
     record AgentsPlanned(String reviewId, long prId, String commit, int run, List<String> separate, boolean combined,
-                         List<FindingVerdict> verdicts, ModelUsage reconcileUsage) implements IntegrationEvent {
+                         List<FindingVerdict> verdicts, ModelUsage reconcileUsage, String contextRef,
+                         ReviewAgents agents) implements IntegrationEvent {
 
         public AgentsPlanned {
             separate = separate == null ? List.of() : List.copyOf(separate);
             verdicts = verdicts == null ? List.of() : List.copyOf(verdicts);
+            agents = agents == null ? ReviewAgents.DEFAULT : agents;
         }
     }
 

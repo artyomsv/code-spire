@@ -1,6 +1,6 @@
 # IntegrationEvent
 AgentReviewGenerated(reviewId: java.lang.String, prId: long, commit: java.lang.String, run: int, agent: java.lang.String, attempt: int, findings: int, usage: dev.codespire.contract.review.ModelUsage, failure: java.lang.String, retryable: boolean)
-AgentsPlanned(reviewId: java.lang.String, prId: long, commit: java.lang.String, run: int, separate: java.util.List<java.lang.String>, combined: boolean, verdicts: java.util.List<dev.codespire.contract.review.FindingVerdict>, reconcileUsage: dev.codespire.contract.review.ModelUsage)
+AgentsPlanned(reviewId: java.lang.String, prId: long, commit: java.lang.String, run: int, separate: java.util.List<java.lang.String>, combined: boolean, verdicts: java.util.List<dev.codespire.contract.review.FindingVerdict>, reconcileUsage: dev.codespire.contract.review.ModelUsage, contextRef: java.lang.String, agents: dev.codespire.contract.review.ReviewAgents)
 ArchivedNotified(reviewId: java.lang.String, threadRef: dev.codespire.contract.scm.ThreadRef, commentId: java.lang.String)
 AuthorReplied(repo: dev.codespire.contract.scm.RepoRef, prId: long, reviewId: java.lang.String, threadRef: dev.codespire.contract.scm.ThreadRef, commentId: java.lang.String, text: java.lang.String, author: dev.codespire.contract.scm.Author, topLevel: boolean, mentions: java.util.List<java.lang.String>, location: dev.codespire.contract.scm.ThreadLocation)
 ChecksChanged(repo: dev.codespire.contract.scm.RepoRef, headCommit: java.lang.String)

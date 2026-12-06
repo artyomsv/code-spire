@@ -35,7 +35,7 @@ class AgentReviewMessagesTest {
     @Test
     void everyNewEventIsKeyedByReviewId() {
         assertEquals(REVIEW_ID, EventKeys.of(new IntegrationEvent.AgentsPlanned(REVIEW_ID, 7L, "TEST-sha", 1,
-                List.of("security"), true, null, null)));
+                List.of("security"), true, null, null, "TEST-context", null)));
         assertEquals(REVIEW_ID, EventKeys.of(new IntegrationEvent.AgentReviewGenerated(REVIEW_ID, 7L, "TEST-sha", 1,
                 "security", 1, 0, null, null, false)));
         assertEquals(REVIEW_ID, EventKeys.of(new IntegrationEvent.FindingsMerged(REVIEW_ID, 7L, "TEST-sha", 1,

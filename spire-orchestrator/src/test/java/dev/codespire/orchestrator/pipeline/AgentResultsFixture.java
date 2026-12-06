@@ -1,0 +1,174 @@
+package dev.codespire.orchestrator.pipeline;
+
+import dev.codespire.contract.command.ActionCommand;
+import dev.codespire.contract.command.ActionCommand.GenerateAgentReview;
+import dev.codespire.contract.command.RecordCommand;
+import dev.codespire.contract.event.IntegrationEvent.AgentReviewGenerated;
+import dev.codespire.contract.event.IntegrationEvent.AgentsPlanned;
+import dev.codespire.contract.event.IntegrationEvent.ReviewFailed;
+import dev.codespire.contract.llm.PromptKind;
+import dev.codespire.contract.llm.PromptTemplate;
+import dev.codespire.contract.review.ModelUsage;
+import dev.codespire.contract.review.ReviewAgents;
+import dev.codespire.contract.review.ReviewDepth;
+import dev.codespire.contract.scm.RepoRef;
+import dev.codespire.orchestrator.caps.CapRefusal;
+import dev.codespire.orchestrator.caps.SpendGate;
+import dev.codespire.orchestrator.llm.ChargeLine;
+import dev.codespire.orchestrator.llm.DefaultLlm;
+import dev.codespire.orchestrator.llm.LlmModelRegistry;
+import dev.codespire.orchestrator.llm.ReviewRuns;
+import dev.codespire.orchestrator.llm.WorkerLlmCredentials;
+import dev.codespire.orchestrator.pipeline.AgentFanOut.FanOutKey;
+import dev.codespire.orchestrator.prompt.WorkerPromptTemplates;
+import dev.codespire.orchestrator.provider.WorkerCredentials;
+import dev.codespire.orchestrator.repository.AgentFailurePolicy;
+import dev.codespire.orchestrator.review.run.ReviewRoundLock;
+import org.junit.jupiter.api.BeforeEach;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.function.Supplier;
+
+import static dev.codespire.orchestrator.pipeline.HarnessSagaFakes.COMMIT;
+import static dev.codespire.orchestrator.pipeline.HarnessSagaFakes.PR;
+import static dev.codespire.orchestrator.pipeline.HarnessSagaFakes.REVIEW_ID;
+
+/**
+ * {@link AgentResults} over hand-written fakes (review agents 2b): the fan-out in memory, the agent lane and cs.commands
+ * captured, the review in REVIEWING on {@link HarnessSagaFakes#COMMIT}, and the saga's failure path recorded. Every
+ * collaborator a fan-out reaches is a fake, because each real one opens a database (CLAUDE.md, saga fakes).
+ */
+abstract class AgentResultsFixture {
+
+    static final Instant NOW = Instant.parse("1970-01-02T00:00:00Z");
+
+    final InMemoryAgentFanOut fanOut = new InMemoryAgentFanOut();
+    final HarnessSagaProjection projection = new HarnessSagaProjection();
+    final List<GenerateAgentReview> sent = new ArrayList<>();
+    final List<ActionCommand> commands = new ArrayList<>();
+    final List<ReviewFailed> failures = new ArrayList<>();
+    final List<RecordCommand> recorded = new ArrayList<>();
+    final List<String> timelineLines = new ArrayList<>();
+    AgentResults results;
+    int run = 1;
+    /** How many spend-gate decisions allow before the gate refuses; negative is never. */
+    int allowedCalls = -1;
+    RuntimeException sendFailure;
+
+    @BeforeEach
+    void wire() {
+        results = new AgentResults();
+        results.fanOut = fanOut;
+        results.projection = projection;
+        results.commands = HarnessSagaFakes.commands(commands);
+        results.timeline = HarnessSagaFakes.timeline(timelineLines);
+        results.lifecycle = HarnessSagaFakes.lifecycle(recorded);
+        results.agentSettings = SagaRepositoryFakes.defaultAgentSettings();
+        results.deadlineSeconds = 3600;
+        results.clock = Clock.fixed(NOW, ZoneOffset.UTC);
+        results.agentCommands = new AgentReviewEmitter() {
+            @Override
+            public void emit(GenerateAgentReview command) {
+                if (sendFailure != null) {
+                    throw sendFailure;
+                }
+                sent.add(command);
+            }
+        };
+        results.saga = recordingSaga();
+        wireCalls();
+    }
+
+    /** What a dispatch reaches: the run, a price, an LLM and an account, a spend gate, the prompts, the round lock. */
+    private void wireCalls() {
+        results.runs = new ReviewRuns() {
+            @Override
+            public int currentRun(String reviewId) {
+                return run;
+            }
+        };
+        results.llmModels = new LlmModelRegistry() {
+            @Override
+            public List<ChargeLine> priceCall(String model, ModelUsage usage) {
+                return List.of();
+            }
+        };
+        results.workerLlmCredentials = new WorkerLlmCredentials() {
+            @Override
+            public DefaultLlm resolveForReview(String reviewId) {
+                return DefaultLlm.spendable("TEST-packed-llm", "TEST-model");
+            }
+        };
+        results.workerCredentials = new WorkerCredentials() {
+            @Override
+            public Optional<String> packForReview(String reviewId) {
+                return Optional.of("TEST-packed-scm");
+            }
+        };
+        results.spendGate = new SpendGate() {
+            @Override
+            public Decision decide() {
+                return allowedCalls-- == 0 ? Decision.of(CapRefusal.callCapReached(1, 1)) : Decision.of(CapRefusal.allow());
+            }
+        };
+        results.promptTemplates = new WorkerPromptTemplates() {
+            @Override
+            public PromptTemplate forKind(PromptKind kind, RepoRef repo) {
+                return null;
+            }
+        };
+        results.rounds = new ReviewRoundLock() {
+            @Override
+            public <T> T holding(String reviewId, Supplier<T> work) {
+                return work.get();
+            }
+        };
+    }
+
+    /** The saga's terminal failure, recorded instead of run: it projects and records through real collaborators. */
+    private ResultSaga recordingSaga() {
+        return new ResultSaga() {
+            @Override
+            void onReviewFailed(ReviewFailed e) {
+                failures.add(e);
+            }
+        };
+    }
+
+    static AgentsPlanned planned(List<String> separate, boolean combined) {
+        return new AgentsPlanned(REVIEW_ID, PR, COMMIT, 1, separate, combined, List.of(), null, "TEST-context",
+                new ReviewAgents(1, ReviewDepth.THOROUGH, 4));
+    }
+
+    static AgentReviewGenerated answer(String agent, int attempt) {
+        return new AgentReviewGenerated(REVIEW_ID, PR, COMMIT, 1, agent, attempt, 1, ModelUsage.of("TEST-model", 10, 5),
+                null, false);
+    }
+
+    static AgentReviewGenerated failed(String agent, int attempt, boolean retryable) {
+        return new AgentReviewGenerated(REVIEW_ID, PR, COMMIT, 1, agent, attempt, 0, null, "the call failed: TEST",
+                retryable);
+    }
+
+    static FanOutKey key() {
+        return new FanOutKey(REVIEW_ID, COMMIT, 1);
+    }
+
+    void policy(AgentFailurePolicy policy) {
+        results.agentSettings = SagaRepositoryFakes.agentSettings(ReviewDepth.THOROUGH, policy);
+    }
+
+    List<String> chargedRefs() {
+        return projection.charges.stream().map(dev.codespire.orchestrator.llm.ChargeCall::callRef).toList();
+    }
+
+    List<ActionCommand.MergeFindings> merges() {
+        return commands.stream().filter(ActionCommand.MergeFindings.class::isInstance)
+                .map(ActionCommand.MergeFindings.class::cast).toList();
+    }
+}
