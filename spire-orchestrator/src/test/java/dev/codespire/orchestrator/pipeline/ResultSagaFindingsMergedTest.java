@@ -52,7 +52,8 @@ class ResultSagaFindingsMergedTest extends AgentResultsFixture {
                 if (verifyFailure != null && command instanceof ActionCommand.VerifyFindings) {
                     throw verifyFailure;
                 }
-                commands.add(command);
+                // Qualified: CommandsEmitter has a field of the same name.
+                ResultSagaFindingsMergedTest.this.commands.add(command);
             }
         };
         saga.timeline = HarnessSagaFakes.timeline(timelineLines);
