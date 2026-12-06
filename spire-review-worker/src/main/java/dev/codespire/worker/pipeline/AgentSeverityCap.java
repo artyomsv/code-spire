@@ -57,7 +57,7 @@ final class AgentSeverityCap {
      * (spec §5, "Cap first").
      */
     static Severity capFor(Finding finding, Map<String, Boolean> agents) {
-        String agent = finding.agent() == null ? "" : finding.agent().strip();
+        String agent = finding.agent() == null ? "" : finding.agent().split(",")[0].strip();
         if (RepoAgent.BUILT_IN.contains(agent)) {
             return null;
         }

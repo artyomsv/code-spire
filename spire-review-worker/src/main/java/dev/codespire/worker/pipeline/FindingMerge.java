@@ -89,6 +89,7 @@ final class FindingMerge {
             if (group.stream().anyMatch(member -> sameDefect(member.finding(), next.finding()))) {
                 joined.addAll(group);
                 others.remove();
+                break;
             }
         }
         groups.add(joined);
