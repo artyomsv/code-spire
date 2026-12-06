@@ -82,6 +82,37 @@ class AgentReviewWorkerPromptTest extends AgentReviewWorkerFixture {
         assertTrue(edgeSeen, "no window put a file between the short and the long tail: the edge was not tested");
     }
 
+    /**
+     * Review of PR #502 (mole): a slice whose prompt has no room for its diff fails only its own agents. At some window
+     * the whole diff beside a long tests lens has no room, while the migrations agent's path-scoped slice fits: the
+     * migrations agent still builds and answers there.
+     */
+    @Test
+    void anotherSlicesSizingFailureLeavesThisAgentAnswering() {
+        context = List.of(agentItem("migrations", "---
+kind: agent
+name: migrations
+paths: [\"db/**\"]
+---
+"
+                + "TEST check locks."));
+        diffText = ReviewWorkerInputLimitFixture.fileDiff("db/V1.sql", 3) + manyFiles();
+        LensAdditions longTests = new LensAdditions("", "", "", "- TEST check the tests. ".repeat(400));
+        boolean isolated = false;
+        for (int window = 2_000; window <= 40_000 && !isolated; window += 100) {
+            limits = new DiffBudget.Limits(window, null);
+            worker.idempotency = new ReviewWorkerTest.InMemoryIdempotency();
+            prompts.clear();
+            worker.generate(withLenses("tests", longTests));
+            boolean testsHadNoRoom = prompts.isEmpty();
+            worker.generate(withLenses("migrations", longTests));
+            isolated = testsHadNoRoom && prompts.size() == 1;
+        }
+        assertTrue(isolated, "no window failed the whole-diff slice while the db slice fit");
+        assertInstanceOf(AgentReviewGenerated.class, emitted.getLast());
+        assertNull(((AgentReviewGenerated) emitted.getLast()).failure(), "the migrations agent answered");
+    }
+
     /** The security agent's user message built for it alone, sized beside its own short tail only. */
     private String aloneUser(String agent, LensAdditions additions) {
         ReviewPromptBuilder.ReviewInput input = new ReviewPromptBuilder.ReviewInput(PR, UnifiedDiffParser.parse(diffText),
