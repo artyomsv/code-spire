@@ -44,6 +44,37 @@ class FindingMergeTest {
         assertEquals("correctness,migrations", findings.getFirst().agent());
     }
 
+    /**
+     * A finding that matches two others that do not match each other joins all three (review of PR #501,
+     * code-quality/M-1), whatever order the answers come in.
+     */
+    @Test
+    void aBridgingFindingJoinsAllThreeInEveryOrder() {
+        AgentAnswer security = answer("security",
+                finding("security", Severity.MINOR, FindingCategory.CORRECTNESS, 10, 10)
+                        .withScenario("TEST short"));
+        AgentAnswer correctness = answer("correctness",
+                finding("correctness", Severity.MINOR, FindingCategory.CORRECTNESS, 12, 12)
+                        .withScenario("TEST the longest failure scenario of the three"));
+        AgentAnswer db = answer("db", finding("db", Severity.MAJOR, FindingCategory.CORRECTNESS, 10, 12)
+                .withScenario("TEST middle scenario"));
+        List<List<AgentAnswer>> orders = List.of(List.of(security, correctness, db), List.of(security, db, correctness),
+                List.of(correctness, security, db), List.of(correctness, db, security),
+                List.of(db, security, correctness), List.of(db, correctness, security));
+
+        for (List<AgentAnswer> order : orders) {
+            List<Finding> findings = FindingMerge.merge(order, List.of()).findings();
+
+            assertEquals(1, findings.size(), order.stream().map(AgentAnswer::agent).toList() + ": " + findings);
+            Finding kept = findings.getFirst();
+            assertEquals(new LineRange(10, 12), kept.range());
+            assertEquals(Severity.MAJOR, kept.severity());
+            assertEquals("TEST db message", kept.message());
+            assertEquals("TEST the longest failure scenario of the three", kept.scenario());
+            assertEquals("correctness,db,security", kept.agent());
+        }
+    }
+
     @Test
     void sameRuleDifferentCategoryIsOne() {
         Finding rules = finding("rules", Severity.MINOR, FindingCategory.RULES, 5, 5).withRule(".codespire");

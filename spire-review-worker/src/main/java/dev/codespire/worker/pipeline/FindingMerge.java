@@ -9,6 +9,7 @@ import dev.codespire.contract.review.Severity;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
@@ -29,9 +30,15 @@ final class FindingMerge {
     record AgentAnswer(String agent, ReviewResult result) {
     }
 
-    /** A finding and the rank of the answer it came from, for the tie-break. */
-    private record Ranked(Finding finding, int rank) {
+    /** A finding, the rank of the answer it came from and its place in reading order, for the tie-break. */
+    private record Ranked(Finding finding, int rank, int seq) {
     }
+
+    /** Most severe first, then the earlier answer, then the earlier finding. */
+    private static final Comparator<Ranked> WINNER_FIRST = Comparator
+            .comparingInt((Ranked r) -> weight(r.finding()))
+            .thenComparingInt(Ranked::rank)
+            .thenComparingInt(Ranked::seq);
 
     private FindingMerge() {
     }
@@ -39,13 +46,14 @@ final class FindingMerge {
     /** The merged result: findings joined and sorted by path and line, notes unioned, one "Agents" note added. */
     static ReviewResult merge(List<AgentAnswer> answers, List<FailedAgent> failed) {
         List<AgentAnswer> ordered = answers.stream().sorted(BY_AGENT).toList();
-        List<Ranked> merged = new ArrayList<>();
+        List<List<Ranked>> groups = new ArrayList<>();
+        int seq = 0;
         for (int rank = 0; rank < ordered.size(); rank++) {
             for (Finding finding : findingsOf(ordered.get(rank).result())) {
-                add(merged, new Ranked(finding, rank));
+                add(groups, new Ranked(finding, rank, seq++));
             }
         }
-        List<Finding> findings = merged.stream().map(Ranked::finding).sorted(BY_POSITION).toList();
+        List<Finding> findings = groups.stream().map(FindingMerge::joined).sorted(BY_POSITION).toList();
         List<String> ruleNotes = union(answers, ReviewResult::ruleNotes);
         List<FailedAgent> failures = failed == null ? List.of() : failed;
         ruleNotes.addAll(agentNotes(ordered, failures));
@@ -68,29 +76,44 @@ final class FindingMerge {
         return sameCategory || sameRule;
     }
 
-    private static void add(List<Ranked> merged, Ranked next) {
-        for (int i = 0; i < merged.size(); i++) {
-            if (sameDefect(merged.get(i).finding(), next.finding())) {
-                merged.set(i, join(merged.get(i), next));
-                return;
+    /**
+     * Puts a finding into a group with every group it matches, joining all of them: a group is a set of findings
+     * connected by {@link #sameDefect}, so a finding that matches two others joins them, in whatever order they came
+     * (review of PR #501, code-quality/M-1).
+     */
+    private static void add(List<List<Ranked>> groups, Ranked next) {
+        List<Ranked> joined = new ArrayList<>(List.of(next));
+        Iterator<List<Ranked>> others = groups.iterator();
+        while (others.hasNext()) {
+            List<Ranked> group = others.next();
+            if (group.stream().anyMatch(member -> sameDefect(member.finding(), next.finding()))) {
+                joined.addAll(group);
+                others.remove();
             }
         }
-        merged.add(next);
+        groups.add(joined);
     }
 
     /**
-     * Two findings of one defect: the higher severity wins, and on equal severity the earlier answer (built-in, then
-     * combined, then repository agent); the winner keeps its category, message, suggestion and range.
+     * One group as one finding: the most severe wins, and on equal severity the earlier answer (built-in, then
+     * combined, then repository agent); it keeps its category, message, suggestion and range, takes the longest
+     * scenario, the first rule when it has none, and every member's agent names.
      */
-    private static Ranked join(Ranked first, Ranked second) {
-        Ranked winner = weight(second.finding()) < weight(first.finding()) ? second : first;
-        Ranked other = winner == first ? second : first;
-        Finding kept = winner.finding();
-        String scenario = longer(kept.scenario(), other.finding().scenario());
-        String rule = kept.rule() != null ? kept.rule() : other.finding().rule();
-        Finding joined = kept.withScenario(scenario).withRule(rule)
-                .withAgent(agents(kept.agent(), other.finding().agent()));
-        return new Ranked(joined, Math.min(first.rank(), second.rank()));
+    private static Finding joined(List<Ranked> group) {
+        List<Ranked> ordered = group.stream().sorted(WINNER_FIRST).toList();
+        Finding kept = ordered.getFirst().finding();
+        if (ordered.size() == 1) {
+            return kept;
+        }
+        String scenario = kept.scenario();
+        String rule = kept.rule();
+        String names = kept.agent();
+        for (Ranked member : ordered.subList(1, ordered.size())) {
+            scenario = longer(scenario, member.finding().scenario());
+            rule = rule != null ? rule : member.finding().rule();
+            names = agents(names, member.finding().agent());
+        }
+        return kept.withScenario(scenario).withRule(rule).withAgent(names);
     }
 
     /** A severity's weight: lower is more severe; a finding with none weighs least. */
