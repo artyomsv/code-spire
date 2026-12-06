@@ -5,7 +5,9 @@ import dev.codespire.contract.llm.ModelParamProfile;
 import dev.codespire.contract.llm.ModelParams;
 import dev.codespire.contract.llm.Prompt;
 import dev.codespire.contract.port.LlmProvider;
+import dev.langchain4j.data.message.ChatMessage;
 import dev.langchain4j.data.message.SystemMessage;
+import dev.langchain4j.data.message.TextContent;
 import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.model.anthropic.AnthropicChatModel;
 import dev.langchain4j.model.chat.ChatModel;
@@ -21,6 +23,7 @@ import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.function.Function;
@@ -68,6 +71,14 @@ public class LangChain4jLlmProvider implements LlmProvider {
      */
     public static final int SDK_MAX_RETRIES = 0;
 
+    /** The ids the factories give; the id says which API dialect the model speaks. */
+    static final String ANTHROPIC_ID_PREFIX = "anthropic/";
+    static final String GEMINI_ID_PREFIX = "gemini/";
+
+    /** The {@code UserMessage} attribute LangChain4j's Anthropic mapper reads as a prompt-cache breakpoint. */
+    static final String CACHE_CONTROL = "cache_control";
+    static final String EPHEMERAL = "ephemeral";
+
     private final ChatModel model;
     private final String id;
     private final Function<ModelParams, ChatRequestParameters> paramFactory;
@@ -112,7 +123,7 @@ public class LangChain4jLlmProvider implements LlmProvider {
                 .timeout(config.timeout()) // ADR-013 LLM budget, operator-tunable
                 .maxRetries(SDK_MAX_RETRIES)
                 .build();
-        return new LangChain4jLlmProvider(chatModel, "anthropic/" + config.model(),
+        return new LangChain4jLlmProvider(chatModel, ANTHROPIC_ID_PREFIX + config.model(),
                 LangChain4jLlmProvider::nativeParameters);
     }
 
@@ -125,7 +136,7 @@ public class LangChain4jLlmProvider implements LlmProvider {
                 .timeout(config.timeout()) // ADR-013 LLM budget, operator-tunable
                 .maxRetries(SDK_MAX_RETRIES)
                 .build();
-        return new LangChain4jLlmProvider(chatModel, "gemini/" + config.model(),
+        return new LangChain4jLlmProvider(chatModel, GEMINI_ID_PREFIX + config.model(),
                 LangChain4jLlmProvider::nativeParameters);
     }
 
@@ -158,9 +169,7 @@ public class LangChain4jLlmProvider implements LlmProvider {
 
     private Completion callModel(Prompt prompt, ModelParams params) {
         ChatRequest request = ChatRequest.builder()
-                .messages(List.of(
-                        SystemMessage.from(prompt.system()),
-                        UserMessage.from(prompt.user())))
+                .messages(messages(prompt, params))
                 .parameters(paramFactory.apply(params))
                 .build();
         ChatResponse response = model.chat(request);
@@ -173,11 +182,41 @@ public class LangChain4jLlmProvider implements LlmProvider {
                 response.finishReason() == FinishReason.LENGTH);
     }
 
+    /**
+     * The system message and the user message, as every call sends them; a separate review agent's tail goes last as a
+     * second user message, so the system and first user message stay a shared prefix (review agents, increment 2).
+     * Gemini gets the tail appended to its one user message.
+     */
+    List<ChatMessage> messages(Prompt prompt, ModelParams params) {
+        SystemMessage system = SystemMessage.from(prompt.system());
+        if (prompt.tail() == null) {
+            return List.of(system, sharedUser(prompt.user(), params));
+        }
+        if (id.startsWith(GEMINI_ID_PREFIX)) {
+            return List.of(system, UserMessage.from(prompt.user() + "\n\n" + prompt.tail()));
+        }
+        return List.of(system, sharedUser(prompt.user(), params), UserMessage.from(prompt.tail()));
+    }
+
+    /**
+     * The first user message. Marked for Anthropic's prompt cache only when the call asks for it: its one breakpoint
+     * caches the system message and this message, which every separate agent of a review sends alike. An Economy
+     * call never asks, since a cache write costs more than plain input and nothing would read it.
+     */
+    private UserMessage sharedUser(String user, ModelParams params) {
+        if (!params.cacheSharedPrefix() || !id.startsWith(ANTHROPIC_ID_PREFIX)) {
+            return UserMessage.from(user);
+        }
+        return UserMessage.builder().addContent(TextContent.from(user))
+                .attributes(Map.of(CACHE_CONTROL, EPHEMERAL)).build();
+    }
+
     /** The same params with temperature suppressed (profile.supportsTemperature = false). */
     private static ModelParams withoutTemperature(ModelParams params) {
         ModelParamProfile p = params.profile();
         return new ModelParams(params.model(), params.temperature(), params.maxTokens(),
-                new ModelParamProfile(p.outputTokenParam(), false, p.reasoningEffort(), p.extraParams()));
+                new ModelParamProfile(p.outputTokenParam(), false, p.reasoningEffort(), p.extraParams()),
+                params.cacheSharedPrefix());
     }
 
     /** True when the failure was the provider rejecting the request because {@code temperature} was sent. */

@@ -14,6 +14,7 @@ import dev.codespire.orchestrator.provider.WorkerCredentials;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.repository.RepositoryRegistry;
 import dev.codespire.orchestrator.repository.ReviewHarness;
+import dev.codespire.orchestrator.settings.ReviewMaxAgentsFixture;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -50,6 +51,7 @@ abstract class HarnessReviewStartFixture {
     String providerType = "github";
     int round = CURRENT_RUN;
     Optional<String> reviewerCredential = Optional.of("TEST-packed-scm");
+    int maxRepoAgents = 4;
 
     final List<ReviewRunRequest> dispatched = new ArrayList<>();
     final List<ActionCommand> emitted = new ArrayList<>();
@@ -73,6 +75,8 @@ abstract class HarnessReviewStartFixture {
         start.runs = runs();
         start.credentials = credentials();
         start.commands = commands();
+        // The real one reads app_setting from a database.
+        start.maxAgents = ReviewMaxAgentsFixture.fixed(maxRepoAgents);
         return start;
     }
 

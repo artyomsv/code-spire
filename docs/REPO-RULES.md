@@ -101,7 +101,7 @@ kind: agent
 name: migrations                 # a-z, 0-9 and -, 1 to 32 characters; not security, correctness, rules or tests
 paths: ["**/db/migration/**"]    # optional: run only when the change touches a match
 blocking: true                   # optional: its findings may be MAJOR; absent = at most MINOR
-run: separate                    # optional: separate | combined (read, not used yet)
+run: separate                    # optional: separate | combined (see the table below)
 model: strong                    # optional: strong | cheap (read, not used yet)
 ---
 You review database migrations. Check the locks taken on large tables, a rollback path, and data loss.
@@ -115,7 +115,20 @@ You review database migrations. Check the locks taken on large tables, a rollbac
 - **Severity is capped in code.** A repository agent's finding is at most MINOR, or MAJOR with
   `blocking: true`; only the built-in security and correctness lenses may give BLOCKER. When agents
   are in the prompt, a finding that names no lens or agent is capped as a non-blocking agent's.
-- **Limits.** At most 4 repository agents run in one review, in name order. Agent files count
+- **How each agent runs** (takes effect with separate runs on the API; until then every agent runs
+  combined). The repository's review depth decides, and an agent file's `run:` wins over it:
+
+  | Depth | built-in lenses | agent, no `run:` | `run: separate` | `run: combined` |
+  |---|---|---|---|---|
+  | Economy (default) | combined | combined | separate | combined |
+  | Standard | combined | separate | separate | combined |
+  | Thorough | separate (each) | separate | separate | combined |
+
+  On a harness every agent stays in the one run for now, and the summary says so when more was asked.
+- **Limits.** At most 4 repository agents run in one review by default, in name order; Settings →
+  General → "Max repository agents per review" sets 0 to 16 (the four built-in lenses are not
+  counted, and 0 runs none). The worker reads at most 16 agent files. Agents over the limit are named
+  in the summary and not run. Agent files count
   towards the 20 files, 32 KiB per file and 128 KiB in total of `.codespire.d/`, after the rule
   files. The instructions after the header are at most 4,000 characters.
 - **Selection.** An agent with `paths` runs only when a changed file matches. Unlike a rule file, a

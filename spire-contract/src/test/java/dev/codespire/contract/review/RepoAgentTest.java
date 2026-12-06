@@ -46,11 +46,29 @@ class RepoAgentTest {
     void defaults() {
         RepoAgent agent = RepoAgent.parse(FILE, "---\nkind: agent\nname: db\n---\nCheck the TEST queries.\n");
         assertNull(agent.malformed());
-        assertEquals("combined", agent.run());
         assertEquals("strong", agent.model());
         assertFalse(agent.blocking());
         assertTrue(agent.paths().isEmpty());
         assertTrue(agent.matchesAny(List.of("anything")));
+    }
+
+    /** No {@code run:} is not "combined": the repository's depth decides (increment 2, Decision 2). */
+    @Test
+    void anAbsentRunIsNull() {
+        RepoAgent agent = RepoAgent.parse(FILE, "---\nkind: agent\nname: db\n---\nCheck the TEST queries.\n");
+
+        assertNull(agent.run());
+        assertEquals("separate", agent.runOr("separate"));
+        assertEquals("combined", agent.runOr("combined"));
+    }
+
+    @Test
+    void anExplicitRunWins() {
+        RepoAgent agent = RepoAgent.parse(FILE,
+                "---\nkind: agent\nname: db\nrun: combined\n---\nCheck the TEST queries.\n");
+
+        assertEquals("combined", agent.run());
+        assertEquals("combined", agent.runOr("separate"));
     }
 
     @ParameterizedTest

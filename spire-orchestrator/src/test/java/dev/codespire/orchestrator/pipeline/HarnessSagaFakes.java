@@ -199,6 +199,8 @@ final class HarnessSagaFakes {
         };
         wireCharges(saga);
         saga.verifyPending = new InMemoryVerifyPending();
+        // Every GenerateReview reads the agent cap (review agents increment 2); the real one opens a database.
+        saga.maxAgents = SagaRepositoryFakes.maxAgents(4);
     }
 
     /** What a charge reaches: a price and the round it is filed under. */

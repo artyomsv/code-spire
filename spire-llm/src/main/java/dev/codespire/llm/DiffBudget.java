@@ -152,6 +152,22 @@ public final class DiffBudget {
         return tokens(shape, limits);
     }
 
+    /**
+     * The diff budget for a separate review agent's call (review agents, increment 2): its system message is the
+     * agent-mode one ({@link TemplateWithAdditions#agentSystem()}) and its tail is sent too, so both take room from the
+     * diff like any other text.
+     */
+    static int forAgent(TemplateWithAdditions draft, Map<String, String> otherValues, String tail, Limits limits) {
+        Map<String, Integer> background = InputBudgets.forWindow(draft.kind(), limits);
+        Map<String, String> withoutDiff = new HashMap<>(otherValues);
+        withoutDiff.put(DIFF, "");
+        String user = PromptRenderer.render(draft, withoutDiff, background).prompt().user();
+        int uses = PromptRenderer.uses(draft.template(), DIFF);
+        int other = TokenBudget.estimateTokens(draft.agentSystem()) + TokenBudget.estimateTokens(user)
+                + TokenBudget.estimateTokens(tail) + uses * PromptRenderer.fenceTokens();
+        return tokens(new PromptShape(defaultFor(draft.kind()), other, uses), limits);
+    }
+
     /** No call is made: the prompt without its diff already fills the share of the window it may use. */
     public static final class NoRoomForDiff extends IllegalStateException {
 

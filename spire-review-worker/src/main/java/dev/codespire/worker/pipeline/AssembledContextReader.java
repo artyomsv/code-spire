@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.contract.port.BlobStore;
 import dev.codespire.contract.review.AssembledContext;
 import dev.codespire.contract.review.ContextItem;
+import dev.codespire.llm.AgentCap;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.jboss.logging.Logger;
@@ -48,5 +49,14 @@ public class AssembledContextReader {
             LOG.warnf(e, "Unreadable context blob %s — reviewing without context", contextRef);
             return List.of();
         }
+    }
+
+    /**
+     * The review's context with its repository agents capped by Max repository agents per review (review agents,
+     * increment 2): applied once, as it is loaded, so the API prompt, the harness input files and the agent plan see
+     * the same agents.
+     */
+    public List<ContextItem> load(String contextRef, int maxRepoAgents) {
+        return AgentCap.apply(load(contextRef), maxRepoAgents);
     }
 }

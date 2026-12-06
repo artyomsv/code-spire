@@ -2,6 +2,7 @@ package dev.codespire.worker.pipeline;
 
 import dev.codespire.contract.port.DiffSource;
 import dev.codespire.contract.review.RepoAgent;
+import dev.codespire.contract.review.ReviewAgents;
 import dev.codespire.contract.review.RuleFile;
 import dev.codespire.contract.review.RuleFileHeader;
 import dev.codespire.contract.scm.RepoRef;
@@ -39,8 +40,11 @@ final class RepoRuleFiles {
     /** All delivered files together, in UTF-8 bytes. */
     static final int MAX_RULE_BYTES = 128 * 1024;
 
-    /** Repository agents run in one review, in name order; the built-in agents are not counted (spec §1). */
-    static final int MAX_REPO_AGENTS = 4;
+    /**
+     * Repository agents read for one review, in name order: the most the General setting may run. The setting's own
+     * cap is applied by the worker once, before any prompt is built ({@code AgentCap}); the built-ins are not counted.
+     */
+    static final int MAX_REPO_AGENTS_READ = ReviewAgents.MAX_REPO_AGENTS_LIMIT;
 
     private static final String FOLDER_PREFIX = RuleFile.FOLDER + "/";
 
@@ -184,8 +188,8 @@ final class RepoRuleFiles {
             if (!agent.matchesAny(changedPaths)) {
                 return "not run: its paths match no changed file";
             }
-            return running >= MAX_REPO_AGENTS
-                    ? "not run: at most " + MAX_REPO_AGENTS + " repository agents run in one review" : null;
+            return running >= MAX_REPO_AGENTS_READ
+                    ? "not read: at most " + MAX_REPO_AGENTS_READ + " repository agents are read" : null;
         }
     }
 

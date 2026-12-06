@@ -71,6 +71,22 @@ class HarnessReviewWorkerPrepareTest {
         assertEquals(0, fx.compareFetches, "a first review compares nothing");
     }
 
+    /** Max repository agents per review applies to the input files: one agent file under a cap of 1 (agents 2). */
+    @Test
+    void theCapAppliesToTheInputFiles() throws Exception {
+        String ref = fx.contextRef(List.of(agentItem("a"), agentItem("b")));
+
+        worker.prepare(prepareReview(ref).withMaxRepoAgents(1));
+
+        HarnessReviewInputs inputs = fx.last(HarnessReviewPrepared.class).inputs();
+        assertEquals(List.of("agents-a.md"), inputs.agentFiles());
+    }
+
+    private static ContextItem agentItem(String name) {
+        return new ContextItem(ContextItem.AGENT, ".codespire.d/" + name + ".md",
+                "---\nkind: agent\nname: " + name + "\n---\nTEST check " + name + ".", null);
+    }
+
     @Test
     void aReviewWithNoContextRefStillGetsAContextFile() {
         worker.prepare(prepareReview(null));

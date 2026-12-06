@@ -66,4 +66,48 @@ class AgentPromptsTest {
                 .withAgents(ONE);
         assertFalse(reconcile.system().contains(AgentPrompts.lead("db")));
     }
+
+    /** All four built-ins is today's Economy lens text, byte for byte (review agents increment 2). */
+    @Test
+    void allFourLensesIsTheEconomyText() {
+        LensAdditions additions = new LensAdditions("- TEST-s", "- TEST-c", "", "- TEST-t");
+
+        assertEquals(PromptCatalog.reviewLenses(additions),
+                AgentPrompts.reviewLenses(additions, java.util.Set.copyOf(AgentPrompts.BUILT_IN_ORDER)));
+        assertEquals(AgentPrompts.lockedReviewText(additions, ONE),
+                AgentPrompts.lockedReviewText(additions, ONE, AgentPrompts.BUILT_IN_ORDER));
+    }
+
+    @Test
+    void noLensesHasNoIntro() {
+        assertEquals("", AgentPrompts.reviewLenses(LensAdditions.NONE, List.of()));
+        String locked = AgentPrompts.lockedReviewText(LensAdditions.NONE, ONE, List.of());
+
+        assertTrue(locked.startsWith(AgentPrompts.lead("db")), locked);
+        assertTrue(locked.endsWith(AgentPrompts.reviewSuffix()), locked);
+        assertFalse(locked.contains(PromptCatalog.lensBase(PromptKind.LENS_SECURITY)), locked);
+    }
+
+    @Test
+    void oneLensKeepsTheIntroAndItsAddition() {
+        String text = AgentPrompts.reviewLenses(new LensAdditions("", "", "", "- TEST-t"), List.of("tests"));
+
+        assertTrue(text.startsWith("Apply each lens to every changed hunk.\n\n"), text);
+        assertTrue(text.endsWith(PromptCatalog.lensWithAddition(PromptKind.LENS_TESTS, "- TEST-t")), text);
+        assertFalse(text.contains(PromptCatalog.lensBase(PromptKind.LENS_SECURITY)), text);
+    }
+
+    /** A separate agent's system message names no agent and holds no lens: the same for every agent of a review. */
+    @Test
+    void theAgentSystemHasTheModeAndTheAgentSuffix() {
+        TemplateWithAdditions review = new TemplateWithAdditions(PromptCatalog.defaultTemplate(PromptKind.REVIEW),
+                new LensAdditions("- TEST-s", "", "", ""));
+
+        String system = review.agentSystem();
+
+        assertTrue(system.contains(AgentModePrompts.AGENT_MODE), system);
+        assertTrue(system.endsWith(AgentPrompts.reviewSuffix()), system);
+        assertFalse(system.contains("TEST-s"), system);
+        assertFalse(system.contains(PromptCatalog.lensBase(PromptKind.LENS_SECURITY)), system);
+    }
 }

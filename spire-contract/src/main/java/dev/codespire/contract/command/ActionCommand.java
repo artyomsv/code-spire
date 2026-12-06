@@ -11,6 +11,7 @@ import dev.codespire.contract.review.FindingVerdict;
 import dev.codespire.contract.review.ModelUsage;
 import dev.codespire.contract.review.PriorFinding;
 import dev.codespire.contract.review.PriorRun;
+import dev.codespire.contract.review.ReviewAgents;
 import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.review.ReviewRunBinding;
 import dev.codespire.contract.review.ReviewVerdict;
@@ -180,13 +181,29 @@ public sealed interface ActionCommand {
      * providerOverride is set by the fallback saga on retry; worker re-fetches the diff by commit.
      * priorRun (ADR-019) is non-null only on a follow-up review of an already-posted PR — it
      * switches the worker into the reconcile + review two-call flow. lensAdditions (review quality increment 2b) are
-     * the repository's lines under the REVIEW lens bases; null (an older orchestrator) is none.
+     * the repository's lines under the REVIEW lens bases; null (an older orchestrator) is none. agents (review agents,
+     * increment 2) are the run, the depth and the repository agent cap; null (an older orchestrator) reads as
+     * {@link ReviewAgents#DEFAULT}, four agents in Economy, never zero.
      */
     record GenerateReview(String reviewId, RepoRef repo, long prId, String commit, String contextRef,
                           int attempt, String providerOverride, String scmCredential,
                           String llmCredential, PriorRun priorRun,
                           PromptTemplate reviewPrompt, PromptTemplate reconcilePrompt,
-                          LensAdditions lensAdditions) implements ActionCommand {
+                          LensAdditions lensAdditions, ReviewAgents agents) implements ActionCommand {
+
+        public GenerateReview {
+            agents = agents == null ? ReviewAgents.DEFAULT : agents;
+        }
+
+        // 13-arg: lens additions without the agents' settings (the default).
+        public GenerateReview(String reviewId, RepoRef repo, long prId, String commit, String contextRef,
+                              int attempt, String providerOverride, String scmCredential,
+                              String llmCredential, PriorRun priorRun,
+                              PromptTemplate reviewPrompt, PromptTemplate reconcilePrompt,
+                              LensAdditions lensAdditions) {
+            this(reviewId, repo, prId, commit, contextRef, attempt, providerOverride,
+                    scmCredential, llmCredential, priorRun, reviewPrompt, reconcilePrompt, lensAdditions, null);
+        }
 
         // 12-arg: prompt overrides without lens additions.
         public GenerateReview(String reviewId, RepoRef repo, long prId, String commit, String contextRef,
@@ -216,7 +233,13 @@ public sealed interface ActionCommand {
         /** The same command with other lens additions; every other component carried through (the wither rule). */
         public GenerateReview withLensAdditions(LensAdditions replacement) {
             return new GenerateReview(reviewId, repo, prId, commit, contextRef, attempt, providerOverride,
-                    scmCredential, llmCredential, priorRun, reviewPrompt, reconcilePrompt, replacement);
+                    scmCredential, llmCredential, priorRun, reviewPrompt, reconcilePrompt, replacement, agents);
+        }
+
+        /** The same command with other agent settings; every other component carried through (the wither rule). */
+        public GenerateReview withAgents(ReviewAgents replacement) {
+            return new GenerateReview(reviewId, repo, prId, commit, contextRef, attempt, providerOverride,
+                    scmCredential, llmCredential, priorRun, reviewPrompt, reconcilePrompt, lensAdditions, replacement);
         }
     }
 
@@ -467,11 +490,30 @@ public sealed interface ActionCommand {
      * Prepare a harness review (harness reviews, step 6): the worker loads the assembled context and, for a
      * {@code RECONCILE}, numbers the prior open findings, then answers with {@code HarnessReviewPrepared}.
      * {@code RECONCILE} holds exactly when there are prior findings to judge. Its {@code toString} prints neither the
-     * credential nor a finding's text.
+     * credential nor a finding's text. {@code maxRepoAgents} is the repository agent cap (Settings → General, review
+     * agents increment 2); null (an older orchestrator) is {@link ReviewAgents#DEFAULT_MAX_REPO_AGENTS}.
      */
     record PrepareHarnessReview(String reviewId, RepoRef repo, long prId, String commit, String contextRef,
                                 String scmCredential, PriorRun priorRun, int round,
-                                ReviewRunBinding.Kind kind) implements ActionCommand {
+                                ReviewRunBinding.Kind kind, Integer maxRepoAgents) implements ActionCommand {
+
+        /** Without the agent cap: the default four. */
+        public PrepareHarnessReview(String reviewId, RepoRef repo, long prId, String commit, String contextRef,
+                                    String scmCredential, PriorRun priorRun, int round, ReviewRunBinding.Kind kind) {
+            this(reviewId, repo, prId, commit, contextRef, scmCredential, priorRun, round, kind, null);
+        }
+
+        /** The repository agent cap, the default four when the orchestrator sent none. */
+        public int maxRepoAgentsOrDefault() {
+            return maxRepoAgents == null ? ReviewAgents.DEFAULT_MAX_REPO_AGENTS : maxRepoAgents;
+        }
+
+        /** The same command with another agent cap; every other component carried through (the wither rule). */
+        public PrepareHarnessReview withMaxRepoAgents(Integer cap) {
+            return new PrepareHarnessReview(reviewId, repo, prId, commit, contextRef, scmCredential, priorRun, round,
+                    kind, cap);
+        }
+
         public PrepareHarnessReview {
             java.util.Objects.requireNonNull(kind, "A harness review names its kind");
             if (kind == ReviewRunBinding.Kind.FOLLOWUP) {
@@ -491,7 +533,7 @@ public sealed interface ActionCommand {
                     + ", commit=" + commit + ", contextRef=" + contextRef
                     + ", scmCredential=" + ActionCommand.redacted(scmCredential)
                     + ", priorRun=" + (priorRun == null ? "null" : "<" + priorRun.findings().size() + " findings>")
-                    + ", round=" + round + ", kind=" + kind + "]";
+                    + ", round=" + round + ", kind=" + kind + ", maxRepoAgents=" + maxRepoAgents + "]";
         }
     }
 

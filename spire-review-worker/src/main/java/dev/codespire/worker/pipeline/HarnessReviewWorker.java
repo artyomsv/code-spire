@@ -125,7 +125,7 @@ public class HarnessReviewWorker {
                     command.reviewId(), command.commit());
             return;
         }
-        List<ContextItem> context = contextReader.load(command.contextRef());
+        List<ContextItem> context = contextReader.load(command.contextRef(), command.maxRepoAgentsOrDefault());
         HarnessReviewInputs inputs = command.kind() == ReviewRunBinding.Kind.RECONCILE
                 ? HarnessReviewInputFiles.reReview(pr, context, prior(command, clients))
                 : HarnessReviewInputFiles.firstReview(pr, context);

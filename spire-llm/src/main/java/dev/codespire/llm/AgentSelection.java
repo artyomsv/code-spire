@@ -41,7 +41,7 @@ public record AgentSelection(List<AgentPrompt> prompts, Map<String, Boolean> blo
             }
             prompts.add(new AgentPrompt(agent.name(), agent.body()));
             blocking.put(agent.name(), agent.blocking());
-            if (!agent.run().equals("combined") || !agent.model().equals("strong")) {
+            if ("separate".equals(agent.run()) || !"strong".equals(agent.model())) {
                 overrides.add(RuleSelection.code(item.title()) + " asks to run separately or on the cheap model; "
                         + "this repository reviews in Economy, so it ran in the combined call on the review model.");
             }

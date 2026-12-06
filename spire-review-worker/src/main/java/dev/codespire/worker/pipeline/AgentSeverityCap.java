@@ -50,7 +50,12 @@ final class AgentSeverityCap {
         return lowered == 0 ? result : result.withFindings(capped);
     }
 
-    /** The highest severity a finding may keep, or null for a built-in agent's finding. */
+    /**
+     * The highest severity a finding may keep, or null for a built-in agent's finding. The tag is model text, read
+     * whole: a tag with a comma names no one agent, so it is unknown and fails closed to MINOR. A merged finding's comma
+     * list ({@code FindingMerge}) is never capped here: each agent's answer is capped on its own before the merge
+     * (spec §5, "Cap first").
+     */
     static Severity capFor(Finding finding, Map<String, Boolean> agents) {
         String agent = finding.agent() == null ? "" : finding.agent().strip();
         if (RepoAgent.BUILT_IN.contains(agent)) {

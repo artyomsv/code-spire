@@ -51,6 +51,61 @@ class ReviewPromptBuilderAgentsTest {
                 + " with the composed text in this failure (the JUnit XML in the CI test-results artifact).");
     }
 
+    /**
+     * Max repository agents 0 runs no repository agent: the prompt is the no-agent prompt, byte for byte, and each
+     * dropped agent is named (review agents increment 2, Review Focus 2).
+     */
+    @Test
+    void zeroAgentsKeepsThePinnedPrompt() {
+        ContextItem other = new ContextItem(ContextItem.AGENT, ".codespire.d/web.md",
+                "---\nkind: agent\nname: web\n---\nTEST-AGENT check the pages.", null);
+        List<ContextItem> capped = AgentCap.apply(List.of(DB_AGENT, other), 0);
+
+        ReviewPromptBuilder.Built with = ReviewPromptBuilder.build(PR, UnifiedDiffParser.parse(DIFF), capped);
+        ReviewPromptBuilder.Built without = ReviewPromptBuilder.build(PR, UnifiedDiffParser.parse(DIFF), List.of());
+
+        assertEquals(without.prompt().system(), with.prompt().system());
+        assertEquals(without.prompt().user(), with.prompt().user());
+        assertEquals(List.of(
+                "`.codespire.d/db.md` was not run: at most 0 repository agents run in one review.",
+                "`.codespire.d/web.md` was not run: at most 0 repository agents run in one review."),
+                with.ruleNotes());
+    }
+
+    /** The combined call with every agent in it is today's prompt, byte for byte (review agents increment 2). */
+    @Test
+    void buildCombinedWithEveryAgentIsBuildWithAdditions() {
+        ReviewPromptBuilder.ReviewInput input = new ReviewPromptBuilder.ReviewInput(PR, UnifiedDiffParser.parse(DIFF),
+                List.of(DB_AGENT), List.of());
+        dev.codespire.contract.llm.TemplateWithAdditions review = ReviewPromptBuilder.review(null,
+                new dev.codespire.contract.llm.LensAdditions("- TEST-s", "", "", ""));
+        AgentPlan plan = AgentPlan.forApi(dev.codespire.contract.review.ReviewDepth.ECONOMY, input.context());
+
+        ReviewPromptBuilder.Built combined = ReviewPromptBuilder.buildCombined(input, plan,
+                new ReviewPromptBuilder.Setup(review, DiffBudget.Limits.UNKNOWN));
+        ReviewPromptBuilder.Built today = ReviewPromptBuilder.buildWithAdditions(input, review,
+                DiffBudget.Limits.UNKNOWN);
+
+        assertEquals(today.prompt(), combined.prompt());
+        assertEquals(today.ruleNotes(), combined.ruleNotes());
+        assertEquals(today.agents(), combined.agents());
+    }
+
+    /** A Standard combined call keeps the built-ins and leaves out the agent that runs alone. */
+    @Test
+    void buildCombinedLeavesOutASeparateAgent() {
+        ReviewPromptBuilder.ReviewInput input = new ReviewPromptBuilder.ReviewInput(PR, UnifiedDiffParser.parse(DIFF),
+                List.of(DB_AGENT), List.of());
+        AgentPlan plan = AgentPlan.forApi(dev.codespire.contract.review.ReviewDepth.STANDARD, input.context());
+
+        ReviewPromptBuilder.Built combined = ReviewPromptBuilder.buildCombined(input, plan,
+                new ReviewPromptBuilder.Setup(ReviewPromptBuilder.review(null, null), DiffBudget.Limits.UNKNOWN));
+
+        assertEquals(ReviewPromptBuilder.build(PR, UnifiedDiffParser.parse(DIFF), List.of()).prompt(),
+                combined.prompt());
+        assertTrue(combined.agents().isEmpty());
+    }
+
     @Test
     void oneAgentIsInTheSystemMessage() {
         ReviewPromptBuilder.Built built =

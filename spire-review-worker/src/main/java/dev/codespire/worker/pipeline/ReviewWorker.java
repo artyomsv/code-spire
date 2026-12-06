@@ -117,7 +117,7 @@ public class ReviewWorker {
                 return;
             }
             Diff diff = diffSource.fetchDiff(command.repo(), command.prId(), command.commit());
-            List<ContextItem> context = contextReader.load(command.contextRef());
+            List<ContextItem> context = contextReader.load(command.contextRef(), command.agents().maxRepoAgents());
             WorkerLlmProvider.LlmClient client = llm.forCommand(command);
             ReconcileCall.Reconciliation reconciliation =
                     reconcileFirst(command, new ReconcileCall.Sources(clients, diff, client));

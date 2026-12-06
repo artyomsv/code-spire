@@ -53,6 +53,17 @@ class HarnessReviewStartTest extends HarnessReviewStartFixture {
         assertTrue(dispatched.isEmpty(), "the run is dispatched once the worker has prepared it: " + dispatched);
     }
 
+    /** Max repository agents per review rides on the prepare, so the worker caps the agents' input files. */
+    @Test
+    void prepareCarriesTheSetting() {
+        maxRepoAgents = 0;
+
+        start().start(EVENT);
+
+        assertEquals(Integer.valueOf(0), onlyPrepare().maxRepoAgents());
+        assertEquals(0, onlyPrepare().maxRepoAgentsOrDefault());
+    }
+
     /** Step 6 replaces step 5's "a re-review is not a harness run": the prior findings go to the worker to number. */
     @Test
     void aReReviewIsPreparedAsAReconcile() {

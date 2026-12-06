@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import SettingsGeneral from './SettingsGeneral';
 import * as api from '../api';
 import * as diffLimitApi from '../reviewDiffLimitApi';
+import * as maxAgentsApi from '../reviewMaxAgentsApi';
 import { queryWrapper } from '../test/queryWrapper';
 import { INVALID_STORED_MESSAGE } from './ReviewDiffLimitField';
 
@@ -14,6 +15,8 @@ import { INVALID_STORED_MESSAGE } from './ReviewDiffLimitField';
 describe('SettingsGeneral — Review diff limit', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    // Every General read fetches the agent cap too (review agents increment 2).
+    vi.spyOn(maxAgentsApi, 'getReviewMaxAgents').mockResolvedValue({ maxAgents: null });
     vi.spyOn(api, 'getReviewSettings').mockResolvedValue({ maxAttempts: 3, backoffBaseMs: 5000, backoffFactor: 2 });
     vi.spyOn(api, 'getConversationSettings').mockResolvedValue({
       level: 'REPORT_ONLY', turnCap: 4, maxAttempts: 5, backoffBaseMs: 2000, backoffFactor: 2,

@@ -187,7 +187,11 @@ final class HarnessReviewWorkerFixture {
     }
 
     String contextRef(ContextItem item) throws Exception {
-        AssembledContext assembled = new AssembledContext("TEST-ctx", List.of(item), Set.of("GITHUB_ISSUES"), Set.of());
+        return contextRef(List.of(item));
+    }
+
+    String contextRef(List<ContextItem> items) throws Exception {
+        AssembledContext assembled = new AssembledContext("TEST-ctx", items, Set.of("GITHUB_ISSUES"), Set.of());
         return blobs.put(BlobStore.Kind.CONTEXT, REVIEW_ID, new ObjectMapper().writeValueAsBytes(assembled)).key();
     }
 

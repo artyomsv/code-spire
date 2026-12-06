@@ -1,6 +1,7 @@
 package dev.codespire.worker.pipeline;
 
 import dev.codespire.contract.review.ClippedInputs;
+import dev.codespire.contract.review.FailedAgent;
 import dev.codespire.contract.review.ReviewResult;
 
 import java.util.List;
@@ -21,8 +22,31 @@ final class PartialReviewNote {
 
     /** The note for a truncated result, then the rule file notes; empty when there is neither. */
     static String markdown(ReviewResult result) {
-        return partial(result) + ruleNotes(result.ruleNotes()) + inputNotes(result.inputNotes())
-                + unproven(result.unprovenDropped()) + verified(result.verifyDropped());
+        return failedAgents(result.failedAgents()) + partial(result) + ruleNotes(result.ruleNotes())
+                + inputNotes(result.inputNotes()) + unproven(result.unprovenDropped())
+                + verified(result.verifyDropped());
+    }
+
+    /**
+     * The review agents that did not finish (review agents, spec §6), first: their findings are missing, so the review
+     * does not approve. Each name and reason is the worker's text, never the model's; a reason may quote an error, so
+     * it is kept on one line and out of a code span.
+     */
+    static String failedAgents(List<FailedAgent> failed) {
+        if (failed.isEmpty()) {
+            return "";
+        }
+        StringBuilder out = new StringBuilder("> **Not every agent finished:** the findings below are those of the "
+                + "agents that did, and this review does not approve. A Re-run runs every agent again.\n>\n");
+        for (FailedAgent agent : failed) {
+            out.append("> - `").append(oneLine(agent.agent()).replace("`", "'")).append("`: ")
+                    .append(oneLine(agent.reason())).append('\n');
+        }
+        return out.append('\n').toString();
+    }
+
+    private static String oneLine(String text) {
+        return text == null ? "" : text.replace('\r', ' ').replace('\n', ' ');
     }
 
     /**

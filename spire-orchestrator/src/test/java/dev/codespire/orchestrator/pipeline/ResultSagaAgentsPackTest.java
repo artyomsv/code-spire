@@ -1,0 +1,85 @@
+package dev.codespire.orchestrator.pipeline;
+
+import dev.codespire.contract.command.ActionCommand;
+import dev.codespire.contract.command.RecordCommand;
+import dev.codespire.contract.event.IntegrationEvent.ContextAssembled;
+import dev.codespire.contract.review.ReviewAgents;
+import dev.codespire.contract.review.ReviewDepth;
+import dev.codespire.orchestrator.llm.ReviewRuns;
+import dev.codespire.orchestrator.review.run.HarnessReviewStart;
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+
+import static dev.codespire.orchestrator.pipeline.HarnessSagaFakes.COMMIT;
+import static dev.codespire.orchestrator.pipeline.HarnessSagaFakes.PR;
+import static dev.codespire.orchestrator.pipeline.HarnessSagaFakes.REVIEW_ID;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+
+/**
+ * The GenerateReview a ContextAssembled sends carries Max repository agents per review (Settings → General) and the
+ * review's current run; the depth stays Economy until separate runs are built (review agents increment 2). A plain
+ * unit test with the hand-written fakes of {@link HarnessSagaFakes}.
+ */
+class ResultSagaAgentsPackTest {
+
+    private static final ContextAssembled CONTEXT =
+            new ContextAssembled(REVIEW_ID, PR, COMMIT, "TEST-context-ref", Set.of(), Set.of());
+
+    private final HarnessSagaProjection projection = new HarnessSagaProjection();
+    private final List<ActionCommand> emitted = new ArrayList<>();
+    private final List<RecordCommand> recorded = new ArrayList<>();
+    private final List<String> timelineLines = new ArrayList<>();
+
+    @Test
+    void generateReviewCarriesTheSetting() {
+        saga(1, 2).on(CONTEXT);
+
+        ActionCommand.GenerateReview generate = assertInstanceOf(ActionCommand.GenerateReview.class, emitted.getLast());
+        assertEquals(new ReviewAgents(1, ReviewDepth.ECONOMY, 2), generate.agents());
+    }
+
+    @Test
+    void generateReviewCarriesTheCurrentRun() {
+        saga(3, 2).on(CONTEXT);
+
+        ActionCommand.GenerateReview generate = assertInstanceOf(ActionCommand.GenerateReview.class, emitted.getLast());
+        assertEquals(new ReviewAgents(3, ReviewDepth.ECONOMY, 2), generate.agents());
+    }
+
+    private ResultSaga saga(int run, int maxAgents) {
+        ResultSaga saga = new ResultSaga();
+        saga.harnessStart = new HarnessReviewStart() {
+            @Override
+            public Decision start(ContextAssembled event) {
+                return new NotHarness();
+            }
+        };
+        saga.findings = HarnessSagaFakes.SILENT_FINDINGS;
+        saga.preferenceFilter = HarnessSagaFakes.NO_PREFERENCES;
+        saga.lifecycle = HarnessSagaFakes.lifecycle(recorded);
+        saga.commands = HarnessSagaFakes.commands(emitted);
+        saga.timeline = HarnessSagaFakes.timeline(timelineLines);
+        saga.threads = HarnessSagaFakes.silentThreads();
+        saga.projection = projection;
+        HarnessSagaFakes.wireRepository(saga);
+        HarnessSagaFakes.wireCalls(saga);
+        saga.maxAgents = SagaRepositoryFakes.maxAgents(maxAgents);
+        saga.runs = new ReviewRuns() {
+            @Override
+            public int currentRun(String reviewId) {
+                return run;
+            }
+
+            // Overridden too: the real one opens a connection (the saga test fake gotcha).
+            @Override
+            public int roundOrUnknown(String reviewId) {
+                return run;
+            }
+        };
+        return saga;
+    }
+}
