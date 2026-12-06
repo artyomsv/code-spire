@@ -123,7 +123,7 @@ public class AgentReviewWorker {
             results.emit(stored(command, already.postedRef()));
             return;
         }
-        if (false) {
+        if (command.notAfter() != null && Instant.now(clock).isAfter(command.notAfter().minusSeconds(timeoutSeconds))) {
             // Left NULL, so nothing is stored: the orchestrator's deadline is about to pass for this entry anyway.
             results.emit(failure(command, new Failure(EXPIRED, null, false)));
             return;
