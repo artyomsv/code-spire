@@ -125,7 +125,7 @@ public class AgentCallStore {
                 SELECT c.agent, c.attempt FROM review_agent_call c JOIN review_agent_fanout f
                     ON f.review_id = c.review_id AND f.commit_sha = c.commit_sha AND f.run = c.run
                  WHERE c.review_id = ? AND c.commit_sha = ? AND c.run = ? AND c.state = 'OUTSTANDING'
-                   AND c.dispatched_at IS NOT NULL AND COALESCE(c.resent_at, c.dispatched_at) <= ? AND f.deadline_at <= ?
+                   AND c.dispatched_at IS NOT NULL AND c.resent_at IS NULL AND c.dispatched_at <= ? AND f.deadline_at <= ?
                  ORDER BY c.agent
                 """, ps -> {
             bindKey(ps, key, 1);
@@ -161,7 +161,7 @@ public class AgentCallStore {
                   FROM review_agent_fanout f
                  WHERE f.review_id = c.review_id AND f.commit_sha = c.commit_sha AND f.run = c.run
                    AND c.review_id = ? AND c.commit_sha = ? AND c.run = ? AND c.state = 'OUTSTANDING' AND f.deadline_at <= ?
-                   AND (c.dispatched_at IS NULL OR COALESCE(c.resent_at, c.dispatched_at) <= ? OR f.deadline_at <= ?)
+                   AND (c.dispatched_at IS NULL OR COALESCE(c.resent_at, c.dispatched_at) <= ? + interval '1 hour' OR f.deadline_at <= ?)
                 """, ps -> {
             ps.setString(1, reason);
             bindKey(ps, key, 2);
