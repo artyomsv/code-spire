@@ -134,6 +134,19 @@ class HarnessRulesTest {
                 fx.last(HarnessReviewGenerated.class).result().findings().stream().map(Finding::severity).toList());
     }
 
+    /** A comma tag from the agent fails closed on the harness path (review of PR #501, security/H-1). */
+    @Test
+    void aCommaTagFailsClosedOnTheHarnessPath() throws Exception {
+        fx.worker.prepare(prepareReview(fx.contextRef(new ContextItem(ContextItem.AGENT, ".codespire.d/db.md",
+                "---\nkind: agent\nname: db\nblocking: true\n---\nTEST-AGENT check the migrations.", null))));
+
+        fx.worker.finish(finish(ReviewRunBinding.Kind.REVIEW, answer(tagged("BLOCKER", "security,ok-agent") + ","
+                + tagged("BLOCKER", "unknown,db"), "")));
+
+        assertEquals(List.of(Severity.MINOR, Severity.MINOR),
+                fx.last(HarnessReviewGenerated.class).result().findings().stream().map(Finding::severity).toList());
+    }
+
     /** With no repository agent sent, an untagged finding keeps its severity, as before agents existed. */
     @Test
     void aRoundWithNoAgentsCapsNothingAsAnAgents() {

@@ -78,6 +78,21 @@ class ReviewClippingRulesTest {
                 result.findings().stream().map(Finding::severity).toList());
     }
 
+    /** A comma tag from the model fails closed on the API path (review of PR #501, security/H-1). */
+    @Test
+    void aCommaTagFailsClosedOnTheApiPath() {
+        ReviewPromptBuilder.Built built = new ReviewPromptBuilder.Built(new Prompt("s", "u"), List.of(), Set.of(),
+                PromptSize.WITHIN_DEFAULT, new ReviewPromptBuilder.Rules(List.of(), Set.of(),
+                java.util.Map.of("db", true, "ok-agent", false)));
+        List<Finding> tagged = java.util.stream.Stream.of("security,ok-agent", "unknown,db")
+                .map(tag -> rule(null).withCategory(FindingCategory.CORRECTNESS).withAgent(tag)).toList();
+
+        ReviewResult result = ReviewClipping.apply(new ReviewResult(tagged, "TEST", ModelUsage.of("m", 1, 1)), built, null);
+
+        assertEquals(List.of(Severity.MINOR, Severity.MINOR),
+                result.findings().stream().map(Finding::severity).toList());
+    }
+
     private static Finding rule(String file) {
         return new Finding("src/A.java", new LineRange(3, 3), Severity.BLOCKER, FindingCategory.RULES, "TEST", null,
                 file, "TEST scenario");

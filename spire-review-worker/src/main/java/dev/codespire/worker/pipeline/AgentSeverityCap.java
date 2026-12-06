@@ -51,25 +51,13 @@ final class AgentSeverityCap {
     }
 
     /**
-     * The highest severity a finding may keep, or null for a built-in agent's finding. A merged finding's tag names
-     * every agent that found it, comma-separated ({@code FindingMerge}); it takes the highest cap among them, so a
-     * built-in name among them means no cap.
+     * The highest severity a finding may keep, or null for a built-in agent's finding. The tag is model text, read
+     * whole: a tag with a comma names no one agent, so it is unknown and fails closed to MINOR. A merged finding's comma
+     * list ({@code FindingMerge}) is never capped here: each agent's answer is capped on its own before the merge
+     * (spec §5, "Cap first").
      */
     static Severity capFor(Finding finding, Map<String, Boolean> agents) {
-        String tag = finding.agent() == null ? "" : finding.agent();
-        Severity highest = Severity.MINOR;
-        for (String name : tag.split(",", -1)) {
-            Severity cap = capForName(name.strip(), agents);
-            if (cap == null) {
-                return null;
-            }
-            highest = cap.ordinal() < highest.ordinal() ? cap : highest;
-        }
-        return highest;
-    }
-
-    /** One agent name's cap: none for a built-in, MAJOR for a blocking repository agent, else MINOR. */
-    private static Severity capForName(String agent, Map<String, Boolean> agents) {
+        String agent = finding.agent() == null ? "" : finding.agent().strip();
         if (RepoAgent.BUILT_IN.contains(agent)) {
             return null;
         }

@@ -74,14 +74,15 @@ class AgentSeverityCapTest {
     }
 
     /**
-     * A merged finding's tag names every agent that found it (review agents increment 2): the highest cap among them
-     * applies, never the fail-closed MINOR of an unknown tag.
+     * A model's tag is read whole (review of PR #501, security/H-1): a comma list names no one agent, so it fails
+     * closed to MINOR even when it holds a built-in or a blocking agent's name. Only the merge writes such lists, after
+     * each answer was capped on its own.
      */
     @Test
-    void aMergedTagTakesTheHighestCap() {
-        assertEquals(Severity.BLOCKER, capped("security,migrations", Map.of("migrations", false)));
-        assertEquals(Severity.MAJOR, capped("db,migrations", Map.of("db", true, "migrations", false)));
-        assertEquals(Severity.MINOR, capped("docs,migrations", Map.of("docs", false, "migrations", false)));
+    void aRawCommaTagFailsClosed() {
+        assertEquals(Severity.MINOR, capped("security,ok-agent", Map.of("ok-agent", false)));
+        assertEquals(Severity.MINOR, capped("unknown,db", Map.of("db", true)));
+        assertEquals(Severity.MINOR, capped("db,security", Map.of("db", true)));
     }
 
     @Test
