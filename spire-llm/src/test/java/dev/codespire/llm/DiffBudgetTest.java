@@ -199,4 +199,18 @@ class DiffBudgetTest {
         }
         return "x".repeat(length);
     }
+
+    /** A separate agent's tail is sent too, so it takes room from the diff (review agents increment 2). */
+    @Test
+    void anAgentsTailTakesRoomFromTheDiff() {
+        TemplateWithAdditions review = new TemplateWithAdditions(
+                dev.codespire.contract.llm.PromptCatalog.defaultTemplate(PromptKind.REVIEW), LensAdditions.NONE);
+        DiffBudget.Limits limits = new DiffBudget.Limits(60_000, null);
+        Map<String, String> values = new HashMap<>();
+
+        int shortTail = DiffBudget.forAgent(review, values, "TEST tail", limits);
+        int longTail = DiffBudget.forAgent(review, values, "TEST tail ".repeat(4_000), limits);
+
+        assertTrue(longTail < shortTail, shortTail + " then " + longTail);
+    }
 }

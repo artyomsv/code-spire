@@ -1,5 +1,6 @@
 package dev.codespire.llm;
 
+import dev.codespire.contract.llm.AgentPrompts;
 import dev.codespire.contract.review.ContextItem;
 import dev.codespire.contract.review.RepoAgent;
 import dev.codespire.contract.review.ReviewDepth;
@@ -32,7 +33,7 @@ public record AgentPlan(List<String> combinedBuiltIns, List<String> combinedRepo
                         List<String> notes) {
 
     /** The built-in agents, in the order they run and are listed. */
-    public static final List<String> BUILT_IN_ORDER = List.of("security", "correctness", "rules", "tests");
+    public static final List<String> BUILT_IN_ORDER = AgentPrompts.BUILT_IN_ORDER;
 
     /** Said once when a harness repository asked for something only the API path gives yet. */
     static final String HARNESS_NOTE = "This repository reviews on a harness, where separate runs are not built yet; "

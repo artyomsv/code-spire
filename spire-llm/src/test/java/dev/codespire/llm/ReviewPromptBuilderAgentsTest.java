@@ -76,6 +76,40 @@ TEST-AGENT check the pages.", null);
                 with.ruleNotes());
     }
 
+    /** The combined call with every agent in it is today's prompt, byte for byte (review agents increment 2). */
+    @Test
+    void buildCombinedWithEveryAgentIsBuildWithAdditions() {
+        ReviewPromptBuilder.ReviewInput input = new ReviewPromptBuilder.ReviewInput(PR, UnifiedDiffParser.parse(DIFF),
+                List.of(DB_AGENT), List.of());
+        dev.codespire.contract.llm.TemplateWithAdditions review = ReviewPromptBuilder.review(null,
+                new dev.codespire.contract.llm.LensAdditions("- TEST-s", "", "", ""));
+        AgentPlan plan = AgentPlan.of(dev.codespire.contract.review.ReviewDepth.ECONOMY, false, input.context());
+
+        ReviewPromptBuilder.Built combined = ReviewPromptBuilder.buildCombined(input, plan,
+                new ReviewPromptBuilder.Setup(review, DiffBudget.Limits.UNKNOWN));
+        ReviewPromptBuilder.Built today = ReviewPromptBuilder.buildWithAdditions(input, review,
+                DiffBudget.Limits.UNKNOWN);
+
+        assertEquals(today.prompt(), combined.prompt());
+        assertEquals(today.ruleNotes(), combined.ruleNotes());
+        assertEquals(today.agents(), combined.agents());
+    }
+
+    /** A Standard combined call keeps the built-ins and leaves out the agent that runs alone. */
+    @Test
+    void buildCombinedLeavesOutASeparateAgent() {
+        ReviewPromptBuilder.ReviewInput input = new ReviewPromptBuilder.ReviewInput(PR, UnifiedDiffParser.parse(DIFF),
+                List.of(DB_AGENT), List.of());
+        AgentPlan plan = AgentPlan.of(dev.codespire.contract.review.ReviewDepth.STANDARD, false, input.context());
+
+        ReviewPromptBuilder.Built combined = ReviewPromptBuilder.buildCombined(input, plan,
+                new ReviewPromptBuilder.Setup(ReviewPromptBuilder.review(null, null), DiffBudget.Limits.UNKNOWN));
+
+        assertEquals(ReviewPromptBuilder.build(PR, UnifiedDiffParser.parse(DIFF), List.of()).prompt(),
+                combined.prompt());
+        assertTrue(combined.agents().isEmpty());
+    }
+
     @Test
     void oneAgentIsInTheSystemMessage() {
         ReviewPromptBuilder.Built built =

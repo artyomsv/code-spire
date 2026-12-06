@@ -8,6 +8,7 @@ import dev.codespire.contract.llm.PromptTemplate;
 import dev.codespire.contract.llm.TemplateWithAdditions;
 import dev.codespire.contract.review.ContextItem;
 import dev.codespire.contract.review.PriorFinding;
+import dev.codespire.contract.review.RepoAgent;
 import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.scm.PullRequest;
 import dev.codespire.contract.scm.FilePatch;
@@ -37,6 +38,13 @@ public final class ReviewPromptBuilder {
      */
     public record ReviewInput(PullRequest pr, List<FilePatch> patches, List<ContextItem> context,
                               List<PriorFinding> alreadyReported) {
+    }
+
+    /**
+     * How a review prompt is rendered: the REVIEW template with the repository's lens additions, and the model's
+     * limits the diff is sized to.
+     */
+    public record Setup(TemplateWithAdditions review, DiffBudget.Limits limits) {
     }
 
     /**
@@ -161,13 +169,7 @@ public final class ReviewPromptBuilder {
         values.put(DiffBudget.DIFF, selection.text());
         PromptRenderer.Rendered rendered = PromptRenderer.render(withAgents, values,
                 InputBudgets.withDiff(background, budget));
-        Set<String> clipped = new LinkedHashSet<>(rendered.clippedVariables());
-        if (!selection.omittedFiles().isEmpty()) {
-            clipped.add(DiffBudget.DIFF);
-        }
-        if (rules.cut()) {
-            clipped.add(ReviewResult.RULES_INPUT);
-        }
+        Set<String> clipped = clippedInputs(rendered, selection, rules);
         return new Built(rendered.prompt(), selection.omittedFiles(), clipped,
                 DiffBudget.sizeOf(selection.text(), budget, PromptKind.REVIEW),
                 new Rules(concat(rules.notes(), agents.notes()),
@@ -175,8 +177,40 @@ public final class ReviewPromptBuilder {
                 inputNotes(input.context()));
     }
 
+    /**
+     * The combined call of a review whose other agents run separately (review agents, increment 2): today's prompt
+     * with the lenses limited to {@link AgentPlan#combinedBuiltIns()} and the repository agents to
+     * {@link AgentPlan#combinedRepoAgents()}. With every agent in the combined group it is
+     * {@link #buildWithAdditions}, byte for byte.
+     */
+    public static Built buildCombined(ReviewInput input, AgentPlan plan, Setup setup) {
+        List<ContextItem> context = input.context().stream()
+                .filter(item -> !ContextItem.AGENT.equals(item.kind()) || inCombinedGroup(item, plan)).toList();
+        TemplateWithAdditions review = setup.review().withLenses(Set.copyOf(plan.combinedBuiltIns()));
+        return buildWithAdditions(new ReviewInput(input.pr(), input.patches(), context, input.alreadyReported()),
+                review, setup.limits());
+    }
+
+    /** An agent item the combined group runs; one that cannot be read is left for {@link AgentSelection} to skip. */
+    private static boolean inCombinedGroup(ContextItem item, AgentPlan plan) {
+        RepoAgent agent = RepoAgent.parse(item.title(), item.body());
+        return agent.malformed() != null || plan.combinedRepoAgents().contains(agent.name());
+    }
+
+    /** The inputs cut to fit: the renderer's clipped variables, the diff when a file was left out, the rules if cut. */
+    static Set<String> clippedInputs(PromptRenderer.Rendered rendered, DiffSelection selection, RuleSelection rules) {
+        Set<String> clipped = new LinkedHashSet<>(rendered.clippedVariables());
+        if (!selection.omittedFiles().isEmpty()) {
+            clipped.add(DiffBudget.DIFF);
+        }
+        if (rules.cut()) {
+            clipped.add(ReviewResult.RULES_INPUT);
+        }
+        return clipped;
+    }
+
     /** The pull request's text, the context, the code context and the prior findings, before rules and diff. */
-    private static Map<String, String> backgroundValues(ReviewInput input) {
+    static Map<String, String> backgroundValues(ReviewInput input) {
         PullRequest pr = input.pr();
         Map<String, String> values = new HashMap<>();
         values.put("pr_title", pr.title() == null ? "" : pr.title());
