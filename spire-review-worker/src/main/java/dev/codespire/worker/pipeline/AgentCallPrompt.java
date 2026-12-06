@@ -30,10 +30,7 @@ final class AgentCallPrompt {
         if (command.agent() == null) {
             return ReviewPromptBuilder.buildCombined(basis.input(), basis.plan(), setup);
         }
-        List<String> separate = basis.plan().separate();
-        List<ReviewPromptBuilder.Built> all = AgentReviewPrompt.buildAll(basis.input(),
-                separate.stream().map(name -> reviewer(name, basis.input().context())).toList(), setup);
-        return all.get(separate.indexOf(command.agent()));
+        return AgentReviewPrompt.build(basis.input(), reviewer(command.agent(), basis.input().context()), setup);
     }
 
     /** A built-in agent by name, or the repository agent of that name in the capped context the plan was made from. */
