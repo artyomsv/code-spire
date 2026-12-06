@@ -84,11 +84,7 @@ class HarnessReviewWorkerPrepareTest {
 
     private static ContextItem agentItem(String name) {
         return new ContextItem(ContextItem.AGENT, ".codespire.d/" + name + ".md",
-                "---
-kind: agent
-name: " + name + "
----
-TEST check " + name + ".", null);
+                "---\nkind: agent\nname: " + name + "\n---\nTEST check " + name + ".", null);
     }
 
     @Test

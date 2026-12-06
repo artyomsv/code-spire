@@ -58,11 +58,7 @@ class ReviewPromptBuilderAgentsTest {
     @Test
     void zeroAgentsKeepsThePinnedPrompt() {
         ContextItem other = new ContextItem(ContextItem.AGENT, ".codespire.d/web.md",
-                "---
-kind: agent
-name: web
----
-TEST-AGENT check the pages.", null);
+                "---\nkind: agent\nname: web\n---\nTEST-AGENT check the pages.", null);
         List<ContextItem> capped = AgentCap.apply(List.of(DB_AGENT, other), 0);
 
         ReviewPromptBuilder.Built with = ReviewPromptBuilder.build(PR, UnifiedDiffParser.parse(DIFF), capped);
