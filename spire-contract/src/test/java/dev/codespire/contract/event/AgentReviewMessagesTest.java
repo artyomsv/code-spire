@@ -58,7 +58,7 @@ class AgentReviewMessagesTest {
     void theCommandsRoundTrip() throws Exception {
         GenerateAgentReview agent = new GenerateAgentReview(REVIEW_ID, REPO, 7L, "TEST-sha", 2, "migrations", 1,
                 "TEST-context", new ReviewAgents(2, ReviewDepth.STANDARD, 4), null, null, null, null,
-                Instant.parse("1970-01-01T01:00:00Z"), "TEST-scm", "TEST-llm");
+                Instant.parse("1970-01-01T01:00:00Z"), "TEST-scm", "TEST-llm", false);
         MergeFindings merge = new MergeFindings(REVIEW_ID, REPO, 7L, "TEST-sha", 2, List.of("", "security"),
                 List.of(new FailedAgent("tests", "no answer before the deadline")), null, null, "TEST-scm");
 
@@ -68,6 +68,25 @@ class AgentReviewMessagesTest {
         assertEquals(agent, agentBack);
         assertEquals(merge, mergeBack);
         assertTrue(agent.verdicts().isEmpty(), "null verdicts are none");
+    }
+
+    /** Review of PR #502, H-1: a command from before the field reads as a paid one; a replay carries no credential. */
+    @Test
+    void replayOnlyIsAbsentAsFalseAndCarriesNoCredential() throws Exception {
+        GenerateAgentReview agent = new GenerateAgentReview(REVIEW_ID, REPO, 7L, "TEST-sha", 2, "migrations", 1,
+                "TEST-context", new ReviewAgents(2, ReviewDepth.STANDARD, 4), null, null, null, null,
+                Instant.parse("1970-01-01T01:00:00Z"), "TEST-scm", "TEST-llm", false);
+        String older = MAPPER.writeValueAsString(agent).replace(",\"replayOnly\":false", "");
+
+        GenerateAgentReview back = (GenerateAgentReview) MAPPER.readValue(older, ActionCommand.class);
+        GenerateAgentReview replay = agent.toReplay();
+
+        assertTrue(!older.contains("replayOnly") && !back.replayOnly(), "absent is a paid command, as before");
+        assertTrue(replay.replayOnly());
+        assertNull(replay.scmCredential());
+        assertNull(replay.llmCredential());
+        assertEquals(agent.attempt(), replay.attempt());
+        assertEquals(replay, MAPPER.readValue(MAPPER.writeValueAsString(replay), ActionCommand.class));
     }
 
     @Test

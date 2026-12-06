@@ -61,6 +61,7 @@ public class AgentResults {
 
     @Inject AgentFanOutStore fanOut;
     @Inject AgentCallStore calls;
+    @Inject AgentRecovery recovery;
     @Inject AgentReviewEmitter agentCommands;
     @Inject CommandsEmitter commands;
     /** Fails a review whose agents did not finish; a CDI cycle with client proxies on both sides, as harness results are. */
@@ -168,9 +169,8 @@ public class AgentResults {
     }
 
     /**
-     * The sweep's pass over one fan-out at {@code now}; the caller holds the round lock. A fan-out of a run that is no
-     * longer current is closed; otherwise every entry still outstanding at the deadline fails, due retries are sent, and
-     * the merge is sent when everything settled or its lease passed.
+     * The sweep's pass over one fan-out at {@code now}, under the round lock: a run no longer current is closed; else
+     * stored answers are recovered first (no gate), then silent entries fail, due retries go and the merge is sent.
      */
     void sweep(FanOutKey key, Instant now) {
         if (!current(key, "AgentFanOutSweep")) {
@@ -178,6 +178,7 @@ public class AgentResults {
             return;
         }
         AgentFanOut.Silence silence = new AgentFanOut.Silence(now, java.time.Duration.ofSeconds(claimLeaseSeconds));
+        fanOut.held(key).ifPresent(held -> recovery.replayStored(held, silence));
         calls.failPastDeadline(key, silence, DEADLINE_FAILURE);
         dispatchDue(key, now);
         resendSilent(key, silence);
@@ -185,8 +186,8 @@ public class AgentResults {
     }
 
     /**
-     * Sends again, near the deadline and then once per claim lease, every entry sent but never answered: a worker that
-     * stored its answer and died before announcing it replays it, charged under its own ref and applied once.
+     * Sends again, through the spend gate, every entry sent but never answered near (not past) the deadline: a stored
+     * answer is replayed, charged under its own ref and applied once. Past the deadline {@link AgentRecovery} does it.
      */
     void resendSilent(FanOutKey key, AgentFanOut.Silence silence) {
         Optional<Held> held = fanOut.held(key);
@@ -241,7 +242,7 @@ public class AgentResults {
         return new GenerateAgentReview(key.reviewId(), repo, held.prId(), key.commit(), key.run(),
                 AgentFanOut.wire(entry.agent()), entry.attempt(), held.contextRef(), held.agents(),
                 projection.priorRunFor(key.reviewId()).orElse(null), held.verdicts(), prompts.review(),
-                prompts.lensAdditions(), held.deadline(), dispatch.scmCredential(), dispatch.llmCredential());
+                prompts.lensAdditions(), held.deadline(), dispatch.scmCredential(), dispatch.llmCredential(), false);
     }
 
     /**

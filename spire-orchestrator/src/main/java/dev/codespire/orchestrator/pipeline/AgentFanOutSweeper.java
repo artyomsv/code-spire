@@ -10,8 +10,8 @@ import org.jboss.logging.Logger;
 import java.time.Instant;
 
 /**
- * Finishes a review's separate agents when they do not (review agents, increment 2, Decision 3): an agent with no answer
- * by the deadline fails, a retryable failure is sent its second time once due, a {@code MergeFindings} whose lease
+ * Finishes a review's separate agents when they do not (review agents, increment 2, Decision 3): a stored answer whose
+ * event was lost is replayed, an agent with no answer after the deadline and its replay fails, a retryable failure is sent its second time once due, a {@code MergeFindings} whose lease
  * passed is sent again, and the fan-out of a run that is no longer current is closed. Each fan-out is swept under its
  * review's round lock, as the verify sweep posts, so it never interleaves with an answer or a Re-run.
  */

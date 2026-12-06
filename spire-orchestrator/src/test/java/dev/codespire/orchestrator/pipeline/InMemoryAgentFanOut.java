@@ -29,6 +29,7 @@ class InMemoryAgentFanOut extends AgentFanOutStore {
         int attempt = 1;
         Instant dispatchedAt;
         Instant resentAt;
+        Instant replayedAt;
 
         Instant lastSent() {
             return resentAt != null ? resentAt : dispatchedAt;
@@ -74,7 +75,8 @@ class InMemoryAgentFanOut extends AgentFanOutStore {
         public List<Entry> silent(FanOutKey key, AgentFanOut.Silence silence) {
             List<Entry> entries = new ArrayList<>();
             Row row = rows.get(key);
-            if (row != null && !row.held.deadline().isAfter(silence.resendWindow())) {
+            if (row != null && !row.held.deadline().isAfter(silence.resendWindow())
+                    && row.held.deadline().isAfter(silence.now())) {
                 row.calls.forEach((agent, call) -> {
                     if ("OUTSTANDING".equals(call.state) && call.dispatchedAt != null
                             && !call.lastSent().isAfter(silence.resendSince())) {
@@ -83,6 +85,25 @@ class InMemoryAgentFanOut extends AgentFanOutStore {
                 });
             }
             return entries;
+        }
+
+        @Override
+        public List<Entry> unreplayed(FanOutKey key, AgentFanOut.Silence silence) {
+            List<Entry> entries = new ArrayList<>();
+            Row row = rows.get(key);
+            if (row != null && !row.held.deadline().isAfter(silence.replayFrom())) {
+                row.calls.forEach((agent, call) -> {
+                    if ("OUTSTANDING".equals(call.state) && call.dispatchedAt != null && call.replayedAt == null) {
+                        entries.add(new Entry(agent, call.attempt));
+                    }
+                });
+            }
+            return entries;
+        }
+
+        @Override
+        public void markReplayed(FanOutKey key, String agent, Instant at) {
+            outstanding(key, agent).ifPresent(call -> call.replayedAt = at);
         }
 
         @Override
@@ -121,6 +142,7 @@ class InMemoryAgentFanOut extends AgentFanOutStore {
                 call.attempt++;
                 call.dispatchedAt = null;
                 call.resentAt = null;
+                call.replayedAt = null;
                 call.retryAt = retryAt;
                 return Recorded.RETRYING;
             }
@@ -138,8 +160,9 @@ class InMemoryAgentFanOut extends AgentFanOutStore {
             boolean pastCeiling = !row.held.deadline().isAfter(silence.ceilingDeadline());
             int failed = 0;
             for (Call call : row.calls.values()) {
-                if ("OUTSTANDING".equals(call.state) && (call.dispatchedAt == null || pastCeiling
-                        || !call.lastSent().isAfter(silence.quietSince()))) {
+                boolean replayUnanswered = call.replayedAt != null && !call.replayedAt.isAfter(silence.replayAnsweredBy());
+                if ("OUTSTANDING".equals(call.state) && (call.dispatchedAt == null || replayUnanswered
+                        || (call.replayedAt == null && pastCeiling))) {
                     call.state = "FAILED";
                     call.failure = reason;
                     failed++;

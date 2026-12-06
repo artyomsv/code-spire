@@ -115,12 +115,15 @@ public class AgentReviewWorker {
     }
 
     /**
-     * Claims the agent's slot under a lease, then runs {@code claimed} (the lane acks its record there), then answers.
-     * The lane is unordered, so a second delivery of one command can arrive while the first call runs: it finds the
-     * lease live and makes no call (the first answers; if it dies, the lease ends and the orchestrator's retry or
-     * deadline recovers). A claim already posted re-emits the stored answer without paying.
+     * Claims the agent's slot under a lease, runs {@code claimed} (the lane acks there), then answers. A second delivery
+     * during the call finds the lease live and makes no call; a claim already posted re-emits its answer without paying.
      */
     public void generate(GenerateAgentReview command, Runnable claimed) {
+        if (command.replayOnly()) {
+            claimed.run();
+            replay(command);
+            return;
+        }
         CommentIdempotencyStore.Slot slot = new CommentIdempotencyStore.Slot(command.reviewId(), command.commit(),
                 keyOf(command.agent(), command.run()));
         CommentIdempotencyStore.Leased claim = idempotency.claimLeased(slot, lease());
@@ -138,6 +141,17 @@ public class AgentReviewWorker {
                 }
             }
         }
+    }
+
+    /** A replay-only command (review of PR #502, H-1): announces a stored answer, else nothing; never claims or calls. */
+    private void replay(GenerateAgentReview command) {
+        String payload = idempotency.postedFor(command.reviewId(), command.commit())
+                .get(keyOf(command.agent(), command.run()));
+        if (payload == null) {
+            LOG.infof("Replay of %s for %s: nothing is stored yet", label(command.agent()), command.reviewId());
+            return;
+        }
+        results.emit(stored(command, payload));
     }
 
     /** How long a claim excludes another delivery: one call, plus the fetches and the store around it. */
@@ -158,8 +172,7 @@ public class AgentReviewWorker {
         } catch (RuntimeException e) {
             answered = failed(command, e);
         }
-        // Outside the guard: once the answer is stored, a lost emit is replayed from the claim when the orchestrator sends
-        // the command again (review of PR #502, H-1), never announced as a failure.
+        // Outside the guard: a lost emit of a stored answer is replayed later (PR #502, H-1), never announced as a failure.
         if (answered != null) {
             results.emit(answered);
         }

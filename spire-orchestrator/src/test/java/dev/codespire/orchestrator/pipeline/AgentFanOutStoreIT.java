@@ -98,9 +98,9 @@ class AgentFanOutStoreIT {
 
     private static final Duration LEASE = Duration.ofSeconds(900);
 
-    /** Review of PR #502, H-1: a dispatched, silent entry is offered near the deadline, and again after each lease. */
+    /** Review of PR #502, H-1: a dispatched, silent entry is offered a paid re-send near the deadline, never past it. */
     @Test
-    void aSilentEntryIsOfferedAgainAfterEachLease() throws SQLException {
+    void aSilentEntryIsOfferedAPaidResendOnlyBeforeTheDeadline() throws SQLException {
         String reviewId = review();
         FanOutKey key = key(reviewId);
         Instant deadline = Instant.now().plusSeconds(3600);
@@ -112,39 +112,54 @@ class AgentFanOutStoreIT {
                 "only the dispatched entry; the others were never sent");
         calls.markResent(key, "security", deadline.minusSeconds(120));
         assertEquals(List.of(), silentAt(key, deadline.minusSeconds(100)), "not again within that send's lease");
-        assertEquals(List.of("security"), silentAt(key, deadline.plusSeconds(780)),
-                "a send a live claim swallowed does not end recovery: the next lease brings another");
+        assertEquals(List.of(), silentAt(key, deadline.plusSeconds(780)),
+                "that send's lease passed, but past the deadline only the replay recovers it");
     }
 
-    /** Review of PR #502, H-1: an entry whose call may still answer outlives the deadline, up to its lease and grace. */
+    /**
+     * Review of PR #502, H-1: a sent entry is not failed for silence until it was replayed, a lease past the deadline,
+     * and that replay had a lease to be answered; it is replayed once per attempt.
+     */
     @Test
-    void aSentEntryOutlivesTheDeadlineUntilItsLeasePassed() throws SQLException {
+    void aSentEntryFailsOnlyALeaseAfterItsReplay() throws SQLException {
         String reviewId = review();
         FanOutKey key = key(reviewId);
         Instant deadline = Instant.now();
         store.open(planned(reviewId, List.of()), AgentFailurePolicy.POST_WHAT_FINISHED, deadline);
         calls.markDispatched(key, "security", deadline.minusSeconds(100));
 
-        assertEquals(2, calls.failPastDeadline(key, new AgentFanOut.Silence(deadline, LEASE), AgentResults.DEADLINE_FAILURE),
-                "the two never sent fail at the deadline; security's call may still answer");
-        assertEquals(0, calls.failPastDeadline(key, new AgentFanOut.Silence(deadline.plusSeconds(919), LEASE), "x"));
-        assertEquals(1, calls.failPastDeadline(key, new AgentFanOut.Silence(deadline.plusSeconds(920), LEASE),
-                AgentResults.DEADLINE_FAILURE), "its lease and grace passed");
+        assertEquals(2, failAt(key, deadline), "the two never sent fail at the deadline");
+        assertEquals(0, failAt(key, deadline.plusSeconds(1800)), "not replayed: a stored answer may still come back");
+        assertEquals(List.of(), unreplayedAt(key, deadline.plusSeconds(899)), "a call may still store its answer");
+        assertEquals(List.of("security"), unreplayedAt(key, deadline.plusSeconds(900)));
+        calls.markReplayed(key, "security", deadline.plusSeconds(900));
+        assertEquals(List.of(), unreplayedAt(key, deadline.plusSeconds(1000)), "replayed once");
+        assertEquals(0, failAt(key, deadline.plusSeconds(1799)));
+        assertEquals(1, failAt(key, deadline.plusSeconds(1800)), "its replay had a lease to be answered");
     }
 
-    /** Review of PR #502, H-1: re-sends never keep an entry alive past the ceiling. */
+    /** Review of PR #502, H-1: an entry whose replay could never be sent fails at the ceiling; a replayed one waits. */
     @Test
-    void theCeilingFailsAnEntryWhateverItsSends() throws SQLException {
+    void theCeilingFailsOnlyAnEntryNeverReplayed() throws SQLException {
         String reviewId = review();
         FanOutKey key = key(reviewId);
         Instant deadline = Instant.now();
         store.open(planned(reviewId, List.of()), AgentFailurePolicy.POST_WHAT_FINISHED, deadline);
-        calls.markDispatched(key, "security", deadline);
-        calls.markResent(key, "security", deadline.plusSeconds(2600));
-        calls.failPastDeadline(key, new AgentFanOut.Silence(deadline, LEASE), AgentResults.DEADLINE_FAILURE); // never sent
+        calls.markDispatched(key, "security", deadline.minusSeconds(100));
+        calls.markDispatched(key, "tests", deadline.minusSeconds(100));
+        calls.markReplayed(key, "tests", deadline.plusSeconds(2700)); // the first sweep back, just before the failure
 
-        assertEquals(1, calls.failPastDeadline(key, new AgentFanOut.Silence(deadline.plusSeconds(2700), LEASE),
-                AgentResults.DEADLINE_FAILURE));
+        assertEquals(1, failAt(key, deadline.plusSeconds(2699)), "the combined group, never sent");
+        assertEquals(1, failAt(key, deadline.plusSeconds(2700)), "security only: tests was replayed just now");
+        assertEquals(1, failAt(key, deadline.plusSeconds(3600)), "tests, a lease after its replay");
+    }
+
+    private int failAt(FanOutKey key, Instant now) {
+        return calls.failPastDeadline(key, new AgentFanOut.Silence(now, LEASE), AgentResults.DEADLINE_FAILURE);
+    }
+
+    private List<String> unreplayedAt(FanOutKey key, Instant now) {
+        return calls.unreplayed(key, new AgentFanOut.Silence(now, LEASE)).stream().map(AgentFanOut.Entry::agent).toList();
     }
 
     private List<String> silentAt(FanOutKey key, Instant now) {

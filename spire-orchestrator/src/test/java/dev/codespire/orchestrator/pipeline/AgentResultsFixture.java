@@ -58,6 +58,8 @@ abstract class AgentResultsFixture {
     int run = 1;
     /** How many spend-gate decisions allow before the gate refuses; negative is never. */
     int allowedCalls = -1;
+    /** Every spend-gate decision refuses while set: a cap reached and kept. */
+    boolean spendRefused;
     RuntimeException sendFailure;
 
     @BeforeEach
@@ -83,6 +85,9 @@ abstract class AgentResultsFixture {
             }
         };
         results.saga = recordingSaga();
+        results.recovery = new AgentRecovery();
+        results.recovery.calls = fanOut.calls;
+        results.recovery.agentCommands = results.agentCommands;
         wireCalls();
     }
 
@@ -115,7 +120,8 @@ abstract class AgentResultsFixture {
         results.spendGate = new SpendGate() {
             @Override
             public Decision decide() {
-                return allowedCalls-- == 0 ? Decision.of(CapRefusal.callCapReached(1, 1)) : Decision.of(CapRefusal.allow());
+                boolean refused = spendRefused || allowedCalls-- == 0;
+                return refused ? Decision.of(CapRefusal.callCapReached(1, 1)) : Decision.of(CapRefusal.allow());
             }
         };
         results.promptTemplates = new WorkerPromptTemplates() {

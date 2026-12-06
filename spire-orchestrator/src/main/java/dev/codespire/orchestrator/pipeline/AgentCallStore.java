@@ -20,7 +20,8 @@ import static dev.codespire.orchestrator.pipeline.FanOutSql.bindKey;
 /**
  * The entries of a review's fan-out (review agents, increment 2, V130 {@code review_agent_call}): an entry is sent once
  * ({@link #markDispatched} after the send), answered or failed once per attempt, sent again once after a retryable
- * failure, and failed at the fan-out's deadline. The fan-out row itself is {@link AgentFanOutStore}'s.
+ * failure, replayed once when silent past the deadline, and failed a lease after that replay (or at the ceiling). The
+ * fan-out row itself is {@link AgentFanOutStore}'s.
  */
 @ApplicationScoped
 public class AgentCallStore {
@@ -89,7 +90,8 @@ public class AgentCallStore {
                     + current, null)) ? Recorded.ANSWERED : Recorded.IGNORED;
         }
         if (answer.retryable() && answer.attempt() < MAX_ATTEMPTS && changed(key, answer, new Update(
-                "UPDATE review_agent_call SET attempt = attempt + 1, dispatched_at = NULL, resent_at = NULL, retry_at = ? " + current,
+                "UPDATE review_agent_call SET attempt = attempt + 1, dispatched_at = NULL, resent_at = NULL,"
+                        + " replayed_at = NULL, retry_at = ? " + current,
                 Timestamp.from(retryAt)))) {
             return Recorded.RETRYING;
         }
@@ -115,9 +117,8 @@ public class AgentCallStore {
     }
 
     /**
-     * Entries sent but never answered, of a fan-out near its deadline, whose last send's claim has ended: the sweep
-     * sends each again, so a stored answer whose event was lost is replayed. A send a live claim swallowed does not end
-     * this: the next lease brings another.
+     * Entries sent but never answered, of a fan-out near but not past its deadline, whose last send's claim has ended:
+     * the sweep sends each again through the spend gate. Past the deadline only {@link #unreplayed} recovers an entry.
      */
     public List<Entry> silent(FanOutKey key, Silence silence) {
         List<Entry> entries = new ArrayList<>();
@@ -126,17 +127,54 @@ public class AgentCallStore {
                     ON f.review_id = c.review_id AND f.commit_sha = c.commit_sha AND f.run = c.run
                  WHERE c.review_id = ? AND c.commit_sha = ? AND c.run = ? AND c.state = 'OUTSTANDING'
                    AND c.dispatched_at IS NOT NULL AND COALESCE(c.resent_at, c.dispatched_at) <= ? AND f.deadline_at <= ?
+                   AND f.deadline_at > ?
                  ORDER BY c.agent
                 """, ps -> {
             bindKey(ps, key, 1);
             ps.setTimestamp(4, Timestamp.from(silence.resendSince()));
             ps.setTimestamp(5, Timestamp.from(silence.resendWindow()));
+            ps.setTimestamp(6, Timestamp.from(silence.now()));
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     entries.add(new Entry(rs.getString(1), rs.getInt(2)));
                 }
             }
             return entries;
+        });
+    }
+
+    /**
+     * Entries sent but never answered, of a fan-out a lease past its deadline (no call can store an answer any more),
+     * not yet replayed this attempt: the sweep sends each a replay-only command, which needs no spend gate.
+     */
+    public List<Entry> unreplayed(FanOutKey key, Silence silence) {
+        List<Entry> entries = new ArrayList<>();
+        return sql().query(key.reviewId(), """
+                SELECT c.agent, c.attempt FROM review_agent_call c JOIN review_agent_fanout f
+                    ON f.review_id = c.review_id AND f.commit_sha = c.commit_sha AND f.run = c.run
+                 WHERE c.review_id = ? AND c.commit_sha = ? AND c.run = ? AND c.state = 'OUTSTANDING'
+                   AND c.dispatched_at IS NOT NULL AND c.replayed_at IS NULL AND f.deadline_at <= ?
+                 ORDER BY c.agent
+                """, ps -> {
+            bindKey(ps, key, 1);
+            ps.setTimestamp(4, Timestamp.from(silence.replayFrom()));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    entries.add(new Entry(rs.getString(1), rs.getInt(2)));
+                }
+            }
+            return entries;
+        });
+    }
+
+    /** The entry's replay-only command was sent {@code at}: it fails a lease later unless answered. */
+    public void markReplayed(FanOutKey key, String agent, Instant at) {
+        sql().query(key.reviewId(), "UPDATE review_agent_call SET replayed_at = ? WHERE review_id = ? AND commit_sha = ?"
+                + " AND run = ? AND agent = ? AND state = 'OUTSTANDING'", ps -> {
+            ps.setTimestamp(1, Timestamp.from(at));
+            bindKey(ps, key, 2);
+            ps.setString(5, agent);
+            return ps.executeUpdate();
         });
     }
 
@@ -152,8 +190,8 @@ public class AgentCallStore {
     }
 
     /**
-     * Past the deadline, fails every entry still outstanding that no call can still answer: never sent, or whose last
-     * send's claim and grace have passed, or of a fan-out past its ceiling. The number failed.
+     * Past the deadline, fails every entry still outstanding that nothing can still answer: never sent, or replayed a
+     * lease ago with no answer, or never replayed (its replay could not be sent) past the ceiling. The number failed.
      */
     public int failPastDeadline(FanOutKey key, Silence silence, String reason) {
         return sql().query(key.reviewId(), """
@@ -161,12 +199,12 @@ public class AgentCallStore {
                   FROM review_agent_fanout f
                  WHERE f.review_id = c.review_id AND f.commit_sha = c.commit_sha AND f.run = c.run
                    AND c.review_id = ? AND c.commit_sha = ? AND c.run = ? AND c.state = 'OUTSTANDING' AND f.deadline_at <= ?
-                   AND (c.dispatched_at IS NULL OR COALESCE(c.resent_at, c.dispatched_at) <= ? OR f.deadline_at <= ?)
+                   AND (c.dispatched_at IS NULL OR c.replayed_at <= ? OR (c.replayed_at IS NULL AND f.deadline_at <= ?))
                 """, ps -> {
             ps.setString(1, reason);
             bindKey(ps, key, 2);
             ps.setTimestamp(5, Timestamp.from(silence.now()));
-            ps.setTimestamp(6, Timestamp.from(silence.quietSince()));
+            ps.setTimestamp(6, Timestamp.from(silence.replayAnsweredBy()));
             ps.setTimestamp(7, Timestamp.from(silence.ceilingDeadline()));
             return ps.executeUpdate();
         });

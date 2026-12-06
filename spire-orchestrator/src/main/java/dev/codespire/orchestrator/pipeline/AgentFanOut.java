@@ -35,29 +35,34 @@ public final class AgentFanOut {
     public enum Recorded { ANSWERED, RETRYING, FAILED, IGNORED }
 
     /**
-     * When a sent entry may still be answered (review of PR #502, H-1). The handler a send reaches holds the agent's
-     * claim for at most {@code lease} (the worker's LLM timeout plus its margin); a stored answer whose announcement was
-     * lost is replayed only by a later send. So a silent entry is sent again near the deadline and then once per lease,
-     * and fails only when its last send's lease and a grace have passed, or at the latest {@code CEILING_LEASES} leases
-     * after the deadline.
+     * When a silent entry is recovered, and when it fails (review of PR #502, H-1). Every send happens before the
+     * deadline, and a worker starts no call after {@code notAfter} (the deadline) minus its LLM timeout and holds its claim
+     * for {@code lease} (that timeout plus a margin), so no answer can be stored later than a lease after the deadline.
+     * Then the sweep sends each silent entry a replay-only command, which needs no spend, model or account and announces
+     * a stored answer, and the entry fails a lease after that replay; one whose replay could never be sent fails at the
+     * ceiling, {@code CEILING_LEASES} leases after the deadline. A paid re-send before the deadline stays as it was.
      */
     public record Silence(Instant now, Duration lease) {
 
-        static final Duration GRACE = Duration.ofSeconds(120);
         static final Duration RESEND_LEAD = Duration.ofSeconds(120);
         static final int CEILING_LEASES = 3;
-
-        /** A send at or before this can no longer be answered by the handler it reached. */
-        Instant quietSince() {
-            return now.minus(lease).minus(GRACE);
-        }
 
         /** A send at or before this may be followed by another: its handler's claim has ended. */
         Instant resendSince() {
             return now.minus(lease);
         }
 
-        /** A fan-out whose deadline is at or before this fails its silent entries whatever their sends. */
+        /** A fan-out whose deadline is at or before this can store no more answers: its silent entries are replayed. */
+        Instant replayFrom() {
+            return now.minus(lease);
+        }
+
+        /** A replay sent at or before this had a lease to be answered: its entry fails. */
+        Instant replayAnsweredBy() {
+            return now.minus(lease);
+        }
+
+        /** A fan-out whose deadline is at or before this fails a silent entry whose replay was never sent. */
         Instant ceilingDeadline() {
             return now.minus(lease.multipliedBy(CEILING_LEASES));
         }

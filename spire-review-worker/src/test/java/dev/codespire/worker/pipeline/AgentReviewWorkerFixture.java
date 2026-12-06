@@ -131,14 +131,14 @@ abstract class AgentReviewWorkerFixture {
 
     static GenerateAgentReview command(String agent, ReviewDepth depth, int run, Instant notAfter) {
         return new GenerateAgentReview(REVIEW_ID, REPO, 7L, COMMIT, run, agent, 1, "TEST-context",
-                new ReviewAgents(run, depth, 4), null, null, null, null, notAfter, null, null);
+                new ReviewAgents(run, depth, 4), null, null, null, null, notAfter, null, null, false);
     }
 
     /** A Thorough built-in agent's command with the repository's lens additions. */
     static GenerateAgentReview withLenses(String agent, LensAdditions additions) {
         return new GenerateAgentReview(REVIEW_ID, REPO, 7L, COMMIT, 1, agent, 1, "TEST-context",
                 new ReviewAgents(1, ReviewDepth.THOROUGH, 4), null, null, null, additions, NOW.plusSeconds(3600), null,
-                null);
+                null, false);
     }
 
     /** Ten files of about 500 tokens each, so a window cuts the diff at a file boundary (AgentReviewPromptTest's). */

@@ -112,6 +112,46 @@ class AgentReviewWorkerClaimTest extends AgentReviewWorkerFixture {
         assertNull(replayed.failure());
     }
 
+    // --- replay-only commands (review of PR #502, H-1): sent without the spend gate, so they must never pay ---
+
+    /** With nothing stored, a replay-only command neither calls the model nor claims nor fails, even on a free slot. */
+    @Test
+    void aReplayOnlyCommandNeverCallsTheModel() {
+        GenerateAgentReview command = command("security", ReviewDepth.THOROUGH, 1);
+        boolean[] acked = {false};
+
+        worker.generate(command.toReplay(), () -> acked[0] = true);
+
+        assertTrue(acked[0], "its record is acked");
+        assertEquals(0, prompts.size(), "nothing stored: no call");
+        assertTrue(emitted.isEmpty(), "and no failure in place of an answer a call may still store");
+        worker.generate(command);
+        assertEquals(1, prompts.size(), "it left no claim: the paid command still owns the free slot");
+    }
+
+    /**
+     * The re-send while the call holds its claim, then the answer stored and its event lost: the replay-only command
+     * that arrives during the call announces nothing, and a later one announces the stored answer with its usage.
+     */
+    @Test
+    void aReplayOnlyCommandAnnouncesOnlyAStoredAnswer() {
+        GenerateAgentReview command = command("security", ReviewDepth.THOROUGH, 1);
+        duringCall = () -> worker.generate(command.toReplay()); // the call holds the claim; nothing is stored yet
+        emitFailure = new IllegalStateException("TEST broker gone");
+
+        assertThrows(IllegalStateException.class, () -> worker.generate(command));
+        assertTrue(emitted.isEmpty(), "the replay during the call had nothing to announce");
+        worker.generate(command.toReplay());
+
+        assertEquals(1, prompts.size(), "one paid call");
+        assertEquals(1, emitted.size());
+        AgentReviewGenerated replayed = assertInstanceOf(AgentReviewGenerated.class, emitted.getFirst());
+        assertEquals(1, replayed.findings());
+        assertEquals(1, replayed.attempt());
+        assertNotNull(replayed.usage(), "the usage is announced, so the call is charged");
+        assertNull(replayed.failure());
+    }
+
     @Test
     void anOverlappingDuplicateMakesNoSecondCall() {
         GenerateAgentReview command = command("security", ReviewDepth.THOROUGH, 1);

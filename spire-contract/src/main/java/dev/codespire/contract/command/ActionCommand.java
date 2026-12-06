@@ -271,16 +271,25 @@ public sealed interface ActionCommand {
      * refuse an entry it does not hold; {@code attempt} counts the orchestrator's dispatches (a retryable failure is sent
      * once more). On a re-review {@code priorRun} and the reconcile's {@code verdicts} give the "already reported" list;
      * the reconcile itself ran once, in the lead {@code GenerateReview}. A command still queued at {@code notAfter} makes
-     * no call. {@code verdicts} null is none.
+     * no call. {@code verdicts} null is none. {@code replayOnly} (absent is false; review of PR #502, H-1) asks only
+     * for the answer already stored under the entry's claim: the worker announces it, or does nothing, and never claims
+     * or calls the model, so the orchestrator sends it without the spend gate and with no credentials.
      */
     record GenerateAgentReview(String reviewId, RepoRef repo, long prId, String commit, int run, String agent,
                                int attempt, String contextRef, ReviewAgents agents, PriorRun priorRun,
                                List<FindingVerdict> verdicts, PromptTemplate reviewPrompt, LensAdditions lensAdditions,
-                               Instant notAfter, String scmCredential, String llmCredential) implements ActionCommand {
+                               Instant notAfter, String scmCredential, String llmCredential, boolean replayOnly)
+            implements ActionCommand {
 
         public GenerateAgentReview {
             agents = agents == null ? ReviewAgents.DEFAULT : agents;
             verdicts = verdicts == null ? List.of() : List.copyOf(verdicts);
+        }
+
+        /** This command as a replay-only one: no credentials, so it can pay for nothing. */
+        public GenerateAgentReview toReplay() {
+            return new GenerateAgentReview(reviewId, repo, prId, commit, run, agent, attempt, contextRef, agents,
+                    priorRun, verdicts, reviewPrompt, lensAdditions, notAfter, null, null, true);
         }
     }
 

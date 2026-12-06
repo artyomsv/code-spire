@@ -42,6 +42,9 @@ class AgentFanOutSweeperTest extends AgentResultsFixture {
         results.answered(answer("security", 1));
 
         sweeper.sweep(NOW.plusSeconds(3600));
+        assertTrue(merges().isEmpty(), "a call may still store an answer: not failed at the deadline");
+        sweeper.sweep(NOW.plusSeconds(3600 + 900)); // replayed: nothing is stored
+        sweeper.sweep(NOW.plusSeconds(3600 + 1800));
 
         assertEquals(List.of(new FailedAgent("tests", AgentResults.DEADLINE_FAILURE)), merges().getFirst().failed());
         assertEquals(List.of("security"), merges().getFirst().answered());
@@ -71,30 +74,10 @@ class AgentFanOutSweeperTest extends AgentResultsFixture {
     }
 
     /**
-     * Review of PR #502, H-1 reopened, the re-send first: the re-send reaches another handler while the original call
-     * still holds its claim (Held, nothing comes back); the original then stores its answer and dies before announcing
-     * it. The entry is not failed at the deadline, is sent again once that send's lease passed, and the replayed answer
-     * is merged and charged once.
+     * Review of PR #502, H-1: with no answer at all, the entry is not failed at the deadline (a call may still store
+     * one), is replayed a lease later with no gate, and fails a lease after that: dispatch, re-send, replay, then fail.
+     * The composed recoveries are AgentRecoveryTest's.
      */
-    @Test
-    void aResendSwallowedByALiveClaimDoesNotEndRecovery() {
-        results.planned(planned(List.of("security"), false));
-
-        sweeper.sweep(NOW.plusSeconds(RESEND_AT)); // sent again; the live claim swallows it
-        sweeper.sweep(NOW.plusSeconds(3600));
-        assertTrue(failures.isEmpty() && merges().isEmpty(), "a call may still answer: not failed at the deadline");
-        sweeper.sweep(NOW.plusSeconds(RESEND_AT + 899));
-        assertEquals(2, sent.size(), "the next re-send waits for that send's lease");
-        sweeper.sweep(NOW.plusSeconds(RESEND_AT + 900));
-        results.answered(answer("security", 1)); // the stored answer, replayed
-
-        assertEquals(List.of(1, 1, 1), sent.stream().map(GenerateAgentReview::attempt).toList());
-        assertEquals(List.of("security"), merges().getFirst().answered());
-        assertEquals(1, chargedRefs().size(), "one paid call, one charge");
-        assertTrue(failures.isEmpty());
-    }
-
-    /** Review of PR #502, H-1: with no answer at all, the extended time ends and the entry fails as before. */
     @Test
     void aSilentEntryStillFailsOnceItsExtendedTimePassed() {
         results.planned(planned(List.of("security"), false));
@@ -105,7 +88,7 @@ class AgentFanOutSweeperTest extends AgentResultsFixture {
 
         assertEquals(1, failures.size(), "nothing ever answered: the review fails");
         assertTrue(failures.getFirst().error().contains(AgentResults.DEADLINE_FAILURE), failures.getFirst().error());
-        assertTrue(sent.size() <= 1 + AgentFanOut.Silence.CEILING_LEASES + 1, "re-sends are bounded: " + sent.size());
+        assertEquals(List.of(false, false, true), sent.stream().map(GenerateAgentReview::replayOnly).toList());
     }
 
     @Test
