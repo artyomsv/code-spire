@@ -71,6 +71,7 @@ abstract class AgentResultsFixture {
         results.lifecycle = HarnessSagaFakes.lifecycle(recorded);
         results.agentSettings = SagaRepositoryFakes.defaultAgentSettings();
         results.deadlineSeconds = 3600;
+        results.claimLeaseSeconds = 900; // the worker's default: a 600 s timeout plus 300 s
         results.clock = Clock.fixed(NOW, ZoneOffset.UTC);
         results.agentCommands = new AgentReviewEmitter() {
             @Override

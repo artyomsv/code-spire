@@ -56,12 +56,6 @@ public class AgentResults {
     /** Why an entry still outstanding at its deadline failed. */
     static final String DEADLINE_FAILURE = "no answer before the deadline";
 
-    /**
-     * How long before the deadline a sent but silent entry is sent once more (review of PR #502, H-1). Below the worker's
-     * LLM timeout, so the re-send never starts a new call: it only replays an answer already stored.
-     */
-    static final long RESEND_BEFORE_DEADLINE_SECONDS = 120;
-
     /** How long a retryable failure waits before its second dispatch. */
     static final long RETRY_DELAY_SECONDS = 30;
 
@@ -86,6 +80,10 @@ public class AgentResults {
     /** Every agent's deadline, and each command's {@code notAfter}; above one call's timeout and a queue's wait. */
     @ConfigProperty(name = "spire.review.agent-deadline-seconds", defaultValue = "3600")
     long deadlineSeconds;
+
+    /** How long a worker holds an agent's claim: its LLM timeout plus 300 s (review of PR #502, H-1). Keep them in step. */
+    @ConfigProperty(name = "spire.review.agent-claim-lease-seconds", defaultValue = "900")
+    long claimLeaseSeconds;
 
     Clock clock = Clock.systemUTC();
 
@@ -179,26 +177,27 @@ public class AgentResults {
             fanOut.close(key);
             return;
         }
-        calls.failPastDeadline(key, now, DEADLINE_FAILURE);
+        AgentFanOut.Silence silence = new AgentFanOut.Silence(now, java.time.Duration.ofSeconds(claimLeaseSeconds));
+        calls.failPastDeadline(key, silence, DEADLINE_FAILURE);
         dispatchDue(key, now);
-        resendSilent(key, now);
+        resendSilent(key, silence);
         tryMerge(key, now);
     }
 
     /**
-     * Sends, once and near the deadline, every entry sent but never answered: a worker that stored its answer and died
-     * before announcing it replays the stored answer, which is then charged under its own ref and applied once.
+     * Sends again, near the deadline and then once per claim lease, every entry sent but never answered: a worker that
+     * stored its answer and died before announcing it replays it, charged under its own ref and applied once.
      */
-    void resendSilent(FanOutKey key, Instant now) {
+    void resendSilent(FanOutKey key, AgentFanOut.Silence silence) {
         Optional<Held> held = fanOut.held(key);
         if (held.isEmpty()) {
             return;
         }
-        for (Entry entry : calls.silent(key, now.plusSeconds(RESEND_BEFORE_DEADLINE_SECONDS))) {
+        for (Entry entry : calls.silent(key, silence)) {
             Dispatch dispatch = dispatchable(key.reviewId());
             if (dispatch.refusal() == null) {
                 agentCommands.emit(command(held.get(), entry, dispatch));
-                calls.markResent(key, entry.agent());
+                calls.markResent(key, entry.agent(), silence.now());
             }
         }
     }
@@ -217,7 +216,7 @@ public class AgentResults {
             }
             agentCommands.emit(command(held.get(), entry, dispatch));
             // Only after the send: a redelivered plan or the sweep never sends this entry again.
-            calls.markDispatched(key, entry.agent());
+            calls.markDispatched(key, entry.agent(), now);
         }
     }
 

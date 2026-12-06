@@ -4,6 +4,7 @@ import dev.codespire.orchestrator.pipeline.AgentFanOut.Answer;
 import dev.codespire.orchestrator.pipeline.AgentFanOut.Entry;
 import dev.codespire.orchestrator.pipeline.AgentFanOut.FanOutKey;
 import dev.codespire.orchestrator.pipeline.AgentFanOut.Recorded;
+import dev.codespire.orchestrator.pipeline.AgentFanOut.Silence;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 
@@ -54,12 +55,13 @@ public class AgentCallStore {
         });
     }
 
-    /** The entry's command was sent: it is never sent again by a redelivery or the sweep. */
-    public void markDispatched(FanOutKey key, String agent) {
-        sql().query(key.reviewId(), "UPDATE review_agent_call SET dispatched_at = now() WHERE review_id = ?"
+    /** The entry's command was sent {@code at}: it is never sent again by a redelivery, only by the silence rule. */
+    public void markDispatched(FanOutKey key, String agent, Instant at) {
+        sql().query(key.reviewId(), "UPDATE review_agent_call SET dispatched_at = ? WHERE review_id = ?"
                 + " AND commit_sha = ? AND run = ? AND agent = ? AND state = 'OUTSTANDING'", ps -> {
-            bindKey(ps, key, 1);
-            ps.setString(4, agent);
+            ps.setTimestamp(1, Timestamp.from(at));
+            bindKey(ps, key, 2);
+            ps.setString(5, agent);
             return ps.executeUpdate();
         });
     }
@@ -87,7 +89,7 @@ public class AgentCallStore {
                     + current, null)) ? Recorded.ANSWERED : Recorded.IGNORED;
         }
         if (answer.retryable() && answer.attempt() < MAX_ATTEMPTS && changed(key, answer, new Update(
-                "UPDATE review_agent_call SET attempt = attempt + 1, dispatched_at = NULL, retry_at = ? " + current,
+                "UPDATE review_agent_call SET attempt = attempt + 1, dispatched_at = NULL, resent_at = NULL, retry_at = ? " + current,
                 Timestamp.from(retryAt)))) {
             return Recorded.RETRYING;
         }
@@ -113,20 +115,22 @@ public class AgentCallStore {
     }
 
     /**
-     * Entries sent but never answered and never sent again, of a fan-out whose deadline is at or before
-     * {@code deadlineBy}: the sweep sends each once more, so a stored answer whose event was lost is replayed.
+     * Entries sent but never answered, of a fan-out near its deadline, whose last send's claim has ended: the sweep
+     * sends each again, so a stored answer whose event was lost is replayed. A send a live claim swallowed does not end
+     * this: the next lease brings another.
      */
-    public List<Entry> silent(FanOutKey key, Instant deadlineBy) {
+    public List<Entry> silent(FanOutKey key, Silence silence) {
         List<Entry> entries = new ArrayList<>();
         return sql().query(key.reviewId(), """
                 SELECT c.agent, c.attempt FROM review_agent_call c JOIN review_agent_fanout f
                     ON f.review_id = c.review_id AND f.commit_sha = c.commit_sha AND f.run = c.run
                  WHERE c.review_id = ? AND c.commit_sha = ? AND c.run = ? AND c.state = 'OUTSTANDING'
-                   AND c.dispatched_at IS NOT NULL AND c.resent_at IS NULL AND f.deadline_at <= ?
+                   AND c.dispatched_at IS NOT NULL AND COALESCE(c.resent_at, c.dispatched_at) <= ? AND f.deadline_at <= ?
                  ORDER BY c.agent
                 """, ps -> {
             bindKey(ps, key, 1);
-            ps.setTimestamp(4, Timestamp.from(deadlineBy));
+            ps.setTimestamp(4, Timestamp.from(silence.resendSince()));
+            ps.setTimestamp(5, Timestamp.from(silence.resendWindow()));
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     entries.add(new Entry(rs.getString(1), rs.getInt(2)));
@@ -136,27 +140,34 @@ public class AgentCallStore {
         });
     }
 
-    /** The silent entry's command was sent once more: it is not sent again. */
-    public void markResent(FanOutKey key, String agent) {
-        sql().query(key.reviewId(), "UPDATE review_agent_call SET resent_at = now() WHERE review_id = ? AND commit_sha = ?"
+    /** The silent entry's command was sent again {@code at}: its next re-send waits for another lease. */
+    public void markResent(FanOutKey key, String agent, Instant at) {
+        sql().query(key.reviewId(), "UPDATE review_agent_call SET resent_at = ? WHERE review_id = ? AND commit_sha = ?"
                 + " AND run = ? AND agent = ?", ps -> {
-            bindKey(ps, key, 1);
-            ps.setString(4, agent);
+            ps.setTimestamp(1, Timestamp.from(at));
+            bindKey(ps, key, 2);
+            ps.setString(5, agent);
             return ps.executeUpdate();
         });
     }
 
-    /** Every entry still outstanding at the deadline fails with {@code reason}; the number failed. */
-    public int failPastDeadline(FanOutKey key, Instant now, String reason) {
+    /**
+     * Past the deadline, fails every entry still outstanding that no call can still answer: never sent, or whose last
+     * send's claim and grace have passed, or of a fan-out past its ceiling. The number failed.
+     */
+    public int failPastDeadline(FanOutKey key, Silence silence, String reason) {
         return sql().query(key.reviewId(), """
                 UPDATE review_agent_call c SET state = 'FAILED', failure = ?
                   FROM review_agent_fanout f
                  WHERE f.review_id = c.review_id AND f.commit_sha = c.commit_sha AND f.run = c.run
                    AND c.review_id = ? AND c.commit_sha = ? AND c.run = ? AND c.state = 'OUTSTANDING' AND f.deadline_at <= ?
+                   AND (c.dispatched_at IS NULL OR COALESCE(c.resent_at, c.dispatched_at) <= ? OR f.deadline_at <= ?)
                 """, ps -> {
             ps.setString(1, reason);
             bindKey(ps, key, 2);
-            ps.setTimestamp(5, Timestamp.from(now));
+            ps.setTimestamp(5, Timestamp.from(silence.now()));
+            ps.setTimestamp(6, Timestamp.from(silence.quietSince()));
+            ps.setTimestamp(7, Timestamp.from(silence.ceilingDeadline()));
             return ps.executeUpdate();
         });
     }

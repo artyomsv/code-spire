@@ -27,8 +27,12 @@ class InMemoryAgentFanOut extends AgentFanOutStore {
     static final class Call {
         String state = "OUTSTANDING";
         int attempt = 1;
-        boolean dispatched;
-        boolean resent;
+        Instant dispatchedAt;
+        Instant resentAt;
+
+        Instant lastSent() {
+            return resentAt != null ? resentAt : dispatchedAt;
+        }
         Instant retryAt;
         String failure;
     }
@@ -57,7 +61,7 @@ class InMemoryAgentFanOut extends AgentFanOutStore {
             Row row = rows.get(key);
             if (row != null) {
                 row.calls.forEach((agent, call) -> {
-                    if ("OUTSTANDING".equals(call.state) && !call.dispatched
+                    if ("OUTSTANDING".equals(call.state) && call.dispatchedAt == null
                             && (call.retryAt == null || !call.retryAt.isAfter(now))) {
                         entries.add(new Entry(agent, call.attempt));
                     }
@@ -67,12 +71,13 @@ class InMemoryAgentFanOut extends AgentFanOutStore {
         }
 
         @Override
-        public List<Entry> silent(FanOutKey key, Instant deadlineBy) {
+        public List<Entry> silent(FanOutKey key, AgentFanOut.Silence silence) {
             List<Entry> entries = new ArrayList<>();
             Row row = rows.get(key);
-            if (row != null && !row.held.deadline().isAfter(deadlineBy)) {
+            if (row != null && !row.held.deadline().isAfter(silence.resendWindow())) {
                 row.calls.forEach((agent, call) -> {
-                    if ("OUTSTANDING".equals(call.state) && call.dispatched && !call.resent) {
+                    if ("OUTSTANDING".equals(call.state) && call.dispatchedAt != null
+                            && !call.lastSent().isAfter(silence.resendSince())) {
                         entries.add(new Entry(agent, call.attempt));
                     }
                 });
@@ -81,16 +86,16 @@ class InMemoryAgentFanOut extends AgentFanOutStore {
         }
 
         @Override
-        public void markResent(FanOutKey key, String agent) {
+        public void markResent(FanOutKey key, String agent, Instant at) {
             Row row = rows.get(key);
             if (row != null && row.calls.containsKey(agent)) {
-                row.calls.get(agent).resent = true;
+                row.calls.get(agent).resentAt = at;
             }
         }
 
         @Override
-        public void markDispatched(FanOutKey key, String agent) {
-            outstanding(key, agent).ifPresent(call -> call.dispatched = true);
+        public void markDispatched(FanOutKey key, String agent, Instant at) {
+            outstanding(key, agent).ifPresent(call -> call.dispatchedAt = at);
         }
 
         @Override
@@ -114,7 +119,8 @@ class InMemoryAgentFanOut extends AgentFanOutStore {
             }
             if (answer.retryable() && answer.attempt() < AgentCallStore.MAX_ATTEMPTS) {
                 call.attempt++;
-                call.dispatched = false;
+                call.dispatchedAt = null;
+                call.resentAt = null;
                 call.retryAt = retryAt;
                 return Recorded.RETRYING;
             }
@@ -124,14 +130,16 @@ class InMemoryAgentFanOut extends AgentFanOutStore {
         }
 
         @Override
-        public int failPastDeadline(FanOutKey key, Instant now, String reason) {
+        public int failPastDeadline(FanOutKey key, AgentFanOut.Silence silence, String reason) {
             Row row = rows.get(key);
-            if (row == null || row.held.deadline().isAfter(now)) {
+            if (row == null || row.held.deadline().isAfter(silence.now())) {
                 return 0;
             }
+            boolean pastCeiling = !row.held.deadline().isAfter(silence.ceilingDeadline());
             int failed = 0;
             for (Call call : row.calls.values()) {
-                if ("OUTSTANDING".equals(call.state)) {
+                if ("OUTSTANDING".equals(call.state) && (call.dispatchedAt == null || pastCeiling
+                        || !call.lastSent().isAfter(silence.quietSince()))) {
                     call.state = "FAILED";
                     call.failure = reason;
                     failed++;

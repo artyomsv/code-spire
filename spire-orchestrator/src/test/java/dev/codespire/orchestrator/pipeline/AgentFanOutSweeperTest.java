@@ -47,14 +47,17 @@ class AgentFanOutSweeperTest extends AgentResultsFixture {
         assertEquals(List.of("security"), merges().getFirst().answered());
     }
 
+    /** The re-send point: 120 s before the 3,600 s deadline. */
+    private static final long RESEND_AT = 3600 - AgentFanOut.Silence.RESEND_LEAD.toSeconds();
+
     /**
-     * Review of PR #502, H-1: an entry sent but never answered (its worker stored the answer and died before announcing
-     * it) is sent once more near the deadline; the replayed answer is charged once and merged.
+     * Review of PR #502, H-1, the answer stored before the re-send: the worker stored its answer and died before
+     * announcing it; near the deadline the entry is sent again, and the replayed answer is charged once and merged.
      */
     @Test
     void aSilentEntryIsSentOnceMoreBeforeItsDeadline() {
         results.planned(planned(List.of("security"), false));
-        long resendAt = 3600 - AgentResults.RESEND_BEFORE_DEADLINE_SECONDS;
+        long resendAt = RESEND_AT;
 
         sweeper.sweep(NOW.plusSeconds(resendAt - 1));
         assertEquals(1, sent.size(), "not near the deadline yet");
@@ -65,6 +68,44 @@ class AgentFanOutSweeperTest extends AgentResultsFixture {
         assertEquals(List.of(1, 1), sent.stream().map(GenerateAgentReview::attempt).toList(), "sent once more, same attempt");
         assertEquals(1, chargedRefs().size(), "the replayed call is charged once");
         assertEquals(List.of("security"), merges().getFirst().answered());
+    }
+
+    /**
+     * Review of PR #502, H-1 reopened, the re-send first: the re-send reaches another handler while the original call
+     * still holds its claim (Held, nothing comes back); the original then stores its answer and dies before announcing
+     * it. The entry is not failed at the deadline, is sent again once that send's lease passed, and the replayed answer
+     * is merged and charged once.
+     */
+    @Test
+    void aResendSwallowedByALiveClaimDoesNotEndRecovery() {
+        results.planned(planned(List.of("security"), false));
+
+        sweeper.sweep(NOW.plusSeconds(RESEND_AT)); // sent again; the live claim swallows it
+        sweeper.sweep(NOW.plusSeconds(3600));
+        assertTrue(failures.isEmpty() && merges().isEmpty(), "a call may still answer: not failed at the deadline");
+        sweeper.sweep(NOW.plusSeconds(RESEND_AT + 899));
+        assertEquals(2, sent.size(), "the next re-send waits for that send's lease");
+        sweeper.sweep(NOW.plusSeconds(RESEND_AT + 900));
+        results.answered(answer("security", 1)); // the stored answer, replayed
+
+        assertEquals(List.of(1, 1, 1), sent.stream().map(GenerateAgentReview::attempt).toList());
+        assertEquals(List.of("security"), merges().getFirst().answered());
+        assertEquals(1, chargedRefs().size(), "one paid call, one charge");
+        assertTrue(failures.isEmpty());
+    }
+
+    /** Review of PR #502, H-1: with no answer at all, the extended time ends and the entry fails as before. */
+    @Test
+    void aSilentEntryStillFailsOnceItsExtendedTimePassed() {
+        results.planned(planned(List.of("security"), false));
+
+        for (long at = RESEND_AT; at <= 3600 + 4 * 900 && failures.isEmpty(); at += 30) {
+            sweeper.sweep(NOW.plusSeconds(at));
+        }
+
+        assertEquals(1, failures.size(), "nothing ever answered: the review fails");
+        assertTrue(failures.getFirst().error().contains(AgentResults.DEADLINE_FAILURE), failures.getFirst().error());
+        assertTrue(sent.size() <= 1 + AgentFanOut.Silence.CEILING_LEASES + 1, "re-sends are bounded: " + sent.size());
     }
 
     @Test

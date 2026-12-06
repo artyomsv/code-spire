@@ -4,6 +4,7 @@ import dev.codespire.contract.review.FindingVerdict;
 import dev.codespire.contract.review.ReviewAgents;
 import dev.codespire.orchestrator.repository.AgentFailurePolicy;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 
@@ -32,6 +33,40 @@ public final class AgentFanOut {
 
     /** What an answer did to its entry; {@code IGNORED} for an entry already settled or another attempt's answer. */
     public enum Recorded { ANSWERED, RETRYING, FAILED, IGNORED }
+
+    /**
+     * When a sent entry may still be answered (review of PR #502, H-1). The handler a send reaches holds the agent's
+     * claim for at most {@code lease} (the worker's LLM timeout plus its margin); a stored answer whose announcement was
+     * lost is replayed only by a later send. So a silent entry is sent again near the deadline and then once per lease,
+     * and fails only when its last send's lease and a grace have passed, or at the latest {@code CEILING_LEASES} leases
+     * after the deadline.
+     */
+    public record Silence(Instant now, Duration lease) {
+
+        static final Duration GRACE = Duration.ofSeconds(120);
+        static final Duration RESEND_LEAD = Duration.ofSeconds(120);
+        static final int CEILING_LEASES = 3;
+
+        /** A send at or before this can no longer be answered by the handler it reached. */
+        Instant quietSince() {
+            return now.minus(lease).minus(GRACE);
+        }
+
+        /** A send at or before this may be followed by another: its handler's claim has ended. */
+        Instant resendSince() {
+            return now.minus(lease);
+        }
+
+        /** A fan-out whose deadline is at or before this fails its silent entries whatever their sends. */
+        Instant ceilingDeadline() {
+            return now.minus(lease.multipliedBy(CEILING_LEASES));
+        }
+
+        /** A fan-out whose deadline is at or before this is near it: its silent entries are sent again. */
+        Instant resendWindow() {
+            return now.plus(RESEND_LEAD);
+        }
+    }
 
     /** A failed entry and why. */
     public record Failed(String agent, String reason) {

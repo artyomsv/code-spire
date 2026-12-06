@@ -18,6 +18,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -95,20 +96,59 @@ class AgentFanOutStoreIT {
                 "a lapsed lease is sent again");
     }
 
-    /** Review of PR #502, H-1: a dispatched, silent entry is offered once for a re-send near the deadline. */
+    private static final Duration LEASE = Duration.ofSeconds(900);
+
+    /** Review of PR #502, H-1: a dispatched, silent entry is offered near the deadline, and again after each lease. */
     @Test
-    void aSilentEntryIsOfferedOnce() throws SQLException {
+    void aSilentEntryIsOfferedAgainAfterEachLease() throws SQLException {
         String reviewId = review();
         FanOutKey key = key(reviewId);
         Instant deadline = Instant.now().plusSeconds(3600);
         store.open(planned(reviewId, List.of()), AgentFailurePolicy.POST_WHAT_FINISHED, deadline);
-        calls.markDispatched(key, "security");
+        calls.markDispatched(key, "security", deadline.minusSeconds(3600));
 
-        assertEquals(List.of(), calls.silent(key, deadline.minusSeconds(1)), "the deadline is not near yet");
-        assertEquals(List.of("security"), calls.silent(key, deadline).stream().map(AgentFanOut.Entry::agent).toList(),
+        assertEquals(List.of(), silentAt(key, deadline.minusSeconds(121)), "the deadline is not near yet");
+        assertEquals(List.of("security"), silentAt(key, deadline.minusSeconds(120)),
                 "only the dispatched entry; the others were never sent");
-        calls.markResent(key, "security");
-        assertEquals(List.of(), calls.silent(key, deadline), "sent once more at most");
+        calls.markResent(key, "security", deadline.minusSeconds(120));
+        assertEquals(List.of(), silentAt(key, deadline.minusSeconds(100)), "not again within that send's lease");
+        assertEquals(List.of("security"), silentAt(key, deadline.plusSeconds(780)),
+                "a send a live claim swallowed does not end recovery: the next lease brings another");
+    }
+
+    /** Review of PR #502, H-1: an entry whose call may still answer outlives the deadline, up to its lease and grace. */
+    @Test
+    void aSentEntryOutlivesTheDeadlineUntilItsLeasePassed() throws SQLException {
+        String reviewId = review();
+        FanOutKey key = key(reviewId);
+        Instant deadline = Instant.now();
+        store.open(planned(reviewId, List.of()), AgentFailurePolicy.POST_WHAT_FINISHED, deadline);
+        calls.markDispatched(key, "security", deadline.minusSeconds(100));
+
+        assertEquals(2, calls.failPastDeadline(key, new AgentFanOut.Silence(deadline, LEASE), AgentResults.DEADLINE_FAILURE),
+                "the two never sent fail at the deadline; security's call may still answer");
+        assertEquals(0, calls.failPastDeadline(key, new AgentFanOut.Silence(deadline.plusSeconds(919), LEASE), "x"));
+        assertEquals(1, calls.failPastDeadline(key, new AgentFanOut.Silence(deadline.plusSeconds(920), LEASE),
+                AgentResults.DEADLINE_FAILURE), "its lease and grace passed");
+    }
+
+    /** Review of PR #502, H-1: re-sends never keep an entry alive past the ceiling. */
+    @Test
+    void theCeilingFailsAnEntryWhateverItsSends() throws SQLException {
+        String reviewId = review();
+        FanOutKey key = key(reviewId);
+        Instant deadline = Instant.now();
+        store.open(planned(reviewId, List.of()), AgentFailurePolicy.POST_WHAT_FINISHED, deadline);
+        calls.markDispatched(key, "security", deadline);
+        calls.markResent(key, "security", deadline.plusSeconds(2600));
+        calls.failPastDeadline(key, new AgentFanOut.Silence(deadline, LEASE), AgentResults.DEADLINE_FAILURE); // never sent
+
+        assertEquals(1, calls.failPastDeadline(key, new AgentFanOut.Silence(deadline.plusSeconds(2700), LEASE),
+                AgentResults.DEADLINE_FAILURE));
+    }
+
+    private List<String> silentAt(FanOutKey key, Instant now) {
+        return calls.silent(key, new AgentFanOut.Silence(now, LEASE)).stream().map(AgentFanOut.Entry::agent).toList();
     }
 
     @Test
@@ -128,7 +168,8 @@ class AgentFanOutStoreIT {
         FanOutKey key = key(reviewId);
         store.open(planned(reviewId, List.of()), AgentFailurePolicy.POST_WHAT_FINISHED, Instant.now().minusSeconds(1));
 
-        assertEquals(3, calls.failPastDeadline(key, Instant.now(), AgentResults.DEADLINE_FAILURE));
+        assertEquals(3, calls.failPastDeadline(key, new AgentFanOut.Silence(Instant.now(), LEASE),
+                AgentResults.DEADLINE_FAILURE), "never sent: they fail at the deadline");
         assertTrue(store.claimMerge(key, Instant.now()).orElseThrow().answered().isEmpty());
         store.close(key);
         assertFalse(store.isOpen(key));
