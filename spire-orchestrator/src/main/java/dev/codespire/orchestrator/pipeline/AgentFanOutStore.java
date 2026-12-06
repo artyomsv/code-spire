@@ -166,8 +166,8 @@ public class AgentFanOutStore {
      * redelivered plan opens nothing (review of PR #502); they go with the review.
      */
     public void close(FanOutKey key) {
-        sql().query(key.reviewId(), "UPDATE review_agent_fanout SET closed_at = now() WHERE review_id = ? AND commit_sha = ?"
-                + " AND run = ? AND closed_at IS NULL", ps -> {
+        sql().query(key.reviewId(), "DELETE FROM review_agent_fanout WHERE review_id = ? AND commit_sha = ?"
+                + " AND run = ?", ps -> {
             bindKey(ps, key, 1);
             return ps.executeUpdate();
         });
