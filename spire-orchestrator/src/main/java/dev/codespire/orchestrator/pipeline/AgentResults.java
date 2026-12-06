@@ -188,6 +188,7 @@ public class AgentResults {
             }
             agentCommands.emit(command(held.get(), entry, dispatch));
             // Only after the send: a redelivered plan or the sweep never sends this entry again.
+            fanOut.markDispatched(key, entry.agent());
         }
     }
 
