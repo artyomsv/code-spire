@@ -73,6 +73,17 @@ class AgentSeverityCapTest {
         assertSame(result, AgentSeverityCap.apply(result, Map.of()));
     }
 
+    /**
+     * A merged finding's tag names every agent that found it (review agents increment 2): the highest cap among them
+     * applies, never the fail-closed MINOR of an unknown tag.
+     */
+    @Test
+    void aMergedTagTakesTheHighestCap() {
+        assertEquals(Severity.BLOCKER, capped("security,migrations", Map.of("migrations", false)));
+        assertEquals(Severity.MAJOR, capped("db,migrations", Map.of("db", true, "migrations", false)));
+        assertEquals(Severity.MINOR, capped("docs,migrations", Map.of("docs", false, "migrations", false)));
+    }
+
     @Test
     void aLowerSeverityIsKept() {
         Finding minor = blocker("docs").withSeverity(Severity.NIT);
