@@ -172,7 +172,7 @@ public class AgentReviewWorker {
                 params, new PaidCalls.Call(built.prompt(), built.size()));
         ReviewResult parsed = FindingsParser.parse(completion);
         ReviewResult result = ReviewClipping.forAgent(
-                parsed, built);
+                command.agent() == null ? parsed : tagged(parsed, command.agent()), built);
         // Persist-then-emit, as the review call does: the mark makes the paid call unrepeatable.
         idempotency.markPosted(command.reviewId(), command.commit(), key,
                 write(result, aad(command.reviewId(), command.commit(), key)));
