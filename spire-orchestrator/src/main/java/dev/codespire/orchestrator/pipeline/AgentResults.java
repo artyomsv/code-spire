@@ -181,7 +181,6 @@ public class AgentResults {
         }
         calls.failPastDeadline(key, now, DEADLINE_FAILURE);
         dispatchDue(key, now);
-        resendSilent(key, now);
         tryMerge(key, now);
     }
 
