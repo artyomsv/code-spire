@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.repository;
 
+import dev.codespire.contract.review.ReviewDepth;
 import dev.codespire.contract.scm.ForgeOrigin;
 import dev.codespire.contract.work.PayWith;
 import dev.codespire.contract.work.ThinkingLevel;
@@ -96,7 +97,8 @@ public class RepositoryRegistry {
                 UPDATE repository SET enabled=?, reviewer_may_approve=?, review_llm_provider_id=?, review_llm_model=?,
                        review_harness=?, review_harness_model=?, review_harness_effort=?, review_harness_pay_with=?,
                        block_approval_at=COALESCE(?, block_approval_at), verdict_labels=COALESCE(?, verdict_labels),
-                       start_review=COALESCE(?, start_review), revision=revision+1
+                       start_review=COALESCE(?, start_review), review_depth=COALESCE(?, review_depth),
+                       agent_failure=COALESCE(?, agent_failure), revision=revision+1
                 WHERE id=? AND revision=? AND scm_type=? AND forge_origin=? AND workspace=? AND slug=?
                 """)) {
             statement.setBoolean(1, input.enabled());
@@ -107,8 +109,9 @@ public class RepositoryRegistry {
             statement.setString(9, raw.blockApprovalAt() == null ? null : input.blockApprovalAt()); // null: keep the stored level
             statement.setObject(10, input.verdictLabels(), Types.BOOLEAN); // null: keep the stored setting
             statement.setString(11, input.startReview()); // null: keep the stored setting (V121)
-            statement.setObject(12, id);
-            statement.setLong(13, expectedRevision);
+            statement.setString(12, input.reviewDepth()); statement.setString(13, input.agentFailure()); // null: keep (V130)
+            statement.setObject(14, id);
+            statement.setLong(15, expectedRevision);
             setCoordinates(statement, input);
             if (statement.executeUpdate() != 1) throw new AccountConflict("Repository changed or its coordinates differ; reload before saving");
             bindings.replace(connection, id, input);
@@ -116,20 +119,20 @@ public class RepositoryRegistry {
         return get(id).orElseThrow();
     }
 
-    /** The coordinates an update is guarded on, parameters 14 to 17: a form for another repository changes nothing. */
+    /** The coordinates an update is guarded on, parameters 16 to 19: a form for another repository changes nothing. */
     private static void setCoordinates(PreparedStatement statement, RepositoryInput input) throws SQLException {
-        statement.setString(14, input.scmType());
-        statement.setString(15, input.forgeOrigin());
-        statement.setString(16, input.workspace());
-        statement.setString(17, input.slug());
+        statement.setString(16, input.scmType());
+        statement.setString(17, input.forgeOrigin());
+        statement.setString(18, input.workspace());
+        statement.setString(19, input.slug());
     }
 
     private void insert(Connection connection, UUID id, RepositoryInput input) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement(
                 "INSERT INTO repository (id,scm_type,forge_origin,workspace,slug,enabled,reviewer_may_approve,review_llm_provider_id,"
                         + "review_llm_model,review_harness,review_harness_model,review_harness_effort,review_harness_pay_with,"
-                        + "block_approval_at,verdict_labels,start_review)"
-                        + " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")) {
+                        + "block_approval_at,verdict_labels,start_review,review_depth,agent_failure)"
+                        + " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")) {
             statement.setObject(1, id);
             statement.setString(2, input.scmType());
             statement.setString(3, input.forgeOrigin());
@@ -143,6 +146,7 @@ public class RepositoryRegistry {
             statement.setString(14, input.blockApprovalAt());
             statement.setBoolean(15, Boolean.TRUE.equals(input.verdictLabels())); // null: off (V120)
             statement.setString(16, input.startReview() == null ? StartReview.DEFAULT.name() : input.startReview());
+            statement.setString(17, input.reviewDepth() == null ? ReviewDepth.DEFAULT.name() : input.reviewDepth()); statement.setString(18, input.agentFailure() == null ? AgentFailurePolicy.DEFAULT.name() : input.agentFailure());
             statement.executeUpdate();
         }
     }
@@ -164,7 +168,8 @@ public class RepositoryRegistry {
                 input.enabled() == null || input.enabled(), input.reviewerAccountId(), input.factoryAccountId(),
                 input.reviewerMayApprove() == null || input.reviewerMayApprove(), input.reviewLlmProviderId(),
                 strip(input.reviewLlmModel()), normalizeHarness(input.reviewHarness()),
-                BlockApprovalAt.parse(input.blockApprovalAt()).name(), input.verdictLabels(), StartReview.normalize(input.startReview()));
+                BlockApprovalAt.parse(input.blockApprovalAt()).name(), input.verdictLabels(), StartReview.normalize(input.startReview()),
+                ReviewDepthInput.normalize(input.reviewDepth()), AgentFailurePolicy.normalize(input.agentFailure()));
     }
 
     /** Stripped, the level and the payment in their stored forms; an unknown payment or a malformed level is refused. */
@@ -259,7 +264,8 @@ public class RepositoryRegistry {
                 rows.getString("workspace"), rows.getString("slug"), rows.getBoolean("enabled"), rows.getLong("revision"),
                 account(rows, "reviewer"), account(rows, "factory"), rows.getBoolean("reviewer_may_approve"),
                 rows.getObject("review_llm_provider_id", UUID.class), rows.getString("review_llm_model"), harnessOf(rows),
-                BlockApprovalAt.valueOf(rows.getString("block_approval_at")), rows.getBoolean("verdict_labels"), StartReview.valueOf(rows.getString("start_review")));
+                BlockApprovalAt.valueOf(rows.getString("block_approval_at")), rows.getBoolean("verdict_labels"), StartReview.valueOf(rows.getString("start_review")),
+                ReviewDepth.valueOf(rows.getString("review_depth")), AgentFailurePolicy.valueOf(rows.getString("agent_failure")));
     }
 
     private RepositoryView.Account account(ResultSet rows, String role) throws SQLException {

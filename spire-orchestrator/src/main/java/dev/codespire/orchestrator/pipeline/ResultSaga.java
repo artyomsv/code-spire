@@ -123,6 +123,7 @@ public class ResultSaga {
     /** Max repository agents per review (Settings → General), read for every GenerateReview (agents increment 2). */
     @Inject
     dev.codespire.orchestrator.settings.ReviewMaxAgents maxAgents;
+    @Inject dev.codespire.orchestrator.review.agents.ReviewAgentSettings agentSettings; // the depth (V130)
 
     /** Max pipeline runs before a retryable failure fails terminally (C8), read on each failure (no restart). */
     @Inject
@@ -320,9 +321,9 @@ public class ResultSaga {
                 emitWithCredential(e.reviewId(), "GenerateReview", scmCred -> new ActionCommand.GenerateReview(
                         e.reviewId(), repo, e.prId(), e.commit(), e.contextRef(), 1, null, scmCred, llm.packed(),
                         prior, prompts.review(), prompts.reconcile(), prompts.lensAdditions())
-                        // The depth stays Economy until separate runs are built (review agents increment 2b).
-                        .withAgents(new ReviewAgents(runs.currentRun(e.reviewId()), ReviewDepth.ECONOMY,
-                                maxAgents.current())));
+                        // The repository's depth (V130); a missing repository reviews in Economy.
+                        .withAgents(new ReviewAgents(runs.currentRun(e.reviewId()), projection.repositoryIdOf(e.reviewId())
+                                .map(id -> agentSettings.of(id).depth()).orElse(ReviewDepth.DEFAULT), maxAgents.current())));
             });
             case ReviewGenerated e -> {
                 // OUTSIDE the staleness guard, and first — the same shape FollowUpGenerated has always

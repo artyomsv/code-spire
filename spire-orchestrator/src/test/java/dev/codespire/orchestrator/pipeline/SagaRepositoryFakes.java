@@ -1,6 +1,9 @@
 package dev.codespire.orchestrator.pipeline;
 
+import dev.codespire.contract.review.ReviewDepth;
 import dev.codespire.orchestrator.attention.LabelFailures;
+import dev.codespire.orchestrator.repository.AgentFailurePolicy;
+import dev.codespire.orchestrator.review.agents.ReviewAgentSettings;
 import dev.codespire.orchestrator.repository.BlockApprovalAt;
 import dev.codespire.orchestrator.repository.RepositoryRegistry;
 import dev.codespire.orchestrator.review.checks.ChecksWaitStore;
@@ -73,5 +76,23 @@ final class SagaRepositoryFakes {
      */
     static ReviewMaxAgents maxAgents(int value) {
         return ReviewMaxAgentsFixture.fixed(value);
+    }
+
+    /**
+     * The repository's review depth and agent failure policy (V130), fixed: every GenerateReview reads the depth and
+     * every fan-out the policy (review agents increment 2b), and the real one opens a database.
+     */
+    static ReviewAgentSettings agentSettings(ReviewDepth depth, AgentFailurePolicy onFailure) {
+        return new ReviewAgentSettings() {
+            @Override
+            public Shape of(UUID repositoryId) {
+                return new Shape(depth, onFailure);
+            }
+        };
+    }
+
+    /** Economy, posting what finished: a repository that sets nothing. */
+    static ReviewAgentSettings defaultAgentSettings() {
+        return agentSettings(ReviewDepth.DEFAULT, AgentFailurePolicy.DEFAULT);
     }
 }
