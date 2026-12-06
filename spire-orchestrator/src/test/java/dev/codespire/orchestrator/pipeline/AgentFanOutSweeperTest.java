@@ -1,7 +1,10 @@
 package dev.codespire.orchestrator.pipeline;
 
 import dev.codespire.contract.command.ActionCommand.GenerateAgentReview;
+import dev.codespire.contract.event.IntegrationEvent.AgentsPlanned;
 import dev.codespire.contract.review.FailedAgent;
+import dev.codespire.contract.review.ReviewAgents;
+import dev.codespire.contract.review.ReviewDepth;
 import dev.codespire.orchestrator.review.run.ReviewRoundLock;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -9,6 +12,9 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.function.Supplier;
 
+import static dev.codespire.orchestrator.pipeline.HarnessSagaFakes.COMMIT;
+import static dev.codespire.orchestrator.pipeline.HarnessSagaFakes.PR;
+import static dev.codespire.orchestrator.pipeline.HarnessSagaFakes.REVIEW_ID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -127,6 +133,22 @@ class AgentFanOutSweeperTest extends AgentResultsFixture {
 
         assertTrue(fanOut.rows.isEmpty());
         assertTrue(merges().isEmpty() && failures.isEmpty(), "an earlier run neither posts nor fails the review");
+    }
+
+    /**
+     * Mole's finding (review of PR #502, issue #503): the run is the lifecycle's round, so a ledger read that fails
+     * during run 2 (ReviewRuns then answers run 1) can no longer make run 2 look stale and close its fan-out for good.
+     */
+    @Test
+    void aLaterRunsRowStaysOpenWhileItIsCurrent() {
+        run = 2;
+        results.planned(new AgentsPlanned(REVIEW_ID, PR, COMMIT, 2, List.of("security"), false, List.of(), null,
+                "TEST-context", new ReviewAgents(2, ReviewDepth.THOROUGH, 4)));
+
+        sweeper.sweep(NOW.plusSeconds(10));
+
+        assertFalse(fanOut.rows.isEmpty(), "run 2's fan-out stays open");
+        assertEquals(1, sent.size(), "its agent was sent, once");
     }
 
     @Test
