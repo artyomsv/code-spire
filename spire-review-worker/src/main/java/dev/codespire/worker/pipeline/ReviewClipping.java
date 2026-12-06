@@ -21,14 +21,8 @@ final class ReviewClipping {
     /** The parsed result, marked partial and naming what was cut when the review or its reconcile was clipped. */
     static ReviewResult apply(ReviewResult result, ReviewPromptBuilder.Built review,
                               ReconcileCall.ReconcileOutcome reconcile) {
-        // The rule files the review must name (not sent, not delivered, unreadable header), cut or not (4a).
-        ReviewResult ruled = review.ruleNotes().isEmpty() ? result : result.withRuleNotes(review.ruleNotes());
-        // The inputs that could not be read (CI checks, a log, scanning alerts), named in the summary (6a).
-        ReviewResult noted = review.inputNotes().isEmpty() ? ruled : ruled.withInputNotes(review.inputNotes());
-        // A rule finding is capped here, before the scope bound keeps MAJOR and above anywhere (4b), then a
-        // repository agent's (review agents, spec §1). Then a finding with no failure scenario is left out (7a).
-        ReviewResult parsed = UnprovenFindings.dropped(AgentSeverityCap.apply(
-                RuleSeverityCap.apply(noted, review.blockingRules()), review.agents()));
+        // Then a finding with no failure scenario is left out (7a).
+        ReviewResult parsed = UnprovenFindings.dropped(capped(result, review));
         boolean reconcileClipped = reconcile != null && reconcile.truncated();
         if (!review.truncated() && !reconcileClipped) {
             return parsed;
@@ -41,6 +35,30 @@ final class ReviewClipping {
         }
         return parsed.withTruncated(true).withOmittedFiles(List.copyOf(omitted))
                 .withClippedInputs(List.copyOf(clipped));
+    }
+
+    /**
+     * One separate review agent's answer (review agents, increment 2): noted, capped and marked partial as a review
+     * call's is, without the 7a rule and the scope bound, which run once on the merged list.
+     */
+    static ReviewResult forAgent(ReviewResult result, ReviewPromptBuilder.Built review) {
+        ReviewResult capped = capped(result, review);
+        if (!review.truncated()) {
+            return capped;
+        }
+        return capped.withTruncated(true).withOmittedFiles(review.omittedFiles())
+                .withClippedInputs(List.copyOf(review.clippedInputs()));
+    }
+
+    /** The notes a review must carry, then the rule cap and the agent cap. */
+    private static ReviewResult capped(ReviewResult result, ReviewPromptBuilder.Built review) {
+        // The rule files the review must name (not sent, not delivered, unreadable header), cut or not (4a).
+        ReviewResult ruled = review.ruleNotes().isEmpty() ? result : result.withRuleNotes(review.ruleNotes());
+        // The inputs that could not be read (CI checks, a log, scanning alerts), named in the summary (6a).
+        ReviewResult noted = review.inputNotes().isEmpty() ? ruled : ruled.withInputNotes(review.inputNotes());
+        // A rule finding is capped here, before the scope bound keeps MAJOR and above anywhere (4b), then a
+        // repository agent's (review agents, spec §1).
+        return AgentSeverityCap.apply(RuleSeverityCap.apply(noted, review.blockingRules()), review.agents());
     }
 
     /**

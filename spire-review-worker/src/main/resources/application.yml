@@ -100,6 +100,14 @@ spire:
     # see what the model was actually given — then turn it back off.
     log-prompts: ${SPIRE_REVIEW_LOG_PROMPTS:false}
 
+# The agent lane's worker pool (review agents, increment 2): AgentReviewDispatcher's @Blocking names it. Each separate
+# agent's call holds one of its threads for the call, so this is how many agent calls run at once on ONE review worker.
+smallrye:
+  messaging:
+    worker:
+      agent-reviews:
+        max-concurrency: ${SPIRE_REVIEW_AGENT_CONCURRENCY:4}
+
 mp:
   messaging:
     incoming:
@@ -138,6 +146,31 @@ mp:
         # nothing here: the dispatcher processes a partition serially anyway, so prefetching only
         # ever built a backlog. LlmTimeoutBudget reads both and refuses to start if they stop adding
         # up.
+        max-queue-size-factor: 1
+        max:
+          poll:
+            records: 1
+      # The agent lane (review agents, increment 2): one separate agent's call per record, read unordered on the pool
+      # above so the agents of one review run side by side instead of holding the review's cs.commands partition in
+      # turn. AgentReviewDispatcher acks a record once its claim row is written, so a record is held at most one call
+      # waiting for a thread; AgentLaneBudget refuses to start when the threshold below does not cover that. Earliest:
+      # a command sent before this group's first assignment still runs, and a claim or its notAfter stops a replay.
+      agent-reviews-in:
+        connector: smallrye-kafka
+        topic: cs.agent-reviews
+        group:
+          id: spire-review-worker-agents
+        value:
+          deserializer: dev.codespire.worker.pipeline.ActionCommandDeserializer
+        auto:
+          offset:
+            reset: earliest
+        failure-strategy: dead-letter-queue
+        dead-letter-queue:
+          topic: cs.dlq
+        throttled:
+          unprocessed-record-max-age:
+            ms: ${SPIRE_KAFKA_ACK_MAX_AGE_MS:1800000}
         max-queue-size-factor: 1
         max:
           poll:
