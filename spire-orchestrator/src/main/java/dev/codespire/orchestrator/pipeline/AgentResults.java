@@ -178,7 +178,8 @@ public class AgentResults {
             return;
         }
         AgentFanOut.Silence silence = new AgentFanOut.Silence(now, java.time.Duration.ofSeconds(claimLeaseSeconds));
-        fanOut.held(key).ifPresent(held -> recovery.replayStored(held, silence));
+        fanOut.held(key).filter(held -> dispatchable(key.reviewId()).refusal() == null)
+                .ifPresent(held -> recovery.replayStored(held, silence));
         calls.failPastDeadline(key, silence, DEADLINE_FAILURE);
         dispatchDue(key, now);
         resendSilent(key, silence);
