@@ -38,6 +38,21 @@ final class ReviewClipping {
     }
 
     /**
+     * A merged result of separate agents with what its reconcile cut (review agents, increment 2): the reconcile ran once,
+     * in the lead command, so its clipping reaches the posted note and the approval hold here, as a review call's does.
+     */
+    static ReviewResult withReconcile(ReviewResult result, ReconcileCall.ReconcileOutcome reconcile) {
+        if (reconcile == null || !reconcile.truncated()) {
+            return result;
+        }
+        Set<String> omitted = new LinkedHashSet<>(result.omittedFiles());
+        omitted.addAll(reconcile.omittedFiles());
+        Set<String> clipped = new LinkedHashSet<>(result.clippedInputs());
+        clipped.addAll(reconcileInputs(reconcile));
+        return result.withTruncated(true).withOmittedFiles(List.copyOf(omitted)).withClippedInputs(List.copyOf(clipped));
+    }
+
+    /**
      * One separate review agent's answer (review agents, increment 2): noted, capped and marked partial as a review
      * call's is, without the 7a rule and the scope bound, which run once on the merged list.
      */

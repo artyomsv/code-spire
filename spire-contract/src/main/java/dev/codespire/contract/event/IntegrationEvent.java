@@ -386,12 +386,15 @@ public sealed interface IntegrationEvent {
     /**
      * The merged result of a review's separate agents (review agents, increment 2, spec §5): de-duplicated, with the 7a
      * scenario rule, the anchor-collision drop and the scope bound applied once. It goes on to the one verify call.
+     * {@code answered} names the entries whose stored answers were merged ({@code ""} for the combined group); an answer
+     * the worker could not read is not among them and is a failed agent on the result. Empty means nothing finished.
      */
     record FindingsMerged(String reviewId, long prId, String commit, int run, ReviewResult result,
-                          List<FindingVerdict> verdicts) implements IntegrationEvent {
+                          List<FindingVerdict> verdicts, List<String> answered) implements IntegrationEvent {
 
         public FindingsMerged {
             verdicts = verdicts == null ? List.of() : List.copyOf(verdicts);
+            answered = answered == null ? List.of() : List.copyOf(answered);
         }
 
         /** The {@code ReviewGenerated} the verify step reads: every call already charged, the reconcile on the plan. */

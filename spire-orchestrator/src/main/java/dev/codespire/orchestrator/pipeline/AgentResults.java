@@ -4,6 +4,7 @@ import dev.codespire.contract.command.ActionCommand.GenerateAgentReview;
 import dev.codespire.contract.command.ActionCommand.MergeFindings;
 import dev.codespire.contract.event.IntegrationEvent.AgentReviewGenerated;
 import dev.codespire.contract.event.IntegrationEvent.AgentsPlanned;
+import dev.codespire.contract.event.IntegrationEvent.FindingsMerged;
 import dev.codespire.contract.event.IntegrationEvent.ReviewFailed;
 import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.contract.lifecycle.ReviewState;
@@ -130,6 +131,30 @@ public class AgentResults {
                         Instant.now(clock).plusSeconds(RETRY_DELAY_SECONDS));
                 tryMerge(key, Instant.now(clock));
             }
+            return true;
+        });
+    }
+
+    /**
+     * The merged answer: verified once and posted (7c), or the review fails when nothing finished or the pinned policy
+     * says so. Applied once, for the current run of an open fan-out; the row is closed only after the post was sent, so
+     * a failure in between leaves it for a redelivery (the post is idempotent downstream).
+     */
+    public void merged(FindingsMerged e) {
+        FanOutKey key = new FanOutKey(e.reviewId(), e.commit(), e.run());
+        rounds.holding(e.reviewId(), () -> {
+            Optional<Held> held = current(key, "FindingsMerged") ? fanOut.held(key) : Optional.empty();
+            if (held.isEmpty()) {
+                timeline.record("result", "dropped:FindingsMerged", e.reviewId(), "no open fan-out for this run");
+                return false;
+            }
+            List<FailedAgent> failed = e.result().failedAgents();
+            if (e.answered().isEmpty() || (!failed.isEmpty() && held.get().policy() == AgentFailurePolicy.FAIL_REVIEW)) {
+                saga.onReviewFailed(new ReviewFailed(key.reviewId(), key.commit(), "agents", failureText(failed), false, 1));
+            } else {
+                saga.verifyThenPost(e.asGenerated());
+            }
+            fanOut.close(key);
             return true;
         });
     }

@@ -39,13 +39,13 @@ class AgentReviewMessagesTest {
         assertEquals(REVIEW_ID, EventKeys.of(new IntegrationEvent.AgentReviewGenerated(REVIEW_ID, 7L, "TEST-sha", 1,
                 "security", 1, 0, null, null, false)));
         assertEquals(REVIEW_ID, EventKeys.of(new IntegrationEvent.FindingsMerged(REVIEW_ID, 7L, "TEST-sha", 1,
-                RESULT, null)));
+                RESULT, null, List.of("security"))));
     }
 
     @Test
     void findingsMergedAsGeneratedHasNoReconcileUsage() {
         IntegrationEvent.FindingsMerged merged = new IntegrationEvent.FindingsMerged(REVIEW_ID, 7L, "TEST-sha", 2,
-                RESULT, List.of());
+                RESULT, List.of(), List.of(""));
 
         IntegrationEvent.ReviewGenerated generated = merged.asGenerated();
 

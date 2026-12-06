@@ -69,6 +69,13 @@ class CommandDispatcherTest {
                 record("verifyFindings");
             }
         };
+        // Review agents 2b: the merge of a review's separate agents runs in the review worker, on this lane.
+        dispatcher.mergeWorker = new MergeWorker() {
+            @Override
+            public void merge(ActionCommand.MergeFindings command) {
+                record("mergeFindings");
+            }
+        };
         dispatcher.followUpWorker = new FollowUpWorker() {
             @Override
             public void answer(AnswerFollowUp command) {
@@ -125,6 +132,13 @@ class CommandDispatcherTest {
         if (workerFailure != null) {
             throw workerFailure;
         }
+    }
+
+    @Test
+    void mergeFindingsRoutesToTheMergeWorker() {
+        dispatcher.on(new ActionCommand.MergeFindings(REVIEW_ID, REPO, 7, "abc123", 1, List.of("security"), null, null,
+                null, null));
+        assertEquals(List.of("mergeFindings"), calls);
     }
 
     @Test

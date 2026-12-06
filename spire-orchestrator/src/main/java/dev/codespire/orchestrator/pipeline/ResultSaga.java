@@ -502,6 +502,7 @@ public class ResultSaga {
             // Review agents, increment 2: charged first, then applied under the round lock and the run guard inside.
             case IntegrationEvent.AgentsPlanned e -> agentResults.planned(e);
             case IntegrationEvent.AgentReviewGenerated e -> agentResults.answered(e);
+            case IntegrationEvent.FindingsMerged e -> agentResults.merged(e); // verified once, then posted
             case ReviewFailed e -> ifCurrentRun(e.reviewId(), e.commit(), "ReviewFailed", () -> onReviewFailed(e));
             default -> LOG.debugf("No result reaction for %s", event.getClass().getSimpleName());
         }
@@ -526,7 +527,7 @@ public class ResultSaga {
      * paid for, or has no SCM credential, posts the review unverified with a note: the review was already paid for, and
      * losing it costs more than an unchecked finding.
      */
-    private void verifyThenPost(ReviewGenerated e) {
+    void verifyThenPost(ReviewGenerated e) {
         if (e.result().degraded() || e.result().findings().stream().noneMatch(ResultSaga::verifiable)) {
             onReviewGenerated(e);
             return;

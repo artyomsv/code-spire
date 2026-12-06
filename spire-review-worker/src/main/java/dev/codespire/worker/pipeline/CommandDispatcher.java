@@ -8,6 +8,7 @@ import dev.codespire.contract.command.ActionCommand.FinishHarnessReview;
 import dev.codespire.contract.command.ActionCommand.GatherContext;
 import dev.codespire.contract.command.ActionCommand.GenerateReview;
 import dev.codespire.contract.command.ActionCommand.LabelChecksFailed;
+import dev.codespire.contract.command.ActionCommand.MergeFindings;
 import dev.codespire.contract.command.ActionCommand.NotifyArchived;
 import dev.codespire.contract.command.ActionCommand.NotifyTurnCap;
 import dev.codespire.contract.command.ActionCommand.PostComments;
@@ -46,6 +47,10 @@ public class CommandDispatcher {
     @Inject
     VerifyWorker verifyWorker;
 
+    /** Merges a review's separate agent answers (review agents, increment 2); no paid call, so it shares this lane. */
+    @Inject
+    MergeWorker mergeWorker;
+
     @Inject
     HarnessReviewWorker harnessReviewWorker;
 
@@ -77,6 +82,7 @@ public class CommandDispatcher {
                 case GatherContext c -> contextWorker.gatherContext(c);
                 case GenerateReview c -> reviewWorker.generateReview(c);
                 case VerifyFindings c -> verifyWorker.verify(c);
+                case MergeFindings c -> mergeWorker.merge(c);
                 case PostComments c -> reviewWorker.postComments(c);
                 case PrepareHarnessReview c -> harnessReviewWorker.prepare(c);
                 case FinishHarnessReview c -> harnessReviewWorker.finish(c);
