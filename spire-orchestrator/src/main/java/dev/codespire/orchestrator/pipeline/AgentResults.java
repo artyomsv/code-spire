@@ -149,7 +149,7 @@ public class AgentResults {
                 return false;
             }
             List<FailedAgent> failed = e.result().failedAgents();
-            if (e.answered().isEmpty() || (!failed.isEmpty() && held.get().policy() == AgentFailurePolicy.FAIL_REVIEW)) {
+            if ((!failed.isEmpty() && held.get().policy() == AgentFailurePolicy.FAIL_REVIEW)) {
                 saga.onReviewFailed(new ReviewFailed(key.reviewId(), key.commit(), "agents", failureText(failed), false, 1));
             } else {
                 saga.verifyThenPost(e.asGenerated());
