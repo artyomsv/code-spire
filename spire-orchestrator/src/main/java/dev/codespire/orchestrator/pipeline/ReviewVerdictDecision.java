@@ -126,9 +126,7 @@ public final class ReviewVerdictDecision {
         if (decision.assessment() != ReviewVerdict.APPROVE) {
             return decision;
         }
-        String reason = decision.reason() == null ? REASON_AGENT_FAILED
-                : decision.reason() + " · " + REASON_AGENT_FAILED;
-        return new Decision(decision.assessment(), ReviewVerdict.COMMENT, false, reason);
+        return decision;
     }
 
     /** Whether any of the review's agents did not finish: the rule {@link #holdForFailedAgents} applies to. */

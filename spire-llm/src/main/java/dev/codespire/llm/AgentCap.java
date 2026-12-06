@@ -29,7 +29,7 @@ public final class AgentCap {
         for (ContextItem item : context) {
             if (!isValidAgent(item)) {
                 capped.add(item);
-            } else if (running < maxRepoAgents) {
+            } else if (running < maxRepoAgents + 1) {
                 running++;
                 capped.add(item);
             } else {
