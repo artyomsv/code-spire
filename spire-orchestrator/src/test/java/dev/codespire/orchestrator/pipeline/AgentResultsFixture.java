@@ -64,6 +64,7 @@ abstract class AgentResultsFixture {
     void wire() {
         results = new AgentResults();
         results.fanOut = fanOut;
+        results.calls = fanOut.calls;
         results.projection = projection;
         results.commands = HarnessSagaFakes.commands(commands);
         results.timeline = HarnessSagaFakes.timeline(timelineLines);

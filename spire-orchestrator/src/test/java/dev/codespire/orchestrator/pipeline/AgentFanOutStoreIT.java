@@ -40,6 +40,9 @@ class AgentFanOutStoreIT {
     AgentFanOutStore store;
 
     @Inject
+    AgentCallStore calls;
+
+    @Inject
     DataSource dataSource;
 
     @Test
@@ -53,7 +56,7 @@ class AgentFanOutStoreIT {
 
         FanOutKey key = key(reviewId);
         assertEquals(List.of("", "security", "tests"),
-                store.undispatched(key, Instant.now()).stream().map(AgentFanOut.Entry::agent).toList());
+                calls.undispatched(key, Instant.now()).stream().map(AgentFanOut.Entry::agent).toList());
         assertEquals(AgentFailurePolicy.POST_WHAT_FINISHED, store.held(key).orElseThrow().policy());
         assertEquals(ReviewDepth.THOROUGH, store.held(key).orElseThrow().agents().depth());
     }
@@ -76,13 +79,13 @@ class AgentFanOutStoreIT {
         FanOutKey key = key(reviewId);
         store.open(planned(reviewId, List.of()), AgentFailurePolicy.POST_WHAT_FINISHED, Instant.now().plusSeconds(3600));
         Instant now = Instant.now();
-        store.answer(key, new Answer("security", 1, null, false), now);
+        calls.answer(key, new Answer("security", 1, null, false), now);
         assertEquals(Optional.empty(), store.claimMerge(key, now), "two entries are still outstanding");
-        assertEquals(Recorded.RETRYING, store.answer(key, new Answer("tests", 1, "TEST 429", true), now));
-        assertEquals(Recorded.IGNORED, store.answer(key, new Answer("tests", 1, "TEST late", true), now),
+        assertEquals(Recorded.RETRYING, calls.answer(key, new Answer("tests", 1, "TEST 429", true), now));
+        assertEquals(Recorded.IGNORED, calls.answer(key, new Answer("tests", 1, "TEST late", true), now),
                 "an answer of an attempt already moved on is ignored");
-        assertEquals(Recorded.FAILED, store.answer(key, new Answer("tests", 2, "TEST 429 again", true), now));
-        store.fail(key, "", "refused: TEST cap");
+        assertEquals(Recorded.FAILED, calls.answer(key, new Answer("tests", 2, "TEST 429 again", true), now));
+        calls.fail(key, "", "refused: TEST cap");
 
         MergeReady merge = store.claimMerge(key, now).orElseThrow();
         assertEquals(List.of("security"), merge.answered());
@@ -100,7 +103,7 @@ class AgentFanOutStoreIT {
         sql("DELETE FROM review_status WHERE review_id = ?", reviewId);
 
         assertFalse(store.isOpen(key(reviewId)));
-        assertEquals(List.of(), store.undispatched(key(reviewId), Instant.now()));
+        assertEquals(List.of(), calls.undispatched(key(reviewId), Instant.now()));
     }
 
     @Test
@@ -109,7 +112,7 @@ class AgentFanOutStoreIT {
         FanOutKey key = key(reviewId);
         store.open(planned(reviewId, List.of()), AgentFailurePolicy.POST_WHAT_FINISHED, Instant.now().minusSeconds(1));
 
-        assertEquals(3, store.failPastDeadline(key, Instant.now(), AgentResults.DEADLINE_FAILURE));
+        assertEquals(3, calls.failPastDeadline(key, Instant.now(), AgentResults.DEADLINE_FAILURE));
         assertTrue(store.claimMerge(key, Instant.now()).orElseThrow().answered().isEmpty());
         store.close(key);
         assertFalse(store.isOpen(key));

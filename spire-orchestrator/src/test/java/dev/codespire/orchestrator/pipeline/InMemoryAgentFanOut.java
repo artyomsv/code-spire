@@ -19,7 +19,7 @@ import java.util.Optional;
 import java.util.TreeMap;
 
 /**
- * {@link AgentFanOutStore} in memory, for saga tests (review agents 2b), with the same rules as V130's statements. Every
+ * {@link AgentFanOutStore} and its {@link AgentCallStore} ({@link #calls}) in memory, for saga tests (review agents 2b), with the same rules as V130's statements. Every
  * method is overridden, so no saga test opens a database (CLAUDE.md, saga fakes).
  */
 class InMemoryAgentFanOut extends AgentFanOutStore {
@@ -44,6 +44,81 @@ class InMemoryAgentFanOut extends AgentFanOutStore {
 
     final Map<FanOutKey, Row> rows = new LinkedHashMap<>();
 
+    /** The fan-out's entries, over the same rows: {@link AgentCallStore} in memory. */
+    final Calls calls = new Calls();
+
+    /** Every method is overridden, so no saga test opens a database (CLAUDE.md, saga fakes). */
+    final class Calls extends AgentCallStore {
+
+        @Override
+        public List<Entry> undispatched(FanOutKey key, Instant now) {
+            List<Entry> entries = new ArrayList<>();
+            Row row = rows.get(key);
+            if (row != null) {
+                row.calls.forEach((agent, call) -> {
+                    if ("OUTSTANDING".equals(call.state) && !call.dispatched
+                            && (call.retryAt == null || !call.retryAt.isAfter(now))) {
+                        entries.add(new Entry(agent, call.attempt));
+                    }
+                });
+            }
+            return entries;
+        }
+
+        @Override
+        public void markDispatched(FanOutKey key, String agent) {
+            outstanding(key, agent).ifPresent(call -> call.dispatched = true);
+        }
+
+        @Override
+        public void fail(FanOutKey key, String agent, String reason) {
+            outstanding(key, agent).ifPresent(call -> {
+                call.state = "FAILED";
+                call.failure = reason;
+            });
+        }
+
+        @Override
+        public Recorded answer(FanOutKey key, Answer answer, Instant retryAt) {
+            Optional<Call> found = outstanding(key, answer.agent()).filter(call -> call.attempt == answer.attempt());
+            if (found.isEmpty()) {
+                return Recorded.IGNORED;
+            }
+            Call call = found.get();
+            if (answer.failure() == null) {
+                call.state = "ANSWERED";
+                return Recorded.ANSWERED;
+            }
+            if (answer.retryable() && answer.attempt() < AgentCallStore.MAX_ATTEMPTS) {
+                call.attempt++;
+                call.dispatched = false;
+                call.retryAt = retryAt;
+                return Recorded.RETRYING;
+            }
+            call.state = "FAILED";
+            call.failure = answer.failure();
+            return Recorded.FAILED;
+        }
+
+        @Override
+        public int failPastDeadline(FanOutKey key, Instant now, String reason) {
+            Row row = rows.get(key);
+            if (row == null || row.held.deadline().isAfter(now)) {
+                return 0;
+            }
+            int failed = 0;
+            for (Call call : row.calls.values()) {
+                if ("OUTSTANDING".equals(call.state)) {
+                    call.state = "FAILED";
+                    call.failure = reason;
+                    failed++;
+                }
+            }
+            return failed;
+        }
+    }
+
+
     @Override
     public boolean open(AgentsPlanned planned, AgentFailurePolicy policy, Instant deadline) {
         FanOutKey key = new FanOutKey(planned.reviewId(), planned.commit(), planned.run());
@@ -60,73 +135,6 @@ class InMemoryAgentFanOut extends AgentFanOutStore {
     @Override
     public Optional<Held> held(FanOutKey key) {
         return Optional.ofNullable(rows.get(key)).map(row -> row.held);
-    }
-
-    @Override
-    public List<Entry> undispatched(FanOutKey key, Instant now) {
-        List<Entry> entries = new ArrayList<>();
-        Row row = rows.get(key);
-        if (row != null) {
-            row.calls.forEach((agent, call) -> {
-                if ("OUTSTANDING".equals(call.state) && !call.dispatched
-                        && (call.retryAt == null || !call.retryAt.isAfter(now))) {
-                    entries.add(new Entry(agent, call.attempt));
-                }
-            });
-        }
-        return entries;
-    }
-
-    @Override
-    public void markDispatched(FanOutKey key, String agent) {
-        outstanding(key, agent).ifPresent(call -> call.dispatched = true);
-    }
-
-    @Override
-    public void fail(FanOutKey key, String agent, String reason) {
-        outstanding(key, agent).ifPresent(call -> {
-            call.state = "FAILED";
-            call.failure = reason;
-        });
-    }
-
-    @Override
-    public Recorded answer(FanOutKey key, Answer answer, Instant retryAt) {
-        Optional<Call> found = outstanding(key, answer.agent()).filter(call -> call.attempt == answer.attempt());
-        if (found.isEmpty()) {
-            return Recorded.IGNORED;
-        }
-        Call call = found.get();
-        if (answer.failure() == null) {
-            call.state = "ANSWERED";
-            return Recorded.ANSWERED;
-        }
-        if (answer.retryable() && answer.attempt() < MAX_ATTEMPTS) {
-            call.attempt++;
-            call.dispatched = false;
-            call.retryAt = retryAt;
-            return Recorded.RETRYING;
-        }
-        call.state = "FAILED";
-        call.failure = answer.failure();
-        return Recorded.FAILED;
-    }
-
-    @Override
-    public int failPastDeadline(FanOutKey key, Instant now, String reason) {
-        Row row = rows.get(key);
-        if (row == null || row.held.deadline().isAfter(now)) {
-            return 0;
-        }
-        int failed = 0;
-        for (Call call : row.calls.values()) {
-            if ("OUTSTANDING".equals(call.state)) {
-                call.state = "FAILED";
-                call.failure = reason;
-                failed++;
-            }
-        }
-        return failed;
     }
 
     @Override

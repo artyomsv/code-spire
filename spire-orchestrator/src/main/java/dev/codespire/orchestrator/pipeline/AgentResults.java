@@ -60,6 +60,7 @@ public class AgentResults {
     static final long RETRY_DELAY_SECONDS = 30;
 
     @Inject AgentFanOutStore fanOut;
+    @Inject AgentCallStore calls;
     @Inject AgentReviewEmitter agentCommands;
     @Inject CommandsEmitter commands;
     /** Fails a review whose agents did not finish; a CDI cycle with client proxies on both sides, as harness results are. */
@@ -127,7 +128,7 @@ public class AgentResults {
         FanOutKey key = new FanOutKey(e.reviewId(), e.commit(), e.run());
         rounds.holding(e.reviewId(), () -> {
             if (current(key, "AgentReviewGenerated")) {
-                fanOut.answer(key, new Answer(AgentFanOut.stored(e.agent()), e.attempt(), e.failure(), e.retryable()),
+                calls.answer(key, new Answer(AgentFanOut.stored(e.agent()), e.attempt(), e.failure(), e.retryable()),
                         Instant.now(clock).plusSeconds(RETRY_DELAY_SECONDS));
                 tryMerge(key, Instant.now(clock));
             }
@@ -169,7 +170,7 @@ public class AgentResults {
             fanOut.close(key);
             return;
         }
-        fanOut.failPastDeadline(key, now, DEADLINE_FAILURE);
+        calls.failPastDeadline(key, now, DEADLINE_FAILURE);
         dispatchDue(key, now);
         tryMerge(key, now);
     }
@@ -180,15 +181,15 @@ public class AgentResults {
         if (held.isEmpty()) {
             return;
         }
-        for (Entry entry : fanOut.undispatched(key, now)) {
+        for (Entry entry : calls.undispatched(key, now)) {
             Dispatch dispatch = dispatchable(key.reviewId());
             if (dispatch.refusal() != null) {
-                fanOut.fail(key, entry.agent(), "refused: " + dispatch.refusal());
+                calls.fail(key, entry.agent(), "refused: " + dispatch.refusal());
                 continue;
             }
             agentCommands.emit(command(held.get(), entry, dispatch));
             // Only after the send: a redelivered plan or the sweep never sends this entry again.
-            fanOut.markDispatched(key, entry.agent());
+            calls.markDispatched(key, entry.agent());
         }
     }
 
