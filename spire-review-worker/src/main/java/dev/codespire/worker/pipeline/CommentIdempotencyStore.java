@@ -78,7 +78,7 @@ public class CommentIdempotencyStore {
                 INSERT INTO comment_idempotency (review_id, commit, anchor_key) VALUES (?, ?, ?)
                 ON CONFLICT (review_id, commit, anchor_key) DO UPDATE SET created_at = now()
                 WHERE comment_idempotency.posted_ref IS NULL
-                  AND comment_idempotency.created_at <= now() + make_interval(secs => ?)
+                  AND comment_idempotency.created_at <= now() - make_interval(secs => ?)
                 """;
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(upsert)) {
             bind(ps, slot);
