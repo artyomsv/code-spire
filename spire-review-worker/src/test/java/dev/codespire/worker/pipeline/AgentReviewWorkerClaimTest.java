@@ -169,7 +169,7 @@ class AgentReviewWorkerClaimTest extends AgentReviewWorkerFixture {
     }
 
     @Test
-    void aDuplicateOfANonRetryableTimeoutMakesNoCall() {
+    void aDuplicateOfANonRetryableTimeoutMakesNoCall() throws Exception {
         diffText = ReviewWorkerInputLimitFixture.largeDiff();
         limits = ReviewWorkerInputLimitFixture.LARGE_WINDOW;
         callFailure = ReviewWorkerInputLimitFixture.langChain4jTimeout();
