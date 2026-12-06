@@ -22,7 +22,7 @@ class AgentPlanTest {
 
     @Test
     void economyKeepsAnUnsetAgentCombined() {
-        AgentPlan plan = AgentPlan.of(ReviewDepth.ECONOMY, false, List.of(agent("db", null)));
+        AgentPlan plan = AgentPlan.forApi(ReviewDepth.ECONOMY, List.of(agent("db", null)));
 
         assertEquals(BUILT_INS, plan.combinedBuiltIns());
         assertEquals(List.of("db"), plan.combinedRepoAgents());
@@ -31,7 +31,7 @@ class AgentPlanTest {
 
     @Test
     void economySeparatesARunSeparateAgent() {
-        AgentPlan plan = AgentPlan.of(ReviewDepth.ECONOMY, false, List.of(agent("db", "separate")));
+        AgentPlan plan = AgentPlan.forApi(ReviewDepth.ECONOMY, List.of(agent("db", "separate")));
 
         assertEquals(BUILT_INS, plan.combinedBuiltIns());
         assertEquals(List.of(), plan.combinedRepoAgents());
@@ -40,7 +40,7 @@ class AgentPlanTest {
 
     @Test
     void economyKeepsARunCombinedAgentCombined() {
-        AgentPlan plan = AgentPlan.of(ReviewDepth.ECONOMY, false, List.of(agent("db", "combined")));
+        AgentPlan plan = AgentPlan.forApi(ReviewDepth.ECONOMY, List.of(agent("db", "combined")));
 
         assertEquals(List.of("db"), plan.combinedRepoAgents());
         assertFalse(plan.fansOut());
@@ -48,7 +48,7 @@ class AgentPlanTest {
 
     @Test
     void standardSeparatesAnUnsetAgent() {
-        AgentPlan plan = AgentPlan.of(ReviewDepth.STANDARD, false, List.of(agent("db", null)));
+        AgentPlan plan = AgentPlan.forApi(ReviewDepth.STANDARD, List.of(agent("db", null)));
 
         assertEquals(BUILT_INS, plan.combinedBuiltIns());
         assertEquals(List.of(), plan.combinedRepoAgents());
@@ -57,7 +57,7 @@ class AgentPlanTest {
 
     @Test
     void standardKeepsARunCombinedAgent() {
-        AgentPlan plan = AgentPlan.of(ReviewDepth.STANDARD, false,
+        AgentPlan plan = AgentPlan.forApi(ReviewDepth.STANDARD,
                 List.of(agent("web", null), agent("db", "combined")));
 
         assertEquals(BUILT_INS, plan.combinedBuiltIns());
@@ -67,7 +67,7 @@ class AgentPlanTest {
 
     @Test
     void thoroughSeparatesEveryBuiltIn() {
-        AgentPlan plan = AgentPlan.of(ReviewDepth.THOROUGH, false, List.of(agent("web", null), agent("db", null)));
+        AgentPlan plan = AgentPlan.forApi(ReviewDepth.THOROUGH, List.of(agent("web", null), agent("db", null)));
 
         assertEquals(List.of(), plan.combinedBuiltIns());
         assertEquals(List.of("security", "correctness", "rules", "tests", "db", "web"), plan.separate());
@@ -77,7 +77,7 @@ class AgentPlanTest {
 
     @Test
     void thoroughKeepsARunCombinedAgentInTheCombinedGroup() {
-        AgentPlan plan = AgentPlan.of(ReviewDepth.THOROUGH, false, List.of(agent("db", "combined")));
+        AgentPlan plan = AgentPlan.forApi(ReviewDepth.THOROUGH, List.of(agent("db", "combined")));
 
         assertEquals(List.of(), plan.combinedBuiltIns());
         assertEquals(List.of("db"), plan.combinedRepoAgents());
@@ -88,7 +88,7 @@ class AgentPlanTest {
 
     @Test
     void economyWithNoAgentDoesNotFanOut() {
-        AgentPlan plan = AgentPlan.of(ReviewDepth.ECONOMY, false, List.of());
+        AgentPlan plan = AgentPlan.forApi(ReviewDepth.ECONOMY, List.of());
 
         assertFalse(plan.fansOut());
         assertTrue(plan.hasCombined());
@@ -97,7 +97,7 @@ class AgentPlanTest {
 
     @Test
     void aHarnessNeverFansOut() {
-        AgentPlan plan = AgentPlan.of(ReviewDepth.THOROUGH, true, List.of(agent("db", "separate")));
+        AgentPlan plan = AgentPlan.forHarness(ReviewDepth.THOROUGH, List.of(agent("db", "separate")));
 
         assertEquals(List.of(), plan.separate());
         assertEquals(BUILT_INS, plan.combinedBuiltIns());
@@ -107,14 +107,14 @@ class AgentPlanTest {
 
     @Test
     void aHarnessInEconomyWithNoSeparateAgentSaysNothing() {
-        AgentPlan plan = AgentPlan.of(ReviewDepth.ECONOMY, true, List.of(agent("db", null)));
+        AgentPlan plan = AgentPlan.forHarness(ReviewDepth.ECONOMY, List.of(agent("db", null)));
 
         assertEquals(List.of(), plan.notes());
     }
 
     @Test
     void plansRefusesAnUnknownAgent() {
-        AgentPlan plan = AgentPlan.of(ReviewDepth.STANDARD, false, List.of(agent("db", null)));
+        AgentPlan plan = AgentPlan.forApi(ReviewDepth.STANDARD, List.of(agent("db", null)));
 
         assertTrue(plan.plans("db"));
         assertFalse(plan.plans("web"));
@@ -127,7 +127,7 @@ class AgentPlanTest {
         ContextItem malformed = new ContextItem(ContextItem.AGENT, ".codespire.d/bad.md",
                 "---\nkind: agent\nname: bad\nrun: both\n---\nTEST check.", null);
 
-        AgentPlan plan = AgentPlan.of(ReviewDepth.THOROUGH, false, List.of(malformed));
+        AgentPlan plan = AgentPlan.forApi(ReviewDepth.THOROUGH, List.of(malformed));
 
         assertFalse(plan.plans("bad"));
         assertEquals(BUILT_INS, plan.separate());

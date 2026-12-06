@@ -79,7 +79,7 @@ class ReviewPromptBuilderAgentsTest {
                 List.of(DB_AGENT), List.of());
         dev.codespire.contract.llm.TemplateWithAdditions review = ReviewPromptBuilder.review(null,
                 new dev.codespire.contract.llm.LensAdditions("- TEST-s", "", "", ""));
-        AgentPlan plan = AgentPlan.of(dev.codespire.contract.review.ReviewDepth.ECONOMY, false, input.context());
+        AgentPlan plan = AgentPlan.forApi(dev.codespire.contract.review.ReviewDepth.ECONOMY, input.context());
 
         ReviewPromptBuilder.Built combined = ReviewPromptBuilder.buildCombined(input, plan,
                 new ReviewPromptBuilder.Setup(review, DiffBudget.Limits.UNKNOWN));
@@ -96,7 +96,7 @@ class ReviewPromptBuilderAgentsTest {
     void buildCombinedLeavesOutASeparateAgent() {
         ReviewPromptBuilder.ReviewInput input = new ReviewPromptBuilder.ReviewInput(PR, UnifiedDiffParser.parse(DIFF),
                 List.of(DB_AGENT), List.of());
-        AgentPlan plan = AgentPlan.of(dev.codespire.contract.review.ReviewDepth.STANDARD, false, input.context());
+        AgentPlan plan = AgentPlan.forApi(dev.codespire.contract.review.ReviewDepth.STANDARD, input.context());
 
         ReviewPromptBuilder.Built combined = ReviewPromptBuilder.buildCombined(input, plan,
                 new ReviewPromptBuilder.Setup(ReviewPromptBuilder.review(null, null), DiffBudget.Limits.UNKNOWN));
