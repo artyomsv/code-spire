@@ -11,7 +11,12 @@ import dev.codespire.contract.review.ContextItem;
 import dev.codespire.contract.review.RepoAgent;
 import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.scm.FilePatch;
+import dev.codespire.diff.TokenBudget;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -66,32 +71,81 @@ public final class AgentReviewPrompt {
         }
     }
 
-    /** The agent's prompt over its slice of the diff and the rules that apply to it. */
+    /** The key of the agents that read the whole diff with the whole context. */
+    private static final Object WHOLE_DIFF = new Object();
+
+    /**
+     * What every agent with one slice sends alike: the user message rendered once, with the diff selected beside the
+     * longest tail among them, so a short lens and a long one send byte-identical prefixes (review of PR #501).
+     */
+    private record Shared(String user, DiffSelection selection, Set<String> clipped, PromptSize size,
+                          RuleSelection rules, List<ContextItem> context) {
+    }
+
+    /** One agent's prompt; for agents that run together, use {@link #buildAll} so they share one prefix. */
     public static ReviewPromptBuilder.Built build(ReviewPromptBuilder.ReviewInput input, Reviewer reviewer,
                                                   ReviewPromptBuilder.Setup setup) {
-        List<FilePatch> slice = AgentDiffSlice.of(input.patches(), reviewer.repoAgent());
-        List<ContextItem> context = reviewer.slices()
+        return buildAll(input, List.of(reviewer), setup).getFirst();
+    }
+
+    /**
+     * The prompts of a review's separate agents, in the order given. Agents that read the same slice share one user
+     * message, its diff selected once with room for the longest of their tails, so every one of them fits and their
+     * system and first user message are the same bytes.
+     */
+    public static List<ReviewPromptBuilder.Built> buildAll(ReviewPromptBuilder.ReviewInput input,
+                                                           List<Reviewer> reviewers, ReviewPromptBuilder.Setup setup) {
+        Map<Object, List<Reviewer>> bySlice = new LinkedHashMap<>();
+        for (Reviewer reviewer : reviewers) {
+            bySlice.computeIfAbsent(sliceKey(input, reviewer), key -> new ArrayList<>()).add(reviewer);
+        }
+        Map<Reviewer, ReviewPromptBuilder.Built> built = new HashMap<>();
+        for (List<Reviewer> group : bySlice.values()) {
+            Shared shared = shared(input, group, setup);
+            group.forEach(reviewer -> built.put(reviewer, prompt(shared, reviewer, setup.review())));
+        }
+        return reviewers.stream().map(built::get).toList();
+    }
+
+    /** Agents with the same key read the same patches and the same rules. */
+    private static Object sliceKey(ReviewPromptBuilder.ReviewInput input, Reviewer reviewer) {
+        return reviewer.slices() ? AgentDiffSlice.of(input.patches(), reviewer.repoAgent()) : WHOLE_DIFF;
+    }
+
+    private static Shared shared(ReviewPromptBuilder.ReviewInput input, List<Reviewer> group,
+                                 ReviewPromptBuilder.Setup setup) {
+        Reviewer first = group.getFirst();
+        List<FilePatch> slice = AgentDiffSlice.of(input.patches(), first.repoAgent());
+        List<ContextItem> context = first.slices()
                 ? AgentDiffSlice.rulesFor(input.context(), AgentDiffSlice.paths(slice)) : input.context();
-        ReviewPromptBuilder.ReviewInput sliced =
-                new ReviewPromptBuilder.ReviewInput(input.pr(), slice, context, input.alreadyReported());
         TemplateWithAdditions review = setup.review();
-        String tail = reviewer.tail(review.additions());
-        Map<String, String> values = ReviewPromptBuilder.backgroundValues(sliced);
+        Map<String, String> values = ReviewPromptBuilder.backgroundValues(
+                new ReviewPromptBuilder.ReviewInput(input.pr(), slice, context, input.alreadyReported()));
         Map<String, Integer> background = InputBudgets.forWindow(PromptKind.REVIEW, setup.limits());
         RuleSelection rules = RuleSelection.byFile(context,
                 InputBudgets.budgetFor(PromptKind.REVIEW, ReviewResult.RULES_INPUT, background));
         values.put(ReviewResult.RULES_INPUT, rules.text());
-        int budget = DiffBudget.forAgent(review, values, tail, setup.limits());
+        int budget = DiffBudget.forAgent(review, values, longestTail(group, review.additions()), setup.limits());
         DiffSelection selection = DiffSelection.byFile(slice, budget);
         values.put(DiffBudget.DIFF, selection.text());
         PromptRenderer.Rendered rendered = PromptRenderer.render(review, values,
                 InputBudgets.withDiff(background, budget));
-        Set<String> clipped = ReviewPromptBuilder.clippedInputs(rendered, selection, rules);
-        Prompt prompt = new Prompt(review.agentSystem(), rendered.prompt().user(), tail);
-        return new ReviewPromptBuilder.Built(prompt, selection.omittedFiles(), clipped,
-                DiffBudget.sizeOf(selection.text(), budget, PromptKind.REVIEW),
-                new ReviewPromptBuilder.Rules(rules.notes(),
-                        RuleSelection.blockingAmong(context, rules.delivered()), reviewer.blocking()),
-                ReviewPromptBuilder.inputNotes(context));
+        return new Shared(rendered.prompt().user(), selection,
+                ReviewPromptBuilder.clippedInputs(rendered, selection, rules),
+                DiffBudget.sizeOf(selection.text(), budget, PromptKind.REVIEW), rules, context);
+    }
+
+    /** The longest of the group's tails, in estimated tokens: the diff budget leaves room for it. */
+    private static String longestTail(List<Reviewer> group, LensAdditions additions) {
+        return group.stream().map(reviewer -> reviewer.tail(additions))
+                .max(Comparator.comparingInt(TokenBudget::estimateTokens)).orElse("");
+    }
+
+    private static ReviewPromptBuilder.Built prompt(Shared shared, Reviewer reviewer, TemplateWithAdditions review) {
+        Prompt prompt = new Prompt(review.agentSystem(), shared.user(), reviewer.tail(review.additions()));
+        return new ReviewPromptBuilder.Built(prompt, shared.selection().omittedFiles(), shared.clipped(),
+                shared.size(), new ReviewPromptBuilder.Rules(shared.rules().notes(),
+                        RuleSelection.blockingAmong(shared.context(), shared.rules().delivered()), reviewer.blocking()),
+                ReviewPromptBuilder.inputNotes(shared.context()));
     }
 }

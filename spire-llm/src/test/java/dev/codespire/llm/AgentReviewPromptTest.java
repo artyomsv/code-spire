@@ -131,4 +131,52 @@ class AgentReviewPromptTest {
         assertFalse(prompt.system().contains("TEST-DB-LINE"), prompt.system());
         assertTrue(prompt.user().contains("TEST-ISSUE-BODY"), prompt.user());
     }
+
+    /**
+     * Review of PR #501: with a known window, a file that fits beside a short tail but not beside a long one must not
+     * split the shared prefix. Built alone, a short lens and a long one select different diffs at some window; built
+     * together, they send the same system and user message at every window, with the diff the long one has room for.
+     */
+    @Test
+    void theSharedPrefixHoldsAtTheBudgetEdge() {
+        ReviewPromptBuilder.ReviewInput input = input(manyFiles());
+        LensAdditions longTests = new LensAdditions("", "", "", "- TEST check the tests. ".repeat(400));
+        List<AgentReviewPrompt.Reviewer> both = List.of(AgentReviewPrompt.Reviewer.builtIn("security"),
+                AgentReviewPrompt.Reviewer.builtIn("tests"));
+        boolean edgeSeen = false;
+        for (int window = 4_000; window <= 40_000; window += 100) {
+            ReviewPromptBuilder.Setup setup = new ReviewPromptBuilder.Setup(
+                    ReviewPromptBuilder.review(null, longTests), new DiffBudget.Limits(window, null));
+            try {
+                Prompt aloneShort = AgentReviewPrompt.build(input, both.get(0), setup).prompt();
+                Prompt aloneLong = AgentReviewPrompt.build(input, both.get(1), setup).prompt();
+                List<ReviewPromptBuilder.Built> together = AgentReviewPrompt.buildAll(input, both, setup);
+
+                edgeSeen = edgeSeen || !aloneShort.user().equals(aloneLong.user());
+                assertEquals(together.get(0).prompt().system(), together.get(1).prompt().system(), "window " + window);
+                assertEquals(together.get(0).prompt().user(), together.get(1).prompt().user(), "window " + window);
+                assertEquals(aloneLong.user(), together.get(1).prompt().user(),
+                        "the shared diff leaves room for the longest tail, window " + window);
+            } catch (DiffBudget.NoRoomForDiff tooSmall) {
+                // This window cannot hold the long agent's prompt without a diff; a larger one follows.
+            }
+        }
+        assertTrue(edgeSeen, "no window put a file between the short and the long tail: the edge was not tested");
+    }
+
+    /** Ten files of about 500 tokens each, so a window cuts the diff at a file boundary. */
+    private static String manyFiles() {
+        StringBuilder diff = new StringBuilder();
+        for (int file = 0; file < 10; file++) {
+            String path = "src/TEST" + file + ".java";
+            diff.append("diff --git a/").append(path).append(" b/").append(path).append('\n')
+                    .append("--- a/").append(path).append('\n').append("+++ b/").append(path).append('\n')
+                    .append("@@ -1,1 +1,40 @@\n keep\n");
+            for (int line = 0; line < 39; line++) {
+                diff.append("+TEST line ").append(line).append(" of file ").append(file)
+                        .append(" with padding to make it longer\n");
+            }
+        }
+        return diff.toString();
+    }
 }
