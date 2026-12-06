@@ -47,6 +47,26 @@ class AgentFanOutSweeperTest extends AgentResultsFixture {
         assertEquals(List.of("security"), merges().getFirst().answered());
     }
 
+    /**
+     * Review of PR #502, H-1: an entry sent but never answered (its worker stored the answer and died before announcing
+     * it) is sent once more near the deadline; the replayed answer is charged once and merged.
+     */
+    @Test
+    void aSilentEntryIsSentOnceMoreBeforeItsDeadline() {
+        results.planned(planned(List.of("security"), false));
+        long resendAt = 3600 - AgentResults.RESEND_BEFORE_DEADLINE_SECONDS;
+
+        sweeper.sweep(NOW.plusSeconds(resendAt - 1));
+        assertEquals(1, sent.size(), "not near the deadline yet");
+        sweeper.sweep(NOW.plusSeconds(resendAt));
+        sweeper.sweep(NOW.plusSeconds(resendAt + 30));
+        results.answered(answer("security", 1)); // the worker's replay of its stored answer
+
+        assertEquals(List.of(1, 1), sent.stream().map(GenerateAgentReview::attempt).toList(), "sent once more, same attempt");
+        assertEquals(1, chargedRefs().size(), "the replayed call is charged once");
+        assertEquals(List.of("security"), merges().getFirst().answered());
+    }
+
     @Test
     void aDueRetryIsSentWithAttemptTwo() {
         results.planned(planned(List.of("security"), false));

@@ -73,6 +73,8 @@ abstract class AgentReviewWorkerFixture {
     List<ModelParams> params;
     String answer;
     RuntimeException callFailure;
+    /** Thrown by the next emit, once: a worker that dies after storing its answer, before announcing it. */
+    RuntimeException emitFailure;
     String diffText;
     DiffBudget.Limits limits;
     List<ContextItem> context;
@@ -98,6 +100,11 @@ abstract class AgentReviewWorkerFixture {
         worker.results = new ResultsEmitter() {
             @Override
             public void emit(IntegrationEvent event) {
+                RuntimeException failure = emitFailure;
+                emitFailure = null;
+                if (failure != null) {
+                    throw failure;
+                }
                 emitted.add(event);
             }
         };

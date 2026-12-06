@@ -152,42 +152,51 @@ public class AgentReviewWorker {
             results.emit(failure(command, new Failure(EXPIRED, null, false)));
             return;
         }
+        AgentReviewGenerated answered;
         try {
-            answer(command, key);
+            answered = answer(command, key);
         } catch (RuntimeException e) {
-            Throwable cause = WorkerFailures.unwrap(e);
-            if (WorkerFailures.isCommitGone(cause)) {
-                LOG.infof("Abandoning GenerateAgentReview for %s: diff 404, commit force-pushed away", command.reviewId());
-                return;
-            }
-            LOG.warnf(cause, "GenerateAgentReview %s failed for %s", label(command.agent()), command.reviewId());
-            results.emit(failure(command, new Failure(CALL_FAILED, null,
-                    WorkerFailures.isRetryable(cause))));
+            answered = failed(command, e);
+        }
+        // Outside the guard: once the answer is stored, a lost emit is replayed from the claim when the orchestrator sends
+        // the command again (review of PR #502, H-1), never announced as a failure.
+        if (answered != null) {
+            results.emit(answered);
         }
     }
 
-    /** Fetches what the call reads, refuses an agent the plan does not hold, then calls. */
-    private void answer(GenerateAgentReview command, String key) {
+    /** A failure before anything was stored, as its answer; null for a commit force-pushed away (nothing to say). */
+    private AgentReviewGenerated failed(GenerateAgentReview command, RuntimeException e) {
+        Throwable cause = WorkerFailures.unwrap(e);
+        if (WorkerFailures.isCommitGone(cause)) {
+            LOG.infof("Abandoning GenerateAgentReview for %s: diff 404, commit force-pushed away", command.reviewId());
+            return null;
+        }
+        LOG.warnf(cause, "GenerateAgentReview %s failed for %s", label(command.agent()), command.reviewId());
+        return failure(command, new Failure(CALL_FAILED, null, WorkerFailures.isRetryable(cause)));
+    }
+
+    /** Fetches what the call reads, refuses an agent the plan does not hold, then calls; null when abandoned. */
+    private AgentReviewGenerated answer(GenerateAgentReview command, String key) {
         WorkerScmClients.Clients clients = scm.forCommand(command);
         PullRequest pr = clients.diff().fetchPullRequest(command.repo(), command.prId());
         if (!Commits.matches(pr.headCommit(), command.commit())) {
             LOG.infof("Abandoning GenerateAgentReview for %s: PR head moved past %s", command.reviewId(), command.commit());
-            return;
+            return null;
         }
         Diff diff = clients.diff().fetchDiff(command.repo(), command.prId(), command.commit());
         List<ContextItem> context = contextReader.load(command.contextRef(), command.agents().maxRepoAgents());
         AgentPlan plan = AgentPlan.forApi(command.agents().depth(), context);
         if (!plan.plans(command.agent())) {
-            results.emit(failure(command, new Failure(NOT_PLANNED, null, false)));
-            return;
+            return failure(command, new Failure(NOT_PLANNED, null, false));
         }
         ReviewPromptBuilder.ReviewInput input = new ReviewPromptBuilder.ReviewInput(pr, diff.files(), context,
                 exclusions(command));
-        call(command, key, new Material(input, plan, llm.forCommand(command)));
+        return call(command, key, new Material(input, plan, llm.forCommand(command)));
     }
 
-    /** The paid call, then the tag, the caps and the notes; the answer is stored before it is announced. */
-    private void call(GenerateAgentReview command, String key, Material material) {
+    /** The paid call, then the tag, the caps and the notes; the answer is stored, and its announcement returned. */
+    private AgentReviewGenerated call(GenerateAgentReview command, String key, Material material) {
         WorkerLlmProvider.LlmClient client = material.client();
         ReviewPromptBuilder.Built built = AgentCallPrompt.of(command,
                 new AgentCallPrompt.Basis(material.input(), material.plan(), client.limits()));
@@ -201,8 +210,8 @@ public class AgentReviewWorker {
         // Persist-then-emit, as the review call does: the mark makes the paid call unrepeatable.
         idempotency.markPosted(command.reviewId(), command.commit(), key,
                 write(result, aad(command.reviewId(), command.commit(), key)));
-        results.emit(new AgentReviewGenerated(command.reviewId(), command.prId(), command.commit(), command.run(),
-                command.agent(), command.attempt(), count(result), result.usage(), null, false));
+        return new AgentReviewGenerated(command.reviewId(), command.prId(), command.commit(), command.run(),
+                command.agent(), command.attempt(), count(result), result.usage(), null, false);
     }
 
     /** Every finding of a separate run carries the agent's name, set here rather than read from the model's text. */

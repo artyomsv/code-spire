@@ -46,6 +46,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -89,6 +90,27 @@ class AgentReviewWorkerClaimTest extends AgentReviewWorkerFixture {
     }
 
     // --- one live handler per slot (review of PR #502) ---
+
+    /**
+     * Review of PR #502, H-1: the answer was stored but its event never left this worker. The orchestrator sends the
+     * command once more near the deadline, and the stored answer is announced without another call; the lost emit is
+     * never turned into a failure.
+     */
+    @Test
+    void aStoredAnswerWhoseEventWasLostIsReplayedWithoutPaying() {
+        GenerateAgentReview command = command("security", ReviewDepth.THOROUGH, 1);
+        emitFailure = new IllegalStateException("TEST broker gone");
+
+        assertThrows(IllegalStateException.class, () -> worker.generate(command));
+        assertTrue(emitted.isEmpty(), "no failure was announced in place of the stored answer");
+        worker.generate(command); // the orchestrator's re-send
+
+        assertEquals(1, prompts.size(), "one paid call");
+        AgentReviewGenerated replayed = assertInstanceOf(AgentReviewGenerated.class, emitted.getLast());
+        assertEquals(1, replayed.findings());
+        assertNotNull(replayed.usage(), "the usage is announced, so the call is charged");
+        assertNull(replayed.failure());
+    }
 
     @Test
     void anOverlappingDuplicateMakesNoSecondCall() {

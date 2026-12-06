@@ -95,6 +95,22 @@ class AgentFanOutStoreIT {
                 "a lapsed lease is sent again");
     }
 
+    /** Review of PR #502, H-1: a dispatched, silent entry is offered once for a re-send near the deadline. */
+    @Test
+    void aSilentEntryIsOfferedOnce() throws SQLException {
+        String reviewId = review();
+        FanOutKey key = key(reviewId);
+        Instant deadline = Instant.now().plusSeconds(3600);
+        store.open(planned(reviewId, List.of()), AgentFailurePolicy.POST_WHAT_FINISHED, deadline);
+        calls.markDispatched(key, "security");
+
+        assertEquals(List.of(), calls.silent(key, deadline.minusSeconds(1)), "the deadline is not near yet");
+        assertEquals(List.of("security"), calls.silent(key, deadline).stream().map(AgentFanOut.Entry::agent).toList(),
+                "only the dispatched entry; the others were never sent");
+        calls.markResent(key, "security");
+        assertEquals(List.of(), calls.silent(key, deadline), "sent once more at most");
+    }
+
     @Test
     void aRowGoesWithItsReview() throws SQLException {
         String reviewId = review();

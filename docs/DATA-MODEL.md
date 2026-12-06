@@ -230,7 +230,9 @@ failure policy pinned when the row opened, the deadline (every agent command's `
 `MergeFindings` was last sent; the sweep sends it again after a 120 s lease). It references `review_status` with ON
 DELETE CASCADE. `review_agent_call` has one row per entry (`agent` `''` is the combined group): state
 (`OUTSTANDING`, `ANSWERED`, `FAILED`), attempt, `dispatched_at` (set after the send, so an entry is sent once),
-`retry_at` and the failure reason; it goes with its fan-out row. The row is deleted after the post was sent, when the
+`retry_at`, the failure reason (one of a fixed set, never an exception's text) and V131's `resent_at` (when the sweep
+sent a dispatched but silent entry its command once more, 120 s before the deadline, so a worker that stored its answer
+and died before announcing it replays it without a new call); it goes with its fan-out row. The row is deleted after the post was sent, when the
 review fails, or by the sweep when its run is no longer current.
 
 Each agent's answer is not stored here: the review worker stores it in `comment_idempotency` under its claim

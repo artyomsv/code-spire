@@ -56,6 +56,12 @@ public class AgentResults {
     /** Why an entry still outstanding at its deadline failed. */
     static final String DEADLINE_FAILURE = "no answer before the deadline";
 
+    /**
+     * How long before the deadline a sent but silent entry is sent once more (review of PR #502, H-1). Below the worker's
+     * LLM timeout, so the re-send never starts a new call: it only replays an answer already stored.
+     */
+    static final long RESEND_BEFORE_DEADLINE_SECONDS = 120;
+
     /** How long a retryable failure waits before its second dispatch. */
     static final long RETRY_DELAY_SECONDS = 30;
 
@@ -175,7 +181,26 @@ public class AgentResults {
         }
         calls.failPastDeadline(key, now, DEADLINE_FAILURE);
         dispatchDue(key, now);
+        resendSilent(key, now);
         tryMerge(key, now);
+    }
+
+    /**
+     * Sends, once and near the deadline, every entry sent but never answered: a worker that stored its answer and died
+     * before announcing it replays the stored answer, which is then charged under its own ref and applied once.
+     */
+    void resendSilent(FanOutKey key, Instant now) {
+        Optional<Held> held = fanOut.held(key);
+        if (held.isEmpty()) {
+            return;
+        }
+        for (Entry entry : calls.silent(key, now.plusSeconds(RESEND_BEFORE_DEADLINE_SECONDS))) {
+            Dispatch dispatch = dispatchable(key.reviewId());
+            if (dispatch.refusal() == null) {
+                agentCommands.emit(command(held.get(), entry, dispatch));
+                calls.markResent(key, entry.agent());
+            }
+        }
     }
 
     /** Sends every entry never sent, or due for its second dispatch; the caller holds the round lock. */

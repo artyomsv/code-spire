@@ -28,6 +28,7 @@ class InMemoryAgentFanOut extends AgentFanOutStore {
         String state = "OUTSTANDING";
         int attempt = 1;
         boolean dispatched;
+        boolean resent;
         Instant retryAt;
         String failure;
     }
@@ -63,6 +64,28 @@ class InMemoryAgentFanOut extends AgentFanOutStore {
                 });
             }
             return entries;
+        }
+
+        @Override
+        public List<Entry> silent(FanOutKey key, Instant deadlineBy) {
+            List<Entry> entries = new ArrayList<>();
+            Row row = rows.get(key);
+            if (row != null && !row.held.deadline().isAfter(deadlineBy)) {
+                row.calls.forEach((agent, call) -> {
+                    if ("OUTSTANDING".equals(call.state) && call.dispatched && !call.resent) {
+                        entries.add(new Entry(agent, call.attempt));
+                    }
+                });
+            }
+            return entries;
+        }
+
+        @Override
+        public void markResent(FanOutKey key, String agent) {
+            Row row = rows.get(key);
+            if (row != null && row.calls.containsKey(agent)) {
+                row.calls.get(agent).resent = true;
+            }
         }
 
         @Override

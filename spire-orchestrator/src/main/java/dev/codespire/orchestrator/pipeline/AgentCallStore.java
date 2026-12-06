@@ -112,6 +112,40 @@ public class AgentCallStore {
         }) == 1;
     }
 
+    /**
+     * Entries sent but never answered and never sent again, of a fan-out whose deadline is at or before
+     * {@code deadlineBy}: the sweep sends each once more, so a stored answer whose event was lost is replayed.
+     */
+    public List<Entry> silent(FanOutKey key, Instant deadlineBy) {
+        List<Entry> entries = new ArrayList<>();
+        return sql().query(key.reviewId(), """
+                SELECT c.agent, c.attempt FROM review_agent_call c JOIN review_agent_fanout f
+                    ON f.review_id = c.review_id AND f.commit_sha = c.commit_sha AND f.run = c.run
+                 WHERE c.review_id = ? AND c.commit_sha = ? AND c.run = ? AND c.state = 'OUTSTANDING'
+                   AND c.dispatched_at IS NOT NULL AND c.resent_at IS NULL AND f.deadline_at <= ?
+                 ORDER BY c.agent
+                """, ps -> {
+            bindKey(ps, key, 1);
+            ps.setTimestamp(4, Timestamp.from(deadlineBy));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    entries.add(new Entry(rs.getString(1), rs.getInt(2)));
+                }
+            }
+            return entries;
+        });
+    }
+
+    /** The silent entry's command was sent once more: it is not sent again. */
+    public void markResent(FanOutKey key, String agent) {
+        sql().query(key.reviewId(), "UPDATE review_agent_call SET resent_at = now() WHERE review_id = ? AND commit_sha = ?"
+                + " AND run = ? AND agent = ?", ps -> {
+            bindKey(ps, key, 1);
+            ps.setString(4, agent);
+            return ps.executeUpdate();
+        });
+    }
+
     /** Every entry still outstanding at the deadline fails with {@code reason}; the number failed. */
     public int failPastDeadline(FanOutKey key, Instant now, String reason) {
         return sql().query(key.reviewId(), """
