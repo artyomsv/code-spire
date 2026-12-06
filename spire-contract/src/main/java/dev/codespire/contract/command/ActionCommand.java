@@ -192,7 +192,7 @@ public sealed interface ActionCommand {
                           LensAdditions lensAdditions, ReviewAgents agents) implements ActionCommand {
 
         public GenerateReview {
-            agents = agents == null ? ReviewAgents.DEFAULT : agents;
+            agents = agents == null ? new ReviewAgents(1, dev.codespire.contract.review.ReviewDepth.ECONOMY, 0) : agents;
         }
 
         // 13-arg: lens additions without the agents' settings (the default).

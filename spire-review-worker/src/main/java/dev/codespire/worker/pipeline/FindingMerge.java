@@ -83,7 +83,7 @@ final class FindingMerge {
      * combined, then repository agent); the winner keeps its category, message, suggestion and range.
      */
     private static Ranked join(Ranked first, Ranked second) {
-        Ranked winner = weight(second.finding()) < weight(first.finding()) ? second : first;
+        Ranked winner = weight(second.finding()) > weight(first.finding()) ? second : first;
         Ranked other = winner == first ? second : first;
         Finding kept = winner.finding();
         String scenario = longer(kept.scenario(), other.finding().scenario());
