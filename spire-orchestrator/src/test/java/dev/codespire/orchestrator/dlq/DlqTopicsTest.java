@@ -22,6 +22,19 @@ class DlqTopicsTest {
         assertEquals("cs.harness-sign-in-results", DlqTopics.forType("Failed"));
     }
 
+    /** Review agents 2b: a separate agent's call replays onto its own lane, never behind the ordered commands. */
+    @Test void agentCommandsDeadLetterToTheirLane() {
+        assertEquals("cs.agent-reviews", DlqTopics.forType("GenerateAgentReview"));
+    }
+
+    /** Review agents 2b: the merge runs in the review worker on cs.commands; its events are results. */
+    @Test void mergeGoesToCommands() {
+        assertEquals("cs.commands", DlqTopics.forType("MergeFindings"));
+        assertEquals("cs.results", DlqTopics.forType("AgentsPlanned"));
+        assertEquals("cs.results", DlqTopics.forType("AgentReviewGenerated"));
+        assertEquals("cs.results", DlqTopics.forType("FindingsMerged"));
+    }
+
     /** Harness reviews, step 6: the review worker reads prepare and finish from cs.commands. */
     @Test void harnessReviewCommandsReplayOntoCommands() {
         assertEquals("cs.commands", DlqTopics.forType("PrepareHarnessReview"));

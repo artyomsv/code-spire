@@ -7,6 +7,7 @@ import dev.codespire.contract.llm.PromptTemplate;
 import dev.codespire.contract.port.ScmType;
 import dev.codespire.contract.review.CodeReferences;
 import dev.codespire.contract.review.ContextItem;
+import dev.codespire.contract.review.FailedAgent;
 import dev.codespire.contract.review.FindingVerdict;
 import dev.codespire.contract.review.ModelUsage;
 import dev.codespire.contract.review.PriorFinding;
@@ -21,6 +22,7 @@ import dev.codespire.contract.scm.Author;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.contract.scm.ThreadRef;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 
@@ -40,6 +42,8 @@ import java.util.Set;
         @JsonSubTypes.Type(value = ActionCommand.GatherContext.class, name = "GatherContext"),
         @JsonSubTypes.Type(value = ActionCommand.GenerateReview.class, name = "GenerateReview"),
         @JsonSubTypes.Type(value = ActionCommand.VerifyFindings.class, name = "VerifyFindings"),
+        @JsonSubTypes.Type(value = ActionCommand.GenerateAgentReview.class, name = "GenerateAgentReview"),
+        @JsonSubTypes.Type(value = ActionCommand.MergeFindings.class, name = "MergeFindings"),
         @JsonSubTypes.Type(value = ActionCommand.PostComments.class, name = "PostComments"),
         @JsonSubTypes.Type(value = ActionCommand.AnswerFollowUp.class, name = "AnswerFollowUp"),
         @JsonSubTypes.Type(value = ActionCommand.NotifyTurnCap.class, name = "NotifyTurnCap"),
@@ -256,6 +260,44 @@ public sealed interface ActionCommand {
             implements ActionCommand {
 
         public VerifyFindings {
+            verdicts = verdicts == null ? List.of() : List.copyOf(verdicts);
+        }
+    }
+
+    /**
+     * One separate review agent's paid call (review agents, increment 2, Decision 3), on its own unordered lane,
+     * {@code cs.agent-reviews}. {@code agent} names a built-in or repository agent; null is the combined group, the
+     * agents that still share one call. {@code run} and {@code agents} let the worker recompute the review's plan and
+     * refuse an entry it does not hold; {@code attempt} counts the orchestrator's dispatches (a retryable failure is sent
+     * once more). On a re-review {@code priorRun} and the reconcile's {@code verdicts} give the "already reported" list;
+     * the reconcile itself ran once, in the lead {@code GenerateReview}. A command still queued at {@code notAfter} makes
+     * no call. {@code verdicts} null is none.
+     */
+    record GenerateAgentReview(String reviewId, RepoRef repo, long prId, String commit, int run, String agent,
+                               int attempt, String contextRef, ReviewAgents agents, PriorRun priorRun,
+                               List<FindingVerdict> verdicts, PromptTemplate reviewPrompt, LensAdditions lensAdditions,
+                               Instant notAfter, String scmCredential, String llmCredential) implements ActionCommand {
+
+        public GenerateAgentReview {
+            agents = agents == null ? ReviewAgents.DEFAULT : agents;
+            verdicts = verdicts == null ? List.of() : List.copyOf(verdicts);
+        }
+    }
+
+    /**
+     * Merges a review's stored agent answers into one result (review agents, increment 2, spec §5), in the review
+     * worker: no claim and no paid call, so a command sent again recomputes the same result. {@code answered} names the
+     * entries that answered, {@code ""} for the combined group; {@code failed} the ones that did not finish. On a
+     * re-review {@code priorRun} and the reconcile's {@code verdicts} drive the anchor-collision drop and the scope bound,
+     * once on the merged list. Null lists are empty.
+     */
+    record MergeFindings(String reviewId, RepoRef repo, long prId, String commit, int run, List<String> answered,
+                         List<FailedAgent> failed, PriorRun priorRun, List<FindingVerdict> verdicts,
+                         String scmCredential) implements ActionCommand {
+
+        public MergeFindings {
+            answered = answered == null ? List.of() : List.copyOf(answered);
+            failed = failed == null ? List.of() : List.copyOf(failed);
             verdicts = verdicts == null ? List.of() : List.copyOf(verdicts);
         }
     }

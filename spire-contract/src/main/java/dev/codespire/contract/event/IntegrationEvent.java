@@ -47,6 +47,9 @@ import java.util.Set;
         @JsonSubTypes.Type(value = IntegrationEvent.ContextAssembled.class, name = "ContextAssembled"),
         @JsonSubTypes.Type(value = IntegrationEvent.ReviewGenerated.class, name = "ReviewGenerated"),
         @JsonSubTypes.Type(value = IntegrationEvent.FindingsVerified.class, name = "FindingsVerified"),
+        @JsonSubTypes.Type(value = IntegrationEvent.AgentsPlanned.class, name = "AgentsPlanned"),
+        @JsonSubTypes.Type(value = IntegrationEvent.AgentReviewGenerated.class, name = "AgentReviewGenerated"),
+        @JsonSubTypes.Type(value = IntegrationEvent.FindingsMerged.class, name = "FindingsMerged"),
         @JsonSubTypes.Type(value = IntegrationEvent.ReviewFailed.class, name = "ReviewFailed"),
         @JsonSubTypes.Type(value = IntegrationEvent.CommentsPosted.class, name = "CommentsPosted"),
         @JsonSubTypes.Type(value = IntegrationEvent.FollowUpGenerated.class, name = "FollowUpGenerated"),
@@ -344,6 +347,50 @@ public sealed interface IntegrationEvent {
         }
 
         /** The {@code ReviewGenerated} the post that follows reads: the same review, its calls already charged. */
+        public ReviewGenerated asGenerated() {
+            return new ReviewGenerated(reviewId, prId, commit, result, verdicts, null);
+        }
+    }
+
+    /**
+     * The lead {@code GenerateReview} planned separate agents (review agents, increment 2): it made the reconcile call
+     * (on a re-review) and no review call. {@code separate} names the agents that run alone; {@code combined} is true
+     * when the combined group has agents left in it. {@code verdicts} and {@code reconcileUsage} are the reconcile's,
+     * empty and null on a first review. A redelivered lead emits an equal event.
+     */
+    record AgentsPlanned(String reviewId, long prId, String commit, int run, List<String> separate, boolean combined,
+                         List<FindingVerdict> verdicts, ModelUsage reconcileUsage) implements IntegrationEvent {
+
+        public AgentsPlanned {
+            separate = separate == null ? List.of() : List.copyOf(separate);
+            verdicts = verdicts == null ? List.of() : List.copyOf(verdicts);
+        }
+    }
+
+    /**
+     * The answer of one {@code GenerateAgentReview}: {@code findings} counts what the worker stored under the agent's
+     * claim (encrypted; the findings ride {@code FindingsMerged}, never this event). {@code agent} null is the combined
+     * group. {@code failure} is null on success, else the reason the summary shows, and {@code retryable} says whether one
+     * more dispatch may succeed. {@code usage} is the call's, also on a failure that was paid for, null when no call was
+     * made.
+     */
+    record AgentReviewGenerated(String reviewId, long prId, String commit, int run, String agent, int attempt,
+                                int findings, ModelUsage usage, String failure, boolean retryable)
+            implements IntegrationEvent {
+    }
+
+    /**
+     * The merged result of a review's separate agents (review agents, increment 2, spec §5): de-duplicated, with the 7a
+     * scenario rule, the anchor-collision drop and the scope bound applied once. It goes on to the one verify call.
+     */
+    record FindingsMerged(String reviewId, long prId, String commit, int run, ReviewResult result,
+                          List<FindingVerdict> verdicts) implements IntegrationEvent {
+
+        public FindingsMerged {
+            verdicts = verdicts == null ? List.of() : List.copyOf(verdicts);
+        }
+
+        /** The {@code ReviewGenerated} the verify step reads: every call already charged, the reconcile on the plan. */
         public ReviewGenerated asGenerated() {
             return new ReviewGenerated(reviewId, prId, commit, result, verdicts, null);
         }
