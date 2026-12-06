@@ -24,7 +24,6 @@ import dev.codespire.contract.scm.PullRequest;
 import dev.codespire.contract.scm.ScmApiException;
 import dev.codespire.contract.scm.ThreadRef;
 import dev.codespire.diff.Anchors;
-import dev.codespire.llm.AgentCap;
 import dev.codespire.llm.FindingsParser;
 import dev.codespire.llm.ReviewPromptBuilder;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -118,9 +117,7 @@ public class ReviewWorker {
                 return;
             }
             Diff diff = diffSource.fetchDiff(command.repo(), command.prId(), command.commit());
-            // Capped once, before any prompt is built: Max repository agents per review (agents increment 2).
-            List<ContextItem> context = AgentCap.apply(contextReader.load(command.contextRef()),
-                    command.agents().maxRepoAgents());
+            List<ContextItem> context = contextReader.load(command.contextRef(), command.agents().maxRepoAgents());
             WorkerLlmProvider.LlmClient client = llm.forCommand(command);
             ReconcileCall.Reconciliation reconciliation =
                     reconcileFirst(command, new ReconcileCall.Sources(clients, diff, client));
