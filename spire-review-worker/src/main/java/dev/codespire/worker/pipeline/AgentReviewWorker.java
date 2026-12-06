@@ -195,7 +195,7 @@ public class AgentReviewWorker {
     private AgentReviewGenerated recorded(GenerateAgentReview command, String key, Failure failure) {
         AgentClaims.StoredFailure kept = new AgentClaims.StoredFailure(command.attempt(), failure.retryable(),
                 failure.reason());
-        idempotency.markPosted(command.reviewId(), command.commit(), key, AgentClaims.encode(kept));
+        idempotency.release(new CommentIdempotencyStore.Slot(command.reviewId(), command.commit(), key));
         return failure(command, failure);
     }
 
