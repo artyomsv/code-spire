@@ -97,7 +97,7 @@ public final class AgentReviewPrompt {
                                                            List<Reviewer> reviewers, ReviewPromptBuilder.Setup setup) {
         Map<Object, List<Reviewer>> bySlice = new LinkedHashMap<>();
         for (Reviewer reviewer : reviewers) {
-            bySlice.computeIfAbsent(sliceKey(input, reviewer), key -> new ArrayList<>()).add(reviewer);
+            bySlice.computeIfAbsent(reviewer, key -> new ArrayList<>()).add(reviewer);
         }
         Map<Reviewer, ReviewPromptBuilder.Built> built = new HashMap<>();
         for (List<Reviewer> group : bySlice.values()) {
