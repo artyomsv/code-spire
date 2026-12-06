@@ -120,13 +120,13 @@ public class AgentResults {
 
     /** One agent answered or failed: charge its call, then mark its entry and merge when it was the last. */
     public void answered(AgentReviewGenerated e) {
-        if (e.usage() != null) {
-            charge(new Charge(e.reviewId(), AgentCallSlots.of(e.commit(), e.run(), e.agent()), ChargeKind.REVIEW),
-                    e.usage());
-        }
         FanOutKey key = new FanOutKey(e.reviewId(), e.commit(), e.run());
         rounds.holding(e.reviewId(), () -> {
             if (current(key, "AgentReviewGenerated")) {
+                if (e.usage() != null) {
+                    charge(new Charge(e.reviewId(), AgentCallSlots.of(e.commit(), e.run(), e.agent()), ChargeKind.REVIEW),
+                            e.usage());
+                }
                 fanOut.answer(key, new Answer(AgentFanOut.stored(e.agent()), e.attempt(), e.failure(), e.retryable()),
                         Instant.now(clock).plusSeconds(RETRY_DELAY_SECONDS));
                 tryMerge(key, Instant.now(clock));

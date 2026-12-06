@@ -198,8 +198,6 @@ public class AgentFanOutStore {
                 UPDATE review_agent_fanout f SET merge_sent_at = ?
                  WHERE f.review_id = ? AND f.commit_sha = ? AND f.run = ?
                    AND (f.merge_sent_at IS NULL OR f.merge_sent_at <= ?)
-                   AND NOT EXISTS (SELECT 1 FROM review_agent_call c WHERE c.review_id = f.review_id
-                                   AND c.commit_sha = f.commit_sha AND c.run = f.run AND c.state = 'OUTSTANDING')
                 """, ps -> {
             ps.setTimestamp(1, Timestamp.from(now));
             bindKey(ps, key, 2);

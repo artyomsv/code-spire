@@ -99,7 +99,7 @@ public class AgentReviewWorker {
     }
 
     static String combinedKey(int run) {
-        return COMBINED_KEY_PREFIX + run;
+        return COMBINED_KEY_PREFIX;
     }
 
     /** The claim of an entry: a separate agent's, or the combined group's for a null or blank name. */
