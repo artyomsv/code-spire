@@ -91,4 +91,19 @@ class ReviewWorkerAgentsTest extends ReviewWorkerInputLimitFixture {
         assertNotNull(first.reconcileUsage(), "the reconcile is charged from the plan");
         assertEquals(first, again, "a redelivered lead emits an equal event");
     }
+
+    /** As on Economy's path: a redelivered lead takes the persisted reconcile, never a fresh compare fetch. */
+    @Test
+    void aRedeliveredLeadNeverRefetchesTheCompareDiff() {
+        GenerateReview command = at(followUp(priorAtDemo5()), ReviewDepth.THOROUGH);
+        worker.generateReview(command);
+        int fetches = compareFetches;
+        AgentsPlanned first = assertInstanceOf(AgentsPlanned.class, emitted.getLast());
+        compareDiff = null; // if refetched, this would be read as "no incremental diff"
+
+        worker.generateReview(command);
+
+        assertEquals(fetches, compareFetches, "the redelivery fetches no compare diff");
+        assertEquals(first, assertInstanceOf(AgentsPlanned.class, emitted.getLast()));
+    }
 }

@@ -128,7 +128,8 @@ public class ReviewWorker {
                 results.emit(planned.get());
                 return;
             }
-            claimThenReview(command, new ReviewMaterial(pr, diff, context, client,
+            // A supplier: the inter-head diff is fetched only after the claim, so a redelivery never refetches it.
+            claimThenReview(command, () -> new ReviewMaterial(pr, diff, context, client,
                     InterHeadDiff.forReview(diffSource, command)), reconciliation);
         } catch (RuntimeException e) {
             Throwable cause = WorkerFailures.unwrap(e);
@@ -161,7 +162,7 @@ public class ReviewWorker {
      * Command-level dedup (finding H4): a redelivered GenerateReview for a commit whose LLM call already completed must
      * not pay twice. A crashed claim (NULL) stays reclaimable — same semantics as comments.
      */
-    private void claimThenReview(GenerateReview command, ReviewMaterial material,
+    private void claimThenReview(GenerateReview command, java.util.function.Supplier<ReviewMaterial> material,
                                  ReconcileCall.Reconciliation reconciliation) {
         switch (idempotency.claim(command.reviewId(), command.commit(), LLM_KEY)) {
             case CommentIdempotencyStore.Claim.AlreadyPosted already -> {
@@ -170,7 +171,7 @@ public class ReviewWorker {
             }
             case CommentIdempotencyStore.Claim.Post ignored -> { }
         }
-        runReviewCall(command, material, reconciliation);
+        runReviewCall(command, material.get(), reconciliation);
     }
 
     /**
