@@ -14,11 +14,22 @@ final class AgentClaims {
 
     static final String FAILED_PREFIX = "FAILED|";
 
+    /**
+     * Why an attempt whose owner died mid-call failed: its request may have been accepted, so its copy after the lease
+     * makes no other (review of PR #502). Not retryable: one paid request per authorized attempt, and no more attempts.
+     */
+    static final String OUTCOME_UNKNOWN = "the call's outcome is unknown";
+
     private AgentClaims() {
     }
 
     /** A failure kept on the claim: the attempt it ended, whether the orchestrator may retry it, and why. */
     record StoredFailure(int attempt, boolean retryable, String reason) {
+    }
+
+    /** The failure that settles {@code attempt} when its owner died mid-call. */
+    static StoredFailure unknownOutcome(int attempt) {
+        return new StoredFailure(attempt, false, OUTCOME_UNKNOWN);
     }
 
     static String encode(StoredFailure failure) {

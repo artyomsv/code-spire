@@ -19,6 +19,7 @@ final class AgentFailureReasons {
 
     private static final Set<String> KNOWN = Set.of(CALL_FAILED, REFUSED_MODEL, REFUSED_CAP, REFUSED_ACCOUNT,
             "expired before it started", "not in this review's plan", "its stored answer could not be read",
+            "the call's outcome is unknown",
             AgentResults.DEADLINE_FAILURE);
 
     private AgentFailureReasons() {

@@ -229,8 +229,9 @@ class AgentReviewWorkerClaimTest extends AgentReviewWorkerFixture {
         assertEquals(1, assertInstanceOf(AgentReviewGenerated.class, emitted.getFirst()).findings());
     }
 
+    /** Review of PR #502: a handler that died mid-call left its claim; after the lease, a copy settles, never calls. */
     @Test
-    void anExpiredLeaseLetsALaterDeliveryClaim() {
+    void anExpiredLeaseSettlesTheAttemptWithoutACall() {
         GenerateAgentReview command = command("security", ReviewDepth.THOROUGH, 1);
         idempotency.claimLeased(new CommentIdempotencyStore.Slot(REVIEW_ID, COMMIT, "LLM:agent:security#1"),
                 worker.lease(), 1); // a handler that died mid-call
@@ -241,7 +242,8 @@ class AgentReviewWorkerClaimTest extends AgentReviewWorkerFixture {
         idempotency.lapseLeases();
         worker.generate(command);
 
-        assertEquals(1, prompts.size(), "after the lease a later delivery owns the slot and answers");
-        assertInstanceOf(AgentReviewGenerated.class, emitted.getLast());
+        assertEquals(0, prompts.size(), "the dead handler's request may have been accepted: no second one");
+        assertEquals(AgentClaims.OUTCOME_UNKNOWN,
+                assertInstanceOf(AgentReviewGenerated.class, emitted.getLast()).failure());
     }
 }

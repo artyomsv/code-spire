@@ -100,13 +100,18 @@ class CommentIdempotencyStoreTest {
                 "a second delivery while the first call runs must not pay for another");
     }
 
+    /** Review of PR #502: the dead handler's request may have been paid, so its attempt is settled, never won again. */
     @Test
-    void anExpiredLeaseIsReclaimed() {
+    void anExpiredLeaseOfTheSameAttemptIsSettledNotWon() {
         CommentIdempotencyStore.Slot slot = new CommentIdempotencyStore.Slot(reviewId(), "abc", "LLM:combined#1");
         store.claimLeased(slot, Duration.ZERO, 1); // a handler that died mid-call
 
-        assertInstanceOf(CommentIdempotencyStore.Leased.Won.class, store.claimLeased(slot, Duration.ZERO, 1),
-                "once the lease passed, a later delivery owns the slot");
+        var lapsed = assertInstanceOf(CommentIdempotencyStore.Leased.Lapsed.class,
+                store.claimLeased(slot, Duration.ZERO, 1), "once the lease passed, a later copy settles the attempt");
+        assertEquals(AgentClaims.encode(AgentClaims.unknownOutcome(1)), lapsed.postedRef());
+        var replayed = assertInstanceOf(CommentIdempotencyStore.Leased.Posted.class,
+                store.claimLeased(slot, Duration.ZERO, 1), "settled once: the next copy replays it");
+        assertEquals(lapsed.postedRef(), replayed.postedRef());
     }
 
     @Test
@@ -139,7 +144,7 @@ class CommentIdempotencyStoreTest {
 
     /**
      * Beaver's trace on the real store: attempt 2 took over and its worker died; once its lease passed, a copy of
-     * attempt 1 still finds the claim attempt 2's and never takes it, while attempt 2's own copy does.
+     * attempt 1 still finds the claim attempt 2's and never takes it, and attempt 2's own copy settles it.
      */
     @Test
     void anOlderAttemptNeverTakesALapsedNewerClaim() {
@@ -149,7 +154,8 @@ class CommentIdempotencyStoreTest {
         store.claimLeased(slot, Duration.ZERO, 2); // attempt 2 takes over, then dies: its lease is already over
 
         assertInstanceOf(CommentIdempotencyStore.Leased.Held.class, store.claimLeased(slot, Duration.ZERO, 1));
-        assertInstanceOf(CommentIdempotencyStore.Leased.Won.class, store.claimLeased(slot, Duration.ZERO, 2));
+        assertInstanceOf(CommentIdempotencyStore.Leased.Lapsed.class, store.claimLeased(slot, Duration.ZERO, 2),
+                "attempt 2's own copy settles it rather than paying again");
     }
 
     /** Beaver's interleaving on the real store: attempt 1's delayed cleanup leaves attempt 2's live claim. */

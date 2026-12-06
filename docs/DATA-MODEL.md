@@ -248,7 +248,8 @@ outcome on the claim instead, in the clear as `FAILED|<attempt>|<retryable>|<rea
 exception's text), so a second copy of that command re-announces the failure without a call. The worker's V6 `attempt`
 records the attempt that owns the claim (NULL reads as 1): only the orchestrator's next attempt takes a kept failure
 over, an older attempt's copy never takes the claim back nor reads a newer attempt's outcome, and its cleanup deletes
-only its own unposted claim. A dashboard Re-run deletes these claims with the others.
+only its own unposted claim. A claim whose owner died mid-call is never claimed again by its attempt: once its lease
+passed, a copy settles it as `FAILED|<attempt>|false|the call's outcome is unknown`. A dashboard Re-run deletes these claims with the others.
 
 ## Seat limits (orchestrator V126)
 

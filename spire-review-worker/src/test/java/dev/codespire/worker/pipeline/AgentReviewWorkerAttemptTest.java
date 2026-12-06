@@ -6,8 +6,9 @@ import dev.codespire.contract.review.ReviewDepth;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * The claim records the attempt that owns it (review of PR #502, mole and beaver round 4): after the next attempt took
@@ -33,19 +34,36 @@ class AgentReviewWorkerAttemptTest extends AgentReviewWorkerFixture {
         assertEquals(Integer.valueOf(2), idempotency.attempts.get(REVIEW_ID + "|" + COMMIT + "|LLM:agent:security#1"));
     }
 
-    /** The same crash: attempt 2's own copy, after its lease passed, owns the claim again and answers. */
+    /**
+     * Beaver's same-attempt trace: attempt 2's request reaches the provider, then its process dies (no cleanup runs);
+     * its copy after the lease passed makes no third request: it settles attempt 2 as "the call's outcome is unknown",
+     * not retryable, kept on the claim, so a later copy replays that failure.
+     */
     @Test
-    void theNextAttemptRecoversItsOwnLapsedClaim() {
-        GenerateAgentReview first = failedFirstAttempt();
-        idempotency.claimLeased(SLOT, worker.lease(), 2);
+    void aCopyOfACrashedAttemptSettlesItAndNeverCallsAgain() {
+        GenerateAgentReview second = attempt(failedFirstAttempt(), 2);
+        duringCall = () -> {
+            idempotency.dead = true; // the process is killed: nothing after this line runs
+            throw new ProcessKilled();
+        };
+        assertThrows(ProcessKilled.class, () -> worker.generate(second));
+        idempotency.dead = false;
         idempotency.lapseLeases();
 
-        worker.generate(attempt(first, 2));
+        worker.generate(second);
+        worker.generate(second);
 
-        assertEquals(2, prompts.size());
-        AgentReviewGenerated answered = assertInstanceOf(AgentReviewGenerated.class, emitted.getLast());
-        assertEquals(2, answered.attempt());
-        assertNull(answered.failure());
+        assertEquals(2, prompts.size(), "one request per authorized attempt, never a third");
+        AgentReviewGenerated settled = assertInstanceOf(AgentReviewGenerated.class, emitted.get(1));
+        assertEquals(2, settled.attempt());
+        assertEquals(AgentClaims.OUTCOME_UNKNOWN, settled.failure());
+        assertFalse(settled.retryable(), "the orchestrator authorizes no further paid attempt for it");
+        assertEquals(settled, emitted.getLast(), "the later copy replays the kept failure");
+        assertEquals(3, emitted.size());
+    }
+
+    /** A process death the test can throw past the worker's own catch of RuntimeException. */
+    private static final class ProcessKilled extends Error {
     }
 
     /** Beaver's interleaving: attempt 1's cleanup, delayed past attempt 2's takeover, leaves attempt 2's live claim. */

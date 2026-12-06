@@ -8,9 +8,9 @@ import java.util.Set;
 
 /**
  * {@link ReviewWorkerTest.InMemoryIdempotency} with the agent lane's leased claims, by the store's rules (review of PR
- * #502): a claim records the attempt that owns it; it is won when free, when its own attempt's lease passed, or by the
- * attempt right after a kept failure; an older attempt never takes it over and reads nothing. Every method the lane
- * reaches is overridden, because the real store opens a database.
+ * #502): a claim records the attempt that owns it; it is won when free or by the attempt right after a kept failure; its
+ * own attempt's lapsed claim is settled as an unknown outcome, never won; an older attempt never takes it over. Every
+ * method the lane reaches is overridden, because the real store opens a database.
  */
 class InMemoryAgentClaims extends ReviewWorkerTest.InMemoryIdempotency {
 
@@ -20,15 +20,22 @@ class InMemoryAgentClaims extends ReviewWorkerTest.InMemoryIdempotency {
     private final Set<String> lapsed = new HashSet<>();
     /** Thrown by the next {@link #outcome} read, once: the store failing while a replay reads it. */
     RuntimeException readFailure;
+    /** Set while the process is killed: its cleanup never runs. */
+    boolean dead;
 
     @Override
     public Leased claimLeased(Slot slot, Duration lease, int attempt) {
         String key = key(slot);
         String kept = slots.get(key);
         int owner = attempts.getOrDefault(key, 1);
-        boolean ownLapsed = kept == null && lapsed.contains(key) && owner == attempt;
         boolean nextAfterFailure = kept != null && kept.startsWith(AgentClaims.FAILED_PREFIX) && owner + 1 == attempt;
-        if (!slots.containsKey(key) || ownLapsed || nextAfterFailure) {
+        if (slots.containsKey(key) && kept == null && lapsed.contains(key) && owner == attempt) {
+            String settled = AgentClaims.encode(AgentClaims.unknownOutcome(attempt));
+            slots.put(key, settled);
+            lapsed.remove(key);
+            return new Leased.Lapsed(settled);
+        }
+        if (!slots.containsKey(key) || nextAfterFailure) {
             slots.put(key, null);
             lapsed.remove(key);
             attempts.put(key, attempt);
@@ -52,7 +59,7 @@ class InMemoryAgentClaims extends ReviewWorkerTest.InMemoryIdempotency {
     @Override
     public void release(Slot slot, int attempt) {
         String key = key(slot);
-        if (slots.containsKey(key) && slots.get(key) == null && attempts.getOrDefault(key, 1) == attempt) {
+        if (!dead && slots.containsKey(key) && slots.get(key) == null && attempts.getOrDefault(key, 1) == attempt) {
             slots.remove(key);
             attempts.remove(key);
         }
