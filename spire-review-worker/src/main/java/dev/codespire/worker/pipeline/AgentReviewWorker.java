@@ -124,26 +124,33 @@ public class AgentReviewWorker {
             case CommentIdempotencyStore.Leased.Lapsed lapsed -> announce(command, lapsed.postedRef());
             case CommentIdempotencyStore.Leased.Held held -> LOG.infof("GenerateAgentReview %s for %s is answered by"
                     + " another delivery; this one makes no call", label(command.agent()), command.reviewId());
-            case CommentIdempotencyStore.Leased.Won won -> {
-                try {
-                    owned(command, slot.anchorKey());
-                } finally {
-                    // Unless an answer or a failure was kept, the slot is freed (an abandoned command said nothing).
-                    idempotency.release(slot, command.attempt());
-                }
-            }
+            case CommentIdempotencyStore.Leased.Won won -> ownedThenRelease(command, slot);
         }
+    }
+
+    /**
+     * The owner's work, then the slot freed unless an outcome was kept (an abandoned command said nothing). An outcome
+     * the store could not keep leaves the claim this attempt's and the record is nacked (issue #503): never paid again.
+     */
+    private void ownedThenRelease(GenerateAgentReview command, CommentIdempotencyStore.Slot slot) {
+        try {
+            owned(command, slot.anchorKey());
+        } catch (AgentOutcomes.NotKept e) {
+            throw e;
+        } catch (RuntimeException | Error e) {
+            idempotency.release(slot, command.attempt());
+            throw e;
+        }
+        idempotency.release(slot, command.attempt());
     }
 
     /** Announces the answer or the failure the claim keeps for this attempt; nothing when it keeps none. */
     private void announce(GenerateAgentReview command, String payload) {
-        AgentReviewGenerated kept = payload == null ? null : stored(command, payload);
-        if (kept == null) {
+        if (payload == null) {
             LOG.infof("%s for %s: nothing is kept for attempt %d", label(command.agent()), command.reviewId(),
                     command.attempt());
-            return;
         }
-        results.emit(kept);
+        announced(payload == null ? null : stored(command, payload));
     }
 
     /** How long a claim excludes another delivery: one call, plus the fetches and the store around it. */
@@ -151,25 +158,25 @@ public class AgentReviewWorker {
         return Duration.ofSeconds(timeoutSeconds + LEASE_MARGIN_SECONDS);
     }
 
-    /** The owner's work: refuse an expired command, else answer, turning a failure into a failed answer. */
+    /** The owner's work: no call when the entry's deadline is about to pass, else answer; a failure is kept as such. */
     private void owned(GenerateAgentReview command, String key) {
         if (command.notAfter() != null && Instant.now(clock).isAfter(command.notAfter().minusSeconds(timeoutSeconds))) {
-            // No call: the orchestrator's deadline is about to pass for this entry anyway.
             announced(recorded(command, key, new Failure(EXPIRED, null, false)));
             return;
         }
         AgentReviewGenerated answered;
         try {
             answered = answer(command, key);
+        } catch (AgentOutcomes.NotKept e) {
+            throw e; // a paid answer the store could not keep is not a failed call (review of PR #502, mole)
         } catch (RuntimeException e) {
             answered = failed(command, key, e);
         }
         announced(answered);
     }
 
-    /** Emits an outcome this attempt kept; null when there is none to announce (abandoned, or its claim was settled). */
+    /** Emits a kept outcome outside the call's guard (a lost emit is replayed, PR #502 H-1); null announces nothing. */
     private void announced(AgentReviewGenerated answered) {
-        // Outside the guard: a lost emit of a stored answer is replayed later (PR #502, H-1), never announced as a failure.
         if (answered != null) {
             results.emit(answered);
         }

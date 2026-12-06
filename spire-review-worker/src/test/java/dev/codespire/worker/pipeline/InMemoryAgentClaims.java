@@ -22,6 +22,10 @@ class InMemoryAgentClaims extends ReviewWorkerTest.InMemoryIdempotency {
     RuntimeException readFailure;
     /** Set while the process is killed: its cleanup never runs. */
     boolean dead;
+    /** How many of the next {@link #storeOwned} calls fail: the store's connection lost (issue #503). */
+    int storeFailures;
+    /** Whether each failing {@link #storeOwned} wrote first: its UPDATE committed before the connection was lost. */
+    boolean commitsBeforeFailing;
 
     @Override
     public Leased claimLeased(Slot slot, Duration lease, int attempt) {
@@ -61,6 +65,13 @@ class InMemoryAgentClaims extends ReviewWorkerTest.InMemoryIdempotency {
     public boolean storeOwned(Slot slot, int attempt, String postedRef) {
         String key = key(slot);
         boolean owned = slots.containsKey(key) && slots.get(key) == null && attempts.getOrDefault(key, 1) == attempt;
+        if (storeFailures > 0) {
+            storeFailures--;
+            if (owned && commitsBeforeFailing) {
+                slots.put(key, postedRef);
+            }
+            throw new IllegalStateException("TEST the store's connection was lost");
+        }
         if (owned) {
             slots.put(key, postedRef);
         }
