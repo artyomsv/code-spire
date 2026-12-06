@@ -136,6 +136,18 @@ class AgentReviewWorkerTest extends AgentReviewWorkerFixture {
                 "the claim stays open for that dispatch");
     }
 
+    /** Review of PR #502, M-1: an exception's text stays in the worker log; the event carries a fixed category. */
+    @Test
+    void anExceptionsTextNeverReachesTheFailure() {
+        callFailure = new IllegalStateException("TEST-SECRET sk-TEST-0000 leaked by a provider");
+
+        worker.generate(command("security", ReviewDepth.THOROUGH, 1));
+
+        AgentReviewGenerated failed = assertInstanceOf(AgentReviewGenerated.class, emitted.getLast());
+        assertEquals(AgentReviewWorker.CALL_FAILED, failed.failure());
+        assertFalse(failed.failure().contains("TEST-SECRET"), failed.failure());
+    }
+
     @Test
     void aLargePromptTimeoutIsNotRetryable() throws Exception {
         diffText = ReviewWorkerInputLimitFixture.largeDiff();

@@ -152,7 +152,8 @@ abstract class AgentResultsFixture {
     }
 
     static AgentReviewGenerated failed(String agent, int attempt, boolean retryable) {
-        return new AgentReviewGenerated(REVIEW_ID, PR, COMMIT, 1, agent, attempt, 0, null, "the call failed: TEST",
+        // A worker from before the fixed categories put the exception text here: the orchestrator keeps none of it.
+        return new AgentReviewGenerated(REVIEW_ID, PR, COMMIT, 1, agent, attempt, 0, null, "the call failed: TEST-SECRET",
                 retryable);
     }
 

@@ -105,7 +105,7 @@ class ResultSagaFindingsMergedTest extends AgentResultsFixture {
 
         assertEquals(1, failures.size());
         assertEquals("agents", failures.getFirst().phase());
-        assertTrue(failures.getFirst().error().contains("tests: the call failed: TEST"), failures.getFirst().error());
+        assertEquals("tests: the call failed", failures.getFirst().error(), "a fixed category, never the worker's text");
         assertTrue(merges().isEmpty() && commands.stream().noneMatch(ActionCommand.PostComments.class::isInstance));
     }
 

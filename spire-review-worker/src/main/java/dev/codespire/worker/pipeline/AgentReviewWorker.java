@@ -52,7 +52,8 @@ public class AgentReviewWorker {
     static final String EXPIRED = "expired before it started";
     static final String NOT_PLANNED = "not in this review's plan";
     static final String UNREADABLE = "its stored answer could not be read";
-    static final String CALL_FAILED = "the call failed: ";
+    /** A fixed category: the exception's text goes to this worker's log only (review of PR #502). */
+    static final String CALL_FAILED = "the call failed";
 
     @Inject
     WorkerScmClients scm;
@@ -160,7 +161,7 @@ public class AgentReviewWorker {
                 return;
             }
             LOG.warnf(cause, "GenerateAgentReview %s failed for %s", label(command.agent()), command.reviewId());
-            results.emit(failure(command, new Failure(CALL_FAILED + cause.getMessage(), null,
+            results.emit(failure(command, new Failure(CALL_FAILED, null,
                     WorkerFailures.isRetryable(cause))));
         }
     }

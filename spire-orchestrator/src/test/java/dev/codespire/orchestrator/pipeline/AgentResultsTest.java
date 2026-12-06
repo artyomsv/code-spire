@@ -121,9 +121,30 @@ class AgentResultsTest extends AgentResultsFixture {
 
         MergeFindings merge = merges().getFirst();
         assertEquals(List.of("", "security"), merge.answered());
-        assertEquals(List.of(new FailedAgent("migrations", "the call failed: TEST")), merge.failed());
+        assertEquals(List.of(new FailedAgent("migrations", "the call failed")), merge.failed());
         assertEquals(1, merges().size());
         assertTrue(failures.isEmpty());
+    }
+
+    /** Review of PR #502, M-1: no reason the orchestrator stores or sends carries text it does not know. */
+    @Test
+    void anUnknownReasonIsStoredAsItsCategory() {
+        results.planned(planned(List.of("security", "tests"), false));
+
+        results.answered(failed("security", 1, false));
+        results.answered(answer("tests", 1));
+
+        assertEquals("the call failed", fanOut.rows.get(key()).calls.get("security").failure);
+        assertTrue(merges().getFirst().failed().stream().noneMatch(f -> f.reason().contains("TEST-SECRET")));
+    }
+
+    @Test
+    void aRefusalNamesItsRuleNotItsFigures() {
+        allowedCalls = 0;
+
+        results.planned(planned(List.of("security"), false));
+
+        assertEquals("security: " + AgentFailureReasons.REFUSED_CAP, failures.getFirst().error());
     }
 
     @Test

@@ -128,7 +128,8 @@ public class AgentResults {
         FanOutKey key = new FanOutKey(e.reviewId(), e.commit(), e.run());
         rounds.holding(e.reviewId(), () -> {
             if (current(key, "AgentReviewGenerated")) {
-                calls.answer(key, new Answer(AgentFanOut.stored(e.agent()), e.attempt(), e.failure(), e.retryable()),
+                calls.answer(key, new Answer(AgentFanOut.stored(e.agent()), e.attempt(),
+                                AgentFailureReasons.publicReason(e.failure()), e.retryable()),
                         Instant.now(clock).plusSeconds(RETRY_DELAY_SECONDS));
                 tryMerge(key, Instant.now(clock));
             }
@@ -184,7 +185,7 @@ public class AgentResults {
         for (Entry entry : calls.undispatched(key, now)) {
             Dispatch dispatch = dispatchable(key.reviewId());
             if (dispatch.refusal() != null) {
-                calls.fail(key, entry.agent(), "refused: " + dispatch.refusal());
+                calls.fail(key, entry.agent(), dispatch.refusal());
                 continue;
             }
             agentCommands.emit(command(held.get(), entry, dispatch));
@@ -196,15 +197,15 @@ public class AgentResults {
     /** The pre-spend checks every paid call passes, run before each dispatch (first and retry). */
     private Dispatch dispatchable(String reviewId) {
         DefaultLlm llm = workerLlmCredentials.resolveForReview(reviewId);
+        // Fixed reasons: the figures behind a refusal are on the dashboard's own notes, never on an agent's line.
         if (!llm.isSpendable()) {
-            return new Dispatch(null, null, llm.detail());
+            return new Dispatch(null, null, AgentFailureReasons.REFUSED_MODEL);
         }
-        SpendGate.Decision decision = spendGate.decide();
-        if (decision.refused()) {
-            return new Dispatch(null, null, decision.refusal().detail());
+        if (spendGate.decide().refused()) {
+            return new Dispatch(null, null, AgentFailureReasons.REFUSED_CAP);
         }
         return workerCredentials.packForReview(reviewId).map(scm -> new Dispatch(scm, llm.packed(), null))
-                .orElse(new Dispatch(null, null, "the repository's account is unavailable"));
+                .orElse(new Dispatch(null, null, AgentFailureReasons.REFUSED_ACCOUNT));
     }
 
     private GenerateAgentReview command(Held held, Entry entry, Dispatch dispatch) {
