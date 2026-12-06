@@ -177,7 +177,8 @@ public class LangChain4jLlmProvider implements LlmProvider {
     private static ModelParams withoutTemperature(ModelParams params) {
         ModelParamProfile p = params.profile();
         return new ModelParams(params.model(), params.temperature(), params.maxTokens(),
-                new ModelParamProfile(p.outputTokenParam(), false, p.reasoningEffort(), p.extraParams()));
+                new ModelParamProfile(p.outputTokenParam(), false, p.reasoningEffort(), p.extraParams()),
+                params.cacheSharedPrefix());
     }
 
     /** True when the failure was the provider rejecting the request because {@code temperature} was sent. */

@@ -71,13 +71,21 @@ public record RepoAgent(String file, String name, List<String> paths, String run
         return new RepoAgent(file, keys.name, keys.paths, keys.run, keys.model, keys.blocking, body, null);
     }
 
+    /**
+     * How this agent runs: its header's {@code run:} when it has one, else {@code depthDefault}, what the repository's
+     * depth gives an agent that says nothing ({@link #run()} is null then).
+     */
+    public String runOr(String depthDefault) {
+        return run == null ? depthDefault : run;
+    }
+
     /** True when no {@code paths} were given, or any glob matches any of the changed paths. */
     public boolean matchesAny(Collection<String> changedPaths) {
         return new RuleFileHeader(paths, false, null).matchesAny(changedPaths);
     }
 
     private static RepoAgent refused(String file, String name, String reason) {
-        return new RepoAgent(file, name, List.of(), "combined", "strong", false, "", reason);
+        return new RepoAgent(file, name, List.of(), null, "strong", false, "", reason);
     }
 
     /** The header keys as they are read; the first problem stops the read. */
@@ -86,7 +94,7 @@ public record RepoAgent(String file, String name, List<String> paths, String run
         private String kind;
         private String name;
         private List<String> paths = List.of();
-        private String run = "combined";
+        private String run;
         private String model = "strong";
         private boolean blocking;
 
