@@ -164,6 +164,28 @@ public class CommentIdempotencyStore {
         }
     }
 
+    /**
+     * Keeps {@code attempt}'s answer or failure only while the slot is still that attempt's unposted claim (review of
+     * PR #502, H-4): a claim a later copy settled as an unknown outcome, or the next attempt took over, is never
+     * overwritten. True when this statement wrote it.
+     */
+    public boolean storeOwned(Slot slot, int attempt, String postedRef) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
+                UPDATE comment_idempotency SET posted_ref = ?, posted_at = now()
+                 WHERE review_id = ? AND commit = ? AND anchor_key = ? AND posted_ref IS NULL
+                   AND COALESCE(attempt, 1) = ?
+                """)) {
+            ps.setString(1, postedRef);
+            ps.setString(2, slot.reviewId());
+            ps.setString(3, slot.commit());
+            ps.setString(4, slot.anchorKey());
+            ps.setInt(5, attempt);
+            return ps.executeUpdate() == 1;
+        } catch (SQLException e) {
+            throw new IllegalStateException("comment_idempotency owned store failed", e);
+        }
+    }
+
     private static void bind(PreparedStatement ps, Slot slot) throws SQLException {
         ps.setString(1, slot.reviewId());
         ps.setString(2, slot.commit());

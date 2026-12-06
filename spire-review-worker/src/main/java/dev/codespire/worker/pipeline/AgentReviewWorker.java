@@ -155,7 +155,7 @@ public class AgentReviewWorker {
     private void owned(GenerateAgentReview command, String key) {
         if (command.notAfter() != null && Instant.now(clock).isAfter(command.notAfter().minusSeconds(timeoutSeconds))) {
             // No call: the orchestrator's deadline is about to pass for this entry anyway.
-            results.emit(recorded(command, key, new Failure(EXPIRED, null, false)));
+            announced(recorded(command, key, new Failure(EXPIRED, null, false)));
             return;
         }
         AgentReviewGenerated answered;
@@ -164,6 +164,11 @@ public class AgentReviewWorker {
         } catch (RuntimeException e) {
             answered = failed(command, key, e);
         }
+        announced(answered);
+    }
+
+    /** Emits an outcome this attempt kept; null when there is none to announce (abandoned, or its claim was settled). */
+    private void announced(AgentReviewGenerated answered) {
         // Outside the guard: a lost emit of a stored answer is replayed later (PR #502, H-1), never announced as a failure.
         if (answered != null) {
             results.emit(answered);
@@ -181,12 +186,12 @@ public class AgentReviewWorker {
         return recorded(command, key, new Failure(CALL_FAILED, null, WorkerFailures.isRetryable(cause)));
     }
 
-    /** A failed outcome, kept on the attempt's claim before it is announced, so a copy of the command replays it. */
+    /** A failed outcome, kept on the attempt's own claim before it is announced (a copy replays it); else null. */
     private AgentReviewGenerated recorded(GenerateAgentReview command, String key, Failure failure) {
         AgentClaims.StoredFailure kept = new AgentClaims.StoredFailure(command.attempt(), failure.retryable(),
                 failure.reason());
-        idempotency.markPosted(command.reviewId(), command.commit(), key, AgentClaims.encode(kept));
-        return failure(command, failure);
+        return new AgentOutcomes(idempotency).keep(command, key, AgentClaims.encode(kept)) ? failure(command, failure)
+                : null;
     }
 
     /** Fetches what the call reads, refuses an agent the plan does not hold, then calls; null when abandoned. */
@@ -220,9 +225,11 @@ public class AgentReviewWorker {
         ReviewResult parsed = FindingsParser.parse(completion);
         ReviewResult result = ReviewClipping.forAgent(
                 command.agent() == null ? parsed : ReviewClipping.tagged(parsed, command.agent()), built);
-        // Persist-then-emit, as the review call does: the mark makes the paid call unrepeatable.
-        idempotency.markPosted(command.reviewId(), command.commit(), key,
-                write(result, aad(command.reviewId(), command.commit(), key)));
+        // Persist-then-emit, only on this attempt's own claim: a claim settled meanwhile keeps its outcome (H-4).
+        if (!new AgentOutcomes(idempotency).keep(command, key, write(result, aad(command.reviewId(), command.commit(),
+                key)))) {
+            return null;
+        }
         return new AgentReviewGenerated(command.reviewId(), command.prId(), command.commit(), command.run(),
                 command.agent(), command.attempt(), count(result), result.usage(), null, false);
     }

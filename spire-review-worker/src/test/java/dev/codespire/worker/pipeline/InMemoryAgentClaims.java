@@ -56,6 +56,17 @@ class InMemoryAgentClaims extends ReviewWorkerTest.InMemoryIdempotency {
         return attempts.getOrDefault(key, 1) == attempt ? slots.get(key) : null;
     }
 
+    /** The store's compare-and-set: only this attempt's own unposted claim is written (review of PR #502, H-4). */
+    @Override
+    public boolean storeOwned(Slot slot, int attempt, String postedRef) {
+        String key = key(slot);
+        boolean owned = slots.containsKey(key) && slots.get(key) == null && attempts.getOrDefault(key, 1) == attempt;
+        if (owned) {
+            slots.put(key, postedRef);
+        }
+        return owned;
+    }
+
     @Override
     public void release(Slot slot, int attempt) {
         String key = key(slot);
