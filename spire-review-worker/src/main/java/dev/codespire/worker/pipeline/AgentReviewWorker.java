@@ -119,8 +119,7 @@ public class AgentReviewWorker {
      * during the call finds the lease live and makes no call; a claim already posted re-emits its answer without paying.
      */
     public void generate(GenerateAgentReview command, Runnable claimed) {
-        if (command.replayOnly() && idempotency.postedFor(command.reviewId(), command.commit())
-                .containsKey(keyOf(command.agent(), command.run()))) {
+        if (command.replayOnly()) {
             claimed.run();
             replay(command);
             return;
