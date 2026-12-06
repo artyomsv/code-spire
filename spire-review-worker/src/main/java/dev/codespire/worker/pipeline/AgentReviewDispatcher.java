@@ -41,9 +41,8 @@ public class AgentReviewDispatcher {
         }
         MDC.put("reviewId", command.reviewId());
         try {
-            message.ack().toCompletableFuture().join();
             worker.generate(command);
-            return java.util.concurrent.CompletableFuture.completedFuture(null);
+            return message.ack();
         } catch (RuntimeException e) {
             // Not done: a stored answer or failure is replayed by the next delivery, and a paid call is never repeated.
             LOG.errorf(e, "GenerateAgentReview for %s did not finish; its record is not acknowledged", command.reviewId());

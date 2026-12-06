@@ -80,7 +80,7 @@ public class CommentIdempotencyStore {
         String upsert = """
                 INSERT INTO comment_idempotency (review_id, commit, anchor_key, attempt) VALUES (?, ?, ?, ?)
                 ON CONFLICT (review_id, commit, anchor_key) DO UPDATE
-                   SET created_at = now(), posted_ref = NULL, posted_at = NULL
+                   SET created_at = now(), attempt = EXCLUDED.attempt, posted_ref = NULL, posted_at = NULL
                  WHERE (comment_idempotency.posted_ref IS NULL
                         AND COALESCE(comment_idempotency.attempt, 1) = EXCLUDED.attempt
                         AND comment_idempotency.created_at <= now() - make_interval(secs => ?))
