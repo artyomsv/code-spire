@@ -4,6 +4,8 @@ import dev.codespire.orchestrator.attention.LabelFailures;
 import dev.codespire.orchestrator.repository.BlockApprovalAt;
 import dev.codespire.orchestrator.repository.RepositoryRegistry;
 import dev.codespire.orchestrator.review.checks.ChecksWaitStore;
+import dev.codespire.orchestrator.settings.ReviewMaxAgents;
+import dev.codespire.orchestrator.settings.ReviewMaxAgentsFixture;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -63,5 +65,13 @@ final class SagaRepositoryFakes {
             public void recordForRun(Run run, String reason) {
             }
         };
+    }
+
+    /**
+     * Max repository agents per review, fixed at {@code value}: every GenerateReview reads it (review agents increment
+     * 2), and the real one opens a database.
+     */
+    static ReviewMaxAgents maxAgents(int value) {
+        return ReviewMaxAgentsFixture.fixed(value);
     }
 }

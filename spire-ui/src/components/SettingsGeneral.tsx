@@ -11,11 +11,19 @@ import {
 import { usageKey } from '../usageApi';
 import { invalidateLive } from '../liveCache';
 import { getReviewDiffLimit } from '../reviewDiffLimitApi';
+import { getReviewMaxAgents } from '../reviewMaxAgentsApi';
 import CapFields, { initialCapFields, type CapFieldValues } from './CapSettings';
 import ConversationFields from './ConversationSettings';
 import ReviewFields from './ReviewSettings';
 import ReviewDiffLimitField from './ReviewDiffLimitField';
-import { diffLimitFields, saveChangedGroups, validateGeneral, type GeneralForm } from './generalSettingsForm';
+import ReviewMaxAgentsField from './ReviewMaxAgentsField';
+import {
+  diffLimitFields,
+  maxAgentsFields,
+  saveChangedGroups,
+  validateGeneral,
+  type GeneralForm,
+} from './generalSettingsForm';
 
 /**
  * General preferences. The page owns the state and the single Save for BOTH groups — they are two
@@ -33,6 +41,8 @@ export default function SettingsGeneral() {
   const [caps, setCaps] = useState<CapFieldValues | null>(null);
   // Kept as text, as the cap fields are: a blank field must send null ("as much as the model allows"), never 0.
   const [diffLimit, setDiffLimit] = useState<string | null>(null);
+  // Text too: a blank field sends null (the default, 4), never 0, which would run no repository agent.
+  const [maxAgents, setMaxAgents] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<GeneralForm | null>(null);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -41,13 +51,14 @@ export default function SettingsGeneral() {
   const read = useQuery({
     queryKey: generalSettingsKey,
     queryFn: async () => {
-      const [review, conversation, caps, diffLimit] = await Promise.all([
+      const [review, conversation, caps, diffLimit, maxAgents] = await Promise.all([
         getReviewSettings(),
         getConversationSettings(),
         getCapSettings(),
         getReviewDiffLimit(),
+        getReviewMaxAgents(),
       ]);
-      return { review, conversation, caps, diffLimit };
+      return { review, conversation, caps, diffLimit, maxAgents };
     },
   });
   // The form fills once, from a read made on this visit: a cached copy may be out of date, and a save would send it
@@ -59,17 +70,19 @@ export default function SettingsGeneral() {
     filled.current = true;
     const capFields = initialCapFields(fresh.caps);
     const limit = diffLimitFields(fresh.diffLimit);
+    const agents = maxAgentsFields(fresh.maxAgents);
     setReview(fresh.review);
     setConversation(fresh.conversation);
     setCaps(capFields);
     setDiffLimit(limit.diffLimit);
-    setLoaded({ review: fresh.review, conversation: fresh.conversation, caps: capFields, ...limit });
+    setMaxAgents(agents.maxAgents);
+    setLoaded({ review: fresh.review, conversation: fresh.conversation, caps: capFields, ...limit, ...agents });
   }, [fresh]);
   const readError = read.error ? (read.error instanceof Error ? read.error.message : String(read.error)) : null;
 
   function currentForm(): GeneralForm | null {
-    if (!review || !conversation || !caps || diffLimit === null) return null;
-    return { review, conversation, caps, diffLimit };
+    if (!review || !conversation || !caps || diffLimit === null || maxAgents === null) return null;
+    return { review, conversation, caps, diffLimit, maxAgents };
   }
 
   function showStored(stored: GeneralForm) {
@@ -77,6 +90,7 @@ export default function SettingsGeneral() {
     setConversation(stored.conversation);
     setCaps(stored.caps);
     setDiffLimit(stored.diffLimit);
+    setMaxAgents(stored.maxAgents);
     setLoaded(stored);
   }
 
@@ -110,7 +124,7 @@ export default function SettingsGeneral() {
           <h2 className="prov-title">General</h2>
         </div>
         <div style={{ padding: '4px 18px 18px' }}>
-          {!review || !conversation || !caps || diffLimit === null ? (
+          {!review || !conversation || !caps || diffLimit === null || maxAgents === null ? (
             error ?? readError ? <p className="prov-error">{error ?? readError}</p> : <p className="prov-sub">Loading…</p>
           ) : (
             <>
@@ -129,6 +143,15 @@ export default function SettingsGeneral() {
                 invalidStored={loaded?.diffLimitInvalid === true}
                 onChange={(v) => {
                   setDiffLimit(v);
+                  setSaved(false);
+                }}
+              />
+              <ReviewMaxAgentsField
+                value={maxAgents}
+                disabled={busy}
+                invalidStored={loaded?.maxAgentsInvalid === true}
+                onChange={(v) => {
+                  setMaxAgents(v);
                   setSaved(false);
                 }}
               />

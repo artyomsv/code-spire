@@ -8,6 +8,8 @@ import {
 import { setReviewDiffLimit, type StoredReviewDiffLimit } from '../reviewDiffLimitApi';
 import { capFieldsPayload, initialCapFields, validateCapFields, type CapFieldValues } from './CapSettings';
 import { diffLimitPayload, diffLimitText, validateDiffLimit } from './ReviewDiffLimitField';
+import { putReviewMaxAgents, type StoredReviewMaxAgents } from '../reviewMaxAgentsApi';
+import { maxAgentsPayload, maxAgentsText, validateMaxAgents } from './ReviewMaxAgentsField';
 
 /** Every group the General page edits, as the form holds it; also what the form was filled from. */
 export interface GeneralForm {
@@ -21,6 +23,10 @@ export interface GeneralForm {
    * would otherwise look unchanged and leave the bad row in place (PR 456, code-quality/M-5).
    */
   diffLimitInvalid?: boolean;
+  /** Max repository agents per review, as text: a blank field sends null (the default, 4), never 0. */
+  maxAgents: string;
+  /** Only on the form as loaded: the stored cap is not a valid one, so a blank Save must still clear it. */
+  maxAgentsInvalid?: boolean;
 }
 
 /**
@@ -28,12 +34,17 @@ export interface GeneralForm {
  * and rejecting it means the OTHER groups are not saved either on the same click — one Save for the whole page.
  */
 export function validateGeneral(form: GeneralForm): string | null {
-  return validateDiffLimit(form.diffLimit) ?? validateCapFields(form.caps);
+  return validateDiffLimit(form.diffLimit) ?? validateMaxAgents(form.maxAgents) ?? validateCapFields(form.caps);
 }
 
 /** The form fields for a stored limit: its text, and whether the stored row is invalid. */
 export function diffLimitFields(stored: StoredReviewDiffLimit): Pick<GeneralForm, 'diffLimit' | 'diffLimitInvalid'> {
   return { diffLimit: diffLimitText(stored), diffLimitInvalid: stored.invalidStoredValue === true };
+}
+
+/** The form fields for a stored agent cap: its text, and whether the stored row is invalid. */
+export function maxAgentsFields(stored: StoredReviewMaxAgents): Pick<GeneralForm, 'maxAgents' | 'maxAgentsInvalid'> {
+  return { maxAgents: maxAgentsText(stored), maxAgentsInvalid: stored.invalidStoredValue === true };
 }
 
 /**
@@ -43,7 +54,8 @@ export function diffLimitFields(stored: StoredReviewDiffLimit): Pick<GeneralForm
  */
 export async function saveChangedGroups(form: GeneralForm, loaded: GeneralForm): Promise<GeneralForm> {
   const sendsDiffLimit = loaded.diffLimitInvalid === true || form.diffLimit.trim() !== loaded.diffLimit;
-  const [review, conversation, caps, limit] = await Promise.all([
+  const sendsMaxAgents = loaded.maxAgentsInvalid === true || form.maxAgents.trim() !== loaded.maxAgents;
+  const [review, conversation, caps, limit, agents] = await Promise.all([
     form.review.maxAttempts !== loaded.review.maxAttempts ? setReviewSettings(form.review) : Promise.resolve(loaded.review),
     differs(form.conversation, loaded.conversation)
       ? setConversationSettings(form.conversation)
@@ -54,8 +66,11 @@ export async function saveChangedGroups(form: GeneralForm, loaded: GeneralForm):
     sendsDiffLimit
       ? setReviewDiffLimit(diffLimitPayload(form.diffLimit)).then(diffLimitFields)
       : Promise.resolve({ diffLimit: loaded.diffLimit, diffLimitInvalid: loaded.diffLimitInvalid }),
+    sendsMaxAgents
+      ? putReviewMaxAgents(maxAgentsPayload(form.maxAgents)).then(maxAgentsFields)
+      : Promise.resolve({ maxAgents: loaded.maxAgents, maxAgentsInvalid: loaded.maxAgentsInvalid }),
   ]);
-  return { review, conversation, caps, ...limit };
+  return { review, conversation, caps, ...limit, ...agents };
 }
 
 function differs(a: unknown, b: unknown): boolean {

@@ -509,6 +509,8 @@ class ResultSagaPricingTest {
                 return Decision.of(dev.codespire.orchestrator.caps.CapRefusal.allow());
             }
         };
+        // Every GenerateReview reads the agent cap (review agents increment 2); the real one opens a database.
+        saga.maxAgents = SagaRepositoryFakes.maxAgents(4);
         // Harness reviews, step 5: every ContextAssembled asks whether the repository reviews on a harness. This
         // suite's repositories review on the API; the real one reads the registry and the review row from a database.
         saga.harnessStart = new dev.codespire.orchestrator.review.run.HarnessReviewStart() {

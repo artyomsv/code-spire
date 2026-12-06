@@ -11,6 +11,7 @@ import dev.codespire.orchestrator.pipeline.CommandsEmitter;
 import dev.codespire.orchestrator.provider.WorkerCredentials;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.repository.RepositoryRegistry;
+import dev.codespire.orchestrator.settings.ReviewMaxAgents;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 
@@ -69,6 +70,10 @@ public class HarnessReviewStart {
     /** Where a {@code PrepareHarnessReview} is sent. */
     @Inject
     CommandsEmitter commands;
+
+    /** Max repository agents per review (Settings → General), which a {@code PrepareHarnessReview} carries. */
+    @Inject
+    ReviewMaxAgents maxAgents;
 
     /** What became of a review's start or of its launch. */
     public sealed interface Decision permits NotHarness, Started, Refused, Preparing, Dropped {
@@ -148,7 +153,8 @@ public class HarnessReviewStart {
             return new Refused(harness, CREDENTIAL_UNAVAILABLE);
         }
         commands.emit(new ActionCommand.PrepareHarnessReview(event.reviewId(), ReviewIds.parse(event.reviewId()).repo(),
-                event.prId(), event.commit(), event.contextRef(), credential.orElseThrow(), prior, round, kind));
+                event.prId(), event.commit(), event.contextRef(), credential.orElseThrow(), prior, round, kind)
+                .withMaxRepoAgents(maxAgents.current()));
         return new Preparing(harness);
     }
 }

@@ -274,6 +274,15 @@ class SpendCapGateTest {
         };
         saga.capPolicy = capPolicy;
         saga.spendGate = spendGate;
+        // Every GenerateReview reads the agent cap and the run (review agents increment 2); the real ones open a
+        // database through fields this hand-built saga leaves unset.
+        saga.maxAgents = SagaRepositoryFakes.maxAgents(4);
+        saga.runs = new dev.codespire.orchestrator.llm.ReviewRuns() {
+            @Override
+            public int currentRun(String reviewId) {
+                return 1;
+            }
+        };
         // Harness reviews, step 5: the harness decision runs before the gate under test. These repositories review
         // on the API, so it answers NotHarness rather than reading a registry this suite does not seed.
         saga.harnessStart = new dev.codespire.orchestrator.review.run.HarnessReviewStart() {

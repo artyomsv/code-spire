@@ -25,6 +25,8 @@ import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.contract.port.ScmType;
 import dev.codespire.contract.review.ModelUsage;
 import dev.codespire.contract.review.PriorRun;
+import dev.codespire.contract.review.ReviewAgents;
+import dev.codespire.contract.review.ReviewDepth;
 import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.scm.ThreadRef;
 import dev.codespire.orchestrator.caps.CapRefusal;
@@ -117,6 +119,10 @@ public class ResultSaga {
 
     @Inject
     dev.codespire.orchestrator.prompt.WorkerPromptTemplates promptTemplates;
+
+    /** Max repository agents per review (Settings → General), read for every GenerateReview (agents increment 2). */
+    @Inject
+    dev.codespire.orchestrator.settings.ReviewMaxAgents maxAgents;
 
     /** Max pipeline runs before a retryable failure fails terminally (C8), read on each failure (no restart). */
     @Inject
@@ -313,7 +319,10 @@ public class ResultSaga {
                         promptTemplates.forReviewCommand(repo);
                 emitWithCredential(e.reviewId(), "GenerateReview", scmCred -> new ActionCommand.GenerateReview(
                         e.reviewId(), repo, e.prId(), e.commit(), e.contextRef(), 1, null, scmCred, llm.packed(),
-                        prior, prompts.review(), prompts.reconcile(), prompts.lensAdditions()));
+                        prior, prompts.review(), prompts.reconcile(), prompts.lensAdditions())
+                        // The depth stays Economy until separate runs are built (review agents increment 2b).
+                        .withAgents(new ReviewAgents(runs.currentRun(e.reviewId()), ReviewDepth.ECONOMY,
+                                maxAgents.current())));
             });
             case ReviewGenerated e -> {
                 // OUTSIDE the staleness guard, and first — the same shape FollowUpGenerated has always
