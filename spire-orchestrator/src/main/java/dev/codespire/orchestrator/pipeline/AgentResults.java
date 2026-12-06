@@ -228,7 +228,7 @@ public class AgentResults {
         MergeReady merge = ready.get();
         List<FailedAgent> failed = merge.failed().stream()
                 .map(f -> new FailedAgent(f.agent().isEmpty() ? FailedAgent.COMBINED : f.agent(), f.reason())).toList();
-        if (merge.answered().isEmpty() || (!failed.isEmpty() && merge.held().policy() == AgentFailurePolicy.FAIL_REVIEW)) {
+        if ((!failed.isEmpty() && merge.held().policy() == AgentFailurePolicy.FAIL_REVIEW)) {
             saga.onReviewFailed(new ReviewFailed(key.reviewId(), key.commit(), "agents", failureText(failed), false, 1));
             fanOut.close(key);
             return;
