@@ -29,8 +29,8 @@ final class PartialReviewNote {
 
     /**
      * The review agents that did not finish (review agents, spec §6), first: their findings are missing, so the review
-     * does not approve. Each name and reason is the worker's text, never the model's; a reason may quote an error, so it
-     * is kept on one line and out of a code span.
+     * does not approve. Each name and reason is the worker's text, never the model's; a reason may quote an error, so
+     * it is kept on one line and out of a code span.
      */
     static String failedAgents(List<FailedAgent> failed) {
         if (failed.isEmpty()) {

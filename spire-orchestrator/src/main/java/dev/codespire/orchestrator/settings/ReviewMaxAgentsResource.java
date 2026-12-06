@@ -29,7 +29,7 @@ public class ReviewMaxAgentsResource {
     @Inject
     ReviewMaxAgents maxAgents;
 
-    /** The stored cap, or null when unset or invalid; {@code invalidStoredValue} flags a row that is not a valid cap. */
+    /** The stored cap, or null when unset or invalid; {@code invalidStoredValue} flags a row that is not a cap. */
     public record ReviewMaxAgentsView(Integer maxAgents, boolean invalidStoredValue) {
     }
 
