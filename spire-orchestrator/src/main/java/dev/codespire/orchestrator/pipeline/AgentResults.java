@@ -162,6 +162,7 @@ public class AgentResults {
             } else if (!saga.verifyThenPost(e.asGenerated())) {
                 // Nothing was sent (no account): the row keeps the review, and the sweep sends the merge again later.
                 timeline.record("result", "kept:FindingsMerged", e.reviewId(), "the post was not sent");
+                return false;
             }
             fanOut.close(key);
             return true;

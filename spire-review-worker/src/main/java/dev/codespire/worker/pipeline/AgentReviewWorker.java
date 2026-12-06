@@ -173,7 +173,7 @@ public class AgentReviewWorker {
             return null;
         }
         LOG.warnf(cause, "GenerateAgentReview %s failed for %s", label(command.agent()), command.reviewId());
-        return failure(command, new Failure(CALL_FAILED + ": " + cause.getMessage(), null, WorkerFailures.isRetryable(cause)));
+        return failure(command, new Failure(CALL_FAILED, null, WorkerFailures.isRetryable(cause)));
     }
 
     /** Fetches what the call reads, refuses an agent the plan does not hold, then calls; null when abandoned. */
