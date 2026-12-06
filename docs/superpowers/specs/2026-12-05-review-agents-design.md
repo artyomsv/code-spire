@@ -162,11 +162,15 @@ API) without a Code Spire release.
 - Economy needs no merge: the single call already returns one list. In separate runs the agents' findings are merged
   once, by the `MergeFindings` step (API: in the review worker, from the stored per-agent answers; harness: in the
   finish step), before anything is posted:
-  - **Dedupe:** two findings on the same file are one finding when their line ranges overlap, or when they are on the
-    same line with the same category or the same rule, whatever the agents. The higher severity, its category, the
-    longer scenario and both agent names are kept. The merged finding takes the **stricter** cap of its agents.
-  - Then the existing steps run once on the merged list: the 4b severity cap, the 7a scenario rule, the 3 scope bound
-    on re-reviews, and the 7c verify call (API) — the harness self-check (7b) runs inside each run.
+  - **Cap first.** Each agent's answer is capped on its own before the merge (the 4b rule cap, then the agent cap on a
+    tag set in code), so a repository agent can never raise a severity through the merge.
+  - **Dedupe:** two findings on the same file are one finding when their line ranges overlap **and** they share a
+    category or a rule, whatever the agents. The higher (already capped) severity, its category, the longer scenario
+    and every agent name are kept. Overlap alone does not merge: two different defects on one line stay two comments.
+    (Operator decision 2026-12-06; it replaces "the stricter cap wins", which would have lowered a built-in BLOCKER
+    to MINOR when a non-blocking repository agent repeated it.)
+  - Then the existing steps run once on the merged list: the 7a scenario rule, the 3 scope bound on re-reviews, and
+    the 7c verify call (API) — the harness self-check (7b) runs inside each run.
 - The summary gets an "Agents" note: which agents ran, which were skipped (no matching path, over the cap, folded by
   the cost guard, malformed) and each one's finding count.
 
@@ -265,7 +269,7 @@ API) without a Code Spire release.
 - A malformed agent file is skipped, not run with defaults.
 - Helper mode is shown disabled until a spike proves it per harness.
 - Separate agents are charged per agent; helper mode is one charge.
-- Dedupe on overlapping ranges, or the same line with the same category or rule; the stricter cap wins.
+- Dedupe on overlapping ranges that share a category or rule; each answer is capped first and the higher severity is kept (operator decision 2026-12-06).
 - One reconcile before the agents; prior findings have no owning agent.
 - The cost guard is API-only and never refuses a review.
 - A review's harness runs are queued on the review lane, not started at once.
