@@ -5,14 +5,12 @@ import {
   getCapSettings,
   getConversationSettings,
   getReviewSettings,
-  type ConversationSettings as ConversationSettingsShape,
-  type ReviewSettings as ReviewSettingsShape,
 } from '../api';
 import { usageKey } from '../usageApi';
 import { invalidateLive } from '../liveCache';
 import { getReviewDiffLimit } from '../reviewDiffLimitApi';
 import { getReviewMaxAgents } from '../reviewMaxAgentsApi';
-import CapFields, { initialCapFields, type CapFieldValues } from './CapSettings';
+import CapFields, { initialCapFields } from './CapSettings';
 import ConversationFields from './ConversationSettings';
 import ReviewFields from './ReviewSettings';
 import ReviewDiffLimitField from './ReviewDiffLimitField';
@@ -36,13 +34,8 @@ import {
  */
 export default function SettingsGeneral() {
   const client = useQueryClient();
-  const [review, setReview] = useState<ReviewSettingsShape | null>(null);
-  const [conversation, setConversation] = useState<ConversationSettingsShape | null>(null);
-  const [caps, setCaps] = useState<CapFieldValues | null>(null);
-  // Kept as text, as the cap fields are: a blank field must send null ("as much as the model allows"), never 0.
-  const [diffLimit, setDiffLimit] = useState<string | null>(null);
-  // Text too: a blank field sends null (the default, 4), never 0, which would run no repository agent.
-  const [maxAgents, setMaxAgents] = useState<string | null>(null);
+  // Every editable field, as one form: the limits are kept as text, so a blank field sends null, never 0.
+  const [form, setForm] = useState<GeneralForm | null>(null);
   const [loaded, setLoaded] = useState<GeneralForm | null>(null);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -68,34 +61,30 @@ export default function SettingsGeneral() {
   useEffect(() => {
     if (!fresh || filled.current) return;
     filled.current = true;
-    const capFields = initialCapFields(fresh.caps);
-    const limit = diffLimitFields(fresh.diffLimit);
-    const agents = maxAgentsFields(fresh.maxAgents);
-    setReview(fresh.review);
-    setConversation(fresh.conversation);
-    setCaps(capFields);
-    setDiffLimit(limit.diffLimit);
-    setMaxAgents(agents.maxAgents);
-    setLoaded({ review: fresh.review, conversation: fresh.conversation, caps: capFields, ...limit, ...agents });
+    const stored: GeneralForm = {
+      review: fresh.review,
+      conversation: fresh.conversation,
+      caps: initialCapFields(fresh.caps),
+      ...diffLimitFields(fresh.diffLimit),
+      ...maxAgentsFields(fresh.maxAgents),
+    };
+    setForm(stored);
+    setLoaded(stored);
   }, [fresh]);
   const readError = read.error ? (read.error instanceof Error ? read.error.message : String(read.error)) : null;
 
-  function currentForm(): GeneralForm | null {
-    if (!review || !conversation || !caps || diffLimit === null || maxAgents === null) return null;
-    return { review, conversation, caps, diffLimit, maxAgents };
-  }
-
   function showStored(stored: GeneralForm) {
-    setReview(stored.review);
-    setConversation(stored.conversation);
-    setCaps(stored.caps);
-    setDiffLimit(stored.diffLimit);
-    setMaxAgents(stored.maxAgents);
+    setForm(stored);
     setLoaded(stored);
   }
 
+  /** One field changed: the rest of the form is kept, and the last "Saved" no longer applies. */
+  function change<K extends keyof GeneralForm>(key: K, value: GeneralForm[K]) {
+    setForm((current) => (current ? { ...current, [key]: value } : current));
+    setSaved(false);
+  }
+
   async function save() {
-    const form = currentForm();
     if (!form || !loaded || busy) return;
     setSaved(false);
     const fieldError = validateGeneral(form);
@@ -124,57 +113,34 @@ export default function SettingsGeneral() {
           <h2 className="prov-title">General</h2>
         </div>
         <div style={{ padding: '4px 18px 18px' }}>
-          {!review || !conversation || !caps || diffLimit === null || maxAgents === null ? (
+          {!form ? (
             error ?? readError ? <p className="prov-error">{error ?? readError}</p> : <p className="prov-sub">Loading…</p>
           ) : (
             <>
               <h3 className="settings-group">Code review</h3>
-              <ReviewFields
-                value={review}
-                disabled={busy}
-                onChange={(v) => {
-                  setReview(v);
-                  setSaved(false);
-                }}
-              />
+              <ReviewFields value={form.review} disabled={busy} onChange={(v) => change('review', v)} />
               <ReviewDiffLimitField
-                value={diffLimit}
+                value={form.diffLimit}
                 disabled={busy}
                 invalidStored={loaded?.diffLimitInvalid === true}
-                onChange={(v) => {
-                  setDiffLimit(v);
-                  setSaved(false);
-                }}
+                onChange={(v) => change('diffLimit', v)}
               />
               <ReviewMaxAgentsField
-                value={maxAgents}
+                value={form.maxAgents}
                 disabled={busy}
                 invalidStored={loaded?.maxAgentsInvalid === true}
-                onChange={(v) => {
-                  setMaxAgents(v);
-                  setSaved(false);
-                }}
+                onChange={(v) => change('maxAgents', v)}
               />
 
               <h3 className="settings-group">Conversation</h3>
               <ConversationFields
-                value={conversation}
+                value={form.conversation}
                 disabled={busy}
-                onChange={(v) => {
-                  setConversation(v);
-                  setSaved(false);
-                }}
+                onChange={(v) => change('conversation', v)}
               />
 
               <h3 className="settings-group">Limits</h3>
-              <CapFields
-                value={caps}
-                disabled={busy}
-                onChange={(v) => {
-                  setCaps(v);
-                  setSaved(false);
-                }}
-              />
+              <CapFields value={form.caps} disabled={busy} onChange={(v) => change('caps', v)} />
 
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 18 }}>
                 <button type="button" className="btn" disabled={busy} onClick={() => void save()}>
