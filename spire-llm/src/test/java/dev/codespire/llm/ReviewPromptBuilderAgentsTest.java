@@ -51,6 +51,31 @@ class ReviewPromptBuilderAgentsTest {
                 + " with the composed text in this failure (the JUnit XML in the CI test-results artifact).");
     }
 
+    /**
+     * Max repository agents 0 runs no repository agent: the prompt is the no-agent prompt, byte for byte, and each
+     * dropped agent is named (review agents increment 2, Review Focus 2).
+     */
+    @Test
+    void zeroAgentsKeepsThePinnedPrompt() {
+        ContextItem other = new ContextItem(ContextItem.AGENT, ".codespire.d/web.md",
+                "---
+kind: agent
+name: web
+---
+TEST-AGENT check the pages.", null);
+        List<ContextItem> capped = AgentCap.apply(List.of(DB_AGENT, other), 0);
+
+        ReviewPromptBuilder.Built with = ReviewPromptBuilder.build(PR, UnifiedDiffParser.parse(DIFF), capped);
+        ReviewPromptBuilder.Built without = ReviewPromptBuilder.build(PR, UnifiedDiffParser.parse(DIFF), List.of());
+
+        assertEquals(without.prompt().system(), with.prompt().system());
+        assertEquals(without.prompt().user(), with.prompt().user());
+        assertEquals(List.of(
+                "`.codespire.d/db.md` was not run: at most 0 repository agents run in one review.",
+                "`.codespire.d/web.md` was not run: at most 0 repository agents run in one review."),
+                with.ruleNotes());
+    }
+
     @Test
     void oneAgentIsInTheSystemMessage() {
         ReviewPromptBuilder.Built built =

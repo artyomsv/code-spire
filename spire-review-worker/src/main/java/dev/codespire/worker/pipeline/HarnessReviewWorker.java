@@ -17,6 +17,7 @@ import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.review.ReviewRunBinding;
 import dev.codespire.contract.scm.PullRequest;
 import dev.codespire.contract.scm.ThreadTranscript;
+import dev.codespire.llm.AgentCap;
 import dev.codespire.llm.FindingsParser;
 import dev.codespire.llm.HarnessReviewInputFiles;
 import dev.codespire.llm.HarnessRuleInputs;
@@ -125,7 +126,9 @@ public class HarnessReviewWorker {
                     command.reviewId(), command.commit());
             return;
         }
-        List<ContextItem> context = contextReader.load(command.contextRef());
+        // Capped once, before the input files are built: Max repository agents per review (agents increment 2).
+        List<ContextItem> context = AgentCap.apply(contextReader.load(command.contextRef()),
+                command.maxRepoAgentsOrDefault());
         HarnessReviewInputs inputs = command.kind() == ReviewRunBinding.Kind.RECONCILE
                 ? HarnessReviewInputFiles.reReview(pr, context, prior(command, clients))
                 : HarnessReviewInputFiles.firstReview(pr, context);

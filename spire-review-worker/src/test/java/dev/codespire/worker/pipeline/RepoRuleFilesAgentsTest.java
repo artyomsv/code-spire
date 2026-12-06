@@ -102,36 +102,24 @@ class RepoRuleFilesAgentsTest {
         assertTrue(read.stream().allMatch(f -> f.note().equals("not run: another agent file has the name db")));
     }
 
+    /**
+     * At most 16 agents are read, the General setting's maximum; the setting's own cap is applied later, once, by
+     * {@code AgentCap}. The read limit follows the declared names, so renaming a file never swaps a reviewer (review of
+     * PR #500): {@code a.md} declares {@code z}, the last name, and is the one not read.
+     */
     @Test
-    void atMostFourAgents() {
-        for (String name : List.of("f", "e", "d", "c", "b", "a")) {
+    void atMostSixteenAgentsAreRead() {
+        files.put(".codespire.d/a.md", agent("z", null));
+        for (int i = 1; i <= 16; i++) {
+            String name = String.format("a%02d", i);
             files.put(".codespire.d/" + name + ".md", agent(name, null));
         }
 
         List<RuleFile> read = read(List.of("x"), false);
 
-        assertEquals(List.of(".codespire.d/a.md", ".codespire.d/b.md", ".codespire.d/c.md", ".codespire.d/d.md"),
-                names(read.stream().filter(RuleFile::delivered).toList()));
-        assertEquals(List.of(".codespire.d/e.md", ".codespire.d/f.md"),
-                names(read.stream().filter(f -> !f.delivered()).toList()));
-        assertTrue(read.stream().filter(f -> !f.delivered())
-                .allMatch(f -> f.note().equals("not run: at most 4 repository agents run in one review")));
-    }
-
-    /** The cap follows the declared names, so renaming a file never swaps a reviewer (review of PR #500). */
-    @Test
-    void theCapFollowsDeclaredNamesNotFileNames() {
-        files.put(".codespire.d/a.md", agent("z", null));
-        files.put(".codespire.d/b.md", agent("a", null));
-        files.put(".codespire.d/c.md", agent("b", null));
-        files.put(".codespire.d/d.md", agent("c", null));
-        files.put(".codespire.d/e.md", agent("d", null));
-
-        List<RuleFile> read = read(List.of("x"), false);
-
-        assertEquals(List.of(".codespire.d/b.md", ".codespire.d/c.md", ".codespire.d/d.md", ".codespire.d/e.md"),
-                names(read.stream().filter(RuleFile::delivered).toList()));
+        assertEquals(16, read.stream().filter(RuleFile::delivered).count());
         assertEquals(List.of(".codespire.d/a.md"), names(read.stream().filter(f -> !f.delivered()).toList()));
+        assertEquals("not read: at most 16 repository agents are read", read.getLast().note());
     }
 
     @Test
