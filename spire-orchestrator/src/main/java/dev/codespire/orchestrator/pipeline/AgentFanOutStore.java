@@ -31,8 +31,10 @@ import java.util.Optional;
 /**
  * A review's separate agent calls while they answer (review agents, increment 2, V130): one fan-out row per review,
  * commit and run, whose entries ({@code ""} is the combined group) are {@link AgentCallStore}'s. The merge is claimed
- * only when no entry is outstanding, with a lease so a lost {@code MergeFindings} is sent again. The row is closed after the merged review was posted. Every statement fails loudly: the saga's consumer
- * then dead-letters the event for a replay, or the sweep tries again.
+ * only when no entry is outstanding, with a lease so a lost {@code MergeFindings} is sent again. The row is closed (V133
+ * {@code closed_at}), never deleted, once the merged review was handed on: it is the receipt that keeps a redelivered
+ * plan from opening the run again, and a closed row is never read as open. Every statement fails loudly: the saga's
+ * consumer then dead-letters the event for a replay, or the sweep tries again.
  */
 @ApplicationScoped
 public class AgentFanOutStore {
@@ -78,7 +80,7 @@ public class AgentFanOutStore {
     public Optional<Held> held(FanOutKey key) {
         return sql().query(key.reviewId(), """
                 SELECT pr_id, context_ref, depth, max_repo_agents, verdicts, agent_failure, deadline_at
-                  FROM review_agent_fanout WHERE review_id = ? AND commit_sha = ? AND run = ?
+                  FROM review_agent_fanout WHERE review_id = ? AND commit_sha = ? AND run = ? AND closed_at IS NULL
                 """, ps -> {
             bindKey(ps, key, 1);
             try (ResultSet rs = ps.executeQuery()) {
@@ -101,7 +103,7 @@ public class AgentFanOutStore {
     public Optional<MergeReady> claimMerge(FanOutKey key, Instant now) {
         boolean claimed = sql().query(key.reviewId(), """
                 UPDATE review_agent_fanout f SET merge_sent_at = ?
-                 WHERE f.review_id = ? AND f.commit_sha = ? AND f.run = ?
+                 WHERE f.review_id = ? AND f.commit_sha = ? AND f.run = ? AND f.closed_at IS NULL
                    AND (f.merge_sent_at IS NULL OR f.merge_sent_at <= ?)
                    AND NOT EXISTS (SELECT 1 FROM review_agent_call c WHERE c.review_id = f.review_id
                                    AND c.commit_sha = f.commit_sha AND c.run = f.run AND c.state = 'OUTSTANDING')
@@ -137,7 +139,8 @@ public class AgentFanOutStore {
     /** Every open fan-out, for the sweep; there are as many as reviews whose agents are answering. */
     public List<FanOutKey> keys() {
         List<FanOutKey> keys = new ArrayList<>();
-        return sql().query("the open fan-outs", "SELECT review_id, commit_sha, run FROM review_agent_fanout ORDER BY created_at",
+        return sql().query("the open fan-outs", "SELECT review_id, commit_sha, run FROM review_agent_fanout"
+                + " WHERE closed_at IS NULL ORDER BY created_at",
                 ps -> {
                     try (ResultSet rs = ps.executeQuery()) {
                         while (rs.next()) {
@@ -149,7 +152,8 @@ public class AgentFanOutStore {
     }
 
     public boolean isOpen(FanOutKey key) {
-        return sql().query(key.reviewId(), "SELECT 1 FROM review_agent_fanout WHERE review_id = ? AND commit_sha = ? AND run = ?", ps -> {
+        return sql().query(key.reviewId(), "SELECT 1 FROM review_agent_fanout WHERE review_id = ? AND commit_sha = ? AND run = ?"
+                + " AND closed_at IS NULL", ps -> {
             bindKey(ps, key, 1);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next();
@@ -157,9 +161,13 @@ public class AgentFanOutStore {
         });
     }
 
-    /** The fan-out is over (posted, failed, or an earlier run's): its row and its entries go. */
+    /**
+     * The fan-out is over (handed on, failed, or an earlier run's): the row and its entries stay as its receipt, so a
+     * redelivered plan opens nothing (review of PR #502); they go with the review.
+     */
     public void close(FanOutKey key) {
-        sql().query(key.reviewId(), "DELETE FROM review_agent_fanout WHERE review_id = ? AND commit_sha = ? AND run = ?", ps -> {
+        sql().query(key.reviewId(), "UPDATE review_agent_fanout SET closed_at = now() WHERE review_id = ? AND commit_sha = ?"
+                + " AND run = ? AND closed_at IS NULL", ps -> {
             bindKey(ps, key, 1);
             return ps.executeUpdate();
         });

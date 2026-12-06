@@ -48,7 +48,9 @@ class InMemoryAgentFanOut extends AgentFanOutStore {
         }
     }
 
+    /** The open fan-outs; a closed one moves to {@link #closed}, its receipt (V133). */
     final Map<FanOutKey, Row> rows = new LinkedHashMap<>();
+    final java.util.Set<FanOutKey> closed = new java.util.HashSet<>();
 
     /** The fan-out's entries, over the same rows: {@link AgentCallStore} in memory. */
     final Calls calls = new Calls();
@@ -176,7 +178,7 @@ class InMemoryAgentFanOut extends AgentFanOutStore {
     @Override
     public boolean open(AgentsPlanned planned, AgentFailurePolicy policy, Instant deadline) {
         FanOutKey key = new FanOutKey(planned.reviewId(), planned.commit(), planned.run());
-        if (rows.containsKey(key)) {
+        if (rows.containsKey(key) || closed.contains(key)) {
             return false;
         }
         Row row = new Row(new Held(key, planned.prId(), planned.contextRef(), planned.agents(), planned.verdicts(),
@@ -223,7 +225,9 @@ class InMemoryAgentFanOut extends AgentFanOutStore {
 
     @Override
     public void close(FanOutKey key) {
-        rows.remove(key);
+        if (rows.remove(key) != null) {
+            closed.add(key);
+        }
     }
 
     /** Lapses every merge lease, as time passing would. */

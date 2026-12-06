@@ -112,6 +112,28 @@ class ResultSagaFindingsMergedTest extends AgentResultsFixture {
         assertTrue(fanOut.rows.isEmpty(), "the fan-out closes once the verify was sent");
     }
 
+    /**
+     * Review of PR #502, mole: the plan redelivered after the merge was handed to verify (the fan-out closed, the review
+     * still reviewing) reopens nothing, sends nothing and fails nothing, with the spend cap reached too.
+     */
+    @Test
+    void aPlanRedeliveredAfterTheHandOffReopensNothing() {
+        answerAll(List.of("security"));
+        saga.on(new FindingsMerged(REVIEW_ID, PR, COMMIT, 1, result(Severity.MAJOR, List.of()), List.of(),
+                List.of("security")));
+        int sentBefore = sent.size();
+        spendRefused = true;
+
+        results.planned(planned(List.of("security"), false));
+        results.sweep(key(), NOW.plusSeconds(3600 + 3 * 900));
+
+        assertTrue(fanOut.rows.isEmpty(), "nothing reopened");
+        assertEquals(sentBefore, sent.size(), "nothing dispatched");
+        assertTrue(failures.isEmpty(), "the review waits for its verification");
+        assertEquals(1, merges().size());
+        assertEquals(1, commands.stream().filter(ActionCommand.VerifyFindings.class::isInstance).count());
+    }
+
     @Test
     void postWhatFinishedPostsAndHolds() {
         List<FailedAgent> failedAgents = List.of(new FailedAgent("tests", "no answer before the deadline"));

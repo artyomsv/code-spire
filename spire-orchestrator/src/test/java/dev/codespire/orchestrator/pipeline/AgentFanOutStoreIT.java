@@ -177,6 +177,23 @@ class AgentFanOutStoreIT {
         assertEquals(List.of(), calls.undispatched(key(reviewId), Instant.now()));
     }
 
+    /** Review of PR #502, mole: a closed fan-out keeps its receipt, so a redelivered plan never opens it again. */
+    @Test
+    void aClosedFanOutIsNeverOpenedAgain() throws SQLException {
+        String reviewId = review();
+        FanOutKey key = key(reviewId);
+        AgentsPlanned planned = planned(reviewId, List.of());
+        store.open(planned, AgentFailurePolicy.POST_WHAT_FINISHED, Instant.now().plusSeconds(3600));
+        List.of("", "security", "tests").forEach(agent -> calls.fail(key, agent, "TEST settled"));
+        store.close(key);
+
+        assertFalse(store.open(planned, AgentFailurePolicy.POST_WHAT_FINISHED, Instant.now().plusSeconds(3600)));
+        assertFalse(store.isOpen(key));
+        assertTrue(store.held(key).isEmpty(), "nothing to dispatch from");
+        assertTrue(store.claimMerge(key, Instant.now().plusSeconds(3600)).isEmpty(), "nothing to merge again");
+        assertFalse(store.keys().contains(key), "nothing for the sweep");
+    }
+
     @Test
     void anEntryPastTheDeadlineFails() throws SQLException {
         String reviewId = review();

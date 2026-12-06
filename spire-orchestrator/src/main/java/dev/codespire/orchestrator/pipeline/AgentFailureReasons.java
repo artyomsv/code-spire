@@ -1,5 +1,8 @@
 package dev.codespire.orchestrator.pipeline;
 
+import dev.codespire.contract.review.FailedAgent;
+
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -27,5 +30,13 @@ final class AgentFailureReasons {
             return null;
         }
         return KNOWN.contains(reason) ? reason : CALL_FAILED;
+    }
+
+    /** {@code tests: no answer before the deadline; (combined call): the call failed: …}. */
+    static String text(List<FailedAgent> failed) {
+        if (failed.isEmpty()) {
+            return "no agent answered";
+        }
+        return String.join("; ", failed.stream().map(f -> f.agent() + ": " + f.reason()).toList());
     }
 }

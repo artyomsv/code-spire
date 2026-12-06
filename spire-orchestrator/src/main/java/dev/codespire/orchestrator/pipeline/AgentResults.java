@@ -116,10 +116,13 @@ public class AgentResults {
         AgentFailurePolicy policy = projection.repositoryIdOf(e.reviewId())
                 .map(id -> agentSettings.of(id).onFailure()).orElse(AgentFailurePolicy.DEFAULT);
         Instant now = Instant.now(clock);
-        if (fanOut.open(e, policy, now.plusSeconds(deadlineSeconds))) {
-            projection.appendEvent(e.reviewId(), "result", "AgentsPlanned", e.separate().size() + " separate agents"
-                    + (e.combined() ? " and the combined call" : ""));
+        if (!fanOut.open(e, policy, now.plusSeconds(deadlineSeconds))) {
+            // Open already (the sweep sends what is due) or closed once handed on: a redelivery opens nothing (PR #502).
+            timeline.record("result", "dropped:AgentsPlanned", e.reviewId(), "this run's fan-out was opened before");
+            return;
         }
+        projection.appendEvent(e.reviewId(), "result", "AgentsPlanned", e.separate().size() + " separate agents"
+                + (e.combined() ? " and the combined call" : ""));
         dispatchDue(key, now);
         tryMerge(key, now);
     }
@@ -157,7 +160,8 @@ public class AgentResults {
             }
             List<FailedAgent> failed = e.result().failedAgents();
             if (e.answered().isEmpty() || (!failed.isEmpty() && held.get().policy() == AgentFailurePolicy.FAIL_REVIEW)) {
-                saga.onReviewFailed(new ReviewFailed(key.reviewId(), key.commit(), "agents", failureText(failed), false, 1));
+                saga.onReviewFailed(new ReviewFailed(key.reviewId(), key.commit(), "agents",
+                        AgentFailureReasons.text(failed), false, 1));
             } else if (!saga.verifyThenPost(e.asGenerated())) {
                 // Nothing was sent (no account): the row keeps the review, and the sweep sends the merge again later.
                 timeline.record("result", "kept:FindingsMerged", e.reviewId(), "the post was not sent");
@@ -258,7 +262,8 @@ public class AgentResults {
         List<FailedAgent> failed = merge.failed().stream()
                 .map(f -> new FailedAgent(f.agent().isEmpty() ? FailedAgent.COMBINED : f.agent(), f.reason())).toList();
         if (merge.answered().isEmpty() || (!failed.isEmpty() && merge.held().policy() == AgentFailurePolicy.FAIL_REVIEW)) {
-            saga.onReviewFailed(new ReviewFailed(key.reviewId(), key.commit(), "agents", failureText(failed), false, 1));
+            saga.onReviewFailed(new ReviewFailed(key.reviewId(), key.commit(), "agents", AgentFailureReasons.text(failed),
+                    false, 1));
             fanOut.close(key);
             return;
         }
@@ -271,14 +276,6 @@ public class AgentResults {
         commands.emit(new MergeFindings(key.reviewId(), ReviewIds.parse(key.reviewId()).repo(), merge.held().prId(),
                 key.commit(), key.run(), merge.answered(), failed, projection.priorRunFor(key.reviewId()).orElse(null),
                 merge.held().verdicts(), scm.get()));
-    }
-
-    /** {@code tests: no answer before the deadline; (combined call): the call failed: …}. */
-    static String failureText(List<FailedAgent> failed) {
-        if (failed.isEmpty()) {
-            return "no agent answered";
-        }
-        return String.join("; ", failed.stream().map(f -> f.agent() + ": " + f.reason()).toList());
     }
 
     /** The review is still on this commit and run: ADR-013's guard, plus the run a Re-run on the same head moved on. */
