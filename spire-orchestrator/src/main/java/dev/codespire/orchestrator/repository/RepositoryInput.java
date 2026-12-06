@@ -19,12 +19,26 @@ import java.util.UUID;
  *                            decided verdict. Null on create means off; null on update keeps the stored value
  * @param startReview         "Start review" (V121): {@code IMMEDIATELY} or {@code AFTER_CHECKS}, as sent. Null on create
  *                            means {@code IMMEDIATELY}; null on update keeps the stored value
+ * @param reviewDepth         "Review depth" (V130): {@code ECONOMY}, {@code STANDARD} or {@code THOROUGH}, as sent. Null
+ *                            on create means {@code ECONOMY}; null on update keeps the stored value
+ * @param agentFailure        "When an agent fails" (V130): {@code POST_WHAT_FINISHED} or {@code FAIL_REVIEW}, as sent.
+ *                            Null on create means {@code POST_WHAT_FINISHED}; null on update keeps the stored value
  */
 public record RepositoryInput(String scmType, String forgeOrigin, String workspace, String slug,
                               Boolean enabled, UUID reviewerAccountId, UUID factoryAccountId,
                               Boolean reviewerMayApprove, UUID reviewLlmProviderId, String reviewLlmModel,
                               ReviewHarness reviewHarness, String blockApprovalAt, Boolean verdictLabels,
-                              String startReview) {
+                              String startReview, String reviewDepth, String agentFailure) {
+    /** Call sites from before the review agent settings existed (V130); null means the defaults or unchanged. */
+    public RepositoryInput(String scmType, String forgeOrigin, String workspace, String slug,
+                           Boolean enabled, UUID reviewerAccountId, UUID factoryAccountId,
+                           Boolean reviewerMayApprove, UUID reviewLlmProviderId, String reviewLlmModel,
+                           ReviewHarness reviewHarness, String blockApprovalAt, Boolean verdictLabels,
+                           String startReview) {
+        this(scmType, forgeOrigin, workspace, slug, enabled, reviewerAccountId, factoryAccountId, reviewerMayApprove,
+                reviewLlmProviderId, reviewLlmModel, reviewHarness, blockApprovalAt, verdictLabels, startReview, null, null);
+    }
+
     /** Call sites from before "Start review" existed (V121); null means at once on create and unchanged on update. */
     public RepositoryInput(String scmType, String forgeOrigin, String workspace, String slug,
                            Boolean enabled, UUID reviewerAccountId, UUID factoryAccountId,
@@ -58,7 +72,8 @@ public record RepositoryInput(String scmType, String forgeOrigin, String workspa
      */
     public RepositoryInput withReviewLlm(UUID providerId, String model) {
         return new RepositoryInput(scmType, forgeOrigin, workspace, slug, enabled, reviewerAccountId, factoryAccountId,
-                reviewerMayApprove, providerId, model, reviewHarness, blockApprovalAt, verdictLabels, startReview);
+                reviewerMayApprove, providerId, model, reviewHarness, blockApprovalAt, verdictLabels, startReview,
+                reviewDepth, agentFailure);
     }
 
     /** Call sites from before "Block approval at" existed; null means {@code BLOCKER}. */

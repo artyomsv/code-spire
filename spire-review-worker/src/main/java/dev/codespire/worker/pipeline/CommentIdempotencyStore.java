@@ -8,6 +8,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -42,8 +43,132 @@ public class CommentIdempotencyStore {
         }
     }
 
+    /** One slot of the store. */
+    public record Slot(String reviewId, String commit, String anchorKey) {
+    }
+
+    /**
+     * Outcome of a leased claim (review agents, review of PR #502): a paid call on an unordered lane, where two
+     * deliveries of one command can run at once, so an unposted slot is owned only while its lease runs.
+     */
+    public sealed interface Leased {
+        /** This caller owns the slot until the lease ends: it makes the call. */
+        record Won() implements Leased {
+        }
+
+        /** The slot already holds its answer: replay it. */
+        record Posted(String postedRef) implements Leased {
+        }
+
+        /** Another handler holds a live lease: make no call; if it dies, the lease ends and a later delivery settles it. */
+        record Held() implements Leased {
+        }
+
+        /**
+         * This attempt's own claim, whose owner died mid-call (its lease passed with nothing kept): settled now as the
+         * failure {@code postedRef}, the call's outcome unknown. Never a call: the dead owner's request may have been paid.
+         */
+        record Lapsed(String postedRef) implements Leased {
+        }
+    }
+
     @Inject
     DataSource dataSource;
+
+    /**
+     * Claims {@code slot} for {@code attempt} of an agent's call under {@code lease} (V6 records the owning attempt; NULL
+     * reads as 1). Won when no row exists, or when it keeps the failure of the attempt just before (the orchestrator's
+     * next dispatch takes it over, review of PR #502); only Won may call. This attempt's own claim whose lease passed with
+     * nothing kept is Lapsed: settled as an unknown outcome, never called again. An older attempt never takes a row over.
+     * Each step is one statement, so of two concurrent callers only one wins or settles. Otherwise Posted with what the
+     * row keeps for this attempt, or Held: another delivery or attempt owns it.
+     */
+    public Leased claimLeased(Slot slot, Duration lease, int attempt) {
+        if (claimFree(slot, attempt)) {
+            return new Leased.Won();
+        }
+        String settled = settleLapsed(slot, lease, attempt);
+        if (settled != null) {
+            return new Leased.Lapsed(settled);
+        }
+        String kept = outcome(slot, attempt);
+        return kept == null ? new Leased.Held() : new Leased.Posted(kept);
+    }
+
+    /** Inserts the claim, or takes over the previous attempt's kept failure; true when this call owns it now. */
+    private boolean claimFree(Slot slot, int attempt) {
+        String upsert = """
+                INSERT INTO comment_idempotency (review_id, commit, anchor_key, attempt) VALUES (?, ?, ?, ?)
+                ON CONFLICT (review_id, commit, anchor_key) DO UPDATE
+                   SET created_at = now(), attempt = EXCLUDED.attempt, posted_ref = NULL, posted_at = NULL
+                 WHERE comment_idempotency.posted_ref LIKE ?
+                   AND COALESCE(comment_idempotency.attempt, 1) + 1 = EXCLUDED.attempt
+                """;
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(upsert)) {
+            bind(ps, slot);
+            ps.setInt(4, attempt);
+            ps.setString(5, AgentClaims.FAILED_PREFIX + "%");
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            throw new IllegalStateException("comment_idempotency leased claim failed", e);
+        }
+    }
+
+    /** Settles this attempt's lapsed, unposted claim as the unknown-outcome failure; that failure, or null if none. */
+    private String settleLapsed(Slot slot, Duration lease, int attempt) {
+        String settled = AgentClaims.encode(AgentClaims.unknownOutcome(attempt));
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
+                UPDATE comment_idempotency SET posted_ref = ?, posted_at = now()
+                 WHERE review_id = ? AND commit = ? AND anchor_key = ? AND posted_ref IS NULL
+                   AND COALESCE(attempt, 1) = ? AND created_at <= now() - make_interval(secs => ?)
+                """)) {
+            ps.setString(1, settled);
+            ps.setString(2, slot.reviewId());
+            ps.setString(3, slot.commit());
+            ps.setString(4, slot.anchorKey());
+            ps.setInt(5, attempt);
+            ps.setDouble(6, lease.toMillis() / 1000.0);
+            return ps.executeUpdate() == 1 ? settled : null;
+        } catch (SQLException e) {
+            throw new IllegalStateException("comment_idempotency lapsed claim settle failed", e);
+        }
+    }
+
+    /** What the slot keeps for {@code attempt}, an answer or a failure; null for none, or for another attempt's row. */
+    public String outcome(Slot slot, int attempt) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
+                SELECT posted_ref FROM comment_idempotency
+                 WHERE review_id = ? AND commit = ? AND anchor_key = ? AND COALESCE(attempt, 1) = ?
+                """)) {
+            bind(ps, slot);
+            ps.setInt(4, attempt);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("comment_idempotency outcome read failed", e);
+        }
+    }
+
+    /** Ends {@code attempt}'s unposted claim at once; a kept answer or failure, or another attempt's claim, stays. */
+    public void release(Slot slot, int attempt) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
+                DELETE FROM comment_idempotency WHERE review_id = ? AND commit = ? AND anchor_key = ?
+                   AND posted_ref IS NULL AND COALESCE(attempt, 1) = ?
+                """)) {
+            bind(ps, slot);
+            ps.setInt(4, attempt);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new IllegalStateException("comment_idempotency release failed", e);
+        }
+    }
+
+    private static void bind(PreparedStatement ps, Slot slot) throws SQLException {
+        ps.setString(1, slot.reviewId());
+        ps.setString(2, slot.commit());
+        ps.setString(3, slot.anchorKey());
+    }
 
     public Claim claim(String reviewId, String commit, String anchorKey) {
         String upsert = """

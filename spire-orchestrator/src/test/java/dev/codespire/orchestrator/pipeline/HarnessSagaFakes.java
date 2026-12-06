@@ -201,6 +201,8 @@ final class HarnessSagaFakes {
         saga.verifyPending = new InMemoryVerifyPending();
         // Every GenerateReview reads the agent cap (review agents increment 2); the real one opens a database.
         saga.maxAgents = SagaRepositoryFakes.maxAgents(4);
+        // And the repository's depth (V130); the real one opens a database too.
+        saga.agentSettings = SagaRepositoryFakes.defaultAgentSettings();
     }
 
     /** What a charge reaches: a price and the round it is filed under. */

@@ -1661,7 +1661,8 @@ class ReviewWorkerTest {
     /** In-memory mirror of the store's claim semantics. */
     static class InMemoryIdempotency extends CommentIdempotencyStore {
 
-        private final Map<String, String> slots = new HashMap<>(); // key -> the recorded ref, or null
+        /** Key {@code review|commit|anchor} to the recorded ref, or null; the agent lane's claims are InMemoryAgentClaims'. */
+        final Map<String, String> slots = new HashMap<>();
 
         @Override
         public Claim claim(String reviewId, String commit, String anchorKey) {

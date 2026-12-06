@@ -107,6 +107,22 @@ public final class AgentReviewPrompt {
         return reviewers.stream().map(built::get).toList();
     }
 
+    /** One agent among a plan's separate agents: {@code target} is one of {@code plan}. */
+    public record Among(List<Reviewer> plan, Reviewer target) {
+    }
+
+    /**
+     * One separate agent's prompt, built with the agents of its own slice only (review of PR #502): the longest tail
+     * among them still sizes their shared diff, so they send one prefix, while a slice of other agents that has no room
+     * for its diff ({@link DiffBudget.NoRoomForDiff}) fails only those agents.
+     */
+    public static ReviewPromptBuilder.Built buildFor(ReviewPromptBuilder.ReviewInput input, Among among,
+                                                    ReviewPromptBuilder.Setup setup) {
+        Object slice = sliceKey(input, among.target());
+        List<Reviewer> group = among.plan().stream().filter(reviewer -> sliceKey(input, reviewer).equals(slice)).toList();
+        return buildAll(input, group, setup).get(group.indexOf(among.target()));
+    }
+
     /** Agents with the same key read the same patches and the same rules. */
     private static Object sliceKey(ReviewPromptBuilder.ReviewInput input, Reviewer reviewer) {
         return reviewer.slices() ? AgentDiffSlice.of(input.patches(), reviewer.repoAgent()) : WHOLE_DIFF;

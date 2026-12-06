@@ -217,6 +217,40 @@ is written atomically with queueing. Unmapped legacy rows remain readable but ca
 > (which names these types) and [SECURITY.md](SECURITY.md). Status: **for review** — §7 lists the open
 > decisions I want your call on.
 
+## Separate review agents (orchestrator V130, review agents increment 2b)
+
+V130 adds two columns to `repository`: `review_depth` (text, not null, default `ECONOMY`; `ECONOMY`, `STANDARD` or
+`THOROUGH`) and `agent_failure` (text, not null, default `POST_WHAT_FINISHED`; or `FAIL_REVIEW`). Every repository
+that existed before reviews as it did.
+
+A review whose agents fan out is held in two tables until its merged result is posted. `review_agent_fanout` has one
+row per review, commit and run: the pull request, the lead's context ref, depth and repository agent cap (so a retry
+plans alike), the reconcile's verdicts (JSON, **Tink-encrypted with AAD = review_id**: they quote prior findings), the
+failure policy pinned when the row opened, the deadline (every agent command's `notAfter`) and `merge_sent_at` (when the
+`MergeFindings` was last sent; the sweep sends it again after a 120 s lease). It references `review_status` with ON
+DELETE CASCADE. `review_agent_call` has one row per entry (`agent` `''` is the combined group): state
+(`OUTSTANDING`, `ANSWERED`, `FAILED`), attempt, `dispatched_at` (set after the send, so an entry is sent once),
+`retry_at`, the failure reason (one of a fixed set, never an exception's text), V131's `resent_at` (when the sweep last
+sent a dispatched but silent entry its paid command again, through the spend gate, from 120 s before the deadline and
+never past it) and V132's `replayed_at` (when the sweep last sent it a replay-only command: a claim lease after the
+deadline, then each lease while it stays silent, up to three leases after the deadline; no gate, no credentials, and
+the worker only announces what is already stored, so a worker that stored its answer and died before announcing it is
+recovered whatever the caps say, and a lost replay is followed by the next; a sent entry fails at the ceiling once its
+last replay is a lease old, or a lease after the ceiling if no replay could be sent); it goes with its fan-out row. The row is closed (V133 `closed_at`), never deleted,
+once the merged review was handed on (post or verify sent), when the review fails, or by the sweep when its run is no
+longer current: the closed row and its entries are the receipt that keeps a redelivered `AgentsPlanned` from opening the
+run again, and a closed row is never dispatched, swept or merged. Both go with their review (ON DELETE CASCADE).
+
+Each agent's answer is not stored here: the review worker stores it in `comment_idempotency` under its claim
+(`LLM:agent:<name>#<run>`, `LLM:combined#<run>`), as the serialized `ReviewResult` **Tink-encrypted with AAD =
+`review_id|commit|claim key`**, so a stored answer cannot be read under another slot. An attempt that fails keeps its
+outcome on the claim instead, in the clear as `FAILED|<attempt>|<retryable>|<reason>` (a fixed reason, never an
+exception's text), so a second copy of that command re-announces the failure without a call. The worker's V6 `attempt`
+records the attempt that owns the claim (NULL reads as 1): only the orchestrator's next attempt takes a kept failure
+over, an older attempt's copy never takes the claim back nor reads a newer attempt's outcome, and its cleanup deletes
+only its own unposted claim. A claim whose owner died mid-call is never claimed again by its attempt: once its lease
+passed, a copy settles it as `FAILED|<attempt>|false|the call's outcome is unknown`. A dashboard Re-run deletes these claims with the others.
+
 ## Seat limits (orchestrator V126)
 
 V126 (PR #485) replaces the `factory_run_failure_cause_closed` CHECK with the V103 set plus
@@ -434,7 +468,8 @@ Operational state (not projections — ADR-013 guards):
   `spire-review-worker`. Row inserted **before** the external post; `comment_id` filled on success;
   on retry, existing rows (reconciled against the PR's bot comments) are skipped — prevents duplicate
   comments under at-least-once. `anchor_key` = `SUMMARY` or `path:line:side` for inline; `LABEL` is a posted review's
-  verdict label attempt and `LABEL_CI_FAILED#<round>` a skipped run's ci-failed label receipt, its outcome (`applied`,
+  verdict label attempt, `LLM:agent:<name>#<run>` and `LLM:combined#<run>` a separate review agent's encrypted answer
+  (V130 section above), and `LABEL_CI_FAILED#<round>` a skipped run's ci-failed label receipt, its outcome (`applied`,
   `stale` or `failed:<reason>`) in `posted_ref`. A dashboard Re-run deletes the review's rows except the
   `LABEL_CI_FAILED#` receipts, which live as long as the review: a replayed command of an old run finds its receipt
   and never labels over a later verdict, while a new skipped run has a new round and labels. The head read and the

@@ -1,0 +1,104 @@
+package dev.codespire.worker.pipeline;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.codespire.contract.command.ActionCommand.MergeFindings;
+import dev.codespire.contract.event.IntegrationEvent.FindingsMerged;
+import dev.codespire.contract.review.FailedAgent;
+import dev.codespire.contract.review.ReviewResult;
+import dev.codespire.worker.adapters.WorkerScmClients;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+import org.jboss.logging.Logger;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Merges a review's separate agent answers into one result (review agents, increment 2, spec §5), on cs.commands. It
+ * reads each answered entry's stored answer under its claim, merges and de-duplicates them ({@link FindingMerge}), adds
+ * what the lead's reconcile cut, then applies the 7a scenario rule, the anchor-collision drop and the scope bound once
+ * on the merged list, as the review call does on its own answer. It makes no paid call and takes no claim, so a
+ * {@code MergeFindings} sent again recomputes the same result. An answer that cannot be read is a failed agent; when
+ * none can, the event says nothing finished and the orchestrator fails the review.
+ */
+@ApplicationScoped
+public class MergeWorker {
+
+    private static final Logger LOG = Logger.getLogger(MergeWorker.class);
+
+    @Inject
+    CommentIdempotencyStore idempotency;
+
+    /** Reads an agent's stored answer with the agent lane's own key and AAD. */
+    @Inject
+    AgentReviewWorker agentReviews;
+
+    @Inject
+    WorkerScmClients scm;
+
+    @Inject
+    ResultsEmitter results;
+
+    @Inject
+    ObjectMapper mapper;
+
+    /** The stored answers that were read, and the agents that did not finish. */
+    private record Read(List<FindingMerge.AgentAnswer> answers, List<String> answered, List<FailedAgent> failed) {
+    }
+
+    public void merge(MergeFindings command) {
+        Map<String, String> stored = idempotency.postedFor(command.reviewId(), command.commit());
+        Read read = read(command, stored);
+        ReviewResult merged = ReviewClipping.withReconcile(FindingMerge.merge(read.answers(), read.failed()),
+                reconcileOf(stored.get(ReconcileCall.RECONCILE_KEY)));
+        ReviewResult proven = UnprovenFindings.dropped(merged);
+        ReviewResult placed = command.verdicts().isEmpty() ? proven
+                : ReconcileSteps.dropAnchorCollisions(proven, command.verdicts());
+        ReviewResult bounded = NewFindingScope.bound(placed, interHead(command));
+        LOG.infof("Merged %d agent answers of %s into %d findings", read.answers().size(), command.reviewId(),
+                bounded.findings().size());
+        results.emit(new FindingsMerged(command.reviewId(), command.prId(), command.commit(), command.run(), bounded,
+                command.verdicts(), read.answered()));
+    }
+
+    /** Each answered entry's stored answer; one that is missing or cannot be read joins the failed agents. */
+    private Read read(MergeFindings command, Map<String, String> stored) {
+        List<FindingMerge.AgentAnswer> answers = new ArrayList<>();
+        List<String> answered = new ArrayList<>();
+        List<FailedAgent> failed = new ArrayList<>(command.failed());
+        for (String entry : command.answered()) {
+            String key = AgentReviewWorker.keyOf(entry, command.run());
+            ReviewResult answer = agentReviews.read(stored.get(key),
+                    AgentReviewWorker.aad(command.reviewId(), command.commit(), key));
+            String agent = entry == null || entry.isEmpty() ? null : entry;
+            if (answer == null) {
+                failed.add(new FailedAgent(agent == null ? FailedAgent.COMBINED : agent, AgentReviewWorker.UNREADABLE));
+            } else {
+                answers.add(new FindingMerge.AgentAnswer(agent, answer));
+                answered.add(entry);
+            }
+        }
+        return new Read(answers, answered, failed);
+    }
+
+    /** The scope bound's inter-head diff, from the prior run's head, as the review call computes it. */
+    private InterHeadDiff interHead(MergeFindings command) {
+        return InterHeadDiff.fetch(scm.forCommand(command).diff(),
+                new ReconcileSteps.ReviewAt(command.repo(), command.prId(), command.commit()),
+                command.priorRun() == null ? null : command.priorRun().headCommit());
+    }
+
+    /** The lead's reconcile outcome, stored under its claim; null on a first review or for an unreadable blob. */
+    private ReconcileCall.ReconcileOutcome reconcileOf(String payload) {
+        if (payload == null) {
+            return null;
+        }
+        try {
+            return mapper.readValue(payload, ReconcileCall.ReconcileOutcome.class);
+        } catch (JsonProcessingException e) {
+            return null;
+        }
+    }
+}

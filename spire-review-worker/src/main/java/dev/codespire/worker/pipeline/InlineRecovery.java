@@ -17,14 +17,14 @@ final class InlineRecovery {
             ReviewWorker.LLM_KEY, ReconcileCall.RECONCILE_KEY, VerdictLabels.CLAIM_KEY);
     /** Claim slots that are not posted inline comments, by prefix. */
     private static final List<String> NON_INLINE_PREFIXES = List.of("reply:", "resolve:", VerifyWorker.VERIFY_KEY_PREFIX, HarnessReviewWorker.CLAIM_PREFIX,
-            ChecksFailedLabel.CLAIM_PREFIX);
+            ChecksFailedLabel.CLAIM_PREFIX, AgentReviewWorker.AGENT_KEY_PREFIX, AgentReviewWorker.COMBINED_KEY_PREFIX);
 
     private InlineRecovery() {
     }
 
     /**
      * Adds every claimed inline comment {@code posted} lacks. Skips the non-inline claims (SUMMARY, REVIEW, LLM[:reconcile],
-     * LABEL, LABEL_CI_FAILED#, reply:, resolve:, harness:) — none of those are posted inline comments, so they must
+     * LABEL, LABEL_CI_FAILED#, reply:, resolve:, harness:, LLM:agent:, LLM:combined#) — none of those are posted inline comments, so they must
      * never leak into the inline list.
      */
     static void recover(Map<String, String> previouslyPosted, List<CommentsPosted.PostedInline> posted) {

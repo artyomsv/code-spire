@@ -123,6 +123,8 @@ public class ResultSaga {
     /** Max repository agents per review (Settings → General), read for every GenerateReview (agents increment 2). */
     @Inject
     dev.codespire.orchestrator.settings.ReviewMaxAgents maxAgents;
+    @Inject dev.codespire.orchestrator.review.agents.ReviewAgentSettings agentSettings; // the depth (V130)
+    @Inject AgentResults agentResults; // separate agents' fan-out (review agents 2b); a CDI cycle, as harness results
 
     /** Max pipeline runs before a retryable failure fails terminally (C8), read on each failure (no restart). */
     @Inject
@@ -320,9 +322,10 @@ public class ResultSaga {
                 emitWithCredential(e.reviewId(), "GenerateReview", scmCred -> new ActionCommand.GenerateReview(
                         e.reviewId(), repo, e.prId(), e.commit(), e.contextRef(), 1, null, scmCred, llm.packed(),
                         prior, prompts.review(), prompts.reconcile(), prompts.lensAdditions())
-                        // The depth stays Economy until separate runs are built (review agents increment 2b).
-                        .withAgents(new ReviewAgents(runs.currentRun(e.reviewId()), ReviewDepth.ECONOMY,
-                                maxAgents.current())));
+                        // The repository's depth (V130); a missing repository reviews in Economy.
+                        .withAgents(new ReviewAgents(runs.currentRun(e.reviewId()), projection.repositoryIdOf(e.reviewId())
+                                .map(id -> agentSettings.of(id).depth()).orElse(ReviewDepth.DEFAULT), maxAgents.current())
+                                .withSeparateRuns())); // this orchestrator holds a fan-out (review of PR #502, H-3)
             });
             case ReviewGenerated e -> {
                 // OUTSIDE the staleness guard, and first — the same shape FollowUpGenerated has always
@@ -497,6 +500,10 @@ public class ResultSaga {
             // No commit guard and no round lock: a reply answers a thread, not a round (harness reviews, step 7).
             case HarnessReplyPrepared e -> harnessReplies.launch(e);
             case IntegrationEvent.ChecksFailedLabelled e -> checksFailedLabels.record(e); // round-guarded inside
+            // Review agents, increment 2: charged first, then applied under the round lock and the run guard inside.
+            case IntegrationEvent.AgentsPlanned e -> agentResults.planned(e);
+            case IntegrationEvent.AgentReviewGenerated e -> agentResults.answered(e);
+            case IntegrationEvent.FindingsMerged e -> agentResults.merged(e); // verified once, then posted
             case ReviewFailed e -> ifCurrentRun(e.reviewId(), e.commit(), "ReviewFailed", () -> onReviewFailed(e));
             default -> LOG.debugf("No result reaction for %s", event.getClass().getSimpleName());
         }
@@ -521,25 +528,21 @@ public class ResultSaga {
      * paid for, or has no SCM credential, posts the review unverified with a note: the review was already paid for, and
      * losing it costs more than an unchecked finding.
      */
-    private void verifyThenPost(ReviewGenerated e) {
+    boolean verifyThenPost(ReviewGenerated e) { // true: posted, or held for the verify sweep; false: nothing sent
         if (e.result().degraded() || e.result().findings().stream().noneMatch(ResultSaga::verifiable)) {
-            onReviewGenerated(e);
-            return;
+            return onReviewGenerated(e);
         }
         DefaultLlm llm = workerLlmCredentials.resolveForReview(e.reviewId());
         if (!llm.isSpendable()) {
-            postUnverified(e, "the review's model may not be paid for now", llm.detail());
-            return;
+            return postUnverified(e, "the review's model may not be paid for now", llm.detail());
         }
         dev.codespire.orchestrator.caps.SpendGate.Decision spendDecision = spendGate.decide();
         if (spendDecision.refused()) {
-            postUnverified(e, "a spending cap refused the call", spendDecision.refusal().logDetail());
-            return;
+            return postUnverified(e, "a spending cap refused the call", spendDecision.refusal().logDetail());
         }
         java.util.Optional<String> scmCredential = workerCredentials.packForReview(e.reviewId());
         if (scmCredential.isEmpty()) {
-            postUnverified(e, "the repository's account is unavailable", "no enabled SCM provider");
-            return;
+            return postUnverified(e, "the repository's account is unavailable", "no enabled SCM provider");
         }
         int run = runs.currentRun(e.reviewId());
         // Held first: if the command or its answer is lost, the deadline sweep posts this result unverified.
@@ -547,6 +550,7 @@ public class ResultSaga {
         timeline.record("result", "VerifyFindings", e.reviewId(), e.result().findings().size() + " findings to verify");
         commands.emit(new ActionCommand.VerifyFindings(e.reviewId(), ReviewIds.parse(e.reviewId()).repo(), e.prId(),
                 e.commit(), run, e.result(), e.verdicts(), scmCredential.get(), llm.packed()));
+        return true;
     }
 
     /**
@@ -575,12 +579,12 @@ public class ResultSaga {
     }
 
     /** Posts the review as generated, with a note in its summary that its findings were not verified, and why. */
-    private void postUnverified(ReviewGenerated e, String reason, String detail) {
+    private boolean postUnverified(ReviewGenerated e, String reason, String detail) {
         timeline.record("result", "skipped:VerifyFindings", e.reviewId(), detail);
         LOG.warnf("Posting %s unverified — %s", e.reviewId(), detail);
         List<String> notes = new java.util.ArrayList<>(e.result().inputNotes());
         notes.add("The findings were not verified: " + reason + ".");
-        onReviewGenerated(new ReviewGenerated(e.reviewId(), e.prId(), e.commit(), e.result().withInputNotes(notes),
+        return onReviewGenerated(new ReviewGenerated(e.reviewId(), e.prId(), e.commit(), e.result().withInputNotes(notes),
                 e.verdicts(), e.reconcileUsage()));
     }
 
@@ -590,7 +594,7 @@ public class ResultSaga {
      * before this runs, because spend is a fact about a call that already happened rather than a step
      * in the run's progress.
      */
-    private void onReviewGenerated(ReviewGenerated e) {
+    private boolean onReviewGenerated(ReviewGenerated e) { // true when its PostComments was sent
         projection.appendEvent(e.reviewId(), "result", "ReviewGenerated",
                 e.result().findings().size() + " findings");
         int round = runs.roundOrUnknown(e.reviewId());
@@ -613,11 +617,11 @@ public class ResultSaga {
         lifecycle.handle(e.reviewId(), new RecordCommand.RecordReviewOutcome(
                 e.commit(), visible.findings().size(),
                 Integer.toHexString(visible.summary().hashCode())));
-        postReview(e, filtered, priorSummaryRef);
+        return postReview(e, filtered, priorSummaryRef);
     }
 
     /** The verdict (ADR-047 D4, V115), the label (V120) and the CI hold (V121), sent as this run's PostComments. */
-    private void postReview(ReviewGenerated e, dev.codespire.orchestrator.memory.PreferenceFilter.Filtered filtered,
+    private boolean postReview(ReviewGenerated e, dev.codespire.orchestrator.memory.PreferenceFilter.Filtered filtered,
                             String priorSummaryRef) {
         ReviewPostSettings settings = new ReviewPostSettings(
                 new ReviewPostSettings.Sources(projection, repositories, repositoryAccounts, checksWaits, runs));
@@ -625,7 +629,7 @@ public class ResultSaga {
         projection.appendEvent(e.reviewId(), "result", "ReviewVerdictDecided", decision.detail());
         // The worker marks this run's review with its token, so a re-run on the same head posts beside the earlier one.
         String runToken = projection.runTokenOf(e.reviewId()).orElse(null);
-        emitWithCredential(e.reviewId(), "PostComments", cred -> new ActionCommand.PostComments(
+        return emitWithCredential(e.reviewId(), "PostComments", cred -> new ActionCommand.PostComments(
                 e.reviewId(), ReviewIds.parse(e.reviewId()).repo(), e.prId(), e.commit(),
                 settings.posted(e, filtered.result()), cred, e.verdicts(), priorSummaryRef, filtered.suppressedCount())
                 .withVerdict(decision.assessment(), decision.verdict(), decision.mayApprove())
@@ -713,7 +717,7 @@ public class ResultSaga {
      * budget is exhausted, the provider is gone, or the failure is permanent, the
      * run fails terminally so the aggregate leaves REVIEWING instead of stalling.
      */
-    private void onReviewFailed(ReviewFailed e) {
+    void onReviewFailed(ReviewFailed e) {
         projection.appendEvent(e.reviewId(), "result", "ReviewFailed", "failed at " + e.phase());
         ReviewIds.Parsed parsed = ReviewIds.parse(e.reviewId());
         int attempt = projection.currentAttempt(e.reviewId());
@@ -913,7 +917,7 @@ public class ResultSaga {
      * absent, so the command is skipped with a visible note rather than emitted
      * uncredentialed.
      */
-    private void emitWithCredential(String reviewId, String phase,
+    private boolean emitWithCredential(String reviewId, String phase, // true when the command was sent
                                     java.util.function.Function<String, ActionCommand> build) {
         String workspace = ReviewIds.parse(reviewId).repo().workspace();
         java.util.Optional<String> cred = workerCredentials.packForReview(reviewId);
@@ -923,9 +927,10 @@ public class ResultSaga {
             projection.setNote(reviewId,
                     "Provider for " + workspace + " is disabled or removed — " + phase + " not issued.");
             LOG.warnf("Skipping %s for %s — no enabled provider for workspace %s", phase, reviewId, workspace);
-            return;
+            return false;
         }
         commands.emit(build.apply(cred.get()));
+        return true;
     }
 
     /**
@@ -1049,6 +1054,9 @@ public class ResultSaga {
             case HarnessReviewFailed e -> e.reviewId();
             case HarnessReplyPrepared e -> e.reviewId();
             case IntegrationEvent.ChecksFailedLabelled e -> e.reviewId();
+            case IntegrationEvent.AgentsPlanned e -> e.reviewId();
+            case IntegrationEvent.AgentReviewGenerated e -> e.reviewId();
+            case IntegrationEvent.FindingsMerged e -> e.reviewId();
             default -> "";
         };
     }

@@ -3,6 +3,7 @@ package dev.codespire.contract.review;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class ReviewAgentsTest {
@@ -29,5 +30,15 @@ class ReviewAgentsTest {
     @Test
     void theDefaultIsFourAgentsInEconomyOnRunOne() {
         assertEquals(new ReviewAgents(1, ReviewDepth.ECONOMY, 4), ReviewAgents.DEFAULT);
+    }
+
+    /** Review of PR #502, H-3: only an orchestrator that can hold a fan-out says so; nothing else fans out. */
+    @Test
+    void separateRunsAreOffUnlessTheOrchestratorSaysSo() {
+        ReviewAgents old = new ReviewAgents(2, ReviewDepth.THOROUGH, 9);
+
+        assertFalse(old.separateRuns());
+        assertFalse(ReviewAgents.DEFAULT.separateRuns());
+        assertEquals(new ReviewAgents(2, ReviewDepth.THOROUGH, 9, true), old.withSeparateRuns());
     }
 }

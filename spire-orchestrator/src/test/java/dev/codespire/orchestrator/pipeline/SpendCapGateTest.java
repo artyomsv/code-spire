@@ -277,6 +277,7 @@ class SpendCapGateTest {
         // Every GenerateReview reads the agent cap and the run (review agents increment 2); the real ones open a
         // database through fields this hand-built saga leaves unset.
         saga.maxAgents = SagaRepositoryFakes.maxAgents(4);
+        saga.agentSettings = SagaRepositoryFakes.defaultAgentSettings(); // the depth (V130); the real one opens a database
         saga.runs = new dev.codespire.orchestrator.llm.ReviewRuns() {
             @Override
             public int currentRun(String reviewId) {

@@ -4,6 +4,7 @@ import type { ProviderView } from '../../api';
 import { saveRepository, type Repository, type RepositoryInput, type ReviewHarness } from './repositoriesApi';
 import RepositoryAccountSelects from './RepositoryAccountSelects';
 import RepositorySwitches from './RepositorySwitches';
+import RepositoryReviewAgents from './RepositoryReviewAgents';
 import { HARNESS_CHOICE } from './RepositoryReviewProvider';
 import ReviewHarnessFields from './ReviewHarnessFields';
 import RepositoryApiReview from './RepositoryApiReview';
@@ -32,6 +33,7 @@ function inputOf(repository: Repository): RepositoryInput {
     enabled: repository.enabled, reviewerAccountId: repository.reviewer?.id ?? null, factoryAccountId: repository.factory?.id ?? null,
     reviewerMayApprove: repository.reviewerMayApprove, blockApprovalAt: repository.blockApprovalAt ?? 'BLOCKER',
     verdictLabels: repository.verdictLabels ?? false, startReview: repository.startReview ?? 'IMMEDIATELY',
+    reviewDepth: repository.reviewDepth ?? 'ECONOMY', agentFailure: repository.agentFailure ?? 'POST_WHAT_FINISHED',
     reviewLlmProviderId: repository.reviewLlmProviderId ?? null,
     reviewLlmModel: repository.reviewLlmModel ?? null,
     reviewHarness: repository.reviewHarness ?? null,
@@ -116,7 +118,8 @@ export default function RepositorySettings({ repository, providers, hidden, onSa
       <RepositoryApiReview fields={fields} harness={onHarness} onChoose={chooseReview}
         onModel={model => patch({ reviewLlmModel: model })} />
       {fields.reviewHarness && <ReviewHarnessFields repositoryId={repository.id} value={fields.reviewHarness} onChange={patchHarness} />}
-      {harnessIncomplete && <p className="factory-note" role="status">To save, choose a harness and a model.</p>}</section>
+      {harnessIncomplete && <p className="factory-note" role="status">To save, choose a harness and a model.</p>}
+      <RepositoryReviewAgents fields={fields} harness={onHarness} onChange={patch} /></section>
     <section aria-label="Identity" className="settings-group"><h4>Identity</h4>
       <dl className="repo-identity">
         <div><dt>Forge kind</dt><dd>{saved.scmType}</dd></div>

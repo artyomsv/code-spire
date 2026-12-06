@@ -44,6 +44,19 @@ class ActionCommandAgentsTest {
         assertEquals(4, prepareBack.maxRepoAgentsOrDefault());
     }
 
+    /** Review of PR #502, H-3: an orchestrator from before separate runs sends no capability, which reads as none. */
+    @Test
+    void anAbsentSeparateRunsCapabilityIsOff() throws Exception {
+        GenerateReview generate = new GenerateReview("TEST-r-1", REPO, 5L, "sha", "ctx", 1, null, null, null, null,
+                null, null, null).withAgents(new ReviewAgents(3, ReviewDepth.THOROUGH, 9).withSeparateRuns());
+        ObjectNode json = (ObjectNode) mapper.readTree(mapper.writeValueAsString(generate));
+        ((ObjectNode) json.get("agents")).remove("separateRuns");
+
+        GenerateReview back = (GenerateReview) mapper.treeToValue(json, ActionCommand.class);
+
+        assertEquals(new ReviewAgents(3, ReviewDepth.THOROUGH, 9), back.agents());
+    }
+
     @Test
     void theAgentsRoundTrip() throws Exception {
         ReviewAgents agents = new ReviewAgents(2, ReviewDepth.STANDARD, 0);

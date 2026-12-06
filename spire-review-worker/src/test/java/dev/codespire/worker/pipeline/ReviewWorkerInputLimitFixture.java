@@ -56,6 +56,8 @@ abstract class ReviewWorkerInputLimitFixture {
     String diffText;
     String compareDiff;
     String reconcileResponse;
+    /** How often the compare diff was fetched: a redelivery must take the reconcile's persisted verdicts instead. */
+    int compareFetches;
 
     @BeforeEach
     void setUp() {
@@ -216,6 +218,7 @@ abstract class ReviewWorkerInputLimitFixture {
 
         @Override
         public String fetchCompareDiff(RepoRef repo, String base, String head) {
+            compareFetches++;
             return compareDiff;
         }
     }
