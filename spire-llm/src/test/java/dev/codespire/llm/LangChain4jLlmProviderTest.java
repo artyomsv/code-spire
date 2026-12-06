@@ -7,18 +7,23 @@ import dev.codespire.contract.llm.ModelParams;
 import dev.codespire.contract.llm.Prompt;
 import dev.codespire.contract.review.TokenType;
 import dev.langchain4j.data.message.AiMessage;
+import dev.langchain4j.data.message.ChatMessage;
+import dev.langchain4j.data.message.SystemMessage;
+import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.request.ChatRequest;
 import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.model.output.TokenUsage;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -293,5 +298,68 @@ class LangChain4jLlmProviderTest {
         // revert to 4096 — the exact regression this exists to prevent, where two models each spent
         // the whole budget thinking and returned nothing — would leave them all green.
         assertEquals(16384, ModelParams.DEFAULT_MAX_OUTPUT_TOKENS);
+    }
+
+    // --- review agents increment 2: the tail message and the Anthropic cache marker ---
+
+    private static final Prompt AGENT_PROMPT = new Prompt("TEST-system", "TEST-user", "TEST-tail");
+
+    private static List<ChatMessage> sent(String id, Prompt prompt, ModelParams params) {
+        AtomicReference<ChatRequest> captured = new AtomicReference<>();
+        new LangChain4jLlmProvider(capturing(captured), id, LangChain4jLlmProvider::nativeParameters)
+                .complete(prompt, params).toCompletableFuture().join();
+        return captured.get().messages();
+    }
+
+    private static UserMessage user(List<ChatMessage> messages, int index) {
+        return assertInstanceOf(UserMessage.class, messages.get(index));
+    }
+
+    /** An Economy call: two messages, the user message unmarked, on every dialect, even Anthropic. */
+    @Test
+    void economyRequestIsUnchanged() {
+        for (String id : List.of("openai-compatible/TEST", "anthropic/TEST", "gemini/TEST")) {
+            List<ChatMessage> messages = sent(id, PROMPT, PARAMS);
+
+            assertEquals(2, messages.size(), id);
+            assertEquals("system", assertInstanceOf(SystemMessage.class, messages.get(0)).text(), id);
+            assertEquals("user", user(messages, 1).singleText(), id);
+            assertTrue(user(messages, 1).attributes().isEmpty(), id);
+        }
+        assertFalse(PARAMS.cacheSharedPrefix(), "the default parameters never ask for the cache");
+    }
+
+    @Test
+    void theTailIsASecondUserMessage() {
+        for (String id : List.of("openai-compatible/TEST", "anthropic/TEST")) {
+            List<ChatMessage> messages = sent(id, AGENT_PROMPT, PARAMS);
+
+            assertEquals(3, messages.size(), id);
+            assertEquals("TEST-user", user(messages, 1).singleText(), id);
+            assertEquals("TEST-tail", user(messages, 2).singleText(), id);
+        }
+    }
+
+    @Test
+    void geminiAppendsTheTail() {
+        List<ChatMessage> messages = sent("gemini/TEST", AGENT_PROMPT, PARAMS.withCacheSharedPrefix(true));
+
+        assertEquals(2, messages.size());
+        assertEquals("TEST-user\n\nTEST-tail", user(messages, 1).singleText());
+        assertTrue(user(messages, 1).attributes().isEmpty(), "Gemini caches prefixes on its own");
+    }
+
+    @Test
+    void anthropicMarksTheSharedPrefixWhenAsked() {
+        List<ChatMessage> marked = sent("anthropic/TEST", AGENT_PROMPT, PARAMS.withCacheSharedPrefix(true));
+        List<ChatMessage> unmarked = sent("anthropic/TEST", AGENT_PROMPT, PARAMS);
+        List<ChatMessage> openAi = sent("openai-compatible/TEST", AGENT_PROMPT, PARAMS.withCacheSharedPrefix(true));
+
+        assertEquals("ephemeral", user(marked, 1).attributes().get("cache_control"));
+        assertEquals("TEST-user", user(marked, 1).singleText());
+        assertTrue(user(marked, 2).attributes().isEmpty(), "the tail is not cached");
+        assertTrue(user(unmarked, 1).attributes().isEmpty());
+        assertTrue(user(unmarked, 2).attributes().isEmpty());
+        assertTrue(user(openAi, 1).attributes().isEmpty(), "OpenAI caches prefixes on its own");
     }
 }
