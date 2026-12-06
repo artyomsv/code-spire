@@ -284,7 +284,7 @@ public class AgentResults {
     boolean current(FanOutKey key, String phase) {
         ReviewState state = lifecycle.currentState(key.reviewId());
         if (state.isReviewing() && Objects.equals(key.commit(), state.currentCommit())
-                && key.run() == state.round()) {
+                && key.run() == 1) {
             return true;
         }
         timeline.record("result", "dropped:" + phase, key.reviewId(), "stale run — superseded, re-run or cancelled");

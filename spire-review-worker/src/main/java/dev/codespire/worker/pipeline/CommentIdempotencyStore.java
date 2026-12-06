@@ -172,7 +172,7 @@ public class CommentIdempotencyStore {
     public boolean storeOwned(Slot slot, int attempt, String postedRef) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
                 UPDATE comment_idempotency SET posted_ref = ?, posted_at = now()
-                 WHERE review_id = ? AND commit = ? AND anchor_key = ? AND posted_ref IS NULL
+                 WHERE review_id = ? AND commit = ? AND anchor_key = ?
                    AND COALESCE(attempt, 1) = ?
                 """)) {
             ps.setString(1, postedRef);

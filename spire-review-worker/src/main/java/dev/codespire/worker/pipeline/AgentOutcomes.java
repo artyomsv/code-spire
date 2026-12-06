@@ -16,7 +16,7 @@ final class AgentOutcomes {
     private static final Logger LOG = Logger.getLogger(AgentOutcomes.class);
 
     /** How often one outcome's store is tried before the claim is left to its lease ({@link NotKept}). */
-    static final int STORE_TRIES = 3;
+    static final int STORE_TRIES = 1;
 
     private final CommentIdempotencyStore store;
 
