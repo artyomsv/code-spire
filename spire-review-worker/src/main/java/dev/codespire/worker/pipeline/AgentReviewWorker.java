@@ -121,7 +121,7 @@ public class AgentReviewWorker {
         switch (idempotency.claimLeased(slot, lease(), command.attempt())) {
             case CommentIdempotencyStore.Leased.Posted posted -> announce(command, posted.postedRef());
             // Its owner died mid-call and the provider may have accepted that request: settled, never a second call.
-            case CommentIdempotencyStore.Leased.Lapsed lapsed -> announce(command, lapsed.postedRef());
+            case CommentIdempotencyStore.Leased.Lapsed lapsed -> owned(command, slot.anchorKey());
             case CommentIdempotencyStore.Leased.Held held -> LOG.infof("GenerateAgentReview %s for %s is answered by"
                     + " another delivery; this one makes no call", label(command.agent()), command.reviewId());
             case CommentIdempotencyStore.Leased.Won won -> {
