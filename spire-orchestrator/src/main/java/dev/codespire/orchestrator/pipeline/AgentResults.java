@@ -114,7 +114,7 @@ public class AgentResults {
                     + (e.combined() ? " and the combined call" : ""));
         }
         dispatchDue(key, now);
-        tryMerge(key);
+        tryMerge(key, now);
     }
 
     /** One agent answered or failed: charge its call, then mark its entry and merge when it was the last. */
@@ -128,10 +128,25 @@ public class AgentResults {
             if (current(key, "AgentReviewGenerated")) {
                 fanOut.answer(key, new Answer(AgentFanOut.stored(e.agent()), e.attempt(), e.failure(), e.retryable()),
                         Instant.now(clock).plusSeconds(RETRY_DELAY_SECONDS));
-                tryMerge(key);
+                tryMerge(key, Instant.now(clock));
             }
             return true;
         });
+    }
+
+    /**
+     * The sweep's pass over one fan-out at {@code now}; the caller holds the round lock. A fan-out of a run that is no
+     * longer current is closed; otherwise every entry still outstanding at the deadline fails, due retries are sent, and
+     * the merge is sent when everything settled or its lease passed.
+     */
+    void sweep(FanOutKey key, Instant now) {
+        if (!current(key, "AgentFanOutSweep")) {
+            fanOut.close(key);
+            return;
+        }
+        fanOut.failPastDeadline(key, now, DEADLINE_FAILURE);
+        dispatchDue(key, now);
+        tryMerge(key, now);
     }
 
     /** Sends every entry never sent, or due for its second dispatch; the caller holds the round lock. */
@@ -180,8 +195,8 @@ public class AgentResults {
      * When every entry settled: the review fails if nothing finished (an empty merge would read as a clean review) or
      * the pinned policy says to fail it; otherwise the merge is sent. The caller holds the round lock.
      */
-    void tryMerge(FanOutKey key) {
-        Optional<MergeReady> ready = fanOut.claimMerge(key, Instant.now(clock));
+    void tryMerge(FanOutKey key, Instant now) {
+        Optional<MergeReady> ready = fanOut.claimMerge(key, now);
         if (ready.isEmpty()) {
             return;
         }
