@@ -30,6 +30,10 @@ export interface Repository {
   verdictLabels: boolean;
   // When a review of a new head starts (V121). GitHub only; absent from an older server, which means IMMEDIATELY.
   startReview?: StartReview;
+  // How the review's agents run on the API path (V130); absent from an older server, which means ECONOMY.
+  reviewDepth?: ReviewDepth;
+  // What a review does when one of its separate agents does not finish (V130); absent means POST_WHAT_FINISHED.
+  agentFailure?: AgentFailure;
   // The LLM provider this repository's reviews and replies use; null means the global default.
   reviewLlmProviderId: string | null;
   // The model used with reviewLlmProviderId; null exactly when that is null.
@@ -39,6 +43,10 @@ export interface Repository {
 }
 /** "Start review" (V121): at once, or once every check on the head finished green. */
 export type StartReview = 'IMMEDIATELY' | 'AFTER_CHECKS';
+/** "Review depth" (V130): every agent in one call, repository agents separately, or every agent separately. */
+export type ReviewDepth = 'ECONOMY' | 'STANDARD' | 'THOROUGH';
+/** "When an agent fails" (V130): post the agents that finished, or fail the review. */
+export type AgentFailure = 'POST_WHAT_FINISHED' | 'FAIL_REVIEW';
 
 /** The harness half of "Review with": never set beside an API provider. */
 export interface ReviewHarness {
@@ -60,6 +68,8 @@ export interface RepositoryInput {
   blockApprovalAt: BlockApprovalAt;
   verdictLabels: boolean;
   startReview?: StartReview;
+  reviewDepth?: ReviewDepth;
+  agentFailure?: AgentFailure;
   reviewLlmProviderId: string | null;
   reviewLlmModel: string | null;
   reviewHarness: ReviewHarness | null;

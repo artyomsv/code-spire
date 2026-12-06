@@ -15,6 +15,25 @@ const CALL_KIND_LABEL: Record<ChargeKind, string> = {
 };
 
 /**
+ * The agent a review call ran for (review agents, increment 2): a call ref is `<reviewId>|<slot>|<KIND>`, and a
+ * separate agent's slot is `<commit>[#runN]@<agent>`. Only the slot segment is read, so an `@` in the review id is never
+ * taken for an agent; null for the combined call and every call that is not a review.
+ */
+export function agentOfCallRef(callRef: string): string | null {
+  const parts = callRef.split('|');
+  if (parts.length < 3) return null;
+  const slot = parts[parts.length - 2];
+  const at = slot.lastIndexOf('@');
+  return at < 0 || at === slot.length - 1 ? null : slot.slice(at + 1);
+}
+
+function callLabel(call: Call): string {
+  const kind = CALL_KIND_LABEL[call.kind] ?? call.kind;
+  const agent = call.kind === 'REVIEW' ? agentOfCallRef(call.callRef) : null;
+  return agent ? `${kind} · ${agent}` : kind;
+}
+
+/**
  * Every charge line sharing one `callRef` is one physical LLM call, split into its token
  * dimensions. Grouping on `pricedAt` instead would be wrong even though a call's lines now share one
  * timestamp (they are written in a single transaction server-side): two calls of the same review can
@@ -117,7 +136,7 @@ function callRow(call: Call) {
   return (
     <div key={call.callRef} className={`usage-call ${call.kind.toLowerCase()}`}>
       <div className="usage-call-top">
-        <span className="usage-kind">{CALL_KIND_LABEL[call.kind] ?? call.kind}</span>
+        <span className="usage-kind">{callLabel(call)}</span>
         {call.pricedAt && <span className="usage-time">{formatEventTime(call.pricedAt)}</span>}
         <span className="usage-cost">{callCost(call)}</span>
       </div>

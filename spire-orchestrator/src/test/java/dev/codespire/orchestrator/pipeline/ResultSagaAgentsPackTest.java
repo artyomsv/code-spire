@@ -6,6 +6,7 @@ import dev.codespire.contract.event.IntegrationEvent.ContextAssembled;
 import dev.codespire.contract.review.ReviewAgents;
 import dev.codespire.contract.review.ReviewDepth;
 import dev.codespire.orchestrator.llm.ReviewRuns;
+import dev.codespire.orchestrator.repository.AgentFailurePolicy;
 import dev.codespire.orchestrator.review.run.HarnessReviewStart;
 import org.junit.jupiter.api.Test;
 
@@ -21,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
 /**
  * The GenerateReview a ContextAssembled sends carries Max repository agents per review (Settings → General) and the
- * review's current run; the depth stays Economy until separate runs are built (review agents increment 2). A plain
+ * review's current run and the repository's depth (review agents increment 2b). A plain
  * unit test with the hand-written fakes of {@link HarnessSagaFakes}.
  */
 class ResultSagaAgentsPackTest {
@@ -39,7 +40,8 @@ class ResultSagaAgentsPackTest {
         saga(1, 2).on(CONTEXT);
 
         ActionCommand.GenerateReview generate = assertInstanceOf(ActionCommand.GenerateReview.class, emitted.getLast());
-        assertEquals(new ReviewAgents(1, ReviewDepth.ECONOMY, 2), generate.agents());
+        assertEquals(new ReviewAgents(1, ReviewDepth.ECONOMY, 2).withSeparateRuns(), generate.agents(),
+                "this orchestrator holds separate runs, so it says so (review of PR #502, H-3)");
     }
 
     @Test
@@ -47,7 +49,19 @@ class ResultSagaAgentsPackTest {
         saga(3, 2).on(CONTEXT);
 
         ActionCommand.GenerateReview generate = assertInstanceOf(ActionCommand.GenerateReview.class, emitted.getLast());
-        assertEquals(new ReviewAgents(3, ReviewDepth.ECONOMY, 2), generate.agents());
+        assertEquals(new ReviewAgents(3, ReviewDepth.ECONOMY, 2).withSeparateRuns(), generate.agents());
+    }
+
+    /** Review agents 2b: the repository's "Review depth" (V130) rides on the GenerateReview. */
+    @Test
+    void depthComesFromTheRepository() {
+        ResultSaga saga = saga(1, 4);
+        saga.agentSettings = SagaRepositoryFakes.agentSettings(ReviewDepth.THOROUGH, AgentFailurePolicy.FAIL_REVIEW);
+
+        saga.on(CONTEXT);
+
+        ActionCommand.GenerateReview generate = assertInstanceOf(ActionCommand.GenerateReview.class, emitted.getLast());
+        assertEquals(ReviewDepth.THOROUGH, generate.agents().depth());
     }
 
     private ResultSaga saga(int run, int maxAgents) {

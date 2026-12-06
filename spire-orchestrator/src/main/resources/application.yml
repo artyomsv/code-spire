@@ -132,6 +132,19 @@ mp:
           serializer: org.apache.kafka.common.serialization.StringSerializer
         value:
           serializer: dev.codespire.orchestrator.pipeline.ActionCommandSerializer
+      # Review agents, increment 2: one separate agent's call per record, on the review worker's unordered agent lane, so
+      # N agents of one review never queue behind each other on the ordered cs.commands partition.
+      agent-reviews-out:
+        connector: smallrye-kafka
+        # acks=all for the reason given on run-commands-out below: a leader-only ack can be lost, and the agent's entry
+        # would then wait for its deadline.
+        acks: all
+        topic: cs.agent-reviews
+        key:
+          serializer: org.apache.kafka.common.serialization.StringSerializer
+        value:
+          serializer: dev.codespire.orchestrator.pipeline.ActionCommandSerializer
+        waitForWriteCompletion: true
       events-out:
         connector: smallrye-kafka
         topic: cs.events

@@ -13,14 +13,17 @@ final class DlqTopics {
     static final String RESULTS = "cs.results";
     static final String INTEGRATION = "cs.integration";
 
+    /** The review worker's agent lane (review agents, increment 2): one separate agent's call, unordered. */
+    static final String AGENT_REVIEWS = "cs.agent-reviews";
+
     private static final Set<String> ACTION_COMMAND_TYPES = Set.of(
             "FetchDiff", "GatherContext", "GenerateReview", "VerifyFindings", "PostComments", "AnswerFollowUp",
-            "PrepareHarnessReview", "FinishHarnessReview", "PrepareHarnessReply", "PostHarnessReply");
+            "PrepareHarnessReview", "FinishHarnessReview", "PrepareHarnessReply", "PostHarnessReply", "MergeFindings");
 
     private static final Set<String> RESULT_EVENT_TYPES = Set.of(
             "DiffFetched", "ContextAssembled", "ReviewGenerated", "FindingsVerified", "CommentsPosted",
             "ReviewFailed", "FollowUpGenerated", "FollowUpPosted", "HarnessReviewPrepared", "HarnessReviewGenerated",
-            "HarnessReviewFailed", "HarnessReplyPrepared");
+            "HarnessReviewFailed", "HarnessReplyPrepared", "AgentsPlanned", "AgentReviewGenerated", "FindingsMerged");
 
     private static final Set<String> INGRESS_EVENT_TYPES = Set.of(
             "PullRequestEventReceived", "PullRequestClosed", "ManualCommandReceived",
@@ -78,6 +81,7 @@ final class DlqTopics {
     static String forType(String type) {
         if ("RepositoryDelivery".equals(type)) return "cs.repository-integration";
         if ("RepositoryRegistration".equals(type)) return "cs.registry-integration";
+        if ("GenerateAgentReview".equals(type)) return AGENT_REVIEWS;
         if (ACTION_COMMAND_TYPES.contains(type)) {
             return COMMANDS;
         }
