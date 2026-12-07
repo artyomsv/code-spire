@@ -51,7 +51,7 @@ function writeOrKeep(runsDir, key, union) {
     writeFileSync(join(runsDir, unionName), `${JSON.stringify(union, null, 2)}\n`);
     return null;
   }
-  return null;
+  if (sameSources(readJson(join(runsDir, unionName)).sources, union.sources)) return null;
   return `${key}: ${unionName} was built from other agents or other answers than `
     + `--agents ${union.sources.agents.join(',')}. ${regenerate}`;
 }
