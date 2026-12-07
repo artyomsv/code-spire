@@ -4,7 +4,6 @@ import dev.codespire.contract.llm.Prompt;
 import dev.codespire.contract.review.ModelUsage;
 import dev.codespire.contract.review.TokenCount;
 import dev.codespire.contract.review.TokenType;
-import dev.codespire.diff.TokenBudget;
 import dev.codespire.llmcatalog.CatalogDocument;
 import dev.codespire.llmcatalog.CatalogModel;
 import dev.codespire.llmcatalog.CatalogPricing;
@@ -16,6 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Rates here are round test numbers in millicents per million tokens, not any vendor's price. */
 class ModelPriceTest {
@@ -64,20 +64,34 @@ class ModelPriceTest {
         assertNull(price.cost(null));
     }
 
+    /** Four euro signs: 4 characters, 12 UTF-8 bytes. */
+    private static final String EUROS = "€€€€";
+
     @Test
-    void estimatesTheDearerInputRateAndTheWholeOutputCap() {
+    void boundsTheInputByItsUtf8BytesPlusEachMessagesFraming() {
+        // 12 + 4 + 2 bytes, three messages at 16 and the request at 16.
+        assertEquals(18 + 3 * 16 + 16, ModelPrice.inputTokenBound(new Prompt(EUROS, "TEST", "é")));
+        // No tail: two messages.
+        assertEquals(16 + 2 * 16 + 16, ModelPrice.inputTokenBound(new Prompt(EUROS, "TEST")));
+    }
+
+    @Test
+    void boundsDenseTextAboveTheCharacterHeuristic() {
+        String dense = "€".repeat(1_000);
+
+        // chars / 3.2 would say 313 tokens; a tokenizer may spend one token per byte, 3,000 here.
+        assertTrue(ModelPrice.inputTokenBound(new Prompt(dense, "")) >= 3_000);
+    }
+
+    @Test
+    void estimatesTheDearerInputRateOnTheBoundAndTheWholeOutputCap() {
         ModelPrice price = ModelPrice.of(model(pricing(OUTPUT, List.of())));
-        Prompt prompt = new Prompt("TEST system text", "TEST user text", "TEST tail");
-        long input = TokenBudget.estimateTokens(prompt.system()) + TokenBudget.estimateTokens(prompt.user())
-                + TokenBudget.estimateTokens(prompt.tail());
+        Prompt prompt = new Prompt(EUROS, "TEST", "é");
 
-        long perPrompt = input * CACHE_WRITE + 1_000L * OUTPUT;
-
-        assertEquals(Math.ceilDiv(perPrompt, 1_000_000L), price.estimate(List.of(prompt), 1_000),
-                "input tokens " + input);
-        // Each prompt is counted, and the batch is rounded up once, not once per prompt.
-        assertEquals(Math.ceilDiv(2 * perPrompt, 1_000_000L), price.estimate(List.of(prompt, prompt), 1_000),
-                "input tokens " + input);
+        // 82 input tokens at the cache-write 1,500,000 = 123,000,000; 1,000 output at 2,000,000 = 2,000,000,000.
+        assertEquals(2_123L, price.estimate(List.of(prompt), 1_000));
+        // Each prompt is counted, and the batch is rounded up once.
+        assertEquals(4_246L, price.estimate(List.of(prompt, prompt), 1_000));
     }
 
     @Test

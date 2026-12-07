@@ -4,12 +4,12 @@ import dev.codespire.contract.llm.Prompt;
 import dev.codespire.contract.review.ModelUsage;
 import dev.codespire.contract.review.TokenCount;
 import dev.codespire.contract.review.TokenType;
-import dev.codespire.diff.TokenBudget;
 import dev.codespire.llmcatalog.CatalogDocument;
 import dev.codespire.llmcatalog.CatalogModel;
 import dev.codespire.llmcatalog.CatalogPricing;
 import dev.codespire.llmcatalog.CatalogValidator;
 
+import java.nio.charset.StandardCharsets;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -23,6 +23,12 @@ import java.util.Map;
 public final class ModelPrice {
 
     private static final long PER_MILLION = 1_000_000L;
+
+    /** Tokens a chat format may spend on one message's role and delimiters; a few in practice, sixteen allowed. */
+    static final long FRAMING_PER_MESSAGE = 16;
+
+    /** Tokens a request may spend priming the reply; a few in practice, sixteen allowed. */
+    static final long FRAMING_PER_REQUEST = 16;
 
     private final Map<TokenType, Long> rates;
 
@@ -78,20 +84,36 @@ public final class ModelPrice {
     }
 
     /**
-     * The most these prompts can cost: each prompt's estimated input (the product's own estimate,
-     * {@link TokenBudget#estimateTokens}) at the dearer of the input and cache-write rates, plus the whole output cap
-     * at the dearer of the output and reasoning rates. Rounded up.
+     * The most these prompts can cost: each prompt's input token bound ({@link #inputTokenBound}) at the dearer of the
+     * input and cache-write rates, plus the whole output cap at the dearer of the output and reasoning rates. Rounded
+     * up once for the batch.
      */
     public long estimate(List<Prompt> prompts, int outputCap) {
         long inputRate = Math.max(rate(TokenType.INPUT), rate(TokenType.CACHE_WRITE));
         long outputRate = Math.max(rate(TokenType.OUTPUT), rate(TokenType.REASONING));
         long total = 0;
         for (Prompt prompt : prompts) {
-            long input = (long) TokenBudget.estimateTokens(prompt.system()) + TokenBudget.estimateTokens(prompt.user())
-                    + TokenBudget.estimateTokens(prompt.tail());
-            total += Math.multiplyExact(input, inputRate) + Math.multiplyExact((long) outputCap, outputRate);
+            total += Math.multiplyExact(inputTokenBound(prompt), inputRate)
+                    + Math.multiplyExact((long) outputCap, outputRate);
         }
         return Math.ceilDiv(total, PER_MILLION);
+    }
+
+    /**
+     * An upper bound on the input tokens a prompt is billed for. A byte-level BPE token covers at least one byte of
+     * text, so a message's text is never more tokens than its UTF-8 bytes, however dense (the product's
+     * {@code chars / 3.2} estimate is a clipping heuristic, and code or non-Latin text tokenizes above it). Each
+     * message adds {@link #FRAMING_PER_MESSAGE} for its role and delimiters, the request {@link #FRAMING_PER_REQUEST}
+     * for the reply's priming; both are generous over the few tokens chat formats spend.
+     */
+    static long inputTokenBound(Prompt prompt) {
+        long tokens = FRAMING_PER_REQUEST;
+        for (String message : new String[] {prompt.system(), prompt.user(), prompt.tail()}) {
+            if (message != null) {
+                tokens += message.getBytes(StandardCharsets.UTF_8).length + FRAMING_PER_MESSAGE;
+            }
+        }
+        return tokens;
     }
 
     private long rate(TokenType type) {
