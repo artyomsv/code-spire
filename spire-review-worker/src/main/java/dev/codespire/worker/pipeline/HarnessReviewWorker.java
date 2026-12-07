@@ -64,6 +64,10 @@ public class HarnessReviewWorker {
     @Inject
     ObjectMapper mapper;
 
+    /** Stores and reads a harness agent run's answer as the agent lane does: encrypted, bound to its claim. */
+    @Inject
+    AgentReviewWorker agentReviews;
+
     /**
      * The prior findings exactly as the prepare numbered them, persisted under the prepare claim: verdict ids are
      * positions in this list, so finish judges against it and never a list recomputed later.
@@ -90,7 +94,7 @@ public class HarnessReviewWorker {
             LOG.warnf(cause, "PrepareHarnessReview failed for %s", command.reviewId());
             results.emit(new HarnessReviewFailed(command.reviewId(), command.commit(), command.round(),
                     PREPARE_PHASE, cause.getMessage(), WorkerFailures.isRetryable(cause),
-                    WorkerFailures.isCredentialRejected(cause)));
+                    WorkerFailures.isCredentialRejected(cause)).withEntry(command.entry()));
         }
     }
 
@@ -110,8 +114,9 @@ public class HarnessReviewWorker {
                 throw e;
             }
             LOG.warnf(cause, "FinishHarnessReview failed for %s", command.reviewId());
-            results.emit(new HarnessReviewFailed(command.reviewId(), command.commit(), command.round(),
-                    FINISH_PHASE, cause.getMessage(), false, false));
+            results.emit(command.entry() == null ? new HarnessReviewFailed(command.reviewId(), command.commit(),
+                    command.round(), FINISH_PHASE, cause.getMessage(), false, false)
+                    : HarnessAgentFinish.failed(command, HarnessAgentFinish.NOT_FINISHED));
         }
     }
 
@@ -126,6 +131,9 @@ public class HarnessReviewWorker {
             return;
         }
         List<ContextItem> context = contextReader.load(command.contextRef(), command.maxRepoAgentsOrDefault());
+        if (new HarnessAgentPrepare(this).handled(new HarnessAgentPrepare.Read(command, pr, context), clients)) {
+            return;
+        }
         HarnessReviewInputs inputs = command.kind() == ReviewRunBinding.Kind.RECONCILE
                 ? HarnessReviewInputFiles.reReview(pr, context, prior(command, clients))
                 : HarnessReviewInputFiles.firstReview(pr, context);
@@ -137,7 +145,7 @@ public class HarnessReviewWorker {
     }
 
     /** The numbered prior findings with their threads; transcripts are best-effort, so they are fetched each time. */
-    private HarnessReviewInputFiles.Prior prior(PrepareHarnessReview command, WorkerScmClients.Clients clients) {
+    HarnessReviewInputFiles.Prior prior(PrepareHarnessReview command, WorkerScmClients.Clients clients) {
         ReconcileSteps.ReviewAt at = new ReconcileSteps.ReviewAt(command.repo(), command.prId(), command.commit());
         PreparedPrior prepared = numbering(command, clients, at);
         Map<String, ThreadTranscript> transcripts =
@@ -179,6 +187,10 @@ public class HarnessReviewWorker {
 
     /** Claim, then persist-then-emit, as the API path's paid call does: a redelivery re-emits the first outcome. */
     private void finishOnce(FinishHarnessReview command) {
+        if (command.entry() != null) {
+            new HarnessAgentFinish(this).finish(command);
+            return;
+        }
         String key = finishKey(command.round());
         switch (idempotency.claim(command.reviewId(), command.commit(), key)) {
             case CommentIdempotencyStore.Claim.AlreadyPosted already -> {
@@ -216,7 +228,7 @@ public class HarnessReviewWorker {
      * none is read. The backstop gets a fresh compare only when the prepare had one: a head that was gone then gives
      * the full-diff semantics, and the agent's verdicts stand.
      */
-    private List<FindingVerdict> verdicts(FinishHarnessReview command) {
+    List<FindingVerdict> verdicts(FinishHarnessReview command) {
         String persisted = idempotency.postedFor(command.reviewId(), command.commit())
                 .get(prepareKey(command.round()));
         if (persisted == null) {

@@ -26,4 +26,18 @@ class InlineRecoveryTest {
 
         assertEquals(List.of("TEST-comment-1"), posted.stream().map(CommentsPosted.PostedInline::threadRef).toList());
     }
+
+    /** Review agents 3: a harness agent run's stored answer, verdicts and facts are not posted comments. */
+    @Test
+    void harnessAgentClaimsAreNotInlineComments() {
+        dev.codespire.contract.review.HarnessAgentEntry entry =
+                dev.codespire.contract.review.HarnessAgentEntry.of("tests", 1);
+        for (String key : List.of(HarnessAgentClaims.keyOf("security", 1), HarnessAgentClaims.keyOf(null, 1),
+                HarnessAgentClaims.verdictsKey(1), HarnessAgentClaims.agentsKey(1, entry),
+                HarnessAgentClaims.notesKey(1, entry), HarnessAgentClaims.judgeOnlyKey(1))) {
+            assertFalse(InlineRecovery.isInline(key), key);
+        }
+        assertEquals("harness:agent:security#1", HarnessAgentClaims.keyOf("security", 1));
+        assertEquals("harness:lead#1", HarnessAgentClaims.keyOf(null, 1));
+    }
 }

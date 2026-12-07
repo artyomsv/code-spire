@@ -1,7 +1,9 @@
 package dev.codespire.llm;
 
 import dev.codespire.contract.review.ContextItem;
+import dev.codespire.contract.review.ReviewAgents;
 import dev.codespire.contract.review.ReviewDepth;
+import dev.codespire.contract.review.ReviewRunBinding;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -96,8 +98,9 @@ class AgentPlanTest {
     }
 
     @Test
-    void aHarnessNeverFansOut() {
-        AgentPlan plan = AgentPlan.forHarness(ReviewDepth.THOROUGH, List.of(agent("db", "separate")));
+    void aHarnessWithoutSeparateRunsKeepsOneRun() {
+        AgentPlan plan = AgentPlan.forHarness(new ReviewAgents(1, ReviewDepth.THOROUGH, 4),
+                List.of(agent("db", "separate")));
 
         assertEquals(List.of(), plan.separate());
         assertEquals(BUILT_INS, plan.combinedBuiltIns());
@@ -106,10 +109,45 @@ class AgentPlanTest {
     }
 
     @Test
+    void aHarnessWithSeparateRunsFollowsTheApiTable() {
+        AgentPlan plan = AgentPlan.forHarness(new ReviewAgents(1, ReviewDepth.THOROUGH, 4).withSeparateRuns(),
+                List.of(agent("db", "combined")));
+
+        assertEquals(BUILT_INS, plan.separate());
+        assertEquals(List.of("db"), plan.combinedRepoAgents());
+        assertEquals(List.of(), plan.notes());
+    }
+
+    @Test
+    void anOlderOrchestratorsHarnessReviewNeverFansOut() {
+        AgentPlan plan = AgentPlan.forHarness(null, List.of(agent("db", null)));
+
+        assertFalse(plan.fansOut());
+        assertEquals(List.of(), plan.notes());
+    }
+
+    @Test
     void aHarnessInEconomyWithNoSeparateAgentSaysNothing() {
-        AgentPlan plan = AgentPlan.forHarness(ReviewDepth.ECONOMY, List.of(agent("db", null)));
+        AgentPlan plan = AgentPlan.forHarness(new ReviewAgents(1, ReviewDepth.ECONOMY, 4), List.of(agent("db", null)));
 
         assertEquals(List.of(), plan.notes());
+    }
+
+    @Test
+    void theLeadExistsForAReReviewEvenWhenEveryAgentIsSeparate() {
+        AgentPlan plan = AgentPlan.forApi(ReviewDepth.THOROUGH, List.of());
+
+        assertFalse(plan.hasLead(ReviewRunBinding.Kind.REVIEW));
+        assertTrue(plan.hasLead(ReviewRunBinding.Kind.RECONCILE));
+    }
+
+    @Test
+    void entriesPutTheLeadFirst() {
+        AgentPlan plan = AgentPlan.forApi(ReviewDepth.STANDARD, List.of(agent("web", null), agent("db", null)));
+
+        assertEquals(List.of("", "db", "web"), plan.harnessEntries(ReviewRunBinding.Kind.REVIEW));
+        assertEquals(BUILT_INS, AgentPlan.forApi(ReviewDepth.THOROUGH, List.of())
+                .harnessEntries(ReviewRunBinding.Kind.REVIEW));
     }
 
     @Test

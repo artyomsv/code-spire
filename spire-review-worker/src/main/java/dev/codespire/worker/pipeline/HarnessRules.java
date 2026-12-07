@@ -59,10 +59,20 @@ final class HarnessRules {
 
     /** The parsed result with the round's rule notes, its rule findings (4b) and repository agents' findings capped. */
     ReviewResult applied(FinishHarnessReview command, ReviewResult result) {
-        ReviewResult ruled = RuleSeverityCap.apply(noted(command, result),
-                Set.copyOf(read(command, blockingKey(command.round()))));
         // Then a finding with no failure scenario is left out and counted (review quality increment 7a).
-        return UnprovenFindings.dropped(AgentSeverityCap.apply(ruled, agents(command)));
+        return UnprovenFindings.dropped(capped(command, ruleNoted(command, result), agents(command)));
+    }
+
+    /**
+     * The parsed result with the round's notes on inputs not read, its rule findings capped (4b) and the findings of
+     * {@code agents} capped; no rule notes and no 7a. A harness agent run's finish stops here (review agents,
+     * increment 3): its rule notes are its entry's own, since each entry has its own rules budget and the round's
+     * claim keeps only the first entry's, and the merge applies 7a once.
+     */
+    ReviewResult capped(FinishHarnessReview command, ReviewResult result, Map<String, Boolean> agents) {
+        ReviewResult ruled = RuleSeverityCap.apply(inputNoted(command, result),
+                Set.copyOf(read(command, blockingKey(command.round()))));
+        return AgentSeverityCap.apply(ruled, agents);
     }
 
     /** The agents the prepare stored for the round, each with whether it is blocking. */
@@ -82,10 +92,18 @@ final class HarnessRules {
      * an older worker prepared it.
      */
     ReviewResult noted(FinishHarnessReview command, ReviewResult result) {
+        return inputNoted(command, ruleNoted(command, result));
+    }
+
+    /** The result with the round's rule notes, as the single run's prepare stored them. */
+    private ReviewResult ruleNoted(FinishHarnessReview command, ReviewResult result) {
         List<String> notes = read(command, rulesKey(command.round()));
+        return notes.isEmpty() ? result : result.withRuleNotes(notes);
+    }
+
+    private ReviewResult inputNoted(FinishHarnessReview command, ReviewResult result) {
         List<String> inputs = read(command, inputsKey(command.round()));
-        ReviewResult ruled = notes.isEmpty() ? result : result.withRuleNotes(notes);
-        return inputs.isEmpty() ? ruled : ruled.withInputNotes(inputs);
+        return inputs.isEmpty() ? result : result.withInputNotes(inputs);
     }
 
     private void store(PrepareHarnessReview command, String key, List<String> lines) {

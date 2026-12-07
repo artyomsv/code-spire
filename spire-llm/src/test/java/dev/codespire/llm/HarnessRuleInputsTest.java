@@ -117,4 +117,25 @@ class HarnessRuleInputsTest {
         int total = rules.files().stream().mapToInt(HarnessReviewInputs.InputFile::bytes).sum();
         assertTrue(total <= HarnessRuleInputs.RULES_MAX_BYTES, "total " + total);
     }
+
+    /** Review agents, increment 3: one agent run reads every rule file and only its own repository agents. */
+    @Test
+    void keptAgentsLimitTheAgentFiles() {
+        HarnessRuleInputs.Rules rules = HarnessRuleInputs.forEntry(List.of(agent("db", "TEST db"),
+                agent("web", "TEST web"), rule(".codespire", "- TEST main")), Set.of("web"));
+
+        assertEquals(List.of("rules-codespire.md", "agents-web.md"),
+                rules.files().stream().map(HarnessReviewInputs.InputFile::name).toList());
+        assertEquals(Map.of("web", true), rules.agents());
+        assertEquals(List.of(), rules.notes(), "the combined run's agent notes are not an entry's");
+    }
+
+    @Test
+    void allAgentsIsToday() {
+        List<ContextItem> context = List.of(agent("db", "TEST db"), agent("web", "TEST web"),
+                rule(".codespire", "- TEST main"));
+
+        assertEquals(HarnessRuleInputs.rules(context).files(),
+                HarnessRuleInputs.forEntry(context, Set.of("db", "web")).files());
+    }
 }

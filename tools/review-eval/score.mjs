@@ -1,11 +1,13 @@
 // Scores the replays of one prompt tag against the labelled set.
-// Usage: node tools/review-eval/score.mjs --tag baseline
+// Usage: node tools/review-eval/score.mjs --tag baseline [--agents security,correctness,rules,tests]
 // A head replay with no <pr>-<head>-<run>.matches.json yet gets its candidate matches printed for a person to confirm.
 // A pull request is scored for a run once every one of its heads has a match file.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseAgents } from './agents.mjs';
 import { candidateMatches, meanRecall, scorePullRequest, validateAnswer } from './lib.mjs';
+import { prepareAgentUnions } from './unions.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const MATCH_WINDOW_LINES = 10;
@@ -29,7 +31,24 @@ if (!tag) throw new Error('Pass --tag <prompt tag>.');
 const runsDir = join(HERE, 'runs', tag);
 const headRuns = new Map(); // "<pr>|<run>" -> [{ head, matches, findingCount }]
 
-for (const file of readdirSync(runsDir).filter((entry) => REPLAY_FILE.test(entry))) {
+/**
+ * Review agents, increment 3: with --agents, a head's answer is the union of its agents' answers (unions.mjs), and
+ * only the unions this selection built or confirmed are scored: a waiting head, or a union of other inputs, never is.
+ */
+function agentUnionFiles(agents) {
+  try {
+    return prepareAgentUnions(runsDir, agents);
+  } catch (error) {
+    console.error(error.message);
+    process.exit(1);
+  }
+}
+
+const replayFiles = process.argv.includes('--agents')
+  ? agentUnionFiles(parseAgents(argument('agents')))
+  : readdirSync(runsDir).filter((entry) => REPLAY_FILE.test(entry));
+
+for (const file of replayFiles) {
   const [, pr, shortHead, run] = REPLAY_FILE.exec(file);
   const set = readJson(join(HERE, 'set', `${pr}.json`));
   const head = set.heads.find((candidate) => candidate.startsWith(shortHead));

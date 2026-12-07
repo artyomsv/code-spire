@@ -25,7 +25,7 @@ public final class HarnessReviewPrompt {
      * Rules are read from the target branch: the commit under review must not rewrite the instructions reviewing it
      * (docs/REPO-RULES.md). Arguments: pull request, workspace, slug, head commit, target branch.
      */
-    private static final String PREAMBLE = """
+    static final String PREAMBLE = """
             Review pull request #%1$d in %2$s/%3$s. Your working directory is a checkout of its head commit %4$s.
             The pull request's target branch is kept as refs/spire-base/%5$s. The change under review is:
               git diff $(git merge-base refs/spire-base/%5$s HEAD) HEAD
@@ -53,7 +53,7 @@ public final class HarnessReviewPrompt {
             """;
 
     /** A re-review's two rules after rule 5 (harness reviews, step 6). */
-    private static final String RE_REVIEW_RULES = """
+    static final String RE_REVIEW_RULES = """
             6. This pull request was reviewed before. /inputs/prior-findings.md lists the earlier review's open \
             findings, numbered from 1, with their threads and how to see what changed since. Judge every one by its \
             number, as the reconcile instructions above define the statuses.
@@ -66,33 +66,33 @@ public final class HarnessReviewPrompt {
      * every finding against the checkout before the answer is written. It follows every numbered rule, so a re-review's
      * prior findings are judged before it runs.
      */
-    private static final String SELF_CHECK = """
+    static final String SELF_CHECK = """
             Last, before you write the answer, check every finding once more against the head commit: read its cited \
             lines again, the code around them and their callers, and confirm that its failure scenario really \
             happens. Remove every finding you cannot confirm.
             """;
 
     /** The count of the findings the self-check removed, which the posted summary states (7b). */
-    private static final String SELF_CHECK_ADDENDUM = """
+    static final String SELF_CHECK_ADDENDUM = """
             Add one more member to that JSON object, the number of findings your last check removed (0 when none):
               "verifyDropped": <number>""";
 
-    private static final String ANSWER_SHAPE = """
+    static final String ANSWER_SHAPE = """
             Write your answer as the whole content of the file named by $SPIRE_ARTIFACT: one JSON object and nothing \
             else, in this shape:
             """;
 
     /** The verdicts ride the locked findings contract's object, so both parsers read the same answer (plan call 4). */
-    private static final String VERDICTS_ADDENDUM = """
+    static final String VERDICTS_ADDENDUM = """
             Add a third member to that JSON object, one entry for every prior finding:
               "verdicts": [{"id": <prior finding number>, "status": "resolved|still-open|acknowledged|superseded|unchanged", "note": "what is still missing, or why"}]""";
 
     /** The locked contract speaks of an API answer and a pasted diff; this maps both onto the run. */
-    private static final String CONTRACT_MAPPING = "In the contract above, 'respond' means the file named by "
+    static final String CONTRACT_MAPPING = "In the contract above, 'respond' means the file named by "
             + "$SPIRE_ARTIFACT, and 'the provided diff hunks' means the output of the git diff command above.";
 
     /** Code Spire decides the verdict from the findings (2A); the agent is never asked for one. */
-    private static final String LAST_LINE = "Do not give a verdict. The verdict is decided from your findings.";
+    static final String LAST_LINE = "Do not give a verdict. The verdict is decided from your findings.";
 
     private HarnessReviewPrompt() {
     }
@@ -145,9 +145,14 @@ public final class HarnessReviewPrompt {
                 + CONTRACT_MAPPING + "\n\n" + LAST_LINE + "\n";
     }
 
-    /** The repository's REVIEW system text, then the locked lens bases, which no override can drop. */
-    private static String reviewSystem(TemplateWithAdditions review) {
-        return review.template().system() + "\n\n" + PromptCatalog.reviewLenses(review.additions()) + "\n\n";
+    /**
+     * The repository's REVIEW system text, then the locked lens bases, which no override can drop. A harness review's
+     * lead run (review agents, increment 3) shows only its combined group's built-in lenses ({@code review.lenses()});
+     * with all four the text is today's, byte for byte, and with none there is no lens section.
+     */
+    static String reviewSystem(TemplateWithAdditions review) {
+        String lenses = AgentPrompts.reviewLenses(review.additions(), review.lenses());
+        return review.template().system() + "\n\n" + (lenses.isEmpty() ? "" : lenses + "\n\n");
     }
 
     /** The preamble, with the agent line after rule 1 when the prepare wrote an agent file (review agents, §1). */

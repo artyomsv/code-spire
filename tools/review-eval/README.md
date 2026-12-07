@@ -68,6 +68,37 @@ node tools/review-eval/score.mjs --tag baseline
   replay first (`validateMatches`): an index outside the findings, an issue not raised on that head, or a
   repeated rejection stops the pull request's score with the file's problem named.
 
+## Per-agent harness replay
+
+Review agents, increment 3: a harness review at Thorough runs one review run per built-in agent. The replay does the
+same, with the product's own composed prompt for each agent (`prompts/agents/<agent>.txt`, pinned to
+`HarnessAgentPrompt` by `ReviewEvalAgentPromptFilesTest`):
+
+```bash
+node tools/review-eval/replay.mjs --pr 485 --run 1 --tag agents-thorough \
+  --agents security,correctness,rules,tests --max-runs 12 --yes-spend
+node tools/review-eval/score.mjs --tag agents-thorough --agents security,correctness,rules,tests
+```
+
+- Each head runs once per agent, each run on a fresh checkout, and writes `runs/<tag>/<pr>-<head7>-<run>@<agent>.json`.
+  The answer's findings are tagged with the agent in the tool, as the product tags them in code, and carry `usage.tokens`
+  when codex printed a token count in the transcript (null when it did not; the line read is `tokens used`, not
+  measured against every CLI version). A head is pending while any agent's file is missing; only the missing agents run.
+- **The run count is agreed first.** Every run spends seat or key usage. `--max-runs` is required with `--agents`,
+  and the tool refuses to start, naming the count, when more runs are pending than that (`replay.cli.test.mjs`). The
+  product owner names the pull requests, the seat and the count before any paid run, per run. Thorough is four runs per
+  head: 236 runs on the whole set, against 59 for one run per head.
+- `score.mjs --agents` writes each head's union (`<pr>-<head7>-<run>.json`, never over an existing one) once every
+  agent's file exists and none waits for a person, then matches and scores it like any replay. It prints each agent's
+  finding count and tokens, and the union's raw count and its count after de-duplication by `sameDefect`
+  (`agents.mjs`, a port of the product's `FindingMerge.sameDefect`, pinned only by the cases `agents.test.mjs` shares
+  with `FindingMergeTest`). The product's merge, caps and 7a are not run here: recall is the union's.
+- A union stores its `sources`: the selected agents and a hash of each agent's answer (`unions.mjs`). It and its match
+  file are reused only for the same sources; another `--agents` selection or a changed answer refuses, naming the head,
+  until the union and its match file are deleted, regenerated and matched again. With `--agents` only the unions of
+  this pass are scored, so a head waiting for an agent is never scored from an older union (`unions.test.mjs`).
+- The set's target branch has no agent files, so Standard equals Economy on this set; only built-in agents are replayed.
+
 ## API replay
 
 The harness replay above measures a review run on a harness. The API replay measures the product's API path at a

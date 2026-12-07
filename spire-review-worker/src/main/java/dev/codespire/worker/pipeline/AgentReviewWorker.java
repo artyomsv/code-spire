@@ -277,7 +277,7 @@ public class AgentReviewWorker {
         return reviewId + "|" + commit + "|" + key;
     }
 
-    private String write(ReviewResult result, String aad) {
+    String write(ReviewResult result, String aad) {
         try {
             return encryption.encryptString(mapper.writeValueAsString(result), aad);
         } catch (JsonProcessingException e) {

@@ -79,6 +79,11 @@ final class HarnessReviewWorkerFixture {
         worker.contextReader = new AssembledContextReader();
         worker.contextReader.blobStore = blobs;
         worker.contextReader.mapper = new ObjectMapper();
+        // A harness agent run's answer is stored as the agent lane stores its own (review agents 3).
+        worker.agentReviews = new AgentReviewWorker();
+        worker.agentReviews.encryption = new dev.codespire.encryption.EncryptionService(
+                dev.codespire.encryption.EncryptionService.generateKeysetBase64());
+        worker.agentReviews.mapper = worker.mapper;
         wireScm(new FakeDiff("TEST-" + UUID.randomUUID() + ".example.invalid"));
     }
 

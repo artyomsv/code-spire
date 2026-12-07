@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -149,6 +150,71 @@ class MergeWorkerTest {
         assertEquals(emitted.getFirst(), emitted.getLast());
     }
 
+    // --- harness reviews (review agents, increment 3) ---
+
+    @Test
+    void aHarnessMergeReadsTheHarnessKeys() throws Exception {
+        storeUnder(HarnessAgentClaims.keyOf("security", 1), finding(12, Severity.MAJOR, "TEST a").withAgent("security"));
+        storeUnder(HarnessAgentClaims.keyOf(null, 1), finding(30, Severity.MINOR, "TEST b"));
+        store("tests", finding(50, Severity.MAJOR, "TEST an API answer").withAgent("tests"));
+
+        worker.merge(merge(List.of("", "security", "tests"), List.of()).withHarness());
+
+        FindingsMerged merged = lastMerged();
+        assertEquals(List.of("", "security"), merged.answered());
+        assertEquals(List.of(12, 30), merged.result().findings().stream().map(f -> f.range().startLine()).toList());
+        assertEquals(List.of(new FailedAgent("tests", AgentReviewWorker.UNREADABLE)), merged.result().failedAgents(),
+                "an answer stored under an API key is not a harness run's");
+    }
+
+    @Test
+    void duplicatesAcrossHarnessAgentsPostOnce() throws Exception {
+        storeUnder(HarnessAgentClaims.keyOf("security", 1), finding(12, Severity.MAJOR, "TEST a").withAgent("security"));
+        storeUnder(HarnessAgentClaims.keyOf("correctness", 1),
+                finding(12, Severity.MAJOR, "TEST b, longer").withAgent("correctness"));
+
+        worker.merge(merge(List.of("correctness", "security"), List.of()).withHarness());
+
+        ReviewResult merged = lastMerged().result();
+        assertEquals(1, merged.findings().size(), merged.findings().toString());
+        assertEquals("correctness,security", merged.findings().getFirst().agent());
+    }
+
+    @Test
+    void sevenAAppliesOnceAfterTheHarnessMerge() throws Exception {
+        storeUnder(HarnessAgentClaims.keyOf("tests", 1), finding(12, Severity.MAJOR, null).withAgent("tests"));
+
+        worker.merge(merge(List.of("tests"), List.of()).withHarness());
+
+        ReviewResult merged = lastMerged().result();
+        assertEquals(List.of(), merged.findings());
+        assertEquals(1, merged.unprovenDropped());
+    }
+
+    @Test
+    void theLeadsVerdictsDropAnchorCollisions() throws Exception {
+        storeUnder(HarnessAgentClaims.keyOf("tests", 1), finding(12, Severity.MAJOR, "TEST again").withAgent("tests"),
+                finding(30, Severity.MAJOR, "TEST new").withAgent("tests"));
+        FindingVerdict stillOpen = new FindingVerdict("TEST-thread", "src/A.java", 12, FindingVerdict.Status.STILL_OPEN,
+                "TEST");
+
+        worker.merge(new MergeFindings(REVIEW_ID, REPO, 7L, COMMIT, 1, List.of("tests"), List.of(), null,
+                List.of(stillOpen), "TEST-scm").withHarness());
+
+        assertEquals(List.of(30), lastMerged().result().findings().stream().map(f -> f.range().startLine()).toList());
+    }
+
+    @Test
+    void aHarnessMergeHasNoReconcileClipping() throws Exception {
+        storeUnder(HarnessAgentClaims.keyOf("tests", 1), finding(12, Severity.MAJOR, "TEST").withAgent("tests"));
+        idempotency.markPosted(REVIEW_ID, COMMIT, ReconcileCall.RECONCILE_KEY, mapper.writeValueAsString(
+                new ReconcileCall.ReconcileOutcome(List.of(), null, true, List.of("src/Cut.java"), List.of())));
+
+        worker.merge(merge(List.of("tests"), List.of()).withHarness());
+
+        assertFalse(lastMerged().result().truncated(), "a harness review made no reconcile call to be cut");
+    }
+
     // --- fixtures ---
 
     private FindingsMerged lastMerged() {
@@ -166,8 +232,12 @@ class MergeWorkerTest {
 
     /** What the agent lane stored for {@code agent} ({@code ""} for the combined group) on run 1. */
     private void store(String agent, Finding... findings) throws Exception {
-        String key = AgentReviewWorker.keyOf(agent, 1);
-        ReviewResult result = new ReviewResult(List.of(findings), "TEST summary " + agent, null);
+        storeUnder(AgentReviewWorker.keyOf(agent, 1), findings);
+    }
+
+    /** What a lane stored under {@code key}, in the agent lane's encrypted format, which both lanes share. */
+    private void storeUnder(String key, Finding... findings) throws Exception {
+        ReviewResult result = new ReviewResult(List.of(findings), "TEST summary " + key, null);
         idempotency.markPosted(REVIEW_ID, COMMIT, key, encryption.encryptString(mapper.writeValueAsString(result),
                 AgentReviewWorker.aad(REVIEW_ID, COMMIT, key)));
     }
