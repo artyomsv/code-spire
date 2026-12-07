@@ -87,7 +87,7 @@ public record AgentPlan(List<String> combinedBuiltIns, List<String> combinedRepo
      * orchestrator), every agent stays in the one run, with a note when the depth or an agent file asked for more.
      */
     public static AgentPlan forHarness(ReviewAgents agents, List<ContextItem> cappedContext) {
-        if (agents != null) {
+        if (agents != null && agents.separateRuns()) {
             return forApi(agents.depth(), cappedContext);
         }
         TreeMap<String, RepoAgent> repoAgents = repositoryAgents(cappedContext);

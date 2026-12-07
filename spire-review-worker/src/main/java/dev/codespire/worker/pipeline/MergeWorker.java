@@ -71,7 +71,7 @@ public class MergeWorker {
         List<String> answered = new ArrayList<>();
         List<FailedAgent> failed = new ArrayList<>(command.failed());
         for (String entry : command.answered()) {
-            String key = false ? HarnessAgentClaims.keyOf(entry, command.run())
+            String key = command.harness() ? HarnessAgentClaims.keyOf(entry, command.run())
                     : AgentReviewWorker.keyOf(entry, command.run());
             ReviewResult answer = agentReviews.read(stored.get(key),
                     AgentReviewWorker.aad(command.reviewId(), command.commit(), key));
