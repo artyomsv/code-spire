@@ -13,6 +13,7 @@ import dev.codespire.llm.HarnessReviewInputFiles;
 import dev.codespire.llm.ReviewPromptBuilder;
 import dev.codespire.worker.adapters.WorkerScmClients;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -68,9 +69,19 @@ final class HarnessAgentPrepare {
                 ReviewPromptBuilder.inputNotes(read.context()));
         new HarnessAgentClaims(worker.idempotency).remember(
                 new HarnessAgentClaims.Stored(command.reviewId(), command.commit(), command.round(), entry),
-                new HarnessAgentClaims.Facts(built.capAgents(), built.judgeOnly(), built.notes()));
+                new HarnessAgentClaims.Facts(built.capAgents(), built.judgeOnly(), entryNotes(built)));
         worker.results.emit(new HarnessReviewPrepared(command.reviewId(), command.prId(), command.commit(),
                 command.round(), command.kind(), built.inputs()).withEntry(built.entry()));
+    }
+
+    /**
+     * The entry's own notes: its rule and agent files not sent, since each entry fills its own rules budget and the
+     * round's rules claim keeps only the first entry's, then its path notes. The finish puts them on its answer.
+     */
+    private static List<String> entryNotes(HarnessEntryInputs.Built built) {
+        List<String> notes = new ArrayList<>(built.rules().notes());
+        notes.addAll(built.notes());
+        return notes;
     }
 
     /**

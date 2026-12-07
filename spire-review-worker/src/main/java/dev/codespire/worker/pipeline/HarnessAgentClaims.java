@@ -34,7 +34,7 @@ final class HarnessAgentClaims {
         return HarnessReviewWorker.CLAIM_PREFIX + "entry-agents#" + round + suffix(entry);
     }
 
-    /** The entry's own summary lines (a path note). */
+    /** The entry's own summary lines: its rule and agent files not sent, and a path note. */
     static String notesKey(int round, HarnessAgentEntry entry) {
         return HarnessReviewWorker.CLAIM_PREFIX + "entry-notes#" + round + suffix(entry);
     }
