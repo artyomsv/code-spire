@@ -48,9 +48,9 @@ final class RunSummary {
         List<MeteredCalls.CallRecord> all = new ArrayList<>();
         for (Row row : rows) {
             all.addAll(row.calls());
-            out.append(line(row.head(), row.outcome(), row.calls(), row.findings() == null ? "" : row.findings()));
+            out.append(line(row));
         }
-        out.append(line("**all**", rows.size() + " heads", all, ""));
+        out.append(line(new Row("**all**", rows.size() + " heads", all, null)));
         out.append("\nSpent ").append(Money.usd(cap.spentMillicents())).append(" of the ")
                 .append(Money.usd(cap.capMillicents())).append(" cap");
         if (cap.costUnknown()) {
@@ -63,10 +63,12 @@ final class RunSummary {
         return out.toString();
     }
 
-    private static String line(String head, String outcome, List<MeteredCalls.CallRecord> calls, Object findings) {
-        return "| " + head + " | " + outcome + " | " + calls.size() + " | " + tokens(calls, INPUT) + " | "
-                + tokens(calls, OUTPUT) + " | " + Money.usdOrUnknown(ReplayOutput.totalCost(calls)) + " | " + findings
-                + " |\n";
+    /** One table line; a row that wrote no file leaves the findings cell empty. */
+    private static String line(Row row) {
+        List<MeteredCalls.CallRecord> calls = row.calls();
+        return "| " + row.head() + " | " + row.outcome() + " | " + calls.size() + " | " + tokens(calls, INPUT) + " | "
+                + tokens(calls, OUTPUT) + " | " + Money.usdOrUnknown(ReplayOutput.totalCost(calls)) + " | "
+                + (row.findings() == null ? "" : row.findings()) + " |\n";
     }
 
     static long tokens(List<MeteredCalls.CallRecord> calls, Set<TokenType> types) {
