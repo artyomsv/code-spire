@@ -31,7 +31,7 @@ public final class AgentPathspec {
             if (glob == null || !SAFE.matcher(glob).matches()) {
                 return Optional.empty();
             }
-            pathspec.append(" ':(glob,icase)").append(glob).append('\'');
+            pathspec.append(" ':(glob)").append(glob).append('\'');
         }
         return Optional.of(pathspec.toString());
     }
