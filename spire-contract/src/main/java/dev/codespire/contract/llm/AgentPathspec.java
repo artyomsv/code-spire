@@ -36,7 +36,7 @@ public final class AgentPathspec {
             if (translated.isEmpty()) {
                 return Optional.empty();
             }
-            pathspec.append(" ':(glob,icase)").append(translated.get()).append('\'');
+            pathspec.append(" ':(glob,icase)").append(translated.orElseThrow()).append('\'');
         }
         return Optional.of(pathspec.toString());
     }
