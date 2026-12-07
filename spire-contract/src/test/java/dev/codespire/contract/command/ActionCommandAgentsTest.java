@@ -13,6 +13,7 @@ import dev.codespire.contract.scm.RepoRef;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 /**
  * A command from an orchestrator that predates the agent settings must read as four agents in Economy: an {@code int}
@@ -72,6 +73,28 @@ class ActionCommandAgentsTest {
 
         assertEquals(agents, generateBack.agents());
         assertEquals(0, prepareBack.maxRepoAgentsOrDefault());
+    }
+
+    /** Review agents, increment 3: an orchestrator before separate harness runs sends no agents, so none fan out. */
+    @Test
+    void aPrepareWithoutAgentsHasNoFanOut() throws Exception {
+        PrepareHarnessReview prepare = new PrepareHarnessReview("TEST-r-1", REPO, 5L, "sha", "ctx", null, null, 1,
+                ReviewRunBinding.Kind.REVIEW).withMaxRepoAgents(3);
+
+        PrepareHarnessReview back = (PrepareHarnessReview) mapper.readValue(mapper.writeValueAsString(prepare),
+                ActionCommand.class);
+
+        assertNull(back.agents());
+        assertEquals(3, back.maxRepoAgentsOrDefault());
+    }
+
+    @Test
+    void theCapReadsAgentsFirst() {
+        PrepareHarnessReview prepare = new PrepareHarnessReview("TEST-r-1", REPO, 5L, "sha", "ctx", null, null, 1,
+                ReviewRunBinding.Kind.REVIEW).withMaxRepoAgents(4)
+                .withAgents(new ReviewAgents(1, ReviewDepth.THOROUGH, 2).withSeparateRuns());
+
+        assertEquals(2, prepare.maxRepoAgentsOrDefault());
     }
 
     @Test

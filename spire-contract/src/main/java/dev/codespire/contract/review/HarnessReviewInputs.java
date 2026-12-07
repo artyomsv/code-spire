@@ -37,6 +37,12 @@ public record HarnessReviewInputs(List<InputFile> files) {
 
     public static final String PRIOR_FINDINGS = "prior-findings.md";
 
+    /**
+     * A separate agent run's list of the findings already reported on a re-review (review agents, increment 3): never
+     * report one again. Only the lead run judges them, from {@link #PRIOR_FINDINGS}.
+     */
+    public static final String REPORTED_FINDINGS = "reported-findings.md";
+
     /** A reply's only input (harness reviews, step 7): the thread, its anchor and the review's other findings. */
     public static final String THREAD = "thread.md";
 

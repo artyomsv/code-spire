@@ -175,7 +175,9 @@ class ContractSchemaSnapshotTest {
             dev.codespire.contract.review.ContextRequest.class, dev.codespire.contract.review.RuleFile.class,
             // A finding rides inside every ReviewResult; its rule file is the 4b component, its agent the review
             // agents one.
-            dev.codespire.contract.review.Finding.class);
+            dev.codespire.contract.review.Finding.class,
+            // A harness review's agent entry rides its prepare, prepared, finish and failure (review agents 3).
+            dev.codespire.contract.review.HarnessAgentEntry.class);
 
     /**
      * Component ORDER is preserved, not sorted: it is part of the record's canonical constructor, and

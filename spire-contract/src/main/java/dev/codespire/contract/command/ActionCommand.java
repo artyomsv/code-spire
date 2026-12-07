@@ -9,6 +9,7 @@ import dev.codespire.contract.review.CodeReferences;
 import dev.codespire.contract.review.ContextItem;
 import dev.codespire.contract.review.FailedAgent;
 import dev.codespire.contract.review.FindingVerdict;
+import dev.codespire.contract.review.HarnessAgentEntry;
 import dev.codespire.contract.review.ModelUsage;
 import dev.codespire.contract.review.PriorFinding;
 import dev.codespire.contract.review.PriorRun;
@@ -302,12 +303,28 @@ public sealed interface ActionCommand {
      */
     record MergeFindings(String reviewId, RepoRef repo, long prId, String commit, int run, List<String> answered,
                          List<FailedAgent> failed, PriorRun priorRun, List<FindingVerdict> verdicts,
-                         String scmCredential) implements ActionCommand {
+                         String scmCredential, boolean harness) implements ActionCommand {
 
         public MergeFindings {
             answered = answered == null ? List.of() : List.copyOf(answered);
             failed = failed == null ? List.of() : List.copyOf(failed);
             verdicts = verdicts == null ? List.of() : List.copyOf(verdicts);
+        }
+
+        /** A merge of API agent answers (review agents, increment 2); absent on the wire reads the same. */
+        public MergeFindings(String reviewId, RepoRef repo, long prId, String commit, int run, List<String> answered,
+                             List<FailedAgent> failed, PriorRun priorRun, List<FindingVerdict> verdicts,
+                             String scmCredential) {
+            this(reviewId, repo, prId, commit, run, answered, failed, priorRun, verdicts, scmCredential, false);
+        }
+
+        /**
+         * The same merge of a harness review's agent runs (increment 3): the answers are read under the harness keys;
+         * every other component carried through (the wither rule).
+         */
+        public MergeFindings withHarness() {
+            return new MergeFindings(reviewId, repo, prId, commit, run, answered, failed, priorRun, verdicts,
+                    scmCredential, true);
         }
     }
 
@@ -543,26 +560,54 @@ public sealed interface ActionCommand {
      * {@code RECONCILE} holds exactly when there are prior findings to judge. Its {@code toString} prints neither the
      * credential nor a finding's text. {@code maxRepoAgents} is the repository agent cap (Settings → General, review
      * agents increment 2); null (an older orchestrator) is {@link ReviewAgents#DEFAULT_MAX_REPO_AGENTS}.
+     *
+     * <p>Review agents, increment 3: {@code agents} is the review's depth and cap from an orchestrator that can hold
+     * separate harness runs ({@code separateRuns}); null (an older orchestrator) never fans out. {@code entry} names the
+     * one agent run this prepare is for; null is the planning prepare, or today's single run.
      */
     record PrepareHarnessReview(String reviewId, RepoRef repo, long prId, String commit, String contextRef,
                                 String scmCredential, PriorRun priorRun, int round,
-                                ReviewRunBinding.Kind kind, Integer maxRepoAgents) implements ActionCommand {
+                                ReviewRunBinding.Kind kind, Integer maxRepoAgents, ReviewAgents agents,
+                                HarnessAgentEntry entry) implements ActionCommand {
 
         /** Without the agent cap: the default four. */
         public PrepareHarnessReview(String reviewId, RepoRef repo, long prId, String commit, String contextRef,
                                     String scmCredential, PriorRun priorRun, int round, ReviewRunBinding.Kind kind) {
-            this(reviewId, repo, prId, commit, contextRef, scmCredential, priorRun, round, kind, null);
+            this(reviewId, repo, prId, commit, contextRef, scmCredential, priorRun, round, kind, null, null, null);
         }
 
-        /** The repository agent cap, the default four when the orchestrator sent none. */
+        /** With the agent cap only: no separate runs, today's single run. */
+        public PrepareHarnessReview(String reviewId, RepoRef repo, long prId, String commit, String contextRef,
+                                    String scmCredential, PriorRun priorRun, int round, ReviewRunBinding.Kind kind,
+                                    Integer maxRepoAgents) {
+            this(reviewId, repo, prId, commit, contextRef, scmCredential, priorRun, round, kind, maxRepoAgents, null,
+                    null);
+        }
+
+        /** The repository agent cap: the agents' when sent, else the bare cap, else the default four. */
         public int maxRepoAgentsOrDefault() {
+            if (agents != null) {
+                return agents.maxRepoAgents();
+            }
             return maxRepoAgents == null ? ReviewAgents.DEFAULT_MAX_REPO_AGENTS : maxRepoAgents;
         }
 
         /** The same command with another agent cap; every other component carried through (the wither rule). */
         public PrepareHarnessReview withMaxRepoAgents(Integer cap) {
             return new PrepareHarnessReview(reviewId, repo, prId, commit, contextRef, scmCredential, priorRun, round,
-                    kind, cap);
+                    kind, cap, agents, entry);
+        }
+
+        /** The same command with the review's agent settings; every other component carried through. */
+        public PrepareHarnessReview withAgents(ReviewAgents replacement) {
+            return new PrepareHarnessReview(reviewId, repo, prId, commit, contextRef, scmCredential, priorRun, round,
+                    kind, maxRepoAgents, replacement, entry);
+        }
+
+        /** The same command for one agent entry; every other component carried through. */
+        public PrepareHarnessReview withEntry(HarnessAgentEntry replacement) {
+            return new PrepareHarnessReview(reviewId, repo, prId, commit, contextRef, scmCredential, priorRun, round,
+                    kind, maxRepoAgents, agents, replacement);
         }
 
         public PrepareHarnessReview {
@@ -584,7 +629,8 @@ public sealed interface ActionCommand {
                     + ", commit=" + commit + ", contextRef=" + contextRef
                     + ", scmCredential=" + ActionCommand.redacted(scmCredential)
                     + ", priorRun=" + (priorRun == null ? "null" : "<" + priorRun.findings().size() + " findings>")
-                    + ", round=" + round + ", kind=" + kind + ", maxRepoAgents=" + maxRepoAgents + "]";
+                    + ", round=" + round + ", kind=" + kind + ", maxRepoAgents=" + maxRepoAgents
+                    + ", agents=" + agents + ", entry=" + entry + "]";
         }
     }
 
@@ -592,13 +638,27 @@ public sealed interface ActionCommand {
      * Finish a harness review: the worker parses the agent's answer into findings and, for a {@code RECONCILE},
      * verdicts, then answers with {@code HarnessReviewGenerated}. A null {@code answerText} means the answer was
      * over the cap. Its {@code toString} prints the answer's length and never the answer or the credential.
+     * {@code entry} (review agents, increment 3) names the agent run this answer is for; null is today's single run.
      */
     record FinishHarnessReview(String reviewId, RepoRef repo, long prId, String commit, int round,
                                ReviewRunBinding.Kind kind, String answerText, ModelUsage usage,
-                               String scmCredential) implements ActionCommand {
+                               String scmCredential, HarnessAgentEntry entry) implements ActionCommand {
         public FinishHarnessReview {
             java.util.Objects.requireNonNull(kind, "A harness review names its kind");
             if (round < 1) throw new IllegalArgumentException("A harness review names its round from 1, not " + round);
+        }
+
+        /** Today's single run: no agent entry. */
+        public FinishHarnessReview(String reviewId, RepoRef repo, long prId, String commit, int round,
+                                   ReviewRunBinding.Kind kind, String answerText, ModelUsage usage,
+                                   String scmCredential) {
+            this(reviewId, repo, prId, commit, round, kind, answerText, usage, scmCredential, null);
+        }
+
+        /** The same command for one agent entry; every other component carried through (the wither rule). */
+        public FinishHarnessReview withEntry(HarnessAgentEntry replacement) {
+            return new FinishHarnessReview(reviewId, repo, prId, commit, round, kind, answerText, usage, scmCredential,
+                    replacement);
         }
 
         @Override
@@ -606,7 +666,8 @@ public sealed interface ActionCommand {
             return "FinishHarnessReview[reviewId=" + reviewId + ", repo=" + repo + ", prId=" + prId
                     + ", commit=" + commit + ", round=" + round + ", kind=" + kind
                     + ", answerText=" + (answerText == null ? "null" : "<" + answerText.length() + " chars>")
-                    + ", usage=" + usage + ", scmCredential=" + ActionCommand.redacted(scmCredential) + "]";
+                    + ", usage=" + usage + ", scmCredential=" + ActionCommand.redacted(scmCredential)
+                    + ", entry=" + entry + "]";
         }
     }
 

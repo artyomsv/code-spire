@@ -7,6 +7,7 @@ import dev.codespire.contract.review.ContextContribution;
 import dev.codespire.contract.review.ContextItem;
 import dev.codespire.contract.review.ContextRequest;
 import dev.codespire.contract.review.FindingVerdict;
+import dev.codespire.contract.review.HarnessAgentEntry;
 import dev.codespire.contract.review.HarnessReviewInputs;
 import dev.codespire.contract.review.LinkSource;
 import dev.codespire.contract.review.ModelUsage;
@@ -362,12 +363,28 @@ public sealed interface IntegrationEvent {
      */
     record AgentsPlanned(String reviewId, long prId, String commit, int run, List<String> separate, boolean combined,
                          List<FindingVerdict> verdicts, ModelUsage reconcileUsage, String contextRef,
-                         ReviewAgents agents) implements IntegrationEvent {
+                         ReviewAgents agents, boolean harness) implements IntegrationEvent {
 
         public AgentsPlanned {
             separate = separate == null ? List.of() : List.copyOf(separate);
             verdicts = verdicts == null ? List.of() : List.copyOf(verdicts);
             agents = agents == null ? ReviewAgents.DEFAULT : agents;
+        }
+
+        /** A plan of API agent calls (review agents, increment 2); absent on the wire reads the same. */
+        public AgentsPlanned(String reviewId, long prId, String commit, int run, List<String> separate,
+                             boolean combined, List<FindingVerdict> verdicts, ModelUsage reconcileUsage,
+                             String contextRef, ReviewAgents agents) {
+            this(reviewId, prId, commit, run, separate, combined, verdicts, reconcileUsage, contextRef, agents, false);
+        }
+
+        /**
+         * The same plan for a harness review's agent runs (increment 3), where {@code combined} means the lead run
+         * exists (the combined group, the reconcile, or both); every other component carried through.
+         */
+        public AgentsPlanned withHarness() {
+            return new AgentsPlanned(reviewId, prId, commit, run, separate, combined, verdicts, reconcileUsage,
+                    contextRef, agents, true);
         }
     }
 
@@ -376,11 +393,29 @@ public sealed interface IntegrationEvent {
      * claim (encrypted; the findings ride {@code FindingsMerged}, never this event). {@code agent} null is the combined
      * group. {@code failure} is null on success, else the reason the summary shows, and {@code retryable} says whether one
      * more dispatch may succeed. {@code usage} is the call's, also on a failure that was paid for, null when no call was
-     * made.
+     * made. A harness agent run's answer (increment 3) carries no usage, since the run plane charged the run, and the
+     * lead run's {@code verdicts} on a re-review; null reads as none.
      */
     record AgentReviewGenerated(String reviewId, long prId, String commit, int run, String agent, int attempt,
-                                int findings, ModelUsage usage, String failure, boolean retryable)
+                                int findings, ModelUsage usage, String failure, boolean retryable,
+                                List<FindingVerdict> verdicts)
             implements IntegrationEvent {
+
+        public AgentReviewGenerated {
+            verdicts = verdicts == null ? List.of() : List.copyOf(verdicts);
+        }
+
+        /** An API agent call's answer, with no verdicts (review agents, increment 2). */
+        public AgentReviewGenerated(String reviewId, long prId, String commit, int run, String agent, int attempt,
+                                    int findings, ModelUsage usage, String failure, boolean retryable) {
+            this(reviewId, prId, commit, run, agent, attempt, findings, usage, failure, retryable, null);
+        }
+
+        /** The same answer with the lead run's verdicts; every other component carried through (the wither rule). */
+        public AgentReviewGenerated withVerdicts(List<FindingVerdict> replacement) {
+            return new AgentReviewGenerated(reviewId, prId, commit, run, agent, attempt, findings, usage, failure,
+                    retryable, replacement);
+        }
     }
 
     /**
@@ -583,9 +618,23 @@ public sealed interface IntegrationEvent {
      * {@code NONE} when there are none, and prints their sizes, never their text.
      */
     record HarnessReviewPrepared(String reviewId, long prId, String commit, int round, ReviewRunBinding.Kind kind,
-                                 HarnessReviewInputs inputs) implements IntegrationEvent {
+                                 HarnessReviewInputs inputs, HarnessAgentEntry entry) implements IntegrationEvent {
         public HarnessReviewPrepared {
             java.util.Objects.requireNonNull(inputs, "A prepared harness review carries its inputs");
+        }
+
+        /** Today's single run: no agent entry. */
+        public HarnessReviewPrepared(String reviewId, long prId, String commit, int round, ReviewRunBinding.Kind kind,
+                                     HarnessReviewInputs inputs) {
+            this(reviewId, prId, commit, round, kind, inputs, null);
+        }
+
+        /**
+         * The same inputs for one agent entry (review agents, increment 3), its {@code paths} filled; every other
+         * component carried through (the wither rule).
+         */
+        public HarnessReviewPrepared withEntry(HarnessAgentEntry replacement) {
+            return new HarnessReviewPrepared(reviewId, prId, commit, round, kind, inputs, replacement);
         }
     }
 
@@ -635,7 +684,23 @@ public sealed interface IntegrationEvent {
      * {@link ReviewFailed}'s rather than nesting one, so the contract snapshot sees every component.
      */
     record HarnessReviewFailed(String reviewId, String commit, int round, String phase, String error,
-                               boolean retryable, boolean credentialRejected) implements IntegrationEvent {
+                               boolean retryable, boolean credentialRejected, HarnessAgentEntry entry)
+            implements IntegrationEvent {
+
+        /** Today's single run: no agent entry. */
+        public HarnessReviewFailed(String reviewId, String commit, int round, String phase, String error,
+                                   boolean retryable, boolean credentialRejected) {
+            this(reviewId, commit, round, phase, error, retryable, credentialRejected, null);
+        }
+
+        /**
+         * The same failure of one agent entry (review agents, increment 3); every other component carried through
+         * (the wither rule).
+         */
+        public HarnessReviewFailed withEntry(HarnessAgentEntry replacement) {
+            return new HarnessReviewFailed(reviewId, commit, round, phase, error, retryable, credentialRejected,
+                    replacement);
+        }
 
         /** The API path's failure, applied the same way once the round is known to be current; attempt 1. */
         public ReviewFailed toReviewFailed() {
