@@ -26,7 +26,7 @@ public final class AgentPathspec {
         }
         StringBuilder pathspec = new StringBuilder(" --");
         for (String glob : globs) {
-            if (glob == null) {
+            if (glob == null || !SAFE.matcher(glob).matches()) {
                 return Optional.empty();
             }
             pathspec.append(" ':(glob)").append(glob).append('\'');
