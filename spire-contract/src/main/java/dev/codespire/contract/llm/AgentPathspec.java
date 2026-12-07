@@ -68,7 +68,7 @@ public final class AgentPathspec {
         if (segment.equals("**")) {
             return true;
         }
-        return !segment.isEmpty() && !segment.contains("**") && !segment.equals(".") && !segment.equals("..");
+        return !segment.isEmpty() && !segment.equals(".") && !segment.equals("..");
     }
 
     /** As {@code RuleFileHeader.normalize}: trimmed, backslashes to slashes, no leading {@code ./} or {@code /}. */
