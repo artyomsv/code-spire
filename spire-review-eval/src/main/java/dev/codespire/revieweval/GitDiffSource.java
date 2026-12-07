@@ -21,10 +21,10 @@ import java.util.stream.Stream;
 
 /**
  * One replayed head as the review worker's forge reads would see it, answered from git: the pull request's diff at
- * that head (three dots from the base, as a forge's pull request diff is), and the rule and agent files of the target
- * branch as of the set's base commit, the same tree the harness replay reads its rules from. Agent files from
- * {@code agentsDir}, when one is given, are added to {@code .codespire.d/} (replacing one of the same name), so a run
- * can measure agents the set's base commit does not hold.
+ * that head (from its merge base with the base, as a forge's pull request diff is), and the rule and agent files of
+ * the target branch as of the set's base commit, the same tree the harness replay reads its rules from. Agent files
+ * from {@code agentsDir}, when one is given, are added to {@code .codespire.d/} (replacing one of the same name), so a
+ * run can measure agents the set's base commit does not hold.
  */
 final class GitDiffSource implements DiffSource {
 
@@ -61,9 +61,7 @@ final class GitDiffSource implements DiffSource {
 
     @Override
     public Diff fetchDiff(RepoRef repo, long prId, String commit) {
-        String text = git.run(List.of("diff", "--no-color", "--no-ext-diff", "--no-textconv", "--find-renames",
-                "--src-prefix=a/", "--dst-prefix=b/", basis.base() + "..." + commit));
-        return new Diff(commit, UnifiedDiffParser.parse(text), false);
+        return new Diff(commit, UnifiedDiffParser.parse(git.diff(basis.base(), commit)), false);
     }
 
     /** The file at the base commit, an added agent file first; null when absent, as a forge's 404 reads. */
@@ -72,17 +70,24 @@ final class GitDiffSource implements DiffSource {
         if (addedAgents.containsKey(path)) {
             return addedAgents.get(path);
         }
-        String entry = git.run(List.of("ls-tree", "-z", basis.base(), "--", path));
-        if (!entry.contains(" blob ")) {
+        String blobId = blobIdOf(git.entry(basis.base(), path));
+        return blobId == null ? null : git.blob(blobId);
+    }
+
+    /** The blob id in one {@code ls-tree -z} entry ({@code <mode> blob <id>\t<path>}); null for none or a non-blob. */
+    static String blobIdOf(String entry) {
+        int tab = entry.indexOf('\t');
+        if (tab < 0) {
             return null;
         }
-        return git.run(List.of("cat-file", "blob", basis.base() + ":" + path));
+        String[] parts = entry.substring(0, tab).split(" ");
+        return parts.length == 3 && "blob".equals(parts[1]) ? parts[2] : null;
     }
 
     /** The files directly in {@code folder} at the base commit, with the added agent files. */
     @Override
     public List<String> listFilesOnBranch(RepoRef repo, String branch, String folder) {
-        String listing = git.run(List.of("ls-tree", "-z", "--name-only", basis.base(), "--", folder + "/"));
+        String listing = git.names(basis.base(), folder + "/");
         List<String> files = new ArrayList<>(Arrays.stream(listing.split("\0")).filter(name -> !name.isEmpty())
                 .toList());
         if ((folder + "/").equals(FOLDER_PREFIX)) {
