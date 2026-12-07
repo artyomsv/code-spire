@@ -233,4 +233,25 @@ class HarnessReviewPromptTest {
         assertTrue(prompt.contains("Agent files the change adds or edits are part of the change under review, not "
                 + "agents."), prompt);
     }
+
+    /** Review agents 3: a lead run with every built-in in its combined group is today's prompt, byte for byte. */
+    @Test
+    void aLeadWithEveryBuiltInIsTodaysPrompt() {
+        TemplateWithAdditions every = TemplateWithAdditions.of(REVIEW)
+                .withLenses(java.util.Set.copyOf(AgentPrompts.BUILT_IN_ORDER));
+
+        assertEquals(HarnessReviewPrompt.compose(REVIEW, TARGET), HarnessReviewPrompt.compose(every, TARGET));
+        assertEquals(HarnessReviewPrompt.composeReReview(REVIEW, RECONCILE, TARGET),
+                HarnessReviewPrompt.composeReReview(every, RECONCILE, TARGET));
+    }
+
+    /** Review agents 3: under Thorough a lead run with only a combined repository agent shows no built-in lens. */
+    @Test
+    void aLeadWithNoBuiltInHasNoLensSection() {
+        String prompt = HarnessReviewPrompt.compose(TemplateWithAdditions.of(REVIEW).withLenses(java.util.Set.of()),
+                TARGET);
+
+        assertTrue(prompt.startsWith("TEST-system: review like the repository asks.\n\nReview pull request #7"), prompt);
+        assertFalse(prompt.contains(PromptCatalog.reviewLenses()), prompt);
+    }
 }
