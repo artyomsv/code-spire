@@ -73,7 +73,7 @@ public final class AgentPathspec {
 
     /** As {@code RuleFileHeader.normalize}: trimmed, backslashes to slashes, no leading {@code ./} or {@code /}. */
     private static String normalize(String glob) {
-        String g = glob.strip().replace('\', '/');
+        String g = glob.strip().replace('\\', '/');
         while (g.startsWith("./") || g.startsWith("/")) {
             g = g.substring(g.startsWith("./") ? 2 : 1);
         }
