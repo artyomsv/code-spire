@@ -84,7 +84,7 @@ public final class HarnessEntryInputs {
         List<HarnessReviewInputs.InputFile> files = new ArrayList<>();
         files.add(HarnessReviewInputFiles.contextFile(review.pr(), review.context()));
         if (prior != null) {
-            files.add(HarnessReviewInputFiles.reportedFindingsFile(prior.numbered()));
+            files.add(HarnessReviewInputFiles.priorFindingsFile(prior));
         }
         files.addAll(rules.files());
         if (agent == null) {

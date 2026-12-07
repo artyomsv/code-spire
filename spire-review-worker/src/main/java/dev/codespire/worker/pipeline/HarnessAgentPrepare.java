@@ -53,7 +53,7 @@ final class HarnessAgentPrepare {
         worker.results.emit(new AgentsPlanned(command.reviewId(), command.prId(), command.commit(), command.round(),
                 plan.separate(), plan.hasLead(command.kind()), List.of(), null, command.contextRef(), agents)
                 .withHarness());
-        return true;
+        return false;
     }
 
     /** Writes one entry's inputs; an entry the plan does not hold fails with {@link HarnessEntryInputs#NOT_PLANNED}. */
