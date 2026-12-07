@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * A harness review's repository rule files as {@code /inputs/rules-<name>.md} (review quality increments 4a and 4b),
@@ -72,6 +73,26 @@ public final class HarnessRuleInputs {
      */
     public static Rules rules(List<ContextItem> context) {
         Budget budget = new Budget(new ArrayList<>(RuleSelection.byFile(context, 0).notes()));
+        List<String> sent = ruleFiles(context, budget);
+        AgentSelection agents = AgentSelection.of(agentFiles(context, budget, name -> true));
+        budget.notes.addAll(agents.notes());
+        return new Rules(budget.files, budget.notes, RuleSelection.blockingAmong(context, sent), agents.blocking());
+    }
+
+    /**
+     * One harness agent run's rule files (review agents, increment 3): every rule file, as {@link #rules} writes them,
+     * and only the repository agents in {@code keptAgents}. The agents' own notes are left out: they speak of one
+     * combined run, and the merged review's "Agents" note names each agent instead.
+     */
+    public static Rules forEntry(List<ContextItem> context, Set<String> keptAgents) {
+        Budget budget = new Budget(new ArrayList<>(RuleSelection.byFile(context, 0).notes()));
+        List<String> sent = ruleFiles(context, budget);
+        AgentSelection agents = AgentSelection.of(agentFiles(context, budget, keptAgents::contains));
+        return new Rules(budget.files, budget.notes, RuleSelection.blockingAmong(context, sent), agents.blocking());
+    }
+
+    /** Writes each rule file that fits; the names of those written. */
+    private static List<String> ruleFiles(List<ContextItem> context, Budget budget) {
         List<String> sent = new ArrayList<>();
         for (ContextItem item : context) {
             if (ContextItem.RULE.equals(item.kind())
@@ -79,17 +100,20 @@ public final class HarnessRuleInputs {
                 sent.add(item.title());
             }
         }
+        return sent;
+    }
+
+    /** Writes each valid repository agent {@code kept} names that fits, after the rules; the items written. */
+    private static List<ContextItem> agentFiles(List<ContextItem> context, Budget budget, Predicate<String> kept) {
         List<ContextItem> sentAgents = new ArrayList<>();
         for (ContextItem item : context) {
             RepoAgent agent = ContextItem.AGENT.equals(item.kind()) ? RepoAgent.parse(item.title(), item.body()) : null;
-            if (agent != null && agent.malformed() == null && budget.add(item.title(),
+            if (agent != null && agent.malformed() == null && kept.test(agent.name()) && budget.add(item.title(),
                     agentFileName(agent.name(), budget.taken), agentText(agent))) {
                 sentAgents.add(item);
             }
         }
-        AgentSelection agents = AgentSelection.of(sentAgents);
-        budget.notes.addAll(agents.notes());
-        return new Rules(budget.files, budget.notes, RuleSelection.blockingAmong(context, sent), agents.blocking());
+        return sentAgents;
     }
 
     /** An agent's input file: its locked lead, then its instructions with fence sentinels neutralized. */
