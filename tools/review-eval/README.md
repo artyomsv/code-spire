@@ -68,6 +68,66 @@ node tools/review-eval/score.mjs --tag baseline
   replay first (`validateMatches`): an index outside the findings, an issue not raised on that head, or a
   repeated rejection stops the pull request's score with the file's problem named.
 
+## API replay
+
+The harness replay above measures a review run on a harness. The API replay measures the product's API path at a
+review depth (review agents 2c): `spire-review-eval` runs the review worker's own classes on every head, so the
+prompt, the agent plan (`AgentPlan.forApi`), the parallel agent calls, the caps, the merge (`FindingMerge`), the 7a
+rule and the 7c verify call are the product's, not copies. It runs only as the manual GitHub Actions job
+`.github/workflows/review-eval-api.yml`, never on a developer's machine, because it spends real API money.
+
+**Once:** add the repository secret `REVIEW_EVAL_API_KEY` (Settings -> Secrets and variables -> Actions), the API
+key of the provider the replay calls. Only the replay step reads it. **Dispatching the workflow sends
+`REVIEW_EVAL_API_KEY` to the `base-url` you enter**, so enter only the provider's own endpoint: the job refuses a URL
+that is not https (plain http only to `localhost`), or that carries user info, a query or a fragment.
+
+**Start a run:** Actions -> `review-eval-api` -> Run workflow, or
+
+```bash
+gh workflow run review-eval-api.yml --ref <branch> -f tag=api-thorough -f depth=thorough \
+  -f provider-type=openai -f base-url=https://api.openai.com/v1 -f model=<the review model> \
+  -f spend-cap-usd=40.00 -f verify=true -f prs="458 485 486"
+```
+
+- `model` must be in `ai-catalog/v1/catalog.yaml`: its prices are the spend cap's. Before each batch of calls (one
+  review call, all agent calls of one head, or one verify call) the job estimates the batch's most expensive case
+  (each prompt's input bound at the dearer of the input and cache-write rates, plus the whole output cap at the
+  dearer of the output and reasoning rates) and stops when that would take the spend past `spend-cap-usd` (default
+  $40.00). The input bound is proven, not estimated: every token covers at least one byte, so it is the UTF-8 bytes
+  of the messages plus 16 tokens per message and 16 per request for framing. A failed call counts its estimate as
+  spent; a call whose cost cannot be priced stops every later one. The job summary
+  says how much was spent and why it stopped.
+- **Long-context tiers are refused.** The catalog prices only the short-context rates (`ai-catalog/PRICES-REVIEW.md`,
+  "Long-context tiers are not modelled"), so the replay keeps every call under the tiers it names: above 272,000
+  input tokens on every OpenAI model, above 100,000 on Claude Haiku 5.5 (`PriceTiers`). On those models the window
+  the product sizes a review to is 3/10 of the tier, so a large diff is clipped sooner than the product would clip
+  it; a prompt whose input bound still crosses the tier fails its head before the call; a call whose reported input
+  crosses it is recorded with the note `unpriced long-context tier` and no cost, and stops the run.
+- `provider-type` and `base-url` are a provider's type and base URL as Settings -> LLM takes them (`openai` for
+  OpenAI or any OpenAI-compatible endpoint, `anthropic`, `gemini`).
+- `prs` limits the run to some pull requests; empty replays the whole set. A head whose file is already in
+  `runs/<tag>/` of the checked-out branch is skipped, so a stopped run resumes when its files are committed.
+- `agents-dir` (optional) is a folder in the repository whose `.md` agent files are added to `.codespire.d/` as of
+  the base. The set's bases hold no agent file, so without one Standard plans the same single call as Economy.
+- Each head is a first review: the pull request's title and body, the diff from its base (three dots, as a forge's
+  pull request diff), and the rule and agent files of `.codespire` and `.codespire.d/` at the set's base, selected
+  for the changed paths as the review worker selects them. No linked issue, document, code context or CI state is
+  gathered, as in the harness replay.
+
+**Score it:** download the artifact `review-eval-api-<tag>-<run id>` into `runs/<tag>/`, then match and score as
+above:
+
+```bash
+gh run download <run id> -n review-eval-api-<tag>-<run id> -D tools/review-eval/runs/<tag>
+node tools/review-eval/score.mjs --tag <tag>
+```
+
+Each file has the shape `score.mjs` reads (`summary`, `findings` with `path`, `line`, `severity`, `message`), plus
+`replay`: the depth, the model, each paid call's tokens by type and its cost in millicents, the head's cost, and what
+the product's steps dropped (`unprovenDropped`, `verifyDropped`, `failedAgents`). A head whose answer could not be
+read writes no file and stays pending. The cost per review at a depth is the mean of `replay.costMillicents` over the
+heads of a tag.
+
 ## The set today
 
 12 merged pull requests from #456 on with at least one fixed finding (collected 2026-12-03). The issues were

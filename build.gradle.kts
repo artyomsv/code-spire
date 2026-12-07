@@ -271,6 +271,9 @@ val serviceTestModules = listOf(
     "spire-gateway",
     "spire-orchestrator",
     "spire-review-worker",
+    // Its tests boot nothing, but it compiles against spire-review-worker, which only this tier builds: in testFast it
+    // would add the worker's whole compile to the fast job. Runs in testServicesRest, beside the worker.
+    "spire-review-eval",
 )
 
 /**

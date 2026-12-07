@@ -47,3 +47,5 @@ include("spire-orchestrator")
 
 include("spire-e2e")
 include("spire-agent-image")
+// The API replay of tools/review-eval (review agents 2c): run by a manual CI job, never a shipped service.
+include("spire-review-eval")

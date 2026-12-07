@@ -40,6 +40,7 @@ COPY spire-llm-catalog/build.gradle.kts spire-llm-catalog/
 COPY spire-model-proxy/build.gradle.kts spire-model-proxy/
 COPY spire-orchestrator/build.gradle.kts spire-orchestrator/
 COPY spire-publisher/build.gradle.kts spire-publisher/
+COPY spire-review-eval/build.gradle.kts spire-review-eval/
 COPY spire-review-worker/build.gradle.kts spire-review-worker/
 COPY spire-run-worker/build.gradle.kts spire-run-worker/
 COPY spire-runtime/build.gradle.kts spire-runtime/

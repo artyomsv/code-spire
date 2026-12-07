@@ -1,0 +1,137 @@
+# The API replay of the review evaluation (review agents 2c): every head of tools/review-eval/set reviewed by the
+# product's own API path (spire-review-eval) at one depth, on the product's review model, under a spend cap. It is
+# started by hand only, because it spends real API money: Actions -> review-eval-api -> Run workflow.
+#
+# The key is the repository secret REVIEW_EVAL_API_KEY. Only the replay step sees it, as an environment variable of a
+# plain JVM (the build runs in the step before, without it); nothing prints it. Every input reaches a script through
+# env, never through ${{ }} inside a run line, so no input is ever read by a shell as code.
+#
+# The result is the artifact review-eval-api-<tag>-<run id>: unzip it into tools/review-eval/runs/<tag>/, then match
+# and score as tools/review-eval/README.md says ("API replay").
+name: review-eval-api
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Folder under tools/review-eval/runs/ (letters, digits, . _ -), e.g. api-thorough
+        required: true
+        type: string
+      depth:
+        description: Review depth
+        required: true
+        type: choice
+        options: [economy, standard, thorough]
+        default: economy
+      provider-type:
+        description: LLM provider type, as a provider's type in Settings -> LLM (openai, anthropic or gemini)
+        required: true
+        type: string
+      base-url:
+        description: The provider's API base URL, e.g. https://api.openai.com/v1 or an OpenAI-compatible endpoint
+        required: true
+        type: string
+      model:
+        description: The review model; it must be in ai-catalog/v1/catalog.yaml, which prices the spend cap
+        required: true
+        type: string
+      spend-cap-usd:
+        description: Spend cap in US dollars; no call starts whose catalog estimate would pass it
+        required: true
+        type: string
+        default: '40.00'
+      verify:
+        description: Run the 7c verify call after each review
+        required: true
+        type: boolean
+        default: true
+      prs:
+        description: Pull requests to replay, separated by spaces or commas; empty replays the whole set
+        required: false
+        type: string
+        default: ''
+      agents-dir:
+        description: Optional folder in this repository whose .md agent files are added to .codespire.d/
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: review-eval-api-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  replay:
+    name: API replay
+    runs-on: ubuntu-latest
+    # 59 heads at Thorough are five calls each plus a verify; split a long run with "prs".
+    timeout-minutes: 350
+    steps:
+      # The tag names a folder and the artifact; refused here, before anything else, if it could name a path.
+      - name: Check the tag
+        id: tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if ! printf '%s' "$TAG" | grep -Eqx '[A-Za-z0-9][A-Za-z0-9._-]{0,63}'; then
+            echo "::error::tag must be letters, digits, '.', '_' or '-', starting with a letter or digit"
+            exit 1
+          fi
+      # Full history: each head is diffed against its pull request's base. No credential is kept in the checkout.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Build the replay
+        run: ./gradlew :spire-review-eval:installDist --no-daemon --console=plain
+      # The title and body of each pull request, the only pull request text a replayed review reads.
+      - name: Read the pull requests' titles and bodies
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRS: ${{ inputs.prs }}
+        run: |
+          set -euo pipefail
+          set -f
+          mkdir -p "$RUNNER_TEMP/review-eval-prs"
+          list=$(printf '%s' "$PRS" | tr ',' ' ')
+          if [ -z "$(printf '%s' "$list" | tr -d ' ')" ]; then
+            list=$(ls tools/review-eval/set | sed -n 's/^\([0-9][0-9]*\)\.json$/\1/p')
+          fi
+          for pr in $list; do
+            case "$pr" in
+              *[!0-9]*) echo "::error::not a pull request number: $pr"; exit 1 ;;
+            esac
+            gh pr view "$pr" --repo "$GITHUB_REPOSITORY" --json title,body > "$RUNNER_TEMP/review-eval-prs/$pr.json"
+          done
+      - name: Replay the set on the API
+        env:
+          REVIEW_EVAL_TAG: ${{ inputs.tag }}
+          REVIEW_EVAL_DEPTH: ${{ inputs.depth }}
+          REVIEW_EVAL_PROVIDER_TYPE: ${{ inputs.provider-type }}
+          REVIEW_EVAL_BASE_URL: ${{ inputs.base-url }}
+          REVIEW_EVAL_MODEL: ${{ inputs.model }}
+          REVIEW_EVAL_SPEND_CAP_USD: ${{ inputs.spend-cap-usd }}
+          REVIEW_EVAL_VERIFY: ${{ inputs.verify }}
+          REVIEW_EVAL_PRS: ${{ inputs.prs }}
+          REVIEW_EVAL_AGENTS_DIR: ${{ inputs.agents-dir }}
+          REVIEW_EVAL_PR_DIR: ${{ runner.temp }}/review-eval-prs
+          REVIEW_EVAL_API_KEY: ${{ secrets.REVIEW_EVAL_API_KEY }}
+        run: spire-review-eval/build/install/spire-review-eval/bin/spire-review-eval
+      # Kept on a failure or a spend-cap stop too: every head written so far was paid for.
+      - name: Keep the replay files
+        if: always() && steps.tag.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: review-eval-api-${{ inputs.tag }}-${{ github.run_id }}
+          path: tools/review-eval/runs/${{ inputs.tag }}/
+          if-no-files-found: warn
+          retention-days: 30
