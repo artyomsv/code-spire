@@ -21,7 +21,8 @@ import java.util.Map;
  * what the lead's reconcile cut, then applies the 7a scenario rule, the anchor-collision drop and the scope bound once
  * on the merged list, as the review call does on its own answer. It makes no paid call and takes no claim, so a
  * {@code MergeFindings} sent again recomputes the same result. An answer that cannot be read is a failed agent; when
- * none can, the event says nothing finished and the orchestrator fails the review.
+ * none can, the event says nothing finished and the orchestrator fails the review. A harness review's merge (review
+ * agents, increment 3) reads its runs' answers under the harness keys, stored in the same format.
  */
 @ApplicationScoped
 public class MergeWorker {
@@ -52,7 +53,8 @@ public class MergeWorker {
         Map<String, String> stored = idempotency.postedFor(command.reviewId(), command.commit());
         Read read = read(command, stored);
         ReviewResult merged = ReviewClipping.withReconcile(FindingMerge.merge(read.answers(), read.failed()),
-                reconcileOf(stored.get(ReconcileCall.RECONCILE_KEY)));
+                // A harness review has no reconcile call of its own: its lead run judged the prior findings.
+                command.harness() ? null : reconcileOf(stored.get(ReconcileCall.RECONCILE_KEY)));
         ReviewResult proven = UnprovenFindings.dropped(merged);
         ReviewResult placed = command.verdicts().isEmpty() ? proven
                 : ReconcileSteps.dropAnchorCollisions(proven, command.verdicts());
@@ -69,7 +71,8 @@ public class MergeWorker {
         List<String> answered = new ArrayList<>();
         List<FailedAgent> failed = new ArrayList<>(command.failed());
         for (String entry : command.answered()) {
-            String key = AgentReviewWorker.keyOf(entry, command.run());
+            String key = command.harness() ? HarnessAgentClaims.keyOf(entry, command.run())
+                    : AgentReviewWorker.keyOf(entry, command.run());
             ReviewResult answer = agentReviews.read(stored.get(key),
                     AgentReviewWorker.aad(command.reviewId(), command.commit(), key));
             String agent = entry == null || entry.isEmpty() ? null : entry;
