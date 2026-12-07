@@ -71,10 +71,13 @@ class ModelPriceTest {
         long input = TokenBudget.estimateTokens(prompt.system()) + TokenBudget.estimateTokens(prompt.user())
                 + TokenBudget.estimateTokens(prompt.tail());
 
-        long expected = Math.ceilDiv(input * CACHE_WRITE + 1_000L * OUTPUT, 1_000_000L);
+        long perPrompt = input * CACHE_WRITE + 1_000L * OUTPUT;
 
-        assertEquals(expected, price.estimate(List.of(prompt), 1_000));
-        assertEquals(2 * expected, price.estimate(List.of(prompt, prompt), 1_000), "each prompt is counted");
+        assertEquals(Math.ceilDiv(perPrompt, 1_000_000L), price.estimate(List.of(prompt), 1_000),
+                "input tokens " + input);
+        // Each prompt is counted, and the batch is rounded up once, not once per prompt.
+        assertEquals(Math.ceilDiv(2 * perPrompt, 1_000_000L), price.estimate(List.of(prompt, prompt), 1_000),
+                "input tokens " + input);
     }
 
     @Test
