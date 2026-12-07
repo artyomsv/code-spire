@@ -130,8 +130,13 @@ You review database migrations. Check the locks taken on large tables, a rollbac
   line are one only when they share a category or a rule), checked by the one verify call, and posted as one
   review. "When an agent fails" picks what happens when one does not finish: **Post what finished** (default; the
   summary names it and the review never approves) or **Fail the review** (nothing is posted). A review where no
-  agent finished always fails. On a harness every agent stays in the one run until separate harness runs are built
-  (increment 3), and the summary says so when more was asked.
+  agent finished always fails. On a harness every agent stays in the one run until separate harness runs are live
+  (increment 3b), and the summary says so when more was asked. **On a harness (takes effect with increment 3b):** the
+  same table holds; each agent that runs alone is its own read-only review run on the review lane, one after another,
+  reading only its own lens or agent file and, for an agent with `paths`, the diff of its matching files (the paths
+  become a git pathspec; a glob with a space, a quote or another unusual character widens that agent to the whole
+  change, and the summary says so). Every agent run reads every rule file. On a re-review one lead run judges the
+  prior findings first; the agents only report new ones.
 - **Limits.** At most 4 repository agents run in one review by default, in name order; Settings →
   General → "Max repository agents per review" sets 0 to 16 (the four built-in lenses are not
   counted, and 0 runs none). The worker reads at most 16 agent files. Agents over the limit are named
