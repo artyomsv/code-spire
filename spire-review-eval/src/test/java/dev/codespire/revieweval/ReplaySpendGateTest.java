@@ -12,6 +12,8 @@ import dev.codespire.contract.scm.Diff;
 import dev.codespire.contract.scm.PullRequest;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.diff.TokenBudget;
+import dev.codespire.diff.UnifiedDiffParser;
+import dev.codespire.llm.DiffBudget;
 import dev.codespire.llm.ReviewPromptBuilder;
 import dev.codespire.llmcatalog.CatalogModel;
 import dev.codespire.llmcatalog.CatalogPricing;
@@ -95,6 +97,35 @@ class ReplaySpendGateTest {
         assertThrows(SpendCap.Reached.class, () -> pipeline(provider, cap).review(head()));
 
         assertEquals(0, provider.calls.get(), "refused before the call was sent");
+    }
+
+    @Test
+    void refusesAPromptAboveAnUnpricedTierBeforeItIsSent() {
+        StringBuilder diff = new StringBuilder("diff --git a/TEST.txt b/TEST.txt\n--- a/TEST.txt\n+++ b/TEST.txt\n")
+                .append("@@ -0,0 +1,4000 @@\n");
+        for (int i = 0; i < 4_000; i++) {
+            diff.append("+TEST line ").append(i).append(" of a large added file\n");
+        }
+        PullRequest pr = head().pr();
+        ApiReplayPipeline.Head large = new ApiReplayPipeline.Head(pr,
+                new Diff(HEAD, UnifiedDiffParser.parse(diff.toString()), false), List.of());
+        // A window the product would fill: without the replay's cap the whole diff goes in.
+        WorkerLlmProvider.LlmClient client = new WorkerLlmProvider.LlmClient(new CountingProvider(), PARAMS,
+                new DiffBudget.Limits(1_000_000, null));
+        CountingProvider provider = (CountingProvider) client.provider();
+        ApiReplayPipeline pipeline = new ApiReplayPipeline(new ApiReplayPipeline.Setup(client, ReviewDepth.ECONOMY,
+                false), new MeteredCalls(new SpendCap(100_000_000), tieredPrice()));
+
+        assertThrows(ModelPrice.UnpricedTier.class, () -> pipeline.review(large));
+
+        assertEquals(0, provider.calls.get(), "refused before the call was sent");
+    }
+
+    /** Test rates on the one model the price review records with a 100,000-token tier the catalog does not hold. */
+    private static ModelPrice tieredPrice() {
+        return ModelPrice.of(new CatalogModel("claude-haiku-5-5", "anthropic", "TEST model", List.of(), null, null,
+                null, null, null, new CatalogPricing(1_000_000L, 1_000_000L, null, null, null, null, List.of(), null,
+                null)));
     }
 
     @Test

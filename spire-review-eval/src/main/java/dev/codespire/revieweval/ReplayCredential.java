@@ -19,12 +19,31 @@ final class ReplayCredential {
     /** {@code LlmProviderRows.DEFAULT_TEMPERATURE}: a provider saved without a temperature. */
     static final double DEFAULT_TEMPERATURE = 0.2;
 
+    /** The share of an unpriced tier, in tenths, the product may size its input to (see {@link #maxInputTokens}). */
+    static final long TIER_SHARE_TENTHS = 3;
+
     private ReplayCredential() {
     }
 
     static LlmCredential of(EvalOptions.Endpoint endpoint, CatalogModel entry, String apiKey) {
         return new LlmCredential(endpoint.type(), endpoint.baseUrl(), apiKey, endpoint.model(), DEFAULT_TEMPERATURE,
-                null, profile(entry.api()), maxInputTokens(entry.contextWindow()), null);
+                null, profile(entry.api()), maxInputTokens(entry), null);
+    }
+
+    /**
+     * The input the product may size a review to: the model's window less the output cap, and on a model with an
+     * unpriced long-context tier ({@link PriceTiers}) at most {@link #TIER_SHARE_TENTHS} tenths of the tier. The
+     * product clips its prompt to 75% of this in {@code chars / 3.2} tokens, so an ASCII prompt is then at most 72% of
+     * the tier in UTF-8 bytes, under the replay's proven bound; denser text may still be refused before its call.
+     */
+    static Integer maxInputTokens(CatalogModel entry) {
+        Integer window = maxInputTokens(entry.contextWindow());
+        Long tier = PriceTiers.inputLimitOf(entry);
+        if (tier == null) {
+            return window;
+        }
+        int capped = (int) (tier * TIER_SHARE_TENTHS / 10);
+        return window == null ? capped : Math.min(window, capped);
     }
 
     /** {@code CatalogEntries.profile}: the catalog's dialect, or the classic one when it names none. */

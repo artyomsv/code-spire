@@ -20,8 +20,18 @@ import java.util.concurrent.CompletionStage;
  */
 final class MeteredCalls implements ApiReplayPipeline.Meter {
 
-    /** One paid call: its name, its usage (null when it failed) and its cost (null when it cannot be priced). */
-    record CallRecord(String call, ModelUsage usage, Long costMillicents, boolean failed) {
+    /** The note on a call whose reported input passed an unpriced long-context tier ({@link PriceTiers}). */
+    static final String UNPRICED_TIER = "unpriced long-context tier";
+
+    /**
+     * One paid call: its name, its usage (null when it failed), its cost (null when it cannot be priced) and why its
+     * cost is missing, when the reason is known.
+     */
+    record CallRecord(String call, ModelUsage usage, Long costMillicents, boolean failed, String note) {
+
+        CallRecord(String call, ModelUsage usage, Long costMillicents, boolean failed) {
+            this(call, usage, costMillicents, failed, null);
+        }
     }
 
     private final SpendCap cap;
@@ -35,6 +45,7 @@ final class MeteredCalls implements ApiReplayPipeline.Meter {
 
     @Override
     public void admit(List<Prompt> prompts, ModelParams params) {
+        prompts.forEach(price::checkTier);
         cap.admit(price.estimate(prompts, outputCap(params)));
     }
 
@@ -88,7 +99,8 @@ final class MeteredCalls implements ApiReplayPipeline.Meter {
                 return CompletableFuture.failedFuture(cause);
             }
             ModelUsage usage = completion.usage();
-            keep(new CallRecord(call, usage, price.cost(usage), false));
+            // Past an unpriced tier the cost is null, which stops every later call (SpendCap).
+            keep(new CallRecord(call, usage, price.cost(usage), false, price.overTier(usage) ? UNPRICED_TIER : null));
             return CompletableFuture.completedFuture(completion);
         }
     }

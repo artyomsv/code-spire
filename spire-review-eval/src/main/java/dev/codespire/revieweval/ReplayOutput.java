@@ -94,6 +94,7 @@ final class ReplayOutput {
         }
         out.put("tokens", tokens);
         out.put("costMillicents", record.costMillicents());
+        putIfPresent(out, "note", record.note());
         return out;
     }
 

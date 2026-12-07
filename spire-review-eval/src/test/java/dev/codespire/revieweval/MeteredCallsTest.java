@@ -15,6 +15,7 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -27,6 +28,36 @@ class MeteredCallsTest {
     private static ModelPrice price() {
         return ModelPrice.of(new CatalogModel("TEST-model", "openai", "TEST model", List.of(), null, null, null, null,
                 null, new CatalogPricing(1_000_000L, 2_000_000L, null, null, null, null, List.of(), null, null)));
+    }
+
+    /** Test rates on the one model the price review records with a 100,000-token tier the catalog does not hold. */
+    private static ModelPrice tieredPrice() {
+        return ModelPrice.of(new CatalogModel("claude-haiku-5-5", "anthropic", "TEST model", List.of(), null, null,
+                null, null, null, new CatalogPricing(1_000_000L, 2_000_000L, null, null, null, null, List.of(), null,
+                null)));
+    }
+
+    @Test
+    void refusesAPromptWhoseInputBoundCrossesAnUnpricedTier() {
+        MeteredCalls meter = new MeteredCalls(new SpendCap(100_000_000), tieredPrice());
+        Prompt large = new Prompt("TEST system", "x".repeat(100_000));
+
+        assertThrows(ModelPrice.UnpricedTier.class, () -> meter.admit(List.of(large), PARAMS));
+        meter.admit(List.of(PROMPT), PARAMS);
+    }
+
+    @Test
+    void stopsTheRunWhenAReportedInputCrossesAnUnpricedTier() {
+        SpendCap cap = new SpendCap(100_000_000);
+        MeteredCalls meter = new MeteredCalls(cap, tieredPrice());
+
+        meter.named("combined", new FakeProvider(ModelUsage.of("TEST-model", 100_001, 10))).complete(PROMPT, PARAMS)
+                .toCompletableFuture().join();
+
+        MeteredCalls.CallRecord call = meter.drain().getFirst();
+        assertNull(call.costMillicents());
+        assertEquals(MeteredCalls.UNPRICED_TIER, call.note());
+        assertThrows(SpendCap.Reached.class, () -> meter.admit(List.of(PROMPT), PARAMS));
     }
 
     /** A provider that answers with a fixed usage, or fails as a refused request does. */

@@ -97,6 +97,12 @@ gh workflow run review-eval-api.yml --ref <branch> -f tag=api-thorough -f depth=
   of the messages plus 16 tokens per message and 16 per request for framing. A failed call counts its estimate as
   spent; a call whose cost cannot be priced stops every later one. The job summary
   says how much was spent and why it stopped.
+- **Long-context tiers are refused.** The catalog prices only the short-context rates (`ai-catalog/PRICES-REVIEW.md`,
+  "Long-context tiers are not modelled"), so the replay keeps every call under the tiers it names: above 272,000
+  input tokens on every OpenAI model, above 100,000 on Claude Haiku 5.5 (`PriceTiers`). On those models the window
+  the product sizes a review to is 3/10 of the tier, so a large diff is clipped sooner than the product would clip
+  it; a prompt whose input bound still crosses the tier fails its head before the call; a call whose reported input
+  crosses it is recorded with the note `unpriced long-context tier` and no cost, and stops the run.
 - `provider-type` and `base-url` are a provider's type and base URL as Settings -> LLM takes them (`openai` for
   OpenAI or any OpenAI-compatible endpoint, `anthropic`, `gemini`).
 - `prs` limits the run to some pull requests; empty replays the whole set. A head whose file is already in

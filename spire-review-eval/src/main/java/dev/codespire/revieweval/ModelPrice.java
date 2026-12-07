@@ -31,10 +31,21 @@ public final class ModelPrice {
     static final long FRAMING_PER_REQUEST = 16;
 
     private final Map<TokenType, Long> rates;
+    /** The most input tokens billed at these rates ({@link PriceTiers}); null when the model has no other tier. */
+    private final Long inputLimit;
 
-    ModelPrice(Map<TokenType, Long> rates) {
+    ModelPrice(Map<TokenType, Long> rates, Long inputLimit) {
         this.rates = new EnumMap<>(TokenType.class);
         this.rates.putAll(rates);
+        this.inputLimit = inputLimit;
+    }
+
+    /** Raised before a call whose input could pass an unpriced long-context tier; the call is not sent. */
+    public static final class UnpricedTier extends RuntimeException {
+
+        UnpricedTier(String message) {
+            super(message);
+        }
     }
 
     /** The catalog entry named {@code model} by its id or an alias. */
@@ -61,12 +72,31 @@ public final class ModelPrice {
             throw new IllegalArgumentException("Model " + entry.modelId() + " has no input or output price in the "
                     + "catalog, so its calls cannot be capped");
         }
-        return new ModelPrice(rates);
+        return new ModelPrice(rates, PriceTiers.inputLimitOf(entry));
     }
 
-    /** What one call cost, or null when its usage cannot be priced. */
+    /** Refuses a prompt whose proven input bound could pass the model's unpriced tier. */
+    public void checkTier(Prompt prompt) {
+        long bound = inputTokenBound(prompt);
+        if (inputLimit != null && bound > inputLimit) {
+            throw new UnpricedTier("a prompt of up to " + bound + " input tokens could pass the " + inputLimit
+                    + "-token long-context tier the catalog does not price");
+        }
+    }
+
+    /** True when a call's reported input passed the model's unpriced tier, so the catalog rates understate it. */
+    public boolean overTier(ModelUsage usage) {
+        if (usage == null || inputLimit == null) {
+            return false;
+        }
+        long input = (long) usage.tokensOf(TokenType.INPUT) + usage.tokensOf(TokenType.CACHED_INPUT)
+                + usage.tokensOf(TokenType.CACHE_WRITE);
+        return input > inputLimit;
+    }
+
+    /** What one call cost, or null when its usage cannot be priced, its input past an unpriced tier included. */
     public Long cost(ModelUsage usage) {
-        if (usage == null || !usage.reconciled()) {
+        if (usage == null || !usage.reconciled() || overTier(usage)) {
             return null;
         }
         long total = 0;
