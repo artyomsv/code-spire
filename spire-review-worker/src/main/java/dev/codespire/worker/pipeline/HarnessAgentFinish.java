@@ -83,7 +83,7 @@ final class HarnessAgentFinish {
         ReviewResult parsed = FindingsParser.parse(new Completion(command.answerText(), command.usage(), false))
                 .withVerifyDropped(FindingsParser.verifyDropped(command.answerText()));
         ReviewResult tagged = entry.leadEntry() ? parsed : parsed.withFindings(tagged(parsed, entry.agent()));
-        ReviewResult capped = UnprovenFindings.dropped(new HarnessRules(worker.idempotency).capped(command, tagged, facts.capAgents()));
+        ReviewResult capped = new HarnessRules(worker.idempotency).capped(command, tagged, facts.capAgents());
         ReviewResult kept = facts.judgeOnly() ? capped.withFindings(List.of()) : capped;
         if (facts.notes().isEmpty()) {
             return kept;
