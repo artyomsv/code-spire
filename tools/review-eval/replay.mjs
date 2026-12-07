@@ -3,6 +3,9 @@
 //          [--head <sha>] [--model gpt-6-astra] [--effort high] [--image ghcr.io/artyomsv/spire-agent-codex:0.1.4]
 // One replay per head in the set's "heads"; a head whose output already exists is skipped, so a stopped run resumes.
 // It spends seat or key usage, so it refuses to start without --yes-spend.
+// Per agent (review agents, increment 3): --agents security,correctness,rules,tests --max-runs <n> runs each head once
+// per agent with prompts/agents/<agent>.txt and writes <pr>-<head7>-<run>@<agent>.json; it refuses to start when more
+// than --max-runs runs are pending, so the operator agrees to a number of runs, not an open-ended job.
 //
 // What the agent can see: each head runs in its own repository holding only that head and its base (checkout.mjs),
 // mounted into a container of the product's own Codex agent image together with the inputs and a Codex home holding
@@ -15,6 +18,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { agentOutputName, parseAgents, runCountRefusal, tokensUsed } from './agents.mjs';
 import { restrictedCheckout } from './checkout.mjs';
 import {
   auditTranscript, containerArguments, egressProxyConfig, extractJson, fillPrompt, modelHosts, recordAnswer, ruleFileName,
@@ -157,12 +161,58 @@ function replayHead({ checkout, inputs, codexHome, egress, prompt, transcriptFil
 }
 
 const set = JSON.parse(readFileSync(join(HERE, 'set', `${pr}.json`), 'utf8'));
-const template = readFileSync(join(HERE, 'prompt.txt'), 'utf8').replaceAll('\r\n', '\n');
-const outputOf = (head) => join(HERE, 'runs', tag, `${pr}-${head.slice(0, SHORT_SHA)}-${run}.json`);
-const pending = set.heads.filter((head) => (!onlyHead || head.startsWith(onlyHead)) && !existsSync(outputOf(head)));
+// null: today's single run with prompt.txt; otherwise one run per agent with prompts/agents/<agent>.txt.
+const agents = argument('agents') === undefined ? null : parseAgents(argument('agents'));
+const runsOf = agents ?? [null];
+const templateOf = (agent) => readFileSync(join(HERE, ...(agent === null ? ['prompt.txt']
+  : ['prompts', 'agents', `${agent}.txt`])), 'utf8').replaceAll('\r\n', '\n');
+const outputOf = (head, agent = null) => join(HERE, 'runs', tag, agent === null
+  ? `${pr}-${head.slice(0, SHORT_SHA)}-${run}.json` : agentOutputName(pr, head, run, agent));
+const missingOf = (head) => runsOf.filter((agent) => !existsSync(outputOf(head, agent)));
+const pending = set.heads.filter((head) => (!onlyHead || head.startsWith(onlyHead)) && missingOf(head).length > 0);
+if (agents !== null) {
+  const refusal = runCountRefusal(pending.reduce((sum, head) => sum + missingOf(head).length, 0),
+    Number(argument('max-runs')));
+  if (refusal) throw new Error(refusal);
+}
 if (pending.length === 0) {
   console.log(`#${pr} run ${run}: nothing to replay.`);
   process.exit(0);
+}
+
+/**
+ * One run on one head: today's single run (agent null) or one agent's. Each run gets a fresh checkout, as each of the
+ * product's runs gets its own clone. A per-agent answer's findings are tagged with the agent in the tool, as the
+ * product tags them in code, and carry the tokens codex printed (null when it printed none). True when recorded.
+ */
+function replayOne({ source, inputs, codexHome, egress, head, agent }) {
+  const short = head.slice(0, SHORT_SHA);
+  const label = agent === null ? `run ${run}` : `run ${run} @${agent}`;
+  const checkout = join(work, `head-${short}${agent === null ? '' : `-${agent}`}`);
+  restrictedCheckout({ source, head, base: set.base, baseName: set.baseRefName, dir: checkout });
+  // The container mounts the inputs at /inputs, as the product's review unit does.
+  const prompt = fillPrompt(templateOf(agent), { pr, workspace: owner, slug: name, head, target: set.baseRefName,
+    inputsDir: '/inputs' });
+  const outputFile = outputOf(head, agent);
+  mkdirSync(dirname(outputFile), { recursive: true });
+  // Kept for audit (what the agent ran and read), never committed: runs/**/*.log is ignored.
+  const transcriptFile = outputFile.replace(/\.json$/, '.log');
+  const { answer, problems } = replayHead({ checkout, inputs, codexHome, egress, prompt, transcriptFile });
+  rmSync(checkout, { recursive: true, force: true });
+  if (problems) {
+    console.error(`REPLAY-FAILED #${pr} ${short} ${label}: ${problems.slice(0, 3).join('; ')} (transcript ${transcriptFile})`);
+    return false;
+  }
+  const recorded = agent === null ? answer : { ...answer,
+    findings: answer.findings.map((finding) => ({ ...finding, agent })),
+    usage: { tokens: tokensUsed(readFileSync(transcriptFile, 'utf8')) } };
+  const checkFile = recordAnswer({ outputFile, answer: recorded, write: writeFileSync });
+  console.log(`#${pr} ${short} ${label}: ${recorded.findings.length} findings`);
+  if (checkFile) {
+    console.error(`REPLAY-CHECK #${pr} ${short} ${label}: empty answer whose summary may be a refusal; read it, then `
+      + `delete ${checkFile} to keep it, or both files to replay the head.`);
+  }
+  return true;
 }
 
 const work = mkdtempSync(join(tmpdir(), `review-eval-${pr}-`));
@@ -178,27 +228,8 @@ try {
   execFileSync('git', ['-C', source, 'fetch', '--quiet', 'origin', ...set.heads, set.base]);
   const inputs = writeInputs(work, source, set.base);
   for (const head of pending) {
-    const short = head.slice(0, SHORT_SHA);
-    const checkout = join(work, `head-${short}`);
-    restrictedCheckout({ source, head, base: set.base, baseName: set.baseRefName, dir: checkout });
-    // The container mounts the inputs at /inputs, as the product's review unit does.
-    const prompt = fillPrompt(template, { pr, workspace: owner, slug: name, head, target: set.baseRefName,
-      inputsDir: '/inputs' });
-    mkdirSync(dirname(outputOf(head)), { recursive: true });
-    // Kept for audit (what the agent ran and read), never committed: runs/**/*.log is ignored.
-    const transcriptFile = outputOf(head).replace(/\.json$/, '.log');
-    const { answer, problems } = replayHead({ checkout, inputs, codexHome, egress, prompt, transcriptFile });
-    rmSync(checkout, { recursive: true, force: true });
-    if (problems) {
-      failed += 1;
-      console.error(`REPLAY-FAILED #${pr} ${short} run ${run}: ${problems.slice(0, 3).join('; ')} (transcript ${transcriptFile})`);
-      continue;
-    }
-    const checkFile = recordAnswer({ outputFile: outputOf(head), answer, write: writeFileSync });
-    console.log(`#${pr} ${short} run ${run}: ${answer.findings.length} findings`);
-    if (checkFile) {
-      console.error(`REPLAY-CHECK #${pr} ${short} run ${run}: empty answer whose summary may be a refusal; read it, then `
-        + `delete ${checkFile} to keep it, or both files to replay the head.`);
+    for (const agent of missingOf(head)) {
+      failed += replayOne({ source, inputs, codexHome, egress, head, agent }) ? 0 : 1;
     }
   }
   rmSync(work, { recursive: true, force: true });
