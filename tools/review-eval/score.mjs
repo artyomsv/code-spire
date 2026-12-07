@@ -2,16 +2,16 @@
 // Usage: node tools/review-eval/score.mjs --tag baseline [--agents security,correctness,rules,tests]
 // A head replay with no <pr>-<head>-<run>.matches.json yet gets its candidate matches printed for a person to confirm.
 // A pull request is scored for a run once every one of its heads has a match file.
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dedupedCount, parseAgents, unionOfAgents } from './agents.mjs';
+import { parseAgents } from './agents.mjs';
 import { candidateMatches, meanRecall, scorePullRequest, validateAnswer } from './lib.mjs';
+import { prepareAgentUnions } from './unions.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const MATCH_WINDOW_LINES = 10;
 const REPLAY_FILE = /^(\d+)-([0-9a-f]+)-(\d+)\.json$/;
-const AGENT_FILE = /^(\d+)-([0-9a-f]+)-(\d+)@([a-z]+)\.json$/;
 
 function argument(name) {
   const index = process.argv.indexOf(`--${name}`);
@@ -32,41 +32,23 @@ const runsDir = join(HERE, 'runs', tag);
 const headRuns = new Map(); // "<pr>|<run>" -> [{ head, matches, findingCount }]
 
 /**
- * Review agents, increment 3: with --agents, a head's answer is the union of its agents' answers. Once every agent's
- * file of a head exists, and none waits for a person, the union is written as the head's own answer (never over one
- * that exists), and scored below like any other. Prints each agent's finding count and tokens, and the union's raw and
- * de-duplicated counts (sameDefect, ported from the product's merge).
+ * Review agents, increment 3: with --agents, a head's answer is the union of its agents' answers (unions.mjs), and
+ * only the unions this selection built or confirmed are scored: a waiting head, or a union of other inputs, never is.
  */
-function writeAgentUnions(agents) {
-  const groups = new Map(); // "<pr>-<head7>-<run>" -> Map(agent -> file)
-  for (const file of readdirSync(runsDir)) {
-    const parsed = AGENT_FILE.exec(file);
-    if (!parsed || !agents.includes(parsed[4])) continue;
-    const key = `${parsed[1]}-${parsed[2]}-${parsed[3]}`;
-    groups.set(key, (groups.get(key) ?? new Map()).set(parsed[4], file));
-  }
-  for (const [key, files] of groups) {
-    const waiting = agents.filter((agent) => !files.has(agent)
-      || existsSync(join(runsDir, files.get(agent).replace(/\.json$/, '.check'))));
-    if (waiting.length > 0) {
-      console.log(`${key}: agents ${waiting.join(', ')} not answered or not checked yet, not scored`);
-      continue;
-    }
-    const answers = agents.map((agent) => ({ agent, answer: readJson(join(runsDir, files.get(agent))) }));
-    const union = unionOfAgents(answers);
-    console.log(`${key}: ${answers.map(({ agent, answer }) => `${agent} ${answer.findings.length} findings `
-      + `${answer.usage?.tokens ?? '?'} tokens`).join('; ')}; union ${union.findings.length}, `
-      + `${dedupedCount(union.findings)} after de-duplication`);
-    const unionFile = join(runsDir, `${key}.json`);
-    if (!existsSync(unionFile)) writeFileSync(unionFile, `${JSON.stringify(union, null, 2)}\n`);
+function agentUnionFiles(agents) {
+  try {
+    return prepareAgentUnions(runsDir, agents);
+  } catch (error) {
+    console.error(error.message);
+    process.exit(1);
   }
 }
 
-if (process.argv.includes('--agents')) {
-  writeAgentUnions(parseAgents(argument('agents')));
-}
+const replayFiles = process.argv.includes('--agents')
+  ? agentUnionFiles(parseAgents(argument('agents')))
+  : readdirSync(runsDir).filter((entry) => REPLAY_FILE.test(entry));
 
-for (const file of readdirSync(runsDir).filter((entry) => REPLAY_FILE.test(entry))) {
+for (const file of replayFiles) {
   const [, pr, shortHead, run] = REPLAY_FILE.exec(file);
   const set = readJson(join(HERE, 'set', `${pr}.json`));
   const head = set.heads.find((candidate) => candidate.startsWith(shortHead));

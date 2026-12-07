@@ -93,6 +93,10 @@ node tools/review-eval/score.mjs --tag agents-thorough --agents security,correct
   finding count and tokens, and the union's raw count and its count after de-duplication by `sameDefect`
   (`agents.mjs`, a port of the product's `FindingMerge.sameDefect`, pinned only by the cases `agents.test.mjs` shares
   with `FindingMergeTest`). The product's merge, caps and 7a are not run here: recall is the union's.
+- A union stores its `sources`: the selected agents and a hash of each agent's answer (`unions.mjs`). It and its match
+  file are reused only for the same sources; another `--agents` selection or a changed answer refuses, naming the head,
+  until the union and its match file are deleted, regenerated and matched again. With `--agents` only the unions of
+  this pass are scored, so a head waiting for an agent is never scored from an older union (`unions.test.mjs`).
 - The set's target branch has no agent files, so Standard equals Economy on this set; only built-in agents are replayed.
 
 ## API replay
