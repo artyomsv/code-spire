@@ -3,6 +3,8 @@ package dev.codespire.revieweval;
 import dev.codespire.contract.review.ReviewDepth;
 
 import java.math.BigDecimal;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Locale;
@@ -50,7 +52,7 @@ public record EvalOptions(String tag, ReviewDepth depth, boolean verify, Endpoin
     /** Reads and checks every value; a missing or malformed one is refused with its variable's name. */
     public static EvalOptions from(Map<String, String> env) {
         Endpoint endpoint = new Endpoint(required(env, "PROVIDER_TYPE").toLowerCase(Locale.ROOT),
-                required(env, "BASE_URL"), required(env, "MODEL"));
+                baseUrl(required(env, "BASE_URL")), required(env, "MODEL"));
         Paths paths = new Paths(Path.of(env.getOrDefault(PREFIX + "SET_DIR", "tools/review-eval/set")),
                 Path.of(required(env, "PR_DIR")), optionalPath(env.get(PREFIX + "AGENTS_DIR")));
         return new EvalOptions(tag(required(env, "TAG")), depth(required(env, "DEPTH")),
@@ -68,6 +70,27 @@ public record EvalOptions(String tag, ReviewDepth depth, boolean verify, Endpoin
         if (!TAG.matcher(value).matches()) {
             throw new IllegalArgumentException(PREFIX + "TAG must be letters, digits, '.', '_' or '-' (at most 64), "
                     + "starting with a letter or digit");
+        }
+        return value;
+    }
+
+    /**
+     * The base URL the API key is sent to: https with a host, no user info, query or fragment; plain http only to the
+     * local host, for a fake endpoint. Refused before any client is built.
+     */
+    static String baseUrl(String value) {
+        URI uri;
+        try {
+            uri = new URI(value);
+        } catch (URISyntaxException e) {
+            throw new IllegalArgumentException(PREFIX + "BASE_URL is not a URL", e);
+        }
+        boolean local = "localhost".equals(uri.getHost()) || "127.0.0.1".equals(uri.getHost());
+        boolean secure = "https".equals(uri.getScheme()) || ("http".equals(uri.getScheme()) && local);
+        if (!secure || uri.getHost() == null || uri.getRawUserInfo() != null || uri.getRawQuery() != null
+                || uri.getRawFragment() != null) {
+            throw new IllegalArgumentException(PREFIX + "BASE_URL must be an https URL with a host and no user info,"
+                    + " query or fragment (plain http only to localhost)");
         }
         return value;
     }

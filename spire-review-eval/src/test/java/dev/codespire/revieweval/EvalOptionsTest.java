@@ -75,6 +75,32 @@ class EvalOptionsTest {
     }
 
     @Test
+    void acceptsAnHttpsBaseUrlAndPlainHttpOnlyOnTheLocalHost() {
+        assertEquals("https://TEST.invalid/v1", EvalOptions.baseUrl("https://TEST.invalid/v1"));
+        assertEquals("http://localhost:8080/v1", EvalOptions.baseUrl("http://localhost:8080/v1"));
+        assertEquals("http://127.0.0.1:8080", EvalOptions.baseUrl("http://127.0.0.1:8080"));
+    }
+
+    @Test
+    void refusesABaseUrlTheKeyMustNotBeSentTo() {
+        assertThrows(IllegalArgumentException.class, () -> EvalOptions.baseUrl("http://TEST.invalid/v1"));
+        assertThrows(IllegalArgumentException.class, () -> EvalOptions.baseUrl("https://user:pw@TEST.invalid/v1"));
+        assertThrows(IllegalArgumentException.class, () -> EvalOptions.baseUrl("https://TEST.invalid/v1?key=x"));
+        assertThrows(IllegalArgumentException.class, () -> EvalOptions.baseUrl("https://TEST.invalid/v1#x"));
+        assertThrows(IllegalArgumentException.class, () -> EvalOptions.baseUrl("ftp://TEST.invalid/"));
+        assertThrows(IllegalArgumentException.class, () -> EvalOptions.baseUrl("https:///v1"));
+        assertThrows(IllegalArgumentException.class, () -> EvalOptions.baseUrl("not a url"));
+    }
+
+    @Test
+    void refusesAPlainHttpBaseUrlBeforeAnythingIsBuilt() {
+        Map<String, String> env = env();
+        env.put("REVIEW_EVAL_BASE_URL", "http://TEST.invalid/v1");
+
+        assertThrows(IllegalArgumentException.class, () -> EvalOptions.from(env));
+    }
+
+    @Test
     void readsVerifyAsTrueOrFalseOnly() {
         assertFalse(EvalOptions.flag("false"));
         assertThrows(IllegalArgumentException.class, () -> EvalOptions.flag("no"));

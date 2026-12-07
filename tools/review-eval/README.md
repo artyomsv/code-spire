@@ -77,7 +77,9 @@ rule and the 7c verify call are the product's, not copies. It runs only as the m
 `.github/workflows/review-eval-api.yml`, never on a developer's machine, because it spends real API money.
 
 **Once:** add the repository secret `REVIEW_EVAL_API_KEY` (Settings -> Secrets and variables -> Actions), the API
-key of the provider the replay calls. Only the replay step reads it.
+key of the provider the replay calls. Only the replay step reads it. **Dispatching the workflow sends
+`REVIEW_EVAL_API_KEY` to the `base-url` you enter**, so enter only the provider's own endpoint: the job refuses a URL
+that is not https (plain http only to `localhost`), or that carries user info, a query or a fragment.
 
 **Start a run:** Actions -> `review-eval-api` -> Run workflow, or
 
@@ -89,9 +91,11 @@ gh workflow run review-eval-api.yml --ref <branch> -f tag=api-thorough -f depth=
 
 - `model` must be in `ai-catalog/v1/catalog.yaml`: its prices are the spend cap's. Before each batch of calls (one
   review call, all agent calls of one head, or one verify call) the job estimates the batch's most expensive case
-  (the prompts' input at the dearer of the input and cache-write rates, plus the whole output cap at the dearer of
-  the output and reasoning rates) and stops when that would take the spend past `spend-cap-usd` (default $40.00). A
-  failed call counts its estimate as spent; a call whose cost cannot be priced stops every later one. The job summary
+  (each prompt's input bound at the dearer of the input and cache-write rates, plus the whole output cap at the
+  dearer of the output and reasoning rates) and stops when that would take the spend past `spend-cap-usd` (default
+  $40.00). The input bound is proven, not estimated: every token covers at least one byte, so it is the UTF-8 bytes
+  of the messages plus 16 tokens per message and 16 per request for framing. A failed call counts its estimate as
+  spent; a call whose cost cannot be priced stops every later one. The job summary
   says how much was spent and why it stopped.
 - `provider-type` and `base-url` are a provider's type and base URL as Settings -> LLM takes them (`openai` for
   OpenAI or any OpenAI-compatible endpoint, `anthropic`, `gemini`).
