@@ -617,7 +617,13 @@ public sealed interface ActionCommand {
             }
             if (round < 1) throw new IllegalArgumentException("A harness review names its round from 1, not " + round);
             boolean hasPriorFindings = priorRun != null && !priorRun.findings().isEmpty();
-            if ((kind == ReviewRunBinding.Kind.RECONCILE) != hasPriorFindings) {
+            // A separate agent's run (review agents, increment 3) is a REVIEW that lists the prior findings as already
+            // reported; only the lead run judges them.
+            boolean separateAgent = entry != null && !entry.leadEntry();
+            if (separateAgent && kind != ReviewRunBinding.Kind.REVIEW) {
+                throw new IllegalArgumentException("A separate agent's run is a REVIEW, not " + kind);
+            }
+            if (!separateAgent && (kind == ReviewRunBinding.Kind.RECONCILE) != hasPriorFindings) {
                 throw new IllegalArgumentException("A RECONCILE needs prior findings and a REVIEW judges none, not "
                         + kind + " with " + (priorRun == null ? 0 : priorRun.findings().size()) + " prior findings");
             }

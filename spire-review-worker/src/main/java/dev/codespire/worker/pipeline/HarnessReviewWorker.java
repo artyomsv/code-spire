@@ -90,7 +90,7 @@ public class HarnessReviewWorker {
             LOG.warnf(cause, "PrepareHarnessReview failed for %s", command.reviewId());
             results.emit(new HarnessReviewFailed(command.reviewId(), command.commit(), command.round(),
                     PREPARE_PHASE, cause.getMessage(), WorkerFailures.isRetryable(cause),
-                    WorkerFailures.isCredentialRejected(cause)));
+                    WorkerFailures.isCredentialRejected(cause)).withEntry(command.entry()));
         }
     }
 
@@ -126,6 +126,9 @@ public class HarnessReviewWorker {
             return;
         }
         List<ContextItem> context = contextReader.load(command.contextRef(), command.maxRepoAgentsOrDefault());
+        if (new HarnessAgentPrepare(this).handled(new HarnessAgentPrepare.Read(command, pr, context), clients)) {
+            return;
+        }
         HarnessReviewInputs inputs = command.kind() == ReviewRunBinding.Kind.RECONCILE
                 ? HarnessReviewInputFiles.reReview(pr, context, prior(command, clients))
                 : HarnessReviewInputFiles.firstReview(pr, context);
@@ -137,7 +140,7 @@ public class HarnessReviewWorker {
     }
 
     /** The numbered prior findings with their threads; transcripts are best-effort, so they are fetched each time. */
-    private HarnessReviewInputFiles.Prior prior(PrepareHarnessReview command, WorkerScmClients.Clients clients) {
+    HarnessReviewInputFiles.Prior prior(PrepareHarnessReview command, WorkerScmClients.Clients clients) {
         ReconcileSteps.ReviewAt at = new ReconcileSteps.ReviewAt(command.repo(), command.prId(), command.commit());
         PreparedPrior prepared = numbering(command, clients, at);
         Map<String, ThreadTranscript> transcripts =

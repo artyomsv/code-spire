@@ -91,6 +91,25 @@ class HarnessAgentMessagesTest {
         assertEquals(1, prepare.withMaxRepoAgents(1).maxRepoAgents());
     }
 
+    /** A separate agent's run on a re-review lists the prior findings as reported: a REVIEW, never a RECONCILE. */
+    @Test
+    void aSeparateAgentCarriesPriorFindingsAsAReview() {
+        dev.codespire.contract.review.PriorRun prior = new dev.codespire.contract.review.PriorRun("b".repeat(40),
+                "TEST-summary", List.of(new dev.codespire.contract.review.PriorFinding("src/A.java", 3,
+                        dev.codespire.contract.review.Severity.MAJOR, "TEST-finding", "TEST-thread")));
+
+        PrepareHarnessReview separate = new PrepareHarnessReview(REVIEW_ID, REPO, 7, COMMIT, "TEST-context", "TEST-scm",
+                prior, 2, ReviewRunBinding.Kind.REVIEW, null, null, HarnessAgentEntry.of("tests", 1));
+
+        assertEquals(prior, separate.priorRun());
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () -> new PrepareHarnessReview(
+                REVIEW_ID, REPO, 7, COMMIT, "TEST-context", "TEST-scm", prior, 2, ReviewRunBinding.Kind.RECONCILE,
+                null, null, HarnessAgentEntry.of("tests", 1)));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () -> new PrepareHarnessReview(
+                REVIEW_ID, REPO, 7, COMMIT, "TEST-context", "TEST-scm", prior, 2, ReviewRunBinding.Kind.REVIEW,
+                null, null, HarnessAgentEntry.lead(1)), "the lead of a re-review reconciles");
+    }
+
     @Test
     void anAbsentHarnessFlagIsTheApi() throws Exception {
         AgentsPlanned planned = new AgentsPlanned(REVIEW_ID, 7, COMMIT, 2, List.of("security"), true, null, null,
