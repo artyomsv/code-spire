@@ -12,8 +12,8 @@ class RunSummaryTest {
     @Test
     void writesOneLinePerHeadAndTheTotals() {
         RunSummary summary = new RunSummary("TEST settings");
-        summary.add(new RunSummary.Row("#1 aaaaaaa", "written", List.of(new MeteredCalls.CallRecord("combined",
-                ModelUsage.of("TEST-model", 100, 20), 300L, false)), 2));
+        summary.add(new RunSummary.Row("#1 aaaaaaa", "written", List.of(MeteredCalls.CallRecord.answered("combined",
+                ModelUsage.of("TEST-model", 100, 20), 300L)), 2));
         summary.add(new RunSummary.Row("#1 bbbbbbb", "failed: TEST", List.of(), null));
 
         String markdown = summary.markdown(new SpendCap(100_000));

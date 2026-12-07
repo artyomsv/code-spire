@@ -29,8 +29,14 @@ final class MeteredCalls implements ApiReplayPipeline.Meter {
      */
     record CallRecord(String call, ModelUsage usage, Long costMillicents, boolean failed, String note) {
 
-        CallRecord(String call, ModelUsage usage, Long costMillicents, boolean failed) {
-            this(call, usage, costMillicents, failed, null);
+        /** A call the provider answered, priced from its reported usage. */
+        static CallRecord answered(String call, ModelUsage usage, Long costMillicents) {
+            return new CallRecord(call, usage, costMillicents, false, null);
+        }
+
+        /** A call that failed, charged at its estimate (null when it was never priced). */
+        static CallRecord failed(String call, Long estimateMillicents) {
+            return new CallRecord(call, null, estimateMillicents, true, null);
         }
     }
 
@@ -93,7 +99,7 @@ final class MeteredCalls implements ApiReplayPipeline.Meter {
             try {
                 completion = inner.complete(prompt, params).toCompletableFuture().join();
             } catch (RuntimeException e) {
-                keep(new CallRecord(call, null, price.estimate(List.of(prompt), outputCap(params)), true));
+                keep(CallRecord.failed(call, price.estimate(List.of(prompt), outputCap(params))));
                 // The provider's own failure, as the worker's PaidCalls would see it without this wrapper.
                 Throwable cause = e instanceof CompletionException && e.getCause() != null ? e.getCause() : e;
                 return CompletableFuture.failedFuture(cause);

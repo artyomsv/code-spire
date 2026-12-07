@@ -47,8 +47,8 @@ class ReplayOutputTest {
     }
 
     private static List<MeteredCalls.CallRecord> calls() {
-        return List.of(new MeteredCalls.CallRecord("agent:tests", ModelUsage.of("TEST-model", 100, 20), 300L, false),
-                new MeteredCalls.CallRecord("verify", ModelUsage.of("TEST-model", 50, 5), 120L, false));
+        return List.of(MeteredCalls.CallRecord.answered("agent:tests", ModelUsage.of("TEST-model", 100, 20), 300L),
+                MeteredCalls.CallRecord.answered("verify", ModelUsage.of("TEST-model", 50, 5), 120L));
     }
 
     @Test
@@ -90,7 +90,7 @@ class ReplayOutputTest {
 
     @Test
     void aHeadWithAnUnpricedCallHasNoTotal() {
-        List<MeteredCalls.CallRecord> calls = List.of(new MeteredCalls.CallRecord("combined", null, null, true));
+        List<MeteredCalls.CallRecord> calls = List.of(MeteredCalls.CallRecord.failed("combined", null));
 
         assertNull(ReplayOutput.totalCost(calls));
     }
