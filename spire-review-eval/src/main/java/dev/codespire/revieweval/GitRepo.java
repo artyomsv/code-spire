@@ -83,6 +83,8 @@ final class GitRepo {
 
     /** The command's standard output; a non-zero exit is refused with the git subcommand's name. */
     private String run(List<String> command) {
+        // No shell; every argument is a literal or a value checked above (hex ids, paths inside the repository).
+        // nosemgrep: java.lang.security.audit.command-injection-process-builder.command-injection-process-builder
         ProcessBuilder builder = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.INHERIT);
         try {
             Process process = builder.start();
