@@ -18,7 +18,9 @@ public final class AgentPathspec {
     }
 
     /**
-     * {@code " -- ':(glob)a' ':(glob)b'"} for safe globs, {@code ""} for none, or empty when any glob is not safe.
+     * {@code " -- ':(glob,icase)a' ':(glob,icase)b'"} for safe globs, {@code ""} for none, or empty when any glob is not
+     * safe. Case is ignored, as {@code RepoAgent.matchesAny} ignores it when it selects the agent, so a change the
+     * agent was chosen for is never left out of its diff.
      */
     public static Optional<String> of(List<String> globs) {
         if (globs == null || globs.isEmpty()) {
@@ -29,7 +31,7 @@ public final class AgentPathspec {
             if (glob == null || !SAFE.matcher(glob).matches()) {
                 return Optional.empty();
             }
-            pathspec.append(" ':(glob)").append(glob).append('\'');
+            pathspec.append(" ':(glob,icase)").append(glob).append('\'');
         }
         return Optional.of(pathspec.toString());
     }
