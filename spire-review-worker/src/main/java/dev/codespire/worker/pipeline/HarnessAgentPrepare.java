@@ -69,7 +69,7 @@ final class HarnessAgentPrepare {
                 ReviewPromptBuilder.inputNotes(read.context()));
         new HarnessAgentClaims(worker.idempotency).remember(
                 new HarnessAgentClaims.Stored(command.reviewId(), command.commit(), command.round(), entry),
-                new HarnessAgentClaims.Facts(built.capAgents(), built.judgeOnly(), entryNotes(built)));
+                new HarnessAgentClaims.Facts(built.capAgents(), built.judgeOnly(), built.notes()));
         worker.results.emit(new HarnessReviewPrepared(command.reviewId(), command.prId(), command.commit(),
                 command.round(), command.kind(), built.inputs()).withEntry(built.entry()));
     }
