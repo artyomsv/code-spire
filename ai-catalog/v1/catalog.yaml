@@ -16,7 +16,7 @@ providers:
     pricingUrl: https://platform.claude.com/docs/en/about-claude/pricing
   - code: gemini
     displayName: Google Gemini
-    pricingUrl: null
+    pricingUrl: https://aistudio.google.com/docs/pricing
 models:
   - modelId: claude-fable-5-2
     provider: anthropic
@@ -138,6 +138,122 @@ models:
       notBilled: []
       sourceUrl: https://platform.claude.com/docs/en/about-claude/pricing
       observedAt: 2026-11-20
+  - modelId: gpt-6.2-astra
+    provider: openai
+    displayName: GPT-6.2 Astra
+    aliases: []
+    lifecycle:
+      status: ACTIVE
+      deprecationDate: null
+      retirementDate: null
+      successor: null
+    contextWindow: 1050000
+    maxOutputTokens: 128000
+    capabilities:
+      tools: true
+      structuredOutput: true
+      imageInput: true
+      promptCache: true
+    api:
+      outputTokenParam: MAX_COMPLETION_TOKENS
+      temperature: true
+      reasoningEffort: null
+    pricing:
+      input: 800000
+      output: 4000000
+      cacheRead: 40000
+      cacheWrite: 1000000
+      reasoning: 4000000
+      notBilled: []
+      sourceUrl: https://developers.openai.com/api/docs/pricing
+      observedAt: 2026-12-07
+  - modelId: gpt-6.2-sol
+    provider: openai
+    displayName: GPT-6.2 Sol
+    aliases: []
+    lifecycle:
+      status: ACTIVE
+      deprecationDate: null
+      retirementDate: null
+      successor: null
+    contextWindow: 1050000
+    maxOutputTokens: 128000
+    capabilities:
+      tools: true
+      structuredOutput: true
+      imageInput: true
+      promptCache: true
+    api:
+      outputTokenParam: MAX_COMPLETION_TOKENS
+      temperature: true
+      reasoningEffort: null
+    pricing:
+      input: 200000
+      output: 1000000
+      cacheRead: 10000
+      cacheWrite: 250000
+      reasoning: 1000000
+      notBilled: []
+      sourceUrl: https://developers.openai.com/api/docs/pricing
+      observedAt: 2026-12-07
+  - modelId: gpt-6.1-sol
+    provider: openai
+    displayName: GPT-6.1 Sol
+    aliases: []
+    lifecycle:
+      status: ACTIVE
+      deprecationDate: null
+      retirementDate: null
+      successor: null
+    contextWindow: 1050000
+    maxOutputTokens: 128000
+    capabilities:
+      tools: true
+      structuredOutput: true
+      imageInput: true
+      promptCache: true
+    api:
+      outputTokenParam: MAX_COMPLETION_TOKENS
+      temperature: true
+      reasoningEffort: null
+    pricing:
+      input: 200000
+      output: 1000000
+      cacheRead: 10000
+      cacheWrite: 250000
+      reasoning: 1000000
+      notBilled: []
+      sourceUrl: https://developers.openai.com/api/docs/pricing
+      observedAt: 2026-12-07
+  - modelId: gpt-6.1-terra
+    provider: openai
+    displayName: GPT-6.1 Terra
+    aliases: []
+    lifecycle:
+      status: ACTIVE
+      deprecationDate: null
+      retirementDate: null
+      successor: null
+    contextWindow: 1050000
+    maxOutputTokens: 128000
+    capabilities:
+      tools: true
+      structuredOutput: true
+      imageInput: true
+      promptCache: true
+    api:
+      outputTokenParam: MAX_COMPLETION_TOKENS
+      temperature: true
+      reasoningEffort: null
+    pricing:
+      input: 100000
+      output: 500000
+      cacheRead: 5000
+      cacheWrite: 125000
+      reasoning: 500000
+      notBilled: []
+      sourceUrl: https://developers.openai.com/api/docs/pricing
+      observedAt: 2026-12-07
   - modelId: gpt-6-astra
     provider: openai
     displayName: GPT-6 Astra
@@ -175,7 +291,7 @@ models:
       status: DEPRECATED
       deprecationDate: null
       retirementDate: null
-      successor: null
+      successor: gpt-6.1-sol
     contextWindow: 1050000
     maxOutputTokens: 128000
     capabilities:
@@ -368,3 +484,87 @@ models:
       notBilled: []
       sourceUrl: https://developers.openai.com/api/docs/pricing
       observedAt: 2026-11-20
+  - modelId: gemini-4-carbon
+    provider: gemini
+    displayName: Gemini 4 Carbon
+    aliases: []
+    lifecycle:
+      status: ACTIVE
+      deprecationDate: null
+      retirementDate: null
+      successor: null
+    contextWindow: 1048576
+    maxOutputTokens: 65536
+    capabilities:
+      tools: true
+      structuredOutput: true
+      imageInput: true
+      promptCache: true
+    api:
+      outputTokenParam: MAX_TOKENS
+      temperature: false
+      reasoningEffort: null
+    pricing:
+      input: 400000
+      output: 2000000
+      cacheRead: 20000
+      reasoning: 2000000
+      notBilled: [CACHE_WRITE]
+      sourceUrl: https://aistudio.google.com/docs/pricing
+      observedAt: 2026-12-07
+  - modelId: gemini-4-neon
+    provider: gemini
+    displayName: Gemini 4 Neon
+    aliases: []
+    lifecycle:
+      status: ACTIVE
+      deprecationDate: null
+      retirementDate: null
+      successor: null
+    contextWindow: 1048576
+    maxOutputTokens: 65536
+    capabilities:
+      tools: true
+      structuredOutput: true
+      imageInput: true
+      promptCache: true
+    api:
+      outputTokenParam: MAX_TOKENS
+      temperature: false
+      reasoningEffort: null
+    pricing:
+      input: 300000
+      output: 1500000
+      cacheRead: 15000
+      reasoning: 1500000
+      notBilled: [CACHE_WRITE]
+      sourceUrl: https://aistudio.google.com/docs/pricing
+      observedAt: 2026-12-07
+  - modelId: gemini-4-hydrogen
+    provider: gemini
+    displayName: Gemini 4 Hydrogen
+    aliases: []
+    lifecycle:
+      status: ACTIVE
+      deprecationDate: null
+      retirementDate: null
+      successor: null
+    contextWindow: 1048576
+    maxOutputTokens: 65536
+    capabilities:
+      tools: true
+      structuredOutput: true
+      imageInput: true
+      promptCache: true
+    api:
+      outputTokenParam: MAX_TOKENS
+      temperature: false
+      reasoningEffort: null
+    pricing:
+      input: 150000
+      output: 750000
+      cacheRead: 7500
+      reasoning: 750000
+      notBilled: [CACHE_WRITE]
+      sourceUrl: https://aistudio.google.com/docs/pricing
+      observedAt: 2026-12-07

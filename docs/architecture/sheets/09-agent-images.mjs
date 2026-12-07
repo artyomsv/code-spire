@@ -57,7 +57,7 @@ export default {
       'A direct route to the internet, when the egress mode is not `off`. Its network is then internal, and the only way out is a proxy. With the egress mode `off` the agent has a direct route.',
     ] },
     { h: 'The two images', wide: true, head: ['', '`spire-agent-codex`', '`spire-agent-claude-code`'], rows: [
-      ['CLI', '`@openai/codex` 0.156.1', '`@anthropic-ai/claude-code` 2.1.319'],
+      ['CLI', '`@openai/codex` 0.174.0', '`@anthropic-ai/claude-code` 2.1.319'],
       ['Used for', 'Reviews, builds, fixes, drafts', 'Reviews only (`harness_reviews_only`)'],
       ['Paid with', 'An OpenAI API key, or a Codex subscription seat', 'An Anthropic API key only. A subscription is refused.'],
       ['Without the model proxy', 'Allowed. The agent then holds the key.', 'Refused (`credential_proxy_required`).'],

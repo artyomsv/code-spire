@@ -33,7 +33,7 @@ this file in the commit after the check.
    Its row needs a new price and `observedAt` after that date.
 4. **Request settings (`api`)** are set from the vendors' API reference pages; see "Request settings" below.
 5. **Left out:** `gpt-daybreak-blue-latest`, `gpt-daybreak-red-latest` and `codex-auto-review` (in the Codex
-   image's list, not on the pricing page). No Gemini model.
+   image's list, not on the pricing page). No Gemini model (the first ones were added 2026-12-07, below).
 6. **Aliases** come from the model pages: `gpt-5.6` ("The `gpt-5.6` alias routes requests to GPT-5.6 Sol."),
    `gpt-5.5-2026-04-23` and `gpt-5.4-2026-03-05` (each page's default snapshot).
 7. Anthropic's "1M tokens" is written as 1000000 and "128K tokens" as 128000.
@@ -147,3 +147,88 @@ catalog's `reasoningEffort` accepts only low, medium and high although both vend
 | gpt-5.4 | output | $15.00 | 1500000 | https://developers.openai.com/api/docs/pricing |
 | gpt-5.4 | cacheRead | $0.25 | 25000 | https://developers.openai.com/api/docs/pricing |
 | gpt-5.4 | reasoning | $15.00 | 1500000 | https://developers.openai.com/api/docs/pricing |
+
+## Added 2026-12-07
+
+Read on 2026-12-07 from the pages named in each row. Prices are Standard tier, short context; converted to millicents
+per 1M tokens ($1.00 = 100000).
+
+### Read from
+
+- OpenAI prices: https://developers.openai.com/api/docs/pricing. The four new models also have a long-context rate
+  (>272K input: 2x input and cache, 1.5x output); not modelled, as before.
+- OpenAI limits, capabilities, lifecycle: https://developers.openai.com/api/docs/models/gpt-6.2-astra, …/gpt-6.2-sol,
+  …/gpt-6.1-sol, …/gpt-6.1-terra. Each page: "1,050,000 context window", "128,000 max output tokens", input "text,
+  image", features streaming, structured_outputs, function_calling, image_input, prompt_caching, Chat Completions
+  "Supported". "Latest" on 6.2 Astra, 6.2 Sol and 6.1 Terra; no deprecation note on any. Only the model id is listed
+  as a snapshot, so `aliases` is empty.
+- OpenAI reasoning billing: https://developers.openai.com/api/docs/guides/reasoning, "billed as output tokens".
+- Gemini prices: https://aistudio.google.com/docs/pricing (Google moved its docs from ai.google.dev; the old URLs
+  redirect here). The output price is "including thinking tokens", so `reasoning` = `output`.
+- Gemini limits and capabilities: https://aistudio.google.com/docs/models/gemini-4-carbon, …/gemini-4-neon,
+  …/gemini-4-hydrogen. Inputs "Text, Image, Video, Audio, and Documents"; 1,048,576 "unified input and output token
+  limit"; max output 65,536 for a synchronous call (up to 1,048,576 only with long decode in the background);
+  function calling and structured outputs "Supported"; caching "Supported (Implicit only)"; "Stable".
+- Gemini caching: https://aistudio.google.com/docs/caching, "You pay no storage fees and no cache-write surcharges";
+  "all Gemini 4 models support implicit caching only". So `CACHE_WRITE` is `notBilled` and the caching price is
+  `cacheRead`.
+
+### Decisions to confirm
+
+1. **gpt-6-sol's successor is gpt-6.1-sol.** Its page says "See GPT-6.1 Sol for the newer Sol model", and gpt-6.1-sol
+   is now in the catalog.
+2. **Left out:** `claude-mythos-5-2` (limited availability), `gemini-4-argon` (deprecated: from 2026-12-15 its calls
+   go to `gemini-4-carbon` at Carbon's rates), older Gemini 3.x models, and older OpenAI and Claude models that were
+   already out of the catalog.
+3. **Gemini 4 thinking** is on by default and cannot be switched off (lowest level `low`); the review worker does
+   not send a thinking level to Gemini, so `reasoningEffort` is null.
+
+### Request settings
+
+What the review worker sends for `gemini` (`spire-llm`, `LangChain4jLlmProvider.gemini`): the native Gemini API through
+`GoogleAiGeminiChatModel`, always with an output cap (`maxOutputTokens`), with `temperature` only when
+`temperature: true`, and no thinking level.
+
+| Model(s) | Field | Value | Stated on the page | Page |
+|---|---|---|---|---|
+| the four new OpenAI models | outputTokenParam, temperature, reasoningEffort | MAX_COMPLETION_TOKENS, true, null | as for the other OpenAI models (above); no model page mentions temperature. 6.2 Astra and 6.2 Sol reject effort `none`, 6.1 Sol supports low to max (default medium), 6.1 Terra none to max (default medium), so nothing is sent | https://developers.openai.com/api/docs/models/<id>, https://developers.openai.com/api/docs/guides/reasoning |
+| gemini-4-carbon | temperature | false | "Remove `temperature`, `top_p`, and `top_k` from your requests. If provided, they are ignored." | https://aistudio.google.com/docs/whats-new-gemini-4-carbon |
+| gemini-4-neon, gemini-4-hydrogen | temperature | false | "Remove `temperature`, `top_p`, and `top_k` from requests. The server ignores in-range custom values if sent. Out-of-range values return a `400` validation error." | https://aistudio.google.com/docs/whats-new-gemini-4-neon, https://aistudio.google.com/docs/whats-new-gemini-4-hydrogen |
+| the three Gemini models | outputTokenParam | MAX_TOKENS | the native client always sends `maxOutputTokens`; the field names the cap's kind, not the wire name | https://aistudio.google.com/docs/thinking |
+
+### Every price
+
+| Model | Field | As quoted | Millicents / 1M | Page |
+|---|---|---|---|---|
+| gpt-6.2-astra | input | $8.00 | 800000 | https://developers.openai.com/api/docs/pricing |
+| gpt-6.2-astra | output | $40.00 | 4000000 | https://developers.openai.com/api/docs/pricing |
+| gpt-6.2-astra | cacheRead | $0.40 | 40000 | https://developers.openai.com/api/docs/pricing |
+| gpt-6.2-astra | cacheWrite | $10.00 | 1000000 | https://developers.openai.com/api/docs/pricing |
+| gpt-6.2-astra | reasoning | $40.00 | 4000000 | https://developers.openai.com/api/docs/pricing |
+| gpt-6.2-sol | input | $2.00 | 200000 | https://developers.openai.com/api/docs/pricing |
+| gpt-6.2-sol | output | $10.00 | 1000000 | https://developers.openai.com/api/docs/pricing |
+| gpt-6.2-sol | cacheRead | $0.10 | 10000 | https://developers.openai.com/api/docs/pricing |
+| gpt-6.2-sol | cacheWrite | $2.50 | 250000 | https://developers.openai.com/api/docs/pricing |
+| gpt-6.2-sol | reasoning | $10.00 | 1000000 | https://developers.openai.com/api/docs/pricing |
+| gpt-6.1-sol | input | $2.00 | 200000 | https://developers.openai.com/api/docs/pricing |
+| gpt-6.1-sol | output | $10.00 | 1000000 | https://developers.openai.com/api/docs/pricing |
+| gpt-6.1-sol | cacheRead | $0.10 | 10000 | https://developers.openai.com/api/docs/pricing |
+| gpt-6.1-sol | cacheWrite | $2.50 | 250000 | https://developers.openai.com/api/docs/pricing |
+| gpt-6.1-sol | reasoning | $10.00 | 1000000 | https://developers.openai.com/api/docs/pricing |
+| gpt-6.1-terra | input | $1.00 | 100000 | https://developers.openai.com/api/docs/pricing |
+| gpt-6.1-terra | output | $5.00 | 500000 | https://developers.openai.com/api/docs/pricing |
+| gpt-6.1-terra | cacheRead | $0.05 | 5000 | https://developers.openai.com/api/docs/pricing |
+| gpt-6.1-terra | cacheWrite | $1.25 | 125000 | https://developers.openai.com/api/docs/pricing |
+| gpt-6.1-terra | reasoning | $5.00 | 500000 | https://developers.openai.com/api/docs/pricing |
+| gemini-4-carbon | input | $4.00 | 400000 | https://aistudio.google.com/docs/pricing |
+| gemini-4-carbon | output | $20.00 | 2000000 | https://aistudio.google.com/docs/pricing |
+| gemini-4-carbon | cacheRead | $0.20 | 20000 | https://aistudio.google.com/docs/pricing |
+| gemini-4-carbon | reasoning | $20.00 | 2000000 | https://aistudio.google.com/docs/pricing |
+| gemini-4-neon | input | $3.00 | 300000 | https://aistudio.google.com/docs/pricing |
+| gemini-4-neon | output | $15.00 | 1500000 | https://aistudio.google.com/docs/pricing |
+| gemini-4-neon | cacheRead | $0.15 | 15000 | https://aistudio.google.com/docs/pricing |
+| gemini-4-neon | reasoning | $15.00 | 1500000 | https://aistudio.google.com/docs/pricing |
+| gemini-4-hydrogen | input | $1.50 | 150000 | https://aistudio.google.com/docs/pricing |
+| gemini-4-hydrogen | output | $7.50 | 750000 | https://aistudio.google.com/docs/pricing |
+| gemini-4-hydrogen | cacheRead | $0.075 | 7500 | https://aistudio.google.com/docs/pricing |
+| gemini-4-hydrogen | reasoning | $7.50 | 750000 | https://aistudio.google.com/docs/pricing |
