@@ -59,10 +59,18 @@ final class HarnessRules {
 
     /** The parsed result with the round's rule notes, its rule findings (4b) and repository agents' findings capped. */
     ReviewResult applied(FinishHarnessReview command, ReviewResult result) {
+        // Then a finding with no failure scenario is left out and counted (review quality increment 7a).
+        return UnprovenFindings.dropped(capped(command, result, agents(command)));
+    }
+
+    /**
+     * The parsed result with the round's notes, its rule findings capped (4b) and the findings of {@code agents}
+     * capped; no 7a. A harness agent run's finish stops here (review agents, increment 3): the merge applies 7a once.
+     */
+    ReviewResult capped(FinishHarnessReview command, ReviewResult result, Map<String, Boolean> agents) {
         ReviewResult ruled = RuleSeverityCap.apply(noted(command, result),
                 Set.copyOf(read(command, blockingKey(command.round()))));
-        // Then a finding with no failure scenario is left out and counted (review quality increment 7a).
-        return UnprovenFindings.dropped(AgentSeverityCap.apply(ruled, agents(command)));
+        return AgentSeverityCap.apply(ruled, agents);
     }
 
     /** The agents the prepare stored for the round, each with whether it is blocking. */

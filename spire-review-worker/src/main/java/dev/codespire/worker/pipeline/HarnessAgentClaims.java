@@ -39,6 +39,11 @@ final class HarnessAgentClaims {
         return HarnessReviewWorker.CLAIM_PREFIX + "entry-notes#" + round + suffix(entry);
     }
 
+    /** The lead run's verdicts on a re-review, encrypted, so a redelivered finish re-emits them. */
+    static String verdictsKey(int round) {
+        return HarnessReviewWorker.CLAIM_PREFIX + "lead-verdicts#" + round;
+    }
+
     /** Stored only for a lead with no combined group: it judges the prior findings and reports none. */
     static String judgeOnlyKey(int round) {
         return HarnessReviewWorker.CLAIM_PREFIX + "judge-only#" + round;
