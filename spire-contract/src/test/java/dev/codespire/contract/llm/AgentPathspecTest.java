@@ -111,7 +111,7 @@ class AgentPathspecTest {
             if (segments[i].equals("**")) {
                 re.append(last ? (i == 0 ? ".*" : ".+") : "(?:[^/]+/)*");
             } else {
-                re.append(segments[i].replace(".", "\.").replaceAll("\*+", "[^/]*").replace("?", "[^/]"))
+                re.append(segments[i].replace(".", "\\.").replaceAll("\\*+", "[^/]*").replace("?", "[^/]"))
                         .append(last ? "" : "/");
             }
         }
