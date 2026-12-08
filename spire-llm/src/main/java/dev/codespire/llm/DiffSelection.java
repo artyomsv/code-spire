@@ -55,16 +55,17 @@ public record DiffSelection(String text, List<String> omittedFiles) {
             Packed smaller = pack(files, budget - reserve);
             String note = omittedNote(smaller);
             int cost = TokenBudget.estimateTokens(note);
-            if (cost <= reserve) {
-                // A remainder smaller than the clip marker still gets the whole marker (TokenBudget.clip), so the
-                // sum is checked; a larger reserve only shrinks the remainder, so the files alone are sent instead.
-                String text = smaller.text() + note;
-                if (TokenBudget.estimateTokens(text) <= budget) {
-                    return new DiffSelection(text, smaller.omitted());
-                }
+            if (cost > reserve) {
+                reserve = cost;
+                continue;
+            }
+            // A remainder smaller than the clip marker still gets the whole marker (TokenBudget.clip), so the sum is
+            // checked; a larger reserve only shrinks the remainder, so the files alone are sent instead.
+            String text = smaller.text() + note;
+            if (TokenBudget.estimateTokens(text) > budget) {
                 break;
             }
-            reserve = cost;
+            return new DiffSelection(text, smaller.omitted());
         }
         return new DiffSelection(packed.text(), packed.omitted()); // no room even for the note: the files alone
     }
