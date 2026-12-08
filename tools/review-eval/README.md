@@ -166,8 +166,9 @@ gh workflow run review-eval-api.yml --ref <branch> -f tag=api-thorough -f depth=
   file's `replay` records the effort sent (`reasoningEffort`) and `reasoningEffortFrom` (`catalog` or `input`).
   Only `openai` sends a reasoning effort: on `anthropic` or `gemini` the native client leaves it out, so `low`,
   `medium` and `high` are refused at start and the files record none sent. A tag holds one effort: a run whose
-  effort differs from a file already in `runs/<tag>/` is refused before any call (a file without the field counts
-  as the catalog's effort), so use a new tag.
+  effort differs from a file already in `runs/<tag>/` is refused before any call, so use a new tag. A file without
+  the field counts as the catalog's effort only when its `replay.path` is `api`; a harness answer (no `replay`) or a
+  file of unknown origin in the tag refuses the run, since its effort cannot be established.
 - `provider-type` and `base-url` are a provider's type and base URL as Settings -> LLM takes them (`openai` for
   OpenAI or any OpenAI-compatible endpoint, `anthropic`, `gemini`).
 - `prs` limits the run to some pull requests; empty replays the whole set. A head whose file is already in
@@ -192,6 +193,11 @@ Each file has the shape `score.mjs` reads (`summary`, `findings` with `path`, `l
 the product's steps dropped (`unprovenDropped`, `verifyDropped`, `failedAgents`). A head whose answer could not be
 read writes no file and stays pending. The cost per review at a depth is the mean of `replay.costMillicents` over the
 heads of a tag.
+
+`score.mjs` refuses a tag whose answers have more than one origin, naming each origin's files: API replays at two
+efforts (a file without `replay.reasoningEffort` is its own effort, "unrecorded"), or API replays beside harness
+answers. Two workflow runs under one tag write separate artifacts and never see each other's files, so the scorer
+is where a mix is caught.
 
 ## The set today
 

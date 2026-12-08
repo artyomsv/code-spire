@@ -13,6 +13,7 @@ import { parseAgents } from './agents.mjs';
 import { candidateMatches, meanRecall, scorePullRequest, validateAnswer } from './lib.mjs';
 import { gitLinesUnchanged, scoreWithLaterHeads } from './laterheads.mjs';
 import { distinctUnmatched } from './noise.mjs';
+import { mixedTag } from './tagmix.mjs';
 import { prepareAgentUnions } from './unions.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -59,6 +60,14 @@ function agentUnionFiles(agents) {
 const replayFiles = process.argv.includes('--agents')
   ? agentUnionFiles(parseAgents(argument('agents')))
   : readdirSync(runsDir).filter((entry) => REPLAY_FILE.test(entry));
+
+// Every head answer in the tag, an agent union included, must have one origin: one reviewer at one effort.
+const mixed = mixedTag(tag, readdirSync(runsDir).filter((entry) => REPLAY_FILE.test(entry))
+  .map((file) => ({ file, answer: readJson(join(runsDir, file)) })));
+if (mixed) {
+  console.error(mixed);
+  process.exit(1);
+}
 
 for (const file of replayFiles) {
   const [, pr, shortHead, run] = REPLAY_FILE.exec(file);
