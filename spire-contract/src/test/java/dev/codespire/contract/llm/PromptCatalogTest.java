@@ -103,6 +103,23 @@ class PromptCatalogTest {
         assertFalse(PromptCatalog.lockedText(PromptKind.LENS_RULES).contains("Security lens"));
     }
 
+    /**
+     * A test that cannot fail has no runtime failure, so the lens makes the revert the scenario and anchors the
+     * finding on the test; a missing test needs a named regression. Pinned by meaning, not only by the baselines.
+     */
+    @Test
+    void theTestsLensAsksWhetherATestSurvivesTheRevertAndAnchorsOnTheTest() {
+        String lens = PromptCatalog.lensBase(PromptKind.LENS_TESTS);
+        assertTrue(lens.startsWith("Tests and docs lens:\n"), lens);
+        assertTrue(lens.contains("would still pass if the production change were reverted or broken"), lens);
+        assertTrue(lens.contains("report it on the test's own file and line"), lens);
+        assertTrue(lens.contains("make the scenario that mutation"), lens);
+        assertTrue(lens.contains("only when you can name the regression it lets through"), lens);
+        assertTrue(lens.contains("Never ask for a test the diff already has."), lens);
+        assertFalse(lens.contains("Each changed behaviour has a test"), lens);
+        assertTrue(PromptCatalog.lockedText(PromptKind.REVIEW).contains(lens), "the review carries the tests lens");
+    }
+
     /** No additions leave the 2a text byte for byte, so the replay prompt file does not move. */
     @Test
     void noAdditionsLeaveTheLensBasesUnchanged() {

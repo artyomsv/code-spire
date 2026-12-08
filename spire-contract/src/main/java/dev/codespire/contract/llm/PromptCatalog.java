@@ -78,8 +78,15 @@ public final class PromptCatalog {
 
     private static final String TESTS_LENS = """
             Tests and docs lens:
-            - Each changed behaviour has a test that would fail on the code before the change.
-            - Tests assert behaviour, not only that a mock was called; a test that cannot fail is a finding.
+            - For each test the change adds or alters, ask whether it would still pass if the production change were \
+            reverted or broken. If it would, report it on the test's own file and line, and make the scenario that \
+            mutation: what you revert or break, and why the test stays green.
+            - Signs of such a test: an assertion inside a loop over a collection that can be empty; a stub or fake that \
+            itself supplies the value or call the test asserts; a log line, stored row, event or receipt the change \
+            writes that no test reads; a new limit or bound tested only at a value the old code also accepted; a \
+            check of a mock call where the result could be checked; a wait or loop with no deadline.
+            - Report a behaviour with no test only when you can name the regression it lets through, and anchor it on \
+            the changed production line. Never ask for a test the diff already has.
             - Documentation, comments and messages that the change made false.
             - A failed CI check or a code scanning alert in the context: find its cause in the change and report \
             it, naming the check or the alert. An alert the change did not cause is not a finding.""";

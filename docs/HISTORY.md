@@ -3274,3 +3274,17 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   `WorkerLlmProvider`); and resuming a tag at another effort would let score.mjs pool two efforts into one score, so
   a run whose effort differs from a file already in the tag is refused before any call (`TagEffort`; a file
   whose effort cannot be established, a harness answer or an API replay from before the field, refuses it too). No replay has run with an override yet (docs/UNVERIFIED.md).
+
+- **Review quality: the tests lens finds tests that cannot fail (2026-12-08, Part of #391).** The persona asks every
+  finding for a concrete failure scenario and the final check drops what it cannot confirm; a vacuous test has no
+  runtime failure, so the old tests lens ("each changed behaviour has a test", "a test that cannot fail is a finding")
+  let both steps remove it, and the evaluation set's eight tests-class issues scored 0/8. The lens's first two bullets
+  are replaced by three: ask of each added or altered test whether it would still pass with the production change
+  reverted or broken, report it on the test's own file and line, and make that mutation the scenario; a list of signs
+  (an assertion in a loop over a possibly empty collection, a stub that supplies what the test asserts, a written log
+  line, row, event or receipt no test reads, a new bound tested only at a value the old code accepted, a mock-call
+  check where the result could be checked, a wait with no deadline); and a missing test reported only with a named
+  regression, anchored on the changed production line, never one the diff already has. The heading and the docs and CI
+  bullets are unchanged. The four exact-text pins (`api-review-no-agents.txt`, `harness-rereview-no-agents.txt`,
+  `tools/review-eval/prompt.txt`, `prompts/agents/tests.txt`) move with it, and `PromptCatalogTest` pins the new
+  instruction by meaning. Upgrading: no migration; stored lens additions still append under the new base.
