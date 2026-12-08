@@ -109,6 +109,26 @@ class DiffSelectionTest {
         assertTrue(TokenBudget.estimateTokens(selection.text()) <= exactFit, "files and note within the budget");
     }
 
+    /**
+     * Review of PR #510 (beaver M-1): with the note reserved, the room left for a clipped file can be smaller than the
+     * clip marker, which is sent whole. Every budget the marker fits in must stay within the budget, and a note that is
+     * sent must be sent whole, so the renderer never clips its last instruction away.
+     */
+    @Test
+    void everyBudgetFromTheMarkerUpIsKeptAndANoteIsSentWhole() {
+        List<FilePatch> patches = patches(fileDiff("src/TEST-big.lock", 2_000));
+        int marker = TokenBudget.estimateTokens(PromptClipping.TRUNCATION_MARKER);
+
+        for (int budget = marker; budget <= 400; budget++) {
+            String text = DiffSelection.byFile(patches, budget).text();
+
+            assertTrue(TokenBudget.estimateTokens(text) <= budget, "budget " + budget);
+            if (text.contains(DiffSelection.OMITTED_HEADING)) {
+                assertTrue(text.endsWith("was not updated."), "budget " + budget + ": the note is whole");
+            }
+        }
+    }
+
     @Test
     void theNoteListsFiftyPathsThenCountsTheRest() {
         String[] diffs = new String[63];
