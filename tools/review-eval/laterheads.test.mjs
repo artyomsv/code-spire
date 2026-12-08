@@ -118,3 +118,35 @@ test('the git check reads a line as unchanged when no hunk comes within three li
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+/**
+ * Review of PR #509 (beaver M-1): an anchor's line is on its own head, a finding's on the later one. Lines added far
+ * above an unchanged defect move it past the window, so the anchor is moved into the later head's lines first.
+ */
+test('a later-head candidate is found after lines added above an unchanged issue shift it past the window', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'TEST-laterheads-'));
+  try {
+    execFileSync('git', ['init', '--quiet', dir]);
+    const lines = Array.from({ length: 60 }, (_, index) => `TEST line ${index + 1}`);
+    writeFileSync(join(dir, 'A.java'), `${lines.join('\n')}\n`);
+    const first = commitAll(dir);
+    lines.splice(10, 0, ...Array.from({ length: 20 }, (_, index) => `TEST added ${index + 1}`));
+    writeFileSync(join(dir, 'A.java'), `${lines.join('\n')}\n`);
+    const second = commitAll(dir);
+    const set = {
+      pr: 0, heads: [first, second],
+      findings: [{ id: 'F1', commit: first, path: 'A.java', line: 40, label: 'fixed' }],
+      issues: [{ id: 'I1', class: 'correctness', findingIds: ['F1'] }],
+    };
+    const { unchanged, lineAt } = gitLinesUnchanged(dir);
+    const findings = [{ path: 'A.java', line: 60 }];
+
+    assert.equal(unchanged(first, second, 'A.java', 40), true, 'the issue lines are unchanged');
+    assert.equal(lineAt(first, second, 'A.java', 40), 60, 'line 40 moved to line 60');
+    assert.deepEqual(laterCandidates(set, second, findings, 10), [], 'without the move it is outside the window');
+    assert.deepEqual(laterCandidates(set, second, findings, 10, lineAt).map((pair) => [pair.issueId, pair.findingIndex]),
+      [['I1', 0]]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

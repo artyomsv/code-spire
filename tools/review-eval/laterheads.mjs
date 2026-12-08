@@ -2,7 +2,7 @@
 // a person matched a finding of H' to it (a match file's "laterMatched") and the issue's cited lines are unchanged
 // from H to H'. Each head is a fresh first review, so a defect left in place is still there to be found.
 import { execFileSync } from 'node:child_process';
-import { hunkTouches, issuesAtHead, recallOf, scorePullRequest } from './lib.mjs';
+import { hunkTouches, issuesAtHead, recallOf, scorePullRequest, shiftedLine } from './lib.mjs';
 
 /** The lines around a cited line that must be unchanged, the same slack the set's fixed label uses. */
 export const UNCHANGED_SLACK_LINES = 3;
@@ -34,13 +34,19 @@ export function laterIssues(set, head) {
 /**
  * Pairs a later head's replay findings with issues raised on earlier heads, by the README's file rule: the same path,
  * within `lines` lines of an earlier anchor. A candidate only: a person confirms it, and the lines must be unchanged.
+ * `lineAt(from, to, path, line)` moves an anchor's line into the later head's coordinates, so code added or removed
+ * above an unchanged defect does not push its finding out of the window; null (the line changed or git cannot say)
+ * keeps the anchor's own line, and the unchanged check then decides.
  */
-export function laterCandidates(set, head, replayFindings, lines) {
+export function laterCandidates(set, head, replayFindings, lines, lineAt = (from, to, path, line) => line) {
   const pairs = [];
   for (const issue of laterIssues(set, head)) {
-    const anchors = earlierAnchors(set, issue, head);
+    const anchors = earlierAnchors(set, issue, head)
+      .map((anchor) => ({ anchor, line: lineAt(anchor.commit, head, anchor.path, anchor.line) ?? anchor.line }));
     replayFindings.forEach((candidate, findingIndex) => {
-      const near = anchors.filter((a) => a.path === candidate.path && Math.abs(a.line - candidate.line) <= lines);
+      const near = anchors
+        .filter(({ anchor, line }) => anchor.path === candidate.path && Math.abs(line - candidate.line) <= lines)
+        .map(({ anchor }) => anchor);
       if (near.length > 0) pairs.push({ issueId: issue.id, findingIndex, anchors: near });
     });
   }
@@ -97,7 +103,7 @@ export function scoreWithLaterHeads(set, headRuns, unchanged) {
 export function gitLinesUnchanged(repo, run = execFileSync) {
   const cache = new Map();
   const missing = new Set();
-  const unchanged = (from, to, path, line) => {
+  const diffOf = (from, to, path) => {
     const key = `${from}|${to}|${path}`;
     if (!cache.has(key)) {
       try {
@@ -114,8 +120,16 @@ export function gitLinesUnchanged(repo, run = execFileSync) {
         }
       }
     }
-    const diff = cache.get(key);
+    return cache.get(key);
+  };
+  const unchanged = (from, to, path, line) => {
+    const diff = diffOf(from, to, path);
     return diff === null ? null : !hunkTouches(diff, line, UNCHANGED_SLACK_LINES);
   };
-  return { unchanged, missing };
+  /** The line's place at `to`, or null when it changed or git cannot answer. */
+  const lineAt = (from, to, path, line) => {
+    const diff = diffOf(from, to, path);
+    return diff === null ? null : shiftedLine(diff, line, UNCHANGED_SLACK_LINES);
+  };
+  return { unchanged, lineAt, missing };
 }

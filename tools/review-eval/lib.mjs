@@ -14,7 +14,7 @@ export function labelFinding({ resolved, replied, touched }) {
   return LABELS.unclear;
 }
 
-const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@/;
+const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
 
 /** True when a hunk's old-side range overlaps [line - slack, line + slack]. */
 export function hunkTouches(unifiedDiff, line, slack) {
@@ -29,6 +29,25 @@ export function hunkTouches(unifiedDiff, line, slack) {
     if (start <= high && end >= low) return true;
   }
   return false;
+}
+
+/**
+ * Where an old-side line sits on the new side of a unified diff: shifted by every hunk wholly above it, or null when a
+ * hunk comes within `slack` lines of it (the line itself changed, so it has no counterpart to compare).
+ */
+export function shiftedLine(unifiedDiff, line, slack) {
+  if (hunkTouches(unifiedDiff, line, slack)) return null;
+  let shift = 0;
+  for (const text of unifiedDiff.split(/\r?\n/)) {
+    const match = HUNK_HEADER.exec(text);
+    if (!match) continue;
+    const oldStart = Number(match[1]);
+    const oldCount = match[2] === undefined ? 1 : Number(match[2]);
+    const newCount = match[4] === undefined ? 1 : Number(match[4]);
+    const oldEnd = oldCount === 0 ? oldStart : oldStart + oldCount - 1;
+    if (oldEnd < line) shift += newCount - oldCount;
+  }
+  return line + shift;
 }
 
 /**

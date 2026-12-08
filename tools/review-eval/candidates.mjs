@@ -19,12 +19,12 @@ const REPLAY_FILE = /^(\d+)-([0-9a-f]+)-(\d+)\.json$/;
  * or unreadable (null); an unchanged anchor wins. `changed` counts the later pairs left out because the lines of every
  * anchor near them changed.
  */
-export function headCandidates({ set, head, findings, matches, unchanged, lines }) {
+export function headCandidates({ set, head, findings, matches, unchanged, lineAt, lines }) {
   const raised = matches ? [] : candidateMatches(set, head, findings, lines);
   const recorded = new Set((matches?.laterMatched ?? []).map((pair) => `${pair.issueId}|${pair.findingIndex}`));
   const later = [];
   let changed = 0;
-  for (const pair of laterCandidates(set, head, findings, lines)) {
+  for (const pair of laterCandidates(set, head, findings, lines, lineAt)) {
     if (recorded.has(`${pair.issueId}|${pair.findingIndex}`)) continue;
     const checked = pair.anchors.map((anchor) => ({ anchor, same: unchanged(anchor.commit, head, anchor.path, anchor.line) }));
     const best = checked.find((c) => c.same === true) ?? checked.find((c) => c.same === null);
@@ -65,7 +65,7 @@ function main() {
     const matchFile = join(runsDir, file.replace('.json', '.matches.json'));
     const matches = existsSync(matchFile) ? readJson(matchFile) : null;
     const { raised, later, changed } = headCandidates({ set, head, findings: answer.findings, matches,
-      unchanged: git.unchanged, lines });
+      unchanged: git.unchanged, lineAt: git.lineAt, lines });
     if (raised.length + later.length === 0 && matches) continue;
     console.log(`#${pr} ${shortHead} run ${run}: ${matches ? 'has a match file' : 'no match file yet'}`);
     for (const pair of raised) {
