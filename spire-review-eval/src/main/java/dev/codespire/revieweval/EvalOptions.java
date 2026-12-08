@@ -144,7 +144,7 @@ public record EvalOptions(String tag, ReviewDepth depth, boolean verify, String 
      */
     static String reasoningEffort(String value, String providerType) {
         String effort = reasoningEffort(value);
-        if (false) {
+        if (effort != null && !LangChain4jLlmProvider.sendsReasoningEffort(providerType)) {
             throw new IllegalArgumentException(PREFIX + "REASONING_EFFORT " + effort + " cannot be sent: a "
                     + providerType + " provider sends no reasoning effort (only "
                     + LangChain4jLlmProvider.OPENAI_COMPATIBLE_TYPE + " does); use catalog");
