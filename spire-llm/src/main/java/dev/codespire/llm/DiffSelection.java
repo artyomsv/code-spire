@@ -107,7 +107,7 @@ public record DiffSelection(String text, List<String> omittedFiles) {
     private static String omittedNote(Packed packed) {
         List<String> omitted = packed.omitted();
         StringBuilder note = new StringBuilder("\n\n").append(OMITTED_HEADING).append("\n\n");
-        int listed = Math.min(omitted.size(), LISTED_PATHS);
+        int listed = omitted.size();
         for (int i = 0; i < listed; i++) {
             note.append("- ").append(omitted.get(i));
             if (i == 0 && packed.firstClipped()) {
