@@ -134,7 +134,7 @@ public class WorkerLlmProvider {
         LlmConfig config = new LlmConfig(cred.baseUrl(), cred.apiKey(), cred.model(),
                 cred.temperature(), timeout);
         LlmProvider provider = switch (cred.type()) {
-            case "openai" -> LangChain4jLlmProvider.openAiCompatible(config);
+            case LangChain4jLlmProvider.OPENAI_COMPATIBLE_TYPE -> LangChain4jLlmProvider.openAiCompatible(config);
             case "anthropic" -> LangChain4jLlmProvider.anthropic(config);
             case "gemini" -> LangChain4jLlmProvider.gemini(config);
             default -> throw new IllegalStateException("Unsupported LLM provider type: " + cred.type());

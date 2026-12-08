@@ -68,6 +68,28 @@ class EvalOptionsTest {
         assertThrows(IllegalArgumentException.class, () -> EvalOptions.reasoningEffort("none"));
     }
 
+    /**
+     * The native Anthropic and Gemini clients leave the reasoning effort out, so an override there would pay for the
+     * provider's default while the files said otherwise. Refused by {@code run} before the catalog, the key or any
+     * call is read: the reading of the settings is its first step.
+     */
+    @Test
+    void refusesAnOverrideForAProviderTypeThatSendsNoReasoningEffortBeforeAnythingIsSpent() {
+        for (String type : new String[] {"anthropic", "gemini"}) {
+            Map<String, String> env = env();
+            env.put("REVIEW_EVAL_PROVIDER_TYPE", type);
+            env.put("REVIEW_EVAL_REASONING_EFFORT", "high");
+
+            IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+                    () -> ReviewEvalMain.run(env));
+
+            assertTrue(refused.getMessage().contains("REVIEW_EVAL_REASONING_EFFORT"), refused.getMessage());
+            assertTrue(refused.getMessage().contains(type), refused.getMessage());
+            env.put("REVIEW_EVAL_REASONING_EFFORT", "catalog");
+            assertNull(EvalOptions.from(env).reasoningEffort(), "the catalog setting stays allowed on " + type);
+        }
+    }
+
     @Test
     void theSummaryLineNamesTheReasoningEffortSettingAndTheOneSent() {
         Map<String, String> env = env();

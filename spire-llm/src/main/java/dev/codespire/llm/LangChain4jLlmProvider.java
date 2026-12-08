@@ -75,6 +75,9 @@ public class LangChain4jLlmProvider implements LlmProvider {
     static final String ANTHROPIC_ID_PREFIX = "anthropic/";
     static final String GEMINI_ID_PREFIX = "gemini/";
 
+    /** The provider type ({@code LlmCredential.type}) built by {@link #openAiCompatible}. */
+    public static final String OPENAI_COMPATIBLE_TYPE = "openai";
+
     /** The {@code UserMessage} attribute LangChain4j's Anthropic mapper reads as a prompt-cache breakpoint. */
     static final String CACHE_CONTROL = "cache_control";
     static final String EPHEMERAL = "ephemeral";
@@ -138,6 +141,15 @@ public class LangChain4jLlmProvider implements LlmProvider {
                 .build();
         return new LangChain4jLlmProvider(chatModel, GEMINI_ID_PREFIX + config.model(),
                 LangChain4jLlmProvider::nativeParameters);
+    }
+
+    /**
+     * Whether a request of this provider type carries {@link ModelParamProfile#reasoningEffort}: only the
+     * OpenAI-compatible one ({@link #requestParameters}). The native Anthropic and Gemini clients take
+     * {@link #nativeParameters}, which leaves it out, a catalog value included.
+     */
+    public static boolean sendsReasoningEffort(String providerType) {
+        return OPENAI_COMPATIBLE_TYPE.equals(providerType);
     }
 
     @Override

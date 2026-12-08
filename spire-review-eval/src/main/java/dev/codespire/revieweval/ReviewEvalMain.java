@@ -53,6 +53,8 @@ public final class ReviewEvalMain {
         CatalogModel entry = ModelPrice.entryOf(catalog(), options.endpoint().model());
         ModelPrice price = ModelPrice.of(entry);
         Path runsDir = options.runsDir(RUNS_ROOT);
+        String sentEffort = ReplayCredential.sentEffort(options, entry);
+        TagEffort.refuseMixed(runsDir, sentEffort, ReplayCredential.catalogEffort(options, entry));
         List<EvalHead> heads = HeadSelection.select(HeadSelection.readAll(options.paths().setDir()), options.prs(),
                 head -> Files.exists(runsDir.resolve(head.outputName())));
         if (heads.isEmpty()) {
@@ -61,9 +63,7 @@ public final class ReviewEvalMain {
         }
         SpendCap cap = new SpendCap(options.capMillicents());
         MeteredCalls meter = new MeteredCalls(cap, price);
-        LlmCredential credential = ReplayCredential.of(options.endpoint(), entry, apiKey(env),
-                options.reasoningEffort());
-        String sentEffort = credential.profile().reasoningEffort();
+        LlmCredential credential = ReplayCredential.of(options, entry, apiKey(env));
         ApiReplayPipeline pipeline = new ApiReplayPipeline(new ApiReplayPipeline.Setup(
                 ReplayLlmClients.clientFor(credential), options.depth(), options.verify()), meter);
         HeadReplay replay = new HeadReplay(new HeadReplay.Tools(new GitRepo(Path.of(".")), pipeline, meter),

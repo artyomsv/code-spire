@@ -223,6 +223,14 @@ class LangChain4jLlmProviderTest {
         assertEquals(256, p.maxOutputTokens());
     }
 
+    /** The one answer to "does this provider type send a reasoning effort", which the API replay asks too. */
+    @Test
+    void onlyTheOpenAiCompatibleTypeSendsAReasoningEffort() {
+        assertTrue(LangChain4jLlmProvider.sendsReasoningEffort("openai"));
+        assertFalse(LangChain4jLlmProvider.sendsReasoningEffort("anthropic"), "nativeParameters leaves it out");
+        assertFalse(LangChain4jLlmProvider.sendsReasoningEffort("gemini"), "nativeParameters leaves it out");
+    }
+
     @Test
     void nativeParametersOmitTemperatureWhenTheModelRejectsIt() {
         // Newer Claude models (Fable) deprecate temperature and reject the request if it is sent.

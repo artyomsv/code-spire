@@ -3,6 +3,7 @@ package dev.codespire.revieweval;
 import dev.codespire.contract.llm.LlmCredential;
 import dev.codespire.contract.llm.ModelParamProfile;
 import dev.codespire.contract.llm.ModelParams;
+import dev.codespire.llm.LangChain4jLlmProvider;
 import dev.codespire.llmcatalog.CatalogApiDialect;
 import dev.codespire.llmcatalog.CatalogModel;
 
@@ -27,10 +28,32 @@ final class ReplayCredential {
     private ReplayCredential() {
     }
 
-    /** As {@link #profile(CatalogApiDialect)}, with {@code effortOverride} sent instead when it is not null. */
-    static LlmCredential of(EvalOptions.Endpoint endpoint, CatalogModel entry, String apiKey, String effortOverride) {
+    /**
+     * The credential for {@code options}' endpoint: the catalog entry's dialect ({@link #profile(CatalogApiDialect)})
+     * with the run's {@link EvalOptions#reasoningEffort} in place of the catalog's when it is not null.
+     */
+    static LlmCredential of(EvalOptions options, CatalogModel entry, String apiKey) {
+        EvalOptions.Endpoint endpoint = options.endpoint();
         return new LlmCredential(endpoint.type(), endpoint.baseUrl(), apiKey, endpoint.model(), DEFAULT_TEMPERATURE,
-                null, profile(entry.api(), effortOverride), maxInputTokens(entry), null);
+                null, profile(entry.api(), options.reasoningEffort()), maxInputTokens(entry), null);
+    }
+
+    /**
+     * The reasoning effort every request of this run carries, as {@link #of} builds it: the profile's on a provider
+     * type that sends one ({@link LangChain4jLlmProvider#sendsReasoningEffort}), else null, since a native request
+     * leaves it out, a catalog value included. Null when nothing is sent.
+     */
+    static String sentEffort(EvalOptions options, CatalogModel entry) {
+        return sentEffort(options.endpoint().type(), profile(entry.api(), options.reasoningEffort()));
+    }
+
+    /** The effort this run would send with no override: what a run of the catalog's effort sent on this model. */
+    static String catalogEffort(EvalOptions options, CatalogModel entry) {
+        return sentEffort(options.endpoint().type(), profile(entry.api()));
+    }
+
+    private static String sentEffort(String providerType, ModelParamProfile profile) {
+        return LangChain4jLlmProvider.sendsReasoningEffort(providerType) ? profile.reasoningEffort() : null;
     }
 
     /**

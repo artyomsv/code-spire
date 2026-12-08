@@ -1,6 +1,7 @@
 package dev.codespire.revieweval;
 
 import dev.codespire.contract.review.ReviewDepth;
+import dev.codespire.llm.LangChain4jLlmProvider;
 
 import java.math.BigDecimal;
 import java.net.URI;
@@ -22,7 +23,8 @@ import java.util.regex.Pattern;
  * @param depth         Economy, Standard or Thorough (review agents, spec §2)
  * @param verify        whether the 7c verify call runs after the review
  * @param reasoningEffort {@code low}, {@code medium} or {@code high} to send instead of the catalog entry's
- *                      {@code api.reasoningEffort}, or null to send the catalog's
+ *                      {@code api.reasoningEffort}, or null to send the catalog's; only a provider type that sends a
+ *                      reasoning effort takes one ({@link #reasoningEffort(String, String)})
  * @param endpoint      the provider type, its base URL and the review model
  * @param capMillicents the spend cap; no call starts whose estimate would pass it
  * @param prs           the pull requests to replay; empty means every one in the set
@@ -63,7 +65,8 @@ public record EvalOptions(String tag, ReviewDepth depth, boolean verify, String 
                 Path.of(required(env, "PR_DIR")), optionalPath(env.get(PREFIX + "AGENTS_DIR")));
         return new EvalOptions(tag(required(env, "TAG")), depth(required(env, "DEPTH")),
                 flag(env.getOrDefault(PREFIX + "VERIFY", "true")),
-                reasoningEffort(env.getOrDefault(PREFIX + "REASONING_EFFORT", CATALOG_EFFORT)), endpoint,
+                reasoningEffort(env.getOrDefault(PREFIX + "REASONING_EFFORT", CATALOG_EFFORT), endpoint.type()),
+                endpoint,
                 capMillicents(env.getOrDefault(PREFIX + "SPEND_CAP_USD", "40.00")),
                 prs(env.getOrDefault(PREFIX + "PRS", "")), paths);
     }
@@ -130,6 +133,21 @@ public record EvalOptions(String tag, ReviewDepth depth, boolean verify, String 
         if (!REASONING_EFFORTS.contains(effort)) {
             throw new IllegalArgumentException(PREFIX + "REASONING_EFFORT must be catalog, low, medium or high, not "
                     + value.strip());
+        }
+        return effort;
+    }
+
+    /**
+     * As {@link #reasoningEffort(String)}, and an override is refused for a provider type that would not send it
+     * ({@link LangChain4jLlmProvider#sendsReasoningEffort}): the native Anthropic and Gemini clients leave the effort
+     * out, so the replay would pay for the provider's default while its files said otherwise.
+     */
+    static String reasoningEffort(String value, String providerType) {
+        String effort = reasoningEffort(value);
+        if (effort != null && !LangChain4jLlmProvider.sendsReasoningEffort(providerType)) {
+            throw new IllegalArgumentException(PREFIX + "REASONING_EFFORT " + effort + " cannot be sent: a "
+                    + providerType + " provider sends no reasoning effort (only "
+                    + LangChain4jLlmProvider.OPENAI_COMPATIBLE_TYPE + " does); use catalog");
         }
         return effort;
     }
