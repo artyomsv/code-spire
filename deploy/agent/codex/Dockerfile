@@ -20,10 +20,12 @@ RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Pinned. The event parser was first measured on 0.146.0 (RUN-TOPOLOGY §10); raised to 0.156.1 on
-# 2026-09-23 because the model list is read from this CLI, and 0.146.0 predates the gpt-6 models. Every
-# flag the adapter uses was re-checked on 0.156.1; the --json event shape is re-proved by the next paid
-# run (UNVERIFIED section B).
-RUN npm i -g @openai/codex@0.156.1 && npm cache clean --force
+# 2026-09-23 because the model list is read from this CLI, and 0.146.0 predates the gpt-6 models. Raised
+# to 0.174.0 on 2026-12-07 for the same reason: 0.156.1 predates gpt-6.1-sol, gpt-6.1-terra, gpt-6.2-sol
+# and gpt-6.2-astra. On 0.174.0 `codex exec --help` and `codex login --help` keep every flag the adapter
+# passes (0.174.0 only adds flags), and every `-c` key it sets is in the binary; the --json event shape
+# and the model proxy's paths are re-proved by the next paid run (UNVERIFIED section B).
+RUN npm i -g @openai/codex@0.174.0 && npm cache clean --force
 
 # The image is published (ghcr.io/artyomsv/spire-agent-codex), so it carries the licence of everything
 # Code Spire wrote into it (LICENSE: Apache-2.0) and the Codex CLI's notice (codex/NOTICE: Apache-2.0,

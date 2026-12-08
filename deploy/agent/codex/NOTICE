@@ -3,7 +3,7 @@ spire-agent-codex — third-party software notice
 This image contains the OpenAI Codex CLI, installed unmodified from npm:
 
     package:  @openai/codex
-    version:  0.156.1 (pinned in deploy/agent/codex/Dockerfile)
+    version:  0.174.0 (pinned in deploy/agent/codex/Dockerfile)
     licence:  Apache License, Version 2.0
     source:   https://github.com/openai/codex
     copyright: OpenAI
