@@ -56,7 +56,7 @@ public record DiffSelection(String text, List<String> omittedFiles) {
             String note = omittedNote(smaller);
             int cost = TokenBudget.estimateTokens(note);
             if (cost <= reserve) {
-                return new DiffSelection(smaller.text(), smaller.omitted());
+                return new DiffSelection(smaller.text() + note, smaller.omitted());
             }
             reserve = cost;
         }
