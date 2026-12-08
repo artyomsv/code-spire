@@ -1,5 +1,6 @@
 package dev.codespire.revieweval;
 
+import dev.codespire.contract.llm.LlmCredential;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.llmcatalog.CatalogDocument;
 import dev.codespire.llmcatalog.CatalogException;
@@ -52,6 +53,8 @@ public final class ReviewEvalMain {
         CatalogModel entry = ModelPrice.entryOf(catalog(), options.endpoint().model());
         ModelPrice price = ModelPrice.of(entry);
         Path runsDir = options.runsDir(RUNS_ROOT);
+        String sentEffort = ReplayCredential.sentEffort(options, entry);
+        TagEffort.refuseMixed(runsDir, sentEffort);
         List<EvalHead> heads = HeadSelection.select(HeadSelection.readAll(options.paths().setDir()), options.prs(),
                 head -> Files.exists(runsDir.resolve(head.outputName())));
         if (heads.isEmpty()) {
@@ -60,15 +63,20 @@ public final class ReviewEvalMain {
         }
         SpendCap cap = new SpendCap(options.capMillicents());
         MeteredCalls meter = new MeteredCalls(cap, price);
+        LlmCredential credential = ReplayCredential.of(options, entry, apiKey(env));
         ApiReplayPipeline pipeline = new ApiReplayPipeline(new ApiReplayPipeline.Setup(
-                ReplayLlmClients.clientFor(ReplayCredential.of(options.endpoint(), entry, apiKey(env))),
-                options.depth(), options.verify()), meter);
+                ReplayLlmClients.clientFor(credential), options.depth(), options.verify()), meter);
         HeadReplay replay = new HeadReplay(new HeadReplay.Tools(new GitRepo(Path.of(".")), pipeline, meter),
-                new HeadReplay.Target(runsDir, repo(env), new ReplayOutput.Run(options, entry.modelId())));
-        RunSummary summary = new RunSummary(options.describe());
+                new HeadReplay.Target(runsDir, repo(env), new ReplayOutput.Run(options, entry.modelId(), sentEffort)));
+        RunSummary summary = new RunSummary(settingsLine(options, sentEffort));
         replay.all(heads, summary);
         publish(summary.markdown(cap), env);
         return summary.anyFailed() ? 1 : 0;
+    }
+
+    /** The job summary's settings, then the reasoning effort every call sent ("none" when it sent none). */
+    static String settingsLine(EvalOptions options, String sentEffort) {
+        return options.describe() + "; reasoning effort sent: " + (sentEffort == null ? "none" : sentEffort);
     }
 
     private static CatalogDocument catalog() {

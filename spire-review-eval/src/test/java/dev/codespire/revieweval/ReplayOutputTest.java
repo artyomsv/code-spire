@@ -31,10 +31,15 @@ class ReplayOutputTest {
     private static final Set<String> SEVERITIES = Set.of("BLOCKER", "MAJOR", "MINOR", "INFO", "NIT");
 
     private static ReplayOutput.Run run() {
+        return run("catalog", null);
+    }
+
+    private static ReplayOutput.Run run(String effortSetting, String sentEffort) {
         EvalOptions options = EvalOptions.from(Map.of("REVIEW_EVAL_TAG", "TEST-tag", "REVIEW_EVAL_DEPTH", "thorough",
                 "REVIEW_EVAL_PROVIDER_TYPE", "openai", "REVIEW_EVAL_BASE_URL", "https://TEST.invalid/v1",
-                "REVIEW_EVAL_MODEL", "TEST-model", "REVIEW_EVAL_PR_DIR", "TEST-prs"));
-        return new ReplayOutput.Run(options, "TEST-model");
+                "REVIEW_EVAL_MODEL", "TEST-model", "REVIEW_EVAL_PR_DIR", "TEST-prs",
+                "REVIEW_EVAL_REASONING_EFFORT", effortSetting));
+        return new ReplayOutput.Run(options, "TEST-model", sentEffort);
     }
 
     private static ReviewResult result() {
@@ -86,6 +91,21 @@ class ReplayOutputTest {
         assertEquals(100, replay.path("calls").get(0).path("tokens").path("INPUT").asInt());
         assertEquals("security", replay.path("failedAgents").get(0).path("agent").asText());
         assertEquals(2, replay.path("verifyDropped").asInt());
+    }
+
+    @Test
+    void recordsTheReasoningEffortSentAndWhereItCameFrom() throws Exception {
+        JsonNode overridden = MAPPER.readTree(ReplayOutput.json(result(), run("high", "high"), calls())).path("replay");
+        JsonNode catalog = MAPPER.readTree(ReplayOutput.json(result(), run("catalog", "medium"), calls()))
+                .path("replay");
+        JsonNode none = MAPPER.readTree(ReplayOutput.json(result(), run(), calls())).path("replay");
+
+        assertEquals("high", overridden.path("reasoningEffort").asText());
+        assertEquals("input", overridden.path("reasoningEffortFrom").asText());
+        assertEquals("medium", catalog.path("reasoningEffort").asText());
+        assertEquals("catalog", catalog.path("reasoningEffortFrom").asText());
+        assertTrue(none.has("reasoningEffort") && none.path("reasoningEffort").isNull(),
+                "no effort sent is written as null, so a scored run says so");
     }
 
     @Test

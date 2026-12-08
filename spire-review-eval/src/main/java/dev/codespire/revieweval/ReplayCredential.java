@@ -3,6 +3,7 @@ package dev.codespire.revieweval;
 import dev.codespire.contract.llm.LlmCredential;
 import dev.codespire.contract.llm.ModelParamProfile;
 import dev.codespire.contract.llm.ModelParams;
+import dev.codespire.llm.LangChain4jLlmProvider;
 import dev.codespire.llmcatalog.CatalogApiDialect;
 import dev.codespire.llmcatalog.CatalogModel;
 
@@ -12,7 +13,9 @@ import java.util.Map;
  * The credential the orchestrator would pack for a review on this model ({@code WorkerLlmCredentials.pack}), built in
  * memory: the provider's type, base URL and key, the default temperature, no max tokens (so the output cap is
  * {@link ModelParams#DEFAULT_MAX_OUTPUT_TOKENS}), the catalog entry's request dialect, its context window less that
- * cap, and no Review diff limit. Never printed: {@link LlmCredential#toString} would show the key.
+ * cap, and no Review diff limit. The replay may send a reasoning effort other than the catalog's
+ * ({@link EvalOptions#reasoningEffort}); the product has no such setting. Never printed: {@link LlmCredential#toString}
+ * would show the key.
  */
 final class ReplayCredential {
 
@@ -25,9 +28,27 @@ final class ReplayCredential {
     private ReplayCredential() {
     }
 
-    static LlmCredential of(EvalOptions.Endpoint endpoint, CatalogModel entry, String apiKey) {
+    /**
+     * The credential for {@code options}' endpoint: the catalog entry's dialect ({@link #profile(CatalogApiDialect)})
+     * with the run's {@link EvalOptions#reasoningEffort} in place of the catalog's when it is not null.
+     */
+    static LlmCredential of(EvalOptions options, CatalogModel entry, String apiKey) {
+        EvalOptions.Endpoint endpoint = options.endpoint();
         return new LlmCredential(endpoint.type(), endpoint.baseUrl(), apiKey, endpoint.model(), DEFAULT_TEMPERATURE,
-                null, profile(entry.api()), maxInputTokens(entry), null);
+                null, profile(entry.api(), options.reasoningEffort()), maxInputTokens(entry), null);
+    }
+
+    /**
+     * The reasoning effort every request of this run carries, as {@link #of} builds it: the profile's on a provider
+     * type that sends one ({@link LangChain4jLlmProvider#sendsReasoningEffort}), else null, since a native request
+     * leaves it out, a catalog value included. Null when nothing is sent.
+     */
+    static String sentEffort(EvalOptions options, CatalogModel entry) {
+        return sentEffort(options.endpoint().type(), profile(entry.api(), options.reasoningEffort()));
+    }
+
+    private static String sentEffort(String providerType, ModelParamProfile profile) {
+        return LangChain4jLlmProvider.sendsReasoningEffort(providerType) ? profile.reasoningEffort() : null;
     }
 
     /**
@@ -53,6 +74,19 @@ final class ReplayCredential {
         }
         return new ModelParamProfile(ModelParamProfile.OutputTokenParam.valueOf(api.outputTokenParam().name()),
                 api.temperature(), api.reasoningEffort(), Map.of());
+    }
+
+    /**
+     * The catalog's dialect with the replay's reasoning effort: {@code effortOverride} when it is not null, else the
+     * catalog's. {@code LangChain4jLlmProvider} sends {@link ModelParamProfile#reasoningEffort} as it is.
+     */
+    static ModelParamProfile profile(CatalogApiDialect api, String effortOverride) {
+        ModelParamProfile catalog = profile(api);
+        if (effortOverride == null) {
+            return catalog;
+        }
+        return new ModelParamProfile(catalog.outputTokenParam(), catalog.supportsTemperature(), effortOverride,
+                catalog.extraParams());
     }
 
     /** {@code ReviewInputLimits.maxInputTokens} with no provider max tokens: null keeps the fixed budgets. */

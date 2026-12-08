@@ -36,6 +36,72 @@ class EvalOptionsTest {
         assertEquals(4_000_000L, options.capMillicents(), "$40.00 by default");
         assertTrue(options.prs().isEmpty());
         assertNull(options.paths().agentsDir());
+        assertNull(options.reasoningEffort(), "the catalog's reasoning effort unless the input names one");
+    }
+
+    @Test
+    void readsAReasoningEffortThatReplacesTheCatalogs() {
+        Map<String, String> env = env();
+        env.put("REVIEW_EVAL_REASONING_EFFORT", "High");
+
+        assertEquals("high", EvalOptions.from(env).reasoningEffort());
+        assertEquals("low", EvalOptions.reasoningEffort(" low "));
+        assertEquals("medium", EvalOptions.reasoningEffort("medium"));
+    }
+
+    @Test
+    void readsCatalogOrBlankAsTheCatalogsReasoningEffort() {
+        assertNull(EvalOptions.reasoningEffort("catalog"));
+        assertNull(EvalOptions.reasoningEffort(""));
+        assertNull(EvalOptions.reasoningEffort("  "));
+    }
+
+    @Test
+    void refusesAnUnknownReasoningEffortBeforeAnythingIsSpent() {
+        Map<String, String> env = env();
+        env.put("REVIEW_EVAL_REASONING_EFFORT", "xhigh");
+
+        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class, () -> EvalOptions.from(env));
+
+        assertTrue(refused.getMessage().contains("REVIEW_EVAL_REASONING_EFFORT"), refused.getMessage());
+        assertTrue(refused.getMessage().contains("xhigh"), refused.getMessage());
+        assertThrows(IllegalArgumentException.class, () -> EvalOptions.reasoningEffort("none"));
+    }
+
+    /**
+     * The native Anthropic and Gemini clients leave the reasoning effort out, so an override there would pay for the
+     * provider's default while the files said otherwise. Refused by {@code run} before the catalog, the key or any
+     * call is read: the reading of the settings is its first step.
+     */
+    @Test
+    void refusesAnOverrideForAProviderTypeThatSendsNoReasoningEffortBeforeAnythingIsSpent() {
+        for (String type : new String[] {"anthropic", "gemini"}) {
+            Map<String, String> env = env();
+            env.put("REVIEW_EVAL_PROVIDER_TYPE", type);
+            env.put("REVIEW_EVAL_REASONING_EFFORT", "high");
+
+            IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+                    () -> ReviewEvalMain.run(env));
+
+            assertTrue(refused.getMessage().contains("REVIEW_EVAL_REASONING_EFFORT"), refused.getMessage());
+            assertTrue(refused.getMessage().contains(type), refused.getMessage());
+            env.put("REVIEW_EVAL_REASONING_EFFORT", "catalog");
+            assertNull(EvalOptions.from(env).reasoningEffort(), "the catalog setting stays allowed on " + type);
+        }
+    }
+
+    @Test
+    void theSummaryLineNamesTheReasoningEffortSettingAndTheOneSent() {
+        Map<String, String> env = env();
+        env.put("REVIEW_EVAL_REASONING_EFFORT", "high");
+
+        String overridden = ReviewEvalMain.settingsLine(EvalOptions.from(env), "high");
+        String catalog = ReviewEvalMain.settingsLine(EvalOptions.from(env()), null);
+
+        assertTrue(overridden.contains("reasoning effort high"), overridden);
+        assertTrue(overridden.endsWith("reasoning effort sent: high"), overridden);
+        assertTrue(catalog.contains("reasoning effort catalog"), catalog);
+        assertTrue(catalog.endsWith("reasoning effort sent: none"), catalog);
     }
 
     @Test

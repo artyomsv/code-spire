@@ -1,6 +1,7 @@
 package dev.codespire.revieweval;
 
 import dev.codespire.contract.review.ReviewDepth;
+import dev.codespire.llm.LangChain4jLlmProvider;
 
 import java.math.BigDecimal;
 import java.net.URI;
@@ -21,13 +22,16 @@ import java.util.regex.Pattern;
  * @param tag           the folder under {@code tools/review-eval/runs/}
  * @param depth         Economy, Standard or Thorough (review agents, spec §2)
  * @param verify        whether the 7c verify call runs after the review
+ * @param reasoningEffort {@code low}, {@code medium} or {@code high} to send instead of the catalog entry's
+ *                      {@code api.reasoningEffort}, or null to send the catalog's; only a provider type that sends a
+ *                      reasoning effort takes one ({@link #reasoningEffort(String, String)})
  * @param endpoint      the provider type, its base URL and the review model
  * @param capMillicents the spend cap; no call starts whose estimate would pass it
  * @param prs           the pull requests to replay; empty means every one in the set
  * @param paths         where the set, the pull requests' texts and any added agent files are
  */
-public record EvalOptions(String tag, ReviewDepth depth, boolean verify, Endpoint endpoint, long capMillicents,
-                          Set<Long> prs, Paths paths) {
+public record EvalOptions(String tag, ReviewDepth depth, boolean verify, String reasoningEffort, Endpoint endpoint,
+                          long capMillicents, Set<Long> prs, Paths paths) {
 
     /** The provider type ({@code openai}, {@code anthropic}, {@code gemini}), its base URL and the model name. */
     public record Endpoint(String type, String baseUrl, String model) {
@@ -44,6 +48,10 @@ public record EvalOptions(String tag, ReviewDepth depth, boolean verify, Endpoin
     static final long MILLICENTS_PER_USD = 100_000L;
     /** The highest cap accepted, so a mistyped "4000" is refused rather than spent. */
     static final BigDecimal MAX_CAP_USD = new BigDecimal("1000.00");
+    /** The efforts the catalog validator allows for {@code api.reasoningEffort} ({@code CatalogValidator}). */
+    static final Set<String> REASONING_EFFORTS = Set.of("low", "medium", "high");
+    /** The reasoning effort setting that keeps the catalog entry's value. */
+    static final String CATALOG_EFFORT = "catalog";
 
     public EvalOptions {
         prs = Set.copyOf(prs);
@@ -56,7 +64,9 @@ public record EvalOptions(String tag, ReviewDepth depth, boolean verify, Endpoin
         Paths paths = new Paths(Path.of(env.getOrDefault(PREFIX + "SET_DIR", "tools/review-eval/set")),
                 Path.of(required(env, "PR_DIR")), optionalPath(env.get(PREFIX + "AGENTS_DIR")));
         return new EvalOptions(tag(required(env, "TAG")), depth(required(env, "DEPTH")),
-                flag(env.getOrDefault(PREFIX + "VERIFY", "true")), endpoint,
+                flag(env.getOrDefault(PREFIX + "VERIFY", "true")),
+                reasoningEffort(env.getOrDefault(PREFIX + "REASONING_EFFORT", CATALOG_EFFORT), endpoint.type()),
+                endpoint,
                 capMillicents(env.getOrDefault(PREFIX + "SPEND_CAP_USD", "40.00")),
                 prs(env.getOrDefault(PREFIX + "PRS", "")), paths);
     }
@@ -111,6 +121,37 @@ public record EvalOptions(String tag, ReviewDepth depth, boolean verify, Endpoin
         };
     }
 
+    /**
+     * {@code catalog} or blank keeps the catalog entry's effort (null); {@code low}, {@code medium} or {@code high}
+     * replaces it. Anything else is refused before anything is spent.
+     */
+    static String reasoningEffort(String value) {
+        String effort = value.strip().toLowerCase(Locale.ROOT);
+        if (effort.isEmpty() || effort.equals(CATALOG_EFFORT)) {
+            return null;
+        }
+        if (!REASONING_EFFORTS.contains(effort)) {
+            throw new IllegalArgumentException(PREFIX + "REASONING_EFFORT must be catalog, low, medium or high, not "
+                    + value.strip());
+        }
+        return effort;
+    }
+
+    /**
+     * As {@link #reasoningEffort(String)}, and an override is refused for a provider type that would not send it
+     * ({@link LangChain4jLlmProvider#sendsReasoningEffort}): the native Anthropic and Gemini clients leave the effort
+     * out, so the replay would pay for the provider's default while its files said otherwise.
+     */
+    static String reasoningEffort(String value, String providerType) {
+        String effort = reasoningEffort(value);
+        if (effort != null && !LangChain4jLlmProvider.sendsReasoningEffort(providerType)) {
+            throw new IllegalArgumentException(PREFIX + "REASONING_EFFORT " + effort + " cannot be sent: a "
+                    + providerType + " provider sends no reasoning effort (only "
+                    + LangChain4jLlmProvider.OPENAI_COMPATIBLE_TYPE + " does); use catalog");
+        }
+        return effort;
+    }
+
     /** US dollars with at most two decimals, above zero and at most {@link #MAX_CAP_USD}, as millicents. */
     static long capMillicents(String usd) {
         BigDecimal value;
@@ -156,7 +197,8 @@ public record EvalOptions(String tag, ReviewDepth depth, boolean verify, Endpoin
     /** For a log line: every value but the paths, none of them secret. */
     String describe() {
         return "tag " + tag + ", depth " + depth + ", verify " + verify + ", " + endpoint.type() + " model "
-                + endpoint.model() + ", cap " + Money.usd(capMillicents) + ", pull requests "
-                + (prs.isEmpty() ? "all" : Arrays.toString(prs.toArray()));
+                + endpoint.model() + ", reasoning effort "
+                + (reasoningEffort == null ? CATALOG_EFFORT : reasoningEffort) + ", cap " + Money.usd(capMillicents)
+                + ", pull requests " + (prs.isEmpty() ? "all" : Arrays.toString(prs.toArray()));
     }
 }

@@ -432,6 +432,11 @@ from a crashed run are `docker ps -a --filter label=dev.codespire.runId`.
                                           # those two and spire-run-worker drive a real Docker daemon
 ```
 
+**The review evaluation's API replay** (`spire-review-eval`) runs only from
+`.github/workflows/review-eval-api.yml`, by hand and paid; its `REVIEW_EVAL_*` variables, `REVIEW_EVAL_REASONING_EFFORT`
+(`catalog`, `low`, `medium`, `high`; `openai` providers only, one effort per tag) among them, are in
+`tools/review-eval/README.md`, "API replay".
+
 **The packaged stack** (`deploy/`, host ports 347xx — distinct from dev's 34xxx and 392xx):
 
 ```bash

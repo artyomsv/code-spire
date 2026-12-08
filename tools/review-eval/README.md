@@ -161,6 +161,14 @@ gh workflow run review-eval-api.yml --ref <branch> -f tag=api-thorough -f depth=
   the product sizes a review to is 3/10 of the tier, so a large diff is clipped sooner than the product would clip
   it; a prompt whose input bound still crosses the tier fails its head before the call; a call whose reported input
   crosses it is recorded with the note `unpriced long-context tier` and no cost, and stops the run.
+- `reasoning-effort` (`catalog`, `low`, `medium` or `high`; default `catalog`) is the reasoning effort every
+  call sends: `catalog` sends the model's `api.reasoningEffort` (none when it is null), the others replace it. Each
+  file's `replay` records the effort sent (`reasoningEffort`) and `reasoningEffortFrom` (`catalog` or `input`).
+  Only `openai` sends a reasoning effort: on `anthropic` or `gemini` the native client leaves it out, so `low`,
+  `medium` and `high` are refused at start and the files record none sent. A tag holds one effort: a run whose
+  effort differs from a file already in `runs/<tag>/` is refused before any call, so use a new tag. A file whose
+  effort cannot be established refuses the run too: a harness answer (no `replay`), a file of unknown origin, or an
+  API replay written before `reasoningEffort` was recorded (score.mjs would refuse it beside a recorded effort).
 - `provider-type` and `base-url` are a provider's type and base URL as Settings -> LLM takes them (`openai` for
   OpenAI or any OpenAI-compatible endpoint, `anthropic`, `gemini`).
 - `prs` limits the run to some pull requests; empty replays the whole set. A head whose file is already in
@@ -185,6 +193,11 @@ Each file has the shape `score.mjs` reads (`summary`, `findings` with `path`, `l
 the product's steps dropped (`unprovenDropped`, `verifyDropped`, `failedAgents`). A head whose answer could not be
 read writes no file and stays pending. The cost per review at a depth is the mean of `replay.costMillicents` over the
 heads of a tag.
+
+`score.mjs` refuses a tag whose answers have more than one origin, naming each origin's files: API replays at two
+efforts (a file without `replay.reasoningEffort` is its own effort, "unrecorded"), or API replays beside harness
+answers. Two workflow runs under one tag write separate artifacts and never see each other's files, so the scorer
+is where a mix is caught.
 
 ## The set today
 
