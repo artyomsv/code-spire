@@ -35,7 +35,7 @@ final class TagEffort {
     static void refuseMixed(Path runsDir, String sentEffort, String catalogEffort) {
         for (Path file : headFiles(runsDir)) {
             String recorded = recordedEffort(file, catalogEffort);
-            if (false) {
+            if (!Objects.equals(recorded, sentEffort)) {
                 throw new IllegalArgumentException(file + " was replayed at reasoning effort " + name(recorded)
                         + " and this run sends " + name(sentEffort) + "; a tag holds one effort, so name a new tag ("
                         + EvalOptions.PREFIX + "TAG)");
