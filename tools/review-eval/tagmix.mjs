@@ -19,7 +19,7 @@ export function mixedTag(tag, answers) {
     const origin = originOf(answer);
     groups.set(origin, [...(groups.get(origin) ?? []), file]);
   }
-  return null;
+  if (groups.size < 2) return null;
   const listed = [...groups].map(([origin, files]) => `${origin}: ${files.join(', ')}`);
   return `runs/${tag} mixes answers a score may not pool, so it is not scored. ${listed.join('; ')}. `
     + 'Move each origin to its own tag.';
