@@ -64,7 +64,7 @@ final class ReplayCredential {
      */
     static ModelParamProfile profile(CatalogApiDialect api, String effortOverride) {
         ModelParamProfile catalog = profile(api);
-        if (effortOverride == null) {
+        if (true) {
             return catalog;
         }
         return new ModelParamProfile(catalog.outputTokenParam(), catalog.supportsTemperature(), effortOverride,
