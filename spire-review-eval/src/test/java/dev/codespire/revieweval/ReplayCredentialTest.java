@@ -62,7 +62,6 @@ class ReplayCredentialTest {
 
         assertEquals("high", ReplayCredential.sentEffort(options("openai", "high"), entry));
         assertEquals("medium", ReplayCredential.sentEffort(options("openai", null), entry));
-        assertEquals("medium", ReplayCredential.catalogEffort(options("openai", "high"), entry));
     }
 
     /** nativeParameters leaves the effort out, so a native run records none sent, though the catalog names one. */
@@ -72,7 +71,6 @@ class ReplayCredentialTest {
 
         assertNull(ReplayCredential.sentEffort(options("anthropic", null), entry));
         assertNull(ReplayCredential.sentEffort(options("gemini", null), entry));
-        assertNull(ReplayCredential.catalogEffort(options("anthropic", null), entry));
     }
 
     @Test

@@ -32,12 +32,11 @@ final class TagEffort {
 
     /**
      * Refuses the run when a head file already in {@code runsDir} records an effort other than {@code sentEffort}
-     * (null: none sent). {@code catalogEffort} is what a run without an override sent on this model, the effort a
-     * file without the field is counted as ({@link #recordedEffort}).
+     * (null: none sent), or records none it can be read by ({@link #recordedEffort}).
      */
-    static void refuseMixed(Path runsDir, String sentEffort, String catalogEffort) {
+    static void refuseMixed(Path runsDir, String sentEffort) {
         for (Path file : headFiles(runsDir)) {
-            String recorded = recordedEffort(file, catalogEffort);
+            String recorded = recordedEffort(file);
             if (!Objects.equals(recorded, sentEffort)) {
                 throw new IllegalArgumentException(file + " was replayed at reasoning effort " + name(recorded)
                         + " and this run sends " + name(sentEffort) + "; a tag holds one effort, so name a new tag ("
@@ -47,14 +46,13 @@ final class TagEffort {
     }
 
     /**
-     * The effort a head file records. A file written before the replay recorded its effort has no
-     * {@code replay.reasoningEffort}: such a run had no override, so it could only send the catalog's effort, and the
-     * file counts as {@code catalogEffort}. A recorded null means none was sent. Only an API replay
-     * ({@code replay.path} {@code api}, which {@link ReplayOutput} has written from the start) can be read so: a
-     * harness answer has no {@code replay} block, and its effort, or that of a file of unknown origin, cannot be
-     * established, so the run is refused.
+     * The effort a head file records; a recorded null means none was sent. Only an API replay
+     * ({@code replay.path} {@code api}) that records {@code replay.reasoningEffort} can be read so. A harness answer
+     * has no {@code replay} block, and an API replay written before the field existed sent its catalog's effort of
+     * that day, which the file does not name; score.mjs refuses such a tag beside a recorded effort (tagmix.mjs), so a
+     * resumed run would buy answers that can never be scored with it. Either refuses the run before any call.
      */
-    static String recordedEffort(Path file, String catalogEffort) {
+    static String recordedEffort(Path file) {
         JsonNode replay = read(file).path("replay");
         if (!API_PATH.equals(replay.path("path").asText(null))) {
             throw new IllegalArgumentException(file + " is not an API replay (no replay.path \"api\"), so its"
@@ -62,7 +60,9 @@ final class TagEffort {
                     + EvalOptions.PREFIX + "TAG)");
         }
         if (!replay.has("reasoningEffort")) {
-            return catalogEffort;
+            throw new IllegalArgumentException(file + " records no reasoning effort (written before the replay"
+                    + " recorded it), so its effort cannot be established; a tag holds one effort, so name a new tag ("
+                    + EvalOptions.PREFIX + "TAG)");
         }
         JsonNode effort = replay.get("reasoningEffort");
         return effort.isNull() ? null : effort.asText();

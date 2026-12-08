@@ -166,9 +166,9 @@ gh workflow run review-eval-api.yml --ref <branch> -f tag=api-thorough -f depth=
   file's `replay` records the effort sent (`reasoningEffort`) and `reasoningEffortFrom` (`catalog` or `input`).
   Only `openai` sends a reasoning effort: on `anthropic` or `gemini` the native client leaves it out, so `low`,
   `medium` and `high` are refused at start and the files record none sent. A tag holds one effort: a run whose
-  effort differs from a file already in `runs/<tag>/` is refused before any call, so use a new tag. A file without
-  the field counts as the catalog's effort only when its `replay.path` is `api`; a harness answer (no `replay`) or a
-  file of unknown origin in the tag refuses the run, since its effort cannot be established.
+  effort differs from a file already in `runs/<tag>/` is refused before any call, so use a new tag. A file whose
+  effort cannot be established refuses the run too: a harness answer (no `replay`), a file of unknown origin, or an
+  API replay written before `reasoningEffort` was recorded (score.mjs would refuse it beside a recorded effort).
 - `provider-type` and `base-url` are a provider's type and base URL as Settings -> LLM takes them (`openai` for
   OpenAI or any OpenAI-compatible endpoint, `anthropic`, `gemini`).
 - `prs` limits the run to some pull requests; empty replays the whole set. A head whose file is already in

@@ -47,11 +47,6 @@ final class ReplayCredential {
         return sentEffort(options.endpoint().type(), profile(entry.api(), options.reasoningEffort()));
     }
 
-    /** The effort this run would send with no override: what a run of the catalog's effort sent on this model. */
-    static String catalogEffort(EvalOptions options, CatalogModel entry) {
-        return sentEffort(options.endpoint().type(), profile(entry.api()));
-    }
-
     private static String sentEffort(String providerType, ModelParamProfile profile) {
         return LangChain4jLlmProvider.sendsReasoningEffort(providerType) ? profile.reasoningEffort() : null;
     }

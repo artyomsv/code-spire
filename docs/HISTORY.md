@@ -3272,5 +3272,5 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   clients leave the effort out (`nativeParameters`), so an override there is refused at start and a native run
   records none sent (`LangChain4jLlmProvider.sendsReasoningEffort` is the one answer, also used by
   `WorkerLlmProvider`); and resuming a tag at another effort would let score.mjs pool two efforts into one score, so
-  a run whose effort differs from a file already in the tag is refused before any call (`TagEffort`; a file without
-  the field counts as the catalog's effort). No replay has run with an override yet (docs/UNVERIFIED.md).
+  a run whose effort differs from a file already in the tag is refused before any call (`TagEffort`; a file
+  whose effort cannot be established, a harness answer or an API replay from before the field, refuses it too). No replay has run with an override yet (docs/UNVERIFIED.md).

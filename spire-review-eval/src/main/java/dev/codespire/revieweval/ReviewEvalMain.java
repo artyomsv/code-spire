@@ -54,7 +54,7 @@ public final class ReviewEvalMain {
         ModelPrice price = ModelPrice.of(entry);
         Path runsDir = options.runsDir(RUNS_ROOT);
         String sentEffort = ReplayCredential.sentEffort(options, entry);
-        TagEffort.refuseMixed(runsDir, sentEffort, ReplayCredential.catalogEffort(options, entry));
+        TagEffort.refuseMixed(runsDir, sentEffort);
         List<EvalHead> heads = HeadSelection.select(HeadSelection.readAll(options.paths().setDir()), options.prs(),
                 head -> Files.exists(runsDir.resolve(head.outputName())));
         if (heads.isEmpty()) {
