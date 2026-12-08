@@ -22,6 +22,9 @@ final class TagEffort {
     /** A head's replay file, {@code <pr>-<head7>-1.json}; the {@code .matches.json} files beside it are not. */
     private static final Pattern HEAD_FILE = Pattern.compile("[0-9]+-[0-9a-f]{7}-" + HeadSelection.RUN + "\\.json");
 
+    /** {@code replay.path} of an API replay file ({@link ReplayOutput}). */
+    private static final String API_PATH = "api";
+
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private TagEffort() {
@@ -46,10 +49,18 @@ final class TagEffort {
     /**
      * The effort a head file records. A file written before the replay recorded its effort has no
      * {@code replay.reasoningEffort}: such a run had no override, so it could only send the catalog's effort, and the
-     * file counts as {@code catalogEffort}. A recorded null means none was sent.
+     * file counts as {@code catalogEffort}. A recorded null means none was sent. Only an API replay
+     * ({@code replay.path} {@code api}, which {@link ReplayOutput} has written from the start) can be read so: a
+     * harness answer has no {@code replay} block, and its effort, or that of a file of unknown origin, cannot be
+     * established, so the run is refused.
      */
     static String recordedEffort(Path file, String catalogEffort) {
         JsonNode replay = read(file).path("replay");
+        if (!API_PATH.equals(replay.path("path").asText(null))) {
+            throw new IllegalArgumentException(file + " is not an API replay (no replay.path \"api\"), so its"
+                    + " reasoning effort cannot be established; a tag holds one effort, so name a new tag ("
+                    + EvalOptions.PREFIX + "TAG)");
+        }
         if (!replay.has("reasoningEffort")) {
             return catalogEffort;
         }

@@ -28,7 +28,7 @@ class TagEffortTest {
 
     @Test
     void refusesAHeadFileAtAnotherEffortBeforeAnyCall() throws IOException {
-        write(HEAD_FILE, "{\"reasoningEffort\": \"medium\"}");
+        write(HEAD_FILE, "{\"path\": \"api\", \"reasoningEffort\": \"medium\"}");
 
         IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
                 () -> TagEffort.refuseMixed(runsDir, "high", "medium"));
@@ -40,7 +40,7 @@ class TagEffortTest {
 
     @Test
     void aRecordedNoneMatchesOnlyARunThatSendsNone() throws IOException {
-        write(HEAD_FILE, "{\"reasoningEffort\": null}");
+        write(HEAD_FILE, "{\"path\": \"api\", \"reasoningEffort\": null}");
 
         assertDoesNotThrow(() -> TagEffort.refuseMixed(runsDir, null, null));
         assertThrows(IllegalArgumentException.class, () -> TagEffort.refuseMixed(runsDir, "high", null));
@@ -55,6 +55,28 @@ class TagEffortTest {
         assertNull(TagEffort.recordedEffort(runsDir.resolve(HEAD_FILE), null));
         assertDoesNotThrow(() -> TagEffort.refuseMixed(runsDir, "medium", "medium"));
         assertThrows(IllegalArgumentException.class, () -> TagEffort.refuseMixed(runsDir, "high", "medium"));
+    }
+
+    /** A harness answer has no replay block: its effort cannot be established, so even the catalog's is refused. */
+    @Test
+    void refusesAFileWithoutApiReplayProvenance() throws IOException {
+        Files.writeString(runsDir.resolve(HEAD_FILE), "{\"summary\": \"TEST\", \"findings\": []}\n");
+
+        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+                () -> TagEffort.refuseMixed(runsDir, "medium", "medium"));
+
+        assertTrue(refused.getMessage().contains(HEAD_FILE), refused.getMessage());
+        assertTrue(refused.getMessage().contains("not an API replay"), refused.getMessage());
+        assertTrue(refused.getMessage().contains("REVIEW_EVAL_TAG"), refused.getMessage());
+        assertThrows(IllegalArgumentException.class, () -> TagEffort.refuseMixed(runsDir, null, null));
+    }
+
+    /** A replay block that does not say it is an API replay is of unknown origin. */
+    @Test
+    void refusesAReplayBlockWithoutTheApiPath() throws IOException {
+        write(HEAD_FILE, "{\"reasoningEffort\": \"medium\"}");
+
+        assertThrows(IllegalArgumentException.class, () -> TagEffort.refuseMixed(runsDir, "medium", "medium"));
     }
 
     @Test
