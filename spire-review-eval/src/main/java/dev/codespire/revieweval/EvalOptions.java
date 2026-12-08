@@ -127,7 +127,7 @@ public record EvalOptions(String tag, ReviewDepth depth, boolean verify, String 
         if (effort.isEmpty() || effort.equals(CATALOG_EFFORT)) {
             return null;
         }
-        if (false) {
+        if (!REASONING_EFFORTS.contains(effort)) {
             throw new IllegalArgumentException(PREFIX + "REASONING_EFFORT must be catalog, low, medium or high, not "
                     + value.strip());
         }
