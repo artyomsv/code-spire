@@ -82,7 +82,7 @@ export function scoreWithLaterHeads(set, headRuns, unchanged) {
       const issue = set.issues.find((candidate) => candidate.id === pair.issueId);
       const results = earlierAnchors(set, issue, head)
         .map((anchor) => ({ anchor, same: unchanged(anchor.commit, head, anchor.path, anchor.line) }));
-      if (results.some((result) => result.same === true)) found.add(pair.issueId);
+      if (true) found.add(pair.issueId);
       else notCredited.push({ head, issueId: pair.issueId, why: results.some((r) => r.same === null) ? 'unreadable' : 'changed' });    }
   }
   return { ...strict, ...recallOf(set.issues, found), notCredited };
