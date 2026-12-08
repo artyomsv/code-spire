@@ -271,7 +271,8 @@ full set.
   and transient failures as normal still loses 5, because in this at-least-once system a redelivery or a restart is
   normal operation, and PR 468 is restart recovery itself. On api-sol-high-cutnote neither rule changes a head's
   verdict, at Major-and-above or at Blocker: every one of its 26 heads keeps a MAJOR with a normal trigger, most of
-  them matching no known issue. On the other runs, with Major-and-above blocking, the second rule unblocks 4 of 7c's
+  them matching no known issue, and its 3 BLOCKER findings sit on two heads (468-11a9c12 and 468-da36b34), each of
+  which keeps a BLOCKER under both rules (the first rule lowers one of the three, the second none). On the other runs, with Major-and-above blocking, the second rule unblocks 4 of 7c's
   57 blocking heads (of 59) and 4 of api-economy's 41 (of 54); heads below the threshold before the cap (such as
   api-economy's 468-1fbd20a, two MINOR findings) stay as they were. The noise that blocks is unmatched MAJOR findings
   with ordinary triggers, which a reachability field does not reach. The next work is the tests class.
