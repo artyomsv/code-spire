@@ -234,6 +234,27 @@ the findings grew from 106 to 492 (about 4.6x, mostly unmatched size-rule and do
 31 of 58, rules 0 → 17 of 34, docs 0 → 2 of 16, security 0 → 2 of 8, tests 0 → 0 of 8. Tests is the class separate
 agents must lift.
 
+**Separate agents, measured 2026-12-07 and 2026-12-08** (the same strict scoring; small samples, read as a direction):
+
+- **Harness, Codex seat** (`agents-thorough`, the four built-ins each in its own run, 3a's replay): on the 10 heads of
+  PRs 468 and 485 (20 known issues) the separate runs found 14 (0.70) against 17 (0.85) for the single 7c run and 8
+  (0.40) for baseline, and wrote 134 findings (107 after merging duplicates) against 81. They found no known issue
+  the single run missed, and missed three it found (two of them file-size rules issues).
+- **API, `gpt-6-astra`** (`api-economy` and `api-thorough`, 2c's replay, $65.68 spent under two $40 caps): on the 12
+  heads both runs covered (PRs 456 and 457, 35 known issues) Economy found 14 (0.40) and Thorough 15 (0.43), against
+  14 (0.40) for 7c and 5 (0.14) for baseline; Thorough wrote 149 findings against Economy's 115 and cost $2.36 per head
+  against $0.85, about 2.8x, for one more issue. Its separate tests agent wrote about 30 test-gap findings.
+- **Test-class recall was not measured by these two samples.** Neither holds an eligible tests issue: PRs 468, 485
+  and 456 have none, and #457's two (I16, I18) sit on heads outside the 12 common API heads, while scoring counts an
+  issue only on its labelled head. The only test-class result is still the earlier full set: 0 of 8 for baseline and
+  for 7c. Whether a separate tests agent would find them is unknown.
+
+**Decision (operator, 2026-12-08):** separate runs do not lift recall enough to justify their cost and noise. Economy
+stays the default; Standard and Thorough stay an opt-in on the API; increment 3b (live separate runs on a harness) is
+not built, and 3a's building blocks stay unreachable. The next work is the single call's weak spots: findings that
+match no known issue (4–8x baseline's count), and the 8 test-class issues that baseline and 7c both missed on the
+full set.
+
 ## Increments
 
 1. **Agent files and Economy.** The classification step, agent validation and limits, `paths` selection, the agents
@@ -253,7 +274,9 @@ agents must lift.
    charges, merge and dedupe, then one 7c verify. *Worked if:* recall per class rises over the `7c` replay at Thorough,
    and the cost per review at Standard stays within 2x of Economy on the set.
 3. **Separate runs on a harness.** One run per agent, merge in the finish step. *Worked if:* as 2, on the harness.
-4. **Helpers in one run.** Spike first (Codex, then Claude Code, under the product switches and the model proxy), then
+   3a (building blocks and the replay's `--agents` mode) built in PR #506; 3b **not built** (operator decision
+   2026-12-08, "Measured" above): recall did not rise.
+4. **Helpers in one run.** Not pursued while separate runs show no gain (same decision). Spike first (Codex, then Claude Code, under the product switches and the model proxy), then
    the prompt and the setting. *Worked if:* the same recall as 3 at a lower cost per review.
 5. **Cost guard, cheap model, re-review selection.**
 6. **Retirement** (old increment 9): mole runs alone for two weeks with beaver in shadow.
