@@ -3263,3 +3263,14 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   keeps today's behaviour and a newer reader of an older message delivers `.codespire` alone. Roll the review worker
   and the orchestrator in any order. Stored REVIEW prompt overrides show as drifted, because the default body gained
   `{{rules}}`; they keep working, with the rules added after their context.
+
+- **Review evaluation: the API replay's reasoning effort (2026-12-08, PR #511, Part of #391).** The `review-eval-api`
+  workflow takes `reasoning-effort` (`REVIEW_EVAL_REASONING_EFFORT`: `catalog`, `low`, `medium`, `high`; default
+  `catalog`). An override replaces the catalog entry's `api.reasoningEffort` in the profile the product's
+  `LangChain4jLlmProvider` sends; the catalog and the product are unchanged. Each file's `replay` block records the
+  effort sent and where it came from. Review found two ways the record could lie: the native Anthropic and Gemini
+  clients leave the effort out (`nativeParameters`), so an override there is refused at start and a native run
+  records none sent (`LangChain4jLlmProvider.sendsReasoningEffort` is the one answer, also used by
+  `WorkerLlmProvider`); and resuming a tag at another effort would let score.mjs pool two efforts into one score, so
+  a run whose effort differs from a file already in the tag is refused before any call (`TagEffort`; a file without
+  the field counts as the catalog's effort). No replay has run with an override yet (docs/UNVERIFIED.md).
