@@ -2,6 +2,7 @@ package dev.codespire.llm;
 
 import dev.codespire.contract.llm.LensAdditions;
 import dev.codespire.contract.llm.Prompt;
+import dev.codespire.contract.llm.PromptClipping;
 import dev.codespire.contract.llm.PromptCatalog;
 import dev.codespire.contract.llm.PromptKind;
 import dev.codespire.contract.llm.PromptTemplate;
@@ -257,6 +258,28 @@ class ReviewPromptBuilderTest {
         assertTrue(built.truncated());
         assertEquals(List.of("src/TEST-b.java"), built.omittedFiles(), "the first file fits, the second is skipped");
         assertEquals(PromptSize.WITHIN_DEFAULT, built.size());
+    }
+
+    @Test
+    void aClippedReviewTellsTheModelWhichFilesItHasNotSeen() {
+        ReviewPromptBuilder.Built built = ReviewPromptBuilder.build(PR, UnifiedDiffParser.parse(LARGE_DIFF), List.of());
+        String user = built.prompt().user();
+
+        assertTrue(user.contains(DiffSelection.OMITTED_HEADING + "\n\n- src/TEST-b.java\n"), user);
+        int note = user.indexOf(DiffSelection.OMITTED_HEADING);
+        int fenceEnd = user.indexOf("END_UNTRUSTED_DATA", note);
+        int nextFence = user.indexOf("BEGIN_UNTRUSTED_DATA", note);
+        assertTrue(fenceEnd > note && (nextFence < 0 || fenceEnd < nextFence),
+                "the note travels inside the diff's fence: the paths are the author's");
+        assertFalse(user.contains(PromptClipping.TRUNCATION_MARKER), "files and note fit the budget: nothing is clipped");
+    }
+
+    @Test
+    void aReviewThatSeesEveryFileHasNoNote() {
+        ReviewPromptBuilder.Built built = ReviewPromptBuilder.build(input(LARGE_DIFF), null,
+                new DiffBudget.Limits(983_616, null));
+
+        assertFalse(built.prompt().user().contains(DiffSelection.OMITTED_HEADING), built.prompt().user());
     }
 
     @Test

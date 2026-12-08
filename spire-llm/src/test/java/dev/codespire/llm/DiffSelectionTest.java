@@ -36,7 +36,8 @@ class DiffSelectionTest {
 
         DiffSelection selection = DiffSelection.byFile(patches, 24_000);
 
-        assertEquals(DiffRenderer.render(patches), selection.text());
+        assertEquals(DiffRenderer.render(patches), selection.text(), "byte for byte, with no note");
+        assertFalse(selection.text().contains(DiffSelection.OMITTED_HEADING));
         assertTrue(selection.omittedFiles().isEmpty());
     }
 
@@ -48,7 +49,9 @@ class DiffSelectionTest {
 
         assertEquals(List.of("src/TEST-big.lock"), selection.omittedFiles());
         assertTrue(selection.text().contains("## File: 'src/TEST-small.java'"), "the later file is reviewed");
-        assertFalse(selection.text().contains("TEST-big.lock"), "the skipped file is not sent in part");
+        assertFalse(selection.text().contains("## File: 'src/TEST-big.lock'"), "the skipped file is not sent in part");
+        assertTrue(selection.text().contains(DiffSelection.OMITTED_HEADING + "\n\n- src/TEST-big.lock\n"),
+                selection.text());
         assertTrue(TokenBudget.estimateTokens(selection.text()) <= 1_000);
     }
 
@@ -59,9 +62,13 @@ class DiffSelectionTest {
         DiffSelection selection = DiffSelection.byFile(patches, 1_000);
 
         assertTrue(selection.text().startsWith("## File: 'src/TEST-first.java'"), selection.text().substring(0, 60));
-        assertTrue(selection.text().endsWith(PromptClipping.TRUNCATION_MARKER));
+        assertTrue(selection.text().contains(PromptClipping.TRUNCATION_MARKER + "\n\n" + DiffSelection.OMITTED_HEADING),
+                "the note follows the clipped file");
+        assertTrue(selection.text().contains("- src/TEST-first.java (shown only in part)\n- src/TEST-second.java\n"),
+                selection.text());
         assertEquals(List.of("src/TEST-first.java", "src/TEST-second.java"), selection.omittedFiles(),
                 "a file the model saw only the start of is named too");
+        assertTrue(TokenBudget.estimateTokens(selection.text()) <= 1_000);
     }
 
     @Test
@@ -72,5 +79,50 @@ class DiffSelectionTest {
         String text = DiffSelection.byFile(patches, 1_000).text();
 
         assertTrue(text.indexOf("TEST-1.java") < text.indexOf("TEST-2.java"));
+    }
+
+    // ---- the note naming the files left out (PR B design, part 5) ----
+
+    @Test
+    void theNoteTellsTheModelItHasNotSeenTheLeftOutFiles() {
+        List<FilePatch> patches = patches(fileDiff("src/TEST-big.lock", 2_000), fileDiff("src/TEST-small.java", 10));
+
+        String text = DiffSelection.byFile(patches, 1_000).text();
+
+        assertTrue(text.contains("you have not seen their changes"), text);
+        assertTrue(text.contains("was not propagated to them"), text);
+        assertTrue(text.indexOf("## File: 'src/TEST-small.java'") < text.indexOf(DiffSelection.OMITTED_HEADING),
+                "the note comes after the files, at the end of the diff");
+    }
+
+    @Test
+    void roomForTheNoteCanPushOutAFileThatFitAlone() {
+        String small = fileDiff("src/TEST-small.java", 100); // about 540 tokens: room for a note beside it
+        int exactFit = TokenBudget.estimateTokens(DiffRenderer.render(UnifiedDiffParser.parse(small)));
+        List<FilePatch> patches = patches(fileDiff("src/TEST-big.lock", 2_000), small);
+
+        DiffSelection selection = DiffSelection.byFile(patches, exactFit);
+
+        assertEquals(List.of("src/TEST-big.lock", "src/TEST-small.java"), selection.omittedFiles(),
+                "without the note the small file fits exactly; with it, it does not");
+        assertTrue(selection.text().contains("- src/TEST-small.java\n"), selection.text());
+        assertTrue(TokenBudget.estimateTokens(selection.text()) <= exactFit, "files and note within the budget");
+    }
+
+    @Test
+    void theNoteListsFiftyPathsThenCountsTheRest() {
+        String[] diffs = new String[63];
+        diffs[0] = fileDiff("src/TEST-small.java", 10);
+        for (int i = 1; i <= 62; i++) {
+            diffs[i] = fileDiff("src/TEST-big-" + i + ".lock", 300); // about 1,400 tokens each: none fits
+        }
+
+        DiffSelection selection = DiffSelection.byFile(patches(diffs), 1_000);
+
+        assertEquals(62, selection.omittedFiles().size(), "every left-out file is still named to the summary");
+        assertTrue(selection.text().contains("- src/TEST-big-50.lock\n"), selection.text());
+        assertFalse(selection.text().contains("- src/TEST-big-51.lock\n"), selection.text());
+        assertTrue(selection.text().contains("- and 12 more\n"), selection.text());
+        assertTrue(TokenBudget.estimateTokens(selection.text()) <= 1_000);
     }
 }
