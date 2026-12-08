@@ -20,18 +20,38 @@ defect. Each issue has a class: `correctness`, `security`, `tests`, `docs` or `r
 
 ## How a replay is scored
 
-A replay runs on **every head** in `heads`, the way the bots saw the pull request round by round. An issue
-counts as found only when the replay of a head it was raised on reports it: there the defect is known to exist,
-at the finding's own line, so no line remapping is needed. A pull request's recall is the share of its issues
-found; the mean recall leaves out pull requests with no issue. The rejected share is the share of all replay
-findings that match a `rejected` finding.
+A replay runs on **every head** in `heads`, the way the bots saw the pull request round by round. `score.mjs`
+prints recall under two rules:
+
+- **raised** (the strict rule, the only one before 2026-12-08): an issue counts as found only when the replay of a
+  head it was raised on reports it. There the defect is known to exist, at the finding's own line, so no line
+  remapping is needed. `--strict-heads` prints this rule alone, in the output earlier reports used.
+- **later**: the raised rule, plus an issue of head H counts as found on a later head H' of the same pull request
+  (later in `heads`, and the issue not raised on H' itself) when a person matched a finding of H' to it
+  (`laterMatched` in H''s match file) **and** the issue's cited lines are unchanged from H to H':
+  `git diff --unified=0 H H' -- <path>` has no hunk whose old side comes within 3 lines of the cited line (the
+  slack the `fixed` label uses). A deleted or renamed file is one hunk over every line, so it is changed. An issue
+  with several anchors on earlier heads counts when any one of them is unchanged. Each head is a fresh first
+  review, so a defect left in place is still there to be found; the strict rule missed such finds.
+
+The git check reads the repository the tool sits in (`--repo` names another); a head missing from it is named in
+the output and its later matches are not credited. A pull request's recall is the share of its issues found; the
+mean recall leaves out pull requests with no issue, and the pooled recall is all issues found over all issues. The
+rejected share is the share of all replay findings that match a `rejected` finding.
+
+**Noise per distinct defect.** Every head is a fresh first review, so one defect left in place is reported again on
+each later head. Next to the finding count, `score.mjs` prints `unmatched` (findings matched to no issue under either
+rule, summed over heads) and `distinct unmatched`: the number of (pull request, file, `category`) groups those fall
+in, across the heads of one run (`noise.mjs`; a finding with no category is `UNCATEGORISED`).
 
 ## Commands
 
 ```bash
 node tools/review-eval/collect.mjs --pr 485        # reads gh and git only; writes set/485.json, keeps issues
 node tools/review-eval/replay.mjs --pr 485 --run 1 --tag baseline --yes-spend
-node tools/review-eval/score.mjs --tag baseline
+node tools/review-eval/score.mjs --tag baseline                 # both rules, and distinct unmatched
+node tools/review-eval/score.mjs --tag baseline --strict-heads  # the raised-head rule alone, as earlier reports
+node tools/review-eval/candidates.mjs --tag baseline            # candidate matches to confirm; writes nothing
 ```
 
 - `replay.mjs` runs `codex exec` once per head inside a container of the product's Codex agent image
@@ -66,7 +86,14 @@ node tools/review-eval/score.mjs --tag baseline
   `{ "matched": [{ "issueId": "I1", "findingIndex": 0 }], "rejectedFindingIndexes": [] }`.
   A pull request is scored for a run once all its heads have a match file. A match file is checked against its
   replay first (`validateMatches`): an index outside the findings, an issue not raised on that head, or a
-  repeated rejection stops the pull request's score with the file's problem named.
+  repeated rejection stops the pull request's score with the file's problem named. A match under the later rule
+  goes in an optional `"laterMatched": [{ "issueId": "I4", "findingIndex": 12 }]`, for an issue raised only on an
+  earlier head (`validateLaterMatches`); the strict rule ignores it, and a pair whose lines changed is listed as
+  not credited.
+- `candidates.mjs --tag <tag> [--window 10] [--repo <dir>]` lists candidates by the same file rule and writes
+  nothing. A head with no match file gets its `matched` candidates and its `laterMatched` ones; a head with a match
+  file gets only the `laterMatched` candidates its file does not hold yet. A later candidate is listed only when its
+  issue's lines are unchanged (or unreadable, so marked); one whose lines changed is counted, not listed.
 
 ## Per-agent harness replay
 

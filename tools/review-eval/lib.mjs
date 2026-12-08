@@ -171,17 +171,22 @@ export function scorePullRequest(set, headRuns) {
     if (errors.length > 0) throw new Error(`#${set.pr ?? '?'} head ${head}: ${errors.join('; ')}`);
     matches.matched.filter((pair) => eligible.has(pair.issueId)).forEach((pair) => found.add(pair.issueId));
   }
-  const isFound = (issue) => found.has(issue.id);
-  const recall = set.issues.length === 0 ? 0 : set.issues.filter(isFound).length / set.issues.length;
-  const recallByClass = {};
-  for (const issueClass of new Set(set.issues.map((issue) => issue.class))) {
-    const inClass = set.issues.filter((issue) => issue.class === issueClass);
-    recallByClass[issueClass] = inClass.filter(isFound).length / inClass.length;
-  }
   const findings = headRuns.reduce((sum, run) => sum + run.findingCount, 0);
   const rejected = headRuns.reduce((sum, run) => sum + run.matches.rejectedFindingIndexes.length, 0);
-  return { recall, recallByClass, rejectedShare: findings === 0 ? 0 : rejected / findings, findings,
+  return { ...recallOf(set.issues, found), rejectedShare: findings === 0 ? 0 : rejected / findings, findings,
     issues: set.issues.length };
+}
+
+/** Recall over `issues` given the ids found: overall, per class, and the count found (for a pooled recall). */
+export function recallOf(issues, found) {
+  const isFound = (issue) => found.has(issue.id);
+  const recallByClass = {};
+  for (const issueClass of new Set(issues.map((issue) => issue.class))) {
+    const inClass = issues.filter((issue) => issue.class === issueClass);
+    recallByClass[issueClass] = inClass.filter(isFound).length / inClass.length;
+  }
+  const count = issues.filter(isFound).length;
+  return { recall: issues.length === 0 ? 0 : count / issues.length, recallByClass, found: count };
 }
 
 /** Mean recall over pull requests that have an issue, or null when none has one. */
