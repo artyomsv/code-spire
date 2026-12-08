@@ -53,7 +53,7 @@ final class ReplayCredential {
     }
 
     private static String sentEffort(String providerType, ModelParamProfile profile) {
-        return LangChain4jLlmProvider.sendsReasoningEffort(providerType) ? profile.reasoningEffort() : null;
+        return profile.reasoningEffort();
     }
 
     /**
