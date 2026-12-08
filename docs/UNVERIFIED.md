@@ -412,6 +412,15 @@ Design: docs/superpowers/specs/2026-11-26-review-input-limit-design.md.
 - **A manual model the catalog does not have has no window,** so its reviews keep today's 24,000 / 12,000 budgets
   whatever its real window; no live review has run on one since this change. A manual model that shadows a catalog
   entry by name or alias takes that entry's window (found live: a pre-catalog manual row kept every review at 24,000). Neither has a rate-limited key on a large prompt.
+- **The list of left-out files in the review prompt has no measured effect** (PR B, branch `feat/review-noise-rules`,
+  2026-12-08). When the diff budget leaves files out, `DiffSelection` ends the `{{diff}}` value, inside its fence, with
+  "Changed files not shown (over the diff budget)", the first 50 paths and a count of the rest, and tells the model not
+  to claim a change is missing from or was not propagated to code it has not seen; the note's room is taken from the
+  files. Tests prove the note, its absence and the byte-identical prompt when nothing is cut, the cap and the budget.
+  Whether the model stops making those claims is unknown until a paid replay of the six api-economy heads that held
+  them (456-64726db, 456-a646f4a, 457-4872a09, 457-d92316e, 468-9d95eac, 468-c7ef71f): success is none of the nine
+  claims returning and their other findings unchanged. The model may hedge about the unseen files in other ways. A
+  repository agent's slice and a clipped RECONCILE get no list.
 - **The prompt preview does not size the diff.** Settings → Prompts' preview (`PromptSampleRenderer`) still clips at
   the palette's fixed budget, so it shows a clip a real review on a large window no longer makes.
 - **Live proof (2026-11-26, dev stack, `spire-test`):** #112, setting empty: the whole diff was sent, no "Partial

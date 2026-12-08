@@ -274,7 +274,9 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   send the whole diff when the review model's catalog window holds it (`DiffBudget`: 75% of window minus output cap,
   less the rest of the prompt; today's 24,000/12,000 are the floor and the budget for an unknown window). The
   Review diff limit (Settings → General, `review.diff-limit-tokens`) caps it; skipped files are named in the posted
-  note (`ReviewResult.omittedFiles`), and a finding on a file a clipped reconcile missed stays UNCHANGED. Worker
+  note (`ReviewResult.omittedFiles`), and the review prompt's diff ends with a list of them (first 50, then a count)
+  telling the model it has not seen their changes (`DiffSelection`; no note, no byte changed, when nothing is cut;
+  effect unmeasured), and a finding on a file a clipped reconcile missed stays UNCHANGED. Worker
   defaults: LLM timeout 600 s, ack age 1,800,000 ms; the client library retries nothing (`SDK_MAX_RETRIES` 0) and a
   timed-out large call is not retried; a review whose diff was cut never approves or labels approved; a cut context, code context or prior-findings list only adds a note, and those budgets grow with the window up to 5x (context cut, 2026-11-27). Long-context price tiers
   are not charged (docs/UNVERIFIED.md).

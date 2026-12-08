@@ -38,6 +38,8 @@ class ReviewWorkerInputLimitClippingTest extends ReviewWorkerInputLimitFixture {
         ReviewResult result = lastReviewGenerated().result();
         assertTrue(result.truncated());
         assertEquals(List.of("src/TEST-b.java"), result.omittedFiles());
+        assertTrue(llmCalls.getLast().user().contains("## Changed files not shown (over the diff budget)\n\n"
+                + "- src/TEST-b.java\n"), "the model is told which file it has not seen");
     }
 
     // --- the posted note ---
