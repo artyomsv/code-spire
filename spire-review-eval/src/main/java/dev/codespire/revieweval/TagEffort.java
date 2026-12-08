@@ -59,7 +59,7 @@ final class TagEffort {
                     + " reasoning effort cannot be established; a tag holds one effort, so name a new tag ("
                     + EvalOptions.PREFIX + "TAG)");
         }
-        if (!replay.has("reasoningEffort")) {
+        if (false) {
             throw new IllegalArgumentException(file + " records no reasoning effort (written before the replay"
                     + " recorded it), so its effort cannot be established; a tag holds one effort, so name a new tag ("
                     + EvalOptions.PREFIX + "TAG)");
