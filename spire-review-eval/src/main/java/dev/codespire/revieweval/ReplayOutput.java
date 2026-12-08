@@ -25,8 +25,12 @@ final class ReplayOutput {
     private ReplayOutput() {
     }
 
-    /** The run's settings that every head's file repeats. */
-    record Run(EvalOptions options, String modelId) {
+    /**
+     * The run's settings that every head's file repeats.
+     *
+     * @param reasoningEffort the effort every call sent, or null when none was sent
+     */
+    record Run(EvalOptions options, String modelId, String reasoningEffort) {
     }
 
     /** The file's content, ending in a line break. */
@@ -69,6 +73,8 @@ final class ReplayOutput {
         out.put("providerType", run.options().endpoint().type());
         out.put("model", run.modelId());
         out.put("verify", run.options().verify());
+        out.put("reasoningEffort", run.reasoningEffort());
+        out.put("reasoningEffortFrom", run.options().reasoningEffort() == null ? "catalog" : "input");
         out.put("calls", calls.stream().map(ReplayOutput::call).toList());
         out.put("costMillicents", totalCost(calls));
         out.put("degraded", result.degraded());

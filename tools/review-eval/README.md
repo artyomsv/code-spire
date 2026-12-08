@@ -161,6 +161,9 @@ gh workflow run review-eval-api.yml --ref <branch> -f tag=api-thorough -f depth=
   the product sizes a review to is 3/10 of the tier, so a large diff is clipped sooner than the product would clip
   it; a prompt whose input bound still crosses the tier fails its head before the call; a call whose reported input
   crosses it is recorded with the note `unpriced long-context tier` and no cost, and stops the run.
+- `reasoning-effort` (`catalog`, `low`, `medium` or `high`; default `catalog`) is the reasoning effort every
+  call sends: `catalog` sends the model's `api.reasoningEffort` (none when it is null), the others replace it. Each
+  file's `replay` records the effort sent (`reasoningEffort`) and `reasoningEffortFrom` (`catalog` or `input`).
 - `provider-type` and `base-url` are a provider's type and base URL as Settings -> LLM takes them (`openai` for
   OpenAI or any OpenAI-compatible endpoint, `anthropic`, `gemini`).
 - `prs` limits the run to some pull requests; empty replays the whole set. A head whose file is already in

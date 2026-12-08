@@ -12,7 +12,9 @@ import java.util.Map;
  * The credential the orchestrator would pack for a review on this model ({@code WorkerLlmCredentials.pack}), built in
  * memory: the provider's type, base URL and key, the default temperature, no max tokens (so the output cap is
  * {@link ModelParams#DEFAULT_MAX_OUTPUT_TOKENS}), the catalog entry's request dialect, its context window less that
- * cap, and no Review diff limit. Never printed: {@link LlmCredential#toString} would show the key.
+ * cap, and no Review diff limit. The replay may send a reasoning effort other than the catalog's
+ * ({@link EvalOptions#reasoningEffort}); the product has no such setting. Never printed: {@link LlmCredential#toString}
+ * would show the key.
  */
 final class ReplayCredential {
 
@@ -25,9 +27,10 @@ final class ReplayCredential {
     private ReplayCredential() {
     }
 
-    static LlmCredential of(EvalOptions.Endpoint endpoint, CatalogModel entry, String apiKey) {
+    /** As {@link #profile(CatalogApiDialect)}, with {@code effortOverride} sent instead when it is not null. */
+    static LlmCredential of(EvalOptions.Endpoint endpoint, CatalogModel entry, String apiKey, String effortOverride) {
         return new LlmCredential(endpoint.type(), endpoint.baseUrl(), apiKey, endpoint.model(), DEFAULT_TEMPERATURE,
-                null, profile(entry.api()), maxInputTokens(entry), null);
+                null, profile(entry.api(), effortOverride), maxInputTokens(entry), null);
     }
 
     /**
@@ -53,6 +56,19 @@ final class ReplayCredential {
         }
         return new ModelParamProfile(ModelParamProfile.OutputTokenParam.valueOf(api.outputTokenParam().name()),
                 api.temperature(), api.reasoningEffort(), Map.of());
+    }
+
+    /**
+     * The catalog's dialect with the replay's reasoning effort: {@code effortOverride} when it is not null, else the
+     * catalog's. {@code LangChain4jLlmProvider} sends {@link ModelParamProfile#reasoningEffort} as it is.
+     */
+    static ModelParamProfile profile(CatalogApiDialect api, String effortOverride) {
+        ModelParamProfile catalog = profile(api);
+        if (effortOverride == null) {
+            return catalog;
+        }
+        return new ModelParamProfile(catalog.outputTokenParam(), catalog.supportsTemperature(), effortOverride,
+                catalog.extraParams());
     }
 
     /** {@code ReviewInputLimits.maxInputTokens} with no provider max tokens: null keeps the fixed budgets. */

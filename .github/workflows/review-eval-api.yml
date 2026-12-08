@@ -35,6 +35,12 @@ on:
         description: The review model; it must be in ai-catalog/v1/catalog.yaml, which prices the spend cap
         required: true
         type: string
+      reasoning-effort:
+        description: Reasoning effort every call sends; catalog keeps the model's api.reasoningEffort in the catalog
+        required: true
+        type: choice
+        options: [catalog, low, medium, high]
+        default: catalog
       spend-cap-usd:
         description: Spend cap in US dollars; no call starts whose catalog estimate would pass it
         required: true
@@ -119,6 +125,7 @@ jobs:
           REVIEW_EVAL_PROVIDER_TYPE: ${{ inputs.provider-type }}
           REVIEW_EVAL_BASE_URL: ${{ inputs.base-url }}
           REVIEW_EVAL_MODEL: ${{ inputs.model }}
+          REVIEW_EVAL_REASONING_EFFORT: ${{ inputs.reasoning-effort }}
           REVIEW_EVAL_SPEND_CAP_USD: ${{ inputs.spend-cap-usd }}
           REVIEW_EVAL_VERIFY: ${{ inputs.verify }}
           REVIEW_EVAL_PRS: ${{ inputs.prs }}
