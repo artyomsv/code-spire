@@ -417,7 +417,7 @@ Design: docs/superpowers/specs/2026-11-26-review-input-limit-design.md.
   to claim a change is missing from or was not propagated to code it has not seen; the note's room is taken from the
   files. Tests prove the note, its absence and the byte-identical prompt when nothing is cut, the cap and the budget.
   Measured by the API replay `api-sol-high-cutnote` (2026-12-08, run 48147677286: PRs 456, 457 and 468, 26 heads,
-  Economy, gpt-6.2-sol at reasoning `high`, $5.67): the diff was still cut on 19 heads, and claims that a change was
+  Economy, gpt-6.2-sol at reasoning `high`, $5.67): the diff was still cut on 18 heads, and claims that a change was
   missing from code the model had not seen fell from 9 (api-economy, gpt-6-astra, before #510, two of them BLOCKER) to
   0, with no finding guessing at an unseen file's content. The model changed with the fix, so the drop is not the
   note's alone; no live review, other model or RECONCILE has been seen with it. A repository agent's slice and a
