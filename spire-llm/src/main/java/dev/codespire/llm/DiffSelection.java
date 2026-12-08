@@ -52,7 +52,7 @@ public record DiffSelection(String text, List<String> omittedFiles) {
         // estimateTokens(a) + estimateTokens(b), so files and note together stay within the budget.
         int reserve = TokenBudget.estimateTokens(omittedNote(packed));
         while (reserve < budget) {
-            Packed smaller = pack(files, budget);
+            Packed smaller = pack(files, budget - reserve);
             String note = omittedNote(smaller);
             int cost = TokenBudget.estimateTokens(note);
             if (cost <= reserve) {
