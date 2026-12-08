@@ -243,13 +243,17 @@ agents must lift.
 - **API, `gpt-6-astra`** (`api-economy` and `api-thorough`, 2c's replay, $65.68 spent under two $40 caps): on the 12
   heads both runs covered (PRs 456 and 457, 35 known issues) Economy found 14 (0.40) and Thorough 15 (0.43), against
   14 (0.40) for 7c and 5 (0.14) for baseline; Thorough wrote 149 findings against Economy's 115 and cost $2.36 per head
-  against $0.85, about 2.8x, for one more issue. Its separate tests agent wrote about 30 test-gap findings and none
-  matched a known issue; tests stays 0 in every setup.
+  against $0.85, about 2.8x, for one more issue. Its separate tests agent wrote about 30 test-gap findings.
+- **Test-class recall was not measured by these two samples.** Neither holds an eligible tests issue: PRs 468, 485
+  and 456 have none, and #457's two (I16, I18) sit on heads outside the 12 common API heads, while scoring counts an
+  issue only on its labelled head. The only test-class result is still the earlier full set: 0 of 8 for baseline and
+  for 7c. Whether a separate tests agent would find them is unknown.
 
 **Decision (operator, 2026-12-08):** separate runs do not lift recall enough to justify their cost and noise. Economy
 stays the default; Standard and Thorough stay an opt-in on the API; increment 3b (live separate runs on a harness) is
 not built, and 3a's building blocks stay unreachable. The next work is the single call's weak spots: findings that
-match no known issue (4–8x baseline's count) and test-gap issues that no setup finds.
+match no known issue (4–8x baseline's count), and the 8 test-class issues that baseline and 7c both missed on the
+full set.
 
 ## Increments
 
