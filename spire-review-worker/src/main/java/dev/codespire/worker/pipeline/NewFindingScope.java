@@ -130,7 +130,7 @@ final class NewFindingScope {
         StringBuilder out = new StringBuilder();
         path.codePoints().forEach(c -> {
             switch (c) {
-                case '\\' -> out.append("\\\\");
+                case '\\' -> out.append("\\");
                 case '\n' -> out.append("\\n");
                 case '\r' -> out.append("\\r");
                 case '\t' -> out.append("\\t");
@@ -144,7 +144,7 @@ final class NewFindingScope {
                 }
             }
         });
-        return cut(out.toString(), PATH_CHARS);
+        return out.toString();
     }
 
     /** A Markdown code span that shows the text as is, backticks included: its fence is longer than any run inside. */
