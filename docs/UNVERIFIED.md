@@ -430,13 +430,14 @@ Design: docs/superpowers/specs/2026-11-26-review-input-limit-design.md.
   97 of 129 issue anchors sit in a file the cut keeps, against 78 in path order, losing 4 docs anchors in large doc
   diffs. The 2,000 bound is tuned on those 129 anchors (1,000 and 3,000 reach 93). Measured by the replay
   `api-sol-high-docorder` (run 48246250868, economy, `gpt-6.2-sol` at reasoning `high`) against the old order on
-  the same model and effort (`api-sol-high-cutnote`, `-control` and `-control2`), on the 48 heads both have (PRs
-  456 without a3bace7, 457, 461 without 5041f45, 462, 467 and 468; 456-a3bace7 failed on a vendor error and the spend
-  cap stopped 484 and 485): every cut head kept more files, and the strict rule found 39 of 87 issues against 26
-  (correctness 26 against 17, docs 4 against 2, rules 8 against 7, tests 1 against 0). Nine of the gains sit in newly
-  kept files; two are probably matching gaps in the control. One issue was lost, 456 I20 in docs/HISTORY.md, now cut
-  as predicted. Cost per head rose 1.6% ($0.231 against $0.227); distinct unmatched findings rose from 204 to 254,
-  49 of the 50 on PR 461. The gain rests on one model, one replay and hand matching; no live review has run with
+  the same model and effort (`api-sol-high-cutnote`, `-control` and `-control2`), on all 49 heads both have (PRs
+  456 without a3bace7, 457, 461, 462, 467 and 468; 456-a3bace7 failed on a vendor error and the spend cap stopped 484
+  and 485). Of the 42 cut heads, every one kept at least one file the old order left out, and 40 kept more files (two
+  swapped files at an equal count). The strict rule found 41 of 98 issues against 27 (correctness 28 against 18, docs
+  4 against 2, rules 8 against 7, tests 1 against 0; 44 against 28 with later-head credit). Ten of the 15 gains sit in
+  newly kept files; two of the others are probably matching gaps in the control. One issue was lost, 456 I20 in
+  docs/HISTORY.md, now cut as predicted. Cost per head rose 1.5% ($0.231 against $0.228); distinct unmatched findings
+  rose from 204 to 255, almost all on PR 461. The gain rests on one model, one replay and hand matching; no live review has run with
   this order. Tests prove the order, the bound, diff-order output and the byte-identical prompt when nothing is cut.
 - **The prompt preview does not size the diff.** Settings → Prompts' preview (`PromptSampleRenderer`) still clips at
   the palette's fixed budget, so it shows a clip a real review on a large window no longer makes.
