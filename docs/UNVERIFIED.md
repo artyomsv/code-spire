@@ -422,16 +422,22 @@ Design: docs/superpowers/specs/2026-11-26-review-input-limit-design.md.
   0, with no finding guessing at an unseen file's content. The model changed with the fix, so the drop is not the
   note's alone; no live review, other model or RECONCILE has been seen with it. A repository agent's slice and a
   clipped RECONCILE get no list.
-- **Packing large documents last has no measured effect on findings** (branch `feat/diff-doc-order`, 2026-12-09).
+- **Packing large documents last is measured on one replay only** (PR #513, 2026-12-09).
   When the diff is cut, `DiffSelection` packs a document (`DocFiles`: Markdown and other text, licences, lock files)
   whose rendered diff is over 2,000 estimated tokens after every other file, and sends the kept files and names the
   left-out ones in diff order (the prompt's note lists a file shown only in part first when it falls beyond the
   50-path cap). The gain is reachability only, measured offline on the 59 heads of the evaluation set:
   97 of 129 issue anchors sit in a file the cut keeps, against 78 in path order, losing 4 docs anchors in large doc
-  diffs. The 2,000 bound is tuned on those 129 anchors (1,000 and 3,000 reach 93). Whether recall rises is unknown
-  until the paid replay `api-sol-high-docorder` (economy, `gpt-6.2-sol`, high effort, the 45 cut heads); success is
-  correctness and tests recall up on the changed heads, docs down by at most those 4, distinct unmatched findings not
-  up. Tests prove the order, the bound, diff-order output and the byte-identical prompt when nothing is cut.
+  diffs. The 2,000 bound is tuned on those 129 anchors (1,000 and 3,000 reach 93). Measured by the replay
+  `api-sol-high-docorder` (run 48246250868, economy, `gpt-6.2-sol` at reasoning `high`) against the old order on
+  the same model and effort (`api-sol-high-cutnote`, `-control` and `-control2`), on the 48 heads both have (PRs
+  456 without a3bace7, 457, 461 without 5041f45, 462, 467 and 468; 456-a3bace7 failed on a vendor error and the spend
+  cap stopped 484 and 485): every cut head kept more files, and the strict rule found 39 of 87 issues against 26
+  (correctness 26 against 17, docs 4 against 2, rules 8 against 7, tests 1 against 0). Nine of the gains sit in newly
+  kept files; two are probably matching gaps in the control. One issue was lost, 456 I20 in docs/HISTORY.md, now cut
+  as predicted. Cost per head rose 1.6% ($0.231 against $0.227); distinct unmatched findings rose from 204 to 254,
+  49 of the 50 on PR 461. The gain rests on one model, one replay and hand matching; no live review has run with
+  this order. Tests prove the order, the bound, diff-order output and the byte-identical prompt when nothing is cut.
 - **The prompt preview does not size the diff.** Settings → Prompts' preview (`PromptSampleRenderer`) still clips at
   the palette's fixed budget, so it shows a clip a real review on a large window no longer makes.
 - **Live proof (2026-11-26, dev stack, `spire-test`):** #112, setting empty: the whole diff was sent, no "Partial
