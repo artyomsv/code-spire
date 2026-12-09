@@ -21,6 +21,7 @@ Report a claim when the diff shows it is false or no longer true:
 - Changed code that makes an unchanged sentence shown in the diff wrong.
 
 For each finding, quote the claim, name the code that contradicts it (file and symbol), and give the corrected
-wording. Do not report style, tone, grammar or missing documentation. Do not report a claim you can neither confirm
-nor refute from the diff. Report a generated `.html` page when the visible changes establish that it disagrees with
+wording. Do not report style, tone, grammar or missing documentation. Report a claim only when the visible diff or
+the supplied head-commit code definitions refute it; those definitions are partial, so a symbol missing from them
+proves nothing. Report a generated `.html` page when the visible changes establish that it disagrees with
 its `.mjs` source, and ask the author to run `node docs/architecture/build.mjs`.

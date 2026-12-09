@@ -440,8 +440,9 @@ Design: docs/superpowers/specs/2026-11-26-review-input-limit-design.md.
   rose from 204 to 255, almost all on PR 461. The gain rests on one model, one replay and hand matching; no live review has run with
   this order. Tests prove the order, the bound, diff-order output and the byte-identical prompt when nothing is cut.
 - **The two repository review agents of this repository have not run live** (PR #525, 2026-12-09).
-  `.codespire.d/docs-accuracy.md` and `.codespire.d/architecture-sheets.md` are prompt text only; no test loads
-  them. Their selection (`paths`), their separate calls at Standard depth, the merge of their findings and the cost
+  `.codespire.d/docs-accuracy.md` and `.codespire.d/architecture-sheets.md` are prompt text; `OwnRuleFilesTest` proves
+  that both parse as agents and that the architecture agent's `paths` select a migration, a module list and a sheet
+  but not a prose-only or test-fixture change. Their separate calls at Standard depth, the merge of their findings and the cost
   card entries are unproven for these files. The first live check is the next pull request that changes a sheet,
   reviewed at Standard on `gpt-6.2-sol` at reasoning `high`, compared with the second reviewer on the same head.
   Whether they find more real issues than noise is unmeasured.

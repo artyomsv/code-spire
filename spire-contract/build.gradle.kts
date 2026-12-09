@@ -30,4 +30,8 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+    // OwnRuleFilesTest reads the repository's own review files; without this input a cached result hides a broken one.
+    inputs.dir(rootProject.layout.projectDirectory.dir(".codespire.d"))
+        .withPropertyName("ownRuleFiles")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
 }

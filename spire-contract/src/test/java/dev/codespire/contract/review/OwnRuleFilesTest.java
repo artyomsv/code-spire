@@ -22,15 +22,42 @@ class OwnRuleFilesTest {
 
     private static final Path FOLDER = Path.of("..", ".codespire.d");
 
+    /** Read as the worker reads them (RepoRuleFiles): the declared kind first, so an agent file is never a rule. */
     @Test
     void everyHeaderReads() throws IOException {
         List<Path> files = ruleFiles();
         assertFalse(files.isEmpty(), "the folder was found: " + FOLDER.toAbsolutePath());
+        int agents = 0;
         for (Path file : files) {
-            RuleFileHeader header = RuleFileHeader.parse(Files.readString(file, StandardCharsets.UTF_8));
+            String text = Files.readString(file, StandardCharsets.UTF_8);
+            String kind = RuleFileHeader.declaredKind(text);
+            if ("agent".equals(kind)) {
+                RepoAgent agent = RepoAgent.parse(file.getFileName().toString(), text);
+                assertNull(agent.malformed(), file + ": " + agent.malformed());
+                agents++;
+                continue;
+            }
+            assertNull(kind, file + " declares a kind the worker does not read");
+            RuleFileHeader header = RuleFileHeader.parse(text);
             assertNull(header.malformed(), file + ": " + header.malformed());
             assertFalse(header.paths().isEmpty(), file + " is scoped to the paths it governs");
         }
+        assertTrue(agents > 0, "the repository agents were read as agents");
+    }
+
+    /** The architecture agent costs a call only when a structural file changes, never on a prose-only change. */
+    @Test
+    void theArchitectureAgentRunsOnStructuralChangesOnly() throws IOException {
+        RepoAgent agent = agent("architecture-sheets.md");
+        assertTrue(agent.matchesAny(List.of("spire-orchestrator/src/main/resources/db/migration/V200__test.sql")));
+        assertTrue(agent.matchesAny(List.of("settings.gradle.kts")));
+        assertTrue(agent.matchesAny(List.of("docs/architecture/sheets/13-review-flow.mjs")));
+        assertFalse(agent.matchesAny(List.of("docs/HISTORY.md", "spire-orchestrator/src/main/java/A.java")));
+        assertFalse(agent.matchesAny(List.of("spire-runtime-k8s/src/test/docker/unit/Dockerfile")));
+    }
+
+    private static RepoAgent agent(String name) throws IOException {
+        return RepoAgent.parse(name, Files.readString(FOLDER.resolve(name), StandardCharsets.UTF_8));
     }
 
     @Test
