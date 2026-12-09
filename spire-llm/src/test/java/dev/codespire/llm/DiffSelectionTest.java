@@ -105,7 +105,8 @@ class DiffSelectionTest {
 
         assertEquals(List.of("src/TEST-big.lock", "src/TEST-small.java"), selection.omittedFiles(),
                 "without the note the small file fits exactly; with it, it does not");
-        assertTrue(selection.text().contains("- src/TEST-small.java\n"), selection.text());
+        assertTrue(selection.text().contains("- src/TEST-small.java (shown only in part)\n"),
+                "the large lock file is packed last, so the code file is the one clipped: " + selection.text());
         assertTrue(TokenBudget.estimateTokens(selection.text()) <= exactFit, "files and note within the budget");
     }
 
@@ -143,6 +144,135 @@ class DiffSelectionTest {
         assertTrue(selection.text().contains("- src/TEST-big-50.lock\n"), selection.text());
         assertFalse(selection.text().contains("- src/TEST-big-51.lock\n"), selection.text());
         assertTrue(selection.text().contains("- and 12 more\n"), selection.text());
+        assertTrue(TokenBudget.estimateTokens(selection.text()) <= 1_000);
+    }
+
+    /**
+     * Review of PR #513 (mole): large documents are packed last, so more than the cap of them can precede, in diff
+     * order, the code file that is shown only in part; the note still names it, first, and the rest fill the cap.
+     */
+    @Test
+    void theFileShownInPartIsNamedEvenBehindMoreThanFiftyLargeDocs() {
+        String[] diffs = new String[61];
+        for (int i = 0; i < 60; i++) {
+            diffs[i] = fileDiff("docs/TEST-doc-" + i + ".md", 500); // over the late-doc bound: packed last
+        }
+        diffs[60] = fileDiff("src/TEST-big.java", 2_000); // no whole file fits: this one is clipped
+
+        DiffSelection selection = DiffSelection.byFile(patches(diffs), 2_000);
+
+        assertTrue(selection.text().startsWith("## File: 'src/TEST-big.java'"), selection.text().substring(0, 60));
+        assertTrue(selection.text().contains("\n\n- src/TEST-big.java (shown only in part)\n- docs/TEST-doc-0.md\n"),
+                selection.text());
+        assertTrue(selection.text().contains("- docs/TEST-doc-48.md\n"), selection.text());
+        assertFalse(selection.text().contains("- docs/TEST-doc-49.md\n"), selection.text());
+        assertTrue(selection.text().contains("- and 11 more\n"), selection.text());
+        assertTrue(TokenBudget.estimateTokens(selection.text()) <= 2_000);
+    }
+
+    // ---- large documents are packed last (cut diff order design, recommendation g) ----
+
+    /** A git-style diff of one added file whose rendered diff is estimated at exactly {@code tokens} tokens. */
+    static String sizedDiff(String path, int tokens) {
+        String head = "diff --git a/" + path + " b/" + path + "\n--- a/" + path + "\n+++ b/" + path
+                + "\n@@ -1,1 +1,1 @@\n+";
+        int bare = DiffRenderer.render(UnifiedDiffParser.parse(head + "\n")).length();
+        for (int pad = Math.max(0, (int) ((tokens - 1) * 3.2) - bare - 2); ; pad++) {
+            String diff = head + "x".repeat(pad) + "\n";
+            int cost = TokenBudget.estimateTokens(DiffRenderer.render(UnifiedDiffParser.parse(diff)));
+            if (cost == tokens) {
+                return diff;
+            }
+            assertTrue(cost < tokens, "no padding renders " + path + " at " + tokens + " tokens");
+        }
+    }
+
+    @Test
+    void aLargeDocIsPackedLastSoALaterCodeFileIsKept() {
+        List<FilePatch> patches = patches(sizedDiff("docs/TEST-big.md", 3_000), sizedDiff("src/TEST-A.java", 500));
+
+        DiffSelection selection = DiffSelection.byFile(patches, 3_200);
+
+        assertEquals(List.of("docs/TEST-big.md"), selection.omittedFiles(), "in diff order the doc took the budget");
+        assertTrue(selection.text().startsWith("## File: 'src/TEST-A.java'"), selection.text());
+        assertTrue(TokenBudget.estimateTokens(selection.text()) <= 3_200);
+    }
+
+    @Test
+    void aLargeCodeFileKeepsItsPlace() {
+        List<FilePatch> patches = patches(sizedDiff("src/TEST-big.java", 3_000), sizedDiff("src/TEST-A.java", 500));
+
+        DiffSelection selection = DiffSelection.byFile(patches, 3_200);
+
+        assertEquals(List.of("src/TEST-A.java"), selection.omittedFiles(), "only a document moves");
+    }
+
+    @Test
+    void aDocOfTheBoundKeepsItsPlaceAndOneTokenMoreMovesIt() {
+        int bound = DocFiles.LATE_DOC_TOKENS;
+        List<FilePatch> atBound = patches(sizedDiff("docs/TEST-doc.md", bound), sizedDiff("src/TEST-A.java", 500));
+        List<FilePatch> over = patches(sizedDiff("docs/TEST-doc.md", bound + 1), sizedDiff("src/TEST-A.java", 500));
+
+        assertEquals(List.of("src/TEST-A.java"), DiffSelection.byFile(atBound, 2_300).omittedFiles(),
+                "a doc of 2,000 tokens is packed in its place");
+        assertEquals(List.of("docs/TEST-doc.md"), DiffSelection.byFile(over, 2_300).omittedFiles(),
+                "a doc of 2,001 tokens is packed last");
+    }
+
+    @Test
+    void aSmallDocKeepsItsPlace() {
+        List<FilePatch> patches = patches(sizedDiff("docs/TEST-small.md", 500), sizedDiff("src/TEST-A.java", 600));
+
+        DiffSelection selection = DiffSelection.byFile(patches, 1_000);
+
+        assertEquals(List.of("src/TEST-A.java"), selection.omittedFiles());
+        assertTrue(selection.text().startsWith("## File: 'docs/TEST-small.md'"), selection.text());
+    }
+
+    @Test
+    void keptFilesAreSentInDiffOrderWhenALateDocSatBetweenThem() {
+        List<FilePatch> patches = patches(fileDiff("src/TEST-1.java", 10), sizedDiff("docs/TEST-big.md", 2_500),
+                fileDiff("src/TEST-2.java", 10), sizedDiff("src/TEST-huge.java", 5_000));
+
+        DiffSelection selection = DiffSelection.byFile(patches, 3_000);
+        String text = selection.text();
+
+        assertEquals(List.of("src/TEST-huge.java"), selection.omittedFiles(), "the late doc still fits after the code");
+        assertTrue(text.indexOf("## File: 'src/TEST-1.java'") < text.indexOf("## File: 'docs/TEST-big.md'"), text);
+        assertTrue(text.indexOf("## File: 'docs/TEST-big.md'") < text.indexOf("## File: 'src/TEST-2.java'"), text);
+    }
+
+    @Test
+    void leftOutFilesAreNamedInDiffOrder() {
+        List<FilePatch> patches = patches(sizedDiff("docs/TEST-big.md", 3_000), sizedDiff("src/TEST-A.java", 500),
+                sizedDiff("src/TEST-huge.java", 5_000));
+
+        DiffSelection selection = DiffSelection.byFile(patches, 1_000);
+
+        assertEquals(List.of("docs/TEST-big.md", "src/TEST-huge.java"), selection.omittedFiles());
+        assertTrue(selection.text().contains("- docs/TEST-big.md\n- src/TEST-huge.java\n"), selection.text());
+    }
+
+    @Test
+    void nothingCutWithALargeDocFirstIsTheRenderedDiffByteForByte() {
+        List<FilePatch> patches = patches(sizedDiff("docs/TEST-big.md", 3_000), fileDiff("src/TEST-A.java", 10));
+
+        DiffSelection selection = DiffSelection.byFile(patches, 24_000);
+
+        assertEquals(DiffRenderer.render(patches), selection.text());
+        assertTrue(selection.omittedFiles().isEmpty());
+    }
+
+    @Test
+    void whenNoWholeFileFitsTheFirstInPackingOrderIsClippedAndMarked() {
+        List<FilePatch> patches = patches(sizedDiff("docs/TEST-big.md", 3_000), sizedDiff("src/TEST-huge.java", 5_000));
+
+        DiffSelection selection = DiffSelection.byFile(patches, 1_000);
+
+        assertTrue(selection.text().startsWith("## File: 'src/TEST-huge.java'"), selection.text().substring(0, 60));
+        assertTrue(selection.text().contains("- docs/TEST-big.md\n- src/TEST-huge.java (shown only in part)\n"),
+                selection.text());
+        assertEquals(List.of("docs/TEST-big.md", "src/TEST-huge.java"), selection.omittedFiles());
         assertTrue(TokenBudget.estimateTokens(selection.text()) <= 1_000);
     }
 }

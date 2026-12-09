@@ -3274,3 +3274,23 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   `WorkerLlmProvider`); and resuming a tag at another effort would let score.mjs pool two efforts into one score, so
   a run whose effort differs from a file already in the tag is refused before any call (`TagEffort`; a file
   whose effort cannot be established, a harness answer or an API replay from before the field, refuses it too). No replay has run with an override yet (docs/UNVERIFIED.md).
+
+- **Review quality: large documents are packed last when the diff is cut (2026-12-09, branch `feat/diff-doc-order`,
+  Part of #391).** A tests lens in the single API call (branch `feat/tests-lens`, not merged; run 48174432091 against
+  the old lens on the same 33 heads of PRs 457, 458, 461 and 484, from runs 48173922193 and 48147677286, with
+  461-5041f45 left out after a vendor error) moved tests issues only from 0 to 1 of 8 (2 with later-head credit) and
+  added 3.4 tests findings per head; 5 of the 8 tests issues were in files the diff cut had left out. Git orders a diff by path, so
+  `docs/`, `CLAUDE.md` and specifications used the budget before most modules. An offline rebuild of the 59 heads
+  (its port reproduced all 114 recorded cut lists exactly) compared eight orders by issue anchors kept: path order
+  78 of 129, tests after their production file 76, smallest first 79, every document last 95, documents over 2,000
+  tokens last 97. `DiffSelection.byFile` now packs a document (`DocFiles`: `.md`, `.mdx`, `.adoc`, `.rst`, `.txt`,
+  `LICENSE*`, `NOTICE*`, `*.lock`, `package-lock.json`, `pnpm-lock.yaml`) whose rendered diff is over
+  `DocFiles.LATE_DOC_TOKENS` (2,000) estimated tokens after every other file, with the same greedy skip; the kept
+  files are sent and the left-out files listed (`omittedFiles`) in diff order, so a prompt with nothing cut is
+  unchanged byte for byte; the prompt's note names them in diff order too, except that a file shown only in part
+  beyond its 50-path cap takes the first slot
+  and the PR #510 note's repack uses the same order. When no whole file fits, the first file in packing order is
+  clipped and marked in the note. Reconcile's whole-text clip is unchanged. The effect on recall is unmeasured
+  (docs/UNVERIFIED.md).
+
+  Upgrading: no migration, no wire change. Only which files a cut review sends changes.
