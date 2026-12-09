@@ -111,7 +111,7 @@ final class NewFindingScope {
         if (flat.codePointCount(0, flat.length()) <= MESSAGE_CHARS) {
             return flat;
         }
-        return flat.substring(0, MESSAGE_CHARS) + "…"; // never splits a surrogate pair
+        return flat.substring(0, flat.offsetByCodePoints(0, MESSAGE_CHARS)) + "…"; // never splits a surrogate pair
     }
 
     /**
@@ -122,7 +122,7 @@ final class NewFindingScope {
         StringBuilder out = new StringBuilder();
         path.codePoints().forEach(c -> {
             switch (c) {
-                case '\n' -> out.append('\n');
+                case '\n' -> out.append("\\n");
                 case '\r' -> out.append("\\r");
                 case '\t' -> out.append("\\t");
                 default -> {
