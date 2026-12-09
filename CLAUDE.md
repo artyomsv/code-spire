@@ -340,6 +340,13 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   `/usage` shows caps (API keys only), spending and each seat's usage. The `x-codex-*` header names are recalled from
   codex-cli, not measured, and nothing is known live about a seat's 429 (docs/UNVERIFIED.md, "Seat limit detection").
 
+- **The dashboard** (branch `feat/usage-dashboard`; built, not live-proven). The Usage page is now the dashboard at `/`, first in the
+  rail; Reviews moved to `/reviews` and `/usage` redirects. `/api/dashboard` (`DashboardResource`) reads one period (24h, 7d, 30d,
+  90d) for the deployment or one repository: reviews, rounds (agents of one run counted once), tokens by type, models, kinds,
+  who paid, rounds per day over 20 weeks, authors, findings by severity and file, and pull requests. The limits stay on
+  `/api/usage`. Charts are plain SVG (`components/dashboard/`, WIDGETS.md). The reviews change feed re-reads both; a factory
+  run's charge shows at the next notice (docs/UNVERIFIED.md, "The dashboard").
+
 **Limits that remain:**
 
 - **The model catalog and the provider/model split are on branch `feat/ai-catalog` (PR #442), not on master.**

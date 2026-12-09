@@ -1,0 +1,92 @@
+import type { AuthorUse, CredentialUse, FileFindings } from '../../dashboardApi';
+import { compactTokens, share } from '../../dashboardFormat';
+import { formatCost } from '../../money';
+import SegmentBar from './SegmentBar';
+
+function credentialName(c: CredentialUse): string {
+  return c.label ?? 'LLM provider key';
+}
+
+function credentialKind(c: CredentialUse): string {
+  if (c.kind === 'seat') return 'seat';
+  if (c.kind === 'key') return 'API key';
+  return 'LLM provider';
+}
+
+/** Who paid: each seat and key by its label, with its share of calls and its cost (a seat's in blue, as its API price). */
+export function PaidWith({ credentials }: { credentials: CredentialUse[] }) {
+  const calls = credentials.reduce((sum, c) => sum + c.calls, 0);
+  return (
+    <div className="card db-side-card">
+      <h2 className="db-h2">Paid with</h2>
+      {credentials.length === 0 && <p className="prov-note">No calls in this period.</p>}
+      {credentials.map(c => (
+        <div key={`${c.label}-${c.kind}`} className="db-paid">
+          <div className="db-paid-head">
+            <span className="db-rail-name">{credentialName(c)}</span>
+            <span className={c.kind === 'seat' ? 'chip ok' : 'chip'}>{credentialKind(c)}</span>
+          </div>
+          <SegmentBar thin label={`${c.calls} of ${calls} calls`} length={share(c.calls, calls)}
+            segments={[{ key: 'calls', value: c.calls, color: 'var(--series-1)', title: `${c.calls} calls` }]} />
+          <div className="db-paid-foot mono">
+            <span>{c.calls} calls · {compactTokens(c.tokens)}</span>
+            {c.kind === 'seat'
+              ? <span className="cost cost-seat" title="API price of the seat's tokens; not spent">{formatCost(c.listMillicents)}</span>
+              : <span>{formatCost(c.apiMillicents)}</span>}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** The people whose pull requests were reviewed, by pull requests, with how many rounds each needed on average. */
+export function Authors({ authors }: { authors: AuthorUse[] }) {
+  return (
+    <div className="card db-side-card">
+      <h2 className="db-h2">PR authors</h2>
+      {authors.length === 0 ? <p className="prov-note">No reviewed pull requests in this period.</p> : (
+        <table className="db-mini-table">
+          <thead><tr><th scope="col">Author</th><th scope="col">PRs</th><th scope="col">Rounds per PR</th></tr></thead>
+          <tbody>
+            {authors.map(a => (
+              <tr key={a.author}>
+                <td><span className="db-avatar" aria-hidden="true">{a.author.slice(0, 1).toUpperCase()}</span>{a.author}</td>
+                <td className="mono">{a.pullRequests}</td>
+                <td className="mono">{(a.rounds / Math.max(1, a.pullRequests)).toFixed(1)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
+/** The files the reviewer raised most findings on, each bar split blocker-and-major, minor, info-and-nit. */
+export function TopFiles({ files }: { files: FileFindings[] }) {
+  const most = Math.max(1, ...files.map(f => f.blockerOrMajor + f.minor + f.infoOrNit));
+  return (
+    <div className="card db-side-card db-side-last">
+      <h2 className="db-h2">Files with most findings</h2>
+      {files.length === 0 && <p className="prov-note">No findings in this period.</p>}
+      {files.map(f => {
+        const count = f.blockerOrMajor + f.minor + f.infoOrNit;
+        return (
+          <div key={f.path} className="db-file">
+            <div className="db-file-head"><span className="mono db-file-path" title={f.path}>{f.path}</span>
+              <span className="mono prov-sub">{count}</span></div>
+            <SegmentBar thin length={count / most}
+              label={`${f.blockerOrMajor} blocker or major, ${f.minor} minor, ${f.infoOrNit} info or nit`}
+              segments={[
+                { key: 'high', value: f.blockerOrMajor, color: 'var(--crit)', title: `${f.blockerOrMajor} blocker or major` },
+                { key: 'minor', value: f.minor, color: 'var(--warn)', title: `${f.minor} minor` },
+                { key: 'low', value: f.infoOrNit, color: 'var(--muted)', title: `${f.infoOrNit} info or nit` },
+              ]} />
+          </div>
+        );
+      })}
+      <p className="prov-sub db-side-foot">Red blocker and major, amber minor, grey info and nits.</p>
+    </div>
+  );
+}

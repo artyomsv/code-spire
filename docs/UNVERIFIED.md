@@ -33,6 +33,23 @@ evidence would settle it**.
 
 ---
 
+## The dashboard (2026-12-10)
+
+Built, not live-proven. The Usage page became the dashboard at `/`; Reviews moved to `/reviews` and `/usage` redirects.
+
+- **The claim:** `/api/dashboard` reads quickly. **Why nothing catches it:** CI holds a few rows; the read runs about
+  twelve queries over `llm_charge`, each a scan of the period, and no test reads the plans. **Evidence:** the read's
+  time for `90d` on a deployment with thousands of charges, and `EXPLAIN ANALYZE` of its slowest query.
+- **The claim:** a review round is one first review or re-review of one commit, the agents of one run counted once.
+  **Why nothing catches it:** `DashboardResourceTest` writes the `call_ref` shapes `AgentCallSlots` makes; no live
+  multi-agent review was counted. **Evidence:** a live review with two agents, read as one round.
+- **The claim:** the page stays current without a poll. **Why nothing catches it:** it re-reads on the reviews change
+  feed only; no feed carries a factory run's charge or a seat's new limit numbers, which show at the next review notice,
+  Refresh or open. Every review notice re-reads the whole dashboard. **Evidence:** the page left open during several
+  reviews, with its request count read from the browser.
+- **The claim:** the charts read well on a phone and in dark mode. **Why nothing catches it:** no test renders CSS.
+  **Evidence:** screenshots at 390 px wide, light and dark.
+
 ## Seat limit detection and the Usage page (2026-12-02, PR #485, Part of #391)
 
 Seat limit detection is proven against fakes only. No real vendor answer was read.

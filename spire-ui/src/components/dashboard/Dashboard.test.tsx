@@ -1,0 +1,179 @@
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
+import { beforeEach, expect, it, vi } from 'vitest';
+import * as dashboardApi from '../../dashboardApi';
+import type { Dashboard as DashboardView, DashboardTotals } from '../../dashboardApi';
+import * as usageApi from '../../usageApi';
+import type { UsageSeat, UsageView } from '../../usageApi';
+import { renderWithQuery } from '../../test/queryWrapper';
+import Dashboard from './Dashboard';
+
+vi.mock('../../hooks/useMe', () => ({
+  useMe: () => ({ me: { subject: 'TEST-me', roles: ['spire-admin'] }, loading: false }),
+}));
+
+const seat = (over: Partial<UsageSeat> = {}): UsageSeat => ({
+  id: 'TEST-seat-1', label: 'TEST-seat-1', harness: 'codex', enabled: true, identified: true,
+  restingUntil: null, rejectedAt: null, lastUsedAt: null, usage: null, ...over,
+});
+
+const usage = (over: Partial<UsageView> = {}): UsageView => ({
+  asOf: '1970-01-01T00:00:00Z',
+  caps: {
+    windowMinutes: 1, ledgerReadable: true, calls: { used: 0, cap: 1 },
+    spendMillicents: { used: 0, cap: 1 }, returnsNotBefore: null,
+  },
+  spend: { api: { millicents: 0, calls: 0, unknownCostCalls: 0 }, seats: { calls: 0 } },
+  seats: [seat()],
+  ...over,
+});
+
+const totals = (over: Partial<DashboardTotals> = {}): DashboardTotals => ({
+  reviews: 0, rounds: 0, tokens: 0, apiMillicents: 0, listMillicents: 0, seatCalls: 0, apiCalls: 0, unpricedApiCalls: 0,
+  ...over,
+});
+
+const REPO = { providerType: 'github', workspace: 'TEST-WS', slug: 'TEST-REPO' };
+
+const view = (over: Partial<DashboardView> = {}): DashboardView => ({
+  asOf: '1970-01-01T00:00:00Z',
+  period: { name: '30d', from: '1970-01-01T00:00:00Z', to: '1970-01-31T00:00:00Z', bucket: 'DAY' },
+  scope: null,
+  repositories: [{ ...REPO, reviews: 1, rounds: 2, tokens: 1, apiMillicents: 0, listMillicents: 0 }],
+  totals: totals({ reviews: 1, rounds: 2, tokens: 1 }),
+  previous: totals(),
+  tokens: [{ at: '1970-01-01T00:00:00Z', tokenType: 'INPUT', tokens: 1 }],
+  models: [{ model: 'TEST-MODEL', calls: 1, tokens: 1, apiMillicents: 0, listMillicents: 0 }],
+  kinds: [{ kind: 'REVIEW', tokenType: 'INPUT', tokens: 1 }],
+  credentials: [{ label: 'TEST-seat-1', kind: 'seat', calls: 1, tokens: 1, apiMillicents: 0, listMillicents: 1 }],
+  calendar: { from: '1970-01-01', to: '1970-01-31', days: [{ day: '1970-01-01', rounds: 2 }] },
+  roundsPerReview: [2],
+  authors: [{ author: 'TEST-author', pullRequests: 1, rounds: 2 }],
+  severities: [{ severity: 'BLOCKER', raised: 1, resolved: 1, dismissed: 0 }],
+  files: [{ path: 'TEST/a.ts', blockerOrMajor: 1, minor: 0, infoOrNit: 0 }],
+  pullRequests: [],
+  ...over,
+});
+
+const serveUsage = (value: UsageView) => vi.spyOn(usageApi, 'fetchUsage').mockResolvedValue(value);
+const serveDashboard = (value: DashboardView) => vi.spyOn(dashboardApi, 'fetchDashboard').mockResolvedValue(value);
+
+function show(path = '/') {
+  return renderWithQuery(<MemoryRouter initialEntries={[path]}><Dashboard /></MemoryRouter>);
+}
+
+beforeEach(() => {
+  vi.restoreAllMocks();
+  serveDashboard(view());
+  serveUsage(usage());
+});
+
+it('reads the last 30 days of the whole deployment by default', async () => {
+  show();
+  await screen.findByText('TEST-author');
+  expect(dashboardApi.fetchDashboard).toHaveBeenCalledWith('30d', null);
+});
+
+it('reads the period and repository the address names', async () => {
+  show('/?period=7d&repo=github:TEST-WS/TEST-REPO');
+  await screen.findByText('TEST-author');
+  expect(dashboardApi.fetchDashboard).toHaveBeenCalledWith('7d', REPO);
+});
+
+it('reads another period when one is picked', async () => {
+  show();
+  await screen.findByText('TEST-author');
+  fireEvent.click(screen.getByRole('button', { name: '24h' }));
+  await waitFor(() => expect(dashboardApi.fetchDashboard).toHaveBeenCalledWith('24h', null));
+});
+
+it('narrows to a repository picked in the rail', async () => {
+  show();
+  fireEvent.click(await screen.findByRole('button', { name: /^TEST-REPO/ }));
+  await waitFor(() => expect(dashboardApi.fetchDashboard).toHaveBeenCalledWith('30d', REPO));
+});
+
+it('Refresh reads the limits and the dashboard again', async () => {
+  show();
+  await screen.findByText('TEST-author');
+  expect(usageApi.fetchUsage).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', { name: /Refresh/ }));
+  await waitFor(() => expect(usageApi.fetchUsage).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(dashboardApi.fetchDashboard).toHaveBeenCalledTimes(2));
+});
+
+it('says the ledger could not be read, never zero', async () => {
+  serveUsage(usage({ caps: { ...usage().caps, ledgerReadable: false, calls: { used: null, cap: 1 }, spendMillicents: { used: null, cap: 1 } } }));
+  show();
+  expect(await screen.findByText('The ledger could not be read')).toBeInTheDocument();
+  expect(screen.queryByRole('img', { name: /^API calls/ })).toBeNull();
+});
+
+it('shows No cap when a cap is unset', async () => {
+  serveUsage(usage({ caps: { ...usage().caps, calls: { used: 1, cap: null } } }));
+  show();
+  expect(await screen.findByText('No cap')).toBeInTheDocument();
+});
+
+it('names a resting seat with its time', async () => {
+  serveUsage(usage({ seats: [seat({ restingUntil: '2999-01-01T00:00:00Z' })] }));
+  show();
+  expect(await screen.findByText(/^Resting until /)).toBeInTheDocument();
+});
+
+it('shows a dash for a seat with no report', async () => {
+  show();
+  const card = (await screen.findByText('No limits reported yet')).closest('.db-seat');
+  expect(card).toHaveTextContent('—');
+});
+
+it('shows a reported window with its reset', async () => {
+  serveUsage(usage({ seats: [seat({ usage: { observedAt: '1970-01-01T00:00:00Z', numbers: {
+    'x-codex-primary-used-percent': 1, 'x-codex-primary-reset-after-seconds': 1 } } })] }));
+  show();
+  expect(await screen.findByRole('img', { name: 'TEST-seat-1 Primary window: 1 %' })).toBeInTheDocument();
+  expect(screen.getByText(/^resets /)).toBeInTheDocument();
+});
+
+it('lists an unknown usage name raw', async () => {
+  serveUsage(usage({ seats: [seat({ usage: { observedAt: '1970-01-01T00:00:00Z', numbers: { 'x-codex-TEST-other': 1 } } })] }));
+  show();
+  fireEvent.mouseEnter(await screen.findByText('1 other value'));
+  expect(await screen.findByRole('tooltip')).toHaveTextContent('x-codex-TEST-other');
+});
+
+it('offers sign-in when there is no seat', async () => {
+  serveUsage(usage({ seats: [] }));
+  show();
+  const link = await screen.findByRole('link', { name: 'Sign in a seat' });
+  expect(link).toHaveAttribute('href', '#/settings/harness-credentials');
+});
+
+it('lists repositories for the whole deployment and pull requests for one', async () => {
+  const first = show();
+  expect(await screen.findByRole('heading', { name: 'Repositories' })).toBeInTheDocument();
+  first.unmount();
+  serveDashboard(view({ scope: REPO, pullRequests: [{ reviewId: 'TEST-review', prId: 1, title: 'TEST-title',
+    htmlUrl: null, status: 'completed', verdict: 'APPROVE', rounds: 2, tokens: 1, apiMillicents: 0, listMillicents: 0,
+    lastAt: '1970-01-01T00:00:00Z' }] }));
+  show('/?repo=github:TEST-WS/TEST-REPO');
+  expect(await screen.findByRole('heading', { name: 'Pull requests in TEST-WS/TEST-REPO' })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: '#1' })).toHaveAttribute('href', '/r/TEST-WS/TEST-REPO/1');
+  expect(screen.getByText('Approve')).toBeInTheDocument();
+});
+
+it('says why a period has nothing rather than drawing empty charts', async () => {
+  serveDashboard(view({ repositories: [], tokens: [], models: [], kinds: [], credentials: [], roundsPerReview: [],
+    authors: [], severities: [], files: [], totals: totals(), calendar: { from: '1970-01-01', to: '1970-01-31', days: [] } }));
+  show();
+  expect(await screen.findByText('No model was called in this period.')).toBeInTheDocument();
+  expect(screen.getByText('No reviews in this period.')).toBeInTheDocument();
+  expect(screen.getByText('Nothing was reviewed in this period.')).toBeInTheDocument();
+});
+
+it('shows a failed read as an error, not as zeroes', async () => {
+  vi.spyOn(dashboardApi, 'fetchDashboard').mockRejectedValue(new Error('TEST-refused'));
+  show();
+  expect(await screen.findByRole('alert')).toHaveTextContent('TEST-refused');
+  expect(screen.queryByText('Reviews')).toBeNull();
+});

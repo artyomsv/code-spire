@@ -62,7 +62,7 @@ export default function ReviewDetail() {
   if (error && !detail) {
     return (
       <section className="content" id="view-detail">
-        <Link className="back" to="/">
+        <Link className="back" to="/reviews">
           ← All reviews
         </Link>
         <div style={{ color: 'var(--crit)', fontSize: 13 }}>{error}</div>
@@ -73,7 +73,7 @@ export default function ReviewDetail() {
   if (!detail) {
     return (
       <section className="content" id="view-detail">
-        <Link className="back" to="/">
+        <Link className="back" to="/reviews">
           ← All reviews
         </Link>
         <div style={{ color: 'var(--text-3)', fontSize: 13 }}>Loading…</div>
@@ -85,7 +85,7 @@ export default function ReviewDetail() {
 
   return (
     <section className="content" id="view-detail">
-      <Link className="back" to="/">
+      <Link className="back" to="/reviews">
         ← All reviews
       </Link>
       {/* A failed re-read keeps the last detail on screen and says why it may be out of date. */}
