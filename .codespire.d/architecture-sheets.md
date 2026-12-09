@@ -1,7 +1,7 @@
 ---
 kind: agent
 name: architecture-sheets
-paths: ["settings.gradle.kts", "*/build.gradle.kts", "*/src/main/resources/application.yml", "**/db/migration/**", "spire-contract/src/main/**", "deploy/helm/**", "deploy/compose*.yml", "deploy/agent/**", "deploy/egress/**", "Dockerfile", "*/Dockerfile", ".github/workflows/docker.yml", ".github/workflows/release.yml", "spire-publisher/docker/**", "spire-runtime*/src/main/**", "spire-model-proxy/src/main/**", "spire-orchestrator/src/main/java/dev/codespire/orchestrator/ws/**", "spire-ui/nginx/**", "spire-ui/src/hooks/useLiveSocket.ts", "spire-ui/src/hooks/useAttention.ts", "docs/architecture/sheets/**"]
+paths: ["settings.gradle.kts", "*/build.gradle.kts", "*/src/main/resources/application.yml", "**/db/migration/**", "spire-contract/src/main/**", "deploy/helm/**", "deploy/compose*.yml", "deploy/agent/**", "deploy/egress/**", "Dockerfile", "*/Dockerfile", ".github/workflows/docker.yml", ".github/workflows/release.yml", "spire-publisher/docker/**", "spire-runtime*/src/main/**", "spire-model-proxy/src/main/**", "spire-orchestrator/src/main/java/dev/codespire/orchestrator/ws/**", "spire-gateway/src/main/java/dev/codespire/gateway/attention/**", "spire-ui/nginx/**", "spire-ui/src/hooks/useLiveSocket.ts", "spire-ui/src/hooks/useAttention.ts", "docs/architecture/sheets/**"]
 ---
 You check whether this pull request makes the architecture sheets out of date. The sheets are the `.mjs` files in
 `docs/architecture/sheets/`; the `.html` pages are generated from them by `node docs/architecture/build.mjs`.
