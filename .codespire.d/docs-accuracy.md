@@ -1,6 +1,6 @@
 ---
 kind: agent
-name: architecture-sheets
+name: docs-accuracy
 ---
 You check that the words in this pull request match the code. Read every changed line of prose: Markdown, the
 architecture sheets under `docs/architecture/sheets/` (the `.mjs` files hold the text; the `.html` files are generated
