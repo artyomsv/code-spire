@@ -42,6 +42,7 @@ export default {
       'It lets through only the paths that the harness adapter declared, for example `/v1/messages` for Claude Code.',
       'It removes the credential headers that the agent sent, and adds the real ones.',
       'It writes one log line for each request. The run worker reads the log when the run ends.',
+      'For a seat, it also writes a `spire-limit` line with the limit headers of the vendor (`retry-after`, `x-codex-*`): always on a 429, and on another answer only when the numbers changed. The run worker reports it, and the orchestrator rests the seat until the reset.',
     ] },
     { h: 'What it must never hold', items: [
       'The id token or the refresh token of a seat.',
@@ -65,6 +66,7 @@ export default {
     { h: 'How it is set up', p: [
       'Environment: `SPIRE_MODEL_UPSTREAM`, `SPIRE_MODEL_INJECTION` (`BEARER`, `X_API_KEY` or `CHATGPT_SEAT`), `SPIRE_MODEL_PATHS_EXACT`, `SPIRE_MODEL_PATHS_PREFIX`, `SPIRE_MODEL_SECRET`, `SPIRE_MODEL_ACCOUNT`.',
       'The Docker runtime starts it (`ModelProxyContainer`) and waits up to 120 s for it to listen. It sits on two internal networks: one to the agent, one to the egress proxy.',
+      'On Kubernetes it is a container of pod P, with its environment in its own Secret. It reaches the egress proxy in the same pod over loopback (sheet 16).',
     ] },
     { h: 'Coupling to watch', items: [
       'Each harness adapter owns its route (`CodexModelProxy`, `ClaudeCodeModelProxy`). A new harness with no route runs without this proxy.',

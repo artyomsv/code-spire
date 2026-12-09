@@ -14,7 +14,7 @@ export default {
   groups: [
     g('orch', 390, 96, 660, 504, 'spire-orchestrator', { subject: true }),
     g('inbus', 36, 96, 250, 516, 'Kafka: topics it reads'),
-    g('outbus', 1154, 96, 250, 408, 'Kafka: topics it writes'),
+    g('outbus', 1154, 96, 250, 462, 'Kafka: topics it writes'),
     g('libs', 36, 724, 712, 160, 'Libraries it is built from'),
   ],
   nodes: [
@@ -35,6 +35,7 @@ export default {
     tout(4, 'o5', 'cs.run-control', 'cancel, steer, hold, publish'),
     tout(5, 'o6', 'cs.harness-*-commands', 'image facts, seat sign-in'),
     tout(6, 'o7', 'cs.work-events', 'no reader today'),
+    tout(7, 'o8', 'cs.agent-reviews', 'separate review agents'),
 
     n('intake', 'part', X[0], Y[0], PW, PH, 'Repository intake', ['RepositoryIngressConsumer', 'matches a registered repository']),
     n('sagas', 'part', X[1], Y[0], PW, PH, 'Review sagas', ['IntegrationSaga, ResultSaga,', 'ConversationSaga']),
@@ -47,12 +48,12 @@ export default {
     n('attn', 'part', X[2], Y[2], PW, PH, 'Attention, dead letters', ['AttentionBroadcaster,', 'DlqConsumer, replay']),
     n('api', 'part', X[0], Y[3], PW, PH, 'Dashboard API', ['REST under /api,', 'six WebSocket feeds']),
     n('auth', 'part', X[1], Y[3], PW, PH, 'Sign-in', ['/api/auth, /api/me,', 'its own OIDC client']),
-    n('sched', 'part', X[2], Y[3], PW, PH, 'Timers', ['about 25 jobs,', 'from every 2 s to every 24 h']),
+    n('sched', 'part', X[2], Y[3], PW, PH, 'Timers', ['about 30 jobs,', 'from every 2 s to every 24 h']),
 
     n('ui', 'service', 48, 632, 226, 56, 'spire-ui', ['the dashboard']),
-    n('pg', 'store', X[1] + 190, 690, 200, 96, 'Postgres', ['schema orchestrator:', '115 migrations']),
-    n('forge', 'ext', 1166, 540, 226, 84, 'Forges and trackers', ['pull requests, merge, labels,', 'comments, permissions']),
-    n('other', 'ext', 1166, 660, 226, 84, 'Vendors and identity', ['key checks, seat renewal,', 'OIDC']),
+    n('pg', 'store', X[1] + 190, 690, 200, 96, 'Postgres', ['schema orchestrator:', '133 migrations']),
+    n('forge', 'ext', 1166, 600, 226, 84, 'Forges and trackers', ['pull requests, checks, merge,', 'labels, comments, permissions']),
+    n('other', 'ext', 1166, 720, 226, 84, 'Vendors, catalog, identity', ['key checks, seat renewal,', 'model catalog, OIDC']),
 
     lib(0, 'spire-contract', 'decider, events, ports'),
     lib(1, 'spire-scm-*', 'forge clients, OAuth'),
@@ -61,6 +62,7 @@ export default {
     lib(4, 'spire-encryption', 'Tink, at rest'),
     lib(5, 'spire-workspace', 'ProtectedPaths'),
     lib(6, 'spire-llm, spire-diff', 'prompt preview only'),
+    lib(7, 'spire-llm-catalog', 'parses the catalog'),
   ],
   edges: [
     e('inbus', 'orch', 'async', 'reads', { ao: -27, bo: -21 }),
@@ -78,7 +80,7 @@ export default {
   sections: [
     { h: 'What it is responsible for', items: [
       'It runs the `ReviewLifecycle` decider and appends every domain event to the event store. No other part writes domain events.',
-      'Its sagas read what happened (`cs.results`, `cs.run-results`) and send the next command (`cs.commands`, `cs.run-commands`, `cs.review-runs`).',
+      'Its sagas read what happened (`cs.results`, `cs.run-results`) and send the next command (`cs.commands`, `cs.agent-reviews`, `cs.run-commands`, `cs.review-runs`).',
       'It runs the factory pipeline for a work item: intake, specification and plan, approval gates, build, verify, deliver, land.',
       'It keeps the read models that the dashboard shows, and pushes changes over WebSockets.',
       'It keeps settings: accounts, repositories, LLM providers, harness credentials, prompts, spend caps.',
@@ -93,19 +95,23 @@ export default {
       ['Review sagas', '`pipeline`, `review/run`', 'One saga for each source of news: `IntegrationSaga` (forge events), `ResultSaga` (worker results), `ConversationSaga` (replies). `ReviewRunDispatch` starts harness reviews.'],
       ['Review lifecycle', '`lifecycle`, `eventstore`, `policy`', '`ReviewLifecycleService` loads the stream, asks the decider, appends to `event_store`, and publishes to `cs.events`.'],
       ['Work items', '`work` (78 files)', 'The largest package. Intake from trackers, the spec and plan, gates, verify, delivery, pull request watch, land. Most steps are timers that move a row to its next state.'],
-      ['Run dispatch', '`factory` (62 files)', '`RunCommandEmitter` sends run commands. `RunResultSaga` reads results. It also keeps harness credentials, seats, and the model catalogue of each agent image.'],
+      ['Review waits for CI', '`review/checks`', 'On GitHub, a review of a new head can wait as `waiting_for_checks`. `ChecksChanged` or a 5-minute sweep wakes it. Green starts it, red skips it (`skipped`), and checks still pending after 60 minutes start a review that never approves.'],
+      ['Review agents', '`review/agents`, `pipeline`', 'Reads the review depth of a repository. `AgentReviewEmitter` sends one `GenerateAgentReview` for each separate agent on `cs.agent-reviews`, then `MergeFindings`. `ResultSaga` sends `VerifyFindings` before a post.'],
+      ['Run dispatch', '`factory` (71 files)', '`RunCommandEmitter` sends run commands. `RunResultSaga` reads results. It also keeps harness credentials, seats, and the model catalogue of each agent image.'],
       ['Read models', '`readmodel`, `view`, `analytics`, `memory`', 'Projections built from `cs.events`. The dashboard reads these tables.'],
       ['Settings and accounts', '`provider`, `repository`, `settings`, `prompt`, `context`, `operator`', 'Forge accounts, repositories and their roles, prompts, context providers. Credentials are encrypted with Tink.'],
-      ['Cost ledger and caps', '`llm`, `caps`', 'Prices each model call, records one charge per call slot, and refuses a review when a cap is reached.'],
+      ['Cost ledger and caps', '`llm`, `caps`, `usage`', 'Prices each model call, records one charge per call slot, and refuses a review when a cap is reached. `/usage` shows caps, spending and the usage of each seat.'],
+      ['Model catalog', '`llm/catalog`', 'Reads the public catalog file (`SPIRE_LLM_CATALOG_URL`) every 6 hours by default, keeps it in `llm_catalog_state`. The URL `none` uses the copy built into the image instead. Manual models in Settings override it by name.'],
       ['Attention, dead letters', '`attention`, `dlq`', 'Rows that need a person. Records from `cs.dlq` are stored, shown and can be replayed to their first topic.'],
       ['Dashboard API', '`web`, `ws`, and each package above', 'REST under `/api`. WebSockets: reviews, runs, run transcript, work items, attention, timeline.'],
     ] },
     { h: 'Data it owns', p: [
-      'Postgres schema `orchestrator`, migrations V1 to V115. The main groups are the event store, review read models, settings and registries, the charge ledger, factory runs and harness credentials, work items, and dead letters.',
+      'Postgres schema `orchestrator`, migrations V1 to V133. The main groups are the event store, review read models, settings and registries, the charge ledger, factory runs and harness credentials, work items, and dead letters.',
       'Sensitive fields (findings, context, credentials, work outbox) are encrypted with Tink before they are stored.',
     ] },
     { h: 'Calls to outside systems', items: [
-      'Forges and trackers, through `spire-scm-*` and `spire-worksource-*`: open and watch pull requests, merge, read permissions, read tickets, write labels and comments.',
+      'Forges and trackers, through `spire-scm-*` and `spire-worksource-*`: open and watch pull requests, read the checks of a head, merge, read permissions, read tickets, write labels and comments.',
+      'The model catalog URL, by default the file on the `master` branch of this repository on `raw.githubusercontent.com`.',
       'Context sources, through `spire-context-*`: previews in the settings screens only.',
       'LLM vendors: a key check only (`GET {baseUrl}/models`).',
       'The OpenAI token endpoint, to renew a subscription seat every 15 minutes.',

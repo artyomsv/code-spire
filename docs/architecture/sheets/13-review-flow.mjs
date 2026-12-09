@@ -24,6 +24,12 @@ export default {
     c('gw', 'forge', '202, after the broker ack'),
     c('or', 'or', 'ReviewLifecycle decides, then appends to the event store and to cs.events'),
 
+    { band: 'Only on GitHub with "Start review: After checks finish": wait for CI' },
+    c('forge', 'gw', 'check_suite or status webhook'),
+    a('gw', 'or', 'cs.repository-integration: ChecksChanged'),
+    c('or', 'forge', 'read the checks of the head'),
+    c('or', 'or', 'green or no checks: start; red: skip, no review and no charge'),
+
     { band: 'The review on an API provider' },
     a('or', 'rw', 'cs.commands: FetchDiff'),
     c('rw', 'forge', 'read the diff'),
@@ -33,6 +39,18 @@ export default {
     a('or', 'rw', 'cs.commands: GenerateReview'),
     c('rw', 'llm', 'the prompt, one paid call'),
     a('rw', 'or', 'cs.results: ReviewGenerated'),
+
+    { band: 'Only when an agent runs separately (review depth, or run: separate)' },
+    a('or', 'rw', 'cs.agent-reviews: GenerateAgentReview, one for each agent'),
+    c('rw', 'llm', 'one paid call for each agent'),
+    a('rw', 'or', 'cs.results: AgentReviewGenerated'),
+    a('or', 'rw', 'cs.commands: MergeFindings'),
+    a('rw', 'or', 'cs.results: FindingsMerged'),
+
+    { band: 'Verify, when a finding is MINOR or higher' },
+    a('or', 'rw', 'cs.commands: VerifyFindings'),
+    c('rw', 'llm', 'one paid call checks each finding'),
+    a('rw', 'or', 'cs.results: FindingsVerified'),
 
     { band: 'Post the review' },
     c('or', 'or', 'store the findings, decide the verdict'),
@@ -57,12 +75,17 @@ export default {
       'The review worker never chooses the next step. It does one command and reports. The saga in the orchestrator sends the next command.',
       'The diff is read from the forge again at each step that needs it. It is never stored and never put on the bus.',
       'Before the paid call and before each post, the review worker checks that the pull request head did not move.',
+      'The diff is cut at file boundaries to a budget from the window of the model (`DiffBudget`). Large documents are packed last. When a file is left out, the prompt ends with a list of the files not shown, and a review with a cut diff never approves.',
+      'The verify call drops each finding that it cannot confirm against the diff. It fails open: if it cannot run, the review posts unverified with a note.',
     ] },
     { h: 'What can stop a review', items: [
       'A new push supersedes the review. The orchestrator cancels the harness runs of the old round.',
       'A spend cap is reached. The review ends as `refused`, not as failed.',
       'A provider that is named for the repository is switched off. The review is refused. There is no fallback to another provider.',
       'A command fails. The record goes to `cs.dlq`, and the dashboard shows it.',
+      'The checks of the head are red, when the review waits for CI. The review is `skipped`. A new commit or a Re-run reviews it again.',
+      'Every seat is resting after a vendor limit. The review is refused with the time of the reset, and no API key is used instead.',
+      'A separate agent does not finish. By default the review posts what finished and does not approve. The repository can choose to fail the review.',
     ] },
     { h: 'Three kinds of harness run', head: ['Kind', 'When', 'What the agent gets'], rows: [
       ['`REVIEW`', 'A first review, or a re-review with no open findings', '`/inputs/context.md`'],
@@ -74,7 +97,7 @@ export default {
       'On a harness, the worker prepares the thread (`PrepareHarnessReply`), the run worker runs one `FOLLOWUP` run, and the worker posts the answer (`PostHarnessReply`).',
     ] },
     { h: 'Money', wide: true, p: [
-      'Each paid call has one slot in the charge ledger of the orchestrator. A harness review is charged once, under the call slot of the review, with the kind of the run. It is never charged as a run. A review on a subscription seat has a cost of 0.',
+      'Each paid call has one slot in the charge ledger of the orchestrator. A separate agent is charged under its own name. A harness review is charged once, under the call slot of the review, with the kind of the run. It is never charged as a run. A review on a subscription seat has a cost of 0.',
     ] },
   ],
 };

@@ -48,7 +48,11 @@ export default {
     ] },
     { h: 'Where the host list comes from', p: [
       'Each harness adapter declares its hosts (`HarnessAdapter.egressHosts`): `api.openai.com` for Codex on an API key, `chatgpt.com` for Codex on a seat, `api.anthropic.com` for Claude Code.',
-      '`TinyproxyConfig` in `spire-runtime-docker` renders the config. The run worker passes it in two environment variables: `SPIRE_EGRESS_CONF` and `SPIRE_EGRESS_FILTER`.',
+      '`TinyproxyConfig` in `spire-runtime` renders the config for both runtimes. The run worker passes it in two environment variables: `SPIRE_EGRESS_CONF` and `SPIRE_EGRESS_FILTER` (on Kubernetes, inside the Secret of the container).',
+    ] },
+    { h: 'On Kubernetes', p: [
+      'In pod P the egress proxy accepts connections from its own pod only, so the agent in pod U cannot reach it. The mode is always `enforce`.',
+      'The same image also runs the fetch proxy (`spire-fetch-proxy`): tinyproxy for the forge host only, on port 8889. The init container of pod U clones through it. It exits for good when a connection reaches port 8890, or at its deadline (sheet 16). Its log is not part of the egress record.',
     ] },
     { h: 'How the run worker reads the result', p: [
       '`ProxyLogParser` turns the log into `EgressAttempt(host, port, allowed)`, at most 256 for each run. The attempts are part of the run record.',
@@ -61,7 +65,8 @@ export default {
     { h: 'Coupling to watch', wide: true, items: [
       'It can chain to a corporate proxy, but only an `http://` one. An `https://` upstream is refused. The basic-auth of that upstream can be in its config.',
       'The log format of tinyproxy is a contract with `ProxyLogParser`.',
-      'It needs Docker Engine 28 or later, for the isolated gateway mode of the internal network.',
+      'On Docker it needs Docker Engine 28 or later, for the isolated gateway mode of the internal network.',
+      'The image runs tinyproxy as `/usr/local/bin/spire-tinyproxy`. A host AppArmor profile attaches to a binary by path, and it stopped the stock `/usr/bin/tinyproxy` in a pod.',
     ] },
   ],
 };

@@ -52,13 +52,17 @@ export default {
       'Check out a working tree. It works on git objects only.',
       'Print its credential. `OutcomeWriter` scrubs every line.',
     ] },
-    { h: 'The six entry scripts', wide: true, head: ['Script', 'Main class', 'Used for', 'Credential'], rows: [
+    { h: 'The ten entry scripts', wide: true, head: ['Script', 'Main class', 'Used for', 'Credential'], rows: [
       ['`spire-clone`', '`CloneMain`', 'The init container. Clones and fetches the base.', 'clone secret'],
       ['`spire-publish`', '`PublisherMain`', 'A standalone fix run: push each checked bundle.', 'git write secret'],
       ['`spire-publish-held`', '`HeldPublisherMain`', 'A work-item build: keep a checkpoint, push nothing.', 'git write secret'],
       ['`spire-publish-permitted`', '`PermittedPublisherMain`', 'Deliver a held build: push one exact commit, inside a time window.', 'git write secret'],
       ['`spire-publish-none`', '`ReadOnlyPublisherMain`', 'A review or a draft run: pass the artifact, push nothing.', 'none'],
       ['`spire-verify-prepare`', '`VerifyPrepareMain`', 'Prepare a clean copy of a checkpoint for the verify step.', 'clone secret'],
+      ['`spire-seal`', '`SealMain`', 'Kubernetes: the first init container of every pod. Proves that the pod network is closed.', 'none'],
+      ['`spire-fetch-closed`', '`FetchClosedMain`', 'Kubernetes: close the fetch proxy and prove that it is closed.', 'none'],
+      ['`spire-courier`', '`CourierMain`', 'Kubernetes: the sidecar of a sign-in pod. Seals the result to the public key of the run worker.', 'none'],
+      ['`spire-listen`', '`ListenMain`', 'Kubernetes: a target for the cluster self-check. Accepts and closes every connection.', 'none'],
     ] },
     { h: 'Rules of the push gate', items: [
       'It refuses a change to CI files: `.github/workflows/**`, `.gitlab-ci.yml`, `Jenkinsfile`, `.tekton/**`, `action.yml` and similar. These come from `ProtectedPaths.CI_FLOOR`.',
@@ -75,6 +79,7 @@ export default {
       'It meets the agent only through files. The agent image contract (sheet 09) is the other half of this file protocol.',
       '`spire-workspace` is also a dependency of the orchestrator, which uses its `ProtectedPaths`.',
       'It is a plain Java program on `eclipse-temurin:25-jre-alpine`, user 1001. It does not use Quarkus or Kafka.',
+      'On Kubernetes `spire-publish-none` runs with `--stay-until-term`: it is a native sidecar, so it prints the artifact once and waits. If it returned early, it would be restarted and print the artifact twice.',
     ] },
   ],
 };

@@ -2,6 +2,7 @@ const cols = [
   'spire-contract', 'spire-worksource', 'spire-diff', 'spire-http', 'spire-encryption', 'spire-secrets', 'spire-workspace', 'spire-llm',
   'spire-scm-* (3)', 'spire-context-* (4)', 'spire-context-code', 'spire-worksource-github, -gitlab', 'spire-worksource-jira',
   'spire-harness', 'spire-harness-codex, -claude-code', 'spire-runtime', 'spire-runtime-docker',
+  'spire-llm-catalog', 'spire-runtime-k8s',
 ];
 const row = (label, on) => ({ label, marks: Object.fromEntries(on.map((i) => [i, 'd'])) });
 
@@ -9,16 +10,16 @@ export default {
   slug: 'libraries',
   title: 'The libraries',
   kicker: 'Which module is built from which. A dot means a direct dependency in the Gradle build.',
-  summary: 'There are 33 Gradle modules. Six become container images. The others are libraries: ports (the plug shapes), adapters (one for each outside system), and small shared tools. Read a row from left to right to see what a module needs.',
+  summary: 'There are 36 Gradle modules. Six become container images. The others are libraries: ports (the plug shapes), adapters (one for each outside system), and small shared tools. Read a row from left to right to see what a module needs.',
   size: [1440, 0],
   matrix: {
     rot: true, labelW: 310, cw: 50, cols,
     rows: [
       { band: 'Deployable modules' },
       row('spire-gateway', [0, 4, 8, 11]),
-      row('spire-orchestrator', [0, 2, 4, 6, 7, 8, 9, 11, 12]),
+      row('spire-orchestrator', [0, 2, 4, 6, 7, 8, 9, 11, 12, 17]),
       row('spire-review-worker', [0, 2, 4, 7, 8, 9, 10]),
-      row('spire-run-worker', [0, 4, 5, 13, 14, 15, 16]),
+      row('spire-run-worker', [0, 4, 5, 13, 14, 15, 16, 18]),
       row('spire-publisher', [5, 6]),
       row('spire-model-proxy', []),
       { band: 'Libraries that need other libraries' },
@@ -32,6 +33,9 @@ export default {
       row('spire-contract', [1]),
       row('spire-harness-codex, -claude-code', [13]),
       row('spire-runtime-docker', [15]),
+      row('spire-runtime-k8s', [5, 15]),
+      { band: 'Tools that are not deployed' },
+      row('spire-review-eval', [0, 2, 7, 17]),
     ],
   },
   sections: [
@@ -39,7 +43,7 @@ export default {
       ['`spire-contract`', 'Every event and command on the bus, the `ReviewLifecycle` decider, and the ports `DiffSource`, `CommentSink`, `ScmIngress`, `PullRequestSink`, `ContextProvider`, `LlmProvider`, `EventStore`, `BlobStore`. It may import only the JDK and Jackson annotations.', 'The `spire-scm-*`, `spire-context-*` and `spire-llm` modules, and the services.'],
       ['`spire-worksource`', '`WorkSource` (read tickets, labels, write comments) and `WorkSourceIngress` (ticket webhooks).', '`spire-worksource-github`, `-gitlab`, `-jira`. Jira has no webhook ingress.'],
       ['`spire-harness`', '`HarnessAdapter`: the command line, the environment, the allowed hosts, the model route and the transcript parser of one agent CLI.', '`spire-harness-codex`, `spire-harness-claude-code`.'],
-      ['`spire-runtime`', '`RunRuntime`: place a run unit, attach to it, salvage it, destroy it.', '`spire-runtime-docker`. A Kubernetes runtime is planned.'],
+      ['`spire-runtime`', '`RunRuntime`: place a run unit, attach to it, salvage it, destroy it.', '`spire-runtime-docker`, `spire-runtime-k8s`.'],
     ] },
     { h: 'Adapters: one for each outside system', wide: true, head: ['Module', 'Talks to', 'Used by'], rows: [
       ['`spire-scm-bitbucket`, `-github`, `-gitlab`', 'A forge: webhooks in, diff and threads, comments and reviews out, pull requests, permissions, OAuth.', 'gateway (webhooks only), orchestrator, review worker'],
@@ -49,6 +53,7 @@ export default {
       ['`spire-llm`', 'LLM vendors through LangChain4j. It also holds the prompt builders and the answer parsers.', 'review worker, orchestrator (prompt preview)'],
       ['`spire-harness-codex`, `-claude-code`', 'One agent CLI each.', 'run worker'],
       ['`spire-runtime-docker`', 'The Docker daemon: containers, networks, volumes, the two proxies.', 'run worker'],
+      ['`spire-runtime-k8s`', 'The Kubernetes API: the two pods of a review unit, their policies and Secrets, the sign-in pod, the cluster self-check (sheet 16).', 'run worker'],
     ] },
     { h: 'Small shared tools', head: ['Module', 'What it does'], rows: [
       ['`spire-diff`', 'Parses a diff, finds line anchors, counts tokens. Pure code.'],
@@ -56,11 +61,13 @@ export default {
       ['`spire-encryption`', 'Tink AES-256-GCM for data at rest. One keyset, each ciphertext bound to its row.'],
       ['`spire-secrets`', '`SecretScrub`: the one place that removes credentials from text.'],
       ['`spire-workspace`', 'JGit code for the publisher: clone, bundles, the push gate, `ProtectedPaths`.'],
+      ['`spire-llm-catalog`', 'Reads and checks the public model catalog file (`ai-catalog/v1/catalog.yaml`): models, limits, prices. It has no project dependency.'],
     ] },
     { h: 'Modules that stand alone', head: ['Module', 'What it is'], rows: [
       ['`spire-arch`', 'Architecture tests. About 20 rules that scan the repository, for example: the core never names a provider, the run worker runs no git, every image is built in CI.'],
       ['`spire-agent-image`', 'A command-line tool: `spire-agent-image verify <image>` checks an agent image against the contract.'],
       ['`spire-e2e`', 'The end-to-end test suite against a real GitLab.'],
+      ['`spire-review-eval`', 'A command-line tool. It replays past pull request heads through the review prompt and records the findings and the cost, for scoring. The `review-eval-api.yml` workflow runs it. It is also built on `spire-review-worker`.'],
       ['`spire-ui`', 'The dashboard. It is an npm project, not a Gradle module.'],
     ] },
     { h: 'What the picture shows', wide: true, items: [

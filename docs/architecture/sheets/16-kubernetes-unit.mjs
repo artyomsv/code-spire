@@ -1,0 +1,95 @@
+import { n, e, g } from '../dsl.mjs';
+
+const obj = (i, id, title, line) => n(id, 'store', 260 + i * 240, 740, 210, 70, title, [line]);
+
+export default {
+  slug: 'kubernetes-unit',
+  title: 'The run unit on Kubernetes',
+  kicker: 'The same review unit as sheet 05, as two pods and an anchor in a separate run namespace.',
+  summary: 'On Kubernetes (`SPIRE_RUN_RUNTIME=kubernetes`, module `spire-runtime-k8s`) the run worker runs proxied review units only. A network policy selects pods, not containers, so the unit is two pods: pod P holds the credentials, pod U holds the code. Each pod first proves that its network is closed. Builds, fixes and unproxied runs are refused (`kubernetes_reviews_only`).',
+  size: [1440, 980],
+  groups: [
+    g('podu', 240, 96, 460, 600, 'Pod U "unit": the code, no credential', { subject: true }),
+    g('podp', 780, 96, 440, 380, 'Pod P "proxy": the credentials', { subject: true }),
+  ],
+  nodes: [
+    n('rw', 'service', 36, 140, 170, 430, 'spire-run-worker', ['makes the objects,', 'reads the pod logs,', 'deletes the anchor']),
+    n('kapi', 'ext', 36, 640, 170, 70, 'Kubernetes API', ['a namespaced Role']),
+
+    n('sealu', 'part', 260, 140, 420, 50, 'seal (init 1)', ['proves that U reaches only pod P']),
+    n('agent', 'part', 480, 220, 200, 90, 'agent', ['placeholders only,', 'calls spire-model:8080']),
+    n('fetch', 'part', 260, 360, 200, 90, 'fetch (init 2)', ['reviewer token, clones', 'through the fetch proxy'], { key: true }),
+    n('fclosed', 'part', 260, 480, 200, 90, 'fetch-closed (init 3)', ['closes the fetch proxy,', 'proves :8889 is dead']),
+    n('pub', 'part', 480, 480, 200, 90, 'publisher', ['native sidecar,', 'spire-publish-none']),
+    n('vols', 'part', 260, 600, 420, 70, 'Volumes', ['/inputs: a Secret, agent only, read-only;', 'workspace and handoff: emptyDir on node disk']),
+
+    n('sealp', 'part', 800, 140, 400, 50, 'seal (init)', ['proves the policy of pod P is in force']),
+    n('mp', 'part', 800, 220, 190, 90, 'model-proxy :8080', ['holds the model key', 'or the seat token'], { key: true }),
+    n('ep', 'part', 1010, 220, 190, 90, 'egress-proxy :8888', ['declared hosts,', 'loopback only']),
+    n('fp', 'part', 800, 360, 190, 90, 'fetch-proxy :8889', ['forge host only,', 'exits on :8890']),
+
+    n('vendor', 'ext', 1290, 220, 120, 90, 'Model vendor', ['OpenAI or', 'Anthropic']),
+    n('forge', 'ext', 1290, 360, 120, 90, 'Forge', ['git over', 'HTTPS']),
+
+    obj(0, 'anchor', 'Anchor ConfigMap', 'unit-<d>: owns every object'),
+    obj(1, 'secrets', 'Secrets', 'one for each container'),
+    obj(2, 'pol', 'Two NetworkPolicies', 'unit pairs with its proxy'),
+    obj(3, 'deny', 'default-deny', 'from the chart, once'),
+  ],
+  edges: [
+    e('rw', 'kapi', 'sync', 'create, watch, logs'),
+    e('kapi', 'podu', 'sync', '', { as: 'r', bs: 'l', bo: 279 }),
+    e('agent', 'mp', 'sync', 'spire-model:8080'),
+    e('mp', 'ep', 'sync', 'loopback'),
+    e('ep', 'vendor', 'sync', '443'),
+    e('fetch', 'fp', 'sync', 'spire-fetch:8889'),
+    e('fp', 'forge', 'sync', '443'),
+  ],
+  sections: [
+    { h: 'Who holds what', wide: true, head: ['Pod', 'Container', 'Image, command', 'Credential'], rows: [
+      ['P', '`seal` (init)', '`spire-publisher`, `spire-seal`', 'none'],
+      ['P', '`model-proxy`', '`spire-model-proxy`', 'The model key, or the access token and account id of a seat.'],
+      ['P', '`egress-proxy`', '`spire-egress-proxy`', 'none. It accepts connections from its own pod only.'],
+      ['P', '`fetch-proxy`', '`spire-egress-proxy`, `spire-fetch-proxy`', 'none. It lets through the forge host only, and exits when a connection reaches port 8890 or at its deadline.'],
+      ['U', '`seal` (init)', '`spire-publisher`, `spire-seal`', 'none'],
+      ['U', '`fetch` (init)', '`spire-publisher`, the init command', 'The reviewer token, to clone through `spire-fetch:8889`.'],
+      ['U', '`fetch-closed` (init)', '`spire-publisher`, `spire-fetch-closed`', 'none. No agent starts until port 8889 refuses.'],
+      ['U', '`publisher`', '`spire-publisher`, `spire-publish-none --stay-until-term`', 'none. A native sidecar: it prints the artifact once and waits for `TERM`.'],
+      ['U', '`agent`', '`spire-agent-codex` or `spire-agent-claude-code`', 'Placeholders only.'],
+    ] },
+    { h: 'Start order', items: [
+      'The anchor ConfigMap `unit-<d>` first. It owns every later object, so one delete removes the unit. `<d>` is a digest of the run id.',
+      'The two NetworkPolicies, the Secrets (the environment of each container, and the inputs), then pod P, then pod U.',
+      'The seal of each pod must see 5 closed rounds in a row, 250 ms apart, before it passes. It fails after 60 s, and the run fails `RUNTIME_UNAVAILABLE`.',
+      'Init containers run in order. So no container of U that holds code or a credential starts before the seal passes.',
+    ] },
+    { h: 'The two policies of a unit', wide: true, head: ['Policy', 'Selects', 'Allows'], rows: [
+      ['`unit-<d>-unit-policy`', 'pod U', 'Egress to its own pod P only, on TCP 8080, 8889 and 8890. No DNS. No ingress.'],
+      ['`unit-<d>-proxy-policy`', 'pod P', 'Ingress from its own pod U only, on the same ports. Egress to DNS, and TCP 443 and 80 to public addresses only.'],
+    ] },
+    { h: 'What the seal checks', items: [
+      'A canary must fail: the run worker listens on its own pod IP (chart value `sealCanaryPort`). Pod U also probes the API server address.',
+      'A node canary must fail: the kubelet port 10250 on the node of the pod (`SPIRE_RUN_K8S_SEAL_NODE_CANARY`, `kubelet` or `none`).',
+      'A control must succeed: `spire-model:8080` for pod U, cluster DNS for pod P. Without it, a network that is not ready yet would read as closed.',
+    ] },
+    { h: 'Why it is built this way', items: [
+      'A NetworkPolicy selects pods, not containers. One pod could not keep the agent away from the egress proxy, as the Docker unit does.',
+      'Pod U runs on the node of pod P (a required pod affinity). The hop from the agent to the model proxy is plain HTTP and carries the code and the prompts.',
+      'Two policies for each unit pair U with its own P. The agent of one unit cannot reach the model proxy of another and spend its credential.',
+      'The fetch proxy closes for good. A pod with `restartPolicy: Never` does not start an exited container again.',
+    ] },
+    { h: 'Seat sign-in on Kubernetes', p: [
+      'A Codex seat signs in as one pod, `signin-<digest>`: a seal, the sign-in command of the harness, and `spire-courier` as a native sidecar. The arm makes a policy for that pod: DNS, and TCP 443 to public addresses.',
+      'The courier seals the result to a one-time RSA public key of the run worker and prints one line of ciphertext. The run worker reads that log line and opens it with a key that it keeps in memory only.',
+    ] },
+    { h: 'The self-check at startup', p: [
+      'Before the run worker takes a run, `ClusterSelfCheck` checks the Kubernetes version (1.29 or later), the verbs of its Role, the `default-deny` policy, and three probe pods for egress, the canary and ingress (`spire-listen` is their target). A failure stops the startup with one sentence for each reason (`SPIRE_RUN_K8S_SELF_CHECK`, `enforce` or `skip`).',
+    ] },
+    { h: 'Coupling to watch', items: [
+      'The cluster network plugin must enforce NetworkPolicy. On kube-router a new pod is open for about one second although its policy exists first. The seal is the guard for that.',
+      'Each container environment is a Secret, so credentials sit in etcd for the life of the unit.',
+      'A Secret holds at most 1 MiB. Inputs above 768 KiB are refused before any object exists.',
+      'Proven on kind in CI, on a homelab k3s and on `spired.dev`. Not on DOKS, and not with a node-local DNS cache.',
+    ] },
+  ],
+};

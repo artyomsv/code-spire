@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const CHECKED = 'Checked against the code at 0e6fbde3, 2026-11-15';
+const CHECKED = 'Checked against the code at 1bef38d3, 2026-12-09';
 const WANT_SVG = process.argv.includes('--svg');
 
 const C = {
