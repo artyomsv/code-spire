@@ -41,6 +41,6 @@ final class DocFiles {
 
     /** Whether a file is a document whose rendered diff of {@code tokens} estimated tokens is packed last. */
     static boolean isLateDoc(String path, int tokens) {
-        return tokens > LATE_DOC_TOKENS && isDoc(path);
+        return tokens >= LATE_DOC_TOKENS && isDoc(path);
     }
 }
