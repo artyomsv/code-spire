@@ -54,7 +54,7 @@ export default {
 
     { band: 'Verify, when a finding is MINOR or higher' },
     a('or', 'rw', 'cs.commands: VerifyFindings'),
-    c('rw', 'llm', 'one paid call checks each finding'),
+    c('rw', 'llm', 'one paid call checks up to 20 eligible findings'),
     a('rw', 'or', 'cs.results: FindingsVerified'),
 
     { band: 'Post the review' },
