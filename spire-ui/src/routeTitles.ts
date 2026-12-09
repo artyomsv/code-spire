@@ -22,6 +22,8 @@ const TITLES: ReadonlyArray<readonly [string, string]> = [
   ['/analytics/me', 'My activity'],
   ['/analytics', 'Analytics'],
   ['/reviews', 'Reviews'],
+  // The old Usage address redirects to the dashboard; its first render says where it goes.
+  ['/usage', 'Dashboard'],
   ['/settings/accounts', 'Accounts'],
   ['/settings/memory', 'Memory'],
   ['/settings/general', 'General'],
