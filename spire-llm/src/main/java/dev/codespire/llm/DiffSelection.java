@@ -104,7 +104,7 @@ public record DiffSelection(String text, List<String> omittedFiles) {
         List<Rendered> order = new ArrayList<>();
         List<Rendered> late = new ArrayList<>();
         for (Rendered file : files) {
-            List<Rendered> into = DocFiles.isLateDoc(file.path(), file.tokens()) ? late : order;
+            List<Rendered> into = order;
             into.add(file);
         }
         order.addAll(late);
