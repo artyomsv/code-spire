@@ -3277,8 +3277,9 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
 
 - **Review quality: large documents are packed last when the diff is cut (2026-12-09, branch `feat/diff-doc-order`,
   Part of #391).** A tests lens in the single API call (branch `feat/tests-lens`, not merged; run 48174432091 against
-  control 48173922193) moved tests issues only from 0 to 1 of 8 (2 with later-head credit) and added 3.4 tests
-  findings per head; 5 of the 8 tests issues were in files the diff cut had left out. Git orders a diff by path, so
+  the old lens on the same 33 heads of PRs 457, 458, 461 and 484, from runs 48173922193 and 48147677286, with
+  461-5041f45 left out after a vendor error) moved tests issues only from 0 to 1 of 8 (2 with later-head credit) and
+  added 3.4 tests findings per head; 5 of the 8 tests issues were in files the diff cut had left out. Git orders a diff by path, so
   `docs/`, `CLAUDE.md` and specifications used the budget before most modules. An offline rebuild of the 59 heads
   (its port reproduced all 114 recorded cut lists exactly) compared eight orders by issue anchors kept: path order
   78 of 129, tests after their production file 76, smallest first 79, every document last 95, documents over 2,000

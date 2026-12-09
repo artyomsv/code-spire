@@ -276,10 +276,13 @@ full set.
   57 blocking heads (of 59) and 4 of api-economy's 41 (of 54); heads below the threshold before the cap (such as
   api-economy's 468-1fbd20a, two MINOR findings) stay as they were. The noise that blocks is unmatched MAJOR findings
   with ordinary triggers, which a reachability field does not reach. The next work is the tests class.
-- **A tests lens in the single call** (2026-12-09, branch `feat/tests-lens`, not merged; run 48174432091 against
-  control 48173922193): tests issues 0 → 1 of 8 (2 with later-head credit) and 3.4 more tests findings per head. 5 of
-  the 8 tests issues sat in files the diff cut left out, so the lens was not built; the cut's packing order was
-  changed instead (documents over 2,000 tokens last, docs/HISTORY.md 2026-12-09).
+- **A tests lens in the single call** (2026-12-09, branch `feat/tests-lens`, not merged): run 48174432091 against
+  the old lens on the same 33 heads, PRs 457, 458, 461 and 484 without 461-5041f45, which failed on a vendor error.
+  The old lens ran in two replays: 48173922193 for 458, 461 and 484, and 48147677286 (api-sol-high-cutnote) for 457.
+  On those 33 heads tests issues went 0 → 1 of 8 (2 with later-head credit), and tests findings rose from 62 to 173,
+  3.4 more per head; on the 21 heads the first control covers alone, 2.6 more. 5 of the 8 tests issues sat in files
+  the diff cut left out, so the lens was not built; the cut's packing order was changed instead (documents over 2,000
+  tokens last, docs/HISTORY.md 2026-12-09).
 
 ## Increments
 

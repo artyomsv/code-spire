@@ -147,6 +147,29 @@ class DiffSelectionTest {
         assertTrue(TokenBudget.estimateTokens(selection.text()) <= 1_000);
     }
 
+    /**
+     * Review of PR #513 (mole): large documents are packed last, so more than the cap of them can precede, in diff
+     * order, the code file that is shown only in part; the note still names it, first, and the rest fill the cap.
+     */
+    @Test
+    void theFileShownInPartIsNamedEvenBehindMoreThanFiftyLargeDocs() {
+        String[] diffs = new String[61];
+        for (int i = 0; i < 60; i++) {
+            diffs[i] = fileDiff("docs/TEST-doc-" + i + ".md", 500); // over the late-doc bound: packed last
+        }
+        diffs[60] = fileDiff("src/TEST-big.java", 2_000); // no whole file fits: this one is clipped
+
+        DiffSelection selection = DiffSelection.byFile(patches(diffs), 2_000);
+
+        assertTrue(selection.text().startsWith("## File: 'src/TEST-big.java'"), selection.text().substring(0, 60));
+        assertTrue(selection.text().contains("\n\n- src/TEST-big.java (shown only in part)\n- docs/TEST-doc-0.md\n"),
+                selection.text());
+        assertTrue(selection.text().contains("- docs/TEST-doc-48.md\n"), selection.text());
+        assertFalse(selection.text().contains("- docs/TEST-doc-49.md\n"), selection.text());
+        assertTrue(selection.text().contains("- and 11 more\n"), selection.text());
+        assertTrue(TokenBudget.estimateTokens(selection.text()) <= 2_000);
+    }
+
     // ---- large documents are packed last (cut diff order design, recommendation g) ----
 
     /** A git-style diff of one added file whose rendered diff is estimated at exactly {@code tokens} tokens. */

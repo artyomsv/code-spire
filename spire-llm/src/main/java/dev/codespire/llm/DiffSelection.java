@@ -142,20 +142,36 @@ public record DiffSelection(String text, List<String> omittedFiles) {
     private static String omittedNote(Packed packed) {
         List<String> omitted = packed.omitted();
         StringBuilder note = new StringBuilder("\n\n").append(OMITTED_HEADING).append("\n\n");
-        int listed = Math.min(omitted.size(), LISTED_PATHS);
-        for (int i = 0; i < listed; i++) {
+        List<Integer> listed = listedIndexes(omitted.size(), packed.clipped());
+        for (int i : listed) {
             note.append("- ").append(omitted.get(i));
             if (i == packed.clipped()) {
                 note.append(" (shown only in part)");
             }
             note.append('\n');
         }
-        if (omitted.size() > listed) {
-            note.append("- and ").append(omitted.size() - listed).append(" more\n");
+        if (omitted.size() > listed.size()) {
+            note.append("- and ").append(omitted.size() - listed.size()).append(" more\n");
         }
         note.append("\nThese files are changed by this pull request, but you have not seen their changes. Do not claim")
                 .append(" that a change is missing from them or was not propagated to them, or that a caller,")
                 .append(" implementation or any other code you cannot see was not updated.");
         return note.toString();
+    }
+
+    /**
+     * The omitted files the note names, at most {@link #LISTED_PATHS}, in diff order. The file shown only in part is
+     * always named: packed last, large documents can precede it by more than the cap (review of PR #513), so it then
+     * takes the first place and the rest fill the cap.
+     */
+    private static List<Integer> listedIndexes(int omitted, int clipped) {
+        List<Integer> listed = new ArrayList<>();
+        if (clipped >= LISTED_PATHS) {
+            listed.add(clipped);
+        }
+        for (int i = 0; i < omitted && listed.size() < LISTED_PATHS; i++) {
+            listed.add(i);
+        }
+        return listed;
     }
 }
