@@ -2157,13 +2157,14 @@
   .db-hit:hover { fill: color-mix(in srgb, var(--text) 6%, transparent); }
   .db-axis { display: flex; justify-content: space-between; margin-top: 6px; font-size: 11px; color: var(--text-3); }
 
-  .db-models { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
-  .db-donut { width: 140px; height: 140px; flex: none; }
+  /* The card is as tall as the token chart beside it, so the pie takes the room and the names go under it, whole. */
+  .db-models { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; }
+  .db-donut { width: min(100%, 220px); height: auto; aspect-ratio: 1; flex: none; }
   .db-donut-track { fill: none; stroke: var(--hover); stroke-width: 18; }
   .db-donut-slice { fill: none; stroke-width: 18; }
   .db-donut-value { fill: var(--text); font: 600 15px var(--font-sans); }
   .db-donut-caption { fill: var(--text-3); font: 9px var(--font-mono); }
-  .db-model-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 9px; flex: 1; min-width: 140px; }
+  .db-model-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 9px; align-self: stretch; }
   .db-model-list li { display: flex; align-items: center; gap: 8px; font-size: 13px; }
   .db-model-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -2177,12 +2178,13 @@
   .db-kind { display: grid; grid-template-columns: 96px minmax(0, 1fr) 64px; gap: 12px; align-items: center; }
   .db-kind > :last-child { text-align: right; font-size: 12px; }
 
-  .db-cal-wrap { min-width: 440px; }
-  .db-cal { display: flex; gap: 8px; }
-  .db-cal-days, .db-cal-grid { display: grid; grid-template-rows: repeat(7, 14px); gap: 3px; }
-  .db-cal-days { font-size: 10px; color: var(--text-3); line-height: 14px; }
-  .db-cal-grid { grid-auto-flow: column; grid-auto-columns: 14px; }
-  .db-cal-cell { display: inline-block; width: 14px; height: 14px; border-radius: 3px; background: var(--hover); }
+  /* Squares grow with the card: each week is one equal column, each day a square in it. */
+  .db-cal-wrap { flex: 1; display: flex; flex-direction: column; justify-content: center; min-width: 360px; }
+  .db-cal { display: flex; align-items: stretch; gap: 8px; }
+  .db-cal-days { display: grid; grid-template-rows: repeat(7, 1fr); gap: 4px; font-size: 10px; color: var(--text-3); align-items: center; }
+  .db-cal-grid { flex: 1; display: grid; grid-template-rows: repeat(7, auto); grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; }
+  .db-cal-grid .db-cal-cell { width: 100%; height: auto; aspect-ratio: 1; }
+  .db-cal-cell { display: inline-block; border-radius: 3px; background: var(--hover); }
   .db-cal-blank { background: transparent; }
   .db-l1 { background: var(--cal-1); } .db-l2 { background: var(--cal-2); }
   .db-l3 { background: var(--cal-3); } .db-l4 { background: var(--cal-4); }
