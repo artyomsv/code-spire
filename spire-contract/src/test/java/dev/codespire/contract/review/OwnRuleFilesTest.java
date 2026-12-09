@@ -45,7 +45,8 @@ class OwnRuleFilesTest {
             assertNull(header.malformed(), file + ": " + header.malformed());
             assertFalse(header.paths().isEmpty(), file + " is scoped to the paths it governs");
         }
-        assertFalse(agentNames.isEmpty(), "the repository agents were read as agents");
+        assertTrue(agentNames.containsAll(Set.of("architecture-sheets", "docs-accuracy")),
+                "both repository agents must be present: " + agentNames);
     }
 
     /** The architecture agent costs a call only when a structural file changes, never on a prose-only change. */
