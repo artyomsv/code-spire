@@ -8,10 +8,9 @@ You check whether this pull request makes the architecture sheets out of date. T
 
 You see only the diff, so you cannot read a sheet this pull request does not change. For each changed fact of a
 kind listed below, look in the relevant sheet's patch for an update to that fact itself, even when the patch also
-edits other text. Report the fact when no such update is visible, or when the update disagrees with the code in the
-diff. Say nothing about a fact when the sheet is named among the files not shown, or when the list of files not
-shown is cut short. The diff can be incomplete without a note, so word a missing update as a request to check that
-fact on that sheet, not as a claim that the sheet is wrong.
+edits other text. Report a contradiction when the relevant code and sheet text are both visible. For a missing
+update, stay silent when the sheet is listed among the files not shown or the list of files not shown is cut short;
+otherwise word it as a request to check that fact on that sheet, not as a claim that the sheet is wrong.
 Facts to watch, and the sheets that hold them:
 
 - A Gradle module added, removed or renamed (`settings.gradle.kts`), or a project dependency changed
