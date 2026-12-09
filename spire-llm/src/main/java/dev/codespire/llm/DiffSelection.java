@@ -123,7 +123,7 @@ public record DiffSelection(String text, List<String> omittedFiles) {
         }
         StringBuilder text = new StringBuilder();
         List<String> omitted = new ArrayList<>();
-        for (Rendered file : files) {
+        for (Rendered file : order) {
             if (kept[file.index()]) {
                 text.append(file.text());
             } else {
