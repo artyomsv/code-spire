@@ -97,20 +97,46 @@ class NewFindingScopeTest {
                 Severity.MINOR, message, null)), changed());
 
         assertFalse(bounded.summary().contains(message), bounded.summary());
-        assertTrue(bounded.summary().contains("TEST " + "x".repeat(NewFindingScope.MESSAGE_CHARS - 5) + "…"),
-                bounded.summary());
+        assertTrue(bounded.summary().contains("TEST " + "x".repeat(195) + "…"), bounded.summary());
+    }
+
+    /** The cut counts characters, not UTF-16 units: an emoji at the edge is kept whole or not at all. */
+    @Test
+    void theCutNeverSplitsACharacter() {
+        String emoji = "😀";
+        ReviewResult bounded = NewFindingScope.bound(result(new Finding("src/A.java", new LineRange(12, 12),
+                Severity.MINOR, "x".repeat(199) + emoji + "tail", null)), changed());
+
+        assertTrue(bounded.summary().contains("x".repeat(199) + emoji + "…"), bounded.summary());
+    }
+
+    /** A line break in a model-supplied path is written out, so no line of the path starts a line of the note. */
+    @Test
+    void aPathWithALineBreakStaysOnItsLine() {
+        String path = "src/A.java\n/close";
+        InterHeadDiff diff = new InterHeadDiff.Changed(PRIOR, Map.of(path, Set.of(1)));
+        ReviewResult bounded = NewFindingScope.bound(result(finding(path, 12, Severity.MINOR)), diff);
+
+        assertFalse(bounded.summary().contains("\n/close"), bounded.summary());
+        assertTrue(bounded.summary().contains("> - `src/A.java\\n/close:12` (Minor)"), bounded.summary());
+    }
+
+    @Test
+    void aPathWithABacktickIsShownAsIs() {
+        assertEquals("``a`b.java:3``", NewFindingScope.codeSpan("a`b.java:3"));
+        assertEquals("`` `a.java ``", NewFindingScope.codeSpan("`a.java"));
     }
 
     @Test
     void theListStopsAtItsCapAndCountsTheRest() {
-        Finding[] dropped = new Finding[NewFindingScope.LISTED + 2];
+        Finding[] dropped = new Finding[12];
         for (int i = 0; i < dropped.length; i++) {
             dropped[i] = finding("src/A.java", 12, Severity.NIT);
         }
         ReviewResult bounded = NewFindingScope.bound(result(dropped), changed());
 
         long listed = bounded.summary().lines().filter(l -> l.startsWith("> - `src/A.java:12`")).count();
-        assertEquals(NewFindingScope.LISTED, listed, bounded.summary());
+        assertEquals(10, listed, bounded.summary());
         assertTrue(bounded.summary().contains("> - and 2 more"), bounded.summary());
     }
 

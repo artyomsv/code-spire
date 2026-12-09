@@ -89,9 +89,9 @@ final class NewFindingScope {
             }
             dropped++;
             if (dropped <= LISTED) {
-                list.append("\n> - `").append(finding.path().replace('`', '\''))
-                        .append(':').append(finding.range().startLine()).append("` (")
-                        .append(label(finding.severity())).append("): ").append(oneLine(finding.message()));
+                list.append("\n> - ").append(codeSpan(visible(finding.path()) + ":" + finding.range().startLine()))
+                        .append(" (").append(label(finding.severity())).append("): ")
+                        .append(oneLine(finding.message()));
             }
         }
         if (dropped > LISTED) {
@@ -108,7 +108,47 @@ final class NewFindingScope {
     /** The message on one line, cut at {@link #MESSAGE_CHARS}: a list item must not break the quoted note. */
     private static String oneLine(String message) {
         String flat = message == null ? "" : message.strip().replaceAll("\\s+", " ");
-        return flat.length() <= MESSAGE_CHARS ? flat : flat.substring(0, MESSAGE_CHARS) + "…";
+        if (flat.codePointCount(0, flat.length()) <= MESSAGE_CHARS) {
+            return flat;
+        }
+        return flat.substring(0, flat.offsetByCodePoints(0, MESSAGE_CHARS)) + "…"; // never splits a surrogate pair
+    }
+
+    /**
+     * A model-supplied path with every control character and line separator written out as an escape, so a line break
+     * in it can never start a line of its own in the posted note.
+     */
+    static String visible(String path) {
+        StringBuilder out = new StringBuilder();
+        path.codePoints().forEach(c -> {
+            switch (c) {
+                case '\n' -> out.append("\\n");
+                case '\r' -> out.append("\\r");
+                case '\t' -> out.append("\\t");
+                default -> {
+                    if (Character.isISOControl(c) || Character.getType(c) == Character.LINE_SEPARATOR
+                            || Character.getType(c) == Character.PARAGRAPH_SEPARATOR) {
+                        out.append(String.format(Locale.ROOT, "\\u%04x", c));
+                    } else {
+                        out.appendCodePoint(c);
+                    }
+                }
+            }
+        });
+        return out.toString();
+    }
+
+    /** A Markdown code span that shows the text as is, backticks included: its fence is longer than any run inside. */
+    static String codeSpan(String text) {
+        int longest = 0;
+        int run = 0;
+        for (int i = 0; i < text.length(); i++) {
+            run = text.charAt(i) == '`' ? run + 1 : 0;
+            longest = Math.max(longest, run);
+        }
+        String fence = "`".repeat(longest + 1);
+        String pad = text.startsWith("`") || text.endsWith("`") ? " " : "";
+        return fence + pad + text + pad + fence;
     }
 
     /** MAJOR and above may be new anywhere: a real bug found late is still worth a round. */
