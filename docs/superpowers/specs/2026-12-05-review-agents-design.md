@@ -255,6 +255,28 @@ not built, and 3a's building blocks stay unreachable. The next work is the singl
 match no known issue (4–8x baseline's count), and the 8 test-class issues that baseline and 7c both missed on the
 full set.
 
+**The single call's noise, measured 2026-12-08.**
+
+- **Listing the files a cut diff left out** (PR #510): between api-economy (gpt-6-astra, before #510) and the replay
+  `api-sol-high-cutnote` (26 heads of PRs 456, 457 and 468, gpt-6.2-sol at reasoning `high`, after #510, $5.67) the
+  9 wrong "not propagated to an unseen file" claims fell to 0. The model changed between the runs too, so the replays
+  cannot isolate the note's effect (docs/UNVERIFIED.md). On the 12 heads api-economy has match files for (all 7 of PR
+  456 and 457's a2d848d, e712a61, f69646c, 33d4d17 and 2a3f884) the new run found 15 of 35 known issues (0.43) against
+  14 and wrote 213 findings against 115, at $0.23 per head against $0.85; on all 26 heads it wrote 421 findings against
+  api-economy's 207 ($0.22 against $0.78 per head) and found 28 of 57 issues (0.49) against 7c's 25.
+- **A reachability cap was measured by hand and not built** (operator decision, 2026-12-08). The cap would lower to
+  MINOR a finding that needs a crash, a retry, a race, an attack or a misconfiguration. All 518 BLOCKER and MAJOR
+  findings of api-sol-high-cutnote, 7c and api-economy were labelled. Capping every unlikely trigger lowers 69% of
+  api-sol-high-cutnote's blocking findings but takes 9 of its 15 blocking known issues below blocking. Counting retries
+  and transient failures as normal still loses 5, because in this at-least-once system a redelivery or a restart is
+  normal operation, and PR 468 is restart recovery itself. On api-sol-high-cutnote neither rule changes a head's
+  verdict, at Major-and-above or at Blocker: every one of its 26 heads keeps a MAJOR with a normal trigger, most of
+  them matching no known issue, and its 3 BLOCKER findings sit on two heads (468-11a9c12 and 468-da36b34), each of
+  which keeps a BLOCKER under both rules (the first rule lowers one of the three, the second none). On the other runs, with Major-and-above blocking, the second rule unblocks 4 of 7c's
+  57 blocking heads (of 59) and 4 of api-economy's 41 (of 54); heads below the threshold before the cap (such as
+  api-economy's 468-1fbd20a, two MINOR findings) stay as they were. The noise that blocks is unmatched MAJOR findings
+  with ordinary triggers, which a reachability field does not reach. The next work is the tests class.
+
 ## Increments
 
 1. **Agent files and Economy.** The classification step, agent validation and limits, `paths` selection, the agents
