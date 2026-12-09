@@ -56,6 +56,8 @@ class OwnRuleFilesTest {
         assertTrue(agent.matchesAny(List.of("spire-orchestrator/src/main/resources/db/migration/V200__test.sql")));
         assertTrue(agent.matchesAny(List.of("settings.gradle.kts")));
         assertTrue(agent.matchesAny(List.of("docs/architecture/sheets/13-review-flow.mjs")));
+        assertTrue(agent.matchesAny(List.of("spire-gateway/src/main/java/dev/codespire/gateway/attention/A.java")));
+        assertFalse(agent.matchesAny(List.of("README.md")));
         assertFalse(agent.matchesAny(List.of("docs/HISTORY.md", "spire-orchestrator/src/main/java/A.java")));
         assertFalse(agent.matchesAny(List.of("spire-runtime-k8s/src/test/docker/unit/Dockerfile")));
     }

@@ -1,7 +1,7 @@
 ---
 kind: agent
 name: architecture-sheets
-paths: ["settings.gradle.kts", "*/build.gradle.kts", "*/src/main/resources/application.yml", "**/db/migration/**", "spire-contract/src/main/**", "deploy/helm/**", "deploy/compose*.yml", "deploy/agent/**", "deploy/egress/**", "Dockerfile", "*/Dockerfile", ".github/workflows/docker.yml", ".github/workflows/release.yml", "spire-publisher/docker/**", "spire-runtime*/src/main/**", "spire-model-proxy/src/main/**", "spire-orchestrator/src/main/java/dev/codespire/orchestrator/ws/**", "spire-ui/nginx/**", "spire-ui/src/hooks/useLiveSocket.ts", "docs/architecture/sheets/**"]
+paths: ["settings.gradle.kts", "*/build.gradle.kts", "*/src/main/resources/application.yml", "**/db/migration/**", "spire-contract/src/main/**", "deploy/helm/**", "deploy/compose*.yml", "deploy/agent/**", "deploy/egress/**", "Dockerfile", "*/Dockerfile", ".github/workflows/docker.yml", ".github/workflows/release.yml", "spire-publisher/docker/**", "spire-runtime*/src/main/**", "spire-model-proxy/src/main/**", "spire-orchestrator/src/main/java/dev/codespire/orchestrator/ws/**", "spire-gateway/src/main/java/dev/codespire/gateway/attention/**", "spire-ui/nginx/**", "spire-ui/src/hooks/useLiveSocket.ts", "spire-ui/src/hooks/useAttention.ts", "docs/architecture/sheets/**"]
 ---
 You check whether this pull request makes the architecture sheets out of date. The sheets are the `.mjs` files in
 `docs/architecture/sheets/`; the `.html` pages are generated from them by `node docs/architecture/build.mjs`.
@@ -9,8 +9,9 @@ You check whether this pull request makes the architecture sheets out of date. T
 You see only the diff, so you cannot read a sheet this pull request does not change. For each changed fact of a
 kind listed below, look in the relevant sheet's patch for an update to that fact itself, even when the patch also
 edits other text. Report the fact when no such update is visible, or when the update disagrees with the code in the
-diff. Report a missing update only when the diff and its coverage note establish that the sheet was left unchanged:
-say nothing when that sheet is named among the files not shown, or when the list of files not shown is cut short.
+diff. Say nothing about a fact when the sheet is named among the files not shown, or when the list of files not
+shown is cut short. The diff can be incomplete without a note, so word a missing update as a request to check that
+fact on that sheet, not as a claim that the sheet is wrong.
 Facts to watch, and the sheets that hold them:
 
 - A Gradle module added, removed or renamed (`settings.gradle.kts`), or a project dependency changed
