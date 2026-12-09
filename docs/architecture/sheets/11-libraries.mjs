@@ -35,7 +35,7 @@ export default {
       row('spire-runtime-docker', [15]),
       row('spire-runtime-k8s', [5, 15]),
       { band: 'Tools that are not deployed' },
-      row('spire-review-eval', [0, 2, 7, 17]),
+      row('spire-review-eval (+ spire-review-worker)', [0, 2, 7, 17]),
     ],
   },
   sections: [
@@ -73,6 +73,7 @@ export default {
     { h: 'What the picture shows', wide: true, items: [
       '`spire-contract` is the centre. Every service and every adapter needs it. A change inside it reaches everything.',
       '`spire-contract` itself needs `spire-worksource`. So the work-source value types are part of the contract for every module.',
+      '`spire-review-eval` also depends on `spire-review-worker`, a deployable that is not a column here, so that it replays the review path of production.',
       'The run worker shares almost nothing with the reviewer side: only `spire-contract` and `spire-encryption`. It can be deployed apart.',
       'The orchestrator and the review worker need nearly the same adapters. The orchestrator uses them for settings checks, previews and factory work. The review worker uses them for the review itself.',
       'The work-source adapters sit on top of the context and SCM adapters of the same vendor. They share the vendor client.',

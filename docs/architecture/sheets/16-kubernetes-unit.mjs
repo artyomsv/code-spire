@@ -6,11 +6,11 @@ export default {
   slug: 'kubernetes-unit',
   title: 'The run unit on Kubernetes',
   kicker: 'The same review unit as sheet 05, as two pods and an anchor in a separate run namespace.',
-  summary: 'On Kubernetes (`SPIRE_RUN_RUNTIME=kubernetes`, module `spire-runtime-k8s`) the run worker runs proxied review units only. A network policy selects pods, not containers, so the unit is two pods: pod P holds the credentials, pod U holds the code. Each pod first proves that its network is closed. Builds, fixes and unproxied runs are refused (`kubernetes_reviews_only`).',
+  summary: 'On Kubernetes (`SPIRE_RUN_RUNTIME=kubernetes`, module `spire-runtime-k8s`) the run worker runs proxied review units only. A network policy selects pods, not containers, so the unit is two pods: pod P holds the model credential, pod U holds the code. In pod U only the fetch init container holds a credential, the reviewer token for the clone, and it exits before the agent starts. Each pod first proves that its network is closed. Builds, fixes and unproxied runs are refused (`kubernetes_reviews_only`).',
   size: [1440, 980],
   groups: [
-    g('podu', 240, 96, 460, 600, 'Pod U "unit": the code, no credential', { subject: true }),
-    g('podp', 780, 96, 440, 380, 'Pod P "proxy": the credentials', { subject: true }),
+    g('podu', 240, 96, 460, 600, 'Pod U "unit": the code, a clone token in init', { subject: true }),
+    g('podp', 780, 96, 440, 380, 'Pod P "proxy": the model credential', { subject: true }),
   ],
   nodes: [
     n('rw', 'service', 36, 140, 170, 430, 'spire-run-worker', ['makes the objects,', 'reads the pod logs,', 'deletes the anchor']),
@@ -65,7 +65,7 @@ export default {
     ] },
     { h: 'The two policies of a unit', wide: true, head: ['Policy', 'Selects', 'Allows'], rows: [
       ['`unit-<d>-unit-policy`', 'pod U', 'Egress to its own pod P only, on TCP 8080, 8889 and 8890. No DNS. No ingress.'],
-      ['`unit-<d>-proxy-policy`', 'pod P', 'Ingress from its own pod U only, on the same ports. Egress to DNS, and TCP 443 and 80 to public addresses only.'],
+      ['`unit-<d>-proxy-policy`', 'pod P', 'Ingress from its own pod U only, on the same ports. Egress to DNS, and TCP 443 and 80 to public addresses by default: every address except the private, link-local, CGNAT and loopback ranges and the chart\'s `runWorker.runs.egress.deniedCidrs`. Each block in `runWorker.runs.egress.extraCidrs` is allowed too, for a self-hosted forge on a private address (deploy/README.md).'],
     ] },
     { h: 'What the seal checks', items: [
       'A canary must fail: the run worker listens on its own pod IP (chart value `sealCanaryPort`). Pod U also probes the API server address.',
