@@ -439,6 +439,12 @@ Design: docs/superpowers/specs/2026-11-26-review-input-limit-design.md.
   docs/HISTORY.md, now cut as predicted. Cost per head rose 1.5% ($0.231 against $0.228); distinct unmatched findings
   rose from 204 to 255, almost all on PR 461. The gain rests on one model, one replay and hand matching; no live review has run with
   this order. Tests prove the order, the bound, diff-order output and the byte-identical prompt when nothing is cut.
+- **The two repository review agents of this repository have not run live** (PR #525, 2026-12-09).
+  `.codespire.d/docs-accuracy.md` and `.codespire.d/architecture-sheets.md` are prompt text only; no test loads
+  them. Their selection (`paths`), their separate calls at Standard depth, the merge of their findings and the cost
+  card entries are unproven for these files. The first live check is the next pull request that changes a sheet,
+  reviewed at Standard on `gpt-6.2-sol` at reasoning `high`, compared with the second reviewer on the same head.
+  Whether they find more real issues than noise is unmeasured.
 - **The prompt preview does not size the diff.** Settings → Prompts' preview (`PromptSampleRenderer`) still clips at
   the palette's fixed budget, so it shows a clip a real review on a large window no longer makes.
 - **Live proof (2026-11-26, dev stack, `spire-test`):** #112, setting empty: the whole diff was sent, no "Partial

@@ -3294,3 +3294,16 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   (docs/UNVERIFIED.md).
 
   Upgrading: no migration, no wire change. Only which files a cut review sends changes.
+
+- **Review quality: two repository review agents for this repository (2026-12-09, PR #525, Part of #391).** Most of
+  the second reviewer's findings on PRs #508 to #524 were prose that the code contradicts, and the architecture
+  sheets fell a month behind master (fixed in #524). `.codespire.d/docs-accuracy.md` checks changed prose (Markdown,
+  sheet sources, Javadoc, comments, log text) against the code in the diff; it has no `paths`, so it is selected on
+  every review. `.codespire.d/architecture-sheets.md` is selected only when a structural file changes (modules,
+  `application.yml` channels, migrations, `spire-contract`, Helm, Compose, images, run unit and runtime code, sockets,
+  nginx, the sheets) and asks for the sheet that holds a changed fact. Both are non-blocking (MINOR at most) and set
+  no `run:`, so the repository's Review depth decides: at Economy they join the one review call, at Standard and
+  Thorough each is its own paid call, charged under its own name. They are read from the target branch, so they take
+  effect for pull requests reviewed after this one merges.
+
+  Upgrading: nothing to do. A review of this repository at Standard or Thorough makes up to two more model calls.
