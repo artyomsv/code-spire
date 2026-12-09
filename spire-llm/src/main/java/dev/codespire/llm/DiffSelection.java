@@ -13,7 +13,9 @@ import java.util.List;
  * <p>Files are packed in diff order, except that a large document ({@link DocFiles#isLateDoc}) is packed after every
  * other file, so a long Markdown diff that git's path order puts first does not push code out. A file that does not
  * fit in what is left is skipped, and later smaller files still go in, so one huge lock file does not hide every file
- * after it. The files that go in are sent in diff order, and the files left out are named in diff order. Only when no
+ * after it. The files that go in are sent in diff order, and {@link #omittedFiles} is in diff order; the prompt's note
+ * names the left-out files in diff order too, except that a file shown only in part beyond the note's cap of
+ * {@link #LISTED_PATHS} takes its first slot. Only when no
  * whole file fits is the first file in packing order clipped inside, at a line boundary, as {@link TokenBudget#clip}
  * always did; it is named as omitted too, since the model saw only its start.
  *

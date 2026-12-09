@@ -425,7 +425,8 @@ Design: docs/superpowers/specs/2026-11-26-review-input-limit-design.md.
 - **Packing large documents last has no measured effect on findings** (branch `feat/diff-doc-order`, 2026-12-09).
   When the diff is cut, `DiffSelection` packs a document (`DocFiles`: Markdown and other text, licences, lock files)
   whose rendered diff is over 2,000 estimated tokens after every other file, and sends the kept files and names the
-  left-out ones in diff order. The gain is reachability only, measured offline on the 59 heads of the evaluation set:
+  left-out ones in diff order (the prompt's note lists a file shown only in part first when it falls beyond the
+  50-path cap). The gain is reachability only, measured offline on the 59 heads of the evaluation set:
   97 of 129 issue anchors sit in a file the cut keeps, against 78 in path order, losing 4 docs anchors in large doc
   diffs. The 2,000 bound is tuned on those 129 anchors (1,000 and 3,000 reach 93). Whether recall rises is unknown
   until the paid replay `api-sol-high-docorder` (economy, `gpt-6.2-sol`, high effort, the 45 cut heads); success is

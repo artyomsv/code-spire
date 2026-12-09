@@ -3286,7 +3286,9 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   tokens last 97. `DiffSelection.byFile` now packs a document (`DocFiles`: `.md`, `.mdx`, `.adoc`, `.rst`, `.txt`,
   `LICENSE*`, `NOTICE*`, `*.lock`, `package-lock.json`, `pnpm-lock.yaml`) whose rendered diff is over
   `DocFiles.LATE_DOC_TOKENS` (2,000) estimated tokens after every other file, with the same greedy skip; the kept
-  files are sent and the left-out files named in diff order, so a prompt with nothing cut is unchanged byte for byte
+  files are sent and the left-out files listed (`omittedFiles`) in diff order, so a prompt with nothing cut is
+  unchanged byte for byte; the prompt's note names them in diff order too, except that a file shown only in part
+  beyond its 50-path cap takes the first slot
   and the PR #510 note's repack uses the same order. When no whole file fits, the first file in packing order is
   clipped and marked in the note. Reconcile's whole-text clip is unchanged. The effect on recall is unmeasured
   (docs/UNVERIFIED.md).
