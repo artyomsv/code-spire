@@ -79,6 +79,41 @@ class NewFindingScopeTest {
         assertTrue(bounded.summary().contains("`1111111`"), bounded.summary());
     }
 
+    /** A dropped finding is named in the summary, so the author can fix it in the same round (operator feedback). */
+    @Test
+    void aDroppedFindingIsListedWithItsPlaceSeverityAndMessage() {
+        ReviewResult bounded = NewFindingScope.bound(result(new Finding("src/A.java", new LineRange(12, 12),
+                Severity.MINOR, "TEST the header\n  is   ignored", null)), changed());
+
+        assertTrue(bounded.summary().contains("It does not block"), bounded.summary());
+        assertTrue(bounded.summary().contains("\n> - `src/A.java:12` (Minor): TEST the header is ignored"),
+                bounded.summary());
+    }
+
+    @Test
+    void aLongDroppedMessageIsCut() {
+        String message = "TEST " + "x".repeat(400);
+        ReviewResult bounded = NewFindingScope.bound(result(new Finding("src/A.java", new LineRange(12, 12),
+                Severity.MINOR, message, null)), changed());
+
+        assertFalse(bounded.summary().contains(message), bounded.summary());
+        assertTrue(bounded.summary().contains("TEST " + "x".repeat(NewFindingScope.MESSAGE_CHARS - 5) + "…"),
+                bounded.summary());
+    }
+
+    @Test
+    void theListStopsAtItsCapAndCountsTheRest() {
+        Finding[] dropped = new Finding[NewFindingScope.LISTED + 2];
+        for (int i = 0; i < dropped.length; i++) {
+            dropped[i] = finding("src/A.java", 12, Severity.NIT);
+        }
+        ReviewResult bounded = NewFindingScope.bound(result(dropped), changed());
+
+        long listed = bounded.summary().lines().filter(l -> l.startsWith("> - `src/A.java:12`")).count();
+        assertEquals(NewFindingScope.LISTED, listed, bounded.summary());
+        assertTrue(bounded.summary().contains("> - and 2 more"), bounded.summary());
+    }
+
     @Test
     void majorAndAboveMayBeNewAnywhere() {
         ReviewResult bounded = NewFindingScope.bound(result(finding("src/Untouched.java", 5, Severity.MAJOR),

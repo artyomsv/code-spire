@@ -40,7 +40,11 @@ public final class PromptCatalog {
             }
             Use exactly one of the listed category values -- OTHER when none fits. \
             Cite ONLY line numbers that appear in the provided diff hunks. An empty findings \
-            array is valid only when no lens found anything.""";
+            array is valid only when no lens found anything. \
+            When the same flaw occurs in more than one place in the change, report it once: anchor it on the \
+            first place, say in the message that it is one case of a wider pattern, and list every other place \
+            (path:line) where it occurs, so one fix covers them all. Report a place on its own only when it \
+            needs a different fix.""";
 
     /**
      * The lens bases: locked, always placed after the REVIEW persona (default or override) and before the

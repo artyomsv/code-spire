@@ -3312,3 +3312,17 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
 
   Upgrading: nothing to do. On an API review of this repository at Standard or Thorough, each selected agent adds a
   separate model call, and its findings can trigger the paid verify call when no other finding would have.
+
+- **Review quality: dropped findings are listed, and a repeated flaw is one finding (2026-12-09, Part of #391).**
+  Operator feedback on a long monorepo review loop: the re-review scope bound (increment 3) dropped new findings below
+  Major on unchanged lines and said only how many, while the model's summary, written before the bound, still
+  described them, so the author saw a hint and could not act on it; and one flaw (content negotiation) was reported
+  one case per round. `NewFindingScope` now lists each dropped finding in the note under the summary: `path:line`,
+  its severity, and its message on one line, cut at 200 characters, at most 10 and then "and N more". They still
+  open no thread and do not block. The locked REVIEW output contract gains one sentence: a flaw in more than one
+  place is one finding, anchored on the first place, that names the pattern and lists every other place, unless a
+  place needs a different fix. The agent contract is built from it, so it carries the sentence too; the prompt
+  baselines and the review-eval prompt files are updated with it.
+
+  Upgrading: nothing to do. Every review prompt grows by one sentence. A re-review summary with dropped findings
+  grows by up to 11 lines.

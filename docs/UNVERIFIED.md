@@ -445,7 +445,16 @@ Design: docs/superpowers/specs/2026-11-26-review-input-limit-design.md.
   but not a prose-only or test-fixture change. Their separate calls at Standard depth, the merge of their findings and the cost
   card entries are unproven for these files. The first live check is the next pull request that changes a sheet,
   reviewed at Standard on `gpt-6.2-sol` at reasoning `high`, compared with the second reviewer on the same head.
-  Whether they find more real issues than noise is unmeasured.
+  Whether they find more real issues than noise is unmeasured. PR #526 (a one-label sheet change) was the first: its
+  review named both agents as applied and approved with no finding; its call count and cost card were not read.
+- **The dropped-findings list and the repeated-flaw sentence have not run live** (2026-12-09). On a re-review, the
+  summary now lists each new finding below Major that the scope bound dropped (place, severity, the first 200
+  characters of its message, at most 10 and then a count), and the locked REVIEW contract asks for one finding per
+  repeated flaw that lists every other place. Unit tests prove the list, the cut and the cap, and that the contract
+  and the agent contract carry the sentence. Not proven: whether models follow the sentence, and its effect on
+  recall and noise in the review-eval replay (a finding that lists several places may match fewer issues under the
+  scorer's 10-line rule). Evidence: a review-eval replay against the last control, and the next re-review with a
+  dropped finding, reading the posted summary.
 - **The prompt preview does not size the diff.** Settings → Prompts' preview (`PromptSampleRenderer`) still clips at
   the palette's fixed budget, so it shows a clip a real review on a large window no longer makes.
 - **Live proof (2026-11-26, dev stack, `spire-test`):** #112, setting empty: the whole diff was sent, no "Partial

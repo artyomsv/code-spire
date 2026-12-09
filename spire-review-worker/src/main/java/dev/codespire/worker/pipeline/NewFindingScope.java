@@ -10,6 +10,7 @@ import dev.codespire.contract.scm.LineType;
 
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
@@ -24,6 +25,12 @@ final class NewFindingScope {
 
     /** A file whose changed lines are unknown (binary or too large): every line of it is in scope. */
     static final Set<Integer> WHOLE_FILE = Set.of(-1);
+
+    /** The most dropped findings the summary names one by one; the rest are counted. */
+    static final int LISTED = 10;
+
+    /** The most characters of a dropped finding's message the summary shows. */
+    static final int MESSAGE_CHARS = 200;
 
     private NewFindingScope() {
     }
@@ -62,8 +69,46 @@ final class NewFindingScope {
             return result;
         }
         String note = "\n\n> **Note:** " + dropped + (dropped == 1 ? " new finding" : " new findings")
-                + " below Major " + (dropped == 1 ? "was" : "were") + " not posted: " + why + ".";
+                + " below Major " + (dropped == 1 ? "was" : "were") + " not posted: " + why + ". "
+                + (dropped == 1 ? "It does not block, and it is listed here so it" : "They do not block, and they "
+                + "are listed here so they") + " can be fixed in this round:" + listOf(result.findings(), kept);
         return result.withFindings(kept).withSummary(summaryOf(result) + note);
+    }
+
+    /**
+     * One quoted line per dropped finding: its place, severity and the start of its message on one line. The summary
+     * was written before the bound, so it may describe these findings; this list is what the author can act on.
+     * Escaping is left to the post, which escapes the finished comment once.
+     */
+    private static String listOf(List<Finding> all, List<Finding> kept) {
+        StringBuilder list = new StringBuilder();
+        int dropped = 0;
+        for (Finding finding : all) {
+            if (kept.contains(finding)) {
+                continue;
+            }
+            dropped++;
+            if (dropped <= LISTED) {
+                list.append("\n> - `").append(finding.path().replace('`', '\''))
+                        .append(':').append(finding.range().startLine()).append("` (")
+                        .append(label(finding.severity())).append("): ").append(oneLine(finding.message()));
+            }
+        }
+        if (dropped > LISTED) {
+            list.append("\n> - and ").append(dropped - LISTED).append(" more");
+        }
+        return list.toString();
+    }
+
+    private static String label(Severity severity) {
+        String name = severity.name();
+        return name.charAt(0) + name.substring(1).toLowerCase(Locale.ROOT);
+    }
+
+    /** The message on one line, cut at {@link #MESSAGE_CHARS}: a list item must not break the quoted note. */
+    private static String oneLine(String message) {
+        String flat = message == null ? "" : message.strip().replaceAll("\\s+", " ");
+        return flat.length() <= MESSAGE_CHARS ? flat : flat.substring(0, MESSAGE_CHARS) + "…";
     }
 
     /** MAJOR and above may be new anywhere: a real bug found late is still worth a round. */

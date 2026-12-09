@@ -86,6 +86,16 @@ class PromptCatalogTest {
         assertTrue(suffix.contains("one-paragraph overall assessment"), suffix);
     }
 
+    /** One flaw in several places is one finding that names them all, so one fix round covers every case. */
+    @Test
+    void theReviewContractAsksForEveryPlaceOfARepeatedFlaw() {
+        String suffix = PromptCatalog.lockedSystemSuffix(PromptKind.REVIEW);
+        assertTrue(suffix.contains("When the same flaw occurs in more than one place"), suffix);
+        assertTrue(suffix.contains("list every other place (path:line)"), suffix);
+        // The agent suffix is built from this one, so it carries the same sentence.
+        assertTrue(AgentPrompts.reviewSuffix().contains("list every other place (path:line)"));
+    }
+
     /** A lens addition adds nothing until an operator writes it, and it has no variables. */
     @Test
     void aLensKindHasAnEmptyDefaultAndNoVariables() {
