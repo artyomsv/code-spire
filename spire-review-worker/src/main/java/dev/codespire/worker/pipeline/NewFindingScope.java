@@ -32,6 +32,9 @@ final class NewFindingScope {
     /** The most characters of a dropped finding's message the summary shows. */
     static final int MESSAGE_CHARS = 200;
 
+    /** The most characters of a dropped finding's path (after escaping) the summary shows. */
+    static final int PATH_CHARS = 200;
+
     private NewFindingScope() {
     }
 
@@ -107,21 +110,27 @@ final class NewFindingScope {
 
     /** The message on one line, cut at {@link #MESSAGE_CHARS}: a list item must not break the quoted note. */
     private static String oneLine(String message) {
-        String flat = message == null ? "" : message.strip().replaceAll("\\s+", " ");
-        if (flat.codePointCount(0, flat.length()) <= MESSAGE_CHARS) {
-            return flat;
+        return cut(message == null ? "" : message.strip().replaceAll("\\s+", " "), MESSAGE_CHARS);
+    }
+
+    /** The text cut at {@code limit} code points, with an ellipsis when cut; never splits a surrogate pair. */
+    private static String cut(String text, int limit) {
+        if (text.codePointCount(0, text.length()) <= limit) {
+            return text;
         }
-        return flat.substring(0, flat.offsetByCodePoints(0, MESSAGE_CHARS)) + "…"; // never splits a surrogate pair
+        return text.substring(0, text.offsetByCodePoints(0, limit)) + "…";
     }
 
     /**
-     * A model-supplied path with every control character and line separator written out as an escape, so a line break
-     * in it can never start a line of its own in the posted note.
+     * A model-supplied path with every backslash, control character and line separator written out as an escape, so a
+     * line break in it can never start a line of its own in the posted note and two paths never look the same; then
+     * cut at {@link #PATH_CHARS}, so with the message cut and the list cap the whole note has a size bound.
      */
     static String visible(String path) {
         StringBuilder out = new StringBuilder();
         path.codePoints().forEach(c -> {
             switch (c) {
+                case '\\' -> out.append("\\\\");
                 case '\n' -> out.append("\\n");
                 case '\r' -> out.append("\\r");
                 case '\t' -> out.append("\\t");
@@ -135,7 +144,7 @@ final class NewFindingScope {
                 }
             }
         });
-        return out.toString();
+        return cut(out.toString(), PATH_CHARS);
     }
 
     /** A Markdown code span that shows the text as is, backticks included: its fence is longer than any run inside. */

@@ -121,6 +121,21 @@ class NewFindingScopeTest {
         assertTrue(bounded.summary().contains("> - `src/A.java\\n/close:12` (Minor)"), bounded.summary());
     }
 
+    /** A real tab and a literal backslash-t must not show as the same file. */
+    @Test
+    void aLiteralBackslashIsEscapedToo() {
+        assertEquals("a\\tb", NewFindingScope.visible("a\tb"));
+        assertEquals("a\\\\tb", NewFindingScope.visible("a\\tb"));
+    }
+
+    /** The path is cut too, so a long model-supplied path cannot push the review body over the forge's limit. */
+    @Test
+    void aLongPathIsCut() {
+        String shown = NewFindingScope.visible("d/".repeat(300) + "A.java");
+
+        assertEquals("d/".repeat(100) + "…", shown);
+    }
+
     @Test
     void aPathWithABacktickIsShownAsIs() {
         assertEquals("``a`b.java:3``", NewFindingScope.codeSpan("a`b.java:3"));

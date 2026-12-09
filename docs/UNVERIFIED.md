@@ -450,11 +450,13 @@ Design: docs/superpowers/specs/2026-11-26-review-input-limit-design.md.
 - **The dropped-findings list and the repeated-flaw sentence have not run live** (2026-12-09). On a re-review, the
   summary now lists each new finding below Major that the scope bound dropped (place, severity, the first 200
   characters of its message, at most 10 and then a count), and the locked REVIEW contract asks each finding of a
-  repeated flaw to name the other places. Unit tests prove the list, the cut, the cap, an escaped multi-line path and
+  repeated flaw to name up to three of the other places. Unit tests prove the list, the cut, the cap, an escaped multi-line path and
   a backtick in a path, and that the contract and the agent contract carry the sentence. Not proven: whether models
   follow the sentence, and its effect on recall and noise in the review-eval replay. Known gap: the list is written in
   the worker, before the orchestrator's learned-preference filter, so a dropped finding that an approved preference
-  would hide is still listed (as text; it opens no thread and does not block). Evidence: a review-eval replay against
+  would hide is still listed (as text; it opens no thread and does not block). The worker's idempotency cache
+  (`comment_idempotency.posted_ref`, `ReviewWorker.writeResult`) keeps the bounded result in plain text, list included;
+  it already kept every posted finding and the summary that way before this change (not covered by Tink). Evidence: a review-eval replay against
   the last control, and the next re-review with a dropped finding, reading the posted summary.
 - **The prompt preview does not size the diff.** Settings → Prompts' preview (`PromptSampleRenderer`) still clips at
   the palette's fixed budget, so it shows a clip a real review on a large window no longer makes.
