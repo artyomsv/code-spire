@@ -6,7 +6,9 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -27,14 +29,15 @@ class OwnRuleFilesTest {
     void everyHeaderReads() throws IOException {
         List<Path> files = ruleFiles();
         assertFalse(files.isEmpty(), "the folder was found: " + FOLDER.toAbsolutePath());
-        int agents = 0;
+        Set<String> agentNames = new HashSet<>();
         for (Path file : files) {
             String text = Files.readString(file, StandardCharsets.UTF_8);
             String kind = RuleFileHeader.declaredKind(text);
             if ("agent".equals(kind)) {
                 RepoAgent agent = RepoAgent.parse(file.getFileName().toString(), text);
                 assertNull(agent.malformed(), file + ": " + agent.malformed());
-                agents++;
+                // The worker skips every agent that shares a name, so a duplicate silently runs neither.
+                assertTrue(agentNames.add(agent.name()), file + " repeats the agent name " + agent.name());
                 continue;
             }
             assertNull(kind, file + " declares a kind the worker does not read");
@@ -42,7 +45,7 @@ class OwnRuleFilesTest {
             assertNull(header.malformed(), file + ": " + header.malformed());
             assertFalse(header.paths().isEmpty(), file + " is scoped to the paths it governs");
         }
-        assertTrue(agents > 0, "the repository agents were read as agents");
+        assertFalse(agentNames.isEmpty(), "the repository agents were read as agents");
     }
 
     /** The architecture agent costs a call only when a structural file changes, never on a prose-only change. */

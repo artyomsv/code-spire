@@ -3310,4 +3310,5 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   cached result no longer hides a file that cannot be read. They are read from the target branch, so they take
   effect for pull requests reviewed after this one merges.
 
-  Upgrading: nothing to do. An API review of this repository at Standard or Thorough makes up to two more model calls.
+  Upgrading: nothing to do. On an API review of this repository at Standard or Thorough, each selected agent adds a
+  separate model call, and its findings can trigger the paid verify call when no other finding would have.
