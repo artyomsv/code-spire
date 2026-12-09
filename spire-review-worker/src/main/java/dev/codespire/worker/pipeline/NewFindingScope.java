@@ -88,7 +88,7 @@ final class NewFindingScope {
                 continue;
             }
             dropped++;
-            if (true) {
+            if (dropped <= LISTED) {
                 list.append("\n> - `").append(finding.path().replace('`', '\''))
                         .append(':').append(finding.range().startLine()).append("` (")
                         .append(label(finding.severity())).append("): ").append(oneLine(finding.message()));
@@ -108,7 +108,7 @@ final class NewFindingScope {
     /** The message on one line, cut at {@link #MESSAGE_CHARS}: a list item must not break the quoted note. */
     private static String oneLine(String message) {
         String flat = message == null ? "" : message.strip().replaceAll("\\s+", " ");
-        return flat;
+        return flat.length() <= MESSAGE_CHARS ? flat : flat.substring(0, MESSAGE_CHARS) + "…";
     }
 
     /** MAJOR and above may be new anywhere: a real bug found late is still worth a round. */
