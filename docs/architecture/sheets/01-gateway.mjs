@@ -65,6 +65,7 @@ export default {
       'The `{key}` selects one registration row. A row has one kind: REVIEWER (pull request events), FACTORY (repository activity) or ISSUE (tracker tickets).',
       'It checks the signature with the secret of that row, then checks that the payload is for the registered repository.',
       'It publishes the event and waits for the broker. A failed publish answers 500, so the forge sends the webhook again.',
+      'On GitHub it also turns a finished `check_suite` and a final `status` into `ChecksChanged`, keyed by the repository. This wakes a review that waits for CI.',
       'It serves the admin API for registrations and a live feed of rejected deliveries.',
     ] },
     { h: 'What it does not do', items: [
@@ -74,7 +75,7 @@ export default {
       'It has no rate limit. The only limit is a 1 MB body.',
     ] },
     { h: 'Messages out', head: ['Topic', 'Carries', 'Key', 'Sent by'], rows: [
-      ['`cs.repository-integration`', '`RepositoryDelivery`, a verified forge event', 'review id', '`IntegrationPublisher`'],
+      ['`cs.repository-integration`', '`RepositoryDelivery`, a verified forge event', 'review id (the repository for `ChecksChanged`)', '`IntegrationPublisher`'],
       ['`cs.work-integration`', '`WorkSourceDelivery`, a tracker ticket event', 'work item id', '`WorkIngressPublisher`'],
       ['`cs.registry-integration`', '`RepositoryRegistration`, a snapshot with no secret', 'registration id', '`RepositorySnapshotPublisher`'],
     ] },

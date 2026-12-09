@@ -75,7 +75,7 @@ export default {
     { h: 'Limits today', wide: true, items: [
       'Landing works on GitHub only. GitLab and Bitbucket cannot land, and cannot mark a draft pull request as ready.',
       'The generated specification, plan and steps were proven live on one harness and one model.',
-      'A work item needs the run worker, so it needs a Docker host. The Helm chart installs the reviewer only.',
+      'A work item needs a run worker on a Docker host. The run worker on Kubernetes runs proxied reviews only, so builds, drafts and verify do not run there.',
     ] },
   ],
 };

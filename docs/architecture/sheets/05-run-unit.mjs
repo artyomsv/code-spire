@@ -77,7 +77,7 @@ export default {
     { h: 'Coupling to watch', items: [
       'The init container and the publisher reach the forge directly, on the default bridge. The egress proxy does not see them.',
       'One machine-account secret fills the clone slot and the push slot today. So the init container also holds a token that can write.',
-      'The topology exists for Docker only. There is no Kubernetes form of it.',
+      'This sheet is the Docker form. On Kubernetes a review unit is two pods, and the clone goes through a fetch proxy that closes before the agent starts (sheet 16). Build runs have no Kubernetes form.',
       'Codex and Claude Code declare a model route. Any other harness runs without the model proxy.',
     ] },
   ],

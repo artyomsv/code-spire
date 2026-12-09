@@ -13,7 +13,7 @@ export default {
     g('ngx', 740, 96, 220, 560, 'nginx in the image', { subject: true }),
   ],
   nodes: [
-    n('screens', 'part', 60, 130, 540, 64, 'Screens', ['reviews, work items, runs, analytics, settings']),
+    n('screens', 'part', 60, 130, 540, 64, 'Screens', ['reviews, work items, runs, analytics, usage, settings']),
     n('cache', 'part', 60, 240, 540, 60, 'React Query cache', ['one copy of each server answer']),
     n('sock', 'part', 60, 350, 170, 70, 'useLiveSocket', ['the only socket client']),
     n('live', 'part', 245, 350, 170, 70, 'liveCache.ts', ['puts frames in the cache']),
@@ -49,12 +49,14 @@ export default {
   sections: [
     { h: 'What it is responsible for', items: [
       'It shows reviews, work items, approvals, agent runs and analytics, live.',
-      'It gives an admin the settings screens: accounts, repositories, LLM providers, harness credentials, webhooks, prompts, dead letters.',
+      'It gives an admin the settings screens: accounts, repositories, LLM providers and models (from the catalog), harness credentials, webhooks, prompts, dead letters.',
+      'The Usage page (`/usage`) shows spend caps, spending, and the usage and rest time of each seat. Seat costs show their API price in blue, never in a total.',
       'Its nginx is the single entry of the packaged system. It also receives the forge webhooks and passes them to the gateway.',
     ] },
     { h: 'How the app gets data', items: [
       'There is one way. React Query keeps each server answer, and a WebSocket frame says that something changed. No screen polls.',
       '`api.ts` wraps every REST call. An auth failure (HTTP 499) starts a sign-in for the prefix that refused.',
+      'Reviews, Runs and Work items read pages of 50 from the server. Filter, search and page live in the URL (`useListParams`, `Pager`). A live frame re-reads the cached pages.',
       '`useLiveSocket` is the only place that opens a socket. After a drop it checks the session, then connects again after 1.5 s.',
       '`liveCache.ts` is the only place where a frame reaches the cache. It first cancels a REST read of the same key, so an old answer cannot replace a new frame.',
     ] },
