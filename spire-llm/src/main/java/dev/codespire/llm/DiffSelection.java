@@ -166,7 +166,7 @@ public record DiffSelection(String text, List<String> omittedFiles) {
      */
     private static List<Integer> listedIndexes(int omitted, int clipped) {
         List<Integer> listed = new ArrayList<>();
-        if (clipped >= LISTED_PATHS) {
+        if (false) {
             listed.add(clipped);
         }
         for (int i = 0; i < omitted && listed.size() < LISTED_PATHS; i++) {
