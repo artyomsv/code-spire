@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { formatCost } from '../../money';
 import { otherNumbers, resetsIn, seatWindows } from '../../seatWindows';
 import type { UsageCap, UsageSeat, UsageView } from '../../usageApi';
@@ -8,9 +9,38 @@ import Gauge from './Gauge';
 const at = (value: string | number | Date): string => new Date(value).toLocaleString();
 const plural = (n: number, singular: string): string => `${n} ${singular}${n === 1 ? '' : 's'}`;
 
+/** "24 h", "7 d", "90 min": a rolling window in the largest whole unit. */
+export function spanWords(minutes: number): string {
+  if (minutes % (60 * 24) === 0) return `${minutes / (60 * 24)} d`;
+  if (minutes % 60 === 0) return `${minutes / 60} h`;
+  return `${minutes} min`;
+}
+
 function capFraction(cap: UsageCap): number | null {
   if (cap.used === null || cap.cap === null || cap.cap <= 0) return null;
   return cap.used / cap.cap;
+}
+
+const percentText = (fraction: number | null): string => (fraction === null ? '—' : `${Math.round(fraction * 100)} %`);
+
+interface LimitCardProps {
+  label: string;
+  fraction: number | null;
+  color: string;
+  children: ReactNode;
+}
+
+/** One limit: a gauge with its percentage, and beside it what it counts. */
+function LimitCard({ label, fraction, color, children }: LimitCardProps) {
+  return (
+    <div className="card db-limit">
+      <Gauge fraction={fraction} value={percentText(fraction)} label={label} color={color} />
+      <div className="db-limit-text">
+        <span className="db-label">{label}</span>
+        {children}
+      </div>
+    </div>
+  );
 }
 
 interface CapCardProps {
@@ -21,64 +51,65 @@ interface CapCardProps {
   color: string;
 }
 
-/** One cap: the gauge, then what it counts. An unreadable ledger reads "—", an unset cap "No cap"; never zero. */
+/** An unreadable ledger reads "—", an unset cap "No cap"; never zero. */
 function CapCard({ label, cap, format, windowText, color }: CapCardProps) {
   const used = cap.used === null ? '—' : format(cap.used);
-  const value = cap.cap === null ? used : `${used} / ${format(cap.cap)}`;
   return (
-    <div className="card db-limit">
-      <Gauge fraction={capFraction(cap)} value={value} label={label} color={color} />
-      <div className="db-limit-text">
-        <span className="db-label">{label}</span>
-        <span className="prov-sub">{cap.cap === null ? 'No cap' : `cap ${format(cap.cap)}`}</span>
-        <span className="prov-sub">{windowText} · API keys only</span>
-      </div>
-    </div>
+    <LimitCard label={label} fraction={capFraction(cap)} color={color}>
+      <span className="db-limit-value">{cap.cap === null ? used : `${used} of ${format(cap.cap)}`}</span>
+      <span className="prov-sub">{cap.cap === null ? 'No cap' : `cap ${format(cap.cap)}`}</span>
+      <span className="prov-sub">{windowText} · API keys only</span>
+    </LimitCard>
   );
 }
 
-function seatChip(seat: UsageSeat): { label: string; tone: string } {
+/** The seat's state in words, coloured only when it needs a person or is resting; null when it is ready. */
+function SeatState({ seat }: { seat: UsageSeat }) {
   const shown = memberState({
     authMode: 'SUBSCRIPTION', enabled: seat.enabled, identified: seat.identified,
     rateLimitedUntil: seat.restingUntil, rejectedAt: seat.rejectedAt,
   });
+  if (shown.tone === 'chip ok') return null;
+  const tone = shown.tone.includes('danger') ? 'db-state db-state-crit' : 'db-state db-state-warn';
   // The rule's own order: a refused seat is not "resting", whatever its rest says.
   const resting = !seat.rejectedAt && seat.restingUntil !== null && new Date(seat.restingUntil) > new Date();
-  return resting ? { label: `Resting until ${at(seat.restingUntil as string)}`, tone: shown.tone } : shown;
+  return <span className={tone}>{resting ? `Resting until ${at(seat.restingUntil as string)}` : shown.label}</span>;
 }
 
-/** One seat: a gauge per reported window, its state chip, and any number this page has no name for. */
-function SeatCard({ seat }: { seat: UsageSeat }) {
-  const windows = seatWindows(seat.usage);
+function OtherValues({ seat }: { seat: UsageSeat }) {
   const others = otherNumbers(seat.usage);
-  const chip = seatChip(seat);
+  if (others.length === 0) return null;
   return (
-    <div className="card db-limit db-seat">
-      <div className="db-seat-head">
-        <span className="db-label" title={seat.harness}>{seat.label}</span>
-        <span className={chip.tone}>{chip.label}</span>
-      </div>
-      {windows.length === 0 ? (
-        <p className="prov-note">No limits reported yet</p>
-      ) : (
-        <div className="db-seat-windows">
-          {windows.map(w => (
-            <div key={w.name} className="db-seat-window">
-              <Gauge fraction={w.usedPercent / 100} value={`${w.usedPercent} %`} label={`${seat.label} ${w.label}`}
-                color="var(--series-7)" />
-              <span className="prov-sub">{w.label}</span>
-              <span className="prov-sub">{w.resetsAt ? `resets ${resetsIn(w.resetsAt)}` : 'reset not reported'}</span>
-            </div>
-          ))}
-        </div>
-      )}
-      <div className="prov-sub">
-        {seat.usage ? `reported ${at(seat.usage.observedAt)}` : '—'}
-        {others.length > 0 && (
-          <> · <Tooltip label={others.join(', ')}><span tabIndex={0}>{plural(others.length, 'other value')}</span></Tooltip></>
-        )}
-      </div>
-    </div>
+    <span className="prov-sub">
+      <Tooltip label={others.join(', ')}><span tabIndex={0}>{plural(others.length, 'other value')}</span></Tooltip>
+    </span>
+  );
+}
+
+/** One card per reported window of a seat; a seat that reported nothing still gets one card that says so. */
+function SeatCards({ seat }: { seat: UsageSeat }) {
+  const windows = seatWindows(seat.usage);
+  if (windows.length === 0) {
+    return (
+      <LimitCard label="Seat" fraction={null} color="var(--series-7)">
+        <span className="db-limit-value" title={seat.harness}>{seat.label}</span>
+        <span className="prov-sub">{seat.usage ? `reported ${at(seat.usage.observedAt)}` : 'No limits reported yet'}</span>
+        <SeatState seat={seat} />
+        <OtherValues seat={seat} />
+      </LimitCard>
+    );
+  }
+  return (
+    <>
+      {windows.map((w, i) => (
+        <LimitCard key={w.name} label={`Seat · ${w.label}`} fraction={w.usedPercent / 100} color="var(--series-7)">
+          <span className="db-limit-value" title={seat.harness}>{seat.label}</span>
+          <span className="prov-sub">{w.resetsAt ? `resets ${resetsIn(w.resetsAt)}` : 'reset not reported'}</span>
+          <SeatState seat={seat} />
+          {i === 0 && <OtherValues seat={seat} />}
+        </LimitCard>
+      ))}
+    </>
   );
 }
 
@@ -89,12 +120,12 @@ interface DashboardLimitsProps {
 
 /**
  * The deployment's limits, whatever repository is picked: the two API-key caps over their rolling window, then every
- * signed-in seat. Seats are not counted against the caps (operator decision 2026-12-02).
+ * signed-in seat's windows. Seats are not counted against the caps (operator decision 2026-12-02).
  */
 export default function DashboardLimits({ usage, error }: DashboardLimitsProps) {
   if (error) return <div className="modal-msg modal-error" role="alert">{error}</div>;
   if (!usage) return <p className="prov-note" aria-busy="true">Loading limits…</p>;
-  const windowText = `last ${plural(usage.caps.windowMinutes, 'minute')}`;
+  const windowText = `last ${spanWords(usage.caps.windowMinutes)}`;
   return (
     <section className="db-limits" aria-label="Limits">
       {usage.caps.ledgerReadable ? (
@@ -106,7 +137,7 @@ export default function DashboardLimits({ usage, error }: DashboardLimitsProps) 
       ) : (
         <div className="card db-limit"><p className="prov-note">The ledger could not be read</p></div>
       )}
-      {usage.seats.map(seat => <SeatCard key={seat.id} seat={seat} />)}
+      {usage.seats.map(seat => <SeatCards key={seat.id} seat={seat} />)}
       {usage.seats.length === 0 && (
         <div className="card db-limit wh-empty">
           <div className="wh-empty-title">No seats signed in</div>

@@ -2084,7 +2084,6 @@
 }
 @layer components {
   .db { display: flex; flex-direction: column; gap: 16px; }
-  .db .card + .card { margin-top: 0; }
   .db-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
   .db-spacer { flex: 1; }
   .db-periods { display: flex; gap: 3px; padding: 3px; border: 1px solid var(--border); border-radius: 9px; background: var(--panel); }
@@ -2106,17 +2105,18 @@
   .db-legend span { display: inline-flex; align-items: center; gap: 6px; }
 
   .db-limits { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
-  .db-limit { display: flex; align-items: center; gap: 14px; padding: 14px 18px; }
+  .db-limit { display: flex; align-items: center; gap: 16px; padding: 14px 18px; min-width: 0; }
   .db-limit-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .db-limit-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .db-limit-value { font-size: 14px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
   .db-limits-note { grid-column: 1 / -1; margin: 0; }
-  .db-seat { flex-direction: column; align-items: stretch; gap: 8px; }
-  .db-seat-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-  .db-seat-windows { display: flex; justify-content: space-around; gap: 10px; }
-  .db-seat-window { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
-  .db-gauge { width: 120px; flex: none; }
+  .db-state { font-size: 12px; font-weight: 550; }
+  .db-state-warn { color: var(--warn); }
+  .db-state-crit { color: var(--crit); }
+  .db-gauge { width: 104px; flex: none; }
   .db-track, .db-arc { fill: none; stroke-width: 11; stroke-linecap: round; }
   .db-track { stroke: var(--hover); }
-  .db-gauge-value { fill: var(--text); font: 600 16px var(--font-sans); font-variant-numeric: tabular-nums; }
+  .db-gauge-value { fill: var(--text); font: 600 15px var(--font-sans); font-variant-numeric: tabular-nums; }
 
   .db-body { display: grid; grid-template-columns: 270px minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 16px; }
   .db-rail { grid-column: 1; grid-row: 1; padding: 10px; display: flex; flex-direction: column; gap: 3px; }
@@ -2236,11 +2236,14 @@
     .db-rail-item { flex: none; min-height: 40px; justify-content: center; border: 1px solid var(--border); border-radius: 999px; padding: 0 14px; }
     .db-rail-row { gap: 6px; }
     .db-limits { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-    .db-limit { flex-direction: column; text-align: center; padding: 12px; }
-    .db-limit-text { align-items: center; }
-    .db-seat { grid-column: 1 / -1; }
+    .db-limit { flex-direction: column; text-align: center; padding: 12px; gap: 8px; }
+    .db-limit-text { align-items: center; max-width: 100%; }
     .db-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .db-periods { width: 100%; }
     .db-periods button { flex: 1; min-height: 40px; }
   }
 }
+
+/* Outside any layer on purpose: the shell's `.card + .card` margin is unlayered, so a layered reset loses to it and
+   every card after the first in a dashboard grid row sat lower than its neighbour. The grids space the cards. */
+.db .card + .card { margin-top: 0; }

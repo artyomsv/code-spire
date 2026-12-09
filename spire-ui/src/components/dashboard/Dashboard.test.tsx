@@ -113,6 +113,7 @@ it('shows No cap when a cap is unset', async () => {
   serveUsage(usage({ caps: { ...usage().caps, calls: { used: 1, cap: null } } }));
   show();
   expect(await screen.findByText('No cap')).toBeInTheDocument();
+  expect(screen.getByRole('img', { name: 'API calls: —' })).toBeInTheDocument();
 });
 
 it('names a resting seat with its time', async () => {
@@ -123,15 +124,15 @@ it('names a resting seat with its time', async () => {
 
 it('shows a dash for a seat with no report', async () => {
   show();
-  const card = (await screen.findByText('No limits reported yet')).closest('.db-seat');
-  expect(card).toHaveTextContent('—');
+  expect(await screen.findByText('No limits reported yet')).toBeInTheDocument();
+  expect(screen.getByRole('img', { name: 'Seat: —' })).toBeInTheDocument();
 });
 
 it('shows a reported window with its reset', async () => {
   serveUsage(usage({ seats: [seat({ usage: { observedAt: '1970-01-01T00:00:00Z', numbers: {
     'x-codex-primary-used-percent': 1, 'x-codex-primary-reset-after-seconds': 1 } } })] }));
   show();
-  expect(await screen.findByRole('img', { name: 'TEST-seat-1 Primary window: 1 %' })).toBeInTheDocument();
+  expect(await screen.findByRole('img', { name: 'Seat · Primary window: 1 %' })).toBeInTheDocument();
   expect(screen.getByText(/^resets /)).toBeInTheDocument();
 });
 
