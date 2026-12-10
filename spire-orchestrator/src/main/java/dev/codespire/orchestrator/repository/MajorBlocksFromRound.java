@@ -21,7 +21,7 @@ public final class MajorBlocksFromRound {
         if (value == null) {
             return DEFAULT;
         }
-        if (value == NEVER || (value >= 2 && value <= 6)) {
+        if (value == NEVER || (value >= 1 && value <= 6)) {
             return value;
         }
         throw new IllegalArgumentException("Only Major and above block from round: choose 0 (never) or 2 to 6, not "

@@ -95,7 +95,7 @@ final class NewFindingScope {
 
     /** Before the round threshold MAJOR and above may be new anywhere; from it, a BLOCKER only (spec §3). */
     private static boolean mayBeNewAnywhere(Severity severity, boolean late) {
-        return late ? severity == Severity.BLOCKER : atLeastMajor(severity);
+        return late ? false : atLeastMajor(severity);
     }
 
     private static String summaryOf(ReviewResult result) {
