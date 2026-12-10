@@ -81,6 +81,46 @@ describe('Tooltip', () => {
     expect(screen.getByRole('tooltip').style.top).toBe('224px');
   });
 
+  it('centres a measured bubble so it stays inside the window', () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(340);
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
+      { ...rectAt(300), left: 30, right: 50, x: 30 });
+    render(<Tooltip label="TEST-label"><button type="button">TEST-trigger</button></Tooltip>);
+    const trigger = screen.getByRole('button', { name: 'TEST-trigger' });
+    act(() => trigger.focus());
+    // Centred at 40 px, half of 340 px plus the 12 px edge pushes it to 182 px.
+    expect(screen.getByRole('tooltip').style.left).toBe('182px');
+  });
+
+  it('listens to the page only while open', () => {
+    const add = vi.spyOn(window, 'addEventListener');
+    const remove = vi.spyOn(window, 'removeEventListener');
+    const trigger = showTriggerAt(300);
+    expect(add.mock.calls.some(([type]) => type === 'scroll')).toBe(false);
+    act(() => trigger.focus());
+    expect(add.mock.calls.some(([type]) => type === 'scroll')).toBe(true);
+    act(() => trigger.blur());
+    expect(remove.mock.calls.some(([type]) => type === 'scroll')).toBe(true);
+  });
+
+  it('dismisses only on Escape, also when focus is elsewhere', () => {
+    const trigger = showTriggerAt(300);
+    fireEvent.mouseEnter(trigger);
+    fireEvent.keyDown(document.body, { key: 'Shift' });
+    expect(screen.getByRole('tooltip')).toBeInTheDocument();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+
+  it('keeps a bubble reopened by the pointer while the dismissed trigger still has focus', () => {
+    const trigger = showTriggerAt(300);
+    act(() => trigger.focus());
+    fireEvent.keyDown(trigger, { key: 'Escape' });
+    fireEvent.mouseEnter(trigger);
+    fireEvent.mouseLeave(trigger);
+    expect(screen.getByRole('tooltip')).toBeInTheDocument();
+  });
+
   it('hides on Escape while the trigger keeps focus, and opens again on the next focus', () => {
     const trigger = showTriggerAt(300);
     act(() => trigger.focus());

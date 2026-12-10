@@ -50,7 +50,7 @@ function TokenCell({ tokens, maxTokens, countChars }: TokenCellProps) {
 
 function RepositoryTable({ repositories, onPick }: { repositories: RepositoryUse[]; onPick: (r: DashboardScope) => void }) {
   const maxTokens = largest(repositories.map(r => r.tokens), 1);
-  const countChars = Math.max(...repositories.map(r => compactTokens(r.tokens).length));
+  const countChars = largest(repositories.map(r => compactTokens(r.tokens).length), 1);
   const nameOf = repositoryNamer(repositories);
   return (
     <table className="prov-table db-repo-table">
