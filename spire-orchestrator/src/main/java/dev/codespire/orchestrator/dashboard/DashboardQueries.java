@@ -30,6 +30,10 @@ import java.util.List;
  * calls it leaves out: API calls with no price ({@code unpriced}) and seat calls with no list price ({@code unlisted}),
  * so a missing price is never shown as a verified zero.
  *
+ * <p>A repository is its registration ({@code repository_id}): two forges can each hold {@code group/app}, and the
+ * registry tells them apart by origin. A review or run recorded before registration has no id and is told apart by its
+ * coordinates only; it is its own row, never folded into a registered one.
+ *
  * <p>A review ROUND is one review run of one commit: the slot part of a {@code REVIEW} or {@code RECONCILE} call ref
  * ({@code commit} or {@code commit#runN}) without the {@code @agent} suffix a multi-agent review adds. Days and hours
  * are UTC.
@@ -40,26 +44,18 @@ public class DashboardQueries {
     /** The time unit of the token chart. */
     public enum Bucket { HOUR, DAY }
 
-    /** Which repository, or null for the whole deployment. */
-    public record Scope(String providerType, String workspace, String slug) {
-
-        static final Scope ALL = new Scope(null, null, null);
-
-        boolean all() {
-            return workspace == null;
-        }
-    }
-
     /** The half-open time window {@code [from, to)} and the repository a read covers, kept together. */
-    public record Window(Instant from, Instant to, Scope scope) {
+    public record Window(Instant from, Instant to, DashboardScope scope) {
     }
 
     /** A read: the snapshot's connection and the window it asks about. */
     public record Read(Connection connection, Window window) {
     }
 
-    public record RepositoryUse(String providerType, String workspace, String slug, long tokens, long reviews,
-                                long rounds, long apiMillicents, long listMillicents, long unpriced, long unlisted) {
+    /** {@code repositoryId} and {@code forgeOrigin} are null for rows recorded before the repository was registered. */
+    public record RepositoryUse(String repositoryId, String forgeOrigin, String providerType, String workspace,
+                                String slug, long tokens, long reviews, long rounds, long apiMillicents,
+                                long listMillicents, long unpriced, long unlisted) {
     }
 
     public record Totals(long reviews, long rounds, long tokens, long apiMillicents, long listMillicents,
@@ -76,9 +72,13 @@ public class DashboardQueries {
     public record KindUse(String kind, String tokenType, long tokens) {
     }
 
-    /** {@code label} is null when the charge named no pool member; {@code seat} comes from the ledger's payment. */
-    public record CredentialUse(String label, boolean seat, long calls, long tokens, long apiMillicents,
-                                long listMillicents, long unpriced, long unlisted) {
+    /**
+     * One payer: {@code ref} is the ledger's credential reference (null when the charge named none), {@code label} the
+     * pool member's name, {@code retired} true once it was erased (its label may since name a new member), and
+     * {@code seat} the ledger's payment.
+     */
+    public record CredentialUse(String ref, String label, boolean retired, boolean seat, long calls, long tokens,
+                                long apiMillicents, long listMillicents, long unpriced, long unlisted) {
     }
 
     public record DayCount(String day, long rounds) {
@@ -97,19 +97,23 @@ public class DashboardQueries {
     private static final String CHARGES = """
             WITH ch AS (
               SELECT c.*, s.provider_type, s.workspace, s.slug, s.author, s.author_id, s.pr_id,
-                     h.label AS credential_label,
+                     s.repository_id, rp.forge_origin, h.label AS credential_label,
+                     h.erased_at IS NOT NULL AS credential_erased,
                      COALESCE(c.paid_by = 'SUBSCRIPTION' OR h.auth_mode = 'SUBSCRIPTION', FALSE) AS seat,
                      CASE WHEN c.kind IN ('REVIEW', 'RECONCILE')
                           THEN c.subject_id || '|' || split_part(split_part(c.call_ref, '|', 2), '@', 1) END AS round
                 FROM llm_charge c
                 LEFT JOIN review_status s ON s.review_id = c.subject_id
+                LEFT JOIN repository rp ON rp.id = s.repository_id
                 LEFT JOIN harness_credential h ON h.id::text = c.credential_ref
                WHERE c.subject_kind = 'REVIEW' AND c.priced_at >= ? AND c.priced_at < ? %1$s
               UNION ALL
-              SELECT c.*, r.provider_type, r.workspace, r.slug, NULL, NULL, NULL, h.label,
+              SELECT c.*, r.provider_type, r.workspace, r.slug, NULL, NULL, NULL, r.repository_id, rp.forge_origin,
+                     h.label, h.erased_at IS NOT NULL,
                      COALESCE(c.paid_by = 'SUBSCRIPTION' OR h.auth_mode = 'SUBSCRIPTION', FALSE), NULL
                 FROM llm_charge c
                 LEFT JOIN factory_run r ON r.run_id = c.subject_id
+                LEFT JOIN repository rp ON rp.id = r.repository_id
                 LEFT JOIN harness_credential h ON h.id::text = c.credential_ref
                WHERE c.subject_kind = 'RUN' AND c.priced_at >= ? AND c.priced_at < ? %2$s
             )
@@ -124,16 +128,18 @@ public class DashboardQueries {
 
     /** Every repository's use in the window, most tokens first. Never scoped: it is the list a scope is picked from. */
     public List<RepositoryUse> repositories(Read read) throws SQLException {
-        Read all = new Read(read.connection(), new Window(read.window().from(), read.window().to(), Scope.ALL));
-        String sql = charges(Scope.ALL) + """
-                SELECT provider_type, workspace, slug, COALESCE(SUM(tokens), 0) AS tokens,
+        Window window = new Window(read.window().from(), read.window().to(), DashboardScope.ALL);
+        Read all = new Read(read.connection(), window);
+        String sql = charges(DashboardScope.ALL) + """
+                SELECT repository_id, forge_origin, provider_type, workspace, slug, COALESCE(SUM(tokens), 0) AS tokens,
                        COUNT(DISTINCT subject_id) FILTER (WHERE round IS NOT NULL) AS reviews,
                        COUNT(DISTINCT round) AS rounds,
                 """ + MONEY + """
-                  FROM ch WHERE slug IS NOT NULL GROUP BY provider_type, workspace, slug
-                 ORDER BY tokens DESC, workspace, slug
+                  FROM ch WHERE slug IS NOT NULL GROUP BY repository_id, forge_origin, provider_type, workspace, slug
+                 ORDER BY tokens DESC, workspace, slug, forge_origin
                 """;
-        return query(all, sql, rs -> new RepositoryUse(rs.getString("provider_type"), rs.getString("workspace"),
+        return query(all, sql, rs -> new RepositoryUse(rs.getString("repository_id"), rs.getString("forge_origin"),
+                rs.getString("provider_type"), rs.getString("workspace"),
                 rs.getString("slug"), rs.getLong("tokens"), rs.getLong("reviews"), rs.getLong("rounds"),
                 rs.getLong("api"), rs.getLong("list"), rs.getLong("unpriced"), rs.getLong("unlisted")));
     }
@@ -185,12 +191,13 @@ public class DashboardQueries {
     /** Who paid, by pool member and by how the ledger says the call was paid. The key never leaves the database. */
     public List<CredentialUse> credentials(Read read) throws SQLException {
         String sql = charges(read.window().scope()) + """
-                SELECT credential_label AS label, seat, COUNT(DISTINCT call_ref) AS calls,
-                       COALESCE(SUM(tokens), 0) AS tokens,
+                SELECT credential_ref AS ref, MAX(credential_label) AS label, BOOL_OR(credential_erased) AS retired,
+                       seat, COUNT(DISTINCT call_ref) AS calls, COALESCE(SUM(tokens), 0) AS tokens,
                 """ + MONEY + """
-                  FROM ch GROUP BY credential_label, seat ORDER BY calls DESC, label
+                  FROM ch GROUP BY credential_ref, seat ORDER BY calls DESC, label
                 """;
-        return query(read, sql, rs -> new CredentialUse(rs.getString("label"), rs.getBoolean("seat"),
+        return query(read, sql, rs -> new CredentialUse(rs.getString("ref"), rs.getString("label"),
+                rs.getBoolean("retired"), rs.getBoolean("seat"),
                 rs.getLong("calls"), rs.getLong("tokens"), rs.getLong("api"), rs.getLong("list"),
                 rs.getLong("unpriced"), rs.getLong("unlisted")));
     }
@@ -214,12 +221,13 @@ public class DashboardQueries {
     }
 
     /**
-     * PR authors by the pull requests reviewed in the window, one person per forge and stable author id (the analytics
-     * key); a row from before ids were recorded falls back to its name.
+     * PR authors by the pull requests reviewed in the window, one person per forge, origin and stable author id: two
+     * self-hosted forges can each have an account 42. A row from before ids were recorded falls back to its name.
      */
     public List<AuthorUse> authors(Read read, int limit) throws SQLException {
         String sql = charges(read.window().scope()) + """
-                SELECT provider_type || ':' || COALESCE(NULLIF(author_id, ''), 'name:' || author) AS person,
+                SELECT provider_type || ':' || COALESCE(forge_origin, '') || ':'
+                           || COALESCE(NULLIF(author_id, ''), 'name:' || author) AS person,
                        MAX(author) AS author, COUNT(DISTINCT subject_id) AS prs, COUNT(DISTINCT round) AS rounds
                   FROM ch WHERE round IS NOT NULL AND author IS NOT NULL AND author <> ''
                  GROUP BY 1 ORDER BY prs DESC, author LIMIT %d
@@ -248,10 +256,8 @@ public class DashboardQueries {
                 rs.getTimestamp("last_at").toInstant()));
     }
 
-    private static String charges(Scope scope) {
-        String review = scope.all() ? "" : " AND s.provider_type = ? AND s.workspace = ? AND s.slug = ? ";
-        String run = scope.all() ? "" : " AND r.provider_type = ? AND r.workspace = ? AND r.slug = ? ";
-        return CHARGES.formatted(review, run);
+    private static String charges(DashboardScope scope) {
+        return CHARGES.formatted(scope.condition("s"), scope.condition("r"));
     }
 
     interface Row<T> {
@@ -271,13 +277,7 @@ public class DashboardQueries {
         int i = start;
         ps.setTimestamp(i++, Timestamp.from(window.from()));
         ps.setTimestamp(i++, Timestamp.from(window.to()));
-        Scope scope = window.scope();
-        if (!scope.all()) {
-            ps.setString(i++, scope.providerType());
-            ps.setString(i++, scope.workspace());
-            ps.setString(i++, scope.slug());
-        }
-        return i;
+        return window.scope().bind(ps, i);
     }
 
     static <T> List<T> rows(PreparedStatement ps, Row<T> row) throws SQLException {

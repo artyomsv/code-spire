@@ -2107,6 +2107,8 @@
   .db-limit { display: flex; align-items: center; gap: 16px; padding: 14px 18px; min-width: 0; }
   .db-limit-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
   .db-limit-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* A reset date is read, not skimmed: it wraps rather than lose its date at a narrow width. */
+  .db-limit-text > .db-limit-wrap { white-space: normal; overflow: visible; }
   .db-limit-value { font-size: 14px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
   .db-limits-note { grid-column: 1 / -1; margin: 0; }
   .db-state { font-size: 12px; font-weight: 550; }

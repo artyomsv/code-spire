@@ -1,6 +1,6 @@
 import { LayoutDashboard, RefreshCw } from 'lucide-react';
 import { canAdminister } from '../../auth';
-import { PERIODS, type Dashboard as DashboardView, type DashboardScope } from '../../dashboardApi';
+import { PERIODS, sameScope, type Dashboard as DashboardView, type DashboardScope } from '../../dashboardApi';
 import { useMe } from '../../hooks/useMe';
 import DashboardLimits from './DashboardLimits';
 import DashboardRepoRail from './DashboardRepoRail';
@@ -25,9 +25,11 @@ interface DashboardBodyProps {
  * that belong to the old one.
  */
 function DashboardBody({ data, picked, onPick }: DashboardBodyProps) {
+  // An address names a registered repository by id alone; once the response names it, the rail shows that name.
+  const railScope = picked && sameScope(picked, data.scope) ? data.scope : picked;
   return (
     <div className="db-body">
-      <DashboardRepoRail repositories={data.repositories} scope={picked} onPick={onPick} />
+      <DashboardRepoRail repositories={data.repositories} scope={railScope} onPick={onPick} />
       <div className="db-main">
         <DashboardTiles totals={data.totals} previous={data.previous} severities={data.severities} />
         <div className="db-row db-row-2-1"><TokensCard data={data} /><ModelsCard models={data.models} /></div>

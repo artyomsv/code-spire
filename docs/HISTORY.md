@@ -3318,9 +3318,13 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   `filter`, `q`, `page` or `archived` redirects to `/reviews` with its query. `GET /api/dashboard`
   (`DashboardResource`) reads one period (24h, 7d, 30d, 90d) for the deployment or one repository in one read-only
   REPEATABLE READ snapshot (`DashboardSnapshot`): reviews, rounds (the agents of one run count once), tokens by type
-  over time, models, kinds, who paid (by the ledger's payment, so a seat stays a seat after its pool member is gone),
-  rounds per day over 20 weeks, rounds per pull request, PR authors (by forge and stable author id), findings by
-  severity in four dispositions (resolved, declined, superseded, open) and by repository and file, and pull requests.
+  over time, models, kinds, who paid (by pool member and the ledger's payment; an erased member is marked, so a
+  reused label never merges two),
+  rounds per day over 20 weeks, rounds per pull request, PR authors (by forge, origin and stable author id), findings by
+  severity in four dispositions (resolved, declined, superseded, and open, where UNCHANGED counts as open) and by
+  repository and file, and pull requests. A registered repository is its registration id (`?repo=id:<uuid>`), so two
+  forges that hold `group/app` are two rows, named with their host; a row recorded before registration keeps its
+  coordinates. The API spend cap card shows the window's unpriced calls beside the enforced amount.
   Every charge of the window counts for the whole deployment, one whose review or run row is missing included; money
   carries its unpriced and unlisted call counts, shown with `apiCost` and `seatCost`. The caps and seat windows
   stay on `/api/usage`, drawn as gauges. Charts are plain SVG (`components/dashboard/`, WIDGETS.md). The reviews

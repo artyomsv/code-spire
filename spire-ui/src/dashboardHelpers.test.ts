@@ -2,24 +2,43 @@ import { describe, expect, it } from 'vitest';
 import { roundBuckets } from './components/dashboard/DashboardReviewCards';
 import { level } from './components/dashboard/ReviewCalendar';
 import { bucketStarts } from './components/dashboard/TokenArea';
-import { dashboardKeys, parseScope, sameScope, scopeParam } from './dashboardApi';
+import { dashboardKeys, parseScope, repositoryName, sameScope, scopeParam } from './dashboardApi';
 import { changeWord, compactTokens, tokenColor } from './dashboardFormat';
 import { otherNumbers, resetsIn, seatWindows } from './seatWindows';
 
 describe('the repository in the address', () => {
   it('keeps a slash inside a GitLab workspace or slug on its own side of the boundary', () => {
     for (const scope of [
-      { providerType: 'gitlab', workspace: 'TEST-group', slug: 'TEST-sub/TEST-app' },
-      { providerType: 'gitlab', workspace: 'TEST-group/TEST-sub', slug: 'TEST-app' },
+      { repositoryId: null, providerType: 'gitlab', workspace: 'TEST-group', slug: 'TEST-sub/TEST-app' },
+      { repositoryId: null, providerType: 'gitlab', workspace: 'TEST-group/TEST-sub', slug: 'TEST-app' },
     ]) {
       expect(parseScope(scopeParam(scope))).toEqual(scope);
     }
-    expect(scopeParam({ providerType: 'gitlab', workspace: 'TEST-group', slug: 'TEST-sub/TEST-app' }))
+    expect(scopeParam({ repositoryId: null, providerType: 'gitlab', workspace: 'TEST-group', slug: 'TEST-sub/TEST-app' }))
       .toBe('gitlab:TEST-group/TEST-sub%2FTEST-app');
   });
 
+  it('names a registered repository by its id, and compares by id', () => {
+    const id = '00000000-0000-4000-8000-000000000001';
+    const scope = parseScope(`id:${id}`);
+    expect(scope).toEqual({ repositoryId: id, providerType: '', workspace: '', slug: '' });
+    expect(scopeParam(scope!)).toBe(`id:${id}`);
+    const named = { repositoryId: id, providerType: 'gitlab', workspace: 'TEST-g', slug: 'TEST-a' };
+    expect(sameScope(scope, named)).toBe(true);
+    expect(sameScope({ ...named, repositoryId: '00000000-0000-4000-8000-000000000002' }, named)).toBe(false);
+  });
+
+  it('adds the forge host to a name only when another listed repository has the same coordinates', () => {
+    const one = { repositoryId: 'TEST-1', forgeOrigin: 'https://TEST-a.invalid', providerType: 'gitlab',
+      workspace: 'TEST-g', slug: 'TEST-app' };
+    const two = { ...one, repositoryId: 'TEST-2', forgeOrigin: 'https://TEST-b.invalid' };
+    expect(repositoryName(one, [one])).toBe('TEST-app');
+    expect(repositoryName(one, [one, two])).toBe('TEST-app · TEST-a.invalid');
+  });
+
   it.each([null, '', 'TEST-WS/TEST-REPO', ':TEST-WS/TEST-REPO', 'github:TEST-REPO', 'github:/TEST-REPO', 'github:TEST-WS/',
-    'gitlab:TEST-a/TEST-b/TEST-c', 'github:TEST-WS/%E0%A4%A'])(
+    'gitlab:TEST-a/TEST-b/TEST-c', 'github:TEST-WS/%E0%A4%A', 'github:%20/TEST-app', 'github:TEST-WS/%20',
+    'id:TEST-not-a-uuid'])(
     'reads %s as the whole deployment', value => {
       expect(parseScope(value)).toBeNull();
     });

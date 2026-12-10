@@ -7,7 +7,14 @@ import { apiFetch } from './auth';
 export type DashboardPeriod = '24h' | '7d' | '30d' | '90d';
 export const PERIODS: readonly DashboardPeriod[] = ['24h', '7d', '30d', '90d'];
 
-export interface DashboardScope { providerType: string; workspace: string; slug: string }
+/**
+ * A repository. A registered one is its `repositoryId` (two forges can each hold `group/app`, told apart by
+ * `forgeOrigin`); one recorded before registration has no id and is its coordinates. A scope read from the address by
+ * id has empty coordinates until the response names them.
+ */
+export interface DashboardScope {
+  repositoryId: string | null; forgeOrigin?: string | null; providerType: string; workspace: string; slug: string;
+}
 
 /**
  * Money with what it leaves out: `unpriced` API calls came back with no price and `unlisted` seat calls with no API
@@ -26,9 +33,12 @@ export interface TokenPoint { at: string; tokenType: string; tokens: number }
 export interface ModelUse extends Money { model: string; tokens: number; calls: number }
 export interface KindUse { kind: string; tokenType: string; tokens: number }
 
-/** `kind` comes from how the ledger says the call was paid; `label` is null when no pool member paid it. */
+/**
+ * One payer. `ref` is the pool member (null when none paid); `label` its name, which an erased (`retired`) member may
+ * have handed to a new one; `kind` how the ledger says the call was paid.
+ */
 export interface CredentialUse extends Money {
-  label: string | null; kind: 'seat' | 'key' | null; calls: number; tokens: number;
+  ref: string | null; label: string | null; retired: boolean; kind: 'seat' | 'key' | null; calls: number; tokens: number;
 }
 
 export interface DayCount { day: string; rounds: number }
@@ -71,35 +81,71 @@ export const dashboardKeys = {
     ['dashboard', period, scope ? scopeParam(scope) : 'all'] as const,
 };
 
+const ID_PREFIX = 'id:';
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
- * `github:acme/app`: the forge, the workspace, then the slug. Each part is encoded on its own, so a `/` inside a
- * GitLab workspace or slug (`group` and `sub/project`) never moves the boundary between them.
+ * `id:<uuid>` for a registered repository. Otherwise `github:acme/app`: the forge, the workspace, then the slug, each
+ * part encoded on its own, so a `/` inside a GitLab workspace or slug never moves the boundary between them.
  */
 export function scopeParam(scope: DashboardScope): string {
+  if (scope.repositoryId) return ID_PREFIX + scope.repositoryId;
   return `${scope.providerType}:${encodeURIComponent(scope.workspace)}/${encodeURIComponent(scope.slug)}`;
 }
 
-export function parseScope(value: string | null): DashboardScope | null {
-  if (!value) return null;
+function parseCoordinates(value: string): DashboardScope | null {
   const colon = value.indexOf(':');
   const slash = value.indexOf('/', colon + 1);
   if (colon <= 0 || slash <= colon + 1 || slash === value.length - 1 || value.indexOf('/', slash + 1) !== -1) return null;
   try {
-    return { providerType: value.slice(0, colon), workspace: decodeURIComponent(value.slice(colon + 1, slash)),
-      slug: decodeURIComponent(value.slice(slash + 1)) };
+    const scope = { repositoryId: null, providerType: value.slice(0, colon),
+      workspace: decodeURIComponent(value.slice(colon + 1, slash)), slug: decodeURIComponent(value.slice(slash + 1)) };
+    // The server refuses a blank part; such an address falls back to the whole deployment instead.
+    return [scope.providerType, scope.workspace, scope.slug].every(part => part.trim() !== '') ? scope : null;
   } catch {
     return null;
   }
 }
 
+/** An address the server would refuse reads as the whole deployment. */
+export function parseScope(value: string | null): DashboardScope | null {
+  if (!value) return null;
+  if (!value.startsWith(ID_PREFIX)) return parseCoordinates(value);
+  const id = value.slice(ID_PREFIX.length);
+  return UUID.test(id) ? { repositoryId: id.toLowerCase(), providerType: '', workspace: '', slug: '' } : null;
+}
+
 export function sameScope(a: DashboardScope | null, b: DashboardScope | null): boolean {
   if (!a || !b) return a === b;
+  if (a.repositoryId || b.repositoryId) return a.repositoryId === b.repositoryId;
   return a.providerType === b.providerType && a.workspace === b.workspace && a.slug === b.slug;
+}
+
+/**
+ * A repository's short name: its slug, and its forge's host when another listed repository has the same coordinates
+ * (two self-hosted forges can each hold `group/app`).
+ */
+export function repositoryName(scope: DashboardScope, listed: readonly DashboardScope[]): string {
+  const twin = listed.some(other => !sameScope(other, scope) && other.providerType === scope.providerType
+    && other.workspace === scope.workspace && other.slug === scope.slug);
+  if (!twin) return scope.slug;
+  return `${scope.slug} · ${originHost(scope.forgeOrigin)}`;
+}
+
+function originHost(origin: string | null | undefined): string {
+  if (!origin) return 'unregistered';
+  try {
+    return new URL(origin).host;
+  } catch {
+    return origin;
+  }
 }
 
 export async function fetchDashboard(period: DashboardPeriod, scope: DashboardScope | null): Promise<Dashboard> {
   const params = new URLSearchParams({ period });
-  if (scope) {
+  if (scope?.repositoryId) {
+    params.set('repository', scope.repositoryId);
+  } else if (scope) {
     params.set('provider', scope.providerType);
     params.set('workspace', scope.workspace);
     params.set('slug', scope.slug);

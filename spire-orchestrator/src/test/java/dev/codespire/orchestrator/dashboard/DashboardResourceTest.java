@@ -57,7 +57,8 @@ class DashboardResourceTest {
         review(1, "author-one");
         review(2, "author-two");
         // Review 1: a first round and a re-review, two rounds.
-        charge(1, CallRefs.reviewSlot("c1", 1), ChargeKind.REVIEW, null, ChargeLine.metered(TokenType.INPUT, 1_000, RATE));
+        charge(1, CallRefs.reviewSlot("c1", 1), ChargeKind.REVIEW, null,
+                ChargeLine.metered(TokenType.INPUT, 1_000, RATE));
         charge(1, CallRefs.reviewSlot("c1", 2), ChargeKind.RECONCILE, null,
                 ChargeLine.metered(TokenType.OUTPUT, 500, RATE));
         // Review 2: one round of two agents on a seat. The agents are one round, not two.
@@ -69,6 +70,8 @@ class DashboardResourceTest {
         finding(1, "src/a.ts", "MINOR", null);
         finding(2, "src/b.ts", "NIT", "ACKNOWLEDGED");
         finding(2, "src/b.ts", "MAJOR", "SUPERSEDED");
+        // A re-review that could not inspect the file keeps its finding open.
+        finding(1, "src/c.ts", "MINOR", "UNCHANGED");
         // A factory build in the same repository: its tokens and money count, it adds no review round, and its
         // second call came back with no price.
         run();
@@ -81,10 +84,12 @@ class DashboardResourceTest {
 
     @AfterEach
     void clean() {
-        exec("DELETE FROM llm_charge WHERE subject_id LIKE 'review::" + workspace + "/%' OR subject_id = '" + runId + "'");
+        exec("DELETE FROM llm_charge WHERE subject_id LIKE 'review::" + workspace + "/%'"
+                + " OR subject_id = '" + runId + "'");
         exec("DELETE FROM factory_run WHERE run_id = '" + runId + "'");
         exec("DELETE FROM review_finding WHERE review_id LIKE 'review::" + workspace + "/%'");
-        exec("DELETE FROM review_status WHERE workspace = '" + workspace + "'");
+        exec("DELETE FROM review_status WHERE workspace LIKE '" + workspace + "%'");
+        exec("DELETE FROM repository WHERE workspace = '" + registeredWorkspace() + "'");
         exec("DELETE FROM harness_credential WHERE id = '" + seat + "'");
     }
 
@@ -113,6 +118,7 @@ class DashboardResourceTest {
         assertEquals(1, body.getInt("models[0].unpriced"));
         assertTrue(body.getList("credentials.kind").contains("seat"), "the seat is named as a seat");
         assertTrue(body.getList("credentials.label").contains("TEST-dash-seat-" + seat));
+        assertTrue(body.getList("credentials.ref").contains(seat), "a payer is its pool member, not its label");
         assertEquals(List.of("author-one", "author-two"), body.getList("authors.author", String.class).stream()
                 .sorted().toList());
         assertEquals(2, body.getList("pullRequests").size());
@@ -129,7 +135,7 @@ class DashboardResourceTest {
         assertEquals(1, body.getInt("severities.find { it.severity == 'NIT' }.dismissed"));
         assertEquals(1, body.getInt("severities.find { it.severity == 'MAJOR' }.superseded"), "superseded is closed");
         assertEquals(0, body.getInt("severities.find { it.severity == 'MAJOR' }.open"));
-        assertEquals(1, body.getInt("severities.find { it.severity == 'MINOR' }.open"));
+        assertEquals(2, body.getInt("severities.find { it.severity == 'MINOR' }.open"), "UNCHANGED stays open");
         assertEquals(SLUG, body.getString("files[0].slug"), "a file is named with its repository");
         assertEquals("src/a.ts", body.getString("files[0].path"));
         assertEquals(1, body.getInt("files[0].blockerOrMajor"));
@@ -144,6 +150,29 @@ class DashboardResourceTest {
         assertTrue(body.getList("repositories.workspace").contains(workspace));
         assertEquals(0, body.getList("pullRequests").size(), "pull requests are listed for one repository only");
         assertEquals("DAY", body.getString("period.bucket"));
+    }
+
+    @Test
+    @TestSecurity(user = "TEST-OPERATOR", roles = "spire-admin")
+    void twoForgesWithTheSameRepositoryNameAreTwoRepositories() {
+        String first = registeredRepository("https://TEST-a.invalid", 3);
+        String second = registeredRepository("https://TEST-b.invalid", 4);
+
+        JsonPath all = given().get("/api/dashboard?period=7d").then().statusCode(200).extract().jsonPath();
+        List<String> ids = all.getList("repositories.findAll { it.workspace == '" + registeredWorkspace()
+                + "' }.repositoryId", String.class);
+        assertEquals(List.of(first, second).stream().sorted().toList(), ids.stream().sorted().toList(),
+                "one row per registration, not per name");
+
+        JsonPath one = given().queryParam("period", "7d").queryParam("repository", first)
+                .get("/api/dashboard").then().statusCode(200).extract().jsonPath();
+        assertEquals(1, one.getInt("totals.reviews"), "the other forge's review is not counted");
+        assertEquals(first, one.getString("scope.repositoryId"));
+        assertEquals("https://TEST-a.invalid", one.getString("scope.forgeOrigin"));
+        assertEquals(SLUG, one.getString("scope.slug"), "an id is read back to the name it shows");
+        given().get("/api/dashboard?repository=" + UUID.randomUUID()).then().statusCode(404);
+        given().get("/api/dashboard?repository=TEST-not-a-uuid").then().statusCode(400)
+                .body(not(containsString("TEST-not-a-uuid")));
     }
 
     @Test
@@ -186,6 +215,25 @@ class DashboardResourceTest {
         String reviewId = reviewId(pr);
         ReviewSpend spend = new ReviewSpend(reviewId, CallRefs.of(reviewId, slot, kind), kind, credentialRef);
         projection.recordCharges(ChargeCall.forReview(spend, MODEL, List.of(line)));
+    }
+
+    private String registeredWorkspace() {
+        return workspace + "-reg";
+    }
+
+    /** A registered repository on {@code origin}, with one charged review. Returns the repository id. */
+    private String registeredRepository(String origin, int pr) {
+        String id = UUID.randomUUID().toString();
+        update("INSERT INTO repository (id, scm_type, forge_origin, workspace, slug)"
+                + " VALUES (CAST(? AS uuid), ?, ?, ?, ?)",
+                id, PROVIDER, origin, registeredWorkspace(), SLUG);
+        update("INSERT INTO review_status (review_id, workspace, slug, pr_id, author, provider_type, status, title,"
+                + " repository_id) VALUES (?, ?, ?, ?, 'TEST-author', ?, 'completed', 'TEST title', CAST(? AS uuid))",
+                reviewId(pr), registeredWorkspace(), SLUG, (long) pr, PROVIDER, id);
+        charge(pr, CallRefs.reviewSlot("c" + pr, 1), ChargeKind.REVIEW, null,
+                ChargeLine.metered(TokenType.INPUT, 10, RATE));
+        exec("UPDATE llm_charge SET priced_at = now() - interval '1 hour' WHERE subject_id = '" + reviewId(pr) + "'");
+        return id;
     }
 
     private void review(int pr, String author) {

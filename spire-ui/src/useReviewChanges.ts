@@ -21,8 +21,9 @@ function reviewIdOf(workspace: unknown, slug: unknown, pr: unknown): string {
 }
 
 /**
- * The dashboard and its limits. A review's charges are written as it changes, so its notice is when they move; no
- * feed carries a factory run's charge or a seat's new limit numbers, which show at the next review notice or open.
+ * The dashboard and its limits. A review's charges are written as it changes, so its notice is when they move. The
+ * dashboard subscribes to the review feed only: the run feed sends a factory run's cost, but the dashboard does not
+ * follow it, and no feed carries a seat's new limit numbers; both show at the next review notice, Refresh or open.
  */
 function rereadDashboard(client: QueryClient) {
   noticeLive(client, { queryKey: dashboardKeys.all });

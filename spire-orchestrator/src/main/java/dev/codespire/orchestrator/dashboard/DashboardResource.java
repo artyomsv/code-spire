@@ -11,7 +11,6 @@ import dev.codespire.orchestrator.dashboard.DashboardQueries.ModelUse;
 import dev.codespire.orchestrator.dashboard.DashboardQueries.PullRequestUse;
 import dev.codespire.orchestrator.dashboard.DashboardQueries.Read;
 import dev.codespire.orchestrator.dashboard.DashboardQueries.RepositoryUse;
-import dev.codespire.orchestrator.dashboard.DashboardQueries.Scope;
 import dev.codespire.orchestrator.dashboard.DashboardQueries.TokenPoint;
 import dev.codespire.orchestrator.dashboard.DashboardQueries.Totals;
 import dev.codespire.orchestrator.dashboard.DashboardQueries.Window;
@@ -19,6 +18,7 @@ import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.GET;
+import jakarta.ws.rs.NotFoundException;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
@@ -26,12 +26,15 @@ import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * The dashboard: what the reviewer and the factory used in one period, for the whole deployment or one repository.
@@ -56,6 +59,9 @@ public class DashboardResource {
 
     static final String UNKNOWN_PERIOD = "Unknown period; use one of 24h, 7d, 30d or 90d";
     static final String PARTIAL_SCOPE = "A repository needs provider, workspace and slug together";
+    static final String BAD_REPOSITORY_ID = "The repository parameter must be a repository id (a UUID)";
+    static final String UNKNOWN_REPOSITORY = "No repository has that id; pick one from the repository list";
+    static final String MIXED_SCOPE = "Name a repository by its id or by provider, workspace and slug, not both";
 
     private static final String DEFAULT_PERIOD = "30d";
 
@@ -66,12 +72,24 @@ public class DashboardResource {
     public record Period(String name, Instant from, Instant to, Bucket bucket) {
     }
 
-    public record ScopeView(String providerType, String workspace, String slug) {
+    /**
+     * The repository a response covers: a registration with its origin and coordinates, or (for rows recorded before
+     * registration) coordinates alone, with {@code repositoryId} and {@code forgeOrigin} null.
+     */
+    public record ScopeView(String repositoryId, String forgeOrigin, String providerType, String workspace,
+                            String slug) {
     }
 
-    /** {@code kind} is {@code seat}, {@code key}, or null when the call was paid by no pool member. */
-    public record Credential(String label, String kind, long calls, long tokens, long apiMillicents,
-                             long listMillicents, long unpriced, long unlisted) {
+    /** The query parameters that pick a repository; all null for the whole deployment. */
+    public record ScopeParams(String repository, String provider, String workspace, String slug) {
+    }
+
+    /**
+     * {@code kind} is {@code seat}, {@code key}, or null when the call was paid by no pool member. {@code ref} tells
+     * apart two members that held one label; {@code retired} marks one that was erased.
+     */
+    public record Credential(String ref, String label, boolean retired, String kind, long calls, long tokens,
+                             long apiMillicents, long listMillicents, long unpriced, long unlisted) {
     }
 
     public record Calendar(String from, String to, List<DayCount> days) {
@@ -94,20 +112,20 @@ public class DashboardResource {
     DashboardFindingQueries findings;
 
     @GET
-    public Dashboard read(@QueryParam("period") String period, @QueryParam("provider") String provider,
-                          @QueryParam("workspace") String workspace, @QueryParam("slug") String slug) {
+    public Dashboard read(@QueryParam("period") String period, @QueryParam("repository") String repository,
+                          @QueryParam("provider") String provider, @QueryParam("workspace") String workspace,
+                          @QueryParam("slug") String slug) {
         Instant now = Instant.now();
         Period p = period(period, now);
-        Scope scope = scope(provider, workspace, slug);
+        DashboardScope scope = scope(new ScopeParams(repository, provider, workspace, slug));
         return snapshot.read(connection -> assemble(connection, p, scope));
     }
 
-    private Dashboard assemble(Connection connection, Period p, Scope scope) throws SQLException {
+    private Dashboard assemble(Connection connection, Period p, DashboardScope scope) throws SQLException {
         Read current = new Read(connection, new Window(p.from(), p.to(), scope));
         Read previous = new Read(connection, new Window(p.from().minus(Duration.between(p.from(), p.to())), p.from(),
                 scope));
-        return new Dashboard(p.to(), p, scope.all() ? null : new ScopeView(scope.providerType(), scope.workspace(),
-                scope.slug()),
+        return new Dashboard(p.to(), p, scopeView(connection, scope),
                 queries.repositories(current), queries.totals(current), queries.totals(previous),
                 queries.tokensOverTime(current, p.bucket()), queries.models(current), queries.kinds(current),
                 queries.credentials(current).stream().map(DashboardResource::credential).toList(),
@@ -127,16 +145,55 @@ public class DashboardResource {
         return new Period(chosen, now.minus(length), now, bucket);
     }
 
-    /** All three or none: a workspace without its forge could name two repositories. */
-    static Scope scope(String provider, String workspace, String slug) {
-        boolean none = isBlank(provider) && isBlank(workspace) && isBlank(slug);
-        if (none) {
-            return Scope.ALL;
+    /**
+     * A registered repository by its id, or an unregistered one by all three coordinates, or none: a workspace without
+     * its forge could name two repositories.
+     */
+    static DashboardScope scope(ScopeParams params) {
+        boolean noCoordinates = isBlank(params.provider()) && isBlank(params.workspace()) && isBlank(params.slug());
+        if (!isBlank(params.repository())) {
+            if (!noCoordinates) {
+                throw badRequest(MIXED_SCOPE);
+            }
+            return new DashboardScope(null, null, null, repositoryId(params.repository()));
         }
-        if (isBlank(provider) || isBlank(workspace) || isBlank(slug)) {
+        if (noCoordinates) {
+            return DashboardScope.ALL;
+        }
+        if (isBlank(params.provider()) || isBlank(params.workspace()) || isBlank(params.slug())) {
             throw badRequest(PARTIAL_SCOPE);
         }
-        return new Scope(provider, workspace, slug);
+        return new DashboardScope(params.provider(), params.workspace(), params.slug(), null);
+    }
+
+    private static String repositoryId(String value) {
+        try {
+            return UUID.fromString(value).toString();
+        } catch (IllegalArgumentException e) {
+            throw badRequest(BAD_REPOSITORY_ID);
+        }
+    }
+
+    /** Names the scope for the page; a registration id is read back to its origin and coordinates. */
+    private static ScopeView scopeView(Connection connection, DashboardScope scope) throws SQLException {
+        if (scope.all()) {
+            return null;
+        }
+        if (scope.repositoryId() == null) {
+            return new ScopeView(null, null, scope.providerType(), scope.workspace(), scope.slug());
+        }
+        try (PreparedStatement ps = connection.prepareStatement(
+                "SELECT scm_type, forge_origin, workspace, slug FROM repository WHERE id = CAST(? AS uuid)")) {
+            ps.setString(1, scope.repositoryId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundException(Response.status(Response.Status.NOT_FOUND).entity(UNKNOWN_REPOSITORY)
+                            .type(MediaType.TEXT_PLAIN).build());
+                }
+                return new ScopeView(scope.repositoryId(), rs.getString("forge_origin"), rs.getString("scm_type"),
+                        rs.getString("workspace"), rs.getString("slug"));
+            }
+        }
     }
 
     /** A 400 whose body says what to send. It never repeats the input, which may be anything a person pasted. */
@@ -146,8 +203,8 @@ public class DashboardResource {
     }
 
     private static Credential credential(CredentialUse use) {
-        return new Credential(use.label(), credentialKind(use), use.calls(), use.tokens(), use.apiMillicents(),
-                use.listMillicents(), use.unpriced(), use.unlisted());
+        return new Credential(use.ref(), use.label(), use.retired(), credentialKind(use), use.calls(), use.tokens(),
+                use.apiMillicents(), use.listMillicents(), use.unpriced(), use.unlisted());
     }
 
     private static String credentialKind(CredentialUse use) {
@@ -157,7 +214,7 @@ public class DashboardResource {
         return use.label() == null ? null : "key";
     }
 
-    private Calendar calendar(Connection connection, Instant now, Scope scope) throws SQLException {
+    private Calendar calendar(Connection connection, Instant now, DashboardScope scope) throws SQLException {
         Instant today = now.truncatedTo(ChronoUnit.DAYS);
         Instant from = today.minus(CALENDAR_DAYS - 1L, ChronoUnit.DAYS);
         List<DayCount> days = queries.roundsPerDay(new Read(connection, new Window(from, now, scope)));

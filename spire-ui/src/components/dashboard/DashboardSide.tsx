@@ -4,10 +4,13 @@ import { compactTokens, share } from '../../dashboardFormat';
 import CostText from '../CostText';
 import SegmentBar from './SegmentBar';
 
-/** A seat call can outlive its pool member's reference (a re-armed run clears it); it is still a seat. */
+/**
+ * A seat call can outlive its pool member's reference (a re-armed run clears it); it is still a seat. An erased member's
+ * label may since name a new member, so it is marked.
+ */
 function credentialName(c: CredentialUse): string {
-  if (c.label) return c.label;
-  return c.kind === 'seat' ? 'Seat (no longer named)' : 'LLM provider key';
+  if (!c.label) return c.kind === 'seat' ? 'Seat (no longer named)' : 'LLM provider key';
+  return c.retired ? `${c.label} (erased)` : c.label;
 }
 
 function credentialKind(c: CredentialUse): string {
@@ -24,7 +27,7 @@ export function PaidWith({ credentials }: { credentials: CredentialUse[] }) {
       <h2 className="db-h2">Paid with</h2>
       {credentials.length === 0 && <p className="prov-note">No calls in this period.</p>}
       {credentials.map(c => (
-        <div key={`${c.label}-${c.kind}`} className="db-paid">
+        <div key={`${c.ref ?? c.label ?? 'none'}-${c.kind}`} className="db-paid">
           <div className="db-paid-head">
             <span className="db-rail-name">{credentialName(c)}</span>
             <span className={c.kind === 'seat' ? 'db-tag db-tag-seat' : 'db-tag'}>{credentialKind(c)}</span>
@@ -80,8 +83,8 @@ export function TopFiles({ files, showRepository }: TopFilesProps) {
       {files.map(f => {
         const count = f.blockerOrMajor + f.minor + f.infoOrNit;
         return (
-          <div key={`${f.providerType}:${f.workspace}/${f.slug}/${f.path}`} className="db-file">
-            <div className="db-file-head"><span className="mono db-file-path" title={`${f.workspace}/${f.slug}: ${f.path}`}>{showRepository ? `${f.slug}: ${f.path}` : f.path}</span>
+          <div key={`${f.repositoryId ?? `${f.providerType}:${f.workspace}/${f.slug}`}/${f.path}`} className="db-file">
+            <div className="db-file-head"><span className="mono db-file-path" title={`${f.forgeOrigin ?? ''} ${f.workspace}/${f.slug}: ${f.path}`.trim()}>{showRepository ? `${f.slug}: ${f.path}` : f.path}</span>
               <span className="mono prov-sub">{count}</span></div>
             <SegmentBar thin length={count / most}
               label={`${f.blockerOrMajor} blocker or major, ${f.minor} minor, ${f.infoOrNit} info or nit`}

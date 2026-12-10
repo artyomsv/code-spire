@@ -33,7 +33,7 @@ const totals = (over: Partial<DashboardTotals> = {}): DashboardTotals => ({
   unlistedSeatCalls: 0, ...over,
 });
 
-const REPO = { providerType: 'github', workspace: 'TEST-WS', slug: 'TEST-REPO' };
+const REPO = { repositoryId: null, providerType: 'github', workspace: 'TEST-WS', slug: 'TEST-REPO' };
 const PRICED = { apiMillicents: 0, listMillicents: 0, unpriced: 0, unlisted: 0 };
 
 const view = (over: Partial<DashboardView> = {}): DashboardView => ({
@@ -46,7 +46,8 @@ const view = (over: Partial<DashboardView> = {}): DashboardView => ({
   tokens: [{ at: '1970-01-01T00:00:00Z', tokenType: 'INPUT', tokens: 1 }],
   models: [{ ...PRICED, model: 'TEST-MODEL', calls: 1, tokens: 1 }],
   kinds: [{ kind: 'REVIEW', tokenType: 'INPUT', tokens: 1 }],
-  credentials: [{ ...PRICED, label: 'TEST-seat-1', kind: 'seat', calls: 1, tokens: 1, listMillicents: 1 }],
+  credentials: [{ ...PRICED, ref: 'TEST-ref-1', label: 'TEST-seat-1', retired: false, kind: 'seat', calls: 1, tokens: 1,
+    listMillicents: 1 }],
   calendar: { from: '1970-01-01', to: '1970-01-31', days: [{ day: '1970-01-01', rounds: 2 }] },
   roundsPerReview: [2],
   authors: [{ key: 'github:TEST-1', author: 'TEST-author', pullRequests: 1, rounds: 2 }],
@@ -175,12 +176,32 @@ it('shows a spend whose calls came back unpriced as unknown, never as $0', async
 });
 
 it('links a pull request in a GitLab subgroup with each part encoded', async () => {
-  const nested = { providerType: 'gitlab', workspace: 'TEST-group', slug: 'TEST-sub/TEST-app' };
+  const nested = { repositoryId: null, providerType: 'gitlab', workspace: 'TEST-group', slug: 'TEST-sub/TEST-app' };
   serveDashboard(view({ scope: nested, pullRequests: [{ ...PRICED, reviewId: 'TEST-review', prId: 1, title: null,
     htmlUrl: null, status: 'completed', verdict: null, rounds: 1, tokens: 1, lastAt: '1970-01-01T00:00:00Z' }] }));
   show('/?repo=gitlab:TEST-group/TEST-sub%252FTEST-app');
   expect(await screen.findByRole('link', { name: '#1' })).toHaveAttribute('href', '/r/TEST-group/TEST-sub%2FTEST-app/1');
   expect(dashboardApi.fetchDashboard).toHaveBeenCalledWith('30d', nested);
+});
+
+it('tells apart two forges that hold a repository of the same name, and picks one by its id', async () => {
+  const id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+  const twin = (n: number) => ({ ...REPO, ...PRICED, repositoryId: id(n), forgeOrigin: `https://TEST-${n}.invalid`,
+    reviews: 1, rounds: 1, tokens: n });
+  serveDashboard(view({ repositories: [twin(2), twin(1)] }));
+  show();
+  fireEvent.click(await screen.findByRole('button', { name: /^TEST-REPO · TEST-1\.invalid/ }));
+  await waitFor(() => expect(dashboardApi.fetchDashboard).toHaveBeenCalledWith('30d',
+    { repositoryId: id(1), providerType: '', workspace: '', slug: '' }));
+});
+
+it('marks an erased payer whose label a new member may now hold', async () => {
+  serveDashboard(view({ credentials: [{ ...PRICED, ref: 'TEST-ref-old', label: 'TEST-seat', retired: true, kind: 'seat',
+    calls: 1, tokens: 1 }, { ...PRICED, ref: 'TEST-ref-new', label: 'TEST-seat', retired: false, kind: 'seat', calls: 1,
+    tokens: 1 }] }));
+  show();
+  expect(await screen.findByText('TEST-seat (erased)')).toBeInTheDocument();
+  expect(screen.getByText('TEST-seat')).toBeInTheDocument();
 });
 
 it('says why a period has nothing rather than drawing empty charts', async () => {

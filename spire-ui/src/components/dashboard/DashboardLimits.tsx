@@ -8,7 +8,8 @@ import Tooltip from '../Tooltip';
 import Gauge from './Gauge';
 
 const at = (value: string | number | Date): string => new Date(value).toLocaleString();
-const clock = (value: Date): string => value.toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+const fullTime = (value: Date): string =>
+  value.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const plural = (n: number, singular: string): string => `${n} ${singular}${n === 1 ? '' : 's'}`;
 
 /** "24 h", "7 d", "90 min": a rolling window in the largest whole unit. */
@@ -51,15 +52,18 @@ interface CapCardProps {
   format: (n: number) => string;
   windowText: string;
   color: string;
+  /** Calls in the window the cap could not price: the gauge shows what the cap enforces, this says what it misses. */
+  unpriced?: number | null;
 }
 
 /** An unreadable ledger reads "—", an unset cap "No cap"; never zero. */
-function CapCard({ label, cap, format, windowText, color }: CapCardProps) {
+function CapCard({ label, cap, format, windowText, color, unpriced }: CapCardProps) {
   const used = cap.used === null ? '—' : format(cap.used);
   return (
     <LimitCard label={label} fraction={capFraction(cap)} color={color}>
       <span className="db-limit-value">{cap.cap === null ? used : `${used} of ${format(cap.cap)}`}</span>
       <span className="prov-sub">{cap.cap === null ? 'No cap' : `cap ${format(cap.cap)}`}</span>
+      {unpriced ? <span className="prov-sub db-state-warn">{unpriced} call(s) not priced, not counted</span> : null}
       <span className="prov-sub">{windowText} · API keys only</span>
     </LimitCard>
   );
@@ -111,7 +115,8 @@ function SeatCards({ seat }: { seat: UsageSeat }) {
       {windows.map((w, i) => (
         <LimitCard key={w.name} label={`Seat · ${w.label}`} fraction={w.usedPercent / 100} color="var(--series-7)">
           <span className="db-limit-value" title={seat.harness}>{seat.label}</span>
-          <span className="prov-sub">{w.resetsAt ? `resets ${resetsIn(w.resetsAt)} · ${clock(w.resetsAt)}` : 'reset not reported'}</span>
+          <span className="prov-sub">{w.resetsAt ? `resets ${resetsIn(w.resetsAt)}` : 'reset not reported'}</span>
+          {w.resetsAt && <span className="prov-sub db-limit-wrap">at {fullTime(w.resetsAt)}</span>}
           {seat.usage && <span className="prov-sub">reported {at(seat.usage.observedAt)}</span>}
           <SeatState seat={seat} />
           {i === 0 && <OtherValues seat={seat} />}
@@ -140,7 +145,7 @@ export default function DashboardLimits({ usage, error }: DashboardLimitsProps) 
         <>
           <CapCard label="API calls" cap={usage.caps.calls} format={String} windowText={windowText} color="var(--series-1)" />
           <CapCard label="API spend" cap={usage.caps.spendMillicents} format={formatCost} windowText={windowText}
-            color="var(--series-6)" />
+            color="var(--series-6)" unpriced={usage.spend.api.unknownCostCalls} />
         </>
       ) : (
         <div className="card db-limit"><p className="prov-note">The ledger could not be read</p></div>

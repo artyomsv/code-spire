@@ -1,7 +1,7 @@
 import { Link } from 'react-router';
 import { apiCost, seatCost } from '../../costDisplay';
 import type { DashboardScope, Money as MoneyUse, PullRequestUse, RepositoryUse } from '../../dashboardApi';
-import { scopeParam } from '../../dashboardApi';
+import { repositoryName, scopeParam } from '../../dashboardApi';
 import { compactTokens } from '../../dashboardFormat';
 import CostText from '../CostText';
 
@@ -37,7 +37,8 @@ function RepositoryTable({ repositories, onPick }: { repositories: RepositoryUse
       <tbody>
         {repositories.map(r => (
           <tr key={scopeParam(r)}>
-            <td><button type="button" className="db-linkbtn" onClick={() => onPick(r)}>{r.workspace}/{r.slug}</button></td>
+            <td><button type="button" className="db-linkbtn" onClick={() => onPick(r)} title={r.forgeOrigin ?? undefined}>
+              {r.workspace}/{repositoryName(r, repositories)}</button></td>
             <td className="mono">{r.reviews}</td>
             <td className="mono">{r.rounds}</td>
             <td className="db-token-cell">

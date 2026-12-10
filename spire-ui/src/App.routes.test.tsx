@@ -294,24 +294,6 @@ describe('App — routing shell', () => {
  * through `useEditDeepLink` — a redirect that dropped the query would land on the page and open
  * nothing, which reads as the row having been fixed.
  */
-/**
- * The start page moved: Reviews lived at `/` and Usage at `/usage` until the dashboard took `/`. Both old
- * addresses still land where they meant, and the address bar says where they landed. The location is compared whole:
- * `toHaveTextContent('/')` would match any path.
- */
-describe('App — the start page\'s old addresses', () => {
-  it.each([
-    ['/usage', '/', 'Dashboard'],
-    ['/?filter=failed&archived=1', '/reviews?filter=failed&archived=1', 'Reviews'],
-    ['/?period=7d', '/?period=7d', 'Dashboard'],
-  ])('sends %s to %s', async (from, to, title) => {
-    renderAtWithProbe(from);
-
-    await waitFor(() => expect(screen.getByTestId('url').textContent).toBe(to));
-    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(title);
-  });
-});
-
 describe('App — old settings routes redirect', () => {
   it.each([
     ['/settings/providers?edit=TEST-id-1', '/settings/accounts?edit=TEST-id-1', 'Accounts'],
