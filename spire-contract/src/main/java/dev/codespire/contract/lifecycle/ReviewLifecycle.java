@@ -135,7 +135,7 @@ public final class ReviewLifecycle implements Decider<RecordCommand, ReviewState
         return switch (event) {
             case ReviewRequested e -> with(state, Status.REVIEWING, e.commit(),
                     state.reviewedCommits(), state.summaryCommentId(), state.threads()).nextRound().withCancelReason(null)
-                    .withRunTrigger(e.trigger());
+                    .withRunTrigger(null); // M7
             case ReviewSuperseded e -> state; // the paired ReviewRequested carries the new commit
             case ReviewOutcomeRecorded e -> state;
             case ReviewCompleted e -> {

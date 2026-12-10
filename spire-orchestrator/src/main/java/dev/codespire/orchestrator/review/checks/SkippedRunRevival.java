@@ -163,7 +163,7 @@ public class SkippedRunRevival {
             return Optional.empty();
         }
         header.start(reviving.reviewId(), reviving.head(), round);
-        if (!waits.orElseThrow()) return sentIfCurrent(reviving, credential, new ReviewStartGate.AcceptedRun(round, false));
+        if (/*M3*/ gate.waitingRepository(reviving.reviewId()).isEmpty()) return sentIfCurrent(reviving, credential, new ReviewStartGate.AcceptedRun(round, false));
         gate.admitWaiting(admission(reviving), reviving.repositoryId());
         LOG.infof("review %s: recovered the wait of round %d, revived on %s", reviving.reviewId(), round,
                 reviving.head());
@@ -181,7 +181,7 @@ public class SkippedRunRevival {
         ReviewState state = lifecycle.currentState(reviving.reviewId());
         boolean current = state.isReviewing() && reviving.head().equals(state.currentCommit())
                 && state.round() == run.round();
-        if (current) gate.begin(fetch(reviving, credential), run);
+        /*M2*/ gate.begin(fetch(reviving, credential), run);
         rechecks.finishRevival(reviving);
         return current ? Optional.of(run) : Optional.empty();
     }
@@ -219,7 +219,7 @@ public class SkippedRunRevival {
      */
     private static boolean admittedFor(ReviewState state, ChecksWait reviving) {
         return state.isReviewing() && Objects.equals(reviving.head(), state.currentCommit())
-                && state.round() == reviving.round() + 1 && ReviveReview.TRIGGER.equals(state.runTrigger());
+                && state.round() == reviving.round() + 1 /*M1*/;
     }
 
     /** No row reads as open, as the dashboard Re-run reads it. */
