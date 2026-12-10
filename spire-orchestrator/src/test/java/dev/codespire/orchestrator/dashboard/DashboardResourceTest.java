@@ -266,6 +266,24 @@ class DashboardResourceTest {
 
     @Test
     @TestSecurity(user = "TEST-OPERATOR", roles = "spire-admin")
+    void aRepositoryWithAFindingButNoChargeInThePeriodIsListed() {
+        String quiet = workspace + "-quiet";
+        // A person's /finding today on a review whose paid calls fell outside the period: no charge, one finding.
+        update("INSERT INTO review_status (review_id, workspace, slug, pr_id, author, provider_type, status, title,"
+                + " html_url) VALUES (?, ?, ?, 14, 'TEST-author', ?, 'completed', 'TEST title', ?)",
+                reviewId(14), quiet,
+                SLUG, PROVIDER, "https://TEST-quiet.invalid/" + quiet + "/" + SLUG + "/pull/14");
+        finding(14, "src/q.ts", "MAJOR", null);
+
+        JsonPath all = given().get("/api/dashboard?period=24h").then().statusCode(200).extract().jsonPath();
+        String row = "repositories.find { it.workspace == '" + quiet + "' }";
+        assertEquals("https://test-quiet.invalid", all.getString(row + ".forgeOrigin"), "listed, so it can be picked");
+        assertEquals(0, all.getLong(row + ".tokens"));
+        assertEquals(0, all.getInt(row + ".reviews"));
+    }
+
+    @Test
+    @TestSecurity(user = "TEST-OPERATOR", roles = "spire-admin")
     void aForgeWhoseHeaderNamesTheActorIsNotRanked() {
         String other = workspace + "-actor";
         update("INSERT INTO review_status (review_id, workspace, slug, pr_id, author, author_id, provider_type, status,"

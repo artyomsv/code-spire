@@ -59,6 +59,14 @@ public class SpendWindow {
             """;
 
     /**
+     * The half of {@link #NOT_A_SEAT} the ledger answers alone: the fallback when {@code harness_credential} cannot be
+     * read. A charge the ledger marks as a seat's is still no API call; only the pool member lookup is lost.
+     */
+    private static final String NOT_A_LEDGER_SEAT = """
+               AND c.paid_by IS DISTINCT FROM 'SUBSCRIPTION'
+            """;
+
+    /**
      * Deliberately NO {@code archived_at} filter. Ten ledger reads beside this one have one, and every
      * one of them is right to: they answer "what does this review's page show", and a purged review has
      * no page. This one answers "what has already been spent", and money spent is not un-spent by a row
@@ -142,17 +150,18 @@ public class SpendWindow {
      * <p><b>The seat exclusion fails toward enforcement.</b> It reads {@code harness_credential}, which the read
      * before 2026-12-02 did not. If that read fails while the ledger alone is readable (a missing grant on the one
      * relation), failing open would let API-paid work pass both caps; so the read falls back to counting every
-     * charge, seats included, and says so. Only a ledger that cannot be read at all is reported empty.
+     * charge the ledger does not itself mark as a seat's ({@link #NOT_A_LEDGER_SEAT}), and says so. Only a ledger
+     * that cannot be read at all is reported empty.
      */
     public Optional<Usage> since(Instant from) {
         try {
             return Optional.of(usage(USAGE_SINCE + NOT_A_SEAT, from));
         } catch (SQLException seatAware) {
-            LOG.warnf("Could not read spend without seat charges (%s); counting every charge, seats included, so "
-                    + "the caps still enforce", seatAware.getClass().getSimpleName());
+            LOG.warnf("Could not read spend without seat charges (%s); counting every charge the ledger does not "
+                    + "mark as a seat's, so the caps still enforce", seatAware.getClass().getSimpleName());
         }
         try {
-            return Optional.of(usage(USAGE_SINCE, from));
+            return Optional.of(usage(USAGE_SINCE + NOT_A_LEDGER_SEAT, from));
         } catch (SQLException e) {
             LOG.errorf(e, "Could not read spend since %s — allowing the review rather than refusing it",
                     from);
@@ -189,11 +198,11 @@ public class SpendWindow {
         try {
             return oldest(OLDEST_SINCE + NOT_A_SEAT, from);
         } catch (SQLException seatAware) {
-            LOG.warnf("Could not read the oldest charge without seat charges (%s); reading every charge",
-                    seatAware.getClass().getSimpleName());
+            LOG.warnf("Could not read the oldest charge without seat charges (%s); reading every charge the ledger "
+                    + "does not mark as a seat's", seatAware.getClass().getSimpleName());
         }
         try {
-            return oldest(OLDEST_SINCE, from);
+            return oldest(OLDEST_SINCE + NOT_A_LEDGER_SEAT, from);
         } catch (SQLException e) {
             LOG.errorf(e, "Could not read the oldest charge since %s", from);
             return Optional.empty();

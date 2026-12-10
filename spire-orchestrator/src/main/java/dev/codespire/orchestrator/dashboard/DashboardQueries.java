@@ -130,22 +130,47 @@ public class DashboardQueries {
             COUNT(DISTINCT call_ref) FILTER (WHERE seat AND list_cost_millicents IS NULL) AS unlisted
             """;
 
+    /**
+     * Repositories with a finding raised in the window, named as the charges name them. Bound: from, to. A finding is
+     * counted for the window it was raised in, which need not hold a charge: a person's /finding on a review paid for
+     * last week, so its repository is listed with no use rather than left out of the list a scope is picked from.
+     */
+    private static final String FOUND = """
+            , found AS (
+              SELECT DISTINCT s.repository_id, COALESCE(rp.forge_origin, %s) AS origin,
+                     COALESCE(rp.scm_type, s.provider_type) AS provider_type,
+                     COALESCE(rp.workspace, s.workspace) AS workspace, COALESCE(rp.slug, s.slug) AS slug
+                FROM review_finding f JOIN review_status s ON s.review_id = f.review_id
+                LEFT JOIN repository rp ON rp.id = s.repository_id
+               WHERE s.archived_at IS NULL AND f.created_at >= ? AND f.created_at < ?
+            ), used AS (
+              SELECT repository_id, origin, provider_type, workspace, slug, COALESCE(SUM(tokens), 0) AS tokens,
+                     COUNT(DISTINCT subject_id) FILTER (WHERE round IS NOT NULL) AS reviews,
+                     COUNT(DISTINCT round) AS rounds,
+            """.formatted(DashboardScope.URL_ORIGIN.formatted("s"));
+
     /** Every repository's use in the window, most tokens first. Never scoped: it is the list a scope is picked from. */
     public List<RepositoryUse> repositories(Read read) throws SQLException {
         Window window = new Window(read.window().from(), read.window().to(), DashboardScope.ALL);
-        Read all = new Read(read.connection(), window);
-        String sql = charges(DashboardScope.ALL) + """
-                SELECT repository_id, origin, provider_type, workspace, slug, COALESCE(SUM(tokens), 0) AS tokens,
-                       COUNT(DISTINCT subject_id) FILTER (WHERE round IS NOT NULL) AS reviews,
-                       COUNT(DISTINCT round) AS rounds,
-                """ + MONEY + """
-                  FROM ch WHERE slug IS NOT NULL GROUP BY repository_id, origin, provider_type, workspace, slug
-                 ORDER BY tokens DESC, workspace, slug, origin
-                """;
-        return query(all, sql, rs -> new RepositoryUse(rs.getString("repository_id"), rs.getString("origin"),
-                rs.getString("provider_type"), rs.getString("workspace"),
-                rs.getString("slug"), rs.getLong("tokens"), rs.getLong("reviews"), rs.getLong("rounds"),
-                rs.getLong("api"), rs.getLong("list"), rs.getLong("unpriced"), rs.getLong("unlisted")));
+        String sql = charges(DashboardScope.ALL) + FOUND + MONEY + """
+                FROM ch WHERE slug IS NOT NULL GROUP BY repository_id, origin, provider_type, workspace, slug
+            )
+            SELECT * FROM used
+            UNION ALL
+            SELECT d.*, 0, 0, 0, 0, 0, 0, 0 FROM found d
+             WHERE NOT EXISTS (SELECT 1 FROM used u WHERE u.repository_id IS NOT DISTINCT FROM d.repository_id
+                                  AND u.origin IS NOT DISTINCT FROM d.origin AND u.provider_type = d.provider_type
+                                  AND u.workspace = d.workspace AND u.slug = d.slug)
+             ORDER BY tokens DESC, workspace, slug, origin
+            """;
+        try (PreparedStatement ps = read.connection().prepareStatement(sql)) {
+            int next = bindWindow(ps, bindWindow(ps, 1, window), window);
+            bindWindow(ps, next, window);
+            return rows(ps, rs -> new RepositoryUse(rs.getString("repository_id"), rs.getString("origin"),
+                    rs.getString("provider_type"), rs.getString("workspace"),
+                    rs.getString("slug"), rs.getLong("tokens"), rs.getLong("reviews"), rs.getLong("rounds"),
+                    rs.getLong("api"), rs.getLong("list"), rs.getLong("unpriced"), rs.getLong("unlisted")));
+        }
     }
 
     public Totals totals(Read read) throws SQLException {
