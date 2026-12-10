@@ -227,7 +227,7 @@ class DashboardResourceTest {
         String id = UUID.randomUUID().toString();
         update("INSERT INTO repository (id, scm_type, forge_origin, workspace, slug)"
                 + " VALUES (CAST(? AS uuid), ?, 'https://TEST-linked.invalid', ?, ?)", id, PROVIDER, linked, SLUG);
-        legacyReview(7, linked, null, id);
+        legacyReview(7, linked, "https://TEST-linked.invalid/" + linked + "/" + SLUG + "/pull/7", id);
 
         JsonPath body = given().queryParam("period", "7d").queryParam("provider", PROVIDER)
                 .queryParam("workspace", linked).queryParam("slug", SLUG)

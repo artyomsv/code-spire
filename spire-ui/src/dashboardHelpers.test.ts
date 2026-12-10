@@ -18,7 +18,7 @@ describe('the repository in the address', () => {
       .toBe('gitlab:TEST-group/TEST-sub%2FTEST-app');
   });
 
-  it('carries an unregistered repository's forge, so two forges of one name are two scopes', () => {
+  it('carries the forge of an unregistered repository, so two forges of one name are two scopes', () => {
     const x = { repositoryId: null, providerType: 'gitlab', workspace: 'TEST-g', slug: 'TEST-a',
       forgeOrigin: 'https://TEST-x.invalid' };
     expect(scopeParam(x)).toBe('gitlab:TEST-g/TEST-a@https%3A%2F%2FTEST-x.invalid');
