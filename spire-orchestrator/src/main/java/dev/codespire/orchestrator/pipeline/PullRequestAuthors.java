@@ -59,7 +59,7 @@ public class PullRequestAuthors {
         if (provider.isEmpty()) return false;
         Author author = storedAuthor(reviewId);
         return allowlisted(provider.orElseThrow().authors(), author) || projection.repositoryIdOf(reviewId)
-                .map(id -> false /*M8*/).orElse(false);
+                .map(id -> openedByFactory(repositoryAccounts, id, author)).orElse(false);
     }
 
     /** The stable id the review row holds for its author, or null when none is stored; the email is never stored. */
@@ -69,8 +69,8 @@ public class PullRequestAuthors {
             statement.setString(1, reviewId);
             try (ResultSet rows = statement.executeQuery()) {
                 if (!rows.next()) return null;
-                String providerUserId = rows.getString(2); // M4
-                if (providerUserId == null) return null; // M5
+                String providerUserId = rows.getString(1);
+                if (providerUserId == null || providerUserId.isBlank()) return null;
                 return new Author(providerUserId, rows.getString(2), null, null);
             }
         } catch (SQLException failure) {

@@ -108,7 +108,7 @@ public class ChecksRecheckStore {
     }
 
     private boolean move(ChecksWait run, Stage from, Stage to, double nextReadInSeconds) {
-        return update("UPDATE review_checks_wait SET state = ?, /*M6*/"
+        return update("UPDATE review_checks_wait SET state = ?, revival_waits = NULL,"
                 + " next_read_at = now() + make_interval(secs => ?)" + RUN
                 + " AND state = ?", statement -> {
             statement.setString(1, to.stored());
