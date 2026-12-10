@@ -42,7 +42,7 @@ public record ReviewRound(int number, int majorBlocksFrom) {
         if (number <= 1) {
             return Mode.FULL;
         }
-        if (number <= majorBlocksFrom) {
+        if (majorBlocksFrom == NEVER || number < majorBlocksFrom) {
             return Mode.DELTA;
         }
         return Mode.MAJOR_BLOCKS;

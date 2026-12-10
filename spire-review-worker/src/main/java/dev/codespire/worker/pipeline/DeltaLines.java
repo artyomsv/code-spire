@@ -86,7 +86,6 @@ final class DeltaLines {
      * other side's lines; on both, {@link #WHOLE_FILE}. A file the pull request does not change is dropped.
      */
     static Map<String, Set<Integer>> intersect(Map<String, Set<Integer>> compare, Map<String, Set<Integer>> pullRequest) {
-        if (true) return compare;
         Map<String, Set<Integer>> delta = new HashMap<>();
         compare.forEach((path, lines) -> {
             Set<Integer> own = pullRequest.get(path);

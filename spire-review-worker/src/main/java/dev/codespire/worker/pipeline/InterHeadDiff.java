@@ -94,7 +94,7 @@ sealed interface InterHeadDiff {
      */
     private static boolean rewritten(DiffSource source, ReconcileSteps.ReviewAt at, String priorHead) {
         try {
-            return source.isAncestor(at.repo(), priorHead, at.commit()).map(ancestor -> false).orElse(false);
+            return source.isAncestor(at.repo(), priorHead, at.commit()).map(ancestor -> !ancestor).orElse(false);
         } catch (RuntimeException e) {
             LOG.infof("ancestry of %s in %s unavailable (%s): comparing anyway", priorHead, at.commit(),
                     e.getMessage());
