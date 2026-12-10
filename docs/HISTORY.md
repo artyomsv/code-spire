@@ -3333,5 +3333,8 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   is built from it, so it carries the sentence too; the prompt baselines and the review-eval prompt files are
   updated with it.
 
+  The verify call now takes the most severe findings first (BLOCKER, then MAJOR, then MINOR, review order within
+  each), so many MINOR findings, one per place of a repeated flaw, never use up its 20 slots before a BLOCKER.
+
   Upgrading: nothing to do. Every review prompt grows by one sentence. A re-review summary with dropped findings
   grows by up to 11 lines.

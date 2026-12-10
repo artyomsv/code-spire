@@ -123,6 +123,14 @@ class NewFindingScopeTest {
         assertEquals("a b c d", shown);
     }
 
+    /** An emoji across the 4,000-unit input limit is dropped whole, never half of it. */
+    @Test
+    void theInputCutNeverSplitsACharacter() {
+        String message = "a\n" + " ".repeat(3_997) + "😀";
+
+        assertEquals("a…", NewFindingScope.oneLine(message));
+    }
+
     /** Blanks before a line break are dropped before they are counted, so they never push text past the cut. */
     @Test
     void blanksBeforeALineBreakDoNotCountTowardTheCut() {
