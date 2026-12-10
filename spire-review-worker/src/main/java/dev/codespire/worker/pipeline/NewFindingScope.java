@@ -130,7 +130,7 @@ final class NewFindingScope {
         // The input read is bounded too, so the work never depends on how long the model's message is.
         String raw = message == null ? "" : message;
         boolean inputCut = raw.length() > INPUT_CHARS;
-        int keep = INPUT_CHARS;
+        int keep = inputCut && Character.isHighSurrogate(raw.charAt(INPUT_CHARS - 1)) ? INPUT_CHARS - 1 : INPUT_CHARS;
         String text = (inputCut ? raw.substring(0, keep) : raw).strip();
         int end = text.length();
         StringBuilder out = new StringBuilder();

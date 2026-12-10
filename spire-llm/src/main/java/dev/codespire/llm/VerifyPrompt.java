@@ -64,8 +64,12 @@ public final class VerifyPrompt {
         // Most severe first, in review order within a severity: the cap and the diff budget go to the findings that
         // decide the verdict, so many MINOR findings (one per place of a repeated flaw) never crowd out a BLOCKER.
         List<Integer> order = new ArrayList<>();
-        for (int i = 0; i < findings.size(); i++) {
-            order.add(i);
+        for (Severity tier : List.of(Severity.BLOCKER, Severity.MAJOR, Severity.MINOR)) {
+            for (int i = 0; i < findings.size(); i++) {
+                if (findings.get(i).severity() == tier) {
+                    order.add(i);
+                }
+            }
         }
         for (int i : order) {
             if (checked.size() == MAX_CHECKED) {
