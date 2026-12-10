@@ -1,6 +1,8 @@
 package dev.codespire.orchestrator.readmodel;
 
 import dev.codespire.contract.review.Severity;
+import dev.codespire.contract.review.ReviewRound;
+import dev.codespire.orchestrator.llm.ReviewRuns;
 import dev.codespire.orchestrator.repository.BlockApprovalAt;
 
 import java.sql.Connection;
@@ -45,15 +47,27 @@ record OpenFindingCounts(int open, int openBlockers, int carriedOver, List<Sever
         return (int) openSeverities.stream().filter(level::blocks).count();
     }
 
-    /** The review's repository's "Block approval at"; {@code BLOCKER} when its repository is unknown. */
+    /**
+     * The level the review's last posted verdict was decided at: its repository's "Block approval at", raised to Major
+     * from the repository's "Only Major and above block from round" (V134, round-aware re-review), counted from the
+     * review's posted reviews. {@code BLOCKER} when its repository is unknown.
+     */
     static BlockApprovalAt levelOf(Connection c, String reviewId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("""
-                SELECT r.block_approval_at FROM review_status s JOIN repository r ON r.id = s.repository_id
+                SELECT r.block_approval_at, r.major_blocks_from_round,
+                       (SELECT count(*) FROM event_log e WHERE e.stream_id = s.review_id AND e.event_type = ?)
+                  FROM review_status s JOIN repository r ON r.id = s.repository_id
                  WHERE s.review_id = ?
                 """)) {
-            ps.setString(1, reviewId);
+            ps.setString(1, ReviewRuns.COMPLETED_EVENT);
+            ps.setString(2, reviewId);
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? BlockApprovalAt.valueOf(rs.getString(1)) : BlockApprovalAt.DEFAULT;
+                if (!rs.next()) {
+                    return BlockApprovalAt.DEFAULT;
+                }
+                BlockApprovalAt level = BlockApprovalAt.valueOf(rs.getString(1));
+                ReviewRound round = new ReviewRound(Math.max(1, rs.getInt(3)), rs.getInt(2));
+                return level.in(round);
             }
         }
     }

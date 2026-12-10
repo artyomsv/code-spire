@@ -40,7 +40,7 @@ public final class ReviewRounds {
 
     /** The level that blocks in {@code round}: Major when only Major and above block, else the repository's own. */
     public static BlockApprovalAt effectiveLevel(BlockApprovalAt repositoryLevel, Optional<ReviewRound> round) {
-        return round.filter(ReviewRound::majorBlocks).isPresent() ? repositoryLevel.raisedToMajor() : repositoryLevel;
+        return repositoryLevel.in(round.orElse(null));
     }
 
     private Optional<ReviewRound> round(String reviewId, int added) {

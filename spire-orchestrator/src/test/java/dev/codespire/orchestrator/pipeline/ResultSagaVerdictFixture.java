@@ -49,6 +49,12 @@ class ResultSagaVerdictFixture {
     int openBlockers;
     /** A review whose only open finding is a MAJOR: blocking at MAJOR and MINOR, not at BLOCKER. */
     boolean majorOnly;
+    /** A review whose only open finding is a MINOR: blocking at MINOR only (round-aware re-review). */
+    boolean minorOnly;
+    /** The reviews already posted, as the runs fake reports them; unknown by default (today's rule). */
+    java.util.OptionalInt posted = java.util.OptionalInt.empty();
+    /** The repository's "Only Major and above block from round" (V134). */
+    java.util.OptionalInt threshold = java.util.OptionalInt.of(3);
     Optional<BlockApprovalAt> level = Optional.of(BlockApprovalAt.BLOCKER);
     Optional<Boolean> setting = Optional.of(true);
     Optional<Boolean> labels = Optional.of(false);
@@ -164,6 +170,9 @@ class ResultSagaVerdictFixture {
                 if (majorOnly) {
                     return at == BlockApprovalAt.BLOCKER ? 0 : 1;
                 }
+                if (minorOnly) {
+                    return at == BlockApprovalAt.MINOR ? 1 : 0;
+                }
                 return openBlockers;
             }
 
@@ -195,6 +204,12 @@ class ResultSagaVerdictFixture {
             public Optional<Boolean> verdictLabels(UUID id) {
                 return labels;
             }
+
+            // Round-aware re-review: read by the decision when the level is Minor.
+            @Override
+            public java.util.OptionalInt majorBlocksFromRound(UUID id) {
+                return threshold;
+            }
         };
         saga.repositoryAccounts = new dev.codespire.orchestrator.repository.RepositoryAccounts() {
             @Override
@@ -218,7 +233,7 @@ class ResultSagaVerdictFixture {
             // Round-aware re-review: the round read reaches this fake; none is known, so the review keeps today's rule.
             @Override
             public java.util.OptionalInt postedReviews(String reviewId) {
-                return java.util.OptionalInt.empty();
+                return posted;
             }
 
             @Override
