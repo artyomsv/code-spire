@@ -114,7 +114,7 @@ final class NewFindingScope {
      * such as {@code a  b} reaches the author as written.
      */
     private static String oneLine(String message) {
-        return cut(message == null ? "" : message.strip().replaceAll("\\s+", " "), MESSAGE_CHARS);
+        return cut(message == null ? "" : message.strip().replaceAll("[ \\t]*\\R[\\s]*", " "), MESSAGE_CHARS);
     }
 
     /** The last {@code limit} code points, after an ellipsis when cut: the end of a path names the file. */
@@ -158,7 +158,7 @@ final class NewFindingScope {
                 }
             }
         });
-        return cut(out.toString(), PATH_CHARS);
+        return cutFromStart(out.toString(), PATH_CHARS);
     }
 
     /** A Markdown code span that shows the text as is, backticks included: its fence is longer than any run inside. */
