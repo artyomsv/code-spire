@@ -142,7 +142,6 @@ final class NewFindingScope {
             int c = text.codePointAt(i);
             i += Character.charCount(c); // every step moves on, whatever the character
             if (lineBreak(c)) {
-                blanks.setLength(0);
                 blanks.append(' ');
                 afterBreak = true;
             } else if (afterBreak && Character.isWhitespace(c)) {
@@ -167,7 +166,7 @@ final class NewFindingScope {
     }
 
     private static boolean lineBreak(int c) {
-        return c == '\n' || c == '\r' || c == 0x0B || c == 0x0C || c == 0x85 || c == 0x2028 || c == 0x2029;
+        return c == '\n' || c == '\r' || c == 0x0B || c == 0x0C || c == 0x2028 || c == 0x2029;
     }
 
     /** The last {@code limit} code points, after an ellipsis when cut: the end of a path names the file. */
