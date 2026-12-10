@@ -581,7 +581,7 @@ public class ReviewProjection {
     public Optional<PriorRun> priorRunFor(String reviewId) {
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement(
-                     "SELECT last_posted_commit, last_summary_comment_id, posted_findings_json "
+                     "SELECT last_posted_commit, last_summary_comment_id, posted_findings_json, reconciliation_json "
                              + "FROM review_status WHERE review_id = ?")) {
             ps.setString(1, reviewId);
             try (ResultSet rs = ps.executeQuery()) {
@@ -598,7 +598,10 @@ public class ReviewProjection {
                         dedupeByAnchor(parseFindings(rs.getString("posted_findings_json"), reviewId));
                 List<PriorFinding> findings = toPriorFindings(posted, index);
                 return Optional.of(new PriorRun(
-                        rs.getString("last_posted_commit"), rs.getString("last_summary_comment_id"), findings));
+                        rs.getString("last_posted_commit"), rs.getString("last_summary_comment_id"), findings)
+                        .withDecided(DeclinedFindings.of(
+                                parseReconciliationEntries(rs.getString("reconciliation_json"), reviewId), findings,
+                                reviewId)));
             }
         } catch (SQLException e) {
             LOG.warnf(e, "priorRunFor read failed for %s", reviewId);
@@ -706,6 +709,11 @@ public class ReviewProjection {
             LOG.warnf(e, "reconciliation_json read failed for %s", reviewId);
             return List.of();
         }
+        return parseReconciliationEntries(stored, reviewId);
+    }
+
+    /** A stored {@code reconciliation_json} value, decrypted and parsed; empty (never throws, never null) on a failure. */
+    List<ReconciliationEntry> parseReconciliationEntries(String stored, String reviewId) {
         if (stored == null || stored.isBlank()) {
             return List.of();
         }
@@ -716,7 +724,8 @@ public class ReviewProjection {
             json = stored; // legacy plaintext row
         }
         try {
-            return mapper.readerForListOf(ReconciliationEntry.class).readValue(json);
+            List<ReconciliationEntry> entries = mapper.readerForListOf(ReconciliationEntry.class).readValue(json);
+            return entries == null ? List.of() : entries;
         } catch (Exception e) {
             LOG.debugf("Failed to parse reconciliation_json for merge: %s", e.getMessage());
             return List.of();
@@ -768,7 +777,7 @@ public class ReviewProjection {
         return merged;
     }
 
-    private static String reconciliationKey(ReconciliationEntry e) {
+    static String reconciliationKey(ReconciliationEntry e) {
         return e.threadRef() != null ? "t:" + e.threadRef() : "l:" + e.loc();
     }
 
@@ -790,7 +799,7 @@ public class ReviewProjection {
     /** Wire shape for {@code reconciliation_json}: one entry per verdict, merged with its finding.
      *  A stored entry written before {@code origin} existed simply has no such key and reads back
      *  null — review-derived, which is what every one of them is. */
-    private record ReconciliationEntry(String sev, String loc, String msg, String status, String note,
+    record ReconciliationEntry(String sev, String loc, String msg, String status, String note,
                                        String threadRef, String origin) {
     }
 

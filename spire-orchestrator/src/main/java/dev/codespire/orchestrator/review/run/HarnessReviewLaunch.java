@@ -5,6 +5,7 @@ import dev.codespire.contract.llm.PromptCatalog;
 import dev.codespire.contract.llm.PromptKind;
 import dev.codespire.contract.llm.PromptTemplate;
 import dev.codespire.contract.llm.TemplateWithAdditions;
+import dev.codespire.contract.review.HarnessReviewInputs;
 import dev.codespire.contract.review.ReviewRunBinding;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.orchestrator.factory.FixTargets;
@@ -176,7 +177,9 @@ public class HarnessReviewLaunch {
         HarnessReviewPrompt.ReviewTarget reviewTarget = new HarnessReviewPrompt.ReviewTarget(target.workspace(),
                 target.slug(), prepared.prId(), prepared.commit(), target.destBranch(),
                 // The agent lines are added only when the prepare wrote an agent file (review agents, spec §1).
-                prepared.inputs().agentFiles());
+                prepared.inputs().agentFiles(),
+                // The closed-findings line only when the prepare wrote that file (declined findings).
+                prepared.inputs().has(HarnessReviewInputs.DECIDED_FINDINGS));
         TemplateWithAdditions review =
                 new TemplateWithAdditions(template(PromptKind.REVIEW, repo), promptTemplates.lensAdditions(repo));
         return switch (prepared.kind()) {

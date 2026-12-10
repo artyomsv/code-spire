@@ -366,6 +366,30 @@ class ReviewProjectionPriorRunIT {
         assertEquals("src/New.java", prior.get().findings().getFirst().path());
     }
 
+    /** Declined findings: a closed finding leaves the open baseline but rides on the prior run with its note. */
+    @Test
+    void aDeclinedFindingRidesOnThePriorRunAsDecided() {
+        String reviewId = "review::ws/prior-run-it#17";
+        projection.registerHeader(reviewId, new RepoRef("ws", "prior-run-it"), 17L,
+                "t", "a", "aid", "src", "dst", "c17", "http://x", "github", "reviewing", 0);
+        ReviewResult result = new ReviewResult(List.of(), "summary", ModelUsage.of("m", 1, 1));
+        projection.recordOutcome(reviewId, result, 0);
+        List<FindingVerdict> verdicts = List.of(new FindingVerdict("t-old", "src/Old.java", 7,
+                FindingVerdict.Status.ACKNOWLEDGED, "TEST the author says the size is intended"));
+        List<PriorFinding> priorFindings = List.of(
+                new PriorFinding("src/Old.java", 7, Severity.MAJOR, "TEST too large", "t-old"));
+        projection.recordReconciliation(reviewId, verdicts, priorFindings);
+        projection.recordOpenFindings(reviewId, result, verdicts, priorFindings);
+        projection.recordPosted(reviewId, "c17", "sum");
+
+        PriorRun prior = projection.priorRunFor(reviewId).orElseThrow();
+
+        assertTrue(prior.findings().isEmpty(), "the declined finding is not open");
+        assertEquals(List.of(new dev.codespire.contract.review.DecidedFinding("src/Old.java", 7, Severity.MAJOR,
+                "TEST too large", FindingVerdict.Status.ACKNOWLEDGED, "TEST the author says the size is intended")),
+                prior.decided());
+    }
+
     @Test
     void reconciliationMergeRetainsEarlierRounds() {
         String reviewId = "review::ws/prior-run-it#8";

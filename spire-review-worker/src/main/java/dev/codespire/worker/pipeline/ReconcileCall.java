@@ -97,12 +97,15 @@ final class ReconcileCall {
         }
         ReconcileSteps.ReviewAt at = new ReconcileSteps.ReviewAt(command.repo(), command.prId(), command.commit());
         ReconcileSteps.Basis basis = ReconcileSteps.basis(sources.clients().diff(), at, prior);
-        ReconcilePrompt.Built built = ReconcilePrompt.build(input(sources, at, basis), command.reconcilePrompt(),
-                sources.llm().limits());
+        Map<String, ThreadTranscript> transcripts =
+                ReconcileSteps.transcripts(sources.clients(), at, basis.remapped());
+        ReconcilePrompt.Built built = ReconcilePrompt.build(input(sources, basis, transcripts),
+                command.reconcilePrompt(), sources.llm().limits());
         Completion completion = PaidCalls.complete(ports.promptLog().tap("reconcile", sources.llm().provider()),
                 sources.llm().params(), new PaidCalls.Call(built.prompt(), built.size()));
         List<FindingVerdict> verdicts = ReconcileSteps.unchangedWhereUnseen(
-                ReconcileSteps.judge(completion.text(), basis.remapped(), basis.incrementalDiff()), built.coverage());
+                ReconcileSteps.judge(completion.text(), basis.remapped(), basis.incrementalDiff()), built.coverage(),
+                ReconcileSteps.humanReplied(transcripts));
         ReconcileOutcome outcome = new ReconcileOutcome(verdicts, completion.usage(), built.truncated(),
                 built.omittedFiles(), List.copyOf(built.clippedInputs()));
         ports.idempotency().markPosted(command.reviewId(), command.commit(), RECONCILE_KEY, writeOutcome(outcome));
@@ -110,11 +113,9 @@ final class ReconcileCall {
     }
 
     /** The prompt's input: the remapped findings, their transcripts, and the compare diff or the full one. */
-    private static ReconcilePrompt.ReconcileInput input(Sources sources, ReconcileSteps.ReviewAt at,
-                                                        ReconcileSteps.Basis basis) {
+    private static ReconcilePrompt.ReconcileInput input(Sources sources, ReconcileSteps.Basis basis,
+                                                        Map<String, ThreadTranscript> transcripts) {
         String incremental = basis.incrementalDiff();
-        Map<String, ThreadTranscript> transcripts =
-                ReconcileSteps.transcripts(sources.clients(), at, basis.remapped());
         return incremental != null
                 ? new ReconcilePrompt.ReconcileInput(basis.remapped(), transcripts, incremental, DiffBasis.INCREMENTAL)
                 : new ReconcilePrompt.ReconcileInput(basis.remapped(), transcripts,

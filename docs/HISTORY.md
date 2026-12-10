@@ -3398,3 +3398,21 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   approved at its next review when no Major or Blocker is open; set "Never" to keep the old blocking. No roll order:
   a command without the round (from an older orchestrator) reads as today's rule, proven by the contract's JSON test
   that removes the field.
+
+- **Declined findings (2026-12-10, PR #533, Part of #391).** On #531 the author declined 13 findings with a reason,
+  and the reconcile marked only 2 `acknowledged`: the other 11 were `unchanged` (the code did not change), stayed open and
+  kept the pull request blocked. A closed finding also left the next review's "already reported" list, so a later round
+  could raise it again. The RECONCILE prompt now says: when the code fixes the issue or the code is gone, `resolved` or
+  `superseded` as before; otherwise, when a person replied that a finding is wrong, intentional or out of scope, the
+  status is `acknowledged` or `still-open`, never `unchanged` (`acknowledged` unless it is a real security or
+  correctness defect), with the reason in the note. A clipped reconcile no longer turns `acknowledged` back into
+  `unchanged` (`ReconcileSteps.unchangedWhereUnseen`). `PriorRun` carries `decided`: the newest 40 `acknowledged`
+  entries of `reconciliation_json` (read in the same query as the posted snapshot; message and note cut at 400
+  characters; any open again left out). Fixed and removed findings are not listed, so a problem that comes back is
+  still reported. An API review lists the declines under "Already reported" as `(declined: <reason>)`, each value on one
+  line; a single-run harness review gets `/inputs/decided-findings.md` (32 KiB) and a rule 5a naming it. Separate
+  agent runs do not get the file yet.
+
+  Upgrading: no migration. The harness input cap grows from 320 to 352 KiB, so roll the orchestrator and the run worker
+  before the review worker: an older reader refuses inputs over 320 KiB. A message without `decided` reads as none; a
+  customized RECONCILE prompt keeps its own text.

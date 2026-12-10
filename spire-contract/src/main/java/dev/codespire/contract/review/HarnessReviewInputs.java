@@ -19,10 +19,11 @@ import java.util.regex.Pattern;
 public record HarnessReviewInputs(List<InputFile> files) {
 
     /**
-     * The total UTF-8 bytes of every file's text: the context (128 KiB), the prior findings (96 KiB) and the rule files
-     * (96 KiB, increment 4a). Far under Kafka's 1 MB message and the Kubernetes arm's 768 KiB Secret.
+     * The total UTF-8 bytes of every file's text: the context (128 KiB), the prior findings (96 KiB), the rule files
+     * (96 KiB, increment 4a) and the decided findings (32 KiB). Far under Kafka's 1 MB message and the Kubernetes arm's
+     * 768 KiB Secret.
      */
-    public static final int MAX_BYTES = 320 * 1024;
+    public static final int MAX_BYTES = 352 * 1024;
 
     /** The name prefix of each repository rule file ({@code rules-<name>.md}); flat, as every input name is. */
     public static final String RULES_PREFIX = "rules-";
@@ -42,6 +43,12 @@ public record HarnessReviewInputs(List<InputFile> files) {
      * report one again. Only the lead run judges them, from {@link #PRIOR_FINDINGS}.
      */
     public static final String REPORTED_FINDINGS = "reported-findings.md";
+
+    /**
+     * The pull request's declined findings, on any later single-run review: never report one again, and give it no
+     * verdict. The orchestrator adds its rule only when the file is there. Separate agent runs do not get it.
+     */
+    public static final String DECIDED_FINDINGS = "decided-findings.md";
 
     /** A reply's only input (harness reviews, step 7): the thread, its anchor and the review's other findings. */
     public static final String THREAD = "thread.md";
@@ -87,6 +94,11 @@ public record HarnessReviewInputs(List<InputFile> files) {
     /** The names of the repository agent files, in order; empty when the review runs no repository agent. */
     public List<String> agentFiles() {
         return files.stream().map(InputFile::name).filter(name -> name.startsWith(AGENTS_PREFIX)).toList();
+    }
+
+    /** True when a file of this name is among the inputs. */
+    public boolean has(String name) {
+        return files.stream().anyMatch(file -> file.name().equals(name));
     }
 
     /** Every file's text by its name, in order. */
