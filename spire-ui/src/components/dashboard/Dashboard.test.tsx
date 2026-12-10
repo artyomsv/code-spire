@@ -195,6 +195,14 @@ it('tells apart two forges that hold a repository of the same name, and picks on
     { repositoryId: id(1), providerType: '', workspace: '', slug: '' }));
 });
 
+it('shows no author ranking when the server sends none, as it does to a viewer', async () => {
+  serveDashboard(view({ authors: null }));
+  show();
+  expect(await screen.findByText('Paid with')).toBeInTheDocument();
+  expect(screen.queryByText('TEST-author')).toBeNull();
+  expect(screen.queryByRole('heading', { name: /authors/i })).toBeNull();
+});
+
 it('marks an erased payer whose label a new member may now hold', async () => {
   serveDashboard(view({ credentials: [{ ...PRICED, ref: 'TEST-ref-old', label: 'TEST-seat', retired: true, kind: 'seat',
     calls: 1, tokens: 1 }, { ...PRICED, ref: 'TEST-ref-new', label: 'TEST-seat', retired: false, kind: 'seat', calls: 1,

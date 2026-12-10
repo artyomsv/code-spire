@@ -1,5 +1,5 @@
 import { apiCost, seatCost } from '../../costDisplay';
-import type { AuthorUse, CredentialUse, FileFindings } from '../../dashboardApi';
+import { repositoryNamer, type AuthorUse, type CredentialUse, type FileFindings } from '../../dashboardApi';
 import { compactTokens, share } from '../../dashboardFormat';
 import CostText from '../CostText';
 import SegmentBar from './SegmentBar';
@@ -75,6 +75,7 @@ interface TopFilesProps {
 }
 
 export function TopFiles({ files, showRepository }: TopFilesProps) {
+  const nameOf = repositoryNamer(files);
   const most = Math.max(1, ...files.map(f => f.blockerOrMajor + f.minor + f.infoOrNit));
   return (
     <div className="card db-side-card db-side-last">
@@ -84,7 +85,7 @@ export function TopFiles({ files, showRepository }: TopFilesProps) {
         const count = f.blockerOrMajor + f.minor + f.infoOrNit;
         return (
           <div key={`${f.repositoryId ?? `${f.providerType}:${f.workspace}/${f.slug}`}/${f.path}`} className="db-file">
-            <div className="db-file-head"><span className="mono db-file-path" title={`${f.forgeOrigin ?? ''} ${f.workspace}/${f.slug}: ${f.path}`.trim()}>{showRepository ? `${f.slug}: ${f.path}` : f.path}</span>
+            <div className="db-file-head"><span className="mono db-file-path" title={`${f.forgeOrigin ?? ''} ${f.workspace}/${f.slug}: ${f.path}`.trim()}>{showRepository ? `${f.workspace}/${nameOf(f)}: ${f.path}` : f.path}</span>
               <span className="mono prov-sub">{count}</span></div>
             <SegmentBar thin length={count / most}
               label={`${f.blockerOrMajor} blocker or major, ${f.minor} minor, ${f.infoOrNit} info or nit`}

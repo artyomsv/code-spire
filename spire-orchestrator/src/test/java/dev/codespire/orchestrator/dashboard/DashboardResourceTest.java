@@ -27,6 +27,7 @@ import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -86,7 +87,8 @@ class DashboardResourceTest {
     void clean() {
         exec("DELETE FROM llm_charge WHERE subject_id LIKE 'review::" + workspace + "/%'"
                 + " OR subject_id = '" + runId + "'");
-        exec("DELETE FROM factory_run WHERE run_id = '" + runId + "'");
+        exec("DELETE FROM llm_charge WHERE subject_id = '" + runId + "-reg'");
+        exec("DELETE FROM factory_run WHERE run_id IN ('" + runId + "', '" + runId + "-reg')");
         exec("DELETE FROM review_finding WHERE review_id LIKE 'review::" + workspace + "/%'");
         exec("DELETE FROM review_status WHERE workspace LIKE '" + workspace + "%'");
         exec("DELETE FROM repository WHERE workspace = '" + registeredWorkspace() + "'");
@@ -158,21 +160,39 @@ class DashboardResourceTest {
         String first = registeredRepository("https://TEST-a.invalid", 3);
         String second = registeredRepository("https://TEST-b.invalid", 4);
 
-        JsonPath all = given().get("/api/dashboard?period=7d").then().statusCode(200).extract().jsonPath();
-        List<String> ids = all.getList("repositories.findAll { it.workspace == '" + registeredWorkspace()
+        JsonPath both = given().get("/api/dashboard?period=7d").then().statusCode(200).extract().jsonPath();
+        List<String> ids = both.getList("repositories.findAll { it.workspace == '" + registeredWorkspace()
                 + "' }.repositoryId", String.class);
         assertEquals(List.of(first, second).stream().sorted().toList(), ids.stream().sorted().toList(),
                 "one row per registration, not per name");
 
+        // A run of the first registration that stored the repository's path split differently is still that row.
+        update("INSERT INTO factory_run (run_id, provider_type, workspace, slug, subject, attempt, status, harness,"
+                + " model, base_branch, base_commit, branch, repository_id) VALUES (?, ?, ?, ?, 'TEST-SUBJECT', 1,"
+                + " 'queued', 'codex', ?, 'main', 'TESTSHA0', 'spire/TEST-SUBJECT', CAST(? AS uuid))",
+                runId + "-reg", PROVIDER, registeredWorkspace() + "/TEST-split", "TEST-split-" + SLUG, MODEL, first);
+        update("INSERT INTO llm_charge (id, subject_id, subject_kind, capability, call_ref, kind, model, pricing_mode,"
+                + " token_type, tokens, rate_millicents_per_million, cost_millicents)"
+                + " VALUES (gen_random_uuid(), ?, 'RUN', 'BUILD', ?, 'BUILD', ?, 'METERED', 'INPUT', 5, ?, 0)",
+                runId + "-reg", "run:" + runId + "-reg:agent:1", MODEL, RATE);
+
+        JsonPath all = given().get("/api/dashboard?period=7d").then().statusCode(200).extract().jsonPath();
+        assertEquals(1, all.getList("repositories.findAll { it.repositoryId == '" + first + "' }").size(),
+                "one row per registration, in the registry's name");
+
         JsonPath one = given().queryParam("period", "7d").queryParam("repository", first)
                 .get("/api/dashboard").then().statusCode(200).extract().jsonPath();
         assertEquals(1, one.getInt("totals.reviews"), "the other forge's review is not counted");
+        assertEquals(15, one.getLong("totals.tokens"), "the review's 10 and the split run's 5");
         assertEquals(first, one.getString("scope.repositoryId"));
         assertEquals("https://TEST-a.invalid", one.getString("scope.forgeOrigin"));
         assertEquals(SLUG, one.getString("scope.slug"), "an id is read back to the name it shows");
         given().get("/api/dashboard?repository=" + UUID.randomUUID()).then().statusCode(404);
         given().get("/api/dashboard?repository=TEST-not-a-uuid").then().statusCode(400)
                 .body(not(containsString("TEST-not-a-uuid")));
+        given().queryParam("repository", first).queryParam("provider", PROVIDER).queryParam("workspace", workspace)
+                .queryParam("slug", SLUG).get("/api/dashboard").then().statusCode(400)
+                .body(containsString("not both"));
     }
 
     @Test
@@ -192,8 +212,11 @@ class DashboardResourceTest {
 
     @Test
     @TestSecurity(user = "TEST-VIEWER", roles = "spire-viewer")
-    void aViewerMayRead() {
-        given().get("/api/dashboard").then().statusCode(200);
+    void aViewerMayReadButNotTheAuthorRanking() {
+        JsonPath body = scoped("7d");
+
+        assertNull(body.get("authors"), "per-author activity is an admin's to read (ADR-027)");
+        assertEquals(2, body.getInt("totals.reviews"));
     }
 
     @Test

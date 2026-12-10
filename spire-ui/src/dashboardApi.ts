@@ -68,7 +68,8 @@ export interface Dashboard {
   credentials: CredentialUse[];
   calendar: { from: string; to: string; days: DayCount[] };
   roundsPerReview: number[];
-  authors: AuthorUse[];
+  /** Null for a viewer: per-author activity is an admin's to read (ADR-027). */
+  authors: AuthorUse[] | null;
   severities: SeverityCount[];
   files: FileFindings[];
   pullRequests: PullRequestUse[];
@@ -121,16 +122,7 @@ export function sameScope(a: DashboardScope | null, b: DashboardScope | null): b
   return a.providerType === b.providerType && a.workspace === b.workspace && a.slug === b.slug;
 }
 
-/**
- * A repository's short name: its slug, and its forge's host when another listed repository has the same coordinates
- * (two self-hosted forges can each hold `group/app`).
- */
-export function repositoryName(scope: DashboardScope, listed: readonly DashboardScope[]): string {
-  const twin = listed.some(other => !sameScope(other, scope) && other.providerType === scope.providerType
-    && other.workspace === scope.workspace && other.slug === scope.slug);
-  if (!twin) return scope.slug;
-  return `${scope.slug} · ${originHost(scope.forgeOrigin)}`;
-}
+const coordinates = (s: DashboardScope): string => `${s.providerType}:${s.workspace}/${s.slug}`;
 
 function originHost(origin: string | null | undefined): string {
   if (!origin) return 'unregistered';
@@ -139,6 +131,27 @@ function originHost(origin: string | null | undefined): string {
   } catch {
     return origin;
   }
+}
+
+/**
+ * Names repositories for one list: the slug, plus the forge's host when another listed repository has the same
+ * coordinates (two self-hosted forges can each hold `group/app`), or the whole origin when the hosts match too (they
+ * differ by scheme or port). The collisions are counted once per list, so naming a row is a lookup.
+ */
+export function repositoryNamer(listed: readonly DashboardScope[]): (scope: DashboardScope) => string {
+  const byCoordinates = new Map<string, number>();
+  const byHost = new Map<string, number>();
+  for (const s of listed) {
+    byCoordinates.set(coordinates(s), (byCoordinates.get(coordinates(s)) ?? 0) + 1);
+    const host = `${coordinates(s)} ${originHost(s.forgeOrigin)}`;
+    byHost.set(host, (byHost.get(host) ?? 0) + 1);
+  }
+  return scope => {
+    if ((byCoordinates.get(coordinates(scope)) ?? 0) < 2) return scope.slug;
+    const host = originHost(scope.forgeOrigin);
+    const hostTwins = byHost.get(`${coordinates(scope)} ${host}`) ?? 0;
+    return `${scope.slug} · ${hostTwins > 1 ? scope.forgeOrigin ?? host : host}`;
+  };
 }
 
 export async function fetchDashboard(period: DashboardPeriod, scope: DashboardScope | null): Promise<Dashboard> {

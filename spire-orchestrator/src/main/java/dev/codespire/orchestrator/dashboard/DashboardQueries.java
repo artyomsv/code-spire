@@ -31,8 +31,10 @@ import java.util.List;
  * so a missing price is never shown as a verified zero.
  *
  * <p>A repository is its registration ({@code repository_id}): two forges can each hold {@code group/app}, and the
- * registry tells them apart by origin. A review or run recorded before registration has no id and is told apart by its
- * coordinates only; it is its own row, never folded into a registered one.
+ * registry tells them apart by origin. A registered subject takes the registry's coordinates, so a review and a run
+ * that stored one repository's path differently (GitLab's `team`/`sub/app` or `team/sub`/`app`) are one row. A
+ * review or run recorded before registration has no id and keeps its own coordinates; it is its own row, never folded
+ * into a registered one.
  *
  * <p>A review ROUND is one review run of one commit: the slot part of a {@code REVIEW} or {@code RECONCILE} call ref
  * ({@code commit} or {@code commit#runN}) without the {@code @agent} suffix a multi-agent review adds. Days and hours
@@ -84,10 +86,6 @@ public class DashboardQueries {
     public record DayCount(String day, long rounds) {
     }
 
-    /** {@code key} is the forge and its stable author id; {@code author} is only the name to show. */
-    public record AuthorUse(String key, String author, long pullRequests, long rounds) {
-    }
-
     public record PullRequestUse(String reviewId, long prId, String title, String htmlUrl, String status,
                                  String verdict, long rounds, long tokens, long apiMillicents, long listMillicents,
                                  long unpriced, long unlisted, Instant lastAt) {
@@ -96,7 +94,9 @@ public class DashboardQueries {
     /** Every charge with its repository, payer label, seat flag and round. Bound: from, to, then the scope's three. */
     private static final String CHARGES = """
             WITH ch AS (
-              SELECT c.*, s.provider_type, s.workspace, s.slug, s.author, s.author_id, s.pr_id,
+              SELECT c.*, COALESCE(rp.scm_type, s.provider_type) AS provider_type,
+                     COALESCE(rp.workspace, s.workspace) AS workspace, COALESCE(rp.slug, s.slug) AS slug,
+                     s.author, s.author_id, s.pr_id, s.html_url,
                      s.repository_id, rp.forge_origin, h.label AS credential_label,
                      h.erased_at IS NOT NULL AS credential_erased,
                      COALESCE(c.paid_by = 'SUBSCRIPTION' OR h.auth_mode = 'SUBSCRIPTION', FALSE) AS seat,
@@ -108,7 +108,8 @@ public class DashboardQueries {
                 LEFT JOIN harness_credential h ON h.id::text = c.credential_ref
                WHERE c.subject_kind = 'REVIEW' AND c.priced_at >= ? AND c.priced_at < ? %1$s
               UNION ALL
-              SELECT c.*, r.provider_type, r.workspace, r.slug, NULL, NULL, NULL, r.repository_id, rp.forge_origin,
+              SELECT c.*, COALESCE(rp.scm_type, r.provider_type), COALESCE(rp.workspace, r.workspace),
+                     COALESCE(rp.slug, r.slug), NULL, NULL, NULL, NULL, r.repository_id, rp.forge_origin,
                      h.label, h.erased_at IS NOT NULL,
                      COALESCE(c.paid_by = 'SUBSCRIPTION' OR h.auth_mode = 'SUBSCRIPTION', FALSE), NULL
                 FROM llm_charge c
@@ -220,22 +221,6 @@ public class DashboardQueries {
         return query(read, sql, rs -> rs.getLong("rounds"));
     }
 
-    /**
-     * PR authors by the pull requests reviewed in the window, one person per forge, origin and stable author id: two
-     * self-hosted forges can each have an account 42. A row from before ids were recorded falls back to its name.
-     */
-    public List<AuthorUse> authors(Read read, int limit) throws SQLException {
-        String sql = charges(read.window().scope()) + """
-                SELECT provider_type || ':' || COALESCE(forge_origin, '') || ':'
-                           || COALESCE(NULLIF(author_id, ''), 'name:' || author) AS person,
-                       MAX(author) AS author, COUNT(DISTINCT subject_id) AS prs, COUNT(DISTINCT round) AS rounds
-                  FROM ch WHERE round IS NOT NULL AND author IS NOT NULL AND author <> ''
-                 GROUP BY 1 ORDER BY prs DESC, author LIMIT %d
-                """.formatted(limit);
-        return query(read, sql, rs -> new AuthorUse(rs.getString("person"), rs.getString("author"), rs.getLong("prs"),
-                rs.getLong("rounds")));
-    }
-
     /** Pull requests with charges in the window, latest first. Only asked for with a repository scope. */
     public List<PullRequestUse> pullRequests(Read read, int limit) throws SQLException {
         String sql = charges(read.window().scope()) + """
@@ -256,7 +241,7 @@ public class DashboardQueries {
                 rs.getTimestamp("last_at").toInstant()));
     }
 
-    private static String charges(DashboardScope scope) {
+    static String charges(DashboardScope scope) {
         return CHARGES.formatted(scope.condition("s"), scope.condition("r"));
     }
 
@@ -265,7 +250,7 @@ public class DashboardQueries {
     }
 
     /** Binds the CHARGES parameters: the window, once for reviews and once for runs. */
-    private static <T> List<T> query(Read read, String sql, Row<T> row) throws SQLException {
+    static <T> List<T> query(Read read, String sql, Row<T> row) throws SQLException {
         try (PreparedStatement ps = read.connection().prepareStatement(sql)) {
             int next = bindWindow(ps, 1, read.window());
             bindWindow(ps, next, read.window());

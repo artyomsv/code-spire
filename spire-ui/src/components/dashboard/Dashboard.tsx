@@ -43,7 +43,7 @@ function DashboardBody({ data, picked, onPick }: DashboardBodyProps) {
       </div>
       <aside className="db-side" aria-label="Who and what">
         <PaidWith credentials={data.credentials} />
-        <Authors authors={data.authors} />
+        {data.authors && <Authors authors={data.authors} />}
         <TopFiles files={data.files} showRepository={data.scope === null} />
       </aside>
     </div>

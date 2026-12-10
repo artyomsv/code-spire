@@ -55,13 +55,13 @@ public class DashboardFindingQueries {
 
     public List<FileFindings> files(Read read, int limit) throws SQLException {
         String sql = """
-                SELECT s.repository_id, rp.forge_origin, s.provider_type, s.workspace, s.slug, f.path,
+                SELECT s.repository_id, rp.forge_origin, COALESCE(rp.scm_type, s.provider_type) AS provider_type,
+                       COALESCE(rp.workspace, s.workspace) AS workspace, COALESCE(rp.slug, s.slug) AS slug, f.path,
                        COUNT(*) FILTER (WHERE f.severity IN ('BLOCKER', 'MAJOR')) AS high,
                        COUNT(*) FILTER (WHERE f.severity = 'MINOR') AS minor,
                        COUNT(*) FILTER (WHERE f.severity NOT IN ('BLOCKER', 'MAJOR', 'MINOR')) AS low
                 """ + inWindow(read.window().scope())
-                + " GROUP BY s.repository_id, rp.forge_origin, s.provider_type, s.workspace, s.slug, f.path"
-                + " ORDER BY COUNT(*) DESC, s.workspace, s.slug, f.path LIMIT " + limit;
+                + " GROUP BY 1, 2, 3, 4, 5, 6 ORDER BY COUNT(*) DESC, 4, 5, 6 LIMIT " + limit;
         return query(read, sql, rs -> new FileFindings(rs.getString("repository_id"), rs.getString("forge_origin"),
                 rs.getString("provider_type"), rs.getString("workspace"),
                 rs.getString("slug"), rs.getString("path"), rs.getLong("high"), rs.getLong("minor"),

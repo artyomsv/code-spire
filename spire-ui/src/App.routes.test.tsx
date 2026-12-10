@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router';
+import { MemoryRouter } from 'react-router';
 import App from './App';
 import { queryWrapper } from './test/queryWrapper';
+import { jsonResponse, LocationProbe, SilentSocket } from './test/appHarness';
 import { RETURN_ROUTE_KEY } from './auth';
 import { runPage, runView } from './test/liveRuns';
 import { reviewPage } from './test/reviewPage';
@@ -17,19 +18,6 @@ import type { WorkItemDetail } from './api';
  *
  * It doubles as a smoke test: every route here has to mount its screen without throwing.
  */
-
-/**
- * jsdom has no WebSocket, and App opens three (the reviews change feed plus the attention panel's two
- * feeds). This stub only has to exist and stay quiet — unlike the harnesses in `useReviewChanges` and
- * `AttentionBell`, nothing here pushes a frame, so it deliberately does not grow their fixture APIs.
- */
-class SilentSocket {
-  onmessage: ((ev: { data: string }) => void) | null = null;
-  onclose: (() => void) | null = null;
-  onerror: (() => void) | null = null;
-  constructor(public url: string) {}
-  close() {}
-}
 
 /**
  * Self-labelling fixture (TEST-* throughout) for the one route that needs a real object rather than
@@ -128,13 +116,6 @@ function payloadFor(url: string): unknown {
   return [];
 }
 
-const jsonResponse = (payload: unknown) => ({
-  ok: true,
-  status: 200,
-  json: async () => payload,
-  text: async () => JSON.stringify(payload),
-});
-
 const renderAt = (path: string) =>
   render(
     <MemoryRouter initialEntries={[path]}>
@@ -142,12 +123,6 @@ const renderAt = (path: string) =>
     </MemoryRouter>,
     { wrapper: queryWrapper() },
   );
-
-/** Where the router ended up — for the redirect tests, which must see the query survive. */
-function LocationProbe() {
-  const location = useLocation();
-  return <span data-testid="url">{location.pathname + location.search}</span>;
-}
 
 const renderAtWithProbe = (path: string) =>
   render(

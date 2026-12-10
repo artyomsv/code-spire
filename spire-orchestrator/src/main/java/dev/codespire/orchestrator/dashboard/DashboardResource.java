@@ -2,7 +2,7 @@ package dev.codespire.orchestrator.dashboard;
 
 import dev.codespire.orchestrator.dashboard.DashboardFindingQueries.FileFindings;
 import dev.codespire.orchestrator.dashboard.DashboardFindingQueries.SeverityCount;
-import dev.codespire.orchestrator.dashboard.DashboardQueries.AuthorUse;
+import dev.codespire.orchestrator.dashboard.DashboardAuthorQueries.AuthorUse;
 import dev.codespire.orchestrator.dashboard.DashboardQueries.Bucket;
 import dev.codespire.orchestrator.dashboard.DashboardQueries.CredentialUse;
 import dev.codespire.orchestrator.dashboard.DashboardQueries.DayCount;
@@ -14,9 +14,11 @@ import dev.codespire.orchestrator.dashboard.DashboardQueries.RepositoryUse;
 import dev.codespire.orchestrator.dashboard.DashboardQueries.TokenPoint;
 import dev.codespire.orchestrator.dashboard.DashboardQueries.Totals;
 import dev.codespire.orchestrator.dashboard.DashboardQueries.Window;
+import io.quarkus.security.identity.SecurityIdentity;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.BadRequestException;
+import jakarta.ws.rs.BeanParam;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.NotFoundException;
 import jakarta.ws.rs.Path;
@@ -66,6 +68,7 @@ public class DashboardResource {
     private static final String DEFAULT_PERIOD = "30d";
 
     static final int AUTHOR_LIMIT = 8;
+    private static final String ADMIN = "spire-admin";
     static final int FILE_LIMIT = 6;
     static final int PULL_REQUEST_LIMIT = 50;
 
@@ -81,7 +84,35 @@ public class DashboardResource {
     }
 
     /** The query parameters that pick a repository; all null for the whole deployment. */
-    public record ScopeParams(String repository, String provider, String workspace, String slug) {
+    public static class ScopeParams {
+
+        @QueryParam("repository")
+        String repository;
+
+        @QueryParam("provider")
+        String provider;
+
+        @QueryParam("workspace")
+        String workspace;
+
+        @QueryParam("slug")
+        String slug;
+
+        String repository() {
+            return repository;
+        }
+
+        String provider() {
+            return provider;
+        }
+
+        String workspace() {
+            return workspace;
+        }
+
+        String slug() {
+            return slug;
+        }
     }
 
     /**
@@ -95,6 +126,7 @@ public class DashboardResource {
     public record Calendar(String from, String to, List<DayCount> days) {
     }
 
+    /** {@code authors} is null for a viewer: per-author activity is performance data, an admin's to read (ADR-027). */
     public record Dashboard(Instant asOf, Period period, ScopeView scope, List<RepositoryUse> repositories,
                             Totals totals, Totals previous, List<TokenPoint> tokens, List<ModelUse> models,
                             List<KindUse> kinds, List<Credential> credentials, Calendar calendar,
@@ -111,13 +143,17 @@ public class DashboardResource {
     @Inject
     DashboardFindingQueries findings;
 
+    @Inject
+    DashboardAuthorQueries authorQueries;
+
+    @Inject
+    SecurityIdentity identity;
+
     @GET
-    public Dashboard read(@QueryParam("period") String period, @QueryParam("repository") String repository,
-                          @QueryParam("provider") String provider, @QueryParam("workspace") String workspace,
-                          @QueryParam("slug") String slug) {
+    public Dashboard read(@QueryParam("period") String period, @BeanParam ScopeParams repository) {
         Instant now = Instant.now();
         Period p = period(period, now);
-        DashboardScope scope = scope(new ScopeParams(repository, provider, workspace, slug));
+        DashboardScope scope = scope(repository);
         return snapshot.read(connection -> assemble(connection, p, scope));
     }
 
@@ -130,9 +166,14 @@ public class DashboardResource {
                 queries.tokensOverTime(current, p.bucket()), queries.models(current), queries.kinds(current),
                 queries.credentials(current).stream().map(DashboardResource::credential).toList(),
                 calendar(connection, p.to(), scope), queries.roundsPerReview(current),
-                queries.authors(current, AUTHOR_LIMIT), findings.severities(current),
+                authors(current), findings.severities(current),
                 findings.files(current, FILE_LIMIT),
                 scope.all() ? List.of() : queries.pullRequests(current, PULL_REQUEST_LIMIT));
+    }
+
+    /** The author ranking, for an admin only; a viewer's response carries none (ADR-027, docs/SECURITY.md). */
+    private List<AuthorUse> authors(Read read) throws SQLException {
+        return identity.hasRole(ADMIN) ? authorQueries.authors(read, AUTHOR_LIMIT) : null;
     }
 
     static Period period(String name, Instant now) {

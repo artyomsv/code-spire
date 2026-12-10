@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { roundBuckets } from './components/dashboard/DashboardReviewCards';
 import { level } from './components/dashboard/ReviewCalendar';
 import { bucketStarts } from './components/dashboard/TokenArea';
-import { dashboardKeys, parseScope, repositoryName, sameScope, scopeParam } from './dashboardApi';
+import { dashboardKeys, parseScope, repositoryNamer, sameScope, scopeParam } from './dashboardApi';
 import { changeWord, compactTokens, tokenColor } from './dashboardFormat';
 import { otherNumbers, resetsIn, seatWindows } from './seatWindows';
 
@@ -32,8 +32,10 @@ describe('the repository in the address', () => {
     const one = { repositoryId: 'TEST-1', forgeOrigin: 'https://TEST-a.invalid', providerType: 'gitlab',
       workspace: 'TEST-g', slug: 'TEST-app' };
     const two = { ...one, repositoryId: 'TEST-2', forgeOrigin: 'https://TEST-b.invalid' };
-    expect(repositoryName(one, [one])).toBe('TEST-app');
-    expect(repositoryName(one, [one, two])).toBe('TEST-app · test-a.invalid'); // a host is case-insensitive; URL lowers it
+    expect(repositoryNamer([one])(one)).toBe('TEST-app');
+    expect(repositoryNamer([one, two])(one)).toBe('TEST-app · test-a.invalid'); // a host is case-insensitive; URL lowers it
+    const plain = { ...one, repositoryId: 'TEST-3', forgeOrigin: 'http://TEST-a.invalid' };
+    expect(repositoryNamer([one, plain])(plain)).toBe('TEST-app · http://TEST-a.invalid');
   });
 
   it.each([null, '', 'TEST-WS/TEST-REPO', ':TEST-WS/TEST-REPO', 'github:TEST-REPO', 'github:/TEST-REPO', 'github:TEST-WS/',
