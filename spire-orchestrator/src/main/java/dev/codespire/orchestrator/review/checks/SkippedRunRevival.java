@@ -81,7 +81,7 @@ public class SkippedRunRevival {
 
     /** The skipped head read green on an open pull request: claim the revival, then make it. */
     public void revive(ChecksWait skipped) {
-        rechecks.claimRevival(skipped);
+        if (!rechecks.claimRevival(skipped)) return;
         resume(skipped.at(Stage.REVIVING));
     }
 
@@ -105,6 +105,7 @@ public class SkippedRunRevival {
         ReviewIds.Parsed review = ReviewIds.parse(reviewId);
         gate.begin(new FetchDiff(reviewId, review.repo(), review.prId(), reviving.head(), credential,
                 reviving.untrusted()), run);
+        if (!run.waits()) rechecks.finishRevival(reviving);
         projection.appendEvent(reviewId, "integration", "ChecksPassedAfterSkip",
                 "checks passed on " + reviving.head() + " after a re-run; round " + run.round() + " starts");
         LOG.infof("review %s: the checks on %s passed after a skip; round %d reviews it", reviewId, reviving.head(),
