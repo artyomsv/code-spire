@@ -108,9 +108,7 @@ final class ReviewPostSettings {
         } else if (noLongerBlocking > 1) {
             line += "; " + noLongerBlocking + " open findings below Major do not";
         }
-        return line + ".
-
-";
+        return line + ".\n\n";
     }
 
     /**

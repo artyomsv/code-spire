@@ -33,7 +33,7 @@ describe('Only Major and above block from round', () => {
   it('shows the stored round and offers Never and rounds 2 to 6', () => {
     render(<RepositorySwitches fields={fields(3)} onChange={vi.fn()} />);
 
-    const select = screen.getByLabelText(LABEL) as HTMLSelectElement;
+    const select = screen.getByRole("combobox", { name: LABEL }) as HTMLSelectElement;
     expect(select.selectedOptions[0].textContent).toBe('Round 3');
     expect(Array.from(select.options).map(option => option.textContent))
       .toEqual(['Never', 'Round 2', 'Round 3', 'Round 4', 'Round 5', 'Round 6']);
@@ -44,14 +44,14 @@ describe('Only Major and above block from round', () => {
   it('shows round 3 for a repository from an older server, which sends no field', () => {
     render(<RepositorySwitches fields={fields(undefined)} onChange={vi.fn()} />);
 
-    expect((screen.getByLabelText(LABEL) as HTMLSelectElement).selectedOptions[0].textContent).toBe('Round 3');
+    expect((screen.getByRole("combobox", { name: LABEL }) as HTMLSelectElement).selectedOptions[0].textContent).toBe('Round 3');
   });
 
   it('sends the chosen round as a number', () => {
     const onChange = vi.fn();
     render(<RepositorySwitches fields={fields(3)} onChange={onChange} />);
 
-    fireEvent.change(screen.getByLabelText(LABEL), { target: { value: '0' } });
+    fireEvent.change(screen.getByRole("combobox", { name: LABEL }), { target: { value: '0' } });
 
     expect(onChange).toHaveBeenCalledWith({ majorBlocksFromRound: 0 });
   });
@@ -60,7 +60,7 @@ describe('Only Major and above block from round', () => {
     render(<RepositorySettings repository={github} providers={[]} hidden={false} onSaved={vi.fn()} onState={vi.fn()} />,
       { wrapper: queryWrapper() });
 
-    fireEvent.change(screen.getByLabelText(LABEL), { target: { value: '0' } });
+    fireEvent.change(screen.getByRole("combobox", { name: LABEL }), { target: { value: '0' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
     await waitFor(() => expect(api.saveRepository).toHaveBeenCalledWith(
