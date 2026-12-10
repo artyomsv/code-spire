@@ -2,6 +2,7 @@ import { apiCost, seatCost } from '../../costDisplay';
 import { repositoryNamer, type AuthorUse, type CredentialUse, type FileFindings } from '../../dashboardApi';
 import { compactTokens, largest, share } from '../../dashboardFormat';
 import CostText from '../CostText';
+import Tooltip from '../Tooltip';
 import SegmentBar from './SegmentBar';
 
 /**
@@ -44,6 +45,22 @@ export function PaidWith({ credentials }: { credentials: CredentialUse[] }) {
   );
 }
 
+/** One author: the name cut to one line, its full text in a tooltip that focus opens as well as hover. */
+function AuthorRow({ author }: { author: AuthorUse }) {
+  return (
+    <tr>
+      <td className="db-author-cell"><span className="db-author">
+        <span className="db-avatar" aria-hidden="true">{author.author.slice(0, 1).toUpperCase()}</span>
+        <Tooltip label={author.author} className="db-author-tt">
+          <span className="db-author-name" tabIndex={0}>{author.author}</span>
+        </Tooltip>
+      </span></td>
+      <td className="mono">{author.pullRequests}</td>
+      <td className="mono">{(author.rounds / Math.max(1, author.pullRequests)).toFixed(1)}</td>
+    </tr>
+  );
+}
+
 /** The people whose pull requests were reviewed, by pull requests, with how many rounds each needed on average. */
 export function Authors({ authors }: { authors: AuthorUse[] }) {
   return (
@@ -51,15 +68,13 @@ export function Authors({ authors }: { authors: AuthorUse[] }) {
       <h2 className="db-h2">PR authors</h2>
       {authors.length === 0 ? <p className="prov-note">No reviewed pull requests in this period.</p> : (
         <table className="db-mini-table">
-          <thead><tr><th scope="col">Author</th><th scope="col">PRs</th><th scope="col">Rounds per PR</th></tr></thead>
+          <thead><tr><th scope="col">Author</th><th scope="col" className="db-fit">PRs</th>
+            {/* The whole phrase names the header: a screen reader names a cell's column from it, not the tooltip. */}
+            <th scope="col" className="db-fit" aria-label="Rounds per pull request">
+              <Tooltip label="Rounds per pull request"><abbr tabIndex={0}>Rnd/PR</abbr></Tooltip>
+            </th></tr></thead>
           <tbody>
-            {authors.map(a => (
-              <tr key={a.key}>
-                <td><span className="db-avatar" aria-hidden="true">{a.author.slice(0, 1).toUpperCase()}</span>{a.author}</td>
-                <td className="mono">{a.pullRequests}</td>
-                <td className="mono">{(a.rounds / Math.max(1, a.pullRequests)).toFixed(1)}</td>
-              </tr>
-            ))}
+            {authors.map(a => <AuthorRow key={a.key} author={a} />)}
           </tbody>
         </table>
       )}

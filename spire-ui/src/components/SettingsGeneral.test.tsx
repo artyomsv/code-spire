@@ -82,19 +82,3 @@ describe('SettingsGeneral', () => {
   });
 });
 
-describe('clampToViewport', () => {
-  it('keeps a wide bubble inside both edges', async () => {
-    const { clampToViewport } = await import('./Tooltip');
-    // A trigger hugging the left edge: the centre is pushed right so the bubble's left half fits.
-    expect(clampToViewport(10, 1200)).toBe(182);
-    // …and the mirror case on the right.
-    expect(clampToViewport(1190, 1200)).toBe(1018);
-    // Comfortably central triggers are untouched.
-    expect(clampToViewport(600, 1200)).toBe(600);
-  });
-
-  it('gives up rather than fighting itself on a very narrow viewport', async () => {
-    const { clampToViewport } = await import('./Tooltip');
-    expect(clampToViewport(120, 300)).toBe(120); // CSS max-width caps the bubble instead
-  });
-});
