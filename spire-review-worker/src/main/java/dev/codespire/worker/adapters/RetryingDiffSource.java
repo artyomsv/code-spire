@@ -98,6 +98,11 @@ public class RetryingDiffSource implements DiffSource {
     }
 
     @Override
+    public java.util.Optional<Boolean> isAncestor(RepoRef repo, String ancestor, String head) {
+        return withRetry("isAncestor", () -> delegate.isAncestor(repo, ancestor, head));
+    }
+
+    @Override
     public String fetchTextFileOnBranch(RepoRef repo, String branch, String path) {
         return withRetry("fetchTextFileOnBranch", () -> delegate.fetchTextFileOnBranch(repo, branch, path));
     }

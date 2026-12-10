@@ -20,6 +20,7 @@ import java.nio.charset.StandardCharsets;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * GitHub read adapter (SCM-MAPPING §2/§3). {@code workspace}=owner, {@code slug}=repo,
@@ -101,6 +102,24 @@ public class GitHubDiffSource implements DiffSource, IdentitySource {
     @Override
     public String fetchCompareDiff(RepoRef repo, String base, String head) {
         return client.getDiff("/repos/" + repo.full() + "/compare/" + base + "..." + head);
+    }
+
+    /**
+     * {@code GET /repos/{owner}/{repo}/compare/{ancestor}...{head}} as JSON: {@code ancestor} is an ancestor when it is
+     * the merge base. A 404 (a commit the forge no longer has) is not an ancestor.
+     */
+    @Override
+    public Optional<Boolean> isAncestor(RepoRef repo, String ancestor, String head) {
+        try {
+            JsonNode compare = client.getJson("/repos/" + repo.full() + "/compare/" + ancestor + "..." + head
+                    + "?per_page=1");
+            return Optional.of(ancestor.equalsIgnoreCase(compare.path("merge_base_commit").path("sha").asText("")));
+        } catch (GitHubApiException e) {
+            if (e.isNotFound()) {
+                return Optional.of(false);
+            }
+            throw e;
+        }
     }
 
     /**

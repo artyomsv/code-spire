@@ -9,6 +9,7 @@ import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.contract.scm.ScanningAlert;
 
 import java.util.List;
+import java.util.Optional;
 
 /** SCM read adapter. Diffs are fetched on demand and never persisted (ADR-011). */
 public interface DiffSource {
@@ -51,6 +52,16 @@ public interface DiffSource {
      */
     default String fetchCompareDiff(RepoRef repo, String base, String head) {
         return null;
+    }
+
+    /**
+     * Whether {@code ancestor} is an ancestor of {@code head} (round-aware re-review, spec §2): a force push or a
+     * rebase leaves the last reviewed head outside the branch's history, and a compare from it then reads as a delta
+     * that is not one. Empty means this provider cannot say; a commit that is not found is {@code Optional.of(false)},
+     * never an exception. Other API errors may throw.
+     */
+    default Optional<Boolean> isAncestor(RepoRef repo, String ancestor, String head) {
+        return Optional.empty();
     }
 
     /**

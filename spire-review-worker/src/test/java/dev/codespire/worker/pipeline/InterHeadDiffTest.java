@@ -7,6 +7,7 @@ import dev.codespire.contract.scm.PullRequest;
 import dev.codespire.contract.scm.RepoRef;
 import org.junit.jupiter.api.Test;
 
+import java.util.Optional;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -21,8 +22,26 @@ class InterHeadDiffTest {
     private static final ReconcileSteps.ReviewAt AT = new ReconcileSteps.ReviewAt(new RepoRef("TEST-WS", "TEST-REPO"),
             7L, HEAD);
 
+    private static final String COMPARE = """
+            diff --git a/src/A.java b/src/A.java
+            --- a/src/A.java
+            +++ b/src/A.java
+            @@ -1,1 +1,2 @@
+             one
+            +two
+            """;
+
     private static DiffSource comparing(Supplier<String> compare) {
+        return comparing(compare, Optional::empty);
+    }
+
+    private static DiffSource comparing(Supplier<String> compare, Supplier<Optional<Boolean>> ancestry) {
         return new DiffSource() {
+            @Override
+            public Optional<Boolean> isAncestor(RepoRef repo, String ancestor, String head) {
+                return ancestry.get();
+            }
+
             @Override
             public ScmType type() {
                 return ScmType.GITHUB;
@@ -92,5 +111,32 @@ class InterHeadDiffTest {
                 """), AT, PRIOR);
         InterHeadDiff.Changed lines = assertInstanceOf(InterHeadDiff.Changed.class, changed);
         assertEquals(java.util.Set.of(2), lines.newLines().get("src/A.java"));
+    }
+
+    /** A force push or a rebase: the compare would read as a delta and is not one (spec §2). */
+    @Test
+    void aRewrittenHistoryIsUnreachable() {
+        InterHeadDiff diff = InterHeadDiff.fetch(comparing(() -> fail("no compare of a rewritten history"),
+                () -> Optional.of(false)), AT, PRIOR);
+        assertEquals(new InterHeadDiff.Unreachable(PRIOR), diff);
+    }
+
+    @Test
+    void anAncestorIsCompared() {
+        assertInstanceOf(InterHeadDiff.Changed.class,
+                InterHeadDiff.fetch(comparing(() -> COMPARE, () -> Optional.of(true)), AT, PRIOR));
+    }
+
+    @Test
+    void anUnknownAncestryStillCompares() {
+        assertInstanceOf(InterHeadDiff.Changed.class,
+                InterHeadDiff.fetch(comparing(() -> COMPARE, Optional::empty), AT, PRIOR));
+    }
+
+    @Test
+    void aFailedAncestryReadStillCompares() {
+        assertInstanceOf(InterHeadDiff.Changed.class, InterHeadDiff.fetch(comparing(() -> COMPARE, () -> {
+            throw new IllegalStateException("TEST ancestry read failed");
+        }), AT, PRIOR));
     }
 }

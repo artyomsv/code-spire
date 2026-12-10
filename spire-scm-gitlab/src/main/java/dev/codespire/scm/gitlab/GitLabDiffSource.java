@@ -16,6 +16,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * GitLab read adapter (SCM-MAPPING §2/§3). A merge request is addressed by its
@@ -100,12 +101,29 @@ public class GitLabDiffSource implements DiffSource, IdentitySource {
     }
 
     /**
+     * {@code GET /projects/{id}/repository/merge_base?refs[]={ancestor}&refs[]={head}}: {@code ancestor} is an ancestor
+     * when it is the merge base. A 404 or 400 (a commit GitLab cannot find) is not an ancestor.
+     */
+    @Override
+    public Optional<Boolean> isAncestor(RepoRef repo, String ancestor, String head) {
+        try {
+            JsonNode base = client.getJson("/projects/" + encodedProject(repo) + "/repository/merge_base?refs%5B%5D="
+                    + ancestor + "&refs%5B%5D=" + head);
+            return Optional.of(ancestor.equalsIgnoreCase(base.path("id").asText("")));
+        } catch (GitLabApiException e) {
+            if (e.status() == 404 || e.status() == 400) {
+                return Optional.of(false);
+            }
+            throw e;
+        }
+    }
+
+    /**
      * The reconciliation lens (prior head -> new head). GitLab's compare endpoint
      * returns per-file {@code diffs[]} the same header-less shape as {@code /changes},
      * so each entry is wrapped with a minimal {@code ---}/{@code +++} pair rather than
      * the full {@code diff --git} header — enough for the shared parser's hunk reader.
      */
-    @Override
     /**
      * Compare's {@code diffs[]} carries the same header-less fragments as the MR's {@code changes[]},
      * so it needs the same {@code diff --git} header re-attached — {@link #synthesizeUnifiedDiff} is
@@ -115,6 +133,7 @@ public class GitLabDiffSource implements DiffSource, IdentitySource {
      * empty change set — which downgraded every STILL_OPEN verdict to UNCHANGED on GitLab alone, so an
      * author who partly fixed a finding was never told what remained.
      */
+    @Override
     public String fetchCompareDiff(RepoRef repo, String base, String head) {
         String path = "/projects/" + encodedProject(repo) + "/repository/compare?from=" + base + "&to=" + head;
         JsonNode compare = client.getJson(path);

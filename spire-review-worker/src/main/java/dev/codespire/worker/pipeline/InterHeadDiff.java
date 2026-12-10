@@ -68,6 +68,9 @@ sealed interface InterHeadDiff {
         if (Commits.matches(priorHead, at.commit())) {
             return new SameHead(priorHead);
         }
+        if (rewritten(source, at, priorHead)) {
+            return new Unreachable(priorHead);
+        }
         String compare;
         try {
             compare = source.fetchCompareDiff(at.repo(), priorHead, at.commit());
@@ -83,5 +86,19 @@ sealed interface InterHeadDiff {
             return new SameHead(priorHead);
         }
         return new Changed(priorHead, DeltaLines.changedNewLines(UnifiedDiffParser.parse(compare)));
+    }
+
+    /**
+     * True only when the forge says the prior head is not an ancestor (a force push or a rebase): a compare would read
+     * as a delta and is not one. A forge that cannot say, or a failed read, goes on to the compare as before.
+     */
+    private static boolean rewritten(DiffSource source, ReconcileSteps.ReviewAt at, String priorHead) {
+        try {
+            return source.isAncestor(at.repo(), priorHead, at.commit()).map(ancestor -> !ancestor).orElse(false);
+        } catch (RuntimeException e) {
+            LOG.infof("ancestry of %s in %s unavailable (%s): comparing anyway", priorHead, at.commit(),
+                    e.getMessage());
+            return false;
+        }
     }
 }
