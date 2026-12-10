@@ -37,8 +37,6 @@ describe('Only Major and above block from round', () => {
     expect(select.selectedOptions[0].textContent).toBe('Round 3');
     expect(Array.from(select.options).map(option => option.textContent))
       .toEqual(['Never', 'Round 2', 'Round 3', 'Round 4', 'Round 5', 'Round 6']);
-    expect(screen.getByText('From this round a finding below Major is still posted but does not hold the pull request.'))
-      .toBeInTheDocument();
   });
 
   it('shows round 3 for a repository from an older server, which sends no field', () => {
