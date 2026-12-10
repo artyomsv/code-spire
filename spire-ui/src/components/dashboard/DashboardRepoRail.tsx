@@ -18,6 +18,8 @@ export default function DashboardRepoRail({ repositories, scope, onPick }: Dashb
   const total = repositories.reduce((sum, r) => sum + r.tokens, 0);
   const shown = repositories.slice(0, SHOWN);
   const top = shown.slice(0, 4);
+  // A repository picked from the table can rank below the ones listed; its use is still in the full list.
+  const pickedBelow = scope ? repositories.find(r => sameScope(scope, r)) : undefined;
   return (
     <nav className="card db-rail" aria-label="Repositories">
       <div className="db-label db-rail-title">Share of tokens</div>
@@ -51,7 +53,7 @@ export default function DashboardRepoRail({ repositories, scope, onPick }: Dashb
       {scope && !shown.some(r => sameScope(scope, r)) && (
         <button type="button" className="db-rail-item active" aria-pressed="true" onClick={() => onPick(scope)}>
           <span className="db-rail-name">{scope.slug}</span>
-          <span className="mono prov-sub">no tokens</span>
+          <span className="mono prov-sub">{pickedBelow ? percent(share(pickedBelow.tokens, total)) : 'no tokens'}</span>
         </button>
       )}
       {repositories.length === 0 && <p className="prov-note">No repository used tokens in this period.</p>}

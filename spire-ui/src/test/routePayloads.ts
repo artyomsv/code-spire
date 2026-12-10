@@ -40,7 +40,7 @@ export const emptyCatalog = {
   rows: [],
 };
 
-const noTotals = { reviews: 0, rounds: 0, tokens: 0, apiMillicents: 0, listMillicents: 0, seatCalls: 0, apiCalls: 0, unpricedApiCalls: 0 };
+const noTotals = { reviews: 0, rounds: 0, tokens: 0, apiMillicents: 0, listMillicents: 0, seatCalls: 0, apiCalls: 0, unpricedApiCalls: 0, unlistedSeatCalls: 0 };
 
 /** The dashboard read with nothing in the period: an OBJECT, so the list fallback must not answer it. */
 export const emptyDashboard = {

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useClockTick } from '../../hooks/useClockTick';
 import { formatCost } from '../../money';
 import { otherNumbers, resetsIn, seatWindows } from '../../seatWindows';
 import type { UsageCap, UsageSeat, UsageView } from '../../usageApi';
@@ -7,6 +8,7 @@ import Tooltip from '../Tooltip';
 import Gauge from './Gauge';
 
 const at = (value: string | number | Date): string => new Date(value).toLocaleString();
+const clock = (value: Date): string => value.toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
 const plural = (n: number, singular: string): string => `${n} ${singular}${n === 1 ? '' : 's'}`;
 
 /** "24 h", "7 d", "90 min": a rolling window in the largest whole unit. */
@@ -86,9 +88,14 @@ function OtherValues({ seat }: { seat: UsageSeat }) {
   );
 }
 
-/** One card per reported window of a seat; a seat that reported nothing still gets one card that says so. */
+/**
+ * One card per reported window of a seat; a seat that reported nothing still gets one card that says so. A window shows
+ * its reset as a countdown and as a time, and when the vendor reported it, so an old reading looks old. The countdown
+ * re-renders each minute (presentation only; nothing is read again).
+ */
 function SeatCards({ seat }: { seat: UsageSeat }) {
   const windows = seatWindows(seat.usage);
+  useClockTick(windows.length > 0);
   if (windows.length === 0) {
     return (
       <LimitCard label="Seat" fraction={null} color="var(--series-7)">
@@ -104,7 +111,8 @@ function SeatCards({ seat }: { seat: UsageSeat }) {
       {windows.map((w, i) => (
         <LimitCard key={w.name} label={`Seat · ${w.label}`} fraction={w.usedPercent / 100} color="var(--series-7)">
           <span className="db-limit-value" title={seat.harness}>{seat.label}</span>
-          <span className="prov-sub">{w.resetsAt ? `resets ${resetsIn(w.resetsAt)}` : 'reset not reported'}</span>
+          <span className="prov-sub">{w.resetsAt ? `resets ${resetsIn(w.resetsAt)} · ${clock(w.resetsAt)}` : 'reset not reported'}</span>
+          {seat.usage && <span className="prov-sub">reported {at(seat.usage.observedAt)}</span>}
           <SeatState seat={seat} />
           {i === 0 && <OtherValues seat={seat} />}
         </LimitCard>

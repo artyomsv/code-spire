@@ -30,27 +30,28 @@ const usage = (over: Partial<UsageView> = {}): UsageView => ({
 
 const totals = (over: Partial<DashboardTotals> = {}): DashboardTotals => ({
   reviews: 0, rounds: 0, tokens: 0, apiMillicents: 0, listMillicents: 0, seatCalls: 0, apiCalls: 0, unpricedApiCalls: 0,
-  ...over,
+  unlistedSeatCalls: 0, ...over,
 });
 
 const REPO = { providerType: 'github', workspace: 'TEST-WS', slug: 'TEST-REPO' };
+const PRICED = { apiMillicents: 0, listMillicents: 0, unpriced: 0, unlisted: 0 };
 
 const view = (over: Partial<DashboardView> = {}): DashboardView => ({
   asOf: '1970-01-01T00:00:00Z',
   period: { name: '30d', from: '1970-01-01T00:00:00Z', to: '1970-01-31T00:00:00Z', bucket: 'DAY' },
   scope: null,
-  repositories: [{ ...REPO, reviews: 1, rounds: 2, tokens: 1, apiMillicents: 0, listMillicents: 0 }],
+  repositories: [{ ...REPO, ...PRICED, reviews: 1, rounds: 2, tokens: 1 }],
   totals: totals({ reviews: 1, rounds: 2, tokens: 1 }),
   previous: totals(),
   tokens: [{ at: '1970-01-01T00:00:00Z', tokenType: 'INPUT', tokens: 1 }],
-  models: [{ model: 'TEST-MODEL', calls: 1, tokens: 1, apiMillicents: 0, listMillicents: 0 }],
+  models: [{ ...PRICED, model: 'TEST-MODEL', calls: 1, tokens: 1 }],
   kinds: [{ kind: 'REVIEW', tokenType: 'INPUT', tokens: 1 }],
-  credentials: [{ label: 'TEST-seat-1', kind: 'seat', calls: 1, tokens: 1, apiMillicents: 0, listMillicents: 1 }],
+  credentials: [{ ...PRICED, label: 'TEST-seat-1', kind: 'seat', calls: 1, tokens: 1, listMillicents: 1 }],
   calendar: { from: '1970-01-01', to: '1970-01-31', days: [{ day: '1970-01-01', rounds: 2 }] },
   roundsPerReview: [2],
-  authors: [{ author: 'TEST-author', pullRequests: 1, rounds: 2 }],
-  severities: [{ severity: 'BLOCKER', raised: 1, resolved: 1, dismissed: 0 }],
-  files: [{ path: 'TEST/a.ts', blockerOrMajor: 1, minor: 0, infoOrNit: 0 }],
+  authors: [{ key: 'github:TEST-1', author: 'TEST-author', pullRequests: 1, rounds: 2 }],
+  severities: [{ severity: 'BLOCKER', raised: 1, resolved: 1, dismissed: 0, superseded: 0, open: 0 }],
+  files: [{ ...REPO, path: 'TEST/a.ts', blockerOrMajor: 1, minor: 0, infoOrNit: 0 }],
   pullRequests: [],
   ...over,
 });
@@ -154,13 +155,29 @@ it('lists repositories for the whole deployment and pull requests for one', asyn
   const first = show();
   expect(await screen.findByRole('heading', { name: 'Repositories' })).toBeInTheDocument();
   first.unmount();
-  serveDashboard(view({ scope: REPO, pullRequests: [{ reviewId: 'TEST-review', prId: 1, title: 'TEST-title',
-    htmlUrl: null, status: 'completed', verdict: 'APPROVE', rounds: 2, tokens: 1, apiMillicents: 0, listMillicents: 0,
-    lastAt: '1970-01-01T00:00:00Z' }] }));
+  serveDashboard(view({ scope: REPO, pullRequests: [{ ...PRICED, reviewId: 'TEST-review', prId: 1, title: 'TEST-title',
+    htmlUrl: null, status: 'completed', verdict: 'APPROVE', rounds: 2, tokens: 1, lastAt: '1970-01-01T00:00:00Z' }] }));
   show('/?repo=github:TEST-WS/TEST-REPO');
   expect(await screen.findByRole('heading', { name: 'Pull requests in TEST-WS/TEST-REPO' })).toBeInTheDocument();
   expect(screen.getByRole('link', { name: '#1' })).toHaveAttribute('href', '/r/TEST-WS/TEST-REPO/1');
   expect(screen.getByText('Approve')).toBeInTheDocument();
+});
+
+it('shows a spend whose calls came back unpriced as unknown, never as $0', async () => {
+  serveDashboard(view({ totals: totals({ reviews: 1, apiCalls: 1, unpricedApiCalls: 1 }) }));
+  show();
+  const tile = (await screen.findByText('API spend')).closest('.db-tile');
+  expect(tile).toHaveTextContent('—');
+  expect(tile).not.toHaveTextContent('$0.000');
+});
+
+it('links a pull request in a GitLab subgroup with each part encoded', async () => {
+  const nested = { providerType: 'gitlab', workspace: 'TEST-group', slug: 'TEST-sub/TEST-app' };
+  serveDashboard(view({ scope: nested, pullRequests: [{ ...PRICED, reviewId: 'TEST-review', prId: 1, title: null,
+    htmlUrl: null, status: 'completed', verdict: null, rounds: 1, tokens: 1, lastAt: '1970-01-01T00:00:00Z' }] }));
+  show('/?repo=gitlab:TEST-group/TEST-sub%252FTEST-app');
+  expect(await screen.findByRole('link', { name: '#1' })).toHaveAttribute('href', '/r/TEST-group/TEST-sub%2FTEST-app/1');
+  expect(dashboardApi.fetchDashboard).toHaveBeenCalledWith('30d', nested);
 });
 
 it('says why a period has nothing rather than drawing empty charts', async () => {

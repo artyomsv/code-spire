@@ -1,8 +1,9 @@
 import { Link } from 'react-router';
-import type { DashboardScope, PullRequestUse, RepositoryUse } from '../../dashboardApi';
+import { apiCost, seatCost } from '../../costDisplay';
+import type { DashboardScope, Money as MoneyUse, PullRequestUse, RepositoryUse } from '../../dashboardApi';
 import { scopeParam } from '../../dashboardApi';
 import { compactTokens } from '../../dashboardFormat';
-import { formatCost } from '../../money';
+import CostText from '../CostText';
 
 const VERDICT: Record<string, { label: string; tone: string }> = {
   APPROVE: { label: 'Approve', tone: 'chip ok' },
@@ -10,15 +11,20 @@ const VERDICT: Record<string, { label: string; tone: string }> = {
   COMMENT: { label: 'Comment', tone: 'chip' },
 };
 
-/** Spent money plain, a seat's API price in blue beside it; a dash when there is neither. */
-function Money({ api, list }: { api: number; list: number }) {
+/** Spent money, then a seat's API price in blue beside it; an unpriced call makes either unknown or partial. */
+function Money({ use }: { use: MoneyUse }) {
+  const hasSeat = use.listMillicents > 0 || use.unlisted > 0;
   return (
     <>
-      <span>{formatCost(api)}</span>
-      {list > 0 && <span className="cost cost-seat" title="API price of seat tokens; not spent"> · {formatCost(list)}</span>}
+      <CostText cost={apiCost(use.apiMillicents, use.unpriced)} />
+      {hasSeat && <> · <CostText cost={seatCost(use.listMillicents, use.unlisted)} /></>}
     </>
   );
 }
+
+/** A review page's address, each part encoded: a GitLab slug may hold `/`. */
+const reviewPath = (scope: DashboardScope, prId: number): string =>
+  `/r/${encodeURIComponent(scope.workspace)}/${encodeURIComponent(scope.slug)}/${prId}`;
 
 function RepositoryTable({ repositories, onPick }: { repositories: RepositoryUse[]; onPick: (r: DashboardScope) => void }) {
   const most = Math.max(1, ...repositories.map(r => r.tokens));
@@ -38,7 +44,7 @@ function RepositoryTable({ repositories, onPick }: { repositories: RepositoryUse
               <span className="db-rail-bar"><span style={{ width: `${(r.tokens / most) * 100}%` }} /></span>
               <span className="mono">{compactTokens(r.tokens)}</span>
             </td>
-            <td className="mono nowrap"><Money api={r.apiMillicents} list={r.listMillicents} /></td>
+            <td className="mono nowrap"><Money use={r} /></td>
           </tr>
         ))}
       </tbody>
@@ -59,7 +65,7 @@ function PullRequestTable({ scope, pullRequests }: { scope: DashboardScope; pull
           return (
             <tr key={p.reviewId}>
               <td className="db-pr-title">
-                <Link to={`/r/${scope.workspace}/${scope.slug}/${p.prId}`}>#{p.prId}</Link> {p.title}
+                <Link to={reviewPath(scope, p.prId)}>#{p.prId}</Link> {p.title}
               </td>
               <td><span className="db-dots" role="img" aria-label={`${p.rounds} rounds`}>
                 {Array.from({ length: Math.min(p.rounds, 8) }, (_, i) => <i key={i} />)}
@@ -67,7 +73,7 @@ function PullRequestTable({ scope, pullRequests }: { scope: DashboardScope; pull
               </span></td>
               <td>{verdict ? <span className={verdict.tone}>{verdict.label}</span> : <span className="prov-sub">{p.status}</span>}</td>
               <td className="mono">{compactTokens(p.tokens)}</td>
-              <td className="mono nowrap"><Money api={p.apiMillicents} list={p.listMillicents} /></td>
+              <td className="mono nowrap"><Money use={p} /></td>
             </tr>
           );
         })}

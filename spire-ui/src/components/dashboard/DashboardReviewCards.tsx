@@ -60,17 +60,20 @@ export function SeverityCard({ severities }: { severities: SeverityCount[] }) {
     <div className="card db-card">
       <h2 className="db-h2">Findings by severity</h2>
       {rows.map(r => {
+        // Each finding is in one stored disposition; open is counted, never derived from the rest.
         const raised = r.count?.raised ?? 0;
         const resolved = r.count?.resolved ?? 0;
         const dismissed = r.count?.dismissed ?? 0;
-        const open = raised - resolved - dismissed;
+        const superseded = r.count?.superseded ?? 0;
+        const open = r.count?.open ?? 0;
         return (
           <div key={r.key} className="db-sev">
             <span className="db-sev-name" style={{ color: r.color }}>{r.label}</span>
-            <SegmentBar thin label={`${r.label}: ${resolved} resolved, ${dismissed} declined, ${open} open`}
+            <SegmentBar thin label={`${r.label}: ${resolved} resolved, ${dismissed} declined, ${superseded} superseded, ${open} open`}
               segments={[
                 { key: 'resolved', value: resolved, color: 'var(--good)', title: `${resolved} resolved` },
                 { key: 'dismissed', value: dismissed, color: 'var(--border-strong)', title: `${dismissed} declined` },
+                { key: 'superseded', value: superseded, color: 'var(--text-3)', title: `${superseded} superseded` },
                 { key: 'open', value: open, color: r.color, title: `${open} open` },
               ]} />
             <span className="mono prov-sub">{raised}</span>
@@ -80,6 +83,7 @@ export function SeverityCard({ severities }: { severities: SeverityCount[] }) {
       <div className="db-legend">
         <span><i style={{ background: 'var(--good)' }} />resolved</span>
         <span><i style={{ background: 'var(--border-strong)' }} />declined</span>
+        <span><i style={{ background: 'var(--text-3)' }} />superseded</span>
         <span>severity colour: still open</span>
       </div>
     </div>

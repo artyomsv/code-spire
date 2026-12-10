@@ -176,8 +176,6 @@ const ROUTES: ReadonlyArray<{ path: string; title: string; nav: string }> = [
   { path: '/reviews', title: 'Reviews', nav: 'Reviews' },
   { path: '/analytics', title: 'Analytics', nav: 'Analytics' },
   { path: '/analytics/me', title: 'My activity', nav: 'My activity' },
-  // Usage became the dashboard; an old bookmark lands on it.
-  { path: '/usage', title: 'Dashboard', nav: 'Dashboard' },
   { path: '/settings/accounts', title: 'Accounts', nav: 'Accounts' },
   { path: '/settings/accounts/people', title: 'Accounts', nav: 'Accounts' },
   { path: '/settings/memory', title: 'Memory', nav: 'Memory' },
@@ -246,7 +244,7 @@ describe('App — routing shell', () => {
       expect(await screen.findByText('TEST-body')).toBeInTheDocument();
     }
     // A moved address renders nothing itself; the screen it moved to mounts after the redirect.
-    if (path === '/approvals' || path === '/usage') await waitFor(() => expect(document.querySelector('main .content')).toBeInTheDocument());
+    if (path === '/approvals') await waitFor(() => expect(document.querySelector('main .content')).toBeInTheDocument());
     expect(document.querySelector('main .content')).toBeInTheDocument();
   });
 
@@ -296,6 +294,24 @@ describe('App — routing shell', () => {
  * through `useEditDeepLink` — a redirect that dropped the query would land on the page and open
  * nothing, which reads as the row having been fixed.
  */
+/**
+ * The start page moved: Reviews lived at `/` and Usage at `/usage` until the dashboard took `/`. Both old
+ * addresses still land where they meant, and the address bar says where they landed. The location is compared whole:
+ * `toHaveTextContent('/')` would match any path.
+ */
+describe('App — the start page\'s old addresses', () => {
+  it.each([
+    ['/usage', '/', 'Dashboard'],
+    ['/?filter=failed&archived=1', '/reviews?filter=failed&archived=1', 'Reviews'],
+    ['/?period=7d', '/?period=7d', 'Dashboard'],
+  ])('sends %s to %s', async (from, to, title) => {
+    renderAtWithProbe(from);
+
+    await waitFor(() => expect(screen.getByTestId('url').textContent).toBe(to));
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(title);
+  });
+});
+
 describe('App — old settings routes redirect', () => {
   it.each([
     ['/settings/providers?edit=TEST-id-1', '/settings/accounts?edit=TEST-id-1', 'Accounts'],

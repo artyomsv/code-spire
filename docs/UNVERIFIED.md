@@ -43,9 +43,9 @@ Built, not live-proven. The Usage page became the dashboard at `/`; Reviews move
 - **The claim:** a review round is one first review or re-review of one commit, the agents of one run counted once.
   **Why nothing catches it:** `DashboardResourceTest` writes the `call_ref` shapes `AgentCallSlots` makes; no live
   multi-agent review was counted. **Evidence:** a live review with two agents, read as one round.
-- **The claim:** the page stays current without a poll. **Why nothing catches it:** it re-reads on the reviews change
-  feed only; no feed carries a factory run's charge or a seat's new limit numbers, which show at the next review notice,
-  Refresh or open. Every review notice re-reads the whole dashboard. **Evidence:** the page left open during several
+- **The claim:** the page stays current without a poll. **Why nothing catches it:** the dashboard listens to the review
+  feed only. The factory run feed (`/api/ws/runs`) sends updated run costs, but the dashboard does not subscribe to it,
+  and no feed carries a seat's new limit numbers; both show at the next review notice, Refresh or open. Every review notice re-reads the whole dashboard. **Evidence:** the page left open during several
   reviews, with its request count read from the browser.
 - **The claim:** the charts read well on a phone and in dark mode. **Why nothing catches it:** no test renders CSS.
   **Evidence:** screenshots at 390 px wide, light and dark.

@@ -1,10 +1,13 @@
+import { apiCost, seatCost } from '../../costDisplay';
 import type { AuthorUse, CredentialUse, FileFindings } from '../../dashboardApi';
 import { compactTokens, share } from '../../dashboardFormat';
-import { formatCost } from '../../money';
+import CostText from '../CostText';
 import SegmentBar from './SegmentBar';
 
+/** A seat call can outlive its pool member's reference (a re-armed run clears it); it is still a seat. */
 function credentialName(c: CredentialUse): string {
-  return c.label ?? 'LLM provider key';
+  if (c.label) return c.label;
+  return c.kind === 'seat' ? 'Seat (no longer named)' : 'LLM provider key';
 }
 
 function credentialKind(c: CredentialUse): string {
@@ -24,15 +27,13 @@ export function PaidWith({ credentials }: { credentials: CredentialUse[] }) {
         <div key={`${c.label}-${c.kind}`} className="db-paid">
           <div className="db-paid-head">
             <span className="db-rail-name">{credentialName(c)}</span>
-            <span className={c.kind === 'seat' ? 'chip ok' : 'chip'}>{credentialKind(c)}</span>
+            <span className={c.kind === 'seat' ? 'db-tag db-tag-seat' : 'db-tag'}>{credentialKind(c)}</span>
           </div>
           <SegmentBar thin label={`${c.calls} of ${calls} calls`} length={share(c.calls, calls)}
             segments={[{ key: 'calls', value: c.calls, color: 'var(--series-1)', title: `${c.calls} calls` }]} />
           <div className="db-paid-foot mono">
             <span>{c.calls} calls · {compactTokens(c.tokens)}</span>
-            {c.kind === 'seat'
-              ? <span className="cost cost-seat" title="API price of the seat's tokens; not spent">{formatCost(c.listMillicents)}</span>
-              : <span>{formatCost(c.apiMillicents)}</span>}
+            <CostText cost={c.kind === 'seat' ? seatCost(c.listMillicents, c.unlisted) : apiCost(c.apiMillicents, c.unpriced)} />
           </div>
         </div>
       ))}
@@ -50,7 +51,7 @@ export function Authors({ authors }: { authors: AuthorUse[] }) {
           <thead><tr><th scope="col">Author</th><th scope="col">PRs</th><th scope="col">Rounds per PR</th></tr></thead>
           <tbody>
             {authors.map(a => (
-              <tr key={a.author}>
+              <tr key={a.key}>
                 <td><span className="db-avatar" aria-hidden="true">{a.author.slice(0, 1).toUpperCase()}</span>{a.author}</td>
                 <td className="mono">{a.pullRequests}</td>
                 <td className="mono">{(a.rounds / Math.max(1, a.pullRequests)).toFixed(1)}</td>
@@ -64,7 +65,13 @@ export function Authors({ authors }: { authors: AuthorUse[] }) {
 }
 
 /** The files the reviewer raised most findings on, each bar split blocker-and-major, minor, info-and-nit. */
-export function TopFiles({ files }: { files: FileFindings[] }) {
+interface TopFilesProps {
+  files: FileFindings[];
+  /** For the whole deployment: the same path in two repositories is two files, so each row names its repository. */
+  showRepository: boolean;
+}
+
+export function TopFiles({ files, showRepository }: TopFilesProps) {
   const most = Math.max(1, ...files.map(f => f.blockerOrMajor + f.minor + f.infoOrNit));
   return (
     <div className="card db-side-card db-side-last">
@@ -73,8 +80,8 @@ export function TopFiles({ files }: { files: FileFindings[] }) {
       {files.map(f => {
         const count = f.blockerOrMajor + f.minor + f.infoOrNit;
         return (
-          <div key={f.path} className="db-file">
-            <div className="db-file-head"><span className="mono db-file-path" title={f.path}>{f.path}</span>
+          <div key={`${f.providerType}:${f.workspace}/${f.slug}/${f.path}`} className="db-file">
+            <div className="db-file-head"><span className="mono db-file-path" title={`${f.workspace}/${f.slug}: ${f.path}`}>{showRepository ? `${f.slug}: ${f.path}` : f.path}</span>
               <span className="mono prov-sub">{count}</span></div>
             <SegmentBar thin length={count / most}
               label={`${f.blockerOrMajor} blocker or major, ${f.minor} minor, ${f.infoOrNit} info or nit`}

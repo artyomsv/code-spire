@@ -3312,3 +3312,20 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
 
   Upgrading: nothing to do. On an API review of this repository at Standard or Thorough, each selected agent adds a
   separate model call, and its findings can trigger the paid verify call when no other finding would have.
+
+- **The dashboard replaces the Usage page (2026-12-10, PR #528).** The start page `/` is now the dashboard, first in the
+  rail; Reviews moved to `/reviews`. `/usage` redirects to `/`, and an old review-list link at `/` that carries
+  `filter`, `q`, `page` or `archived` redirects to `/reviews` with its query. `GET /api/dashboard`
+  (`DashboardResource`) reads one period (24h, 7d, 30d, 90d) for the deployment or one repository in one read-only
+  REPEATABLE READ snapshot (`DashboardSnapshot`): reviews, rounds (the agents of one run count once), tokens by type
+  over time, models, kinds, who paid (by the ledger's payment, so a seat stays a seat after its pool member is gone),
+  rounds per day over 20 weeks, rounds per pull request, PR authors (by forge and stable author id), findings by
+  severity in four dispositions (resolved, declined, superseded, open) and by repository and file, and pull requests.
+  Every charge of the window counts for the whole deployment, one whose review or run row is missing included; money
+  carries its unpriced and unlisted call counts, shown with `apiCost` and `seatCost`. The caps and seat windows
+  stay on `/api/usage`, drawn as gauges. Charts are plain SVG (`components/dashboard/`, WIDGETS.md). The reviews
+  change feed re-reads both reads; nothing polls. The first review found 30 issues, among them a GitLab subgroup
+  scope that lost its boundary in the address, a table that paired the next scope with the last rows, a missing price
+  shown as $0, panels read on separate snapshots, and unlayered shell CSS that beat the dashboard's layered rules.
+
+  Upgrading: no migration. Bookmarks to `/` open the dashboard; review-list bookmarks keep working.

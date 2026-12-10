@@ -7,13 +7,19 @@ import { changeWord, compactTokens, tokenColor } from './dashboardFormat';
 import { otherNumbers, resetsIn, seatWindows } from './seatWindows';
 
 describe('the repository in the address', () => {
-  it('reads a GitLab workspace that holds a slash, and writes it back the same', () => {
-    const scope = parseScope('gitlab:TEST-group/TEST-sub/TEST-app');
-    expect(scope).toEqual({ providerType: 'gitlab', workspace: 'TEST-group/TEST-sub', slug: 'TEST-app' });
-    expect(scopeParam(scope!)).toBe('gitlab:TEST-group/TEST-sub/TEST-app');
+  it('keeps a slash inside a GitLab workspace or slug on its own side of the boundary', () => {
+    for (const scope of [
+      { providerType: 'gitlab', workspace: 'TEST-group', slug: 'TEST-sub/TEST-app' },
+      { providerType: 'gitlab', workspace: 'TEST-group/TEST-sub', slug: 'TEST-app' },
+    ]) {
+      expect(parseScope(scopeParam(scope))).toEqual(scope);
+    }
+    expect(scopeParam({ providerType: 'gitlab', workspace: 'TEST-group', slug: 'TEST-sub/TEST-app' }))
+      .toBe('gitlab:TEST-group/TEST-sub%2FTEST-app');
   });
 
-  it.each([null, '', 'TEST-WS/TEST-REPO', ':TEST-WS/TEST-REPO', 'github:TEST-REPO', 'github:/TEST-REPO', 'github:TEST-WS/'])(
+  it.each([null, '', 'TEST-WS/TEST-REPO', ':TEST-WS/TEST-REPO', 'github:TEST-REPO', 'github:/TEST-REPO', 'github:TEST-WS/',
+    'gitlab:TEST-a/TEST-b/TEST-c', 'github:TEST-WS/%E0%A4%A'])(
     'reads %s as the whole deployment', value => {
       expect(parseScope(value)).toBeNull();
     });
@@ -49,7 +55,9 @@ describe('number words', () => {
 
 describe('chart shapes', () => {
   it('draws one bucket per UTC day, idle days included', () => {
-    expect(bucketStarts('1970-01-01T12:00:00Z', '1970-01-03T00:00:00Z', 'DAY'))
+    // [from, to): a period ending at midnight has no bucket starting at that midnight.
+    expect(bucketStarts('1970-01-01T12:00:00Z', '1970-01-03T00:00:00Z', 'DAY')).toEqual([0, 86_400_000]);
+    expect(bucketStarts('1970-01-01T12:00:00Z', '1970-01-03T00:00:01Z', 'DAY'))
       .toEqual([0, 86_400_000, 2 * 86_400_000]);
   });
 

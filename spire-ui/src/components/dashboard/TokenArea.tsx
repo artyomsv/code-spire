@@ -13,13 +13,13 @@ const H = 200;
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
-/** Every bucket start (UTC) from the period's first bucket to its last, so an idle bucket is drawn as zero. */
+/** Every bucket start (UTC) in the half-open period [from, to), as the server reads it; an idle bucket is drawn as 0. */
 export function bucketStarts(from: string, to: string, bucket: 'HOUR' | 'DAY'): number[] {
   const step = bucket === 'HOUR' ? HOUR : DAY;
   const first = Math.floor(Date.parse(from) / step) * step;
   const last = Date.parse(to);
   const starts: number[] = [];
-  for (let t = first; t <= last; t += step) starts.push(t);
+  for (let t = first; t < last; t += step) starts.push(t);
   return starts;
 }
 

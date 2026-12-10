@@ -1,39 +1,38 @@
 package dev.codespire.orchestrator.dashboard;
 
 import jakarta.enterprise.context.ApplicationScoped;
-import jakarta.inject.Inject;
 
-import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The dashboard's reads: what the charge ledger and the review read model say about one period, for the whole
- * deployment or for one repository.
+ * The dashboard's reads: what the charge ledger and the review read model say about one window, for the whole
+ * deployment or for one repository. Every read runs on the caller's connection, so one response is one snapshot
+ * ({@link DashboardSnapshot}).
  *
- * <p>Money and tokens come from {@code llm_charge}. A charge belongs to a repository through its subject: a review's
- * {@code review_status} row, or a factory run's {@code factory_run} row. Archived reviews are NOT filtered out of the
- * money and token reads, for the reason {@code SpendWindow} gives: spent money is not un-spent by tidying a row away.
- * The finding reads ({@link DashboardFindingQueries}) skip archived reviews, as the analytics page does, because those answer "what the reviewer
- * found on reviews you can still open".
+ * <p>Money and tokens come from {@code llm_charge}, every charge of the window. A charge belongs to a repository
+ * through its subject (a review's {@code review_status} row, a factory run's {@code factory_run} row); a charge whose
+ * subject row is missing still counts for the whole deployment, and only a repository scope leaves it out. Archived
+ * reviews are not filtered out, for the reason {@code SpendWindow} gives: spent money is not un-spent by tidying a row
+ * away. The finding reads ({@link DashboardFindingQueries}) skip archived reviews, as the analytics page does.
  *
  * <p>A seat's charge is told apart by its payment, never by its price: {@code paid_by = 'SUBSCRIPTION'}, or a
  * credential that is a {@code SUBSCRIPTION} pool member (the rule {@code SpendWindow} uses). Its
- * {@code cost_millicents} is an asserted zero and its {@code list_cost_millicents} is the API price, which is shown
- * and never added to spend.
+ * {@code list_cost_millicents} is the API price, shown and never added to spend. Every money figure carries how many
+ * calls it leaves out: API calls with no price ({@code unpriced}) and seat calls with no list price ({@code unlisted}),
+ * so a missing price is never shown as a verified zero.
  *
  * <p>A review ROUND is one review run of one commit: the slot part of a {@code REVIEW} or {@code RECONCILE} call ref
- * ({@code commit} or {@code commit#runN}) without the {@code @agent} suffix a multi-agent review adds, so the agents of
- * one round are one round.
- *
- * <p>Days and hours are UTC.
+ * ({@code commit} or {@code commit#runN}) without the {@code @agent} suffix a multi-agent review adds. Days and hours
+ * are UTC.
  */
 @ApplicationScoped
 public class DashboardQueries {
@@ -51,194 +50,202 @@ public class DashboardQueries {
         }
     }
 
+    /** The half-open time window {@code [from, to)} and the repository a read covers, kept together. */
+    public record Window(Instant from, Instant to, Scope scope) {
+    }
+
+    /** A read: the snapshot's connection and the window it asks about. */
+    public record Read(Connection connection, Window window) {
+    }
+
     public record RepositoryUse(String providerType, String workspace, String slug, long tokens, long reviews,
-                                long rounds, long apiMillicents, long listMillicents) {
+                                long rounds, long apiMillicents, long listMillicents, long unpriced, long unlisted) {
     }
 
     public record Totals(long reviews, long rounds, long tokens, long apiMillicents, long listMillicents,
-                         long seatCalls, long apiCalls, long unpricedApiCalls) {
+                         long seatCalls, long apiCalls, long unpricedApiCalls, long unlistedSeatCalls) {
     }
 
     public record TokenPoint(Instant at, String tokenType, long tokens) {
     }
 
-    public record ModelUse(String model, long tokens, long calls, long apiMillicents, long listMillicents) {
+    public record ModelUse(String model, long tokens, long calls, long apiMillicents, long listMillicents,
+                           long unpriced, long unlisted) {
     }
 
     public record KindUse(String kind, String tokenType, long tokens) {
     }
 
-    /** {@code label} and {@code authMode} are null when the charge named no pool member (an API provider's call). */
-    public record CredentialUse(String label, String authMode, long calls, long tokens, long apiMillicents,
-                                long listMillicents) {
+    /** {@code label} is null when the charge named no pool member; {@code seat} comes from the ledger's payment. */
+    public record CredentialUse(String label, boolean seat, long calls, long tokens, long apiMillicents,
+                                long listMillicents, long unpriced, long unlisted) {
     }
 
     public record DayCount(String day, long rounds) {
     }
 
-    public record AuthorUse(String author, long pullRequests, long rounds) {
+    /** {@code key} is the forge and its stable author id; {@code author} is only the name to show. */
+    public record AuthorUse(String key, String author, long pullRequests, long rounds) {
     }
 
     public record PullRequestUse(String reviewId, long prId, String title, String htmlUrl, String status,
                                  String verdict, long rounds, long tokens, long apiMillicents, long listMillicents,
-                                 Instant lastAt) {
+                                 long unpriced, long unlisted, Instant lastAt) {
     }
 
-    /**
-     * Every charge with its repository, its seat flag and its round. Bound parameters: from, to, then the scope's
-     * three when the scope names a repository.
-     */
+    /** Every charge with its repository, payer label, seat flag and round. Bound: from, to, then the scope's three. */
     private static final String CHARGES = """
             WITH ch AS (
-              SELECT c.*, s.provider_type, s.workspace, s.slug, s.author, s.pr_id,
-                     (c.paid_by = 'SUBSCRIPTION' OR h.auth_mode = 'SUBSCRIPTION') AS seat,
+              SELECT c.*, s.provider_type, s.workspace, s.slug, s.author, s.author_id, s.pr_id,
+                     h.label AS credential_label,
+                     COALESCE(c.paid_by = 'SUBSCRIPTION' OR h.auth_mode = 'SUBSCRIPTION', FALSE) AS seat,
                      CASE WHEN c.kind IN ('REVIEW', 'RECONCILE')
                           THEN c.subject_id || '|' || split_part(split_part(c.call_ref, '|', 2), '@', 1) END AS round
                 FROM llm_charge c
-                JOIN review_status s ON c.subject_kind = 'REVIEW' AND s.review_id = c.subject_id
+                LEFT JOIN review_status s ON s.review_id = c.subject_id
                 LEFT JOIN harness_credential h ON h.id::text = c.credential_ref
-               WHERE c.priced_at >= ? AND c.priced_at < ? %1$s
+               WHERE c.subject_kind = 'REVIEW' AND c.priced_at >= ? AND c.priced_at < ? %1$s
               UNION ALL
-              SELECT c.*, r.provider_type, r.workspace, r.slug, NULL, NULL,
-                     (c.paid_by = 'SUBSCRIPTION' OR h.auth_mode = 'SUBSCRIPTION') AS seat,
-                     NULL AS round
+              SELECT c.*, r.provider_type, r.workspace, r.slug, NULL, NULL, NULL, h.label,
+                     COALESCE(c.paid_by = 'SUBSCRIPTION' OR h.auth_mode = 'SUBSCRIPTION', FALSE), NULL
                 FROM llm_charge c
-                JOIN factory_run r ON c.subject_kind = 'RUN' AND r.run_id = c.subject_id
+                LEFT JOIN factory_run r ON r.run_id = c.subject_id
                 LEFT JOIN harness_credential h ON h.id::text = c.credential_ref
-               WHERE c.priced_at >= ? AND c.priced_at < ? %2$s
+               WHERE c.subject_kind = 'RUN' AND c.priced_at >= ? AND c.priced_at < ? %2$s
             )
             """;
 
     private static final String MONEY = """
-            COALESCE(SUM(cost_millicents) FILTER (WHERE seat IS NOT TRUE), 0)     AS api,
-            COALESCE(SUM(list_cost_millicents) FILTER (WHERE seat IS TRUE), 0)    AS list
+            COALESCE(SUM(cost_millicents) FILTER (WHERE NOT seat), 0)   AS api,
+            COALESCE(SUM(list_cost_millicents) FILTER (WHERE seat), 0)  AS list,
+            COUNT(DISTINCT call_ref) FILTER (WHERE NOT seat AND pricing_mode = 'UNKNOWN') AS unpriced,
+            COUNT(DISTINCT call_ref) FILTER (WHERE seat AND list_cost_millicents IS NULL) AS unlisted
             """;
 
-    @Inject
-    DataSource dataSource;
-
-    /** Every repository's use in the period, most tokens first. Never scoped: it is the list a scope is picked from. */
-    public List<RepositoryUse> repositories(Instant from, Instant to) {
+    /** Every repository's use in the window, most tokens first. Never scoped: it is the list a scope is picked from. */
+    public List<RepositoryUse> repositories(Read read) throws SQLException {
+        Read all = new Read(read.connection(), new Window(read.window().from(), read.window().to(), Scope.ALL));
         String sql = charges(Scope.ALL) + """
                 SELECT provider_type, workspace, slug, COALESCE(SUM(tokens), 0) AS tokens,
                        COUNT(DISTINCT subject_id) FILTER (WHERE round IS NOT NULL) AS reviews,
                        COUNT(DISTINCT round) AS rounds,
                 """ + MONEY + """
-                  FROM ch GROUP BY provider_type, workspace, slug
+                  FROM ch WHERE slug IS NOT NULL GROUP BY provider_type, workspace, slug
                  ORDER BY tokens DESC, workspace, slug
                 """;
-        return query(sql, from, to, Scope.ALL, rs -> new RepositoryUse(rs.getString("provider_type"),
-                rs.getString("workspace"), rs.getString("slug"), rs.getLong("tokens"), rs.getLong("reviews"),
-                rs.getLong("rounds"), rs.getLong("api"), rs.getLong("list")));
+        return query(all, sql, rs -> new RepositoryUse(rs.getString("provider_type"), rs.getString("workspace"),
+                rs.getString("slug"), rs.getLong("tokens"), rs.getLong("reviews"), rs.getLong("rounds"),
+                rs.getLong("api"), rs.getLong("list"), rs.getLong("unpriced"), rs.getLong("unlisted")));
     }
 
-    public Totals totals(Instant from, Instant to, Scope scope) {
-        String sql = charges(scope) + """
+    public Totals totals(Read read) throws SQLException {
+        String sql = charges(read.window().scope()) + """
                 SELECT COUNT(DISTINCT subject_id) FILTER (WHERE round IS NOT NULL) AS reviews,
                        COUNT(DISTINCT round) AS rounds,
                        COALESCE(SUM(tokens), 0) AS tokens,
-                       COUNT(DISTINCT call_ref) FILTER (WHERE seat IS TRUE) AS seat_calls,
-                       COUNT(DISTINCT call_ref) FILTER (WHERE seat IS NOT TRUE) AS api_calls,
-                       COUNT(DISTINCT call_ref) FILTER (WHERE seat IS NOT TRUE AND pricing_mode = 'UNKNOWN')
-                           AS unpriced,
+                       COUNT(DISTINCT call_ref) FILTER (WHERE seat) AS seat_calls,
+                       COUNT(DISTINCT call_ref) FILTER (WHERE NOT seat) AS api_calls,
                 """ + MONEY + " FROM ch";
-        List<Totals> rows = query(sql, from, to, scope, rs -> new Totals(rs.getLong("reviews"), rs.getLong("rounds"),
-                rs.getLong("tokens"), rs.getLong("api"), rs.getLong("list"), rs.getLong("seat_calls"),
-                rs.getLong("api_calls"), rs.getLong("unpriced")));
-        return rows.getFirst();
+        return query(read, sql, rs -> new Totals(rs.getLong("reviews"), rs.getLong("rounds"), rs.getLong("tokens"),
+                rs.getLong("api"), rs.getLong("list"), rs.getLong("seat_calls"), rs.getLong("api_calls"),
+                rs.getLong("unpriced"), rs.getLong("unlisted"))).getFirst();
     }
 
-    public List<TokenPoint> tokensOverTime(Instant from, Instant to, Scope scope, Bucket bucket) {
+    public List<TokenPoint> tokensOverTime(Read read, Bucket bucket) throws SQLException {
         String unit = bucket == Bucket.HOUR ? "hour" : "day";
-        String sql = charges(scope) + """
+        String sql = charges(read.window().scope()) + """
                 SELECT date_trunc('%s', priced_at AT TIME ZONE 'UTC') AS at, token_type, SUM(tokens) AS tokens
                   FROM ch GROUP BY 1, 2 ORDER BY 1, 2
                 """.formatted(unit);
-        return query(sql, from, to, scope, rs -> new TokenPoint(
-                rs.getTimestamp("at").toLocalDateTime().toInstant(ZoneOffset.UTC),
+        // A zone-less UTC value read as a LocalDateTime: through a Timestamp the JVM's zone would move a bucket that
+        // falls in its daylight-saving gap.
+        return query(read, sql, rs -> new TokenPoint(rs.getObject("at", LocalDateTime.class).toInstant(ZoneOffset.UTC),
                 rs.getString("token_type"), rs.getLong("tokens")));
     }
 
-    public List<ModelUse> models(Instant from, Instant to, Scope scope) {
-        String sql = charges(scope) + """
+    public List<ModelUse> models(Read read) throws SQLException {
+        String sql = charges(read.window().scope()) + """
                 SELECT model, COALESCE(SUM(tokens), 0) AS tokens, COUNT(DISTINCT call_ref) AS calls,
                 """ + MONEY + """
                   FROM ch GROUP BY model ORDER BY tokens DESC, model
                 """;
-        return query(sql, from, to, scope, rs -> new ModelUse(rs.getString("model"), rs.getLong("tokens"),
-                rs.getLong("calls"), rs.getLong("api"), rs.getLong("list")));
+        return query(read, sql, rs -> new ModelUse(rs.getString("model"), rs.getLong("tokens"), rs.getLong("calls"),
+                rs.getLong("api"), rs.getLong("list"), rs.getLong("unpriced"), rs.getLong("unlisted")));
     }
 
-    public List<KindUse> kinds(Instant from, Instant to, Scope scope) {
-        String sql = charges(scope) + """
+    public List<KindUse> kinds(Read read) throws SQLException {
+        String sql = charges(read.window().scope()) + """
                 SELECT kind, token_type, COALESCE(SUM(tokens), 0) AS tokens
                   FROM ch GROUP BY kind, token_type ORDER BY kind, token_type
                 """;
-        return query(sql, from, to, scope, rs -> new KindUse(rs.getString("kind"), rs.getString("token_type"),
+        return query(read, sql, rs -> new KindUse(rs.getString("kind"), rs.getString("token_type"),
                 rs.getLong("tokens")));
     }
 
-    /** Who paid. The label is the pool member's own; the stored key and account never leave the database. */
-    public List<CredentialUse> credentials(Instant from, Instant to, Scope scope) {
-        String sql = charges(scope) + """
-                SELECT h.label AS label, h.auth_mode AS auth_mode, COUNT(DISTINCT ch.call_ref) AS calls,
-                       COALESCE(SUM(ch.tokens), 0) AS tokens,
-                       COALESCE(SUM(ch.cost_millicents) FILTER (WHERE ch.seat IS NOT TRUE), 0)  AS api,
-                       COALESCE(SUM(ch.list_cost_millicents) FILTER (WHERE ch.seat IS TRUE), 0) AS list
-                  FROM ch LEFT JOIN harness_credential h ON h.id::text = ch.credential_ref
-                 GROUP BY h.label, h.auth_mode ORDER BY calls DESC, label
+    /** Who paid, by pool member and by how the ledger says the call was paid. The key never leaves the database. */
+    public List<CredentialUse> credentials(Read read) throws SQLException {
+        String sql = charges(read.window().scope()) + """
+                SELECT credential_label AS label, seat, COUNT(DISTINCT call_ref) AS calls,
+                       COALESCE(SUM(tokens), 0) AS tokens,
+                """ + MONEY + """
+                  FROM ch GROUP BY credential_label, seat ORDER BY calls DESC, label
                 """;
-        return query(sql, from, to, scope, rs -> new CredentialUse(rs.getString("label"), rs.getString("auth_mode"),
-                rs.getLong("calls"), rs.getLong("tokens"), rs.getLong("api"), rs.getLong("list")));
+        return query(read, sql, rs -> new CredentialUse(rs.getString("label"), rs.getBoolean("seat"),
+                rs.getLong("calls"), rs.getLong("tokens"), rs.getLong("api"), rs.getLong("list"),
+                rs.getLong("unpriced"), rs.getLong("unlisted")));
     }
 
-    /** Review rounds started per UTC day; days with none are absent. */
-    public List<DayCount> roundsPerDay(Instant from, Instant to, Scope scope) {
-        String sql = charges(scope) + """
+    /** Review rounds by the UTC day of their earliest recorded charge in the window; days with none are absent. */
+    public List<DayCount> roundsPerDay(Read read) throws SQLException {
+        String sql = charges(read.window().scope()) + """
                 SELECT to_char(date_trunc('day', MIN(priced_at) AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS day, round
                   FROM ch WHERE round IS NOT NULL GROUP BY round
                 """;
         String grouped = "SELECT day, COUNT(*) AS rounds FROM (" + sql + ") d GROUP BY day ORDER BY day";
-        return query(grouped, from, to, scope, rs -> new DayCount(rs.getString("day"), rs.getLong("rounds")));
+        return query(read, grouped, rs -> new DayCount(rs.getString("day"), rs.getLong("rounds")));
     }
 
-    /** For each review with a round in the period, how many rounds it had in the period. */
-    public List<Long> roundsPerReview(Instant from, Instant to, Scope scope) {
-        String sql = charges(scope) + """
+    /** For each review with a round in the window, how many rounds it had in the window. */
+    public List<Long> roundsPerReview(Read read) throws SQLException {
+        String sql = charges(read.window().scope()) + """
                 SELECT COUNT(DISTINCT round) AS rounds FROM ch WHERE round IS NOT NULL GROUP BY subject_id
                 """;
-        return query(sql, from, to, scope, rs -> rs.getLong("rounds"));
+        return query(read, sql, rs -> rs.getLong("rounds"));
     }
 
-    /** PR authors by the pull requests reviewed in the period; the author is the name the forge showed. */
-    public List<AuthorUse> authors(Instant from, Instant to, Scope scope, int limit) {
-        String sql = charges(scope) + """
-                SELECT author, COUNT(DISTINCT subject_id) AS prs, COUNT(DISTINCT round) AS rounds
+    /**
+     * PR authors by the pull requests reviewed in the window, one person per forge and stable author id (the analytics
+     * key); a row from before ids were recorded falls back to its name.
+     */
+    public List<AuthorUse> authors(Read read, int limit) throws SQLException {
+        String sql = charges(read.window().scope()) + """
+                SELECT provider_type || ':' || COALESCE(NULLIF(author_id, ''), 'name:' || author) AS person,
+                       MAX(author) AS author, COUNT(DISTINCT subject_id) AS prs, COUNT(DISTINCT round) AS rounds
                   FROM ch WHERE round IS NOT NULL AND author IS NOT NULL AND author <> ''
-                 GROUP BY author ORDER BY prs DESC, author LIMIT %d
+                 GROUP BY 1 ORDER BY prs DESC, author LIMIT %d
                 """.formatted(limit);
-        return query(sql, from, to, scope, rs -> new AuthorUse(rs.getString("author"), rs.getLong("prs"),
+        return query(read, sql, rs -> new AuthorUse(rs.getString("person"), rs.getString("author"), rs.getLong("prs"),
                 rs.getLong("rounds")));
     }
 
-    /** Pull requests with charges in the period, latest first. Only asked for with a repository scope. */
-    public List<PullRequestUse> pullRequests(Instant from, Instant to, Scope scope, int limit) {
-        String sql = charges(scope) + """
-                SELECT ch.subject_id AS review_id, MAX(ch.pr_id) AS pr_id, COUNT(DISTINCT ch.round) AS rounds,
-                       COALESCE(SUM(ch.tokens), 0) AS tokens, MAX(ch.priced_at) AS last_at,
-                       COALESCE(SUM(ch.cost_millicents) FILTER (WHERE ch.seat IS NOT TRUE), 0)  AS api,
-                       COALESCE(SUM(ch.list_cost_millicents) FILTER (WHERE ch.seat IS TRUE), 0) AS list
-                  FROM ch WHERE ch.subject_kind = 'REVIEW' GROUP BY ch.subject_id
+    /** Pull requests with charges in the window, latest first. Only asked for with a repository scope. */
+    public List<PullRequestUse> pullRequests(Read read, int limit) throws SQLException {
+        String sql = charges(read.window().scope()) + """
+                SELECT subject_id AS review_id, MAX(pr_id) AS pr_id, COUNT(DISTINCT round) AS rounds,
+                       COALESCE(SUM(tokens), 0) AS tokens, MAX(priced_at) AS last_at,
+                """ + MONEY + """
+                  FROM ch WHERE subject_kind = 'REVIEW' GROUP BY subject_id
                 """;
         String joined = """
                 SELECT p.*, s.title, s.html_url, s.status, s.posted_verdict FROM (%s) p
                   JOIN review_status s ON s.review_id = p.review_id
                  ORDER BY p.last_at DESC LIMIT %d
                 """.formatted(sql, limit);
-        return query(joined, from, to, scope, rs -> new PullRequestUse(rs.getString("review_id"), rs.getLong("pr_id"),
+        return query(read, joined, rs -> new PullRequestUse(rs.getString("review_id"), rs.getLong("pr_id"),
                 rs.getString("title"), rs.getString("html_url"), rs.getString("status"),
                 rs.getString("posted_verdict"), rs.getLong("rounds"), rs.getLong("tokens"), rs.getLong("api"),
-                rs.getLong("list"), rs.getTimestamp("last_at").toInstant()));
+                rs.getLong("list"), rs.getLong("unpriced"), rs.getLong("unlisted"),
+                rs.getTimestamp("last_at").toInstant()));
     }
 
     private static String charges(Scope scope) {
@@ -251,22 +258,20 @@ public class DashboardQueries {
         T read(ResultSet rs) throws SQLException;
     }
 
-    /** Binds the CHARGES parameters: the period and the scope, once for reviews and once for runs. */
-    private <T> List<T> query(String sql, Instant from, Instant to, Scope scope, Row<T> row) {
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
-            int i = bindPeriod(ps, 1, from, to, scope);
-            bindPeriod(ps, i, from, to, scope);
+    /** Binds the CHARGES parameters: the window, once for reviews and once for runs. */
+    private static <T> List<T> query(Read read, String sql, Row<T> row) throws SQLException {
+        try (PreparedStatement ps = read.connection().prepareStatement(sql)) {
+            int next = bindWindow(ps, 1, read.window());
+            bindWindow(ps, next, read.window());
             return rows(ps, row);
-        } catch (SQLException e) {
-            throw new IllegalStateException("could not read the dashboard", e);
         }
     }
 
-    static int bindPeriod(PreparedStatement ps, int start, Instant from, Instant to, Scope scope)
-            throws SQLException {
+    static int bindWindow(PreparedStatement ps, int start, Window window) throws SQLException {
         int i = start;
-        ps.setTimestamp(i++, Timestamp.from(from));
-        ps.setTimestamp(i++, Timestamp.from(to));
+        ps.setTimestamp(i++, Timestamp.from(window.from()));
+        ps.setTimestamp(i++, Timestamp.from(window.to()));
+        Scope scope = window.scope();
         if (!scope.all()) {
             ps.setString(i++, scope.providerType());
             ps.setString(i++, scope.workspace());

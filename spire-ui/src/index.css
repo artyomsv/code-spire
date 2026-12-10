@@ -2100,7 +2100,6 @@
   .db-h2 { margin: 0; font-size: 14px; font-weight: 600; color: var(--text); }
   .db-card { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
   .db-card-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
-  .db-scroll { overflow-x: auto; }
   .db-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--text-2); }
   .db-legend span { display: inline-flex; align-items: center; gap: 6px; }
 
@@ -2113,6 +2112,11 @@
   .db-state { font-size: 12px; font-weight: 550; }
   .db-state-warn { color: var(--warn); }
   .db-state-crit { color: var(--crit); }
+  .db-tag {
+    flex: none; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border);
+    font-size: 11px; font-weight: 550; color: var(--text-2);
+  }
+  .db-tag-seat { color: var(--blue); border-color: color-mix(in srgb, var(--blue) 35%, transparent); }
   .db-gauge { width: 104px; flex: none; }
   .db-track, .db-arc { fill: none; stroke-width: 11; stroke-linecap: round; }
   .db-track { stroke: var(--hover); }
@@ -2233,7 +2237,7 @@
   @media (max-width: 720px) {
     .db-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
     .db-rail, .db-main, .db-side { grid-column: 1; grid-row: auto; }
-    .db-rail { flex-direction: row; overflow-x: auto; padding: 6px; gap: 6px; }
+    .db-rail { flex-direction: row; padding: 6px; gap: 6px; }
     .db-rail-title, .db-treemap, .db-rail-bar { display: none; }
     .db-rail-item { flex: none; min-height: 40px; justify-content: center; border: 1px solid var(--border); border-radius: 999px; padding: 0 14px; }
     .db-rail-row { gap: 6px; }
@@ -2246,6 +2250,12 @@
   }
 }
 
-/* Outside any layer on purpose: the shell's `.card + .card` margin is unlayered, so a layered reset loses to it and
-   every card after the first in a dashboard grid row sat lower than its neighbour. The grids space the cards. */
+/* Outside any layer on purpose: the shell's `.card` rules are unlayered, so a layered rule loses to them whatever its
+   specificity. Its `.card + .card` margin pushed every card after the first in a grid row lower than its neighbour,
+   and its `overflow: hidden` clipped the two cards that must scroll sideways: the calendar, and on a phone the row of
+   repository chips. */
 .db .card + .card { margin-top: 0; }
+.db .db-scroll { overflow-x: auto; }
+@media (max-width: 720px) {
+  .db .db-rail { overflow-x: auto; }
+}

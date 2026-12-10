@@ -25,7 +25,7 @@ import Runs from './components/Runs';
 import RunDetail from './components/RunDetail';
 import WorkItems from './components/work-items/WorkItems';
 import WorkItemDetail from './components/work-items/WorkItemDetail';
-import Dashboard from './components/dashboard/Dashboard';
+import HomeRoute from './components/dashboard/HomeRoute';
 import { AnalyticsOverview, AnalyticsRepo, MyAnalytics } from './components/Analytics';
 import { SettingsOperators } from './components/SettingsOperators';
 import { SettingsMemory } from './components/SettingsMemory';
@@ -70,8 +70,7 @@ export default function App() {
   // "not settings", which was right while the rail had two sections and silently wrong the moment
   // Analytics arrived: both entries lit up at once.
   const onReviews = location.pathname.startsWith('/reviews') || location.pathname.startsWith('/r/');
-  // '/usage' is the dashboard's old address; it redirects, and its first render already lights the entry it lands on.
-  const onDashboard = location.pathname === '/' || location.pathname === '/usage';
+  const onDashboard = location.pathname === '/';
   const title = titleFor(location.pathname);
   const { me, loading: sessionLoading } = useMe();
   /**
@@ -361,7 +360,7 @@ export default function App() {
         </header>
 
         <Routes>
-          <Route path="/" element={<Dashboard />} />
+          <Route path="/" element={<HomeRoute />} />
           <Route path="/reviews" element={<ReviewsList />} />
           <Route path="/r/:workspace/:slug/:pr" element={<ReviewDetail />} />
           <Route path="/runs" element={<Runs />} />
@@ -371,7 +370,6 @@ export default function App() {
           <Route path="/settings/work-policy" element={<RedirectKeepingQuery to="/settings/profiles" />} />
           <Route path="/work-items" element={<WorkItems />} />
           <Route path="/work-items/:id" element={<WorkItemDetail />} />
-          {/* Usage became the dashboard on 2026-12-10; old bookmarks land on it. */}
           <Route path="/usage" element={<Navigate to="/" replace />} />
           <Route path="/analytics" element={<AnalyticsOverview />} />
           {/* Before the :workspace/:slug route, or "me" would be read as a workspace. */}

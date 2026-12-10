@@ -24,6 +24,8 @@ import java.util.List;
 import java.util.UUID;
 
 import static io.restassured.RestAssured.given;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -46,6 +48,7 @@ class DashboardResourceTest {
     DataSource dataSource;
 
     private final String workspace = "TEST-dash-" + UUID.randomUUID().toString().substring(0, 8);
+    private final String runId = "TEST-dash-run-" + UUID.randomUUID();
     private String seat;
 
     @BeforeEach
@@ -65,11 +68,21 @@ class DashboardResourceTest {
         finding(1, "src/a.ts", "BLOCKER", "RESOLVED");
         finding(1, "src/a.ts", "MINOR", null);
         finding(2, "src/b.ts", "NIT", "ACKNOWLEDGED");
+        finding(2, "src/b.ts", "MAJOR", "SUPERSEDED");
+        // A factory build in the same repository: its tokens and money count, it adds no review round, and its
+        // second call came back with no price.
+        run();
+        runCharge("run:" + runId + ":agent:1", "METERED", 100L);
+        runCharge("run:" + runId + ":agent:2", "UNKNOWN", null);
+        // Every charge on one known day, so the calendar measures rounds and not the clock crossing midnight.
+        exec("UPDATE llm_charge SET priced_at = date_trunc('day', now()) - interval '1 day' + interval '12 hours'"
+                + " WHERE subject_id LIKE 'review::" + workspace + "/%' OR subject_id = '" + runId + "'");
     }
 
     @AfterEach
     void clean() {
-        exec("DELETE FROM llm_charge WHERE subject_id LIKE 'review::" + workspace + "/%'");
+        exec("DELETE FROM llm_charge WHERE subject_id LIKE 'review::" + workspace + "/%' OR subject_id = '" + runId + "'");
+        exec("DELETE FROM factory_run WHERE run_id = '" + runId + "'");
         exec("DELETE FROM review_finding WHERE review_id LIKE 'review::" + workspace + "/%'");
         exec("DELETE FROM review_status WHERE workspace = '" + workspace + "'");
         exec("DELETE FROM harness_credential WHERE id = '" + seat + "'");
@@ -82,8 +95,9 @@ class DashboardResourceTest {
 
         assertEquals(2, body.getInt("totals.reviews"));
         assertEquals(3, body.getInt("totals.rounds"), "a re-review is a round; two agents of one run are one");
-        assertEquals(6_500, body.getLong("totals.tokens"));
-        assertEquals(1_500, body.getLong("totals.apiMillicents"), "only the API calls are spend");
+        assertEquals(6_610, body.getLong("totals.tokens"), "the factory run's tokens count");
+        assertEquals(1_600, body.getLong("totals.apiMillicents"), "only the API calls are spend, the run's included");
+        assertEquals(1, body.getInt("totals.unpricedApiCalls"), "a call with no price is counted, never a zero");
         assertEquals(12, body.getLong("totals.listMillicents"), "a seat's API price is kept apart");
         assertEquals(2, body.getInt("totals.seatCalls"));
         assertEquals(List.of(1, 2), body.getList("roundsPerReview", Integer.class).stream().sorted().toList());
@@ -95,13 +109,14 @@ class DashboardResourceTest {
         JsonPath body = scoped("7d");
 
         assertEquals(List.of(MODEL), body.getList("models.model"));
-        assertEquals(6_500, body.getLong("models[0].tokens"));
+        assertEquals(6_610, body.getLong("models[0].tokens"));
+        assertEquals(1, body.getInt("models[0].unpriced"));
         assertTrue(body.getList("credentials.kind").contains("seat"), "the seat is named as a seat");
         assertTrue(body.getList("credentials.label").contains("TEST-dash-seat-" + seat));
         assertEquals(List.of("author-one", "author-two"), body.getList("authors.author", String.class).stream()
                 .sorted().toList());
         assertEquals(2, body.getList("pullRequests").size());
-        assertEquals(1, body.getList("calendar.days").size(), "every round today is one day");
+        assertEquals(1, body.getList("calendar.days").size(), "every round fell on one pinned day");
         assertEquals(3, body.getInt("calendar.days[0].rounds"));
     }
 
@@ -112,6 +127,10 @@ class DashboardResourceTest {
 
         assertEquals(1, body.getInt("severities.find { it.severity == 'BLOCKER' }.resolved"));
         assertEquals(1, body.getInt("severities.find { it.severity == 'NIT' }.dismissed"));
+        assertEquals(1, body.getInt("severities.find { it.severity == 'MAJOR' }.superseded"), "superseded is closed");
+        assertEquals(0, body.getInt("severities.find { it.severity == 'MAJOR' }.open"));
+        assertEquals(1, body.getInt("severities.find { it.severity == 'MINOR' }.open"));
+        assertEquals(SLUG, body.getString("files[0].slug"), "a file is named with its repository");
         assertEquals("src/a.ts", body.getString("files[0].path"));
         assertEquals(1, body.getInt("files[0].blockerOrMajor"));
         assertEquals(1, body.getInt("files[0].minor"));
@@ -136,8 +155,10 @@ class DashboardResourceTest {
     @Test
     @TestSecurity(user = "TEST-OPERATOR", roles = "spire-admin")
     void anUnknownPeriodOrAHalfNamedRepositoryIsRefused() {
-        given().get("/api/dashboard?period=1y").then().statusCode(400);
-        given().get("/api/dashboard?workspace=" + workspace).then().statusCode(400);
+        given().get("/api/dashboard?period=TEST-pasted-secret").then().statusCode(400)
+                .body(containsString("24h"), not(containsString("TEST-pasted-secret")));
+        given().get("/api/dashboard?workspace=" + workspace).then().statusCode(400)
+                .body(containsString("provider, workspace and slug"));
     }
 
     @Test
@@ -176,6 +197,21 @@ class DashboardResourceTest {
     private void finding(int pr, String path, String severity, String verdict) {
         update("INSERT INTO review_finding (review_id, round, path, start_line, end_line, severity, verdict)"
                 + " VALUES (?, 1, ?, 1, 1, ?, ?)", reviewId(pr), path, severity, verdict);
+    }
+
+    private void run() {
+        update("INSERT INTO factory_run (run_id, provider_type, workspace, slug, subject, attempt, status, harness,"
+                + " model, base_branch, base_commit, branch) VALUES (?, ?, ?, ?, 'TEST-SUBJECT', 1, 'queued', 'codex',"
+                + " ?, 'main', 'TESTSHA0', 'spire/TEST-SUBJECT')", runId, PROVIDER, workspace, SLUG, MODEL);
+    }
+
+    /** A build charge of 100 input tokens; {@code cost} null with {@code UNKNOWN} is a call that came back unpriced. */
+    private void runCharge(String callRef, String pricingMode, Long cost) {
+        long tokens = cost == null ? 10L : 100L;
+        update("INSERT INTO llm_charge (id, subject_id, subject_kind, capability, call_ref, kind, model, pricing_mode,"
+                + " token_type, tokens, rate_millicents_per_million, cost_millicents)"
+                + " VALUES (gen_random_uuid(), ?, 'RUN', 'BUILD', ?, 'BUILD', ?, ?, 'INPUT', ?, ?, ?)",
+                runId, callRef, MODEL, pricingMode, tokens, cost == null ? null : RATE, cost);
     }
 
     private String seat() {

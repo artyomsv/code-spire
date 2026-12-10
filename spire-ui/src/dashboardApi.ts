@@ -9,33 +9,40 @@ export const PERIODS: readonly DashboardPeriod[] = ['24h', '7d', '30d', '90d'];
 
 export interface DashboardScope { providerType: string; workspace: string; slug: string }
 
-export interface RepositoryUse extends DashboardScope {
-  tokens: number; reviews: number; rounds: number; apiMillicents: number; listMillicents: number;
-}
+/**
+ * Money with what it leaves out: `unpriced` API calls came back with no price and `unlisted` seat calls with no API
+ * price, so a zero beside either is unknown, never verified (costDisplay.ts `apiCost`, `seatCost`).
+ */
+export interface Money { apiMillicents: number; listMillicents: number; unpriced: number; unlisted: number }
+
+export interface RepositoryUse extends DashboardScope, Money { tokens: number; reviews: number; rounds: number }
 
 export interface DashboardTotals {
   reviews: number; rounds: number; tokens: number; apiMillicents: number; listMillicents: number;
-  seatCalls: number; apiCalls: number; unpricedApiCalls: number;
+  seatCalls: number; apiCalls: number; unpricedApiCalls: number; unlistedSeatCalls: number;
 }
 
 export interface TokenPoint { at: string; tokenType: string; tokens: number }
-export interface ModelUse { model: string; tokens: number; calls: number; apiMillicents: number; listMillicents: number }
+export interface ModelUse extends Money { model: string; tokens: number; calls: number }
 export interface KindUse { kind: string; tokenType: string; tokens: number }
 
-/** `kind` is null, and `label` too, for calls that named no pool member (an API provider's own key). */
-export interface CredentialUse {
+/** `kind` comes from how the ledger says the call was paid; `label` is null when no pool member paid it. */
+export interface CredentialUse extends Money {
   label: string | null; kind: 'seat' | 'key' | null; calls: number; tokens: number;
-  apiMillicents: number; listMillicents: number;
 }
 
 export interface DayCount { day: string; rounds: number }
-export interface AuthorUse { author: string; pullRequests: number; rounds: number }
-export interface SeverityCount { severity: string; raised: number; resolved: number; dismissed: number }
-export interface FileFindings { path: string; blockerOrMajor: number; minor: number; infoOrNit: number }
+/** `key` is the forge and stable author id; `author` is only the name to show. */
+export interface AuthorUse { key: string; author: string; pullRequests: number; rounds: number }
+/** Each finding is in one disposition: resolved, dismissed (declined), superseded (closed) or open. */
+export interface SeverityCount {
+  severity: string; raised: number; resolved: number; dismissed: number; superseded: number; open: number;
+}
+export interface FileFindings extends DashboardScope { path: string; blockerOrMajor: number; minor: number; infoOrNit: number }
 
-export interface PullRequestUse {
+export interface PullRequestUse extends Money {
   reviewId: string; prId: number; title: string | null; htmlUrl: string | null; status: string; verdict: string | null;
-  rounds: number; tokens: number; apiMillicents: number; listMillicents: number; lastAt: string;
+  rounds: number; tokens: number; lastAt: string;
 }
 
 export interface Dashboard {
@@ -64,17 +71,25 @@ export const dashboardKeys = {
     ['dashboard', period, scope ? scopeParam(scope) : 'all'] as const,
 };
 
-/** `github:acme/app`: the forge, then the workspace (which may hold `/` on GitLab), then the slug after the last `/`. */
+/**
+ * `github:acme/app`: the forge, the workspace, then the slug. Each part is encoded on its own, so a `/` inside a
+ * GitLab workspace or slug (`group` and `sub/project`) never moves the boundary between them.
+ */
 export function scopeParam(scope: DashboardScope): string {
-  return `${scope.providerType}:${scope.workspace}/${scope.slug}`;
+  return `${scope.providerType}:${encodeURIComponent(scope.workspace)}/${encodeURIComponent(scope.slug)}`;
 }
 
 export function parseScope(value: string | null): DashboardScope | null {
   if (!value) return null;
   const colon = value.indexOf(':');
-  const slash = value.lastIndexOf('/');
-  if (colon <= 0 || slash <= colon + 1 || slash === value.length - 1) return null;
-  return { providerType: value.slice(0, colon), workspace: value.slice(colon + 1, slash), slug: value.slice(slash + 1) };
+  const slash = value.indexOf('/', colon + 1);
+  if (colon <= 0 || slash <= colon + 1 || slash === value.length - 1 || value.indexOf('/', slash + 1) !== -1) return null;
+  try {
+    return { providerType: value.slice(0, colon), workspace: decodeURIComponent(value.slice(colon + 1, slash)),
+      slug: decodeURIComponent(value.slice(slash + 1)) };
+  } catch {
+    return null;
+  }
 }
 
 export function sameScope(a: DashboardScope | null, b: DashboardScope | null): boolean {
