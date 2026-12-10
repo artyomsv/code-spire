@@ -30,7 +30,8 @@ final class ReviewContract {
             Use exactly one of the listed category values -- OTHER when none fits. \
             Cite ONLY line numbers that appear in the provided diff hunks. An empty findings \
             array is valid only when no lens found anything. \
-            When the same flaw occurs in more than one place in the change, report each place as its own \
+            When the same new flaw (not one a prior finding already tracks) occurs in more than one place in \
+            the change, report each place as its own \
             finding, and in each message say that it is one case of a wider pattern and name up to three of the \
             other places (path:line), so one fix can cover them all.""";
 }

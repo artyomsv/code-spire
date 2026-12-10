@@ -86,8 +86,17 @@ class NewFindingScopeTest {
                 Severity.MINOR, "TEST the header\n  is   ignored", null)), changed());
 
         assertTrue(bounded.summary().contains("It does not block"), bounded.summary());
-        assertTrue(bounded.summary().contains("\n> - `src/A.java:12` (Minor): TEST the header is ignored"),
+        assertTrue(bounded.summary().contains("\n> - `src/A.java:12` (Minor): TEST the header is   ignored"),
                 bounded.summary());
+    }
+
+    /** Only line breaks are flattened: a quoted input keeps its spaces, so the author can reproduce it. */
+    @Test
+    void spacesInsideALineAreKept() {
+        ReviewResult bounded = NewFindingScope.bound(result(new Finding("src/A.java", new LineRange(12, 12),
+                Severity.MINOR, "TEST the parser rejects `a  b`\n\nbut accepts `a b`", null)), changed());
+
+        assertTrue(bounded.summary().contains("TEST the parser rejects `a  b` but accepts `a b`"), bounded.summary());
     }
 
     @Test
@@ -128,12 +137,12 @@ class NewFindingScopeTest {
         assertEquals("a\\\\tb", NewFindingScope.visible("a\\tb"));
     }
 
-    /** The path is cut too, so a long model-supplied path cannot push the review body over the forge's limit. */
+    /** The path is cut too, keeping its end, so the file name stays visible and the note stays bounded. */
     @Test
-    void aLongPathIsCut() {
-        String shown = NewFindingScope.visible("d/".repeat(300) + "A.java");
+    void aLongPathIsCutFromItsStart() {
+        String shown = NewFindingScope.visible("d/".repeat(300) + "TestA.java");
 
-        assertEquals("d/".repeat(100) + "…", shown);
+        assertEquals("…" + "d/".repeat(95) + "TestA.java", shown);
     }
 
     @Test

@@ -108,9 +108,22 @@ final class NewFindingScope {
         return name.charAt(0) + name.substring(1).toLowerCase(Locale.ROOT);
     }
 
-    /** The message on one line, cut at {@link #MESSAGE_CHARS}: a list item must not break the quoted note. */
+    /**
+     * The message on one line, cut at {@link #MESSAGE_CHARS}: a list item must not break the quoted note. Only line
+     * breaks (with the blanks around them) become one space; whitespace inside a line is kept, so a quoted input
+     * such as {@code a  b} reaches the author as written.
+     */
     private static String oneLine(String message) {
-        return cut(message == null ? "" : message.strip().replaceAll("\\s+", " "), MESSAGE_CHARS);
+        return cut(message == null ? "" : message.strip().replaceAll("[ \\t]*\\R[\\s]*", " "), MESSAGE_CHARS);
+    }
+
+    /** The last {@code limit} code points, after an ellipsis when cut: the end of a path names the file. */
+    private static String cutFromStart(String text, int limit) {
+        int length = text.codePointCount(0, text.length());
+        if (length <= limit) {
+            return text;
+        }
+        return "…" + text.substring(text.offsetByCodePoints(0, length - limit));
     }
 
     /** The text cut at {@code limit} code points, with an ellipsis when cut; never splits a surrogate pair. */
@@ -124,7 +137,8 @@ final class NewFindingScope {
     /**
      * A model-supplied path with every backslash, control character and line separator written out as an escape, so a
      * line break in it can never start a line of its own in the posted note and two paths never look the same; then
-     * cut at {@link #PATH_CHARS}, so with the message cut and the list cap the whole note has a size bound.
+     * cut to its last {@link #PATH_CHARS} characters (the file name is at the end), so with the message cut and the list
+     * cap the whole note has a size bound.
      */
     static String visible(String path) {
         StringBuilder out = new StringBuilder();
@@ -144,7 +158,7 @@ final class NewFindingScope {
                 }
             }
         });
-        return cut(out.toString(), PATH_CHARS);
+        return cutFromStart(out.toString(), PATH_CHARS);
     }
 
     /** A Markdown code span that shows the text as is, backticks included: its fence is longer than any run inside. */

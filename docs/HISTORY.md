@@ -3318,11 +3318,11 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   Major on unchanged lines and said only how many, while the model's summary, written before the bound, still
   described them, so the author saw a hint and could not act on it; and one flaw (content negotiation) was reported
   one case per round. `NewFindingScope` now lists each dropped finding in the note under the summary: `path:line`,
-  its severity, and its message on one line, cut at 200 characters (code points), at most 10 and then "and N more".
-  The escaped path is cut at 200 characters too, so the note has a size bound.
+  its severity, and its message on one line (line breaks become a space; spaces inside a line are kept), cut at 200 characters (code points), at most 10 and then "and N more".
+  The escaped path is cut to its last 200 characters (the file name is at the end), so the note has a size bound.
   A backslash or control character in the model's path is written out as an escape, and the place is a code span whose fence is
   longer than any backtick run in it. They still open no thread and do not block. The locked REVIEW output contract
-  (now its own class, `ReviewContract`) gains one sentence: a flaw in more than one place is reported once per
+  (now its own class, `ReviewContract`) gains one sentence: a new flaw (one no prior finding tracks) in more than one place is reported once per
   place, and each message names the pattern and up to three of the other places (a bound, so a flaw in many
   files does not grow the answer with the square of their number). Each place stays a structured finding, so the scope
   bound, preferences, reconciliation, the agent merge and the review-eval scorer see every place. The agent contract
