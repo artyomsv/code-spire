@@ -246,7 +246,7 @@ describe('App — routing shell', () => {
       expect(await screen.findByText('TEST-body')).toBeInTheDocument();
     }
     // A moved address renders nothing itself; the screen it moved to mounts after the redirect.
-    if (path === '/approvals') await waitFor(() => expect(document.querySelector('main .content')).toBeInTheDocument());
+    if (path === '/approvals' || path === '/usage') await waitFor(() => expect(document.querySelector('main .content')).toBeInTheDocument());
     expect(document.querySelector('main .content')).toBeInTheDocument();
   });
 
