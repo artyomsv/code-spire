@@ -11,14 +11,17 @@ const VERDICT: Record<string, { label: string; tone: string }> = {
   COMMENT: { label: 'Comment', tone: 'chip' },
 };
 
-/** Spent money, then a seat's API price in blue beside it; an unpriced call makes either unknown or partial. */
+/**
+ * Spent money, with a seat's API price in blue under it, so the column is as wide as one price; an unpriced call makes
+ * either unknown or partial.
+ */
 function Money({ use }: { use: MoneyUse }) {
   const hasSeat = use.listMillicents > 0 || use.unlisted > 0;
   return (
-    <>
+    <span className="db-money">
       <CostText cost={apiCost(use.apiMillicents, use.unpriced)} />
-      {hasSeat && <> · <CostText cost={seatCost(use.listMillicents, use.unlisted)} /></>}
-    </>
+      {hasSeat && <span className="db-money-seat"><CostText cost={seatCost(use.listMillicents, use.unlisted)} /></span>}
+    </span>
   );
 }
 
@@ -30,23 +33,27 @@ function RepositoryTable({ repositories, onPick }: { repositories: RepositoryUse
   const most = largest(repositories.map(r => r.tokens), 1);
   const nameOf = repositoryNamer(repositories);
   return (
-    <table className="prov-table">
+    <table className="prov-table db-repo-table">
+      <colgroup><col /><col className="db-col-num" /><col className="db-col-num" /><col className="db-col-tokens" />
+        <col className="db-col-cost" /></colgroup>
       <thead>
-        <tr><th scope="col">Repository</th><th scope="col">Reviews</th><th scope="col">Rounds</th>
-          <th scope="col">Tokens</th><th scope="col">Cost</th></tr>
+        <tr><th scope="col">Repository</th><th scope="col" className="cell-r">Reviews</th>
+          <th scope="col" className="cell-r">Rounds</th><th scope="col">Tokens</th><th scope="col" className="cell-r">Cost</th></tr>
       </thead>
       <tbody>
         {repositories.map(r => (
           <tr key={scopeParam(r)}>
             <td><button type="button" className="db-linkbtn" onClick={() => onPick(r)} title={r.forgeOrigin ?? undefined}>
               {r.workspace}/{nameOf(r)}</button></td>
-            <td className="mono">{r.reviews}</td>
-            <td className="mono">{r.rounds}</td>
-            <td className="db-token-cell">
-              <span className="db-rail-bar"><span style={{ width: `${(r.tokens / most) * 100}%` }} /></span>
-              <span className="mono">{compactTokens(r.tokens)}</span>
+            <td className="mono cell-r">{r.reviews}</td>
+            <td className="mono cell-r">{r.rounds}</td>
+            <td>
+              <div className="db-token-cell">
+                <span className="db-rail-bar"><span style={{ width: `${(r.tokens / most) * 100}%` }} /></span>
+                <span className="mono">{compactTokens(r.tokens)}</span>
+              </div>
             </td>
-            <td className="mono nowrap"><Money use={r} /></td>
+            <td className="mono cell-r"><Money use={r} /></td>
           </tr>
         ))}
       </tbody>
@@ -59,7 +66,7 @@ function PullRequestTable({ scope, pullRequests }: { scope: DashboardScope; pull
     <table className="prov-table">
       <thead>
         <tr><th scope="col">Pull request</th><th scope="col">Rounds</th><th scope="col">Verdict</th>
-          <th scope="col">Tokens</th><th scope="col">Cost</th></tr>
+          <th scope="col">Tokens</th><th scope="col" className="cell-r">Cost</th></tr>
       </thead>
       <tbody>
         {pullRequests.map(p => {
@@ -75,7 +82,7 @@ function PullRequestTable({ scope, pullRequests }: { scope: DashboardScope; pull
               </span></td>
               <td>{verdict ? <span className={verdict.tone}>{verdict.label}</span> : <span className="prov-sub">{p.status}</span>}</td>
               <td className="mono">{compactTokens(p.tokens)}</td>
-              <td className="mono nowrap"><Money use={p} /></td>
+              <td className="mono cell-r"><Money use={p} /></td>
             </tr>
           );
         })}

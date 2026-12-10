@@ -51,11 +51,16 @@ export function Authors({ authors }: { authors: AuthorUse[] }) {
       <h2 className="db-h2">PR authors</h2>
       {authors.length === 0 ? <p className="prov-note">No reviewed pull requests in this period.</p> : (
         <table className="db-mini-table">
-          <thead><tr><th scope="col">Author</th><th scope="col">PRs</th><th scope="col">Rounds per PR</th></tr></thead>
+          <colgroup><col /><col className="db-col-mini" /><col className="db-col-mini" /></colgroup>
+          <thead><tr><th scope="col">Author</th><th scope="col">PRs</th>
+            <th scope="col"><abbr title="Rounds per pull request">Rnd/PR</abbr></th></tr></thead>
           <tbody>
             {authors.map(a => (
               <tr key={a.key}>
-                <td><span className="db-avatar" aria-hidden="true">{a.author.slice(0, 1).toUpperCase()}</span>{a.author}</td>
+                <td><span className="db-author" title={a.author}>
+                  <span className="db-avatar" aria-hidden="true">{a.author.slice(0, 1).toUpperCase()}</span>
+                  <span className="db-author-name">{a.author}</span>
+                </span></td>
                 <td className="mono">{a.pullRequests}</td>
                 <td className="mono">{(a.rounds / Math.max(1, a.pullRequests)).toFixed(1)}</td>
               </tr>
