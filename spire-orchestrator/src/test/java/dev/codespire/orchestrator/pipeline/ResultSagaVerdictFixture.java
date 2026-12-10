@@ -51,6 +51,8 @@ class ResultSagaVerdictFixture {
     boolean majorOnly;
     /** A review whose only open finding is a MINOR: blocking at MINOR only (round-aware re-review). */
     boolean minorOnly;
+    /** A level whose open-finding count cannot be read (review of PR #531); none by default. */
+    BlockApprovalAt unreadableAt;
     /** The reviews already posted, as the runs fake reports them; unknown by default (today's rule). */
     java.util.OptionalInt posted = java.util.OptionalInt.empty();
     /** The repository's "Only Major and above block from round" (V134). */
@@ -169,6 +171,9 @@ class ResultSagaVerdictFixture {
             public int openBlocking(String reviewId, BlockApprovalAt at) {
                 if (majorOnly) {
                     return at == BlockApprovalAt.BLOCKER ? 0 : 1;
+                }
+                if (at == unreadableAt) {
+                    throw new IllegalStateException("TEST statement timeout");
                 }
                 if (minorOnly) {
                     return at == BlockApprovalAt.MINOR ? 1 : 0;

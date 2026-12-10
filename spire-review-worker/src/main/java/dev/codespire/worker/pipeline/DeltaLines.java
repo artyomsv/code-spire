@@ -83,9 +83,24 @@ final class DeltaLines {
     /**
      * The compare's changed lines that are also lines of the pull request's own diff (spec §2): a file or a line that
      * came in only by merging the target branch is not part of the delta. {@link #WHOLE_FILE} on one side yields the
-     * other side's lines; on both, {@link #WHOLE_FILE}. A pull request file with no changed lines (a patch the forge left
-     * out) keeps the compare's lines. A file the pull request does not change is dropped.
+     * other side's lines; on both, {@link #WHOLE_FILE}. A file the pull request does not change is dropped.
      */
+    /**
+     * The pull request's own changed lines, for {@link #intersect}: as {@link #changedNewLines}, except that a modified
+     * file whose patch has no hunks under its own path is a patch the forge left out, so every line of it may have
+     * changed ({@link #WHOLE_FILE}). A pure rename, which also has no hunks, changed no line and stays empty.
+     */
+    static Map<String, Set<Integer>> pullRequestLines(List<FilePatch> patches) {
+        Map<String, Set<Integer>> lines = changedNewLines(patches);
+        for (FilePatch patch : patches) {
+            boolean samePath = patch.newPath() != null && patch.newPath().equals(patch.oldPath());
+            if (samePath && patch.hunks() != null && patch.hunks().isEmpty()) {
+                lines.put(patch.newPath(), WHOLE_FILE);
+            }
+        }
+        return lines;
+    }
+
     static Map<String, Set<Integer>> intersect(Map<String, Set<Integer>> compare, Map<String, Set<Integer>> pullRequest) {
         Map<String, Set<Integer>> delta = new HashMap<>();
         compare.forEach((path, lines) -> {
@@ -93,7 +108,7 @@ final class DeltaLines {
             if (own == null) {
                 return;
             }
-            if (own == WHOLE_FILE || own.isEmpty()) { // no lines: a patch the forge left out, so unknown
+            if (own == WHOLE_FILE) {
                 delta.put(path, lines);
             } else if (lines == WHOLE_FILE) {
                 delta.put(path, own);

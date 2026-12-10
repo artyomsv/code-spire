@@ -80,7 +80,7 @@ final class ReviewPostSettings {
         if (effective != level) {
             ReviewRound at = round.orElseThrow();
             raised = "round " + at.number() + ", repository level " + level.name().toLowerCase(Locale.ROOT);
-            roundLine = roundLine(at, sources.projection().openBlocking(reviewId, level) - openBlocking);
+            roundLine = roundLine(at, noLongerBlocking(reviewId, level, openBlocking));
         }
         ReviewVerdictDecision.Decision decision = ReviewVerdictDecision.decide(new ReviewVerdictDecision.VerdictFacts(
                 visible.degraded(), openBlocking, effective, setting, identityKnown, raised));
@@ -94,6 +94,15 @@ final class ReviewPostSettings {
         // A review whose agent did not finish never approves either (review agents, spec §6).
         return ReviewVerdictDecision.hasFailedAgents(visible)
                 ? ReviewVerdictDecision.holdForFailedAgents(whole) : whole;
+    }
+
+    /** How many open findings the raise stopped counting; 0 (the line without a count) when the read fails. */
+    private int noLongerBlocking(String reviewId, BlockApprovalAt level, int openBlocking) {
+        try {
+            return sources.projection().openBlocking(reviewId, level) - openBlocking;
+        } catch (RuntimeException unreadable) { // only the summary needs it, so it never stops the post
+            return 0;
+        }
     }
 
     /**

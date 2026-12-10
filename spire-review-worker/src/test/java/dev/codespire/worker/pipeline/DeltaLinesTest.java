@@ -48,11 +48,23 @@ class DeltaLinesTest {
                 Map.of("a.md", Set.of(3))));
     }
 
-    /** Review of PR #531: a pull request patch the forge left out has no lines, which says nothing changed nowhere. */
+    /**
+     * Review of PR #531: a modified file whose patch the forge left out may have changed anywhere, so it keeps the
+     * compare's lines; a pure rename changed no line, so a merged-in edit under its new name is not delta.
+     */
     @Test
-    void anEmptyPullRequestFileKeepsTheCompare() {
-        assertEquals(Map.of("big.java", Set.of(7)), DeltaLines.intersect(Map.of("big.java", Set.of(7)),
-                Map.of("big.java", Set.of())));
+    void anOmittedPatchIsWholeButAPureRenameIsEmpty() {
+        java.util.List<dev.codespire.contract.scm.FilePatch> patches = java.util.List.of(
+                new dev.codespire.contract.scm.FilePatch("big.java", "big.java",
+                        dev.codespire.contract.scm.ChangeType.MODIFIED, "java", false, false, java.util.List.of()),
+                new dev.codespire.contract.scm.FilePatch("A.java", "B.java",
+                        dev.codespire.contract.scm.ChangeType.RENAMED, "java", false, false, java.util.List.of()));
+        Map<String, Set<Integer>> own = DeltaLines.pullRequestLines(patches);
+
+        assertSame(DeltaLines.WHOLE_FILE, own.get("big.java"));
+        assertEquals(Set.of(), own.get("B.java"));
+        assertEquals(Map.of("big.java", Set.of(7), "B.java", Set.of()),
+                DeltaLines.intersect(Map.of("big.java", Set.of(7), "B.java", Set.of(3)), own));
     }
 
     @Test

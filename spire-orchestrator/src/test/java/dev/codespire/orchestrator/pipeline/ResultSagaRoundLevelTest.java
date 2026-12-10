@@ -96,6 +96,19 @@ class ResultSagaRoundLevelTest {
         assertEquals(ReviewVerdict.REQUEST_CHANGES, post().verdict());
     }
 
+    /** Review of PR #531: the summary's own count failing never stops the post; the line goes without a count. */
+    @Test
+    void anUnreadableSummaryCountStillPosts() {
+        minorRepository(2);
+        fx.unreadableAt = BlockApprovalAt.MINOR;
+
+        ActionCommand.PostComments post = post();
+
+        assertEquals(ReviewVerdict.APPROVE, post.verdict());
+        assertTrue(post.findings().summary().startsWith("**Round 3.** From round 3 only findings at Major and above "
+                + "block this pull request.\n\n"), post.findings().summary());
+    }
+
     @Test
     void theRoundLineCountsWhatNoLongerBlocks() {
         assertEquals("**Round 4.** From round 3 only findings at Major and above block this pull request.\n\n",

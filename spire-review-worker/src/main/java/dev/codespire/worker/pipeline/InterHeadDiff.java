@@ -59,7 +59,7 @@ sealed interface InterHeadDiff {
 
     static InterHeadDiff withinPullRequest(InterHeadDiff diff, List<FilePatch> pullRequestFiles) {
         if (diff instanceof Changed changed && pullRequestFiles != null) {
-            return changed.within(DeltaLines.changedNewLines(pullRequestFiles));
+            return changed.within(DeltaLines.pullRequestLines(pullRequestFiles));
         }
         return diff;
     }

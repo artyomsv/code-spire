@@ -99,7 +99,8 @@ public class RetryingDiffSource implements DiffSource {
 
     @Override
     public java.util.Optional<Boolean> isAncestor(RepoRef repo, String ancestor, String head) {
-        return withRetry("isAncestor", () -> delegate.isAncestor(repo, ancestor, head));
+        // An optional probe: one try, outside the host's circuit, so its failure never blocks the compare after it.
+        return delegate.isAncestor(repo, ancestor, head);
     }
 
     @Override

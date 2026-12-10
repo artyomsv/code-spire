@@ -46,6 +46,16 @@ public final class ReviewRounds {
     }
 
     private Optional<ReviewRound> round(String reviewId, int added) {
+        try {
+            return read(reviewId, added);
+        } catch (RuntimeException unreadable) { // a read that failed is no round; it never stops a review
+            LOG.errorf("Could not read the round of %s (%s) -- reviewing it without a round", reviewId,
+                    unreadable.getClass().getSimpleName());
+            return Optional.empty();
+        }
+    }
+
+    private Optional<ReviewRound> read(String reviewId, int added) {
         // The repository first: an unknown one reads nothing more (and its test fakes need no round reader).
         Optional<UUID> repositoryId = projection.repositoryIdOf(reviewId);
         if (repositoryId.isEmpty()) {
@@ -55,14 +65,7 @@ public final class ReviewRounds {
         if (posted.isEmpty()) {
             return Optional.empty();
         }
-        OptionalInt threshold;
-        try {
-            threshold = repositories.majorBlocksFromRound(repositoryId.orElseThrow());
-        } catch (RuntimeException unreadable) { // the registry wraps its SQL failure; the round stays unknown
-            LOG.errorf("Could not read the round threshold of %s (%s) -- reviewing it without a round", reviewId,
-                    unreadable.getClass().getSimpleName());
-            return Optional.empty();
-        }
+        OptionalInt threshold = repositories.majorBlocksFromRound(repositoryId.orElseThrow());
         if (threshold.isEmpty()) {
             return Optional.empty();
         }

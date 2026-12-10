@@ -99,6 +99,18 @@ class ReviewRoundsTest {
         assertEquals(Optional.empty(), new ReviewRounds(runs, projection, repositories).of(REVIEW));
     }
 
+    /** Review of PR #531: a repository read that fails is no round either; it never stops a review. */
+    @Test
+    void aFailedRepositoryReadIsNoRound() {
+        ReviewProjection projection = new ReviewProjection() {
+            @Override
+            public Optional<UUID> repositoryIdOf(String reviewId) {
+                throw new IllegalStateException("TEST statement timeout");
+            }
+        };
+        assertEquals(Optional.empty(), new ReviewRounds(new ReviewRuns(), projection, new RepositoryRegistry()).of(REVIEW));
+    }
+
     @Test
     void neverKeepsTheDeltaMode() {
         Optional<ReviewRound> round = rounds(Optional.of(REPOSITORY), OptionalInt.of(3), OptionalInt.of(0)).of(REVIEW);
