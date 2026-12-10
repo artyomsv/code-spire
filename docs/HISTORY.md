@@ -3319,7 +3319,9 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   described them, so the author saw a hint and could not act on it; and one flaw (content negotiation) was reported
   one case per round. `NewFindingScope` now lists each dropped finding in the note under the summary: `path:line`,
   its severity, and its message on one line (line breaks become a space; spaces inside a line are kept), cut at 200 characters (code points), at most 10 and then "and N more".
-  The excerpt is built in one pass that stops at the cut. When the model summary and the list together would pass
+  The excerpt is built in one pass over at most the first 4,000 characters of the message (`INPUT_CHARS`); every
+  step moves on, so a line break Java does not call whitespace (U+0085) cannot stall it, and blanks before a line
+  break are dropped before they count toward the cut. When the model summary and the list together would pass
   60,000 characters (`BODY_BUDGET`, under GitHub's 65,536-character review body), the note is the count alone.
   The escaped path is cut to its last 200 characters (the file name is at the end), so the note has a size bound.
   A backslash or control character in the model's path is written out as an escape, and the place is a code span whose fence is

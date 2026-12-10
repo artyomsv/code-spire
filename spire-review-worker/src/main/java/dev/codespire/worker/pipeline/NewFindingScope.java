@@ -35,6 +35,9 @@ final class NewFindingScope {
     /** The most characters of a dropped finding's path (after escaping) the summary shows. */
     static final int PATH_CHARS = 200;
 
+    /** The most UTF-16 units of a dropped finding's message read to build its excerpt. */
+    static final int INPUT_CHARS = 4_000;
+
     /**
      * The most characters the summary and the listed note may reach together; above it the note is the count alone.
      * Below GitHub's 65,536-character review body, leaving room for the header and footer the post adds.
@@ -124,33 +127,43 @@ final class NewFindingScope {
      * such as {@code a  b} reaches the author as written.
      */
     static String oneLine(String message) {
-        String text = message == null ? "" : message.strip();
+        // The input read is bounded too, so the work never depends on how long the model's message is.
+        String raw = message == null ? "" : message;
+        boolean inputCut = raw.length() > INPUT_CHARS;
+        int keep = inputCut && Character.isHighSurrogate(raw.charAt(INPUT_CHARS - 1)) ? INPUT_CHARS - 1 : INPUT_CHARS;
+        String text = (inputCut ? raw.substring(0, keep) : raw).strip();
+        int end = text.length();
         StringBuilder out = new StringBuilder();
+        StringBuilder blanks = new StringBuilder(); // spaces and tabs not yet known to stay (a line break drops them)
         int shown = 0;
+        boolean afterBreak = false;
         int i = 0;
-        // One pass that stops at the cut: the work is bounded by the output, not by a long run in the input.
-        while (i < text.length()) {
-            if (shown == MESSAGE_CHARS) {
-                return out + "…";
-            }
+        while (i < end) {
             int c = text.codePointAt(i);
+            i += Character.charCount(c); // every step moves on, whatever the character
             if (lineBreak(c)) {
-                while (!out.isEmpty() && (out.charAt(out.length() - 1) == ' ' || out.charAt(out.length() - 1) == '\t')) {
-                    out.setLength(out.length() - 1);
-                    shown--;
-                }
-                while (i < text.length() && Character.isWhitespace(text.charAt(i))) {
-                    i++;
-                }
-                out.append(' ');
-                shown++;
+                blanks.setLength(0);
+                blanks.append(' ');
+                afterBreak = true;
+            } else if (afterBreak && Character.isWhitespace(c)) {
                 continue;
+            } else if (c == ' ' || c == '\t') {
+                afterBreak = false;
+                blanks.appendCodePoint(c);
+            } else {
+                afterBreak = false;
+                if (shown + blanks.length() + 1 > MESSAGE_CHARS) {
+                    return out.append(blanks, 0, Math.max(0, MESSAGE_CHARS - shown)) + "…";
+                }
+                out.append(blanks).appendCodePoint(c);
+                shown += blanks.length() + 1;
+                blanks.setLength(0);
             }
-            out.appendCodePoint(c);
-            shown++;
-            i += Character.charCount(c);
         }
-        return out.toString();
+        if (inputCut) {
+            return out.append(blanks, 0, Math.min(blanks.length(), Math.max(0, MESSAGE_CHARS - shown))) + "…";
+        }
+        return out.toString(); // trailing blanks were stripped, or came before the end of the text
     }
 
     private static boolean lineBreak(int c) {

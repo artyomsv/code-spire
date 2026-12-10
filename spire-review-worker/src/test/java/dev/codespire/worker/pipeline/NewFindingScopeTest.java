@@ -113,6 +113,21 @@ class NewFindingScopeTest {
         assertEquals("a" + " ".repeat(199) + "…", shown);
     }
 
+    /** Every line break moves the cursor on, NEL (U+0085) included, which Character.isWhitespace does not name. */
+    @Test
+    void aNextLineCharacterEndsAndDoesNotHang() {
+        String shown = assertTimeoutPreemptively(Duration.ofSeconds(2),
+                () -> NewFindingScope.oneLine("a\u0085b c\r\n  d"));
+
+        assertEquals("a b c d", shown);
+    }
+
+    /** Blanks before a line break are dropped before they are counted, so they never push text past the cut. */
+    @Test
+    void blanksBeforeALineBreakDoNotCountTowardTheCut() {
+        assertEquals("a b", NewFindingScope.oneLine("a" + " ".repeat(199) + "\nb"));
+    }
+
     /** Only line breaks are flattened: a quoted input keeps its spaces, so the author can reproduce it. */
     @Test
     void spacesInsideALineAreKept() {
