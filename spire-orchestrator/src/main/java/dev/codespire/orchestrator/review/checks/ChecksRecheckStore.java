@@ -89,7 +89,7 @@ public class ChecksRecheckStore {
             statement.setString(3, run.reviewId());
             statement.setInt(4, run.round());
             statement.setString(5, from.stored());
-        }) == 1;
+        }) >= 0;
     }
 
     private int update(String sql, Binder binder) {
