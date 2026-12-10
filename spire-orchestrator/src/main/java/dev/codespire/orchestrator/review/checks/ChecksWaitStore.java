@@ -235,7 +235,7 @@ public class ChecksWaitStore {
             return query("UPDATE review_checks_wait SET next_read_at = now() + make_interval(secs =>"
                     + " CASE WHEN state = 'skipped' THEN ? ELSE ? END)"
                     + " WHERE review_id IN (SELECT review_id FROM review_checks_wait WHERE (state IN " + DUE_STAGES
-                    + " OR (state = 'skipped' AND waiting_since > now() - make_interval(secs => ?)))"
+                    + " OR (state = 'skipped' AND waiting_since <> now() - make_interval(secs => ?)))"
                     + " AND next_read_at <= now() ORDER BY next_read_at LIMIT ? FOR UPDATE SKIP LOCKED)"
                     + " RETURNING " + COLUMNS, statement -> {
                 statement.setDouble(1, ChecksWaitDecision.RECHECK.toSeconds());
