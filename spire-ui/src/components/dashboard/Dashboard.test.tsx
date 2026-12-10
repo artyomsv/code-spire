@@ -190,7 +190,7 @@ it('tells apart two forges that hold a repository of the same name, and picks on
     reviews: 1, rounds: 1, tokens: n });
   serveDashboard(view({ repositories: [twin(2), twin(1)] }));
   show();
-  fireEvent.click(await screen.findByRole('button', { name: /^TEST-REPO · TEST-1\.invalid/ }));
+  fireEvent.click(await screen.findByRole('button', { name: /^TEST-REPO · test-1\.invalid/ }));
   await waitFor(() => expect(dashboardApi.fetchDashboard).toHaveBeenCalledWith('30d',
     { repositoryId: id(1), providerType: '', workspace: '', slug: '' }));
 });

@@ -33,7 +33,7 @@ describe('the repository in the address', () => {
       workspace: 'TEST-g', slug: 'TEST-app' };
     const two = { ...one, repositoryId: 'TEST-2', forgeOrigin: 'https://TEST-b.invalid' };
     expect(repositoryName(one, [one])).toBe('TEST-app');
-    expect(repositoryName(one, [one, two])).toBe('TEST-app · TEST-a.invalid');
+    expect(repositoryName(one, [one, two])).toBe('TEST-app · test-a.invalid'); // a host is case-insensitive; URL lowers it
   });
 
   it.each([null, '', 'TEST-WS/TEST-REPO', ':TEST-WS/TEST-REPO', 'github:TEST-REPO', 'github:/TEST-REPO', 'github:TEST-WS/',
