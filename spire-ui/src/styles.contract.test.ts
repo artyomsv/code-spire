@@ -109,6 +109,14 @@ describe('stylesheet contract', () => {
 
   /** The operator's finding (2026-12-10, PR #530): the token chart kept 210 px and left the card's bottom empty when
    *  the models card beside it was taller. It must grow to the card's height and never shrink below 210 px. */
+  /** PR #530: jsdom lays nothing out, so the one-line rules the dashboard tests rely on are pinned here. */
+  it('stacks the seat price under the spend and keeps an author name on one line', () => {
+    const css = readFileSync(join(SRC, 'index.css'), 'utf8');
+    expect(css).toMatch(/\.db-money\s*\{[^}]*flex-direction:\s*column/);
+    expect(css).toMatch(/\.db-author-name\s*\{[^}]*text-overflow:\s*ellipsis[^}]*white-space:\s*nowrap/);
+    expect(css).toMatch(/\.db-author-cell\s*\{[^}]*max-width:\s*0/);
+  });
+
   it('lets the dashboard token chart fill its card', () => {
     const css = readFileSync(join(SRC, 'index.css'), 'utf8');
     expect(css).toMatch(/\.db-area-wrap\s*\{[^}]*flex:\s*1[;\s][^}]*flex-direction:\s*column/);

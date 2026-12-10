@@ -26,6 +26,18 @@ export function clampToViewport(centre: number, viewportWidth = typeof window ==
   return Math.min(Math.max(centre, TOOLTIP_HALF_WIDTH), viewportWidth - TOOLTIP_HALF_WIDTH);
 }
 
+/** Room a bubble needs below its trigger: two wrapped lines and the arrow. With less, and more room above, it opens
+ *  above instead, so a trigger near the bottom of the window still shows its text. */
+const ROOM_BELOW = 72;
+
+/** Whether the bubble opens above its trigger; jsdom and SSR (no window) keep it below. */
+export function opensAbove(rect: { top: number; bottom: number },
+                           viewportHeight = typeof window === 'undefined' ? 0 : window.innerHeight): boolean {
+  if (viewportHeight === 0) return false;
+  const below = viewportHeight - rect.bottom;
+  return below < ROOM_BELOW && rect.top > below;
+}
+
 export default function Tooltip({ label, children, className }: Props) {
   const [rect, setRect] = useState<DOMRect | null>(null);
 
@@ -45,10 +57,13 @@ export default function Tooltip({ label, children, className }: Props) {
         createPortal(
           <span
             role="tooltip"
-            className="tooltip"
+            className={opensAbove(rect) ? 'tooltip tooltip-above' : 'tooltip'}
             // Centred on the trigger, but kept inside the viewport: the bubble is translateX(-50%), so
             // a trigger near either edge would otherwise push half of a wide bubble off-screen.
-            style={{ left: clampToViewport(rect.left + rect.width / 2), top: rect.bottom + 8 }}
+            style={{
+              left: clampToViewport(rect.left + rect.width / 2),
+              top: opensAbove(rect) ? rect.top - 8 : rect.bottom + 8,
+            }}
           >
             {label}
           </span>,

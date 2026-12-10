@@ -213,6 +213,15 @@
     content: ""; position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%);
     margin-bottom: -1px; border: 4px solid transparent; border-bottom-color: var(--panel);
   }
+  /* Above its trigger: the bubble's bottom edge sits at `top`, and the arrow points down. */
+  .tooltip.tooltip-above { transform: translate(-50%, -100%); animation: none; }
+  .tooltip.tooltip-above::before {
+    bottom: auto; top: 100%; border-bottom-color: transparent; border-top-color: var(--border-strong);
+  }
+  .tooltip.tooltip-above::after {
+    bottom: auto; top: 100%; margin-bottom: 0; margin-top: -1px;
+    border-bottom-color: transparent; border-top-color: var(--panel);
+  }
   @keyframes tt-in { from { opacity: 0; transform: translateX(-50%) translateY(-3px); } to { opacity: 1; transform: translateX(-50%) translateY(0); } }
 
   /* ---------- topbar ---------- */
@@ -2210,7 +2219,11 @@
   .db-linkbtn { border: 0; background: none; padding: 6px 0; color: var(--iris-ink); font: 550 13px var(--font-sans); cursor: pointer; text-align: left; }
   .db-linkbtn:hover { text-decoration: underline; }
   /* A div inside the cell: a td set to flex stops being a table cell, and its row no longer lines up. */
-  .db-token-cell { display: flex; align-items: center; gap: 10px; min-width: 110px; }
+  .db-token-cell { display: flex; align-items: center; gap: 8px; min-width: 96px; }
+  /* Half the shared table's 18 px side padding: five columns share a card that is a third of the row. */
+  .db-repo-table thead th, .db-repo-table tbody td { padding-left: 9px; padding-right: 9px; }
+  .db-repo-table thead th:first-child, .db-repo-table tbody td:first-child { padding-left: 18px; }
+  .db-repo-table thead th:last-child, .db-repo-table tbody td:last-child { padding-right: 18px; }
   /* Shrinks a column to its widest text, header included; the rest of the width goes to the other columns. */
   .db-fit { width: 1%; white-space: nowrap; }
   .db-repo-table td:first-child { overflow-wrap: break-word; }

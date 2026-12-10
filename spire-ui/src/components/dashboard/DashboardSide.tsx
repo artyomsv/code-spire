@@ -53,7 +53,8 @@ export function Authors({ authors }: { authors: AuthorUse[] }) {
       {authors.length === 0 ? <p className="prov-note">No reviewed pull requests in this period.</p> : (
         <table className="db-mini-table">
           <thead><tr><th scope="col">Author</th><th scope="col" className="db-fit">PRs</th>
-            <th scope="col" className="db-fit">
+            {/* The whole phrase names the header: a screen reader names a cell's column from it, not the tooltip. */}
+            <th scope="col" className="db-fit" aria-label="Rounds per pull request">
               <Tooltip label="Rounds per pull request"><abbr tabIndex={0}>Rnd/PR</abbr></Tooltip>
             </th></tr></thead>
           <tbody>

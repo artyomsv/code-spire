@@ -3366,9 +3366,11 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   Upgrading: no migration. Bookmarks to `/` open the dashboard; review-list bookmarks keep working.
 
 - **Dashboard layout after the first live look (2026-12-10, PR #530).** On spired.dev (0.2.7) the repository table
-  scrolled sideways and its rows did not line up: the Tokens cell was a `td` set to `display: flex`, which is no
-  longer a table cell. Its bar now sits in a `div` inside the cell. Reviews, Rounds and Cost shrink to their widest
-  text, header included (`.db-fit`), and a Cost cell shows the spent money with the seat's API list price (blue,
-  smaller) on a second line under it, not beside it. A PR author's name stays on one line and is cut with an
-  ellipsis; the full name is a tooltip that focus opens as well as hover, and "Rounds per PR" is "Rnd/PR" with the
-  same tooltip. The token chart grows to the card's height, at least 210 px. No server change.
+  scrolled sideways and its rows did not line up: the Tokens cell was a `td` set to `display: flex`, which is no longer
+  a table cell. Its bar now sits in a `div` inside the cell. Reviews, Rounds and Cost shrink to their widest text,
+  header included (`.db-fit`), and a Cost cell shows the spent money with a second line under it, not beside it: the
+  seat's API list price in blue when it is known, a dash when a seat call has no price. A PR author's name stays on one
+  line and is cut with an ellipsis; the full name is a tooltip that focus opens as well as hover, and "Rounds per PR" is
+  "Rnd/PR" with the same tooltip and the whole phrase as the column header's accessible name. The shared `Tooltip` opens
+  above its trigger when the window has too little room below. The token chart grows to the card's height, at least 210
+  px. No server change.

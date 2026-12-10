@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import * as dashboardApi from '../../dashboardApi';
 import * as usageApi from '../../usageApi';
@@ -115,9 +115,9 @@ it('lists repositories for the whole deployment and pull requests for one', asyn
   expect(screen.getByText('Approve')).toBeInTheDocument();
 });
 
-/** The cells of the first body row of the table under a heading, keyed by their column header's text. */
-async function rowByHeader(heading: string): Promise<Record<string, HTMLTableCellElement>> {
-  const card = (await screen.findByRole('heading', { name: heading })).closest('.card') as HTMLElement;
+/** The first body row's cells of the table in the card headed `cardHeading`, keyed by their column header's text. */
+async function getFirstRowCellsByHeader(cardHeading: string): Promise<Record<string, HTMLTableCellElement>> {
+  const card = (await screen.findByRole('heading', { name: cardHeading })).closest('.card') as HTMLElement;
   const table = within(card).getByRole('table') as HTMLTableElement;
   const headers = Array.from(table.tHead!.rows[0].cells).map(c => c.textContent ?? '');
   const cells = Array.from(table.tBodies[0].rows[0].cells);
@@ -129,7 +129,7 @@ it('keeps the token bar inside its own cell and puts the seat price under the sp
   const mixed = { apiMillicents: 1_000, listMillicents: 2_000, unpriced: 0, unlisted: 0 };
   serveDashboard(view({ repositories: [{ ...REPO, ...mixed, reviews: 1, rounds: 2, tokens: 1 }] }));
   const first = show();
-  const repository = await rowByHeader('Repositories');
+  const repository = await getFirstRowCellsByHeader('Repositories');
   // A td with display:flex drops out of the table's columns; the bar sits in a div inside a plain cell.
   expect(repository.Tokens.querySelector('.db-token-cell')).not.toBeNull();
   expect(repository.Tokens).not.toHaveClass('db-token-cell');
@@ -140,7 +140,7 @@ it('keeps the token bar inside its own cell and puts the seat price under the sp
   serveDashboard(view({ scope: REPO, pullRequests: [{ ...mixed, reviewId: 'TEST-review', prId: 1, title: 'TEST-title',
     status: 'completed', verdict: null, rounds: 1, tokens: 1, lastAt: '1970-01-01T00:00:00Z' }] }));
   show('/?repo=github:TEST-WS/TEST-REPO');
-  const pullRequest = await rowByHeader('Pull requests in TEST-WS/TEST-REPO');
+  const pullRequest = await getFirstRowCellsByHeader('Pull requests in TEST-WS/TEST-REPO');
   expect(pullRequest.Cost.querySelector('.db-money')?.firstElementChild).toHaveTextContent('$0.010');
   expect(pullRequest.Cost.querySelector('.db-money-seat')).toHaveTextContent('$0.020');
 });
@@ -151,13 +151,16 @@ it('keeps a long author name on one line and opens the full name and the short h
   show();
   const name = await screen.findByText(long);
   expect(name).toHaveClass('db-author-name');
-  fireEvent.focus(name);
+  // Real focus: jsdom moves focus only to a focusable element, so a name without its tabindex fails here.
+  act(() => name.focus());
+  expect(document.activeElement).toBe(name);
   expect(screen.getByRole('tooltip')).toHaveTextContent(long);
-  fireEvent.blur(name);
+  act(() => name.blur());
   const heading = screen.getByText('Rnd/PR');
-  expect(heading).toHaveAttribute('tabindex', '0');
-  fireEvent.focus(heading);
+  act(() => heading.focus());
+  expect(document.activeElement).toBe(heading);
   expect(screen.getByRole('tooltip')).toHaveTextContent('Rounds per pull request');
+  expect(screen.getByRole('columnheader', { name: 'Rounds per pull request' })).toBeInTheDocument();
 });
 
 it('shows a spend whose calls came back unpriced as unknown, never as $0', async () => {

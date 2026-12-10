@@ -30,11 +30,11 @@ const reviewPath = (scope: DashboardScope, prId: number): string =>
   `/r/${encodeURIComponent(scope.workspace)}/${encodeURIComponent(scope.slug)}/${prId}`;
 
 /** A bar against the largest row and the count, in a div: a td set to flex stops being a table cell. */
-function TokenCell({ tokens, most }: { tokens: number; most: number }) {
+function TokenCell({ tokens, maxTokens }: { tokens: number; maxTokens: number }) {
   return (
     <td>
       <div className="db-token-cell">
-        <span className="db-rail-bar"><span style={{ width: `${(tokens / most) * 100}%` }} /></span>
+        <span className="db-rail-bar"><span style={{ width: `${(tokens / maxTokens) * 100}%` }} /></span>
         <span className="mono">{compactTokens(tokens)}</span>
       </div>
     </td>
@@ -42,7 +42,7 @@ function TokenCell({ tokens, most }: { tokens: number; most: number }) {
 }
 
 function RepositoryTable({ repositories, onPick }: { repositories: RepositoryUse[]; onPick: (r: DashboardScope) => void }) {
-  const most = largest(repositories.map(r => r.tokens), 1);
+  const maxTokens = largest(repositories.map(r => r.tokens), 1);
   const nameOf = repositoryNamer(repositories);
   return (
     <table className="prov-table db-repo-table">
@@ -58,7 +58,7 @@ function RepositoryTable({ repositories, onPick }: { repositories: RepositoryUse
               {r.workspace}/{nameOf(r)}</button></td>
             <td className="mono cell-r db-fit">{r.reviews}</td>
             <td className="mono cell-r db-fit">{r.rounds}</td>
-            <TokenCell tokens={r.tokens} most={most} />
+            <TokenCell tokens={r.tokens} maxTokens={maxTokens} />
             <td className="mono cell-r db-fit"><Money use={r} /></td>
           </tr>
         ))}
