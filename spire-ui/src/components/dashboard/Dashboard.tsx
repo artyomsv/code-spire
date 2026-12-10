@@ -54,9 +54,9 @@ function DashboardBody({ data, isAdmin, picked, onPick }: DashboardBodyProps) {
 
 /** The dashboard: the deployment's limits, then one period's use for the whole deployment or one repository. */
 export default function Dashboard() {
-  const { me } = useMe();
+  const { me, loading } = useMe();
   const { period, scope, update } = useDashboardParams();
-  const { usage, read, refresh, isFetching } = useDashboardData(period, scope, me?.user ?? null);
+  const { usage, read, refresh, isFetching } = useDashboardData(period, scope, { user: me?.user ?? null, known: !loading });
   const data = read.data;
   return (
     <section className="content db">

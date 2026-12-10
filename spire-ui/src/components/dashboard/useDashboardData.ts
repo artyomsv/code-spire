@@ -31,16 +31,21 @@ export function useDashboardParams() {
   return { period, scope, update };
 }
 
+/** Who asks: the read waits until the session is known, so it is never served under another person's key. */
+export interface DashboardReader { user: string | null; known: boolean }
+
 /**
  * The dashboard's two reads and Refresh. Live without polling: `useReviewChanges` (mounted once in App) re-reads both
  * when a review changes, which is when charges are written for reviews.
  */
-export function useDashboardData(period: DashboardPeriod, scope: DashboardScope | null, user: string | null) {
+export function useDashboardData(period: DashboardPeriod, scope: DashboardScope | null, reader: DashboardReader) {
   const client = useQueryClient();
   const usage = useQuery({ queryKey: usageKey, queryFn: fetchUsage });
   const read = useQuery({
-    queryKey: dashboardKeys.read(period, scope, user),
+    queryKey: dashboardKeys.read(period, scope, reader.user),
     queryFn: () => fetchDashboard(period, scope),
+    // An admin's cached answer holds the author ranking; until the session says who this is, read nothing.
+    enabled: reader.known,
     placeholderData: keepPreviousData,
   });
   const refresh = () => {

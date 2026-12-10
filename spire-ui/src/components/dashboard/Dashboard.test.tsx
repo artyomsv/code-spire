@@ -9,10 +9,11 @@ import { renderWithQuery } from '../../test/queryWrapper';
 import Dashboard from './Dashboard';
 
 /** Who is signed in; a test that needs a viewer swaps the roles, and `beforeEach` puts the admin back. */
-const session = vi.hoisted(() => ({ roles: ['spire-admin'] }));
+const session = vi.hoisted(() => ({ roles: ['spire-admin'], loading: false }));
 vi.mock('../../hooks/useMe', () => ({
   // Authentication on: with it off every caller holds every role (auth.ts `hasRole`), and a viewer could not be tested.
-  useMe: () => ({ me: { authEnabled: true, authenticated: true, subject: 'TEST-me', user: 'TEST-me', roles: session.roles },
+  useMe: () => (session.loading ? { me: null, loading: true } : {
+    me: { authEnabled: true, authenticated: true, subject: 'TEST-me', user: 'TEST-me', roles: session.roles },
     loading: false }),
 }));
 
@@ -70,6 +71,7 @@ function show(path = '/') {
 
 beforeEach(() => {
   session.roles = ['spire-admin'];
+  session.loading = false;
   vi.restoreAllMocks();
   serveDashboard(view());
   serveUsage(usage());
@@ -213,6 +215,15 @@ it('never draws an author ranking for a viewer, even from a response that carrie
   serveDashboard(view());
   show();
   expect(await screen.findByText('Paid with')).toBeInTheDocument();
+  expect(screen.queryByText('TEST-author')).toBeNull();
+});
+
+it('reads nothing until the session says who is asking', async () => {
+  session.loading = true;
+  serveDashboard(view());
+  show();
+  expect(await screen.findByText('Loading…')).toBeInTheDocument();
+  expect(dashboardApi.fetchDashboard).not.toHaveBeenCalled();
   expect(screen.queryByText('TEST-author')).toBeNull();
 });
 
