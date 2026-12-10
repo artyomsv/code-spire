@@ -163,7 +163,6 @@ class CoreIsProviderNeutralTest {
                 + "constrained here and has no adapter, so the worker refuses it before it runs.");
         CoreNeutralityAllowlists.addPullRefs(allowed);
         CoreNeutralityAllowlists.addSeatLimits(allowed);
-        CoreNeutralityAllowlists.addDashboard(allowed);
         return Collections.unmodifiableMap(allowed);
     }
 

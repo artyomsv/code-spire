@@ -64,7 +64,7 @@ export function Authors({ authors }: { authors: AuthorUse[] }) {
         </table>
       )}
       {/* The server leaves these out: GitLab events name who acted, not who opened the request (docs/UNVERIFIED.md). */}
-      <p className="prov-note">GitLab merge requests and reviews with no known forge are not ranked.</p>
+      <p className="prov-note">GitLab merge requests, and reviews with no known forge or author id, are not ranked.</p>
     </div>
   );
 }

@@ -18,14 +18,14 @@ public record DashboardScope(String providerType, String workspace, String slug,
 
     /**
      * The origin of a pull request address in one spelling: an http(s) scheme and host in lower case, the port without
-     * leading zeros and without the default port, so {@code https://Git.Example:0443} and {@code https://git.example}
-     * are one forge. An address with user information in it (credentials) has no origin: it is never grouped by, sent
-     * to the page or put in a link. {@link #canonicalOrigin} is the same rule for an origin a request names.
+     * leading zeros and without the default port or an empty one, so {@code https://Git.Example:0443},
+     * {@code https://git.example:} and {@code https://git.example} are one forge. An address with user information in
+     * it (credentials) has no origin: it is never grouped by, sent to the page or put in a link. {@link #canonicalOrigin} is the same rule for an origin a request names.
      */
     static final String URL_ORIGIN = """
-            regexp_replace(regexp_replace(regexp_replace(
+            regexp_replace(regexp_replace(regexp_replace(regexp_replace(
                 substring(lower(%s.html_url) FROM '^https?://[^/?#@]+(?=[/?#]|$)'),
-                ':0+([0-9]+)$', ':\\1'), '^(https://[^/]+):443$', '\\1'), '^(http://[^/]+):80$', '\\1')""";
+                ':$', ''), ':0+([0-9]+)$', ':\\1'), '^(https://[^/]+):443$', '\\1'), '^(http://[^/]+):80$', '\\1')""";
 
     /** An origin as {@link #URL_ORIGIN} spells it, or null when it is not a bare http(s) origin without credentials. */
     static String canonicalOrigin(String value) {
@@ -60,11 +60,11 @@ public record DashboardScope(String providerType, String workspace, String slug,
     }
 
     /**
-     * The condition on a {@code factory_run} alias. A run has no address, so an unregistered run belongs to its
-     * coordinates on any forge; the origin is still bound, unused, so both conditions bind alike.
+     * The condition on a {@code factory_run} alias. A run has no address, so an unregistered run's origin is unknown:
+     * it is in the scope with no origin, the row the repository list puts it in, and in no named forge's.
      */
     String runCondition(String a) {
-        return condition(a, "(TRUE OR CAST(? AS text) IS NULL)");
+        return condition(a, "CAST(NULL AS text) IS NOT DISTINCT FROM CAST(? AS text)");
     }
 
     /** {@code originClause} binds the scope's origin once. */

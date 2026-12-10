@@ -9,6 +9,8 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * PR authors by the pull requests reviewed in a window. Per-author activity is performance data (ADR-027,
@@ -16,12 +18,10 @@ import java.util.Map;
  *
  * <p>One person is one forge, one origin and one stable author id: two self-hosted forges can each have an account 42.
  * A registered review has its registry's origin; an older one takes the origin of its pull request's address, as
- * {@code RepositoryHistoryBridge} derives it; a row from before author ids were recorded falls back to the name. A
- * review whose origin is unknown is left out: its author id could be another forge's person.
- *
- * <p>GitLab is left out too. Its merge request events carry the person who acted, not the request's author, and the
- * review header keeps the latest event's person (docs/UNVERIFIED.md, "The dashboard"); ranking it would credit a
- * collaborator's push with someone else's request. GitHub and Bitbucket Cloud events carry the request's author.
+ * {@code RepositoryHistoryBridge} derives it. A review whose origin or author id is unknown is left out: the id could
+ * be another forge's person, and a bare handle another account's. So is a forge whose header names the person who
+ * acted rather than the request's author ({@code ProviderClients.HEADER_NAMES_THE_ACTOR}); ranking it would credit a
+ * collaborator's push with someone else's request.
  */
 @ApplicationScoped
 public class DashboardAuthorQueries {
@@ -30,17 +30,17 @@ public class DashboardAuthorQueries {
     public record AuthorUse(String key, String author, long pullRequests, long rounds) {
     }
 
-    /** The forge whose review header does not name the request's author. */
-    static final String ACTOR_NOT_AUTHOR = "gitlab";
-
-    /** Groups by everything the key is made of; Java derives the origin, merges and ranks. Bound: the actor forge. */
+    /**
+     * Groups by everything the key is made of; Java derives the origin, merges and ranks. A row with no stable author
+     * id is left out: a handle can pass to another account. So is a forge whose header names the actor.
+     */
     private static final String BY_AUTHOR = """
-            SELECT provider_type, forge_origin, %s AS url_origin,
-                   COALESCE(NULLIF(author_id, ''), 'name:' || author) AS person,
+            SELECT provider_type, forge_origin, %s AS url_origin, author_id AS person,
                    MAX(author) AS author, COUNT(DISTINCT subject_id) AS prs, COUNT(DISTINCT round) AS rounds
-              FROM ch WHERE round IS NOT NULL AND author IS NOT NULL AND author <> '' AND provider_type <> '%s'
+              FROM ch WHERE round IS NOT NULL AND author IS NOT NULL AND author <> ''
+               AND author_id IS NOT NULL AND author_id <> '' AND provider_type NOT IN (%s)
              GROUP BY 1, 2, 3, 4
-            """.formatted(DashboardScope.URL_ORIGIN.formatted("ch"), ACTOR_NOT_AUTHOR);
+            """.formatted(DashboardScope.URL_ORIGIN.formatted("ch"), quoted(ProviderClients.HEADER_NAMES_THE_ACTOR));
 
     private record Group(String providerType, String origin, String person, String author, long prs, long rounds) {
     }
@@ -64,6 +64,11 @@ public class DashboardAuthorQueries {
                     a.author(), a.pullRequests() + b.pullRequests(), a.rounds() + b.rounds()));
         }
         return people;
+    }
+
+    /** Constant forge types as SQL literals; never a request's text. */
+    private static String quoted(Set<String> types) {
+        return types.stream().sorted().map(t -> "'" + t.replace("'", "''") + "'").collect(Collectors.joining(", "));
     }
 
     /** The registry's origin, else the pull request address's; null when neither is known. */

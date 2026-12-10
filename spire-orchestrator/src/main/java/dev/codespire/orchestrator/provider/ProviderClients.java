@@ -44,6 +44,13 @@ public class ProviderClients {
      */
     public static final Set<String> SUPPORTED_TYPES = Set.of("bitbucket-cloud", "github", "gitlab");
 
+    /**
+     * Forges whose review header names the person who acted, not the request's author: GitLab merge request events
+     * carry {@code user}, the actor (docs/UNVERIFIED.md, "The dashboard"). GitHub and Bitbucket Cloud events carry the
+     * request's author. Drop the entry when the GitLab adapter sends the merge request's author as its own field.
+     */
+    public static final Set<String> HEADER_NAMES_THE_ACTOR = Set.of("gitlab");
+
     /** Account kinds also include credentials for the context-only adapters. */
     public static final Set<String> ACCOUNT_TYPES = Set.of("bitbucket-cloud", "github", "gitlab", "atlassian");
 

@@ -24,15 +24,6 @@ final class CoreNeutralityAllowlists {
                         + "decides nothing: an id it does not list is printed as it is, and no behaviour depends on the name.");
     }
 
-    /** The dashboard's author ranking. */
-    static void addDashboard(Map<String, String> allowed) {
-        allowed.put("spire-orchestrator/src/main/java/dev/codespire/orchestrator/dashboard/DashboardAuthorQueries.java",
-                "Leaves GitLab out of the author ranking: its merge request events carry the person who acted, not the "
-                        + "request's author, so ranking it would credit one person's push with another's request "
-                        + "(docs/UNVERIFIED.md, 'The dashboard'). It reads only; remove the entry when the GitLab "
-                        + "adapter sends the merge request's author as its own field.");
-    }
-
     /** Harness reviews, step 8: the one file that maps a provider type to its pull ref. */
     static void addPullRefs(Map<String, String> allowed) {
         allowed.put("spire-contract/src/main/java/dev/codespire/contract/review/PullRefs.java",

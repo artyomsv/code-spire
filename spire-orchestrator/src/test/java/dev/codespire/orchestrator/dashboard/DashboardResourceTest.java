@@ -41,6 +41,7 @@ class DashboardResourceTest {
 
     private static final String PROVIDER = "github";
     private static final String SEED_ORIGIN = "https://test-dash.invalid";
+    private String seedRepository;
     private static final String SLUG = "app";
     private static final String MODEL = "TEST-DASH-MODEL";
     private static final long RATE = 1_000_000L;
@@ -58,6 +59,9 @@ class DashboardResourceTest {
     @BeforeEach
     void seed() {
         seat = seat();
+        seedRepository = UUID.randomUUID().toString();
+        update("INSERT INTO repository (id, scm_type, forge_origin, workspace, slug)"
+                + " VALUES (CAST(? AS uuid), ?, ?, ?, ?)", seedRepository, PROVIDER, SEED_ORIGIN, workspace, SLUG);
         review(1, "author-one");
         review(2, "author-two");
         // Review 1: a first round and a re-review, two rounds.
@@ -213,6 +217,7 @@ class DashboardResourceTest {
         // The same forge in another spelling: host case and the default port do not make a second repository.
         legacyReview(8, legacy, "HTTPS://TEST-X.invalid:443" + path + "8", null);
         legacyReview(6, legacy, "https://TEST-y.invalid" + path + "6", null);
+        legacyReview(11, legacy, "https://TEST-x.invalid:" + path + "11", null);
         // Credentials in the address: no origin, so they never reach the page or a link.
         legacyReview(9, legacy, "https://TEST-user:TEST-secret@TEST-z.invalid" + path + "9", null);
 
@@ -232,7 +237,7 @@ class DashboardResourceTest {
                 .queryParam("workspace", legacy).queryParam("slug", SLUG)
                 .queryParam("origin", "https://TEST-X.invalid:0443")
                 .get("/api/dashboard").then().statusCode(200).extract().jsonPath();
-        assertEquals(2, one.getInt("totals.reviews"), "both spellings count; the other forges' reviews do not");
+        assertEquals(3, one.getInt("totals.reviews"), "every spelling counts; the other forges' reviews do not");
     }
 
     @Test
@@ -241,7 +246,7 @@ class DashboardResourceTest {
         String linked = workspace + "-linked";
         String id = UUID.randomUUID().toString();
         update("INSERT INTO repository (id, scm_type, forge_origin, workspace, slug)"
-                + " VALUES (CAST(? AS uuid), ?, 'https://TEST-linked.invalid', ?, ?)", id, PROVIDER, linked, SLUG);
+                + " VALUES (CAST(? AS uuid), ?, 'https://test-linked.invalid', ?, ?)", id, PROVIDER, linked, SLUG);
         legacyReview(7, linked, "https://TEST-linked.invalid/" + linked + "/" + SLUG + "/pull/7", id);
 
         JsonPath body = given().queryParam("period", "7d").queryParam("provider", PROVIDER)
@@ -249,6 +254,31 @@ class DashboardResourceTest {
                 .get("/api/dashboard").then().statusCode(200).extract().jsonPath();
         assertEquals(id, body.getString("scope.repositoryId"), "the bridge moved every row; the name means it now");
         assertEquals(1, body.getInt("totals.reviews"));
+
+        // Another forge's review of the same name, never linked, does not hold back this forge's address.
+        legacyReview(12, linked, "https://TEST-other.invalid/" + linked + "/" + SLUG + "/pull/12", null);
+        JsonPath qualified = given().queryParam("period", "7d").queryParam("provider", PROVIDER)
+                .queryParam("workspace", linked).queryParam("slug", SLUG)
+                .queryParam("origin", "https://test-linked.invalid")
+                .get("/api/dashboard").then().statusCode(200).extract().jsonPath();
+        assertEquals(id, qualified.getString("scope.repositoryId"));
+    }
+
+    @Test
+    @TestSecurity(user = "TEST-OPERATOR", roles = "spire-admin")
+    void aForgeWhoseHeaderNamesTheActorIsNotRanked() {
+        String other = workspace + "-actor";
+        update("INSERT INTO review_status (review_id, workspace, slug, pr_id, author, author_id, provider_type, status,"
+                + " title, html_url) VALUES (?, ?, ?, 13, 'TEST-actor', 'TEST-id-actor', 'gitlab', 'completed',"
+                + " 'TEST title', ?)", reviewId(13), other, SLUG,
+                "https://TEST-actor.invalid/" + other + "/" + SLUG + "/-/merge_requests/13");
+        charge(13, CallRefs.reviewSlot("c13", 1), ChargeKind.REVIEW, null,
+                ChargeLine.metered(TokenType.INPUT, 10, RATE));
+
+        JsonPath all = given().get("/api/dashboard?period=7d").then().statusCode(200).extract().jsonPath();
+        List<String> authors = all.getList("authors.author", String.class);
+        assertTrue(authors.contains("author-one"), String.valueOf(authors));
+        assertFalse(authors.contains("TEST-actor"), "a GitLab header names who acted, not who opened the request");
     }
 
     @Test
@@ -322,10 +352,9 @@ class DashboardResourceTest {
         given().get("/api/dashboard").then().statusCode(401);
     }
 
-    /** The seeded repository: unregistered, its reviews' addresses on one forge, its run on none. */
+    /** The seeded repository, registered: its reviews and its build are read by its id. */
     private JsonPath scoped(String period) {
-        return given().queryParam("period", period).queryParam("provider", PROVIDER)
-                .queryParam("workspace", workspace).queryParam("slug", SLUG).queryParam("origin", SEED_ORIGIN)
+        return given().queryParam("period", period).queryParam("repository", seedRepository)
                 .get("/api/dashboard").then().statusCode(200).extract().jsonPath();
     }
 
@@ -392,11 +421,11 @@ class DashboardResourceTest {
     }
 
     private void review(int pr, String author) {
-        // An address names the forge; without one an author could be another forge's person, and is not ranked.
-        update("INSERT INTO review_status (review_id, workspace, slug, pr_id, author, provider_type, status, title,"
-                + " html_url) VALUES (?, ?, ?, ?, ?, ?, 'completed', 'TEST title', ?)",
-                reviewId(pr), workspace, SLUG, (long) pr, author, PROVIDER,
-                SEED_ORIGIN + "/" + workspace + "/" + SLUG + "/pull/" + pr);
+        // A stable author id: a bare handle could be another account's, and is not ranked.
+        update("INSERT INTO review_status (review_id, workspace, slug, pr_id, author, author_id, provider_type, status,"
+                + " title, html_url, repository_id) VALUES (?, ?, ?, ?, ?, ?, ?, 'completed', 'TEST title', ?,"
+                + " CAST(? AS uuid))", reviewId(pr), workspace, SLUG, (long) pr, author, "TEST-id-" + author, PROVIDER,
+                SEED_ORIGIN + "/" + workspace + "/" + SLUG + "/pull/" + pr, seedRepository);
     }
 
     private void finding(int pr, String path, String severity, String verdict) {
@@ -406,8 +435,9 @@ class DashboardResourceTest {
 
     private void run() {
         update("INSERT INTO factory_run (run_id, provider_type, workspace, slug, subject, attempt, status, harness,"
-                + " model, base_branch, base_commit, branch) VALUES (?, ?, ?, ?, 'TEST-SUBJECT', 1, 'queued', 'codex',"
-                + " ?, 'main', 'TESTSHA0', 'spire/TEST-SUBJECT')", runId, PROVIDER, workspace, SLUG, MODEL);
+                + " model, base_branch, base_commit, branch, repository_id) VALUES (?, ?, ?, ?, 'TEST-SUBJECT', 1,"
+                + " 'queued', 'codex', ?, 'main', 'TESTSHA0', 'spire/TEST-SUBJECT', CAST(? AS uuid))",
+                runId, PROVIDER, workspace, SLUG, MODEL, seedRepository);
     }
 
     /** A build charge of 100 input tokens; {@code cost} null with {@code UNKNOWN} is a call that came back unpriced. */

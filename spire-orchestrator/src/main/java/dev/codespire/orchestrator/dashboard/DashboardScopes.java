@@ -25,19 +25,23 @@ public class DashboardScopes {
      * as {@code group} and {@code sub/app} names the registration {@code group/sub} and {@code app}. No row left
      * unlinked under the address's own coordinates, so the history bridge has moved all of it. And a review or run
      * linked to it: a registration with no activity is the registry's, which a viewer may not learn of, so such an
-     * address is read as given (and finds nothing) for everyone. Bound: type, workspace, slug.
+     * address is read as given (and finds nothing) for everyone. An address with an origin looks only at that
+     * forge's unlinked reviews; a run has no origin, so only an address without one looks at runs. Bound: type,
+     * workspace, slug, origin.
      */
     private static final String LINKED_REGISTRATIONS = """
-            WITH a AS (SELECT CAST(? AS text) AS type, CAST(? AS text) AS workspace, CAST(? AS text) AS slug)
+            WITH a AS (SELECT CAST(? AS text) AS type, CAST(? AS text) AS workspace, CAST(? AS text) AS slug,
+                              CAST(? AS text) AS origin)
             SELECT r.id, r.forge_origin FROM repository r, a
              WHERE r.scm_type = a.type AND r.workspace || '/' || r.slug = a.workspace || '/' || a.slug
                AND NOT EXISTS (SELECT 1 FROM review_status s WHERE s.repository_id IS NULL
-                                  AND s.provider_type = a.type AND s.workspace = a.workspace AND s.slug = a.slug)
-               AND NOT EXISTS (SELECT 1 FROM factory_run f WHERE f.repository_id IS NULL
+                                  AND s.provider_type = a.type AND s.workspace = a.workspace AND s.slug = a.slug
+                                  AND (a.origin IS NULL OR %s IS NOT DISTINCT FROM a.origin))
+               AND NOT EXISTS (SELECT 1 FROM factory_run f WHERE f.repository_id IS NULL AND a.origin IS NULL
                                   AND f.provider_type = a.type AND f.workspace = a.workspace AND f.slug = a.slug)
                AND (EXISTS (SELECT 1 FROM review_status s WHERE s.repository_id = r.id)
                     OR EXISTS (SELECT 1 FROM factory_run f WHERE f.repository_id = r.id))
-            """;
+            """.formatted(DashboardScope.URL_ORIGIN.formatted("s"));
 
     /**
      * A registration a viewer may name: one with a review or a run, the activity this read reports. The registry
@@ -99,6 +103,7 @@ public class DashboardScopes {
             ps.setString(1, scope.providerType());
             ps.setString(2, scope.workspace());
             ps.setString(3, scope.slug());
+            ps.setString(4, scope.origin());
             return DashboardQueries.rows(ps, rs -> new Registration(rs.getString("id"), rs.getString("forge_origin")));
         }
     }
