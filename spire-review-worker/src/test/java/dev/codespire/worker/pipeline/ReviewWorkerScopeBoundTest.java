@@ -127,6 +127,22 @@ class ReviewWorkerScopeBoundTest extends ReviewWorkerInputLimitFixture {
         assertTrue(result.summary().contains("could not be compared"), result.summary());
     }
 
+    /**
+     * Review of PR #531: the stored result holds the bound against one prior head. The same commit after another prior
+     * head (a force push back to it) is a new call, never that stored result.
+     */
+    @Test
+    void anotherPriorHeadDoesNotReuseTheStoredResult() {
+        worker.generateReview(followUp(NOTHING_OPEN));
+        emitted.clear();
+        compareDiff = null; // the new baseline cannot be compared: nothing may be dropped
+
+        worker.generateReview(followUp(new PriorRun("bbb2222222222222222222222222222222222222", null, List.of())));
+
+        assertEquals(2, lastReviewGenerated().result().findings().size(),
+                "a new call bounded against the new prior head, not the stored result");
+    }
+
     @Test
     void theStoredResultIsTheBoundedOne() {
         worker.generateReview(followUp(NOTHING_OPEN));

@@ -44,8 +44,10 @@ sealed interface InterHeadDiff {
 
     /**
      * {@code diff} limited to the pull request's own changed lines (round-aware re-review, spec §2), so lines merged in
-     * from the target branch are never part of the delta. Every other variant, and an unknown pull request diff
-     * ({@code null}: it could not be read whole), is returned unchanged: the bound fails open.
+     * from the target branch are never part of the delta. Every other variant, and an unknown pull request diff, is
+     * returned unchanged: the bound fails open. A diff is unknown when it is {@code null} (it could not be read whole),
+     * has no file (a pull request that changes nothing has no delta to keep, and a forge's error page parses to none),
+     * or has a hunk that ends early.
      */
     static InterHeadDiff withinPullRequest(InterHeadDiff diff, dev.codespire.contract.scm.Diff pullRequest, String head) {
         boolean usable = pullRequest != null && !pullRequest.truncated() && Commits.matches(pullRequest.headCommit(), head);
@@ -58,7 +60,8 @@ sealed interface InterHeadDiff {
     }
 
     static InterHeadDiff withinPullRequest(InterHeadDiff diff, List<FilePatch> pullRequestFiles) {
-        if (diff instanceof Changed changed && pullRequestFiles != null) {
+        if (diff instanceof Changed changed && pullRequestFiles != null && !pullRequestFiles.isEmpty()
+                && DeltaLines.complete(pullRequestFiles)) {
             return changed.within(DeltaLines.pullRequestLines(pullRequestFiles));
         }
         return diff;
@@ -98,6 +101,10 @@ sealed interface InterHeadDiff {
         List<FilePatch> patches = UnifiedDiffParser.parse(compare);
         if (patches.isEmpty()) { // text that is not a diff (a proxy's page): the delta is unknown, so nothing is dropped
             LOG.infof("compare %s..%s returned no file patches: not bounding", priorHead, at.commit());
+            return new Unreachable(priorHead);
+        }
+        if (!DeltaLines.complete(patches)) { // cut inside a hunk: a missing line would read as unchanged
+            LOG.infof("compare %s..%s has a hunk shorter than its header: not bounding", priorHead, at.commit());
             return new Unreachable(priorHead);
         }
         return new Changed(priorHead, DeltaLines.changedNewLines(patches));

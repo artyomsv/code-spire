@@ -81,11 +81,6 @@ final class DeltaLines {
     }
 
     /**
-     * The compare's changed lines that are also lines of the pull request's own diff (spec §2): a file or a line that
-     * came in only by merging the target branch is not part of the delta. {@link #WHOLE_FILE} on one side yields the
-     * other side's lines; on both, {@link #WHOLE_FILE}. A file the pull request does not change is dropped.
-     */
-    /**
      * The pull request's own changed lines, for {@link #intersect}: as {@link #changedNewLines}, except that a modified
      * file whose patch has no hunks under its own path is a patch the forge left out, so every line of it may have
      * changed ({@link #WHOLE_FILE}). A pure rename, which also has no hunks, changed no line and stays empty.
@@ -101,6 +96,11 @@ final class DeltaLines {
         return lines;
     }
 
+    /**
+     * The compare's changed lines that are also lines of the pull request's own diff (spec §2): a file or a line that
+     * came in only by merging the target branch is not part of the delta. {@link #WHOLE_FILE} on one side yields the
+     * other side's lines; on both, {@link #WHOLE_FILE}. A file the pull request does not change is dropped.
+     */
     static Map<String, Set<Integer>> intersect(Map<String, Set<Integer>> compare, Map<String, Set<Integer>> pullRequest) {
         Map<String, Set<Integer>> delta = new HashMap<>();
         compare.forEach((path, lines) -> {
@@ -119,6 +119,41 @@ final class DeltaLines {
             }
         });
         return delta;
+    }
+
+    /**
+     * True when every hunk holds as many lines as its header counts on each side. The parser keeps a hunk that ends
+     * early (a response cut mid-hunk), so a missing line would read as unchanged; such a diff cannot bound a review.
+     */
+    static boolean complete(List<FilePatch> patches) {
+        for (FilePatch patch : patches) {
+            if (patch.hunks() == null) {
+                continue;
+            }
+            for (Hunk hunk : patch.hunks()) {
+                if (!complete(hunk)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static boolean complete(Hunk hunk) {
+        if (hunk.lines() == null) {
+            return false;
+        }
+        long oldSide = 0;
+        long newSide = 0;
+        for (DiffLine line : hunk.lines()) {
+            if (line.type() != LineType.ADDED) {
+                oldSide++;
+            }
+            if (line.type() != LineType.REMOVED) {
+                newSide++;
+            }
+        }
+        return oldSide == hunk.oldLines() && newSide == hunk.newLines();
     }
 
     private DeltaLines() {

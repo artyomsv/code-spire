@@ -128,8 +128,51 @@ class InterHeadDiffTest {
 
         assertEquals(changed, InterHeadDiff.withinPullRequest(changed, new Diff(PRIOR, none, false), HEAD));
         assertEquals(changed, InterHeadDiff.withinPullRequest(changed, new Diff(HEAD, none, true), HEAD));
+        java.util.List<dev.codespire.contract.scm.FilePatch> other = dev.codespire.diff.UnifiedDiffParser.parse("""
+                diff --git a/src/B.java b/src/B.java
+                --- a/src/B.java
+                +++ b/src/B.java
+                @@ -1,1 +1,2 @@
+                 one
+                +two
+                """);
         assertEquals(new InterHeadDiff.Changed(PRIOR, java.util.Map.of()),
-                InterHeadDiff.withinPullRequest(changed, new Diff(HEAD, none, false), HEAD), "this head's diff is used");
+                InterHeadDiff.withinPullRequest(changed, new Diff(HEAD, other, false), HEAD), "this head's diff is used");
+    }
+
+    /** Review of PR #531: a pull request diff that parses to no file (a forge's error page) is unknown, not empty. */
+    @Test
+    void aPullRequestDiffWithNoFileIsNotUsed() {
+        InterHeadDiff changed = new InterHeadDiff.Changed(PRIOR, java.util.Map.of("src/A.java", java.util.Set.of(2)));
+
+        assertEquals(changed, InterHeadDiff.withinPullRequest(changed, new Diff(HEAD, java.util.List.of(), false), HEAD));
+    }
+
+    /** Review of PR #531: a pull request diff cut inside a hunk would drop a changed line from the delta. */
+    @Test
+    void aPullRequestDiffWithAShortHunkIsNotUsed() {
+        InterHeadDiff changed = new InterHeadDiff.Changed(PRIOR, java.util.Map.of("src/A.java", java.util.Set.of(3)));
+        java.util.List<dev.codespire.contract.scm.FilePatch> cut = dev.codespire.diff.UnifiedDiffParser.parse("""
+                diff --git a/src/A.java b/src/A.java
+                --- a/src/A.java
+                +++ b/src/A.java
+                @@ -1,1 +1,3 @@
+                 one
+                +two""");
+
+        assertEquals(changed, InterHeadDiff.withinPullRequest(changed, new Diff(HEAD, cut, false), HEAD));
+    }
+
+    /** Review of PR #531: a compare cut inside a hunk cannot say which lines are unchanged. */
+    @Test
+    void aCompareWithAShortHunkIsUnreachable() {
+        assertEquals(new InterHeadDiff.Unreachable(PRIOR), InterHeadDiff.fetch(comparing(() -> """
+                diff --git a/src/A.java b/src/A.java
+                --- a/src/A.java
+                +++ b/src/A.java
+                @@ -1,1 +1,3 @@
+                 one
+                +two"""), AT, PRIOR));
     }
 
     /** A force push or a rebase: the compare would read as a delta and is not one (spec §2). */

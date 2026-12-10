@@ -101,6 +101,11 @@ public class ReviewWorker {
 
     /** Idempotency slot for the paid LLM call itself (finding H4). */
     static final String LLM_KEY = "LLM";
+    /**
+     * The LLM claim of a re-review, followed by the prior head: the stored result holds the scope bound against that
+     * head, so a run of the same commit after another baseline (a force push back to it) pays again.
+     */
+    static final String LLM_AFTER_PREFIX = "LLM@";
 
     /** What the review call reads besides the command: PR, diff, context, model, inter-head diff. */
     private record ReviewMaterial(PullRequest pr, Diff diff, List<ContextItem> context,
@@ -164,7 +169,7 @@ public class ReviewWorker {
      */
     private void claimThenReview(GenerateReview command, java.util.function.Supplier<ReviewMaterial> material,
                                  ReconcileCall.Reconciliation reconciliation) {
-        switch (idempotency.claim(command.reviewId(), command.commit(), LLM_KEY)) {
+        switch (idempotency.claim(command.reviewId(), command.commit(), llmKey(command))) {
             case CommentIdempotencyStore.Claim.AlreadyPosted already -> {
                 reEmitPersistedResult(command, already.postedRef(), reconciliation.outcome());
                 return;
@@ -172,6 +177,13 @@ public class ReviewWorker {
             case CommentIdempotencyStore.Claim.Post ignored -> { }
         }
         runReviewCall(command, material.get(), reconciliation);
+    }
+
+    /** {@link #LLM_KEY} for a first review; {@link #LLM_AFTER_PREFIX} and the prior head for a re-review. */
+    static String llmKey(GenerateReview command) {
+        PriorRun prior = command.priorRun();
+        return prior == null || prior.headCommit() == null || prior.headCommit().isBlank()
+                ? LLM_KEY : LLM_AFTER_PREFIX + prior.headCommit();
     }
 
     /**
@@ -196,7 +208,7 @@ public class ReviewWorker {
 
         // Persist-then-emit (finding M2): marking first makes the paid call unrepeatable; the serialized (bounded)
         // result keeps redelivery re-emittable when a crash lands between the mark and the emit.
-        idempotency.markPosted(command.reviewId(), command.commit(), LLM_KEY, writeResult(result));
+        idempotency.markPosted(command.reviewId(), command.commit(), llmKey(command), writeResult(result));
         results.emit(reconcile == null
                 ? new ReviewGenerated(command.reviewId(), command.prId(), command.commit(), result)
                 : new ReviewGenerated(command.reviewId(), command.prId(), command.commit(),
