@@ -28,6 +28,7 @@ import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -206,18 +207,26 @@ class DashboardResourceTest {
     @TestSecurity(user = "TEST-OPERATOR", roles = "spire-admin")
     void twoUnregisteredForgesWithTheSameNameAreToldApartByTheirAddress() {
         String legacy = workspace + "-legacy";
-        legacyReview(5, legacy, "https://TEST-x.invalid/" + legacy + "/" + SLUG + "/-/merge_requests/5", null);
-        legacyReview(6, legacy, "https://TEST-y.invalid/" + legacy + "/" + SLUG + "/-/merge_requests/6", null);
+        String path = "/" + legacy + "/" + SLUG + "/-/merge_requests/";
+        legacyReview(5, legacy, "https://TEST-x.invalid" + path + "5", null);
+        // The same forge in another spelling: host case and the default port do not make a second repository.
+        legacyReview(8, legacy, "HTTPS://TEST-X.invalid:443" + path + "8", null);
+        legacyReview(6, legacy, "https://TEST-y.invalid" + path + "6", null);
+        // Credentials in the address: no origin, so they never reach the page or a link.
+        legacyReview(9, legacy, "https://TEST-user:TEST-secret@TEST-z.invalid" + path + "9", null);
 
         JsonPath all = given().get("/api/dashboard?period=7d").then().statusCode(200).extract().jsonPath();
-        assertEquals(List.of("https://TEST-x.invalid", "https://TEST-y.invalid"), all.getList(
-                "repositories.findAll { it.workspace == '" + legacy + "' }.forgeOrigin", String.class).stream()
-                .sorted().toList());
+        List<String> origins = all.getList("repositories.findAll { it.workspace == '" + legacy + "' }.forgeOrigin",
+                String.class);
+        assertEquals(3, origins.size());
+        assertTrue(origins.contains("https://test-x.invalid") && origins.contains("https://test-y.invalid")
+                && origins.contains(null), String.valueOf(origins));
+        assertFalse(all.prettify().contains("TEST-secret"), "credentials in an address never reach the response");
 
         JsonPath one = given().queryParam("period", "7d").queryParam("provider", PROVIDER)
-                .queryParam("workspace", legacy).queryParam("slug", SLUG).queryParam("origin", "https://TEST-x.invalid")
+                .queryParam("workspace", legacy).queryParam("slug", SLUG).queryParam("origin", "https://test-x.invalid")
                 .get("/api/dashboard").then().statusCode(200).extract().jsonPath();
-        assertEquals(1, one.getInt("totals.reviews"), "the other forge's review is not counted");
+        assertEquals(2, one.getInt("totals.reviews"), "both spellings count; the other forges' reviews do not");
     }
 
     @Test
@@ -237,12 +246,36 @@ class DashboardResourceTest {
     }
 
     @Test
+    @TestSecurity(user = "TEST-OPERATOR", roles = "spire-admin")
+    void aGitLabAddressSplitAnotherWayFollowsItsHistoryIntoARegistration() {
+        String group = workspace + "-group";
+        String id = UUID.randomUUID().toString();
+        update("INSERT INTO repository (id, scm_type, forge_origin, workspace, slug)"
+                + " VALUES (CAST(? AS uuid), ?, 'https://TEST-sub.invalid', ?, ?)",
+                id, PROVIDER, group + "/TEST-sub", SLUG);
+        // Saved before registration as group + sub/app; the registry splits the same path as group/sub + app.
+        legacyReview(10, group, "https://TEST-sub.invalid/" + group + "/TEST-sub/" + SLUG + "/-/merge_requests/10", id);
+        update("UPDATE review_status SET slug = ? WHERE review_id = ?", "TEST-sub/" + SLUG, reviewId(10));
+
+        JsonPath body = given().queryParam("period", "7d").queryParam("provider", PROVIDER)
+                .queryParam("workspace", group).queryParam("slug", "TEST-sub/" + SLUG)
+                .get("/api/dashboard").then().statusCode(200).extract().jsonPath();
+        assertEquals(id, body.getString("scope.repositoryId"));
+        assertEquals(1, body.getInt("totals.reviews"));
+    }
+
+    @Test
     @TestSecurity(user = "TEST-VIEWER", roles = "spire-viewer")
     void aViewerCannotLearnARegistrationWithNoActivity() {
         String idle = bareRepository();
 
         given().get("/api/dashboard?repository=" + idle).then().statusCode(404)
                 .body(not(containsString(registeredWorkspace())));
+        // By its name too: read as given, exactly as for a repository that does not exist.
+        JsonPath byName = given().queryParam("provider", PROVIDER).queryParam("workspace", registeredWorkspace())
+                .queryParam("slug", SLUG).get("/api/dashboard").then().statusCode(200).extract().jsonPath();
+        assertNull(byName.getString("scope.repositoryId"));
+        assertEquals(0, byName.getInt("totals.reviews"));
     }
 
     @Test

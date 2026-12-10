@@ -21,16 +21,22 @@ public class DashboardScopes {
     static final String UNKNOWN_REPOSITORY = "No repository has that id; pick one from the repository list";
 
     /**
-     * Registrations an address by coordinates may now mean: same forge kind and coordinates, and no row left unlinked
-     * under them, so the history bridge has moved all of it to the registration. Bound: type, workspace, slug.
+     * Registrations an address by coordinates may now mean. The same forge kind and full path: a GitLab address saved
+     * as {@code group} and {@code sub/app} names the registration {@code group/sub} and {@code app}. No row left
+     * unlinked under the address's own coordinates, so the history bridge has moved all of it. And a review or run
+     * linked to it: a registration with no activity is the registry's, which a viewer may not learn of, so such an
+     * address is read as given (and finds nothing) for everyone. Bound: type, workspace, slug.
      */
     private static final String LINKED_REGISTRATIONS = """
-            SELECT r.id, r.forge_origin FROM repository r
-             WHERE r.scm_type = ? AND r.workspace = ? AND r.slug = ?
+            WITH a AS (SELECT CAST(? AS text) AS type, CAST(? AS text) AS workspace, CAST(? AS text) AS slug)
+            SELECT r.id, r.forge_origin FROM repository r, a
+             WHERE r.scm_type = a.type AND r.workspace || '/' || r.slug = a.workspace || '/' || a.slug
                AND NOT EXISTS (SELECT 1 FROM review_status s WHERE s.repository_id IS NULL
-                                  AND s.provider_type = r.scm_type AND s.workspace = r.workspace AND s.slug = r.slug)
+                                  AND s.provider_type = a.type AND s.workspace = a.workspace AND s.slug = a.slug)
                AND NOT EXISTS (SELECT 1 FROM factory_run f WHERE f.repository_id IS NULL
-                                  AND f.provider_type = r.scm_type AND f.workspace = r.workspace AND f.slug = r.slug)
+                                  AND f.provider_type = a.type AND f.workspace = a.workspace AND f.slug = a.slug)
+               AND (EXISTS (SELECT 1 FROM review_status s WHERE s.repository_id = r.id)
+                    OR EXISTS (SELECT 1 FROM factory_run f WHERE f.repository_id = r.id))
             """;
 
     /**

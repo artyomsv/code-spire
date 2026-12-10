@@ -47,6 +47,11 @@ Built, not live-proven. The Usage page became the dashboard at `/`; Reviews move
   feed only. The factory run feed (`/api/ws/runs`) sends updated run costs, but the dashboard does not subscribe to it,
   and no feed carries a seat's new limit numbers; both show at the next review notice, Refresh or open. Every review notice re-reads the whole dashboard. **Evidence:** the page left open during several
   reviews, with its request count read from the browser.
+- **Known wrong on GitLab: the author ranking.** It ranks by the review header's author. On GitHub that is the pull
+  request's author (`pull_request.user`). On GitLab the merge request events carry the actor (`user`), not the
+  author (`object_attributes.author_id`), and the header takes the latest event's person: a push by someone else moves
+  the request and its rounds to them. The Reviews list and Analytics read the same field. The fix needs the author as
+  its own field on the wire event, since the actor decides the allowlist; it is not in this change.
 - **The claim:** the charts read well on a phone and in dark mode. **Why nothing catches it:** no test renders CSS.
   **Evidence:** screenshots at 390 px wide, light and dark.
 
