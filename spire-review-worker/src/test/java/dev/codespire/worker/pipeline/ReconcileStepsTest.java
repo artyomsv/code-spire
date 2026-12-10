@@ -203,6 +203,20 @@ class ReconcileStepsTest {
         assertEquals(FindingVerdict.Status.UNCHANGED, verdicts.getFirst().status());
     }
 
+    /** Declined findings: a decline is judged from the thread, so a cut diff does not turn it back to UNCHANGED. */
+    @Test
+    void aDeclineOnAFileTheCutReachedStaysAcknowledged() {
+        List<PriorFinding> numbered = List.of(at("src/C.java", 4, "TEST-thread-3"));
+        String answer = "{\"verdicts\":[{\"id\":1,\"status\":\"acknowledged\",\"note\":\"TEST reason\"}]}";
+        String full = TOUCHES_A3 + TOUCHES_B9;
+        DiffCoverage coverage = DiffCoverage.clipped(full, full.substring(0, full.indexOf("+new9")));
+
+        List<FindingVerdict> verdicts = ReconcileSteps.unchangedWhereUnseen(
+                ReconcileSteps.judge(answer, numbered, null), coverage);
+
+        assertEquals(FindingVerdict.Status.ACKNOWLEDGED, verdicts.getFirst().status());
+    }
+
     @Test
     void anUnclippedReconcileKeepsEveryVerdict() {
         List<PriorFinding> numbered = List.of(at("src/C.java", 4, "TEST-thread-3"));

@@ -54,9 +54,8 @@ public final class HarnessReviewPrompt {
 
     /** The rule after rule 5 when the prepare wrote the pull request's closed findings (declined findings). */
     static final String DECIDED_RULE = """
-            5a. /inputs/decided-findings.md lists this pull request's closed findings: declined by a person with a \
-            reason, fixed, or no longer applying. Never report one of them again, even moved or in a renamed file, and \
-            give them no verdict.
+            5a. /inputs/decided-findings.md lists findings of this pull request that a person declined with a reason. \
+            Never report one of them again, even moved or in a renamed file, and give them no verdict.
             """;
 
     /** A re-review's two rules after rule 5 (harness reviews, step 6). */

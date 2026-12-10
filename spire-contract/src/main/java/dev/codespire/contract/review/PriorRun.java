@@ -9,8 +9,8 @@ import java.util.List;
  * conversation and, via {@code CommentSink.updateComment}, the comment to rewrite in place. It is
  * opaque: whether a provider's thread and comment ids coincide is the adapter's business.
  *
- * <p>{@code decided} are the pull request's closed findings (resolved, acknowledged, superseded), which no longer
- * take a verdict and must not be reported again. A message from before it existed reads as empty.
+ * <p>{@code decided} are the pull request's declined findings (ACKNOWLEDGED, the newest 40), which no longer take a
+ * verdict and must not be reported again. A message from before it existed reads as empty.
  */
 public record PriorRun(String headCommit, String summaryThreadRef, List<PriorFinding> findings,
                        List<DecidedFinding> decided) {

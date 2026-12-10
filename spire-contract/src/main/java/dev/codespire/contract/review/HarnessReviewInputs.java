@@ -45,8 +45,8 @@ public record HarnessReviewInputs(List<InputFile> files) {
     public static final String REPORTED_FINDINGS = "reported-findings.md";
 
     /**
-     * The pull request's closed findings (declined with a reason, fixed, or no longer applying), on any later review:
-     * never report one again, and give it no verdict. The orchestrator adds its rule only when the file is there.
+     * The pull request's declined findings, on any later single-run review: never report one again, and give it no
+     * verdict. The orchestrator adds its rule only when the file is there. Separate agent runs do not get it.
      */
     public static final String DECIDED_FINDINGS = "decided-findings.md";
 

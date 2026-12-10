@@ -4,7 +4,6 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.contract.command.ArchivedNotice;
 import dev.codespire.contract.event.ReviewIds;
-import dev.codespire.contract.review.DecidedFinding;
 import dev.codespire.contract.review.Finding;
 import dev.codespire.contract.review.FindingVerdict;
 import dev.codespire.contract.review.PriorFinding;
@@ -582,7 +581,7 @@ public class ReviewProjection {
     public Optional<PriorRun> priorRunFor(String reviewId) {
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement(
-                     "SELECT last_posted_commit, last_summary_comment_id, posted_findings_json "
+                     "SELECT last_posted_commit, last_summary_comment_id, posted_findings_json, reconciliation_json "
                              + "FROM review_status WHERE review_id = ?")) {
             ps.setString(1, reviewId);
             try (ResultSet rs = ps.executeQuery()) {
@@ -600,43 +599,14 @@ public class ReviewProjection {
                 List<PriorFinding> findings = toPriorFindings(posted, index);
                 return Optional.of(new PriorRun(
                         rs.getString("last_posted_commit"), rs.getString("last_summary_comment_id"), findings)
-                        .withDecided(decidedOf(loadReconciliationEntries(reviewId), findings)));
+                        .withDecided(DeclinedFindings.of(
+                                parseReconciliationEntries(rs.getString("reconciliation_json"), reviewId), findings,
+                                reviewId)));
             }
         } catch (SQLException e) {
             LOG.warnf(e, "priorRunFor read failed for %s", reviewId);
             return Optional.empty();
         }
-    }
-
-    /**
-     * The closed findings of {@code reconciliation_json} (RESOLVED, ACKNOWLEDGED, SUPERSEDED) with their notes, for the
-     * next review's "already decided" list (declined findings). One that is open again, by its thread or its place, is
-     * left out: it is judged with the open findings. A malformed entry is skipped, never thrown.
-     */
-    static List<DecidedFinding> decidedOf(List<ReconciliationEntry> entries, List<PriorFinding> open) {
-        Set<String> openKeys = new HashSet<>();
-        for (PriorFinding finding : open) {
-            if (finding.threadRef() != null) {
-                openKeys.add("t:" + finding.threadRef());
-            }
-            openKeys.add("l:" + finding.path() + ":" + finding.line());
-        }
-        List<DecidedFinding> decided = new ArrayList<>();
-        for (ReconciliationEntry entry : entries) {
-            if (!CLOSED_STATUSES.contains(entry.status()) || openKeys.contains(reconciliationKey(entry))
-                    || openKeys.contains("l:" + entry.loc())) {
-                continue;
-            }
-            try {
-                int splitAt = entry.loc().lastIndexOf(':');
-                decided.add(new DecidedFinding(entry.loc().substring(0, splitAt),
-                        Integer.parseInt(entry.loc().substring(splitAt + 1)), severityFromSlug(entry.sev()),
-                        entry.msg(), FindingVerdict.Status.valueOf(entry.status()), entry.note()));
-            } catch (RuntimeException e) {
-                LOG.warnf("Skipping a malformed closed finding for the prior run: %s", entry.loc());
-            }
-        }
-        return decided;
     }
 
     /** Skips (with a WARN) any finding whose loc doesn't parse — never lets a malformed
@@ -739,6 +709,11 @@ public class ReviewProjection {
             LOG.warnf(e, "reconciliation_json read failed for %s", reviewId);
             return List.of();
         }
+        return parseReconciliationEntries(stored, reviewId);
+    }
+
+    /** A stored {@code reconciliation_json} value, decrypted and parsed; empty (never throws, never null) on a failure. */
+    List<ReconciliationEntry> parseReconciliationEntries(String stored, String reviewId) {
         if (stored == null || stored.isBlank()) {
             return List.of();
         }
@@ -749,7 +724,8 @@ public class ReviewProjection {
             json = stored; // legacy plaintext row
         }
         try {
-            return mapper.readerForListOf(ReconciliationEntry.class).readValue(json);
+            List<ReconciliationEntry> entries = mapper.readerForListOf(ReconciliationEntry.class).readValue(json);
+            return entries == null ? List.of() : entries;
         } catch (Exception e) {
             LOG.debugf("Failed to parse reconciliation_json for merge: %s", e.getMessage());
             return List.of();
@@ -801,7 +777,7 @@ public class ReviewProjection {
         return merged;
     }
 
-    private static String reconciliationKey(ReconciliationEntry e) {
+    static String reconciliationKey(ReconciliationEntry e) {
         return e.threadRef() != null ? "t:" + e.threadRef() : "l:" + e.loc();
     }
 

@@ -9,8 +9,8 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * A pull request's closed findings as a review prompt shows them (declined findings): each with how it was closed and
- * the verdict's note, so the model does not raise it again. Pure.
+ * A pull request's declined findings as a review prompt shows them: each with how it was closed and the verdict's note
+ * (the person's reason), so the model does not raise it again. Every value is put on one line. Pure.
  */
 public final class DecidedFindings {
 
@@ -21,7 +21,7 @@ public final class DecidedFindings {
     public static String lines(List<DecidedFinding> decided) {
         StringBuilder out = new StringBuilder();
         for (DecidedFinding finding : decided) {
-            out.append("- ").append(finding.path()).append(':').append(finding.line()).append(" — ")
+            out.append("- ").append(oneLine(finding.path())).append(':').append(finding.line()).append(" — ")
                     .append(annotated(finding)).append('\n');
         }
         return out.toString();
@@ -37,15 +37,21 @@ public final class DecidedFindings {
         }
         List<PriorFinding> all = new ArrayList<>(alreadyReported);
         for (DecidedFinding finding : decided) {
-            all.add(new PriorFinding(finding.path(), finding.line(), finding.severity(), annotated(finding), null));
+            all.add(new PriorFinding(oneLine(finding.path()), finding.line(), finding.severity(), annotated(finding),
+                    null));
         }
         return all;
     }
 
     private static String annotated(DecidedFinding finding) {
         String how = how(finding.status());
-        String note = finding.note() == null || finding.note().isBlank() ? "" : ": " + finding.note().strip();
-        return finding.message() + " (" + how + note + ")";
+        String note = oneLine(finding.note());
+        return oneLine(finding.message()) + " (" + how + (note.isEmpty() ? "" : ": " + note) + ")";
+    }
+
+    /** A value on one line: a line break inside a stored message or note can never start another entry of the list. */
+    static String oneLine(String value) {
+        return value == null ? "" : value.replaceAll("\\s+", " ").strip();
     }
 
     private static String how(FindingVerdict.Status status) {

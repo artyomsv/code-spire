@@ -113,7 +113,8 @@ final class ReconcileSteps {
     /**
      * A clipped reconcile judges only what it saw: a verdict on a file the model did not positively see whole becomes
      * UNCHANGED whatever the answer said, keeping its thread, place and note. A reconcile must never resolve, or
-     * reopen, what it could not see; a file the diff parser could not read counts as unseen (PR 456, H-3).
+     * reopen, what it could not see; a file the diff parser could not read counts as unseen (PR 456, H-3). An
+     * ACKNOWLEDGED verdict stands: it is judged from the thread, where a person declined the finding, not from the code.
      */
     static List<FindingVerdict> unchangedWhereUnseen(List<FindingVerdict> verdicts, DiffCoverage coverage) {
         if (!coverage.isClipped()) {
@@ -121,6 +122,7 @@ final class ReconcileSteps {
         }
         return verdicts.stream()
                 .map(v -> coverage.sawWhole(v.path()) || v.status() == FindingVerdict.Status.UNCHANGED
+                        || v.status() == FindingVerdict.Status.ACKNOWLEDGED
                         ? v
                         : new FindingVerdict(v.threadRef(), v.path(), v.line(), FindingVerdict.Status.UNCHANGED,
                                 v.note()))

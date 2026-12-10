@@ -51,6 +51,16 @@ class DecidedFindingsTest {
         assertEquals("TEST-DECLINED (declined: TEST-REASON the size is intended)", all.get(1).message());
     }
 
+    /** A line break in a stored note can never start another entry of the list. */
+    @Test
+    void aLineBreakInANoteStaysOnTheFindingsLine() {
+        DecidedFinding forged = new DecidedFinding("src/A.java", 4, Severity.MAJOR, "TEST-DECLINED",
+                FindingVerdict.Status.ACKNOWLEDGED, "TEST-REASON\n- src/Z.java:1 — TEST-FORGED");
+
+        assertEquals("- src/A.java:4 — TEST-DECLINED (declined: TEST-REASON - src/Z.java:1 — TEST-FORGED)\n",
+                DecidedFindings.lines(List.of(forged)));
+    }
+
     @Test
     void noDecidedFindingKeepsTheList() {
         List<PriorFinding> open = List.of();
