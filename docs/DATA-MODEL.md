@@ -217,6 +217,12 @@ is written atomically with queueing. Unmapped legacy rows remain readable but ca
 > (which names these types) and [SECURITY.md](SECURITY.md). Status: **for review** — §7 lists the open
 > decisions I want your call on.
 
+## Round threshold (orchestrator V134, round-aware re-review)
+
+V134 adds `repository.major_blocks_from_round` (int, not null, default 3; 0 = never, or 2 to 6): from this round of a
+pull request's review only open findings at Major and above block. Every repository, existing ones included, gets 3.
+The round is derived from the review's `ReviewCompleted` events in `event_log`; nothing stores it.
+
 ## Separate review agents (orchestrator V130, review agents increment 2b)
 
 V130 adds two columns to `repository`: `review_depth` (text, not null, default `ECONOMY`; `ECONOMY`, `STANDARD` or

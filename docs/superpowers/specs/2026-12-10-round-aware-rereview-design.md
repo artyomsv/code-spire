@@ -429,3 +429,14 @@ Each slice: guards mutation-checked, CI only, live test on the dev stack before 
 5. **A BLOCKER** cannot be declined from the dashboard for now.
 
 No question is open.
+
+## Corrections from building slice 1 (2026-12-10)
+
+- **Upgrade order.** No roll order is needed: a command without `reviewRound` is reviewed as today, and a worker from
+  before it ignores the unknown field.
+- **The body line in slice 1.** The model still reads the whole change until slice 2, so slice 1 writes no
+  "Reviewed the changes since…" line; it writes the round line only when the blocking level was raised.
+- **`PrepareHarnessReview`** carries no round in slice 1 (the harness filter runs at finish); slice 2 adds it.
+- **Degraded and partial reviews** count as rounds in slice 1; slice 4 decides with the reset.
+- **The severity sentence** moved to slice 2, with the other model-input changes.
+- **Only a Minor level reads the round**: Blocker and Major cannot be raised, so they skip the read.
