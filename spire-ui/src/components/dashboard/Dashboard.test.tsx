@@ -11,7 +11,9 @@ import Dashboard from './Dashboard';
 /** Who is signed in; a test that needs a viewer swaps the roles, and `beforeEach` puts the admin back. */
 const session = vi.hoisted(() => ({ roles: ['spire-admin'] }));
 vi.mock('../../hooks/useMe', () => ({
-  useMe: () => ({ me: { subject: 'TEST-me', user: 'TEST-me', roles: session.roles }, loading: false }),
+  // Authentication on: with it off every caller holds every role (auth.ts `hasRole`), and a viewer could not be tested.
+  useMe: () => ({ me: { authEnabled: true, authenticated: true, subject: 'TEST-me', user: 'TEST-me', roles: session.roles },
+    loading: false }),
 }));
 
 const seat = (over: Partial<UsageSeat> = {}): UsageSeat => ({
