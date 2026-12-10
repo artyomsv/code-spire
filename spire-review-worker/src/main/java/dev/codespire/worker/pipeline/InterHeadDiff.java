@@ -62,6 +62,6 @@ sealed interface InterHeadDiff {
         if (compare.isBlank()) {
             return new SameHead(priorHead);
         }
-        return new Changed(priorHead, NewFindingScope.changedNewLines(UnifiedDiffParser.parse(compare)));
+        return new Changed(priorHead, DeltaLines.changedNewLines(UnifiedDiffParser.parse(compare)));
     }
 }
