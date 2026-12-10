@@ -166,7 +166,10 @@ it('lists repositories for the whole deployment and pull requests for one', asyn
 it('shows a spend whose calls came back unpriced as unknown, never as $0', async () => {
   serveDashboard(view({ totals: totals({ reviews: 1, apiCalls: 1, unpricedApiCalls: 1 }) }));
   show();
-  const tile = (await screen.findByText('API spend')).closest('.db-tile');
+  // The cap card above is labelled API spend too; the tile is the one inside the period's tiles.
+  const tileOf = () => screen.queryAllByText('API spend').map(label => label.closest('.db-tile')).filter(Boolean);
+  await waitFor(() => expect(tileOf()).toHaveLength(1));
+  const tile = tileOf()[0];
   expect(tile).toHaveTextContent('—');
   expect(tile).not.toHaveTextContent('$0.000');
 });
