@@ -8,6 +8,7 @@ import dev.codespire.contract.review.Finding;
 import dev.codespire.contract.review.ModelUsage;
 import dev.codespire.contract.review.PriorRun;
 import dev.codespire.contract.review.ReviewResult;
+import dev.codespire.contract.review.ReviewRound;
 import dev.codespire.llm.DiffBudget;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -35,6 +36,9 @@ class ReviewWorkerScopeBoundTest extends ReviewWorkerInputLimitFixture {
     private static final PriorRun NOTHING_OPEN = new PriorRun("aaa1111111111111111111111111111111111111", null,
             List.of());
 
+    /** What the model answers; a test may replace it before the review runs. */
+    private String answer = ANSWER;
+
     @BeforeEach
     void answerWithTwoFindings() {
         worker.llm = llm(new LlmProvider() {
@@ -45,7 +49,7 @@ class ReviewWorkerScopeBoundTest extends ReviewWorkerInputLimitFixture {
 
             @Override
             public CompletionStage<Completion> complete(Prompt prompt, ModelParams params) {
-                return CompletableFuture.completedFuture(new Completion(ANSWER, ModelUsage.of("m", 1, 1)));
+                return CompletableFuture.completedFuture(new Completion(answer, ModelUsage.of("m", 1, 1)));
             }
         }, DiffBudget.Limits.UNKNOWN);
         compareDiff = """
@@ -87,6 +91,22 @@ class ReviewWorkerScopeBoundTest extends ReviewWorkerInputLimitFixture {
         ReviewResult result = lastReviewGenerated().result();
         assertEquals(List.of(2), result.findings().stream().map(f -> f.range().startLine()).toList());
         assertTrue(result.summary().contains("`src/A.java:3` (Minor)"), result.summary());
+    }
+
+    /** From the round threshold a new Major off the changed lines is listed, not posted (round-aware re-review). */
+    @Test
+    void aLateRoundListsAMajorOffTheChangedLines() {
+        answer = """
+                {"summary":"TEST summary","findings":[
+                  {"path":"src/A.java","line":3,"endLine":3,"severity":"MAJOR","message":"TEST off the delta","scenario":"TEST scenario"}]}
+                """;
+
+        worker.generateReview(followUp(NOTHING_OPEN).withReviewRound(new ReviewRound(4, 3)));
+
+        ReviewResult result = lastReviewGenerated().result();
+        assertEquals(List.of(), result.findings());
+        assertTrue(result.summary().contains("`src/A.java:3` (Major)"), result.summary());
+        assertTrue(result.summary().contains("From round 3"), result.summary());
     }
 
     @Test

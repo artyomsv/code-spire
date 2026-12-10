@@ -57,6 +57,7 @@ final class HarnessScope {
         DiffSource source = scm.forCommand(command).diff();
         InterHeadDiff diff = InterHeadDiff.fetch(source, at, priorHead);
         return NewFindingScope.bound(parsed, InterHeadDiff.withinPullRequest(diff,
-                PullRequestLines.files(source, command.repo(), command.prId(), command.commit(), diff)));
+                PullRequestLines.files(source, command.repo(), command.prId(), command.commit(), diff)),
+                command.reviewRound());
     }
 }

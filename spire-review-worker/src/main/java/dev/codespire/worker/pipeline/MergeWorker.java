@@ -59,7 +59,7 @@ public class MergeWorker {
         ReviewResult proven = UnprovenFindings.dropped(merged);
         ReviewResult placed = command.verdicts().isEmpty() ? proven
                 : ReconcileSteps.dropAnchorCollisions(proven, command.verdicts());
-        ReviewResult bounded = NewFindingScope.bound(placed, interHead(command));
+        ReviewResult bounded = NewFindingScope.bound(placed, interHead(command), command.reviewRound());
         LOG.infof("Merged %d agent answers of %s into %d findings", read.answers().size(), command.reviewId(),
                 bounded.findings().size());
         results.emit(new FindingsMerged(command.reviewId(), command.prId(), command.commit(), command.run(), bounded,
