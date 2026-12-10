@@ -50,25 +50,47 @@ record OpenFindingCounts(int open, int openBlockers, int carriedOver, List<Sever
     /**
      * The level the review's last posted verdict was decided at: its repository's "Block approval at", raised to Major
      * from the repository's "Only Major and above block from round" (V134, round-aware re-review), counted from the
-     * review's posted reviews. {@code BLOCKER} when its repository is unknown.
+     * review's posted reviews. {@code BLOCKER} when its repository is unknown. Only a Minor level reads the round, and
+     * a round that cannot be read keeps the repository's level: the optional count never fails the whole read.
      */
     static BlockApprovalAt levelOf(Connection c, String reviewId) throws SQLException {
+        BlockApprovalAt level;
+        int threshold;
         try (PreparedStatement ps = c.prepareStatement("""
-                SELECT r.block_approval_at, r.major_blocks_from_round,
-                       (SELECT count(*) FROM event_log e WHERE e.stream_id = s.review_id AND e.event_type = ?)
+                SELECT r.block_approval_at, r.major_blocks_from_round
                   FROM review_status s JOIN repository r ON r.id = s.repository_id
                  WHERE s.review_id = ?
                 """)) {
-            ps.setString(1, ReviewRuns.COMPLETED_EVENT);
-            ps.setString(2, reviewId);
+            ps.setString(1, reviewId);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
                     return BlockApprovalAt.DEFAULT;
                 }
-                BlockApprovalAt level = BlockApprovalAt.valueOf(rs.getString(1));
-                ReviewRound round = new ReviewRound(Math.max(1, rs.getInt(3)), rs.getInt(2));
-                return level.in(round);
+                level = BlockApprovalAt.valueOf(rs.getString(1));
+                threshold = rs.getInt(2);
             }
+        }
+        return level == BlockApprovalAt.MINOR ? level.in(lastPostedRound(c, reviewId, threshold)) : level;
+    }
+
+    /** The round of the last posted review; null when the count cannot be read (a savepoint keeps the transaction). */
+    private static ReviewRound lastPostedRound(Connection c, String reviewId, int threshold) throws SQLException {
+        java.sql.Savepoint before = c.getAutoCommit() ? null : c.setSavepoint();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT count(*) FROM event_log WHERE stream_id = ? AND event_type = ?")) {
+            ps.setString(1, reviewId);
+            ps.setString(2, ReviewRuns.COMPLETED_EVENT);
+            try (ResultSet rs = ps.executeQuery()) {
+                return new ReviewRound(Math.max(1, rs.next() ? rs.getInt(1) : 0), threshold);
+            }
+        } catch (SQLException unreadable) {
+            if (before != null) {
+                c.rollback(before);
+            }
+            org.jboss.logging.Logger.getLogger(OpenFindingCounts.class).errorf(
+                    "Could not count the posted reviews of %s (%s) -- showing the repository's level", reviewId,
+                    unreadable.getSQLState());
+            return null;
         }
     }
 }

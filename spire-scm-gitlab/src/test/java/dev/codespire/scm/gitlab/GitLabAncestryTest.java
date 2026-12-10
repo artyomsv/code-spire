@@ -65,6 +65,14 @@ class GitLabAncestryTest {
         assertEquals(Optional.empty(), source.isAncestor(repo, PRIOR, HEAD));
     }
 
+    /** Review of PR #531: a rejected query is not proof of divergence; the caller compares anyway. */
+    @Test
+    void aRejectedQueryIsNotAnAnswer() {
+        mergeBaseAnswers(400, "{\"message\":\"400 Bad request\"}");
+        org.junit.jupiter.api.Assertions.assertThrows(GitLabApiException.class,
+                () -> source.isAncestor(repo, PRIOR, HEAD));
+    }
+
     @Test
     void aCommitGitLabCannotFindIsNotAnAncestor() {
         mergeBaseAnswers(404, "{\"message\":\"404 Commit Not Found\"}");

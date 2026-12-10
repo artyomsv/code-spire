@@ -102,7 +102,7 @@ public class GitLabDiffSource implements DiffSource, IdentitySource {
 
     /**
      * {@code GET /projects/{id}/repository/merge_base?refs[]={ancestor}&refs[]={head}}: {@code ancestor} is an ancestor
-     * when it is the merge base. A 404 or 400 (a commit GitLab cannot find) is not an ancestor.
+     * when it is the merge base. A 404 (a commit GitLab cannot find) is not an ancestor; any other error is thrown.
      */
     @Override
     public Optional<Boolean> isAncestor(RepoRef repo, String ancestor, String head) {
@@ -112,10 +112,10 @@ public class GitLabDiffSource implements DiffSource, IdentitySource {
             String id = base.path("id").asText("");
             return id.isBlank() ? Optional.empty() : Optional.of(ancestor.equalsIgnoreCase(id));
         } catch (GitLabApiException e) {
-            if (e.status() == 404 || e.status() == 400) {
+            if (e.status() == 404) {
                 return Optional.of(false);
             }
-            throw e;
+            throw e; // a 400 may be a proxy that rejects the refs[] query: unknown, so the caller compares anyway
         }
     }
 
