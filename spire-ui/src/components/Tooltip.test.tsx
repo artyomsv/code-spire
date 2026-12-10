@@ -52,7 +52,9 @@ describe('Tooltip', () => {
   }
 
   it('places the bubble above a trigger at the bottom of the window, its bottom edge at the gap', () => {
-    act(() => showNearTheBottom().focus());
+    // Render first: inside act() the render is not committed until act returns, so the trigger would not exist yet.
+    const trigger = showNearTheBottom();
+    act(() => trigger.focus());
     const bubble = screen.getByRole('tooltip');
     expect(bubble).toHaveClass('tooltip-above');
     expect(bubble.style.top).toBe('772px');
