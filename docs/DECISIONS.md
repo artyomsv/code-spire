@@ -809,6 +809,19 @@ head right before writing, writing nothing when it is no longer the skipped comm
 `REVIEW_LABEL_FAILED`. The window accepted: a dashboard Re-run on the same commit while a ci-failed write is in
 flight can land the label after the new verdict label (docs/UNVERIFIED.md).
 
+**Amended 2026-12-10 — a green re-run of a skipped head reviews it
+([the CI wait design](superpowers/specs/2026-11-24-review-waits-for-ci-design.md), item 6).** "Re-running CI to green
+on the same commit starts nothing" is withdrawn: it left a review skipped for good after one flaky job (spired.dev,
+PR 530, a CodeQL job that lost the Gradle plugin portal and passed on its re-run), and the only way out was a person's
+dashboard Re-run. A skipped run is now read again by the `check_suite`/`status` webhook of its head and by the sweep
+(every 15 minutes, for 24 hours after its wait began). A green read admits a new round exactly as a dashboard Re-run
+does (`RequestReview{force=true}`, trigger `checks-passed`, the worker's cached result cleared, under the review's
+round lock), only while the aggregate still ends at that skip (cancelled, same head, same round), the pull request is
+open and the review is not archived. The new round waits for its own checks and starts on their green read; its
+verdict label replaces `review: ci-failed`. Rejected: keeping a red wait open (the 60-minute timeout would start a
+review on a red build), Spire re-running failed jobs itself (needs `actions:write` on the customer's CI, and a network
+fault inside a job concludes `failure` like a code fault), and CI retries alone (fixes one repository only).
+
 ---
 
 ## ADR-046 — Verify runs the operator's checks on a clean copy of the checkpoint

@@ -22,6 +22,10 @@ public final class ChecksWaitDecision {
     public static final Duration TIMEOUT = Duration.ofMinutes(60);
     /** The fallback read's interval, for a wait whose webhook never arrives. */
     public static final Duration SWEEP = Duration.ofMinutes(5);
+    /** How often the sweep reads a skipped head again, for a CI re-run whose webhook never arrives. */
+    public static final Duration RECHECK = Duration.ofMinutes(15);
+    /** How long after its wait began a skipped head is still read again; a webhook revives it at any age. */
+    public static final Duration RECHECK_WINDOW = Duration.ofHours(24);
 
     public enum Action { KEEP_WAITING, START, START_UNFINISHED, SKIP }
 

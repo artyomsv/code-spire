@@ -19,6 +19,9 @@ import java.util.UUID;
  *
  * <p>A wait whose run is no longer the review's is dropped without a read: the aggregate no longer reviews that head
  * in that round (a close cancelled it, a newer commit or a re-run replaced it) or the review was archived.
+ *
+ * <p>A skipped run is read again the same two ways ({@link #reconsider}): a failed check that passes on a CI re-run of
+ * the same commit reviews that head again ({@link SkippedRunRevival}), with no person in the loop.
  */
 @ApplicationScoped
 public class ChecksWaitResolver {
@@ -44,10 +47,17 @@ public class ChecksWaitResolver {
     @Inject
     ChecksReadFailures readFailures;
 
+    /** Reviews a skipped head again when its checks turn green. */
+    @Inject
+    SkippedRunRevival revival;
+
     /** A webhook said the checks on {@code event.headCommit()} changed; every review waiting on it reads them now. */
     public void wake(UUID repositoryId, ChecksChanged event) {
         for (ChecksWait wait : waits.waitingOn(repositoryId, event.headCommit())) {
             resolve(wait);
+        }
+        for (ChecksWait skipped : waits.skippedOn(repositoryId, event.headCommit())) {
+            reconsider(skipped);
         }
     }
 
@@ -59,7 +69,8 @@ public class ChecksWaitResolver {
             // Fenced by the run's round under the round lock in dispatch: an earlier run's claim never starts a later one.
             case STARTING, STARTING_UNFINISHED -> outcomes.dispatch(wait);
             case SKIPPING -> outcomes.finishSkip(wait);
-            case STARTED, SKIPPED, TIMED_OUT -> LOG.debugf("review %s: run %d on %s is done", wait.reviewId(), wait.round(),
+            case SKIPPED -> reconsider(wait);
+            case STARTED, TIMED_OUT -> LOG.debugf("review %s: run %d on %s is done", wait.reviewId(), wait.round(),
                     wait.head());
         }
     }
@@ -77,6 +88,20 @@ public class ChecksWaitResolver {
             case START_UNFINISHED -> outcomes.startUnfinished(wait);
             case SKIP -> outcomes.skip(wait, verdict.failed());
         }
+    }
+
+    /**
+     * A skipped run read again: green reviews its head in a new round; anything else leaves the skip standing. The
+     * aggregate is asked first, so a review that moved on (a new commit, a Re-run, a revival) costs no forge read.
+     */
+    public void reconsider(ChecksWait skipped) {
+        if (!revival.stillSkipped(skipped)) return;
+        ChecksVerdict verdict = reader.read(skipped);
+        if (verdict.kind() != ChecksVerdict.Kind.GREEN) {
+            LOG.debugf("review %s: the skipped checks on %s are %s", skipped.reviewId(), skipped.head(), verdict.kind());
+            return;
+        }
+        revival.revive(skipped);
     }
 
     /**

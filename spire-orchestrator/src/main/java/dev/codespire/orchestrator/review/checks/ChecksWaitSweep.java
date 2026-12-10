@@ -9,7 +9,9 @@ import org.jboss.logging.Logger;
  * The fallback read of review waits for CI: every wait is read 60 s after it starts (the grace read for a head with no
  * checks) and then every 5 minutes, so a lost or never-configured {@code check_suite}/{@code status} webhook only
  * delays a review, and the 60-minute timeout is noticed. It also finishes an outcome a process claimed and did not
- * complete (a crash between the claim and the broker ack). The due time lives in the database, so a restart resumes it.
+ * complete (a crash between the claim and the broker ack). A skipped head is read again every 15 minutes for 24 hours,
+ * so a CI re-run that turned it green reviews it even when its webhook was lost. The due time lives in the database, so
+ * a restart resumes it.
  */
 @ApplicationScoped
 public class ChecksWaitSweep {

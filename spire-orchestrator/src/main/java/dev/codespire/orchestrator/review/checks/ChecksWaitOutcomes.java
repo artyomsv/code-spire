@@ -116,7 +116,8 @@ public class ChecksWaitOutcomes {
         if (end == RunEnd.NOT_CURRENT) return false;
         String names = claimed.failedChecks() == null ? NO_NAMES : claimed.failedChecks();
         projection.setNote(claimed.reviewId(), "Checks failed on " + claimed.head() + ": " + names
-                + ". No review ran and nothing was charged; a new commit waits for its checks again.");
+                + ". No review ran and nothing was charged. The review starts when these checks pass on a re-run;"
+                + " a new commit waits for its own checks.");
         projection.appendEvent(claimed.reviewId(), "integration", "ChecksFailed",
                 "failed on " + claimed.head() + ": " + names);
         LOG.infof("review %s: checks failed on %s (%s); the review is skipped", claimed.reviewId(), claimed.head(), names);

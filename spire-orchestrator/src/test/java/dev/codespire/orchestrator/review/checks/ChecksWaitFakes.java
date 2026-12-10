@@ -19,6 +19,10 @@ abstract class ChecksWaitFakes {
     final List<String> notes = new ArrayList<>();
     /** Each read's failure as recorded on the wait, null for a read that answered. */
     final List<String> readFailures = new ArrayList<>();
+    /** Whether the review is archived. */
+    boolean archived;
+    /** How often a revival cleared the worker's cached result. */
+    int clearedClaims;
 
     List<ActionCommand.FetchDiff> fetches() {
         return emitted.stream().filter(ActionCommand.FetchDiff.class::isInstance)
@@ -71,7 +75,20 @@ abstract class ChecksWaitFakes {
 
             @Override
             public boolean archived(String reviewId) {
-                return false;
+                return archived;
+            }
+
+            /** A revival clears the worker's cached result; the real one opens a database. */
+            @Override
+            public void clearWorkerIdempotency(String reviewId) {
+                clearedClaims++;
+            }
+
+            /** A revival's header write; the real one opens a database. */
+            @Override
+            public void markRerunStarted(String reviewId, int round, String note) {
+                notes.add(note);
+                statuses.add("reviewing");
             }
         };
     }

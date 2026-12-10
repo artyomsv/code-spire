@@ -9,7 +9,10 @@ public final class ChecksWaitStatus {
 
     /** The review waits for the checks on its head; nothing has run or been charged. */
     public static final String WAITING = "waiting_for_checks";
-    /** The checks on the head failed, so no review ran. Terminal for that head; a new commit waits again. */
+    /**
+     * The checks on the head failed, so no review ran. A green read of the same head (a CI re-run) reviews it again in
+     * a new round ({@link SkippedRunRevival}); a new commit waits again.
+     */
     public static final String SKIPPED = "skipped";
     /** {@code SkipReview}'s reason, which its {@code ReviewCancelled} carries. */
     public static final String CHECKS_FAILED = "CHECKS_FAILED";

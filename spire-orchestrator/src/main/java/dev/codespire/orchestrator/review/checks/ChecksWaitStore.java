@@ -206,26 +206,42 @@ public class ChecksWaitStore {
 
     /** The waits on {@code head} in the repository: what a webhook wake-up reads. */
     public List<ChecksWait> waitingOn(UUID repositoryId, String head) {
+        return onHead(repositoryId, head, Stage.WAITING);
+    }
+
+    /** The skipped runs on {@code head} in the repository: what a webhook reads again, for a CI re-run gone green. */
+    public List<ChecksWait> skippedOn(UUID repositoryId, String head) {
+        return onHead(repositoryId, head, Stage.SKIPPED);
+    }
+
+    private List<ChecksWait> onHead(UUID repositoryId, String head, Stage stage) {
         return query("SELECT " + COLUMNS + " FROM review_checks_wait WHERE repository_id = ? AND head_commit = ?"
-                + " AND state = 'waiting'", statement -> {
+                + " AND state = ?", statement -> {
             statement.setObject(1, repositoryId);
             statement.setString(2, head);
+            statement.setString(3, stage.stored());
         });
     }
 
     /**
-     * Claims up to {@code limit} rows whose read or recovery is due (waiting or claimed, never terminal), pushing each
-     * one's due time {@link ChecksWaitDecision#SWEEP} ahead in the same statement, so overlapping sweeps or replicas
-     * never take one row at once. Empty on a database failure: the rows stay due and the next sweep tries again.
+     * Claims up to {@code limit} rows whose read or recovery is due (waiting or claimed), pushing each one's due time
+     * {@link ChecksWaitDecision#SWEEP} ahead in the same statement, so overlapping sweeps or replicas never take one row
+     * at once. A skipped run is due too while its wait began within {@link ChecksWaitDecision#RECHECK_WINDOW}, every
+     * {@link ChecksWaitDecision#RECHECK}, so a CI re-run whose webhook was lost still reviews its head. Empty on a
+     * database failure: the rows stay due and the next sweep tries again.
      */
     public List<ChecksWait> claimDue(int limit) {
         try {
-            return query("UPDATE review_checks_wait SET next_read_at = now() + make_interval(secs => ?)"
-                    + " WHERE review_id IN (SELECT review_id FROM review_checks_wait WHERE state IN " + DUE_STAGES
+            return query("UPDATE review_checks_wait SET next_read_at = now() + make_interval(secs =>"
+                    + " CASE WHEN state = 'skipped' THEN ? ELSE ? END)"
+                    + " WHERE review_id IN (SELECT review_id FROM review_checks_wait WHERE (state IN " + DUE_STAGES
+                    + " OR (state = 'skipped' AND waiting_since > now() - make_interval(secs => ?)))"
                     + " AND next_read_at <= now() ORDER BY next_read_at LIMIT ? FOR UPDATE SKIP LOCKED)"
                     + " RETURNING " + COLUMNS, statement -> {
-                statement.setDouble(1, ChecksWaitDecision.SWEEP.toSeconds());
-                statement.setInt(2, limit);
+                statement.setDouble(1, ChecksWaitDecision.RECHECK.toSeconds());
+                statement.setDouble(2, ChecksWaitDecision.SWEEP.toSeconds());
+                statement.setDouble(3, ChecksWaitDecision.RECHECK_WINDOW.toSeconds());
+                statement.setInt(4, limit);
             });
         } catch (IllegalStateException failure) {
             LOG.warnf(failure, "Could not claim the due check waits; the next sweep tries again");

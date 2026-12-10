@@ -31,8 +31,13 @@ finished green; a red build gets no review until a new commit (operator decision
 6. **Red.** Nothing pending and at least one check failed: no review runs and nothing is charged. The review is
    recorded as `skipped: checks failed` with the failed check names (dashboard). No comment is posted. With Verdict
    labels on, the pull request is labelled `review: ci-failed` (other `review: ` labels removed). A new commit starts
-   a new wait; re-running CI to green on the same commit starts nothing, so a skipped head is reviewed only after a new
-   commit or a dashboard Re-run, and the label stays until then. (The label was built and removed on 2026-11-25: a
+   a new wait. Re-running CI to green on the same commit reviews it (amended 2026-12-10, ADR-047): the head's
+   `check_suite`/`status` webhook, or the sweep (every 15 minutes, for 24 hours after the wait began), reads the
+   skipped head again, and a green read admits a new round as a dashboard Re-run does (trigger `checks-passed`), only
+   while the aggregate still ends at that skip, the pull request is open and the review is not archived. The new
+   round waits for its own checks; its verdict label replaces `review: ci-failed`. (Before the amendment a skipped
+   head was reviewed only after a new commit or a dashboard Re-run: one flaky job stopped a review for good, live on
+   spired.dev PR 530.) (The label was built and removed on 2026-11-25: a
    skipped run's label has no posted review to tie it to, so a late one could stand beside a newer run's verdict. It
    came back on 2026-11-27 with two guards: the worker reads the pull request's head right before writing and writes
    nothing when it moved past the skipped commit, and labels at most once per skipped run, by a receipt keyed by its

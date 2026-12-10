@@ -58,6 +58,19 @@ jobs:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
 
+      # With the cache off, every run downloads its Gradle plugins, and one lost request to the plugin portal
+      # failed this job and stopped a review (spired.dev PR 530: "Plugin [id: 'io.quarkus'] was not found").
+      # `help` only configures the build, so it resolves the plugins and dependencies of configuration
+      # into the local Gradle home, compiling nothing; three tries, 15 s apart, before the watched build.
+      - if: matrix.build-mode == 'manual'
+        run: |
+          for attempt in 1 2 3; do
+            ./gradlew help --no-daemon --console=plain -q && exit 0
+            echo "Gradle could not configure the build (attempt $attempt of 3); retrying in 15 s"
+            sleep 15
+          done
+          exit 1
+
       # `clean` and --no-build-cache for the same reason: the compiler must actually run.
       - if: matrix.build-mode == 'manual'
         run: ./gradlew clean assemble --no-daemon --no-build-cache --console=plain

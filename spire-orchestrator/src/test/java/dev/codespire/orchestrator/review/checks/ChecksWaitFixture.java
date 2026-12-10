@@ -8,6 +8,7 @@ import dev.codespire.contract.lifecycle.ReviewLifecycle;
 import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.orchestrator.TestRepositoryProjection;
+import dev.codespire.orchestrator.factory.FixTargets;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.pipeline.CommandsEmitter;
 import dev.codespire.orchestrator.provider.WorkerCredentials;
@@ -52,6 +53,8 @@ abstract class ChecksWaitFixture extends ChecksWaitFakes {
     ChecksVerdict verdict = ChecksVerdict.PENDING;
     /** The repository's "Verdict labels" (V120), which a red skip reads. */
     boolean verdictLabels;
+    /** The pull request's state on the review row, which a revival reads. */
+    String prState = "OPEN";
     /** Runs once inside the next read, before it answers. */
     Runnable duringRead;
     /** Runs once inside the next send, before it is acknowledged; it may throw, as a lost broker ack would. */
@@ -116,7 +119,31 @@ abstract class ChecksWaitFixture extends ChecksWaitFakes {
                 readFailures.add(failure);
             }
         };
+        resolver.revival = revival();
         return resolver;
+    }
+
+    SkippedRunRevival revival() {
+        SkippedRunRevival revival = new SkippedRunRevival();
+        revival.projection = projection();
+        revival.lifecycle = lifecycle();
+        revival.rounds = roundLock();
+        revival.gate = gate();
+        revival.credentials = new WorkerCredentials() {
+            @Override
+            public Optional<String> packForReview(String reviewId) {
+                return Optional.of("TEST-packed-at-revival");
+            }
+        };
+        // The real one opens a database; a revival reads only the pull request's state.
+        revival.targets = new FixTargets() {
+            @Override
+            public Optional<PushTarget> forReview(String reviewId) {
+                return Optional.of(new PushTarget("github", REPO.workspace(), REPO.slug(), 7L, "TEST-feature",
+                        "TEST-main", HEAD, prState, true));
+            }
+        };
+        return revival;
     }
 
     ChecksWaitSweep sweep() {
