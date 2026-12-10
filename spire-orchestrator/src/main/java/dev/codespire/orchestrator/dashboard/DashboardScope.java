@@ -20,7 +20,8 @@ public record DashboardScope(String providerType, String workspace, String slug,
      * The origin of a pull request address in one spelling: an http(s) scheme and host in lower case, the port without
      * leading zeros and without the default port or an empty one, so {@code https://Git.Example:0443},
      * {@code https://git.example:} and {@code https://git.example} are one forge. An address with user information in
-     * it (credentials) has no origin: it is never grouped by, sent to the page or put in a link. {@link #canonicalOrigin} is the same rule for an origin a request names.
+     * it (credentials) has no origin: it is never grouped by, sent to the page or put in a link.
+     * {@link #canonicalOrigin} is the same rule for an origin a request names.
      */
     static final String URL_ORIGIN = """
             regexp_replace(regexp_replace(regexp_replace(regexp_replace(
