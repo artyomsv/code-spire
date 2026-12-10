@@ -70,7 +70,8 @@ export default function App() {
   // "not settings", which was right while the rail had two sections and silently wrong the moment
   // Analytics arrived: both entries lit up at once.
   const onReviews = location.pathname.startsWith('/reviews') || location.pathname.startsWith('/r/');
-  const onDashboard = location.pathname === '/';
+  // '/usage' is the dashboard's old address; it redirects, and its first render already lights the entry it lands on.
+  const onDashboard = location.pathname === '/' || location.pathname === '/usage';
   const title = titleFor(location.pathname);
   const { me, loading: sessionLoading } = useMe();
   /**
