@@ -110,7 +110,8 @@ class NewFindingScopeTest {
 
         String shown = assertTimeoutPreemptively(Duration.ofSeconds(2), () -> NewFindingScope.oneLine(message));
 
-        assertEquals("a" + " ".repeat(199) + "…", shown);
+        // Only the first 4,000 characters are read; their trailing blanks say nothing, so the excerpt is "a" and a cut.
+        assertEquals("a…", shown);
     }
 
     /** Every line break moves the cursor on, NEL (U+0085) included, which Character.isWhitespace does not name. */
