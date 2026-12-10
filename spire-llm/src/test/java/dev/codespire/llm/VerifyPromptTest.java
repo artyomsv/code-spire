@@ -78,6 +78,22 @@ class VerifyPromptTest {
         assertNull(VerifyPrompt.build(List.of(), List.of(patch("src/A.java", "TEST-code"))));
     }
 
+    /** The cap goes to the most severe findings first: 20 MINOR findings never leave a later BLOCKER unchecked. */
+    @Test
+    void aBlockerAfterTheCapOfMinorsIsStillChecked() {
+        List<Finding> findings = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            findings.add(finding("src/A.java", 3, Severity.MINOR, "TEST-minor-" + i));
+        }
+        findings.add(finding("src/A.java", 3, Severity.BLOCKER, "TEST-blocker"));
+
+        VerifyPrompt.Built built = VerifyPrompt.build(findings, List.of(patch("src/A.java", "TEST-code")));
+
+        assertEquals(20, built.checked().size());
+        assertEquals(20, built.checked().get(0), "the BLOCKER is numbered first");
+        assertTrue(built.prompt().user().contains("1. src/A.java:3 [BLOCKER]"), built.prompt().user());
+    }
+
     @Test
     void atMostTheCapIsChecked() {
         List<Finding> findings = new ArrayList<>();
