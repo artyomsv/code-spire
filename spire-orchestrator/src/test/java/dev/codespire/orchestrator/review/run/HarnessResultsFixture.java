@@ -112,6 +112,12 @@ final class HarnessResultsFixture {
 
     private ResultSaga saga() {
         return new ResultSaga() {
+            // Round-aware re-review: the command's round is read through the saga; this fake has no readers, so none.
+            @Override
+            public dev.codespire.contract.review.ReviewRound reviewRoundOf(String reviewId) {
+                return null;
+            }
+
             @Override
             public void acceptHarnessOutcome(IntegrationEvent outcome) {
                 steps.add("outcome");
@@ -150,6 +156,12 @@ final class HarnessResultsFixture {
     /** The real ones read the event log; the ledger's read answers run 1 when the log cannot be read. */
     private ReviewRuns runs() {
         return new ReviewRuns() {
+            // Round-aware re-review: the round read reaches this fake; none is known, so the review keeps today's rule.
+            @Override
+            public java.util.OptionalInt postedReviews(String reviewId) {
+                return java.util.OptionalInt.empty();
+            }
+
             @Override
             public int currentRun(String reviewId) {
                 return currentRun == UNKNOWN_RUN ? FIRST_RUN : currentRun;

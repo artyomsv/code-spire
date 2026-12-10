@@ -26,6 +26,14 @@ public enum BlockApprovalAt {
     }
 
     /**
+     * This level from the repository's "Only Major and above block from round" (V134): {@code MINOR} becomes
+     * {@code MAJOR}; a level that already ignores Minor findings is unchanged.
+     */
+    public BlockApprovalAt raisedToMajor() {
+        return this == MINOR ? MAJOR : this;
+    }
+
+    /**
      * The stored form of an input value; null means {@link #DEFAULT}, like an absent "reviewer may approve" means on.
      *
      * @throws IllegalArgumentException for any other value, so the resource answers 400 with the reason

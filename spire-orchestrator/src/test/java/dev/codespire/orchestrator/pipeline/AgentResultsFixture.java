@@ -156,6 +156,12 @@ abstract class AgentResultsFixture {
     /** The saga's terminal failure, recorded instead of run: it projects and records through real collaborators. */
     private ResultSaga recordingSaga() {
         return new ResultSaga() {
+            // Round-aware re-review: the command's round is read through the saga; this fake has no readers, so none.
+            @Override
+            public dev.codespire.contract.review.ReviewRound reviewRoundOf(String reviewId) {
+                return null;
+            }
+
             @Override
             void onReviewFailed(ReviewFailed e) {
                 failures.add(e);

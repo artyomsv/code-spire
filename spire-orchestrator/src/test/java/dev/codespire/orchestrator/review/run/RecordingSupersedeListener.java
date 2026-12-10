@@ -29,6 +29,12 @@ public final class RecordingSupersedeListener {
         };
         // The real one reads event_log (ReviewRunsSupersededRoundTest); every other method would open a database.
         listener.rounds = new ReviewRuns() {
+            // Round-aware re-review: the round read reaches this fake; none is known, so the review keeps today's rule.
+            @Override
+            public java.util.OptionalInt postedReviews(String reviewId) {
+                return java.util.OptionalInt.empty();
+            }
+
             @Override
             public int roundSupersededAt(String reviewId, long sequence) {
                 return rounds.applyAsInt(reviewId, sequence);

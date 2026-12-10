@@ -214,6 +214,12 @@ final class HarnessSagaFakes {
             }
         };
         saga.runs = new ReviewRuns() {
+            // Round-aware re-review: the round read reaches this fake; none is known, so the review keeps today's rule.
+            @Override
+            public java.util.OptionalInt postedReviews(String reviewId) {
+                return java.util.OptionalInt.empty();
+            }
+
             @Override
             public int currentRun(String reviewId) {
                 return 1;

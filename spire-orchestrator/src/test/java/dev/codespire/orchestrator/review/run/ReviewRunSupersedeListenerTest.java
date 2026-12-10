@@ -31,6 +31,12 @@ class ReviewRunSupersedeListenerTest {
         };
         // The real one reads event_log; this answers the round the supersede at a position ended.
         listener.rounds = new ReviewRuns() {
+            // Round-aware re-review: the round read reaches this fake; none is known, so the review keeps today's rule.
+            @Override
+            public java.util.OptionalInt postedReviews(String reviewId) {
+                return java.util.OptionalInt.empty();
+            }
+
             @Override public int roundSupersededAt(String reviewId, long sequence) { return sequence == 4 ? round : -1; }
             @Override public int currentRun(String reviewId) { throw new AssertionError("the round is read by position"); }
         };

@@ -273,7 +273,7 @@ public class AgentResults {
         }
         commands.emit(new MergeFindings(key.reviewId(), ReviewIds.parse(key.reviewId()).repo(), merge.held().prId(),
                 key.commit(), key.run(), merge.answered(), failed, projection.priorRunFor(key.reviewId()).orElse(null),
-                merge.held().verdicts(), scm.get()));
+                merge.held().verdicts(), scm.get()).withReviewRound(saga.reviewRoundOf(key.reviewId())));
     }
 
     /**

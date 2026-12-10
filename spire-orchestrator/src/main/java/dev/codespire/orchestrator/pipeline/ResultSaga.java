@@ -226,6 +226,15 @@ public class ResultSaga {
      * A harness review run the run worker refused to start (an unproxied fork): the review is refused with the
      * attention row, as a start's refusal is, never retried as a failure. Same guards as {@link #acceptHarnessOutcome}.
      */
+    /**
+     * The round of the review being made now (round-aware re-review), read from this saga's own collaborators; null
+     * when it cannot be read, and the review then keeps today's rule. Public: the harness and agent results put it on
+     * their commands too.
+     */
+    public dev.codespire.contract.review.ReviewRound reviewRoundOf(String reviewId) {
+        return new ReviewRounds(runs, projection, repositories).of(reviewId).orElse(null);
+    }
+
     public void acceptHarnessRefusal(String reviewId, String commit, HarnessReviewStart.Refused refused) {
         MDC.put("reviewId", reviewId);
         try {
@@ -325,7 +334,8 @@ public class ResultSaga {
                         // The repository's depth (V130); a missing repository reviews in Economy.
                         .withAgents(new ReviewAgents(runs.currentRun(e.reviewId()), projection.repositoryIdOf(e.reviewId())
                                 .map(id -> agentSettings.of(id).depth()).orElse(ReviewDepth.DEFAULT), maxAgents.current())
-                                .withSeparateRuns())); // this orchestrator holds a fan-out (review of PR #502, H-3)
+                                .withSeparateRuns()) // this orchestrator holds a fan-out (review of PR #502, H-3)
+                        .withReviewRound(reviewRoundOf(e.reviewId()))); // round-aware re-review; null keeps today's rule
             });
             case ReviewGenerated e -> {
                 // OUTSIDE the staleness guard, and first — the same shape FollowUpGenerated has always
