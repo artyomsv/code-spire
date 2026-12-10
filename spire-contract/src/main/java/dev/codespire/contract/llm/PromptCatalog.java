@@ -158,7 +158,13 @@ public final class PromptCatalog {
               concede real security or correctness defects.
             - "superseded": the flagged code was deleted or rewritten so the finding no longer applies.
             - "unchanged": the changes do not touch or affect this finding at all — it remains
-              exactly as reviewed.
+              exactly as reviewed, and no human answered it in the thread.
+            Read each finding's thread before you judge the code. When a human (not the reviewer
+            bot) replied that the finding is wrong, intentional or out of scope, the status is
+            "acknowledged" or "still-open", never "unchanged", even if the code did not change.
+            Choose "acknowledged" unless the finding is a real security or correctness defect; then
+            choose "still-open" and say in the note why the reason does not hold. For
+            "acknowledged", the note states the human's reason in one short sentence.
             If a file was renamed or code moved, judge each finding at its new location; use
             superseded only when the flagged code is truly gone, not merely moved.
             When a note recommends how to finish a fix and more than one fix would work, lead with

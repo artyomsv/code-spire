@@ -135,13 +135,18 @@ public class HarnessReviewWorker {
             return;
         }
         HarnessReviewInputs inputs = command.kind() == ReviewRunBinding.Kind.RECONCILE
-                ? HarnessReviewInputFiles.reReview(pr, context, prior(command, clients))
-                : HarnessReviewInputFiles.firstReview(pr, context);
+                ? HarnessReviewInputFiles.reReview(pr, context, prior(command, clients), decided(command))
+                : HarnessReviewInputFiles.firstReview(pr, context, decided(command));
         new HarnessScope(idempotency, scm).remember(command);
         new HarnessRules(idempotency).remember(command, HarnessRuleInputs.rules(context),
                 ReviewPromptBuilder.inputNotes(context));
         results.emit(new HarnessReviewPrepared(command.reviewId(), command.prId(), command.commit(),
                 command.round(), command.kind(), inputs));
+    }
+
+    /** The pull request's closed findings, for {@code decided-findings.md}; none on a first review. */
+    private static List<dev.codespire.contract.review.DecidedFinding> decided(PrepareHarnessReview command) {
+        return command.priorRun() == null ? List.of() : command.priorRun().decided();
     }
 
     /** The numbered prior findings with their threads; transcripts are best-effort, so they are fetched each time. */

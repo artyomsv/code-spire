@@ -16,6 +16,7 @@ import dev.codespire.worker.adapters.WorkerScmClients;
 import dev.codespire.contract.review.ContextItem;
 import dev.codespire.contract.review.Finding;
 import dev.codespire.contract.review.FindingVerdict;
+import dev.codespire.contract.review.DecidedFinding;
 import dev.codespire.contract.review.PriorRun;
 import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.scm.CommentRef;
@@ -25,6 +26,7 @@ import dev.codespire.contract.scm.PullRequest;
 import dev.codespire.contract.scm.ScmApiException;
 import dev.codespire.contract.scm.ThreadRef;
 import dev.codespire.diff.Anchors;
+import dev.codespire.llm.DecidedFindings;
 import dev.codespire.llm.FindingsParser;
 import dev.codespire.llm.ReviewPromptBuilder;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -186,6 +188,11 @@ public class ReviewWorker {
                 ? LLM_KEY : LLM_AFTER_PREFIX + prior.headCommit();
     }
 
+    /** The pull request's closed findings the prior run carries; none on a first review. */
+    private static List<DecidedFinding> decided(GenerateReview command) {
+        return command.priorRun() == null ? List.of() : command.priorRun().decided();
+    }
+
     /**
      * The review call: prompt (with the prior-run exclusion list, if any) -> LLM -> parse ->
      * drop still-open anchor collisions -> persist-then-emit. Split out of generateReview to
@@ -195,7 +202,8 @@ public class ReviewWorker {
                                ReconcileCall.Reconciliation reconciliation) {
         WorkerLlmProvider.LlmClient client = material.client();
         ReviewPromptBuilder.Built built = ReviewPromptBuilder.buildWithAdditions(new ReviewPromptBuilder.ReviewInput(
-                        material.pr(), material.diff().files(), material.context(), reconciliation.exclusions()),
+                        material.pr(), material.diff().files(), material.context(),
+                        DecidedFindings.withReported(reconciliation.exclusions(), decided(command))),
                 ReviewPromptBuilder.review(command.reviewPrompt(), command.lensAdditions()), client.limits());
         Completion completion = PaidCalls.complete(promptLog.tap("review", client.provider()), client.params(),
                 new PaidCalls.Call(built.prompt(), built.size()));

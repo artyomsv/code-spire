@@ -3398,3 +3398,17 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   approved at its next review when no Major or Blocker is open; set "Never" to keep the old blocking. No roll order:
   a command without the round (from an older orchestrator) reads as today's rule, proven by the contract's JSON test
   that removes the field.
+
+- **Declined findings (2026-12-10, Part of #391).** On #531 the author declined 13 findings with a reason, and the
+  reconcile marked only 2 `acknowledged`: the other 11 were `unchanged` (the code did not change), stayed open and kept
+  the pull request blocked. Closed findings also left the next review's "already reported" list, so a later round could
+  raise them again. The RECONCILE prompt now says: when a person replied in the thread that a finding is wrong,
+  intentional or out of scope, the status is `acknowledged` or `still-open`, never `unchanged`; `acknowledged`
+  unless it is a real security or correctness defect, with the reason in the note. `PriorRun` carries `decided`: the
+  closed findings of `reconciliation_json` (resolved, acknowledged, superseded, minus any open again) with their note.
+  An API review lists them under "Already reported" with how each was closed (`(declined: <reason>)`); a harness review
+  gets `/inputs/decided-findings.md` (32 KiB; the input cap grows from 320 to 352 KiB) and a rule 5a naming it, on a
+  first-kind and a re-review run alike. Separate harness agent runs do not get the file yet.
+
+  Upgrading: no migration and no roll order. A message without `decided` reads as none; the reconcile rule changes
+  only the built-in prompt, so a customized RECONCILE prompt keeps its own text.

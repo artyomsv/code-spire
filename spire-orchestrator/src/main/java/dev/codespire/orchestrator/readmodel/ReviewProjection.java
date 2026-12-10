@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.contract.command.ArchivedNotice;
 import dev.codespire.contract.event.ReviewIds;
+import dev.codespire.contract.review.DecidedFinding;
 import dev.codespire.contract.review.Finding;
 import dev.codespire.contract.review.FindingVerdict;
 import dev.codespire.contract.review.PriorFinding;
@@ -598,12 +599,44 @@ public class ReviewProjection {
                         dedupeByAnchor(parseFindings(rs.getString("posted_findings_json"), reviewId));
                 List<PriorFinding> findings = toPriorFindings(posted, index);
                 return Optional.of(new PriorRun(
-                        rs.getString("last_posted_commit"), rs.getString("last_summary_comment_id"), findings));
+                        rs.getString("last_posted_commit"), rs.getString("last_summary_comment_id"), findings)
+                        .withDecided(decidedOf(loadReconciliationEntries(reviewId), findings)));
             }
         } catch (SQLException e) {
             LOG.warnf(e, "priorRunFor read failed for %s", reviewId);
             return Optional.empty();
         }
+    }
+
+    /**
+     * The closed findings of {@code reconciliation_json} (RESOLVED, ACKNOWLEDGED, SUPERSEDED) with their notes, for the
+     * next review's "already decided" list (declined findings). One that is open again, by its thread or its place, is
+     * left out: it is judged with the open findings. A malformed entry is skipped, never thrown.
+     */
+    static List<DecidedFinding> decidedOf(List<ReconciliationEntry> entries, List<PriorFinding> open) {
+        Set<String> openKeys = new HashSet<>();
+        for (PriorFinding finding : open) {
+            if (finding.threadRef() != null) {
+                openKeys.add("t:" + finding.threadRef());
+            }
+            openKeys.add("l:" + finding.path() + ":" + finding.line());
+        }
+        List<DecidedFinding> decided = new ArrayList<>();
+        for (ReconciliationEntry entry : entries) {
+            if (!CLOSED_STATUSES.contains(entry.status()) || openKeys.contains(reconciliationKey(entry))
+                    || openKeys.contains("l:" + entry.loc())) {
+                continue;
+            }
+            try {
+                int splitAt = entry.loc().lastIndexOf(':');
+                decided.add(new DecidedFinding(entry.loc().substring(0, splitAt),
+                        Integer.parseInt(entry.loc().substring(splitAt + 1)), severityFromSlug(entry.sev()),
+                        entry.msg(), FindingVerdict.Status.valueOf(entry.status()), entry.note()));
+            } catch (RuntimeException e) {
+                LOG.warnf("Skipping a malformed closed finding for the prior run: %s", entry.loc());
+            }
+        }
+        return decided;
     }
 
     /** Skips (with a WARN) any finding whose loc doesn't parse — never lets a malformed
@@ -790,7 +823,7 @@ public class ReviewProjection {
     /** Wire shape for {@code reconciliation_json}: one entry per verdict, merged with its finding.
      *  A stored entry written before {@code origin} existed simply has no such key and reads back
      *  null — review-derived, which is what every one of them is. */
-    private record ReconciliationEntry(String sev, String loc, String msg, String status, String note,
+    record ReconciliationEntry(String sev, String loc, String msg, String status, String note,
                                        String threadRef, String origin) {
     }
 

@@ -52,6 +52,13 @@ public final class HarnessReviewPrompt {
             of the change under review, not agents.
             """;
 
+    /** The rule after rule 5 when the prepare wrote the pull request's closed findings (declined findings). */
+    static final String DECIDED_RULE = """
+            5a. /inputs/decided-findings.md lists this pull request's closed findings: declined by a person with a \
+            reason, fixed, or no longer applying. Never report one of them again, even moved or in a renamed file, and \
+            give them no verdict.
+            """;
+
     /** A re-review's two rules after rule 5 (harness reviews, step 6). */
     static final String RE_REVIEW_RULES = """
             6. This pull request was reviewed before. /inputs/prior-findings.md lists the earlier review's open \
@@ -102,17 +109,24 @@ public final class HarnessReviewPrompt {
      *
      * @param targetBranch the pull request's target branch, kept in the checkout as {@code refs/spire-base/<target>}
      * @param agentFiles   the repository agent input files the prepare wrote (review agents, spec §1); empty for none
+     * @param decided      true when the prepare wrote {@code decided-findings.md} (declined findings)
      */
     public record ReviewTarget(String workspace, String slug, long prId, String commit, String targetBranch,
-                               List<String> agentFiles) {
+                               List<String> agentFiles, boolean decided) {
 
         public ReviewTarget {
             agentFiles = agentFiles == null ? List.of() : List.copyOf(agentFiles);
         }
 
+        /** A review with no closed finding to list. */
+        public ReviewTarget(String workspace, String slug, long prId, String commit, String targetBranch,
+                            List<String> agentFiles) {
+            this(workspace, slug, prId, commit, targetBranch, agentFiles, false);
+        }
+
         /** A review with no repository agent. */
         public ReviewTarget(String workspace, String slug, long prId, String commit, String targetBranch) {
-            this(workspace, slug, prId, commit, targetBranch, List.of());
+            this(workspace, slug, prId, commit, targetBranch, List.of(), false);
         }
 
         boolean hasAgents() {
@@ -155,10 +169,13 @@ public final class HarnessReviewPrompt {
         return review.template().system() + "\n\n" + (lenses.isEmpty() ? "" : lenses + "\n\n");
     }
 
-    /** The preamble, with the agent line after rule 1 when the prepare wrote an agent file (review agents, §1). */
+    /**
+     * The preamble, with the agent line after rule 1 when the prepare wrote an agent file (review agents, §1), and the
+     * decided-findings line after rule 5 when it wrote that file.
+     */
     private static String preamble(ReviewTarget target) {
         String preamble = PREAMBLE.formatted(target.prId(), target.workspace(), target.slug(), target.commit(),
-                target.targetBranch());
+                target.targetBranch()) + (target.decided() ? DECIDED_RULE : "");
         if (!target.hasAgents()) {
             return preamble;
         }
