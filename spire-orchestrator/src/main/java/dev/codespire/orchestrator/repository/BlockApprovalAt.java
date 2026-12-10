@@ -35,7 +35,7 @@ public enum BlockApprovalAt {
 
     /** The level that blocks in {@code round}: raised to Major when only Major and above block; null is no round. */
     public BlockApprovalAt in(dev.codespire.contract.review.ReviewRound round) {
-        return round != null ? raisedToMajor() : this;
+        return round != null && round.majorBlocks() ? raisedToMajor() : this;
     }
 
     /**

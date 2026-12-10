@@ -84,7 +84,7 @@ public class WorkReview {
         dev.codespire.orchestrator.repository.BlockApprovalAt level=repositories.blockApprovalAt(item.repositoryId())
                 .orElse(dev.codespire.orchestrator.repository.BlockApprovalAt.DEFAULT);
         // Round-aware re-review: the level the last posted verdict was decided at. Only Minor can be raised.
-        if(false) {
+        if(level==dev.codespire.orchestrator.repository.BlockApprovalAt.MINOR) {
             level=dev.codespire.orchestrator.pipeline.ReviewRounds.effectiveLevel(level,
                     new dev.codespire.orchestrator.pipeline.ReviewRounds(runs,reviews,repositories).lastPosted(reviewId));
         }

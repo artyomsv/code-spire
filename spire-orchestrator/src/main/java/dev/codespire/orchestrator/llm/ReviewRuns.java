@@ -78,7 +78,7 @@ public class ReviewRuns {
             }
         } catch (SQLException e) {
             LOG.errorf(e, "Could not count the posted reviews of %s -- reviewing it without a round", reviewId);
-            return OptionalInt.of(0);
+            return OptionalInt.empty();
         }
     }
 
