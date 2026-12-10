@@ -1,7 +1,7 @@
 package dev.codespire.orchestrator.dashboard;
 
 import dev.codespire.orchestrator.dashboard.DashboardResource.ScopeView;
-import dev.codespire.orchestrator.provider.ProviderClients;
+import dev.codespire.orchestrator.provider.ProviderTypes;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.ws.rs.NotFoundException;
 import jakarta.ws.rs.core.MediaType;
@@ -111,7 +111,7 @@ public class DashboardScopes {
     /** A pull request address's origin in the registry's form (GitHub's web host is registered as its API host). */
     private static String canonical(String providerType, String origin) {
         try {
-            return ProviderClients.repositoryForgeOrigin(providerType, origin);
+            return ProviderTypes.repositoryForgeOrigin(providerType, origin);
         } catch (IllegalArgumentException unreadable) {
             return origin;
         }

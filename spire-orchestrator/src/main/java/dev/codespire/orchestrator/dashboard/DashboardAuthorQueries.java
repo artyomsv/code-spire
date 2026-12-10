@@ -1,7 +1,7 @@
 package dev.codespire.orchestrator.dashboard;
 
 import dev.codespire.orchestrator.dashboard.DashboardQueries.Read;
-import dev.codespire.orchestrator.provider.ProviderClients;
+import dev.codespire.orchestrator.provider.ProviderTypes;
 import jakarta.enterprise.context.ApplicationScoped;
 
 import java.sql.SQLException;
@@ -20,7 +20,7 @@ import java.util.stream.Collectors;
  * A registered review has its registry's origin; an older one takes the origin of its pull request's address, as
  * {@code RepositoryHistoryBridge} derives it. A review whose origin or author id is unknown is left out: the id could
  * be another forge's person, and a bare handle another account's. So is a forge whose header names the person who
- * acted rather than the request's author ({@code ProviderClients.HEADER_NAMES_THE_ACTOR}); ranking it would credit a
+ * acted rather than the request's author ({@code ProviderTypes.HEADER_NAMES_THE_ACTOR}); ranking it would credit a
  * collaborator's push with someone else's request.
  */
 @ApplicationScoped
@@ -40,7 +40,7 @@ public class DashboardAuthorQueries {
               FROM ch WHERE round IS NOT NULL AND author IS NOT NULL AND author <> ''
                AND author_id IS NOT NULL AND author_id <> '' AND provider_type NOT IN (%s)
              GROUP BY 1, 2, 3, 4
-            """.formatted(DashboardScope.URL_ORIGIN.formatted("ch"), quoted(ProviderClients.HEADER_NAMES_THE_ACTOR));
+            """.formatted(DashboardScope.URL_ORIGIN.formatted("ch"), quoted(ProviderTypes.HEADER_NAMES_THE_ACTOR));
 
     private record Group(String providerType, String origin, String person, String author, long prs, long rounds) {
     }
@@ -80,7 +80,7 @@ public class DashboardAuthorQueries {
             return null;
         }
         try {
-            return ProviderClients.repositoryForgeOrigin(providerType, urlOrigin);
+            return ProviderTypes.repositoryForgeOrigin(providerType, urlOrigin);
         } catch (IllegalArgumentException unreadable) {
             return null;
         }

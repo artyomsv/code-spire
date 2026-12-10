@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import * as dashboardApi from '../../dashboardApi';
 import * as usageApi from '../../usageApi';
@@ -144,6 +144,18 @@ it('tells apart two forges that hold a repository of the same name, and picks on
   fireEvent.click(await screen.findByRole('button', { name: /^TEST-REPO · test-1\.invalid/ }));
   await waitFor(() => expect(dashboardApi.fetchDashboard).toHaveBeenCalledWith('30d',
     { repositoryId: id(1), providerType: '', workspace: '', slug: '' }));
+});
+
+it('marks the repository the server read when a bookmark by name resolved to its registration', async () => {
+  const id = '00000000-0000-4000-8000-000000000009';
+  const registered = { ...REPO, ...PRICED, repositoryId: id, forgeOrigin: 'https://TEST-9.invalid',
+    reviews: 1, rounds: 1, tokens: 1 };
+  serveDashboard(view({ scope: { ...REPO, repositoryId: id, forgeOrigin: 'https://TEST-9.invalid' },
+    repositories: [registered] }));
+  show('/?repo=github:TEST-WS/TEST-REPO');
+  const rail = await screen.findByRole('navigation', { name: 'Repositories' });
+  const row = within(rail).getByRole('button', { name: /^TEST-REPO/ });
+  expect(row).toHaveAttribute('aria-pressed', 'true');
 });
 
 it('marks an erased payer whose label a new member may now hold', async () => {

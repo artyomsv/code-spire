@@ -29,7 +29,7 @@ class ContextAccountCompatibilityTest {
         for (var row : actual.entrySet()) {
             var expected = new HashSet<String>();
             for (String kind : ProviderClients.ACCOUNT_TYPES) {
-                if (ProviderClients.supportsContext(row.getKey(), kind)) expected.add(kind);
+                if (ProviderTypes.supportsContext(row.getKey(), kind)) expected.add(kind);
             }
             assertEquals(expected, row.getValue(), row.getKey());
         }

@@ -1,6 +1,6 @@
 import { LayoutDashboard, RefreshCw } from 'lucide-react';
 import { canAdminister } from '../../auth';
-import { PERIODS, sameScope, type Dashboard as DashboardView, type DashboardScope } from '../../dashboardApi';
+import { PERIODS, type Dashboard as DashboardView, type DashboardScope } from '../../dashboardApi';
 import { useMe } from '../../hooks/useMe';
 import DashboardLimits from './DashboardLimits';
 import DashboardRepoRail from './DashboardRepoRail';
@@ -17,7 +17,8 @@ interface DashboardBodyProps {
   data: DashboardView;
   /** Whether the signed-in person may see the author ranking now, whatever an earlier response carried. */
   isAdmin: boolean;
-  picked: DashboardScope | null;
+  /** The repository the rail marks: the one the response read, or the one asked for while its read runs. */
+  selected: DashboardScope | null;
   onPick: (scope: DashboardScope | null) => void;
 }
 
@@ -26,12 +27,10 @@ interface DashboardBodyProps {
  * next read runs the last response stays on screen, and a heading or a link built from the new scope would name rows
  * that belong to the old one.
  */
-function DashboardBody({ data, isAdmin, picked, onPick }: DashboardBodyProps) {
-  // An address names a registered repository by id alone; once the response names it, the rail shows that name.
-  const railScope = picked && sameScope(picked, data.scope) ? data.scope : picked;
+function DashboardBody({ data, isAdmin, selected, onPick }: DashboardBodyProps) {
   return (
     <div className="db-body">
-      <DashboardRepoRail repositories={data.repositories} scope={railScope} onPick={onPick} />
+      <DashboardRepoRail repositories={data.repositories} scope={selected} onPick={onPick} />
       <div className="db-main">
         <DashboardTiles totals={data.totals} previous={data.previous} severities={data.severities} />
         <div className="db-row db-row-2-1"><TokensCard data={data} /><ModelsCard models={data.models} /></div>
@@ -78,7 +77,9 @@ export default function Dashboard() {
       <DashboardLimits usage={usage.data} error={message(usage.error)} />
       {read.error && <div className="modal-msg modal-error" role="alert">{message(read.error)}</div>}
       {!data && !read.error && <p className="prov-note" aria-busy="true">Loading…</p>}
-      {data && <DashboardBody data={data} isAdmin={canAdminister(me)} picked={scope} onPick={s => update({ scope: s })} />}
+      {/* A finished read names what it read: an id named by its coordinates, or a bookmark the server resolved. */}
+      {data && <DashboardBody data={data} isAdmin={canAdminister(me)}
+        selected={read.isPlaceholderData ? scope : data.scope} onPick={s => update({ scope: s })} />}
     </section>
   );
 }

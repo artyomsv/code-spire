@@ -9,6 +9,7 @@ import dev.codespire.contract.scm.PullRequest;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.contract.scm.ScmApiException;
 import dev.codespire.orchestrator.provider.ProviderClients;
+import dev.codespire.orchestrator.provider.ProviderTypes;
 import dev.codespire.orchestrator.provider.ProviderRegistry;
 import dev.codespire.orchestrator.provider.ScmProvider;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
@@ -199,7 +200,7 @@ public class ManualRegisterResource {
     private Target parseUrl(String url) {
         PrUrlParsers.Match match = urlParsers.parse(url)
                 .orElseThrow(() -> new BadRequestException("Unrecognised pull request URL"));
-        String origin = ProviderClients.repositoryForgeOrigin(match.type().providerType(), url);
+        String origin = ProviderTypes.repositoryForgeOrigin(match.type().providerType(), url);
         RepoRef repo = match.coordinates().repo();
         java.util.UUID repositoryId = repositories.find(match.type().providerType(), origin, repo.workspace(), repo.slug())
                 .map(dev.codespire.orchestrator.repository.RepositoryView::id).orElse(null);

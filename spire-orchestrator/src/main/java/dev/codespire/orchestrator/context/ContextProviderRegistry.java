@@ -236,10 +236,10 @@ public class ContextProviderRegistry {
             ps.setObject(1, account);
             try (var rs = ps.executeQuery()) {
                 if (!rs.next()) throw new jakarta.ws.rs.BadRequestException("Selected account does not exist");
-                if (!dev.codespire.orchestrator.provider.ProviderClients.supportsContext(in.type(), rs.getString("type"))) {
+                if (!dev.codespire.orchestrator.provider.ProviderTypes.supportsContext(in.type(), rs.getString("type"))) {
                     throw new jakarta.ws.rs.BadRequestException("Selected account kind cannot serve this source type");
                 }
-                if (!dev.codespire.orchestrator.provider.ProviderClients.supportsContextAuth(in.type(), rs.getString("auth_kind"))) {
+                if (!dev.codespire.orchestrator.provider.ProviderTypes.supportsContextAuth(in.type(), rs.getString("auth_kind"))) {
                     throw new jakarta.ws.rs.BadRequestException("Selected account authentication cannot serve this source type");
                 }
                 if (!sameOrigin(in.baseUrl(), rs.getString("base_url"))) {
