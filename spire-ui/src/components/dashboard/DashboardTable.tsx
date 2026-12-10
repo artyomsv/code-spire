@@ -29,13 +29,20 @@ function Money({ use }: { use: MoneyUse }) {
 const reviewPath = (scope: DashboardScope, prId: number): string =>
   `/r/${encodeURIComponent(scope.workspace)}/${encodeURIComponent(scope.slug)}/${prId}`;
 
+interface TokenCellProps {
+  tokens: number;
+  maxTokens: number;
+  /** The longest count in the table, in characters: every count takes it, so the bars share one track. */
+  countChars: number;
+}
+
 /** A bar against the largest row and the count, in a div: a td set to flex stops being a table cell. */
-function TokenCell({ tokens, maxTokens }: { tokens: number; maxTokens: number }) {
+function TokenCell({ tokens, maxTokens, countChars }: TokenCellProps) {
   return (
     <td>
       <div className="db-token-cell">
         <span className="db-rail-bar"><span style={{ width: `${(tokens / maxTokens) * 100}%` }} /></span>
-        <span className="mono">{compactTokens(tokens)}</span>
+        <span className="mono" style={{ width: `${countChars}ch` }}>{compactTokens(tokens)}</span>
       </div>
     </td>
   );
@@ -43,6 +50,7 @@ function TokenCell({ tokens, maxTokens }: { tokens: number; maxTokens: number })
 
 function RepositoryTable({ repositories, onPick }: { repositories: RepositoryUse[]; onPick: (r: DashboardScope) => void }) {
   const maxTokens = largest(repositories.map(r => r.tokens), 1);
+  const countChars = Math.max(...repositories.map(r => compactTokens(r.tokens).length));
   const nameOf = repositoryNamer(repositories);
   return (
     <table className="prov-table db-repo-table">
@@ -58,7 +66,7 @@ function RepositoryTable({ repositories, onPick }: { repositories: RepositoryUse
               {r.workspace}/{nameOf(r)}</button></td>
             <td className="mono cell-r db-fit">{r.reviews}</td>
             <td className="mono cell-r db-fit">{r.rounds}</td>
-            <TokenCell tokens={r.tokens} maxTokens={maxTokens} />
+            <TokenCell tokens={r.tokens} maxTokens={maxTokens} countChars={countChars} />
             <td className="mono cell-r db-fit"><Money use={r} /></td>
           </tr>
         ))}

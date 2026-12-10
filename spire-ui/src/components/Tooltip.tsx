@@ -1,4 +1,6 @@
-import { useCallback, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
+import {
+  useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement,
+} from 'react';
 import { createPortal } from 'react-dom';
 
 /**
@@ -21,7 +23,7 @@ const EDGE = 12;
 
 /**
  * Keep a bubble centre far enough from both sides that a bubble of the measured width fits; a bubble as wide as the
- * window (CSS caps it at the window less 24 px) is centred. jsdom and SSR (no window) pass the value through.
+ * window (CSS caps it at the window less 24 px) is centred. A zero viewport width leaves the centre unchanged.
  */
 export function clampToViewport(centre: number, bubbleWidth: number,
                                 viewportWidth = typeof window === 'undefined' ? 0 : window.innerWidth): number {
@@ -33,7 +35,7 @@ export function clampToViewport(centre: number, bubbleWidth: number,
 
 /**
  * Whether a bubble of the measured height opens above its trigger: when it does not fit below and fits above, or
- * fits on neither side and above has more room. jsdom and SSR (no window) keep it below.
+ * fits on neither side and above has more room. A zero viewport height keeps it below.
  */
 export function opensAbove(trigger: { top: number; bottom: number }, bubbleHeight: number,
                            viewportHeight = typeof window === 'undefined' ? 0 : window.innerHeight): boolean {
@@ -65,23 +67,51 @@ function TooltipBubble({ label, trigger }: { label: string; trigger: DOMRect }) 
   );
 }
 
-/** Hover and focus each hold the bubble open: a pointer leaving a focused trigger does not close it. */
-export default function Tooltip({ label, children, className }: Props) {
+interface Holders { isHovered: boolean; isFocused: boolean }
+
+/**
+ * The trigger's rect while hover or focus holds the bubble open (a pointer leaving a focused trigger does not close
+ * it), read again on every scroll and resize so the bubble follows its trigger.
+ */
+function useTooltipAnchor() {
+  const wrapper = useRef<HTMLSpanElement>(null);
+  const holders = useRef<Holders>({ isHovered: false, isFocused: false });
   const [trigger, setTrigger] = useState<DOMRect | null>(null);
-  const holders = useRef({ isHovered: false, isFocused: false });
-  const update = useCallback((wrapper: HTMLElement, change: Partial<typeof holders.current>) => {
+  const update = useCallback((change: Partial<Holders>) => {
     holders.current = { ...holders.current, ...change };
     const isOpen = holders.current.isHovered || holders.current.isFocused;
-    setTrigger(isOpen ? wrapper.getBoundingClientRect() : null);
+    setTrigger(isOpen && wrapper.current ? wrapper.current.getBoundingClientRect() : null);
   }, []);
+  const isOpen = trigger !== null;
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const follow = () => update({});
+    window.addEventListener('scroll', follow, true);
+    window.addEventListener('resize', follow);
+    return () => {
+      window.removeEventListener('scroll', follow, true);
+      window.removeEventListener('resize', follow);
+    };
+  }, [isOpen, update]);
+  return { wrapper, trigger, update };
+}
+
+/** Escape hides an open bubble that covers something; the next hover or focus opens it again. */
+export default function Tooltip({ label, children, className }: Props) {
+  const { wrapper, trigger, update } = useTooltipAnchor();
+  const hideOnEscape = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') update({ isHovered: false, isFocused: false });
+  };
 
   return (
     <span
+      ref={wrapper}
       className={className ? `tt ${className}` : 'tt'}
-      onMouseEnter={(e) => update(e.currentTarget, { isHovered: true })}
-      onMouseLeave={(e) => update(e.currentTarget, { isHovered: false })}
-      onFocusCapture={(e) => update(e.currentTarget, { isFocused: true })}
-      onBlurCapture={(e) => update(e.currentTarget, { isFocused: false })}
+      onMouseEnter={() => update({ isHovered: true })}
+      onMouseLeave={() => update({ isHovered: false })}
+      onFocusCapture={() => update({ isFocused: true })}
+      onBlurCapture={() => update({ isFocused: false })}
+      onKeyDown={hideOnEscape}
     >
       {children}
       {trigger && <TooltipBubble label={label} trigger={trigger} />}

@@ -202,7 +202,8 @@
     letter-spacing: 0; color: var(--text-2);
     /* Wrap: a sentence-length hint used to render as one nowrap line that ran off the viewport. Short
        labels are unaffected — the bubble only grows to what it needs, up to this cap. */
-    max-width: min(340px, calc(100vw - 24px)); white-space: normal; text-align: left;
+    /* max-content: the measured width is the label's, not what is left right of a provisional `left`. */
+    width: max-content; max-width: min(340px, calc(100vw - 24px)); white-space: normal; text-align: left;
     /* A long handle has no space to wrap at; break it rather than run past the bubble. */
     overflow-wrap: anywhere;
     animation: tt-in 0.12s ease;
@@ -2222,15 +2223,16 @@
   .db-linkbtn:hover { text-decoration: underline; }
   /* A div inside the cell: a td set to flex stops being a table cell, and its row no longer lines up. */
   .db-token-cell { display: flex; align-items: center; gap: 8px; min-width: 96px; }
-  /* Every count takes the same width, so every bar has the same track and the bars compare. */
-  .db-token-cell .mono { flex: none; width: 7ch; text-align: right; }
+  /* Every count takes the width of the table's longest one (TokenCell's countChars), so the bars share one track. */
+  .db-token-cell .mono { flex: none; text-align: right; }
   /* Reduce the shared 18 px side padding so the five columns fit in a narrower dashboard card. */
   .db-repo-table thead th, .db-repo-table tbody td { padding-left: 9px; padding-right: 9px; }
   .db-repo-table thead th:first-child, .db-repo-table tbody td:first-child { padding-left: 18px; }
   .db-repo-table thead th:last-child, .db-repo-table tbody td:last-child { padding-right: 18px; }
   /* Shrinks a column to its widest text, header included; the rest of the width goes to the other columns. */
   .db-fit { width: 1%; white-space: nowrap; }
-  .db-repo-table td:first-child { overflow-wrap: break-word; }
+  /* anywhere, so an unbroken slug cannot widen the table past its card; the minimum keeps a name readable. */
+  .db-repo-table td:first-child { overflow-wrap: anywhere; min-width: 10ch; }
   .db-money { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 2px; white-space: nowrap; }
   .db-money-seat { font-size: 11.5px; }
   .db-pr-title { max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

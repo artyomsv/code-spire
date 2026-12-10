@@ -3374,5 +3374,6 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   hover, and "Rounds per PR" is "Rnd/PR" with the same tooltip and the whole phrase as the column header's accessible
   name. The shared `Tooltip` measures its bubble: it opens above when the bubble does not fit below and fits above (or
   neither fits and above has more room), it keeps the measured width inside the window, a long word breaks inside it,
-  and hover and focus each hold it open. Every token count takes the same width, so the bars share one scale. The token
-  chart grows to the card's height, at least 210 px. No server change.
+  hover and focus each hold it open, it follows its trigger on scroll and resize, and Escape hides it. Every token count
+  takes the same width, so the bars share one scale. The token chart grows to the card's height, at least 210 px. No
+  server change.
