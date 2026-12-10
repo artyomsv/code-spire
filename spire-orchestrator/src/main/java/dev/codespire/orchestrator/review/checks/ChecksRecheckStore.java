@@ -51,7 +51,7 @@ public class ChecksRecheckStore {
             return query("UPDATE review_checks_wait SET next_read_at = now() + make_interval(secs => ?)"
                     + " WHERE review_id IN (SELECT review_id FROM review_checks_wait"
                     + " WHERE state IN ('skipped', 'reviving') AND next_read_at <= now()"
-                    + " AND (waiting_since > now() - make_interval(secs => ?))"
+                    + " AND (state = 'reviving' OR waiting_since > now() - make_interval(secs => ?))"
                     + " ORDER BY next_read_at LIMIT ? FOR UPDATE SKIP LOCKED) RETURNING " + COLUMNS, statement -> {
                 statement.setDouble(1, ChecksWaitDecision.RECHECK.toSeconds());
                 statement.setDouble(2, ChecksWaitDecision.RECHECK_WINDOW.toSeconds());

@@ -58,8 +58,10 @@ public class ChecksWaitResolver {
     /** A webhook said the checks on {@code event.headCommit()} changed; every review waiting on it reads them now. */
     public void wake(UUID repositoryId, ChecksChanged event) {
         // Both lists first: a wait this webhook skips must not be read again as a skipped row in the same wake.
-        waits.waitingOn(repositoryId, event.headCommit()).forEach(this::resolve);
-        rechecks.skippedOn(repositoryId, event.headCommit()).forEach(this::reconsider);
+        List<ChecksWait> waiting = waits.waitingOn(repositoryId, event.headCommit());
+        List<ChecksWait> skipped = rechecks.skippedOn(repositoryId, event.headCommit());
+        waiting.forEach(this::resolve);
+        skipped.forEach(this::reconsider);
     }
 
     /** A row the sweep claimed: a wait to read, or a claimed outcome to finish. */
@@ -99,7 +101,7 @@ public class ChecksWaitResolver {
     public void reconsider(ChecksWait skipped) {
         if (!revival.stillSkipped(skipped)) return;
         ChecksVerdict verdict = reader.read(skipped);
-        if (verdict.kind() != ChecksVerdict.Kind.GREEN) {
+        if (verdict.kind() != ChecksVerdict.Kind.GREEN || !verdict.pullRequestOpen()) {
             LOG.debugf("review %s: the skipped checks on %s are %s (open: %s)", skipped.reviewId(), skipped.head(),
                     verdict.kind(), verdict.pullRequestOpen());
             return;

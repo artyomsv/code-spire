@@ -109,7 +109,7 @@ public final class ReviewLifecycle implements Decider<RecordCommand, ReviewState
     }
 
     private static boolean endedBy(ReviewState state, ReviveReview c) {
-        return state.status() == Status.CANCELLED
+        return state.status() == Status.CANCELLED && Objects.equals(c.reason(), state.cancelReason())
                 && Objects.equals(c.commit(), state.currentCommit()) && state.round() == c.round();
     }
 
@@ -121,7 +121,7 @@ public final class ReviewLifecycle implements Decider<RecordCommand, ReviewState
     public ReviewState evolve(ReviewState state, DomainEvent event) {
         return switch (event) {
             case ReviewRequested e -> with(state, Status.REVIEWING, e.commit(),
-                    state.reviewedCommits(), state.summaryCommentId(), state.threads()).nextRound();
+                    state.reviewedCommits(), state.summaryCommentId(), state.threads()).nextRound().withCancelReason(null);
             case ReviewSuperseded e -> state; // the paired ReviewRequested carries the new commit
             case ReviewOutcomeRecorded e -> state;
             case ReviewCompleted e -> {

@@ -81,7 +81,7 @@ public class SkippedRunRevival {
 
     /** The skipped head read green on an open pull request: claim the revival, then make it. */
     public void revive(ChecksWait skipped) {
-        rechecks.claimRevival(skipped);
+        if (!rechecks.claimRevival(skipped)) return;
         resume(skipped.at(Stage.REVIVING));
     }
 
@@ -116,6 +116,7 @@ public class SkippedRunRevival {
     private Optional<ReviewStartGate.AcceptedRun> decide(ChecksWait reviving) {
         ReviewState state = lifecycle.currentState(reviving.reviewId());
         if (endsAt(state, reviving)) return admit(reviving);
+        if (admittedFor(state, reviving)) return recover(reviving, state.round());
         rechecks.restoreSkipped(reviving);
         return Optional.empty();
     }
@@ -152,7 +153,10 @@ public class SkippedRunRevival {
 
     /** Why an automatic review of this pull request may not start now, or empty when it may. */
     private Optional<String> refusal(String reviewId) {
+        if (projection.archived(reviewId)) return Optional.of("the review is archived");
+        if (policy.observeOnly()) return Optional.of("the deployment is in Observe mode");
         if (!pullRequestOpen(reviewId)) return Optional.of("the pull request is not open");
+        if (!authors.admitsStoredAuthor(reviewId)) return Optional.of("its author is not in the reviewer's allowlist");
         return Optional.empty();
     }
 

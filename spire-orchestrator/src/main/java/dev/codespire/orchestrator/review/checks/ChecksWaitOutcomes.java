@@ -135,7 +135,8 @@ public class ChecksWaitOutcomes {
         if (ended) return RunEnd.ENDED_NOW;
         // Only this skip's own cancel: an operator's stop that came first is not a skip, and a skipped row would let a
         // green re-run of the checks restart the stopped review.
-        boolean endedBefore = state.status() == ReviewState.Status.CANCELLED && claimed.head().equals(state.currentCommit());
+        boolean endedBefore = state.status() == ReviewState.Status.CANCELLED && claimed.head().equals(state.currentCommit())
+                && ChecksWaitStatus.CHECKS_FAILED.equals(state.cancelReason());
         return endedBefore ? RunEnd.ENDED_BEFORE : RunEnd.NOT_CURRENT;
     }
 
