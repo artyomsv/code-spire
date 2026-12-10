@@ -774,21 +774,12 @@ public class IntegrationSaga {
      * named like the bot is still subject to the allowlist.
      */
     private boolean openedByFactory(java.util.UUID repositoryId, Author author) {
-        if (author == null || author.providerUserId() == null || author.providerUserId().isBlank()) return false;
-        return repositoryAccounts.resolve(repositoryId, dev.codespire.orchestrator.provider.ProviderRole.FACTORY)
-                .map(ScmProvider::botAccountId).filter(author.providerUserId()::equals).isPresent();
+        return PullRequestAuthors.openedByFactory(repositoryAccounts, repositoryId, author);
     }
 
     /** An empty provider allowlist reviews everyone; else match only the stable account id. */
     private static boolean authorAllowed(List<String> allowlist, Author author) {
-        if (allowlist == null || allowlist.isEmpty()) {
-            return true;
-        }
-        if (author == null) {
-            return false;
-        }
-        return allowlist.stream().anyMatch(a ->
-                a.equalsIgnoreCase(author.providerUserId()));
+        return PullRequestAuthors.allowlisted(allowlist, author);
     }
 
     private static String username(PullRequestEventReceived e) {

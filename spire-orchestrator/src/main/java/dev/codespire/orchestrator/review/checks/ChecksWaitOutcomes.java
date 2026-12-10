@@ -116,8 +116,9 @@ public class ChecksWaitOutcomes {
         if (end == RunEnd.NOT_CURRENT) return false;
         String names = claimed.failedChecks() == null ? NO_NAMES : claimed.failedChecks();
         projection.setNote(claimed.reviewId(), "Checks failed on " + claimed.head() + ": " + names
-                + ". No review ran and nothing was charged. The review starts when these checks pass on a re-run;"
-                + " a new commit waits for its own checks.");
+                + ". No review ran and nothing was charged. If a re-run of these checks passes, the review starts"
+                + " again: on the check's webhook, or on a read every 15 minutes for 24 hours. A new commit waits for"
+                + " its own checks.");
         projection.appendEvent(claimed.reviewId(), "integration", "ChecksFailed",
                 "failed on " + claimed.head() + ": " + names);
         LOG.infof("review %s: checks failed on %s (%s); the review is skipped", claimed.reviewId(), claimed.head(), names);
@@ -132,7 +133,10 @@ public class ChecksWaitOutcomes {
         boolean ended = !lifecycle.handle(claimed.reviewId(), new RecordCommand.SkipReview(claimed.head(),
                 claimed.round(), ChecksWaitStatus.CHECKS_FAILED)).isEmpty();
         if (ended) return RunEnd.ENDED_NOW;
-        boolean endedBefore = state.status() == ReviewState.Status.CANCELLED && claimed.head().equals(state.currentCommit());
+        // Only this skip's own cancel: an operator's stop that came first is not a skip, and a skipped row would let a
+        // green re-run of the checks restart the stopped review.
+        boolean endedBefore = state.status() == ReviewState.Status.CANCELLED && claimed.head().equals(state.currentCommit())
+                && ChecksWaitStatus.CHECKS_FAILED.equals(state.cancelReason());
         return endedBefore ? RunEnd.ENDED_BEFORE : RunEnd.NOT_CURRENT;
     }
 

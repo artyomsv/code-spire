@@ -17,7 +17,11 @@ public record ChecksWait(String reviewId, UUID repositoryId, String head, int ro
      * and TIMED_OUT are terminal and stay as the admission record later writes fence on.
      */
     public enum Stage {
-        ADMITTED, WAITING, STARTING, STARTING_UNFINISHED, SKIPPING, STARTED, SKIPPED, TIMED_OUT;
+        ADMITTED, WAITING, STARTING, STARTING_UNFINISHED, SKIPPING, STARTED, SKIPPED, TIMED_OUT,
+        /** A skipped run whose checks read green, claimed for revival: the recoverable intent (SkippedRunRevival). */
+        REVIVING,
+        /** A revival that started its round at once ("Immediately"); a waiting round replaces the row instead. */
+        REVIVED;
 
         /** The stored form ({@code review_checks_wait.state}). */
         public String stored() {

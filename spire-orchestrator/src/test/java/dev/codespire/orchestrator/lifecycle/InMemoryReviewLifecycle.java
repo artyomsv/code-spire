@@ -33,7 +33,7 @@ public final class InMemoryReviewLifecycle {
     public InMemoryReviewLifecycle(Consumer<ReviewState> onRequest) {
         ReviewLifecycleService real = new ReviewLifecycleService() {
             @Override
-            public Requested request(String reviewId, RecordCommand.RequestReview command) {
+            public Requested request(String reviewId, RecordCommand.RunRequest command) {
                 Requested requested = super.request(reviewId, command);
                 onRequest.accept(requested.state());
                 return requested;

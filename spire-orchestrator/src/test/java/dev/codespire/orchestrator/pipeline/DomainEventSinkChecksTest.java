@@ -5,6 +5,7 @@ import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.review.checks.ChecksWaitStatus;
 import dev.codespire.orchestrator.review.checks.ChecksWaitStore;
+import dev.codespire.orchestrator.review.checks.SkippedStatus;
 import dev.codespire.orchestrator.view.TimelineBroadcaster;
 import org.junit.jupiter.api.Test;
 
@@ -24,10 +25,11 @@ class DomainEventSinkChecksTest {
     private final List<String> statuses = new ArrayList<>();
     private boolean waiting;
 
+    /** Fenced to the run it ended (SkippedStatus): the skip's own position in the stream goes with it. */
     @Test
-    void aSkipForFailedChecksIsProjectedSkipped() {
+    void aSkipForFailedChecksIsProjectedSkippedAtItsSequence() {
         sink().on(event(new DomainEvent.ReviewCancelled(ChecksWaitStatus.CHECKS_FAILED)));
-        assertEquals(List.of(ChecksWaitStatus.SKIPPED), statuses);
+        assertEquals(List.of(ChecksWaitStatus.SKIPPED + "@2"), statuses);
     }
 
     @Test
@@ -69,6 +71,12 @@ class DomainEventSinkChecksTest {
             @Override
             public void updateStatus(String reviewId, String status) {
                 statuses.add(status);
+            }
+        };
+        sink.skippedStatus = new SkippedStatus() {
+            @Override
+            public void project(String reviewId, long sequence) {
+                statuses.add(ChecksWaitStatus.SKIPPED + "@" + sequence);
             }
         };
         sink.checksWaits = new ChecksWaitStore() {

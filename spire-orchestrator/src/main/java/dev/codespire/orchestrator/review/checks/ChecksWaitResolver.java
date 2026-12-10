@@ -9,6 +9,7 @@ import jakarta.inject.Inject;
 import org.jboss.logging.Logger;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -51,14 +52,16 @@ public class ChecksWaitResolver {
     @Inject
     SkippedRunRevival revival;
 
+    @Inject
+    ChecksRecheckStore rechecks;
+
     /** A webhook said the checks on {@code event.headCommit()} changed; every review waiting on it reads them now. */
     public void wake(UUID repositoryId, ChecksChanged event) {
-        for (ChecksWait wait : waits.waitingOn(repositoryId, event.headCommit())) {
-            resolve(wait);
-        }
-        for (ChecksWait skipped : waits.skippedOn(repositoryId, event.headCommit())) {
-            reconsider(skipped);
-        }
+        // Both lists first: a wait this webhook skips must not be read again as a skipped row in the same wake.
+        List<ChecksWait> waiting = waits.waitingOn(repositoryId, event.headCommit());
+        List<ChecksWait> skipped = rechecks.skippedOn(repositoryId, event.headCommit());
+        waiting.forEach(this::resolve);
+        skipped.forEach(this::reconsider);
     }
 
     /** A row the sweep claimed: a wait to read, or a claimed outcome to finish. */
@@ -70,7 +73,8 @@ public class ChecksWaitResolver {
             case STARTING, STARTING_UNFINISHED -> outcomes.dispatch(wait);
             case SKIPPING -> outcomes.finishSkip(wait);
             case SKIPPED -> reconsider(wait);
-            case STARTED, TIMED_OUT -> LOG.debugf("review %s: run %d on %s is done", wait.reviewId(), wait.round(),
+            case REVIVING -> revival.resume(wait);
+            case STARTED, TIMED_OUT, REVIVED -> LOG.debugf("review %s: run %d on %s is done", wait.reviewId(), wait.round(),
                     wait.head());
         }
     }
@@ -97,8 +101,9 @@ public class ChecksWaitResolver {
     public void reconsider(ChecksWait skipped) {
         if (!revival.stillSkipped(skipped)) return;
         ChecksVerdict verdict = reader.read(skipped);
-        if (verdict.kind() != ChecksVerdict.Kind.GREEN) {
-            LOG.debugf("review %s: the skipped checks on %s are %s", skipped.reviewId(), skipped.head(), verdict.kind());
+        if (verdict.kind() != ChecksVerdict.Kind.GREEN || !verdict.pullRequestOpen()) {
+            LOG.debugf("review %s: the skipped checks on %s are %s (open: %s)", skipped.reviewId(), skipped.head(),
+                    verdict.kind(), verdict.pullRequestOpen());
             return;
         }
         revival.revive(skipped);

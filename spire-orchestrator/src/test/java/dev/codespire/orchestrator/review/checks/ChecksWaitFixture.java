@@ -40,6 +40,7 @@ abstract class ChecksWaitFixture extends ChecksWaitFakes {
     static final String NEXT_HEAD = "b".repeat(40);
 
     final InMemoryChecksWaits waits = new InMemoryChecksWaits();
+    final InMemoryChecksRechecks rechecks = new InMemoryChecksRechecks(waits);
 
     {
         waits.currentRound = () -> this.state.round();
@@ -122,6 +123,7 @@ abstract class ChecksWaitFixture extends ChecksWaitFakes {
             }
         };
         resolver.revival = revival();
+        resolver.rechecks = rechecks;
         return resolver;
     }
 
@@ -145,12 +147,15 @@ abstract class ChecksWaitFixture extends ChecksWaitFakes {
                         "TEST-main", HEAD, prState, true));
             }
         };
+        revival.rechecks = rechecks;
+        wireRevivalGates(revival);
         return revival;
     }
 
     ChecksWaitSweep sweep() {
         ChecksWaitSweep sweep = new ChecksWaitSweep();
         sweep.waits = waits;
+        sweep.rechecks = rechecks;
         sweep.resolver = resolver();
         return sweep;
     }
@@ -227,7 +232,7 @@ abstract class ChecksWaitFixture extends ChecksWaitFakes {
             }
 
             @Override
-            public Requested request(String reviewId, RecordCommand.RequestReview command) {
+            public Requested request(String reviewId, RecordCommand.RunRequest command) {
                 return new Requested(handle(reviewId, command), state);
             }
 

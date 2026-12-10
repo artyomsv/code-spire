@@ -249,48 +249,6 @@ class ChecksWaitStoreTest {
         assertEquals(1, resumed.round());
     }
 
-    /**
-     * A skipped run is read again by the sweep while its wait began within the recheck window, at the slower recheck
-     * cadence, and by a webhook for its head at any age.
-     */
-    @Test
-    void aSkippedRunIsDueForARecheckOnlyInsideItsWindow() throws Exception {
-        ChecksWait wait = wait(HEAD, 1, Instant.now());
-        startWaiting(wait);
-        assertTrue(store.claim(wait.skipping("TEST-build")));
-        store.finish(wait.skipping("TEST-build"));
-        assertEquals("skipped:1:TEST-build", row());
-        assertEquals(List.of(Stage.SKIPPED), store.skippedOn(repositoryId, HEAD).stream().map(ChecksWait::stage).toList());
-        assertTrue(store.skippedOn(repositoryId, NEXT_HEAD).isEmpty());
-        assertTrue(store.waitingOn(repositoryId, HEAD).isEmpty(), "a skipped run is not a waiting one");
-        dueNow();
-        assertEquals(Stage.SKIPPED, mine(store.claimDue(1000)).getFirst().stage());
-        assertTrue(nextReadIn().compareTo(ChecksWaitDecision.SWEEP.toSeconds()) > 0, "the recheck cadence, not the sweep's");
-        dueNow();
-        execute("UPDATE review_checks_wait SET waiting_since = now() - make_interval(secs => ?) WHERE review_id = ?",
-                (double) ChecksWaitDecision.RECHECK_WINDOW.plusMinutes(1).toSeconds(), reviewId);
-        assertTrue(mine(store.claimDue(1000)).isEmpty(), "past its window the sweep leaves it");
-        assertEquals(1, store.skippedOn(repositoryId, HEAD).size(), "a webhook still finds it");
-    }
-
-    private void dueNow() throws Exception {
-        execute("UPDATE review_checks_wait SET next_read_at = now() - interval '1 second' WHERE review_id = ?", reviewId);
-    }
-
-    /** Seconds from now to the row's next read. */
-    private Long nextReadIn() {
-        try (java.sql.Connection connection = dataSource.getConnection(); java.sql.PreparedStatement statement = connection.prepareStatement(
-                "SELECT EXTRACT(EPOCH FROM next_read_at - now())::bigint FROM review_checks_wait WHERE review_id = ?")) {
-            statement.setString(1, reviewId);
-            try (java.sql.ResultSet rows = statement.executeQuery()) {
-                rows.next();
-                return rows.getLong(1);
-            }
-        } catch (java.sql.SQLException failure) {
-            throw new IllegalStateException(failure);
-        }
-    }
-
     /** The review's persisted row as {@code state:round:failed_checks}, or {@code none}. */
     private String row() {
         try (java.sql.Connection connection = dataSource.getConnection(); java.sql.PreparedStatement statement = connection.prepareStatement(

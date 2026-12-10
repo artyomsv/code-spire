@@ -20,6 +20,7 @@ import dev.codespire.contract.command.RecordCommand.RecordFailure;
 import dev.codespire.contract.command.RecordCommand.RecordFollowUp;
 import dev.codespire.contract.command.RecordCommand.RecordReviewOutcome;
 import dev.codespire.contract.command.RecordCommand.RequestReview;
+import dev.codespire.contract.command.RecordCommand.ReviveReview;
 import dev.codespire.contract.command.RecordCommand.SkipReview;
 import dev.codespire.contract.lifecycle.ReviewState.Status;
 import dev.codespire.contract.lifecycle.ReviewState.ThreadState;
@@ -60,6 +61,10 @@ public final class ReviewLifecycle implements Decider<RecordCommand, ReviewState
             // Checks failed (review waits for CI): the same terminal event as a cancel, for the current run only.
             case SkipReview c -> currentRun(state, c.commit()) && state.round() == c.round()
                     ? List.of(new ReviewCancelled(c.reason())) : List.of();
+            // Checks that failed passed on a re-run of the same commit: a new round, only while the run that ended last
+            // is that very skip. A stop, a close, a newer commit or round, or a revival already made is a no-op.
+            case ReviveReview c -> endedBy(state, c)
+                    ? List.of(new ReviewRequested(c.commit(), ReviveReview.TRIGGER)) : List.of();
             case RecordReviewOutcome c -> currentRun(state, c.commit())
                     ? List.of(new ReviewOutcomeRecorded(c.commit(), c.findingsCount(), c.summaryDigest()))
                     : List.of();
@@ -103,6 +108,11 @@ public final class ReviewLifecycle implements Decider<RecordCommand, ReviewState
         return events;
     }
 
+    private static boolean endedBy(ReviewState state, ReviveReview c) {
+        return state.status() == Status.CANCELLED && Objects.equals(c.reason(), state.cancelReason())
+                && Objects.equals(c.commit(), state.currentCommit()) && state.round() == c.round();
+    }
+
     private boolean currentRun(ReviewState state, String commit) {
         return state.isReviewing() && Objects.equals(commit, state.currentCommit());
     }
@@ -111,7 +121,7 @@ public final class ReviewLifecycle implements Decider<RecordCommand, ReviewState
     public ReviewState evolve(ReviewState state, DomainEvent event) {
         return switch (event) {
             case ReviewRequested e -> with(state, Status.REVIEWING, e.commit(),
-                    state.reviewedCommits(), state.summaryCommentId(), state.threads()).nextRound();
+                    state.reviewedCommits(), state.summaryCommentId(), state.threads()).nextRound().withCancelReason(null);
             case ReviewSuperseded e -> state; // the paired ReviewRequested carries the new commit
             case ReviewOutcomeRecorded e -> state;
             case ReviewCompleted e -> {
@@ -123,7 +133,7 @@ public final class ReviewLifecycle implements Decider<RecordCommand, ReviewState
             case ReviewFailedTerminally e -> with(state, Status.FAILED, state.currentCommit(),
                     state.reviewedCommits(), state.summaryCommentId(), state.threads());
             case ReviewCancelled e -> with(state, Status.CANCELLED, state.currentCommit(),
-                    state.reviewedCommits(), state.summaryCommentId(), state.threads());
+                    state.reviewedCommits(), state.summaryCommentId(), state.threads()).withCancelReason(e.reason());
             case ThreadOpened e -> withThread(state, e.threadRef().value(), new ThreadState("OPEN", e.parentCommentId()));
             case FollowUpRecorded e -> withThread(state, e.threadRef().value(), new ThreadState("OPEN", e.commentId()));
             case ConversationFindingRaised e -> withRaisedFinding(state, e.triggeringCommentId());
@@ -134,7 +144,7 @@ public final class ReviewLifecycle implements Decider<RecordCommand, ReviewState
                                     Set<String> reviewed, String summaryCommentId,
                                     Map<String, ThreadState> threads) {
         return new ReviewState(s.reviewId(), s.repo(), s.prId(), status, currentCommit,
-                reviewed, summaryCommentId, threads, s.raisedFindingComments(), s.round());
+                reviewed, summaryCommentId, threads, s.raisedFindingComments(), s.round(), s.cancelReason());
     }
 
     private static ReviewState withThread(ReviewState s, String key, ThreadState thread) {
@@ -154,6 +164,6 @@ public final class ReviewLifecycle implements Decider<RecordCommand, ReviewState
         Set<String> raised = new HashSet<>(s.raisedFindingComments());
         raised.add(commentId);
         return new ReviewState(s.reviewId(), s.repo(), s.prId(), s.status(), s.currentCommit(),
-                s.reviewedCommits(), s.summaryCommentId(), s.threads(), Set.copyOf(raised), s.round());
+                s.reviewedCommits(), s.summaryCommentId(), s.threads(), Set.copyOf(raised), s.round(), s.cancelReason());
     }
 }

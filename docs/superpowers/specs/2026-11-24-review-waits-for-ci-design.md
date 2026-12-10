@@ -33,9 +33,11 @@ finished green; a red build gets no review until a new commit (operator decision
    labels on, the pull request is labelled `review: ci-failed` (other `review: ` labels removed). A new commit starts
    a new wait. Re-running CI to green on the same commit reviews it (amended 2026-12-10, ADR-047): the head's
    `check_suite`/`status` webhook, or the sweep (every 15 minutes, for 24 hours after the wait began), reads the
-   skipped head again, and a green read admits a new round as a dashboard Re-run does (trigger `checks-passed`), only
-   while the aggregate still ends at that skip, the pull request is open and the review is not archived. The new
-   round waits for its own checks; its verdict label replaces `review: ci-failed`. (Before the amendment a skipped
+   skipped head again, and a green read of an open pull request revives it through the aggregate (`ReviveReview`,
+   trigger `checks-passed`), only while the run that ended last is that very skip (not an operator's Stop), the
+   review is not archived, the deployment is not in Observe mode and the author is still allowed. The new round
+   follows the current Start review setting: it waits for its own checks, or starts at once under "Immediately"; its
+   verdict label replaces `review: ci-failed`. The claim is a `reviving` row the sweep finishes after a crash. (Before the amendment a skipped
    head was reviewed only after a new commit or a dashboard Re-run: one flaky job stopped a review for good, live on
    spired.dev PR 530.) (The label was built and removed on 2026-11-25: a
    skipped run's label has no posted review to tie it to, so a late one could stand beside a newer run's verdict. It

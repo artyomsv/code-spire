@@ -91,6 +91,20 @@ class ChecksWaitDecisionTest {
         return ChecksWaitDecision.decide(WAIT, ChecksVerdict.of(read, HEAD), now);
     }
 
+    /** The forge's own state rides on the verdict: only an open, unmerged pull request may revive a skip. */
+    @Test
+    void aClosedOrMergedPullRequestsVerdictSaysSo() {
+        CheckSummary passed = new CheckSummary(Checks.PASSED, 1, 1, List.of());
+        org.junit.jupiter.api.Assertions.assertTrue(ChecksVerdict.of(pullRequest(HEAD, passed), HEAD).pullRequestOpen());
+        LandState closed = new LandState("closed", false, null, null, HEAD, "TEST-feature", "main", "c".repeat(40),
+                null, null, passed);
+        org.junit.jupiter.api.Assertions.assertFalse(ChecksVerdict.of(closed, HEAD).pullRequestOpen());
+        LandState merged = new LandState("open", true, null, null, HEAD, "TEST-feature", "main", "c".repeat(40),
+                null, null, passed);
+        org.junit.jupiter.api.Assertions.assertFalse(ChecksVerdict.of(merged, HEAD).pullRequestOpen());
+        org.junit.jupiter.api.Assertions.assertEquals(ChecksVerdict.Kind.GREEN, ChecksVerdict.of(closed, HEAD).kind());
+    }
+
     static LandState pullRequest(String head, CheckSummary checks) {
         return new LandState("open", false, null, null, head, "TEST-feature", "main", "c".repeat(40), null, null,
                 checks);

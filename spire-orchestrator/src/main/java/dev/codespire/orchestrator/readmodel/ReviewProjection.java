@@ -1522,22 +1522,16 @@ public class ReviewProjection {
      * charges must SEPARATE; the run number comes from {@link dev.codespire.orchestrator.llm.ReviewRuns} instead.
      */
     public void markRerunStarted(String reviewId, int round) {
-        markRerunStarted(reviewId, round, "Re-run requested.");
-    }
-
-    /** {@link #markRerunStarted(String, int)} with the note the review shows, which says why it runs again. */
-    public void markRerunStarted(String reviewId, int round, String note) {
         // A fresh run_token, so the worker's look-first does not take the earlier run's review (spire-test PR 55).
         update("""
                 UPDATE review_status SET status = 'reviewing', stage = ?, error_detail = NULL,
-                       note = ?, run_token = %s, run_round = ?, updated_at = now()
+                       note = 'Re-run requested.', run_token = %s, run_round = ?, updated_at = now()
                 WHERE review_id = ? AND COALESCE(run_round, 0) < ?
                 """.formatted(NEW_RUN_TOKEN), ps -> {
             ps.setInt(1, STAGE_DIFF);
-            ps.setString(2, note);
-            ps.setInt(3, round);
-            ps.setString(4, reviewId);
-            ps.setInt(5, round);
+            ps.setInt(2, round);
+            ps.setString(3, reviewId);
+            ps.setInt(4, round);
         });
         broadcast(reviewId);
     }

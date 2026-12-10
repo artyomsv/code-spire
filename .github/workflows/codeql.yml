@@ -66,10 +66,13 @@ jobs:
         run: |
           for attempt in 1 2 3; do
             ./gradlew help --no-daemon --console=plain -q && exit 0
+            if [ "$attempt" -eq 3 ]; then
+              echo "Gradle could not configure the build after 3 attempts"
+              exit 1
+            fi
             echo "Gradle could not configure the build (attempt $attempt of 3); retrying in 15 s"
             sleep 15
           done
-          exit 1
 
       # `clean` and --no-build-cache for the same reason: the compiler must actually run.
       - if: matrix.build-mode == 'manual'

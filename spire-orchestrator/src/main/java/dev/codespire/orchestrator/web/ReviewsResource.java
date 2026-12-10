@@ -19,6 +19,7 @@ import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.readmodel.ReviewChip;
 import dev.codespire.orchestrator.readmodel.ReviewListQuery;
 import dev.codespire.orchestrator.readmodel.ReviewPage;
+import dev.codespire.orchestrator.review.run.ReviewRoundLock;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.BadRequestException;
@@ -57,6 +58,10 @@ public class ReviewsResource {
 
     @Inject
     ReviewRerunService rerunService;
+
+    /** Archive and a revival of a skipped run (SkippedRunRevival) take the same lock: one never follows the other's check. */
+    @Inject
+    ReviewRoundLock rounds;
 
     @Inject
     ReviewStopService stopService;
@@ -279,7 +284,8 @@ public class ReviewsResource {
     public Response archive(@PathParam("workspace") String workspace,
                             @PathParam("slug") String slug,
                             @PathParam("pr") long pr) {
-        return switch (projection.archiveReview(workspace, slug, pr)) {
+        String reviewId = ReviewIds.reviewId(new RepoRef(workspace, slug), pr);
+        return switch (rounds.holding(reviewId, () -> projection.archiveReview(workspace, slug, pr))) {
             case ARCHIVED -> Response.noContent().build();
             case ALREADY_ARCHIVED -> throw conflict("This review is already archived.");
             case STILL_RUNNING -> throw conflict("This review is still running. "

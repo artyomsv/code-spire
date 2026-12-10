@@ -1,38 +1,45 @@
 package dev.codespire.orchestrator.review.checks;
 
 import dev.codespire.contract.command.ActionCommand.FetchDiff;
-import dev.codespire.contract.command.RecordCommand.RequestReview;
+import dev.codespire.contract.command.RecordCommand.ReviveReview;
 import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.orchestrator.factory.FixTargets;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
+import dev.codespire.orchestrator.pipeline.PullRequestAuthors;
+import dev.codespire.orchestrator.policy.ReviewPolicy;
 import dev.codespire.orchestrator.provider.WorkerCredentials;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
+import dev.codespire.orchestrator.review.checks.ChecksWait.Stage;
 import dev.codespire.orchestrator.review.run.ReviewRoundLock;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.jboss.logging.Logger;
 
+import java.util.Objects;
 import java.util.Optional;
 
 /**
- * Reviews a skipped head again once its checks read green: a CI job that failed and passed on a re-run of the same
- * commit (spired.dev, PR 530: a CodeQL job lost the Gradle plugin portal, passed on its re-run, and the review stayed
- * "Skipped: checks failed" until a person clicked Re-run). The new round is the dashboard Re-run's: a forced
- * {@code RequestReview} through the aggregate, admitted under the review's round lock, with the worker's cached result
- * cleared, so it waits for its own checks and starts on their green read.
+ * Reviews a skipped head again once its checks read green on an open pull request: a CI job that failed and passed on
+ * a re-run of the same commit (spired.dev, PR 530: a CodeQL job lost the Gradle plugin portal, passed on its re-run,
+ * and the review stayed "Skipped: checks failed" until a person clicked Re-run). ADR-047, amended 2026-12-10.
  *
- * <p>It acts only while the aggregate still ends at that very skip: cancelled, on the skipped head, in the skipped
- * round. A new commit, a dashboard Re-run or another resolver's revival moves the round, so a second webhook, the
- * sweep or a replica finds nothing to do. A closed pull request and an archived review are never revived: a close
- * after a skip appends nothing to a cancelled aggregate, so only the review row says so.
+ * <p>The skipped row is first claimed {@code reviving} ({@link ChecksRecheckStore#claimRevival}): one resolver wins,
+ * and the claim is the recoverable intent. Under the review's round lock the revival then checks every gate an
+ * automatic review passes (not archived, not Observe mode, the pull request open on the review row, its author
+ * admitted by the selected reviewer's allowlist), clears the worker's claims for that head, and asks the aggregate for
+ * {@link ReviveReview}, which accepts only while the run that ended last is this very skip. The new round follows the
+ * repository's current Start review setting: under "After checks finish" it waits for its checks and replaces the
+ * row; under "Immediately" it starts at once and the row ends {@code revived}.
+ *
+ * <p>A process that dies after the aggregate accepted the round leaves the row {@code reviving}; the sweep resumes it,
+ * finds the round accepted on the same head, and records its wait or sends its start. A refusal, or a review that
+ * moved on, puts the row back to {@code skipped}.
  */
 @ApplicationScoped
 public class SkippedRunRevival {
 
     private static final Logger LOG = Logger.getLogger(SkippedRunRevival.class);
-    /** The {@code ReviewRequested} trigger the review's history shows. */
-    static final String TRIGGER = "checks-passed";
     static final String NOTE = "Checks passed after a CI re-run; reviewing again.";
     private static final String OPEN = "OPEN";
 
@@ -55,49 +62,126 @@ public class SkippedRunRevival {
     @Inject
     FixTargets targets;
 
+    @Inject
+    ReviewPolicy policy;
+
+    @Inject
+    PullRequestAuthors authors;
+
+    @Inject
+    ChecksRecheckStore rechecks;
+
+    @Inject
+    RevivedHeadClaims claims;
+
     /** Whether the review still ends at this skip, read without the forge: what decides if a check read is worth it. */
     public boolean stillSkipped(ChecksWait skipped) {
         return endsAt(lifecycle.currentState(skipped.reviewId()), skipped) && !projection.archived(skipped.reviewId());
     }
 
-    /** Starts a new round on the skipped head; false when the review moved on, closed, or has no reviewer account. */
-    public boolean revive(ChecksWait skipped) {
-        String reviewId = skipped.reviewId();
-        if (projection.archived(reviewId) || !pullRequestOpen(reviewId)) return false;
+    /** The skipped head read green on an open pull request: claim the revival, then make it. */
+    public void revive(ChecksWait skipped) {
+        if (!rechecks.claimRevival(skipped)) return;
+        resume(skipped.at(Stage.REVIVING));
+    }
+
+    /** Makes a claimed revival, or finishes one a process left; the sweep calls it for a {@code reviving} row. */
+    public void resume(ChecksWait reviving) {
+        String reviewId = reviving.reviewId();
         Optional<String> credential = credentials.packForReview(reviewId);
         if (credential.isEmpty()) {
             LOG.warnf("review %s: the checks on %s passed, but no usable reviewer account can review it; select an"
-                    + " enabled Reviewer under Settings -> Repositories", reviewId, skipped.head());
-            return false;
+                    + " enabled Reviewer under Settings -> Repositories", reviewId, reviving.head());
+            rechecks.restoreSkipped(reviving);
+            return;
         }
-        Optional<ReviewStartGate.AcceptedRun> run = rounds.holding(reviewId, () -> admitIfStillSkipped(skipped));
-        if (run.isEmpty()) return false;
-        ReviewIds.Parsed review = ReviewIds.parse(reviewId);
-        gate.begin(new FetchDiff(reviewId, review.repo(), review.prId(), skipped.head(), credential.orElseThrow(),
-                skipped.untrusted()), run.orElseThrow());
-        projection.appendEvent(reviewId, "integration", "ChecksPassedAfterSkip",
-                "checks passed on " + skipped.head() + " after a re-run; round " + run.orElseThrow().round() + " starts");
-        LOG.infof("review %s: the checks on %s passed after a skip; round %d reviews it", reviewId, skipped.head(),
-                run.orElseThrow().round());
-        return true;
+        Optional<ReviewStartGate.AcceptedRun> run = rounds.holding(reviewId, () -> decide(reviving));
+        if (run.isEmpty()) return;
+        start(reviving, credential.orElseThrow(), run.orElseThrow());
     }
 
-    /** Under the round lock, so a dashboard Re-run or a new commit admitted first is never followed by a second round. */
-    private Optional<ReviewStartGate.AcceptedRun> admitIfStillSkipped(ChecksWait skipped) {
-        String reviewId = skipped.reviewId();
-        if (!endsAt(lifecycle.currentState(reviewId), skipped)) return Optional.empty();
-        // The worker caches a result per (review, commit); an earlier round on this head would be replayed otherwise.
-        projection.clearWorkerIdempotency(reviewId);
-        Optional<ReviewStartGate.AcceptedRun> run = gate.admitHolding(new ReviewStartGate.Admission(reviewId,
-                new RequestReview(skipped.head(), TRIGGER, true), skipped.untrusted()));
-        run.ifPresent(accepted -> projection.markRerunStarted(reviewId, accepted.round(), NOTE));
+    private void start(ChecksWait reviving, String credential, ReviewStartGate.AcceptedRun run) {
+        String reviewId = reviving.reviewId();
+        ReviewIds.Parsed review = ReviewIds.parse(reviewId);
+        gate.begin(new FetchDiff(reviewId, review.repo(), review.prId(), reviving.head(), credential,
+                reviving.untrusted()), run);
+        if (!run.waits()) rechecks.finishRevival(reviving);
+        projection.appendEvent(reviewId, "integration", "ChecksPassedAfterSkip",
+                "checks passed on " + reviving.head() + " after a re-run; round " + run.round() + " starts");
+        LOG.infof("review %s: the checks on %s passed after a skip; round %d reviews it", reviewId, reviving.head(),
+                run.round());
+    }
+
+    /** Under the round lock, so an archive, a Re-run or a push admitted first is never followed by this round. */
+    private Optional<ReviewStartGate.AcceptedRun> decide(ChecksWait reviving) {
+        ReviewState state = lifecycle.currentState(reviving.reviewId());
+        if (endsAt(state, reviving)) return admit(reviving);
+        if (admittedFor(state, reviving)) return recover(reviving, state.round());
+        rechecks.restoreSkipped(reviving);
+        return Optional.empty();
+    }
+
+    private Optional<ReviewStartGate.AcceptedRun> admit(ChecksWait reviving) {
+        String reviewId = reviving.reviewId();
+        Optional<String> refusal = refusal(reviewId);
+        if (refusal.isPresent()) {
+            LOG.infof("review %s: the checks on %s passed, but it is not reviewed again: %s", reviewId,
+                    reviving.head(), refusal.orElseThrow());
+            rechecks.restoreSkipped(reviving);
+            return Optional.empty();
+        }
+        claims.clear(reviewId, reviving.head());
+        Optional<ReviewStartGate.AcceptedRun> run = gate.admitHolding(admission(reviving));
+        if (run.isEmpty()) rechecks.restoreSkipped(reviving);
+        else markHeader(reviewId, run.orElseThrow().round());
         return run;
     }
 
-    /** The aggregate ended at this skip and nothing came after it. */
+    /**
+     * The aggregate accepted this revival's round, but its wait or its start was never recorded. A waiting round is
+     * recorded through the gate (a declined admission of the same request records the accepted, unrecorded run); one
+     * that starts at once is sent its start, which the stale-run guard and the worker's claims keep from running twice.
+     */
+    private Optional<ReviewStartGate.AcceptedRun> recover(ChecksWait reviving, int round) {
+        markHeader(reviving.reviewId(), round);
+        if (!gate.waitsForChecks(reviving.reviewId())) return Optional.of(new ReviewStartGate.AcceptedRun(round, false));
+        gate.admitHolding(admission(reviving));
+        LOG.infof("review %s: recovered the wait of round %d, revived on %s", reviving.reviewId(), round,
+                reviving.head());
+        return Optional.empty();
+    }
+
+    /** Why an automatic review of this pull request may not start now, or empty when it may. */
+    private Optional<String> refusal(String reviewId) {
+        if (projection.archived(reviewId)) return Optional.of("the review is archived");
+        if (policy.observeOnly()) return Optional.of("the deployment is in Observe mode");
+        if (!pullRequestOpen(reviewId)) return Optional.of("the pull request is not open");
+        if (!authors.admitsStoredAuthor(reviewId)) return Optional.of("its author is not in the reviewer's allowlist");
+        return Optional.empty();
+    }
+
+    /** A fresh run token and round on the header (fenced to an earlier round), and why it runs again. */
+    private void markHeader(String reviewId, int round) {
+        projection.markRerunStarted(reviewId, round);
+        projection.setNote(reviewId, NOTE);
+    }
+
+    private static ReviewStartGate.Admission admission(ChecksWait reviving) {
+        return new ReviewStartGate.Admission(reviving.reviewId(), new ReviveReview(reviving.head(), reviving.round(),
+                ChecksWaitStatus.CHECKS_FAILED), reviving.untrusted());
+    }
+
+    /** The aggregate ended at this skip and nothing came after it: the decider's own condition, read early. */
     static boolean endsAt(ReviewState state, ChecksWait skipped) {
-        return state.status() == ReviewState.Status.CANCELLED && skipped.head().equals(state.currentCommit())
-                && state.round() == skipped.round();
+        return state.status() == ReviewState.Status.CANCELLED
+                && ChecksWaitStatus.CHECKS_FAILED.equals(state.cancelReason())
+                && skipped.head().equals(state.currentCommit()) && state.round() == skipped.round();
+    }
+
+    /** The round right after this skip is running on the same head: the revival's own, accepted before a crash. */
+    private static boolean admittedFor(ReviewState state, ChecksWait reviving) {
+        return state.isReviewing() && Objects.equals(reviving.head(), state.currentCommit())
+                && state.round() == reviving.round() + 1;
     }
 
     /** No row reads as open, as the dashboard Re-run reads it. */

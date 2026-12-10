@@ -1,7 +1,7 @@
 package dev.codespire.orchestrator.review.checks;
 
 import dev.codespire.contract.command.ActionCommand.FetchDiff;
-import dev.codespire.contract.command.RecordCommand.RequestReview;
+import dev.codespire.contract.command.RecordCommand.RunRequest;
 import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.pipeline.CommandsEmitter;
@@ -42,7 +42,7 @@ public class ReviewStartGate {
     @Inject ReviewRoundLock rounds;
 
     /** A run to admit: its request, and the fork flag its review's start sends. */
-    public record Admission(String reviewId, RequestReview request, boolean untrusted) {
+    public record Admission(String reviewId, RunRequest request, boolean untrusted) {
     }
 
     /** The run the aggregate accepted: its round, and whether it waits for its checks. */
@@ -124,6 +124,11 @@ public class ReviewStartGate {
         if (waits.markWaiting(admission.reviewId(), state.round())) projection.touch(admission.reviewId());
         LOG.infof("review %s: recorded round %d's wait, which its first admission missed", admission.reviewId(),
                 state.round());
+    }
+
+    /** Whether a run of this review admitted now would wait for its checks rather than start at once. */
+    public boolean waitsForChecks(String reviewId) {
+        return waitingRepository(reviewId).isPresent();
     }
 
     /** The repository when this review waits: the setting asks for it and its forge can report its checks. */

@@ -41,9 +41,12 @@ public class ChecksReader {
         try {
             return ChecksVerdict.of(reader.orElseThrow().read(review.repo(), review.prId()), wait.head());
         } catch (RuntimeException unreadable) {
-            LOG.warnf(unreadable, "review %s: the checks on %s could not be read; the wait goes on", wait.reviewId(),
-                    wait.head());
-            return ChecksVerdict.unreadable(reasonOf(unreadable));
+            // The reason only, never the exception: a forge error carries up to 500 characters of its authenticated
+            // response, which may name the account (an access proxy's error page), and this read repeats every sweep.
+            String reason = reasonOf(unreadable);
+            LOG.warnf("review %s: the checks on %s could not be read (%s); the wait goes on", wait.reviewId(),
+                    wait.head(), reason);
+            return ChecksVerdict.unreadable(reason);
         }
     }
 

@@ -21,21 +21,35 @@ import java.util.List;
  *   <li>{@link Kind#UNREADABLE}: the forge could not be read ({@code reason} says why); the wait goes on until the
  *   timeout, and the operator is told at once.</li>
  * </ul>
+ *
+ * <p>{@code pullRequestOpen} is the forge's own answer from the same read: a skipped head is revived only on a green
+ * read of an open pull request, so a close whose webhook was lost never starts a review.
  */
-public record ChecksVerdict(Kind kind, List<String> failed, String reason) {
+public record ChecksVerdict(Kind kind, List<String> failed, String reason, boolean pullRequestOpen) {
 
     public enum Kind { PENDING, NO_CHECKS, GREEN, RED, UNREADABLE }
 
     public static final ChecksVerdict PENDING = new ChecksVerdict(Kind.PENDING, List.of());
     /** The land reader's mark for a check history it could not read in full (GitHubPullRequestLander). */
     static final String HISTORY_INCOMPLETE = "history_incomplete";
+    /** The forge's state of an open pull request. */
+    private static final String OPEN = "open";
 
     public ChecksVerdict {
         failed = List.copyOf(failed);
     }
 
     public ChecksVerdict(Kind kind, List<String> failed) {
-        this(kind, failed, null);
+        this(kind, failed, null, true);
+    }
+
+    public ChecksVerdict(Kind kind, List<String> failed, String reason) {
+        this(kind, failed, reason, true);
+    }
+
+    /** The same verdict read from a pull request that is closed or merged. */
+    public ChecksVerdict closed() {
+        return new ChecksVerdict(kind, failed, reason, false);
     }
 
     /** A read that failed, and why (an HTTP status when the forge gave one). */
@@ -45,6 +59,11 @@ public record ChecksVerdict(Kind kind, List<String> failed, String reason) {
 
     /** The verdict on {@code head} from a read of its pull request. */
     public static ChecksVerdict of(LandState pullRequest, String head) {
+        ChecksVerdict verdict = ofChecks(pullRequest, head);
+        return OPEN.equalsIgnoreCase(pullRequest.state()) && !pullRequest.merged() ? verdict : verdict.closed();
+    }
+
+    private static ChecksVerdict ofChecks(LandState pullRequest, String head) {
         CheckSummary checks = pullRequest.checks();
         if (!head.equals(pullRequest.headSha()) || checks == null) return PENDING;
         if (checks.total() == 0) return new ChecksVerdict(Kind.NO_CHECKS, List.of());

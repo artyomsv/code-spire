@@ -20,7 +20,8 @@ class InMemoryChecksWaits extends ChecksWaitStore {
 
     private static final Set<Stage> DUE = Set.of(Stage.WAITING, Stage.STARTING, Stage.STARTING_UNFINISHED, Stage.SKIPPING);
     private static final Set<Stage> WAITING = Set.of(Stage.ADMITTED, Stage.WAITING);
-    private final Map<String, ChecksWait> rows = new LinkedHashMap<>();
+    /** One row per review; package-private so the recheck store in memory (InMemoryChecksRechecks) shares it. */
+    final Map<String, ChecksWait> rows = new LinkedHashMap<>();
     /** The review's current round, as the aggregate counts it; the real store reads event_log in the same statement. */
     java.util.function.IntSupplier currentRound = () -> Integer.MIN_VALUE;
     /** Fails the next registration once, as a lost database would after the aggregate accepted the run. */
@@ -134,23 +135,8 @@ class InMemoryChecksWaits extends ChecksWaitStore {
     }
 
     @Override
-    public List<ChecksWait> skippedOn(UUID repositoryId, String head) {
-        return rows.values().stream()
-                .filter(row -> row.stage() == Stage.SKIPPED && row.head().equals(head)
-                        && row.repositoryId().equals(repositoryId))
-                .toList();
-    }
-
-    @Override
     public List<ChecksWait> claimDue(int limit) {
-        return rows.values().stream()
-                .filter(row -> DUE.contains(row.stage()) || graceOver(row) || recheckDue(row)).toList();
-    }
-
-    /** A skipped row is read again while its wait began within the recheck window, as in the real table. */
-    private static boolean recheckDue(ChecksWait row) {
-        return row.stage() == Stage.SKIPPED
-                && row.waitingSince().isAfter(java.time.Instant.now().minus(ChecksWaitDecision.RECHECK_WINDOW));
+        return rows.values().stream().filter(row -> DUE.contains(row.stage()) || graceOver(row)).toList();
     }
 
     /** An admitted row is due once its grace has passed, as next_read_at is in the real table. */

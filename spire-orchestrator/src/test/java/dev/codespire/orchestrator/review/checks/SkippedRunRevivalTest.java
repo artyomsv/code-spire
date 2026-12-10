@@ -1,8 +1,7 @@
 package dev.codespire.orchestrator.review.checks;
 
+import dev.codespire.contract.command.ActionCommand;
 import dev.codespire.contract.command.RecordCommand;
-import dev.codespire.contract.event.IntegrationEvent.ChecksChanged;
-import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.orchestrator.repository.StartReview;
 import org.junit.jupiter.api.Test;
 
@@ -10,53 +9,33 @@ import java.time.Duration;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * A skipped head whose checks pass on a CI re-run is reviewed again with no person in the loop (spired.dev, PR 530:
  * a CodeQL job failed on a network fault, passed on its re-run, and the review stayed "Skipped: checks failed").
- * The webhook of the re-run's suite, or the sweep when that webhook is lost, reads the skipped head; green admits a new
- * round through the aggregate, which waits for its own checks and starts on their green read.
+ * The webhook of the re-run's suite, or the sweep when that webhook is lost, reads the skipped head; green revives it
+ * through the aggregate as a new round, which follows the current Start review setting.
  */
-class SkippedRunRevivalTest extends ChecksWaitFixture {
-
-    /** Round 1 on {@code HEAD} waited, read red and was skipped. */
-    private ChecksWait skipped() {
-        requestRun(HEAD);
-        verdict = red("TEST-java-kotlin");
-        wake(HEAD);
-        assertEquals(ReviewState.Status.CANCELLED, state.status());
-        ChecksWait row = waits.rowOf(REVIEW_ID);
-        assertEquals(ChecksWait.Stage.SKIPPED, row.stage());
-        return row;
-    }
-
-    private void wake(String head) {
-        resolver().wake(REPOSITORY_ID, new ChecksChanged(REPO, head));
-    }
-
-    private List<RecordCommand.RequestReview> requests() {
-        return recorded.stream().filter(RecordCommand.RequestReview.class::isInstance)
-                .map(RecordCommand.RequestReview.class::cast).toList();
-    }
+class SkippedRunRevivalTest extends SkippedRunFixture {
 
     @Test
     void aGreenReRunsWebhookReviewsTheSkippedHeadAgain() {
         ChecksWait skip = skipped();
         verdict = green();
         wake(HEAD);
-        RecordCommand.RequestReview revived = requests().getLast();
-        assertEquals(new RecordCommand.RequestReview(HEAD, SkippedRunRevival.TRIGGER, true), revived);
+        assertEquals(List.of(new RecordCommand.ReviveReview(HEAD, skip.round(), ChecksWaitStatus.CHECKS_FAILED)),
+                revivals());
         assertEquals(skip.round() + 1, round(), "a new round, through the aggregate");
-        assertEquals(1, clearedClaims, "the worker's cached result is cleared, as a dashboard Re-run clears it");
+        assertEquals(List.of(HEAD), clearedClaims, "the worker's claims on that head are cleared");
         assertTrue(notes.contains(SkippedRunRevival.NOTE), notes.toString());
         ChecksWait next = waits.rowOf(REVIEW_ID);
         assertEquals(ChecksWait.Stage.WAITING, next.stage(), "the new round waits for its own checks");
+        assertEquals(skip.round() + 1, next.round());
         assertTrue(next.untrusted(), "the fork flag carries over");
         wake(HEAD);
-        assertEquals(List.of(HEAD), fetches().stream().map(fetch -> fetch.commit()).toList());
-        assertEquals(ChecksWait.Stage.STARTED, waits.rowOf(REVIEW_ID).stage());
+        assertEquals(List.of(HEAD), fetches().stream().map(ActionCommand.FetchDiff::commit).toList());
+        assertEquals(ChecksWait.Stage.STARTED, stage());
     }
 
     /** The re-run's webhook was lost: the sweep reads the skipped head again and reviews it. */
@@ -67,7 +46,7 @@ class SkippedRunRevivalTest extends ChecksWaitFixture {
         sweep().sweep();
         sweep().sweep();
         assertEquals(1, fetches().size());
-        assertEquals(SkippedRunRevival.TRIGGER, requests().getLast().trigger());
+        assertEquals(1, revivals().size());
     }
 
     @Test
@@ -75,9 +54,9 @@ class SkippedRunRevivalTest extends ChecksWaitFixture {
         skipped();
         wake(HEAD);
         sweep().sweep();
-        assertEquals(1, requests().size(), "no new round");
+        assertEquals(1, runRequests().size(), "no new round");
         assertEquals(1, skips(), "no second skip");
-        assertEquals(ChecksWait.Stage.SKIPPED, waits.rowOf(REVIEW_ID).stage());
+        assertEquals(ChecksWait.Stage.SKIPPED, stage());
         assertTrue(fetches().isEmpty());
     }
 
@@ -87,93 +66,41 @@ class SkippedRunRevivalTest extends ChecksWaitFixture {
         skipped();
         verdict = ChecksVerdict.PENDING;
         wake(HEAD);
-        assertEquals(1, requests().size());
+        assertEquals(1, runRequests().size());
+    }
+
+    /** The forge says the pull request is closed in the very read that is green: a lost close webhook starts nothing. */
+    @Test
+    void aGreenReadOfAClosedPullRequestRevivesNothing() {
+        skipped();
+        verdict = green().closed();
+        wake(HEAD);
+        assertTrue(revivals().isEmpty());
+        assertEquals(ChecksWait.Stage.SKIPPED, stage());
     }
 
     /**
-     * A dashboard Re-run lands while the revival reads the forge: the revival re-checks the aggregate under the round
-     * lock, finds the round moved, and admits nothing, so the head is not reviewed twice.
+     * One wake reads the waiting rows and the skipped rows before acting on either: a wait this webhook skips is never
+     * read again as a skipped row in the same wake.
      */
     @Test
-    void aReRunDuringTheReadIsNeverFollowedByASecondRound() {
-        ChecksWait skip = skipped();
-        verdict = green();
-        duringRead = () -> requestRun(HEAD);
-        resolver().reconsider(skip);
-        assertEquals(2, requests().size(), "round 1 and the dashboard's Re-run only");
-        assertEquals(0, clearedClaims);
-    }
-
-    @Test
-    void aNewCommitAfterTheSkipLeavesNothingToRevive() {
-        ChecksWait skip = skipped();
-        requestRun(NEXT_HEAD);
-        verdict = green();
-        int readsBefore = reads.size();
-        resolver().reconsider(skip);
-        wake(HEAD);
-        assertEquals(List.of(HEAD, NEXT_HEAD), requests().stream().map(RecordCommand.RequestReview::commit).toList());
-        assertEquals(readsBefore, reads.size(), "no forge read for a head the review moved past");
-    }
-
-    /** A close after a skip appends nothing to the cancelled aggregate; the review row's state refuses the revival. */
-    @Test
-    void aClosedPullRequestIsNotRevived() {
-        skipped();
-        prState = "MERGED";
-        verdict = green();
-        wake(HEAD);
-        assertEquals(1, requests().size());
-        assertEquals(ChecksWait.Stage.SKIPPED, waits.rowOf(REVIEW_ID).stage());
-    }
-
-    @Test
-    void anArchivedReviewIsNotReadOrRevived() {
-        skipped();
-        archived = true;
-        int readsBefore = reads.size();
-        verdict = green();
-        wake(HEAD);
-        assertEquals(readsBefore, reads.size(), "no forge read for an archived review");
-        assertEquals(1, requests().size());
-    }
-
-    /**
-     * Round 1's skip was revived, and round 2 on the same head was skipped too. A late reader holding round 1's skipped
-     * row revives nothing: round 2's own row is the one a green read revives.
-     */
-    @Test
-    void aStaleSkipOfAnEarlierRoundRevivesNothing() {
-        ChecksWait first = skipped();
-        verdict = green();
-        wake(HEAD);
+    void aWaitSkippedByAWebhookIsNotReadAgainInTheSameWake() {
+        requestRun(HEAD);
         verdict = red("TEST-java-kotlin");
+        int readsBefore = reads.size();
         wake(HEAD);
-        assertEquals(ChecksWait.Stage.SKIPPED, waits.rowOf(REVIEW_ID).stage());
-        assertEquals(ReviewState.Status.CANCELLED, state.status());
-        verdict = green();
-        resolver().reconsider(first);
-        assertEquals(2, requests().size(), "round 1 and its revival only");
+        assertEquals(readsBefore + 1, reads.size());
     }
 
-    /** No usable reviewer account: nothing is admitted, and the skip stays for a later read once one is selected. */
+    /** Two resolvers read the same green skip: the claim lets one revive it. */
     @Test
-    void aReviewWithNoReviewerAccountIsNotRevived() {
-        skipped();
-        hasReviewerAccount = false;
-        verdict = green();
-        wake(HEAD);
-        assertEquals(1, requests().size());
-        assertEquals(ChecksWait.Stage.SKIPPED, waits.rowOf(REVIEW_ID).stage());
-    }
-
-    /** Archived between the read and the revival: the revival checks again and admits nothing. */
-    @Test
-    void aReviewArchivedAfterTheReadIsNotRevived() {
+    void aSkipIsRevivedOnceByTwoResolvers() {
         ChecksWait skip = skipped();
-        archived = true;
-        assertFalse(revival().revive(skip));
-        assertEquals(1, requests().size());
+        verdict = green();
+        duringRead = () -> resolver().reconsider(skip);
+        resolver().reconsider(skip);
+        assertEquals(1, revivals().size());
+        assertEquals(1, rechecks.revivalsClaimed);
     }
 
     /** Past the recheck window the sweep stops reading a skipped head; a webhook still revives it. */
@@ -185,9 +112,9 @@ class SkippedRunRevivalTest extends ChecksWaitFixture {
         int readsBefore = reads.size();
         sweep().sweep();
         assertEquals(readsBefore, reads.size());
-        assertEquals(1, requests().size());
+        assertTrue(revivals().isEmpty());
         wake(HEAD);
-        assertEquals(2, requests().size(), "the webhook revives it at any age");
+        assertEquals(1, revivals().size(), "the webhook revives it at any age");
     }
 
     /** "Start review" turned Immediately after the skip: the revived round starts at once with a fresh credential. */
@@ -200,5 +127,6 @@ class SkippedRunRevivalTest extends ChecksWaitFixture {
         assertEquals(1, fetches().size());
         assertEquals("TEST-packed-at-revival", fetches().getFirst().scmCredential());
         assertEquals(HEAD, fetches().getFirst().commit());
+        assertEquals(ChecksWait.Stage.REVIVED, stage(), "the revival is complete; the sweep has nothing to finish");
     }
 }
