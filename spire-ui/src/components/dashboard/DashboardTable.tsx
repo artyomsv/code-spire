@@ -2,7 +2,7 @@ import { Link } from 'react-router';
 import { apiCost, seatCost } from '../../costDisplay';
 import type { DashboardScope, Money as MoneyUse, PullRequestUse, RepositoryUse } from '../../dashboardApi';
 import { repositoryNamer, scopeParam } from '../../dashboardApi';
-import { compactTokens } from '../../dashboardFormat';
+import { compactTokens, largest } from '../../dashboardFormat';
 import CostText from '../CostText';
 
 const VERDICT: Record<string, { label: string; tone: string }> = {
@@ -27,7 +27,7 @@ const reviewPath = (scope: DashboardScope, prId: number): string =>
   `/r/${encodeURIComponent(scope.workspace)}/${encodeURIComponent(scope.slug)}/${prId}`;
 
 function RepositoryTable({ repositories, onPick }: { repositories: RepositoryUse[]; onPick: (r: DashboardScope) => void }) {
-  const most = Math.max(1, ...repositories.map(r => r.tokens));
+  const most = largest(repositories.map(r => r.tokens), 1);
   const nameOf = repositoryNamer(repositories);
   return (
     <table className="prov-table">

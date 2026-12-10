@@ -48,10 +48,12 @@ public class SpendWindow {
      * the row's pricing mode. That also covers a seat run cancelled before it reported usage, which was charged
      * {@code UNKNOWN} until 2026-12-02. Never by {@code UNMETERED}: an unmetered API provider (a self-hosted model)
      * charges zero too, and the call cap is exactly what bounds it (ADR-023). An erased seat keeps its row (V86), so
-     * its past charges stay excluded. A charge whose {@code credential_ref} is empty still counts: the uncertain case
-     * errs toward the cap.
+     * its past charges stay excluded. The ledger's own {@code paid_by = 'SUBSCRIPTION'} marks a seat charge too: a seat
+     * run whose dispatch was re-armed is charged with no {@code credential_ref}, and is still a seat's (the rule the
+     * dashboard uses). A charge with neither mark still counts: the uncertain case errs toward the cap.
      */
     private static final String NOT_A_SEAT = """
+               AND c.paid_by IS DISTINCT FROM 'SUBSCRIPTION'
                AND NOT EXISTS (SELECT 1 FROM harness_credential h
                                 WHERE h.id::text = c.credential_ref AND h.auth_mode = 'SUBSCRIPTION')
             """;
@@ -85,8 +87,9 @@ public class SpendWindow {
             SELECT COUNT(DISTINCT c.call_ref) AS calls
               FROM llm_charge c
              WHERE c.priced_at >= ?
-               AND EXISTS (SELECT 1 FROM harness_credential h
-                            WHERE h.id::text = c.credential_ref AND h.auth_mode = 'SUBSCRIPTION')
+               AND (c.paid_by = 'SUBSCRIPTION'
+                    OR EXISTS (SELECT 1 FROM harness_credential h
+                                WHERE h.id::text = c.credential_ref AND h.auth_mode = 'SUBSCRIPTION'))
             """;
 
     /** The gate's own rows, narrowed to the ones with no price: a cap's money axis cannot see these. */

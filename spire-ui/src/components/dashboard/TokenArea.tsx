@@ -1,5 +1,5 @@
 import type { TokenPoint } from '../../dashboardApi';
-import { compactTokens, TOKEN_TYPES, tokenColor } from '../../dashboardFormat';
+import { compactTokens, largest, TOKEN_TYPES, tokenColor } from '../../dashboardFormat';
 
 interface TokenAreaProps {
   points: TokenPoint[];
@@ -44,7 +44,7 @@ export default function TokenArea({ points, from, to, bucket }: TokenAreaProps) 
     if (col !== undefined && row >= 0) grid[row][col] += p.tokens;
   }
   const columnTotals = starts.map((_, c) => grid.reduce((sum, row) => sum + row[c], 0));
-  const max = Math.max(1, ...columnTotals);
+  const max = largest(columnTotals, 1);
   const x = (c: number) => (starts.length === 1 ? W / 2 : (c * W) / (starts.length - 1));
   const y = (v: number) => H - (v / max) * (H - 8);
   const lower = starts.map(() => 0);

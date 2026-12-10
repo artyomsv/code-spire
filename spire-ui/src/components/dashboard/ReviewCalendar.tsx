@@ -1,4 +1,5 @@
 import type { DayCount } from '../../dashboardApi';
+import { largest } from '../../dashboardFormat';
 
 interface ReviewCalendarProps {
   from: string;
@@ -22,7 +23,7 @@ export function level(rounds: number, max: number): number {
  */
 export default function ReviewCalendar({ from, to, days }: ReviewCalendarProps) {
   const counts = new Map(days.map(d => [d.day, d.rounds]));
-  const max = Math.max(0, ...days.map(d => d.rounds));
+  const max = largest(days.map(d => d.rounds), 0);
   const start = Date.parse(`${from}T00:00:00Z`);
   const end = Date.parse(`${to}T00:00:00Z`);
   const lead = (new Date(start).getUTCDay() + 6) % 7;

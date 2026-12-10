@@ -215,17 +215,29 @@ public class DashboardResource {
         }
     }
 
+    /**
+     * A registration a viewer may name: one with a review or a run, the activity this read reports. The registry itself
+     * is an admin's (RepositoryResource), so a viewer asking for an id with no activity learns nothing, not even that it
+     * exists. Bound: the id, then whether the caller is an admin.
+     */
+    private static final String VISIBLE_REPOSITORY = """
+            SELECT scm_type, forge_origin, workspace, slug FROM repository r
+             WHERE r.id = CAST(? AS uuid)
+               AND (? OR EXISTS (SELECT 1 FROM review_status s WHERE s.repository_id = r.id)
+                      OR EXISTS (SELECT 1 FROM factory_run f WHERE f.repository_id = r.id))
+            """;
+
     /** Names the scope for the page; a registration id is read back to its origin and coordinates. */
-    private static ScopeView scopeView(Connection connection, DashboardScope scope) throws SQLException {
+    private ScopeView scopeView(Connection connection, DashboardScope scope) throws SQLException {
         if (scope.all()) {
             return null;
         }
         if (scope.repositoryId() == null) {
             return new ScopeView(null, null, scope.providerType(), scope.workspace(), scope.slug());
         }
-        try (PreparedStatement ps = connection.prepareStatement(
-                "SELECT scm_type, forge_origin, workspace, slug FROM repository WHERE id = CAST(? AS uuid)")) {
+        try (PreparedStatement ps = connection.prepareStatement(VISIBLE_REPOSITORY)) {
             ps.setString(1, scope.repositoryId());
+            ps.setBoolean(2, identity.hasRole(ADMIN));
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
                     throw new NotFoundException(Response.status(Response.Status.NOT_FOUND).entity(UNKNOWN_REPOSITORY)

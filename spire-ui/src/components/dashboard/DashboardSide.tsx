@@ -1,6 +1,6 @@
 import { apiCost, seatCost } from '../../costDisplay';
 import { repositoryNamer, type AuthorUse, type CredentialUse, type FileFindings } from '../../dashboardApi';
-import { compactTokens, share } from '../../dashboardFormat';
+import { compactTokens, largest, share } from '../../dashboardFormat';
 import CostText from '../CostText';
 import SegmentBar from './SegmentBar';
 
@@ -76,7 +76,7 @@ interface TopFilesProps {
 
 export function TopFiles({ files, showRepository }: TopFilesProps) {
   const nameOf = repositoryNamer(files);
-  const most = Math.max(1, ...files.map(f => f.blockerOrMajor + f.minor + f.infoOrNit));
+  const most = largest(files.map(f => f.blockerOrMajor + f.minor + f.infoOrNit), 1);
   return (
     <div className="card db-side-card db-side-last">
       <h2 className="db-h2">Files with most findings</h2>

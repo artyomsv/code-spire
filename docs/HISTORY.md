@@ -3333,4 +3333,8 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   scope that lost its boundary in the address, a table that paired the next scope with the last rows, a missing price
   shown as $0, panels read on separate snapshots, and unlayered shell CSS that beat the dashboard's layered rules.
 
+  A viewer may name a registration by id only when it has a review or a run; the registry stays an admin's. The
+  spend caps (`SpendWindow`) now treat a charge the ledger marks `paid_by = SUBSCRIPTION` as a seat's even with no
+  pool member, as the dashboard does, so a re-armed seat run no longer counts against the API caps.
+
   Upgrading: no migration. Bookmarks to `/` open the dashboard; review-list bookmarks keep working.

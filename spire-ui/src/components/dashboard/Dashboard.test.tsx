@@ -8,8 +8,10 @@ import type { UsageSeat, UsageView } from '../../usageApi';
 import { renderWithQuery } from '../../test/queryWrapper';
 import Dashboard from './Dashboard';
 
+/** Who is signed in; a test that needs a viewer swaps the roles, and `beforeEach` puts the admin back. */
+const session = vi.hoisted(() => ({ roles: ['spire-admin'] }));
 vi.mock('../../hooks/useMe', () => ({
-  useMe: () => ({ me: { subject: 'TEST-me', roles: ['spire-admin'] }, loading: false }),
+  useMe: () => ({ me: { subject: 'TEST-me', user: 'TEST-me', roles: session.roles }, loading: false }),
 }));
 
 const seat = (over: Partial<UsageSeat> = {}): UsageSeat => ({
@@ -65,6 +67,7 @@ function show(path = '/') {
 }
 
 beforeEach(() => {
+  session.roles = ['spire-admin'];
   vi.restoreAllMocks();
   serveDashboard(view());
   serveUsage(usage());
@@ -201,6 +204,14 @@ it('shows no author ranking when the server sends none, as it does to a viewer',
   expect(await screen.findByText('Paid with')).toBeInTheDocument();
   expect(screen.queryByText('TEST-author')).toBeNull();
   expect(screen.queryByRole('heading', { name: /authors/i })).toBeNull();
+});
+
+it('never draws an author ranking for a viewer, even from a response that carries one', async () => {
+  session.roles = ['spire-viewer'];
+  serveDashboard(view());
+  show();
+  expect(await screen.findByText('Paid with')).toBeInTheDocument();
+  expect(screen.queryByText('TEST-author')).toBeNull();
 });
 
 it('marks an erased payer whose label a new member may now hold', async () => {

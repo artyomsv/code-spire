@@ -1,4 +1,5 @@
 import type { Dashboard, SeverityCount } from '../../dashboardApi';
+import { largest } from '../../dashboardFormat';
 import ReviewCalendar from './ReviewCalendar';
 import SegmentBar from './SegmentBar';
 
@@ -25,7 +26,7 @@ export function roundBuckets(rounds: number[]): number[] {
 
 export function RoundsCard({ rounds }: { rounds: number[] }) {
   const counts = roundBuckets(rounds);
-  const most = Math.max(1, ...counts);
+  const most = largest(counts, 1);
   return (
     <div className="card db-card">
       <h2 className="db-h2">Rounds per pull request</h2>

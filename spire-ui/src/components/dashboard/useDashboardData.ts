@@ -35,11 +35,11 @@ export function useDashboardParams() {
  * The dashboard's two reads and Refresh. Live without polling: `useReviewChanges` (mounted once in App) re-reads both
  * when a review changes, which is when charges are written for reviews.
  */
-export function useDashboardData(period: DashboardPeriod, scope: DashboardScope | null) {
+export function useDashboardData(period: DashboardPeriod, scope: DashboardScope | null, user: string | null) {
   const client = useQueryClient();
   const usage = useQuery({ queryKey: usageKey, queryFn: fetchUsage });
   const read = useQuery({
-    queryKey: dashboardKeys.read(period, scope),
+    queryKey: dashboardKeys.read(period, scope, user),
     queryFn: () => fetchDashboard(period, scope),
     placeholderData: keepPreviousData,
   });

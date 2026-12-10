@@ -15,6 +15,8 @@ const message = (e: unknown): string => (e ? String(e instanceof Error ? e.messa
 
 interface DashboardBodyProps {
   data: DashboardView;
+  /** Whether the signed-in person may see the author ranking now, whatever an earlier response carried. */
+  isAdmin: boolean;
   picked: DashboardScope | null;
   onPick: (scope: DashboardScope | null) => void;
 }
@@ -24,7 +26,7 @@ interface DashboardBodyProps {
  * next read runs the last response stays on screen, and a heading or a link built from the new scope would name rows
  * that belong to the old one.
  */
-function DashboardBody({ data, picked, onPick }: DashboardBodyProps) {
+function DashboardBody({ data, isAdmin, picked, onPick }: DashboardBodyProps) {
   // An address names a registered repository by id alone; once the response names it, the rail shows that name.
   const railScope = picked && sameScope(picked, data.scope) ? data.scope : picked;
   return (
@@ -43,7 +45,7 @@ function DashboardBody({ data, picked, onPick }: DashboardBodyProps) {
       </div>
       <aside className="db-side" aria-label="Who and what">
         <PaidWith credentials={data.credentials} />
-        {data.authors && <Authors authors={data.authors} />}
+        {isAdmin && data.authors && <Authors authors={data.authors} />}
         <TopFiles files={data.files} showRepository={data.scope === null} />
       </aside>
     </div>
@@ -54,7 +56,7 @@ function DashboardBody({ data, picked, onPick }: DashboardBodyProps) {
 export default function Dashboard() {
   const { me } = useMe();
   const { period, scope, update } = useDashboardParams();
-  const { usage, read, refresh, isFetching } = useDashboardData(period, scope);
+  const { usage, read, refresh, isFetching } = useDashboardData(period, scope, me?.user ?? null);
   const data = read.data;
   return (
     <section className="content db">
@@ -76,7 +78,7 @@ export default function Dashboard() {
       <DashboardLimits usage={usage.data} error={message(usage.error)} />
       {read.error && <div className="modal-msg modal-error" role="alert">{message(read.error)}</div>}
       {!data && !read.error && <p className="prov-note" aria-busy="true">Loading…</p>}
-      {data && <DashboardBody data={data} picked={scope} onPick={s => update({ scope: s })} />}
+      {data && <DashboardBody data={data} isAdmin={canAdminister(me)} picked={scope} onPick={s => update({ scope: s })} />}
     </section>
   );
 }

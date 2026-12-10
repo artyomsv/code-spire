@@ -71,6 +71,21 @@ class SpendWindowSeatIT {
         assertEquals(before.calls() + 1, lastHour().calls(), "only the key's cancelled call counts");
     }
 
+    /**
+     * A seat run re-armed before it finished is charged with no pool member, but the ledger still marks it a seat's.
+     * It counts in neither axis, and as a seat call, so the gauge and the gate agree with the dashboard.
+     */
+    @Test
+    void aSeatChargeWithNoPoolMemberIsStillTheSeats() {
+        Instant hourAgo = Instant.now().minus(LAST_HOUR);
+        SpendWindow.Usage before = lastHour();
+        int seatsBefore = window.seatCallsSince(hourAgo).orElseThrow();
+        charge(null, ChargeLine.seat(TokenType.INPUT, 10, 1L));
+
+        assertEquals(before.calls(), lastHour().calls(), "the ledger says a seat paid it");
+        assertEquals(seatsBefore + 1, window.seatCallsSince(hourAgo).orElseThrow(), "and it is a seat call");
+    }
+
     /** The discriminating case: excluding every UNMETERED row would also free a self-hosted API model of the call cap. */
     @Test
     void anUnmeteredApiChargeStillCountsACall() {

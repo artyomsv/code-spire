@@ -3,7 +3,7 @@ import { roundBuckets } from './components/dashboard/DashboardReviewCards';
 import { level } from './components/dashboard/ReviewCalendar';
 import { bucketStarts } from './components/dashboard/TokenArea';
 import { dashboardKeys, parseScope, repositoryNamer, sameScope, scopeParam } from './dashboardApi';
-import { changeWord, compactTokens, tokenColor } from './dashboardFormat';
+import { changeWord, compactTokens, largest, tokenColor } from './dashboardFormat';
 import { otherNumbers, resetsIn, seatWindows } from './seatWindows';
 
 describe('the repository in the address', () => {
@@ -36,6 +36,9 @@ describe('the repository in the address', () => {
     expect(repositoryNamer([one, two])(one)).toBe('TEST-app · test-a.invalid'); // a host is case-insensitive; URL lowers it
     const plain = { ...one, repositoryId: 'TEST-3', forgeOrigin: 'http://TEST-a.invalid' };
     expect(repositoryNamer([one, plain])(plain)).toBe('TEST-app · http://TEST-a.invalid');
+    // A GitHub and a GitLab north/app read the same on screen, so they are told apart too.
+    const github = { ...one, repositoryId: 'TEST-4', providerType: 'github', forgeOrigin: 'https://api.github.com' };
+    expect(repositoryNamer([one, github])(github)).toBe('TEST-app · api.github.com');
   });
 
   it.each([null, '', 'TEST-WS/TEST-REPO', ':TEST-WS/TEST-REPO', 'github:TEST-REPO', 'github:/TEST-REPO', 'github:TEST-WS/',
@@ -75,6 +78,12 @@ describe('number words', () => {
 });
 
 describe('chart shapes', () => {
+  it('finds the largest of a list too long to spread into Math.max', () => {
+    const many = Array.from({ length: 300_000 }, (_, i) => i);
+    expect(largest(many, 1)).toBe(299_999);
+    expect(largest([], 1)).toBe(1);
+  });
+
   it('draws one bucket per UTC day, idle days included', () => {
     // [from, to): a period ending at midnight has no bucket starting at that midnight.
     expect(bucketStarts('1970-01-01T12:00:00Z', '1970-01-03T00:00:00Z', 'DAY')).toEqual([0, 86_400_000]);

@@ -196,6 +196,24 @@ class DashboardResourceTest {
     }
 
     @Test
+    @TestSecurity(user = "TEST-VIEWER", roles = "spire-viewer")
+    void aViewerCannotLearnARegistrationWithNoActivity() {
+        String idle = bareRepository();
+
+        given().get("/api/dashboard?repository=" + idle).then().statusCode(404)
+                .body(not(containsString(registeredWorkspace())));
+    }
+
+    @Test
+    @TestSecurity(user = "TEST-OPERATOR", roles = "spire-admin")
+    void anAdminMayNameARegistrationWithNoActivity() {
+        String idle = bareRepository();
+
+        JsonPath body = given().get("/api/dashboard?repository=" + idle).then().statusCode(200).extract().jsonPath();
+        assertEquals(registeredWorkspace(), body.getString("scope.workspace"));
+    }
+
+    @Test
     @TestSecurity(user = "TEST-OPERATOR", roles = "spire-admin")
     void theLastDayIsReadByTheHour() {
         assertEquals("HOUR", scoped("24h").getString("period.bucket"));
@@ -242,6 +260,15 @@ class DashboardResourceTest {
 
     private String registeredWorkspace() {
         return workspace + "-reg";
+    }
+
+    /** A registered repository with no review or run. Returns its id. */
+    private String bareRepository() {
+        String id = UUID.randomUUID().toString();
+        update("INSERT INTO repository (id, scm_type, forge_origin, workspace, slug)"
+                + " VALUES (CAST(? AS uuid), ?, 'https://TEST-idle.invalid', ?, ?)",
+                id, PROVIDER, registeredWorkspace(), SLUG);
+        return id;
     }
 
     /** A registered repository on {@code origin}, with one charged review. Returns the repository id. */

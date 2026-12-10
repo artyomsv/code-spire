@@ -1,5 +1,7 @@
 import type { Dashboard, KindUse, ModelUse } from '../../dashboardApi';
-import { compactTokens, KIND_LABEL, percent, seriesColor, share, TOKEN_TYPES, tokenColor, tokenLabel } from '../../dashboardFormat';
+import {
+  compactTokens, KIND_LABEL, largest, percent, seriesColor, share, TOKEN_TYPES, tokenColor, tokenLabel,
+} from '../../dashboardFormat';
 import { apiCost, seatCost } from '../../costDisplay';
 import Donut, { type Slice } from './Donut';
 import SegmentBar, { type Segment } from './SegmentBar';
@@ -118,7 +120,7 @@ function kindRows(kinds: KindUse[]) {
 
 export function KindsCard({ kinds }: { kinds: KindUse[] }) {
   const rows = kindRows(kinds);
-  const most = Math.max(1, ...rows.map(r => r.total));
+  const most = largest(rows.map(r => r.total), 1);
   return (
     <div className="card db-card">
       <h2 className="db-h2">What the tokens did</h2>

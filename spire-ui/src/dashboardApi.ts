@@ -75,11 +75,14 @@ export interface Dashboard {
   pullRequests: PullRequestUse[];
 }
 
-/** Every dashboard read starts with this, so one notice re-reads every period and scope. */
+/**
+ * Every dashboard read starts with this, so one notice re-reads every period and scope. A read is keyed by who asked
+ * too: an admin's response carries the author ranking, and a viewer signed in afterwards must never be shown it.
+ */
 export const dashboardKeys = {
   all: ['dashboard'] as const,
-  read: (period: DashboardPeriod, scope: DashboardScope | null) =>
-    ['dashboard', period, scope ? scopeParam(scope) : 'all'] as const,
+  read: (period: DashboardPeriod, scope: DashboardScope | null, user: string | null = null) =>
+    ['dashboard', period, scope ? scopeParam(scope) : 'all', user ?? ''] as const,
 };
 
 const ID_PREFIX = 'id:';
@@ -122,7 +125,8 @@ export function sameScope(a: DashboardScope | null, b: DashboardScope | null): b
   return a.providerType === b.providerType && a.workspace === b.workspace && a.slug === b.slug;
 }
 
-const coordinates = (s: DashboardScope): string => `${s.providerType}:${s.workspace}/${s.slug}`;
+/** What a row shows: two forges of different kinds can each hold `north/app`, and the label does not say which. */
+const coordinates = (s: DashboardScope): string => `${s.workspace}/${s.slug}`;
 
 function originHost(origin: string | null | undefined): string {
   if (!origin) return 'unregistered';

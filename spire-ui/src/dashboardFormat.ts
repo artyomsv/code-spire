@@ -50,3 +50,13 @@ export const KIND_LABEL: Record<string, string> = {
   REVIEW: 'Review', RECONCILE: 'Re-review', FOLLOWUP: 'Reply', VERIFY: 'Verify',
   SPEC: 'Specification', PLAN: 'Plan', BUILD: 'Build', FIX: 'Fix',
 };
+
+/**
+ * The largest value, and at least `floor`. A loop, not `Math.max(...values)`: spreading a long list passes one
+ * argument per row, and past the engine's argument limit the call throws instead of drawing the chart.
+ */
+export function largest(values: Iterable<number>, floor: number): number {
+  let most = floor;
+  for (const value of values) if (value > most) most = value;
+  return most;
+}
