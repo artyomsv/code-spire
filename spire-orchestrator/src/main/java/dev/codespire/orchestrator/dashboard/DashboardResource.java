@@ -59,7 +59,7 @@ public class DashboardResource {
     static final String UNKNOWN_PERIOD = "Unknown period; use one of 24h, 7d, 30d or 90d";
     static final String PARTIAL_SCOPE = "A repository needs provider, workspace and slug together";
     static final String BAD_REPOSITORY_ID = "The repository parameter must be a repository id (a UUID)";
-    static final String BAD_ORIGIN = "origin must be an http or https origin such as https://gitlab.example";
+    static final String BAD_ORIGIN = "origin must be an http or https origin such as https://forge.example";
 
     static final String MIXED_SCOPE = "Name a repository by its id or by provider, workspace and slug, not both";
 
