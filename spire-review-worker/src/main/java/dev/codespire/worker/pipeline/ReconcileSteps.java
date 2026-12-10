@@ -22,6 +22,7 @@ import org.jboss.logging.Logger;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -105,6 +106,18 @@ final class ReconcileSteps {
         return transcripts;
     }
 
+    /** The threads of {@code transcripts} with at least one message a person wrote (not the bot). */
+    static Set<String> humanReplied(Map<String, ThreadTranscript> transcripts) {
+        Set<String> replied = new HashSet<>();
+        transcripts.forEach((thread, transcript) -> {
+            if (transcript != null && transcript.messages() != null
+                    && transcript.messages().stream().anyMatch(message -> !message.fromBot())) {
+                replied.add(thread);
+            }
+        });
+        return replied;
+    }
+
     /** The answer's verdicts against the numbered findings (an id outside them is dropped), then the backstop. */
     static List<FindingVerdict> judge(String answerText, List<PriorFinding> numbered, String incrementalDiff) {
         return downgradeUntouched(VerdictsParser.parse(answerText, numbered), incrementalDiff);
@@ -114,15 +127,18 @@ final class ReconcileSteps {
      * A clipped reconcile judges only what it saw: a verdict on a file the model did not positively see whole becomes
      * UNCHANGED whatever the answer said, keeping its thread, place and note. A reconcile must never resolve, or
      * reopen, what it could not see; a file the diff parser could not read counts as unseen (PR 456, H-3). An
-     * ACKNOWLEDGED verdict stands: it is judged from the thread, where a person declined the finding, not from the code.
+     * ACKNOWLEDGED verdict stands only on a thread a person replied in ({@code humanReplied}): a decline is judged from
+     * the thread, not the code, and without a person's reply nothing shows that anyone declined it.
      */
-    static List<FindingVerdict> unchangedWhereUnseen(List<FindingVerdict> verdicts, DiffCoverage coverage) {
+    static List<FindingVerdict> unchangedWhereUnseen(List<FindingVerdict> verdicts, DiffCoverage coverage,
+                                                     Set<String> humanReplied) {
         if (!coverage.isClipped()) {
             return verdicts;
         }
         return verdicts.stream()
                 .map(v -> coverage.sawWhole(v.path()) || v.status() == FindingVerdict.Status.UNCHANGED
-                        || v.status() == FindingVerdict.Status.ACKNOWLEDGED
+                        || (v.status() == FindingVerdict.Status.ACKNOWLEDGED && v.threadRef() != null
+                                && humanReplied.contains(v.threadRef()))
                         ? v
                         : new FindingVerdict(v.threadRef(), v.path(), v.line(), FindingVerdict.Status.UNCHANGED,
                                 v.note()))
