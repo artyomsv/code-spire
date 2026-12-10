@@ -29,7 +29,7 @@ public class RevivedHeadClaims {
         try (Connection connection = dataSource.getConnection()) {
             if (!exists(connection)) return;
             try (PreparedStatement statement = connection.prepareStatement("DELETE FROM " + TABLE
-                    + " WHERE review_id = ? AND commit = ? AND NOT starts_with(anchor_key, ?)")) {
+                    + " WHERE review_id = ? AND commit = ? AND ?::text IS NOT NULL")) {
                 statement.setString(1, reviewId);
                 statement.setString(2, head);
                 statement.setString(3, LabelChecksFailed.RECEIPT_PREFIX);

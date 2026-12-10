@@ -66,7 +66,7 @@ public class DomainEventSink {
             case DomainEvent.ReviewFailedTerminally ignored -> projection.projectTerminalFailure(reviewId);
             // A skip for failed checks (review waits for CI) ends the run through the same event as a close.
             case DomainEvent.ReviewCancelled e -> {
-                if (ChecksWaitStatus.CHECKS_FAILED.equals(e.reason())) skippedStatus.project(reviewId, envelope.sequence());
+                if (ChecksWaitStatus.CHECKS_FAILED.equals(e.reason())) projection.updateStatus(reviewId, ChecksWaitStatus.SKIPPED);
                 else projection.updateStatus(reviewId, "cancelled");
             }
             // The new head's run starts in the same step; when it waits for checks, that is what the review shows.

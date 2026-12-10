@@ -34,7 +34,7 @@ public class SkippedStatus {
     private int write(String reviewId, long sequence) {
         try (Connection connection = dataSource.getConnection(); PreparedStatement statement = connection.prepareStatement(
                 "UPDATE review_status SET status = ?, updated_at = now() WHERE review_id = ?"
-                        + " AND COALESCE(run_round, 0) <= (SELECT count(*) FROM event_log WHERE stream_id = ?"
+                        + " AND COALESCE(run_round, 0) >= (SELECT count(*) FROM event_log WHERE stream_id = ?"
                         + " AND event_type = ? AND sequence < ?)")) {
             statement.setString(1, ChecksWaitStatus.SKIPPED);
             statement.setString(2, reviewId);

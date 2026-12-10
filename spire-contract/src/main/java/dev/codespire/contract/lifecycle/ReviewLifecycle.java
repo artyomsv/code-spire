@@ -109,7 +109,7 @@ public final class ReviewLifecycle implements Decider<RecordCommand, ReviewState
     }
 
     private static boolean endedBy(ReviewState state, ReviveReview c) {
-        return state.status() == Status.CANCELLED && Objects.equals(c.reason(), state.cancelReason())
+        return state.status() == Status.CANCELLED
                 && Objects.equals(c.commit(), state.currentCommit()) && state.round() == c.round();
     }
 

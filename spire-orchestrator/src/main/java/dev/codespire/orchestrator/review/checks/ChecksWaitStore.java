@@ -151,7 +151,7 @@ public class ChecksWaitStore {
         update("UPDATE review_checks_wait SET state = ?, next_read_at = now() + make_interval(secs => ?)" + ROUND
                 + " AND state = ?", statement -> {
             statement.setString(1, terminal(claimed.stage()).stored());
-            statement.setDouble(2, ChecksWaitDecision.RECHECK.toSeconds());
+            statement.setDouble(2, ChecksWaitDecision.SWEEP.toSeconds());
             statement.setString(3, claimed.reviewId());
             statement.setInt(4, claimed.round());
             statement.setString(5, claimed.stage().stored());

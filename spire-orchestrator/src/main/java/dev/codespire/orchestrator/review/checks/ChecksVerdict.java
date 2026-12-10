@@ -60,7 +60,7 @@ public record ChecksVerdict(Kind kind, List<String> failed, String reason, boole
     /** The verdict on {@code head} from a read of its pull request. */
     public static ChecksVerdict of(LandState pullRequest, String head) {
         ChecksVerdict verdict = ofChecks(pullRequest, head);
-        return OPEN.equalsIgnoreCase(pullRequest.state()) && !pullRequest.merged() ? verdict : verdict.closed();
+        return OPEN.equalsIgnoreCase(pullRequest.state()) ? verdict : verdict.closed();
     }
 
     private static ChecksVerdict ofChecks(LandState pullRequest, String head) {
