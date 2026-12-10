@@ -58,7 +58,7 @@ export default function TokenArea({ points, from, to, bucket }: TokenAreaProps) 
   const colWidth = W / Math.max(1, starts.length);
   const ticks = [0, Math.floor((starts.length - 1) / 2), starts.length - 1].filter((v, i, a) => a.indexOf(v) === i);
   return (
-    <div>
+    <div className="db-area-wrap">
       <svg className="db-area-chart" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img"
         aria-label={`Tokens per ${bucket === 'HOUR' ? 'hour' : 'day'}, stacked by token type; highest ${compactTokens(max)}`}>
         {[0.25, 0.5, 0.75].map(f => <line key={f} x1="0" x2={W} y1={H * f} y2={H * f} className="db-gridline" />)}

@@ -3365,6 +3365,19 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
 
   Upgrading: no migration. Bookmarks to `/` open the dashboard; review-list bookmarks keep working.
 
+- **Dashboard layout after the first live look (2026-12-10, PR #530).** On spired.dev (0.2.7) the repository table
+  scrolled sideways and its rows did not line up: the Tokens cell was a `td` set to `display: flex`, which is no longer
+  a table cell. Its bar now sits in a `div` inside the cell. Reviews, Rounds and Cost shrink to their widest text,
+  header included (`.db-fit`), and a Cost cell shows the spent money with a second line under it, not beside it: the
+  seat's API list price in blue, with an asterisk for a partial total, or a dash when unpriced calls leave no total. A
+  PR author's name stays on one line and is cut with an ellipsis; the full name is a tooltip that focus opens as well as
+  hover, and "Rounds per PR" is "Rnd/PR" with the same tooltip and the whole phrase as the column header's accessible
+  name. The shared `Tooltip` measures its bubble: it opens above when the bubble does not fit below and fits above (or
+  neither fits and above has more room), it keeps the measured width inside the window, a long word breaks inside it,
+  hover and focus each hold it open, it follows its trigger on scroll and resize, and Escape hides it. Every token count
+  takes the same width, so the bars share one scale. The token chart grows to the card's height, at least 210 px. No
+  server change.
+
 - **Round-aware re-review, slice 1 (2026-12-10, PR #531, Part of #391).** Production re-reviews did not converge: new
   findings per round fell to one to four and stayed there (monorepo#1904 ran 59 rounds), mostly Majors on lines the
   last push did not touch and Minors that kept a pull request blocked at "Block approval at: Minor". The orchestrator

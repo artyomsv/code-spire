@@ -202,7 +202,10 @@
     letter-spacing: 0; color: var(--text-2);
     /* Wrap: a sentence-length hint used to render as one nowrap line that ran off the viewport. Short
        labels are unaffected — the bubble only grows to what it needs, up to this cap. */
-    max-width: min(340px, calc(100vw - 24px)); white-space: normal; text-align: left;
+    /* max-content: the measured width is the label's, not what is left right of a provisional `left`. */
+    width: max-content; max-width: min(340px, calc(100vw - 24px)); white-space: normal; text-align: left;
+    /* A long handle has no space to wrap at; break it rather than run past the bubble. */
+    overflow-wrap: anywhere;
     animation: tt-in 0.12s ease;
   }
   .tooltip::before {
@@ -212,6 +215,15 @@
   .tooltip::after {
     content: ""; position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%);
     margin-bottom: -1px; border: 4px solid transparent; border-bottom-color: var(--panel);
+  }
+  /* Above its trigger: the bubble's bottom edge sits at `top`, and the arrow points down. */
+  .tooltip.tooltip-above { transform: translate(-50%, -100%); animation: none; }
+  .tooltip.tooltip-above::before {
+    bottom: auto; top: 100%; border-bottom-color: transparent; border-top-color: var(--border-strong);
+  }
+  .tooltip.tooltip-above::after {
+    bottom: auto; top: 100%; margin-bottom: 0; margin-top: -1px;
+    border-bottom-color: transparent; border-top-color: var(--panel);
   }
   @keyframes tt-in { from { opacity: 0; transform: translateX(-50%) translateY(-3px); } to { opacity: 1; transform: translateX(-50%) translateY(0); } }
 
@@ -2156,7 +2168,9 @@
   .db-row-1-1 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .db-row-1-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
 
-  .db-area-chart { width: 100%; height: 210px; display: block; }
+  /* The chart grows to the card's height: the row's other card (models) is often taller. */
+  .db-area-wrap { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .db-area-chart { width: 100%; flex: 1 1 210px; min-height: 210px; display: block; }
   .db-area { stroke: var(--panel); stroke-width: 1; }
   .db-gridline { stroke: var(--border); stroke-width: 1; vector-effect: non-scaling-stroke; }
   .db-hit { fill: transparent; }
@@ -2207,7 +2221,20 @@
   .db-sev > :last-child { text-align: right; }
   .db-linkbtn { border: 0; background: none; padding: 6px 0; color: var(--iris-ink); font: 550 13px var(--font-sans); cursor: pointer; text-align: left; }
   .db-linkbtn:hover { text-decoration: underline; }
-  .db-token-cell { display: flex; align-items: center; gap: 10px; min-width: 160px; }
+  /* A div inside the cell: a td set to flex stops being a table cell, and its row no longer lines up. */
+  .db-token-cell { display: flex; align-items: center; gap: 8px; min-width: 96px; }
+  /* Every count takes the width of the table's longest one (TokenCell's countChars), so the bars share one track. */
+  .db-token-cell .mono { flex: none; text-align: right; }
+  /* Reduce the shared 18 px side padding so the five columns fit in a narrower dashboard card. */
+  .db-repo-table thead th, .db-repo-table tbody td { padding-left: 9px; padding-right: 9px; }
+  .db-repo-table thead th:first-child, .db-repo-table tbody td:first-child { padding-left: 18px; }
+  .db-repo-table thead th:last-child, .db-repo-table tbody td:last-child { padding-right: 18px; }
+  /* Shrinks a column to its widest text, header included; the rest of the width goes to the other columns. */
+  .db-fit { width: 1%; white-space: nowrap; }
+  /* anywhere, so an unbroken slug cannot widen the table past its card; the minimum keeps a name readable. */
+  .db-repo-table td:first-child { overflow-wrap: anywhere; min-width: 10ch; }
+  .db-money { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 2px; white-space: nowrap; }
+  .db-money-seat { font-size: 11.5px; }
   .db-pr-title { max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .db-dots { display: inline-flex; align-items: center; gap: 4px; }
   .db-dots i { width: 9px; height: 9px; border-radius: 50%; background: var(--border-strong); }
@@ -2220,8 +2247,16 @@
   .db-paid-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; }
   .db-paid-foot { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-2); }
   .db-mini-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  .db-mini-table th { text-align: left; font: 500 10.5px var(--font-mono); text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-3); padding: 0 0 6px; }
+  .db-mini-table th { vertical-align: bottom; text-align: left; font: 500 10.5px var(--font-mono); text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-3); padding: 0 0 6px; }
   .db-mini-table td { padding: 5px 0; }
+  .db-mini-table abbr { text-decoration: none; cursor: help; }
+  .db-mini-table th.db-fit, .db-mini-table td.db-fit { padding-left: 10px; }
+  /* max-width 0 lets the name column take what the number columns leave, and no more, so the name can be cut. */
+  .db-author-cell { width: 100%; max-width: 0; }
+  .db-author { display: flex; align-items: center; min-width: 0; }
+  .db-author .db-avatar { flex: none; }
+  .db-author-tt { min-width: 0; }
+  .db-author-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .db-mini-table th + th, .db-mini-table td + td { text-align: right; }
   .db-avatar {
     display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin-right: 8px;
