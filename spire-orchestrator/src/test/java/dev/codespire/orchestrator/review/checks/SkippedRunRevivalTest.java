@@ -10,6 +10,7 @@ import java.time.Duration;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -134,6 +135,44 @@ class SkippedRunRevivalTest extends ChecksWaitFixture {
         verdict = green();
         wake(HEAD);
         assertEquals(readsBefore, reads.size(), "no forge read for an archived review");
+        assertEquals(1, requests().size());
+    }
+
+    /**
+     * Round 1's skip was revived, and round 2 on the same head was skipped too. A late reader holding round 1's skipped
+     * row revives nothing: round 2's own row is the one a green read revives.
+     */
+    @Test
+    void aStaleSkipOfAnEarlierRoundRevivesNothing() {
+        ChecksWait first = skipped();
+        verdict = green();
+        wake(HEAD);
+        verdict = red("TEST-java-kotlin");
+        wake(HEAD);
+        assertEquals(ChecksWait.Stage.SKIPPED, waits.rowOf(REVIEW_ID).stage());
+        assertEquals(ReviewState.Status.CANCELLED, state.status());
+        verdict = green();
+        resolver().reconsider(first);
+        assertEquals(2, requests().size(), "round 1 and its revival only");
+    }
+
+    /** No usable reviewer account: nothing is admitted, and the skip stays for a later read once one is selected. */
+    @Test
+    void aReviewWithNoReviewerAccountIsNotRevived() {
+        skipped();
+        hasReviewerAccount = false;
+        verdict = green();
+        wake(HEAD);
+        assertEquals(1, requests().size());
+        assertEquals(ChecksWait.Stage.SKIPPED, waits.rowOf(REVIEW_ID).stage());
+    }
+
+    /** Archived between the read and the revival: the revival checks again and admits nothing. */
+    @Test
+    void aReviewArchivedAfterTheReadIsNotRevived() {
+        ChecksWait skip = skipped();
+        archived = true;
+        assertFalse(revival().revive(skip));
         assertEquals(1, requests().size());
     }
 

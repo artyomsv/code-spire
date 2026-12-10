@@ -55,6 +55,8 @@ abstract class ChecksWaitFixture extends ChecksWaitFakes {
     boolean verdictLabels;
     /** The pull request's state on the review row, which a revival reads. */
     String prState = "OPEN";
+    /** Whether the review has a usable reviewer account, which a revival packs its credential from. */
+    boolean hasReviewerAccount = true;
     /** Runs once inside the next read, before it answers. */
     Runnable duringRead;
     /** Runs once inside the next send, before it is acknowledged; it may throw, as a lost broker ack would. */
@@ -132,7 +134,7 @@ abstract class ChecksWaitFixture extends ChecksWaitFakes {
         revival.credentials = new WorkerCredentials() {
             @Override
             public Optional<String> packForReview(String reviewId) {
-                return Optional.of("TEST-packed-at-revival");
+                return hasReviewerAccount ? Optional.of("TEST-packed-at-revival") : Optional.empty();
             }
         };
         // The real one opens a database; a revival reads only the pull request's state.
