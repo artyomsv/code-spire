@@ -68,6 +68,27 @@ class ReviewWorkerScopeBoundTest extends ReviewWorkerInputLimitFixture {
         assertTrue(result.summary().contains("1 new finding below Major was not posted"), result.summary());
     }
 
+    /** A line merged in from the target branch is in the compare but not in the pull request's own diff (spec §2). */
+    @Test
+    void aCompareLineOutsideThePullRequestIsNotDelta() {
+        diffText = compareDiff; // the pull request itself adds only line 2
+        compareDiff = """
+                diff --git a/src/A.java b/src/A.java
+                --- a/src/A.java
+                +++ b/src/A.java
+                @@ -1,1 +1,3 @@
+                 TEST line 0
+                +TEST line 1
+                +TEST line 2
+                """;
+
+        worker.generateReview(followUp(NOTHING_OPEN));
+
+        ReviewResult result = lastReviewGenerated().result();
+        assertEquals(List.of(2), result.findings().stream().map(f -> f.range().startLine()).toList());
+        assertTrue(result.summary().contains("`src/A.java:3` (Minor)"), result.summary());
+    }
+
     @Test
     void aFirstReviewIsNotBounded() {
         worker.generateReview(firstReview());

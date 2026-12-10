@@ -5,6 +5,9 @@ import dev.codespire.contract.port.DiffSource;
 import dev.codespire.diff.UnifiedDiffParser;
 import org.jboss.logging.Logger;
 
+import dev.codespire.contract.scm.FilePatch;
+
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -30,8 +33,25 @@ sealed interface InterHeadDiff {
     record Unreachable(String priorHead) implements InterHeadDiff {
     }
 
-    /** The new-side lines changed since the prior head, per new path; {@link NewFindingScope#WHOLE_FILE} = all. */
+    /** The new-side lines changed since the prior head, per new path; {@link DeltaLines#WHOLE_FILE} = all. */
     record Changed(String priorHead, Map<String, Set<Integer>> newLines) implements InterHeadDiff {
+
+        /** The same prior head, with only the lines the pull request's own diff also changes. */
+        Changed within(Map<String, Set<Integer>> pullRequestLines) {
+            return new Changed(priorHead, DeltaLines.intersect(newLines, pullRequestLines));
+        }
+    }
+
+    /**
+     * {@code diff} limited to the pull request's own changed lines (round-aware re-review, spec §2), so lines merged in
+     * from the target branch are never part of the delta. Every other variant, and an unknown pull request diff
+     * ({@code null}: it could not be read whole), is returned unchanged: the bound fails open.
+     */
+    static InterHeadDiff withinPullRequest(InterHeadDiff diff, List<FilePatch> pullRequestFiles) {
+        if (diff instanceof Changed changed && pullRequestFiles != null) {
+            return changed.within(DeltaLines.changedNewLines(pullRequestFiles));
+        }
+        return diff;
     }
 
     /** The API path's inter-head diff: from the prior run's head (null on a first review) to the command's head. */

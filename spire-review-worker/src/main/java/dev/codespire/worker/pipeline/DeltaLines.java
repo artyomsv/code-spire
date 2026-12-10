@@ -80,6 +80,31 @@ final class DeltaLines {
         }
     }
 
+    /**
+     * The compare's changed lines that are also lines of the pull request's own diff (spec §2): a file or a line that
+     * came in only by merging the target branch is not part of the delta. {@link #WHOLE_FILE} on one side yields the
+     * other side's lines; on both, {@link #WHOLE_FILE}. A file the pull request does not change is dropped.
+     */
+    static Map<String, Set<Integer>> intersect(Map<String, Set<Integer>> compare, Map<String, Set<Integer>> pullRequest) {
+        Map<String, Set<Integer>> delta = new HashMap<>();
+        compare.forEach((path, lines) -> {
+            Set<Integer> own = pullRequest.get(path);
+            if (own == null) {
+                return;
+            }
+            if (lines == WHOLE_FILE) {
+                delta.put(path, own);
+            } else if (own == WHOLE_FILE) {
+                delta.put(path, lines);
+            } else {
+                Set<Integer> both = new TreeSet<>(lines);
+                both.retainAll(own);
+                delta.put(path, both);
+            }
+        });
+        return delta;
+    }
+
     private DeltaLines() {
     }
 }

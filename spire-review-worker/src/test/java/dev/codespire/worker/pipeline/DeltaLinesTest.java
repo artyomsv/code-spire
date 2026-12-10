@@ -3,9 +3,12 @@ package dev.codespire.worker.pipeline;
 import dev.codespire.diff.UnifiedDiffParser;
 import org.junit.jupiter.api.Test;
 
+import java.util.Map;
 import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The changed new-side lines of a diff (moved from NewFindingScopeTest). */
@@ -26,6 +29,38 @@ class DeltaLinesTest {
             -gone
              twenty
             """;
+
+    @Test
+    void aFileOnlyInTheCompareIsNotDelta() {
+        assertEquals(Map.of("a.md", Set.of(3)), DeltaLines.intersect(
+                Map.of("a.md", Set.of(3), "merged.md", Set.of(1)), Map.of("a.md", Set.of(3, 9))));
+    }
+
+    @Test
+    void linesMergedIntoAPullRequestFileAreNotDelta() {
+        assertEquals(Map.of("a.md", Set.of(3)), DeltaLines.intersect(Map.of("a.md", Set.of(3, 40)),
+                Map.of("a.md", Set.of(3))));
+    }
+
+    @Test
+    void aFileWithNoCommonLineStaysEmpty() {
+        assertEquals(Map.of("a.md", Set.of()), DeltaLines.intersect(Map.of("a.md", Set.of(40)),
+                Map.of("a.md", Set.of(3))));
+    }
+
+    @Test
+    void wholeFileOnOneSideTakesTheOther() {
+        assertEquals(Map.of("a.bin", Set.of(5)), DeltaLines.intersect(Map.of("a.bin", DeltaLines.WHOLE_FILE),
+                Map.of("a.bin", Set.of(5))));
+        assertEquals(Map.of("a.bin", Set.of(5)), DeltaLines.intersect(Map.of("a.bin", Set.of(5)),
+                Map.of("a.bin", DeltaLines.WHOLE_FILE)));
+    }
+
+    @Test
+    void wholeFileOnBothSidesStaysWhole() {
+        assertSame(DeltaLines.WHOLE_FILE, DeltaLines.intersect(Map.of("a.bin", DeltaLines.WHOLE_FILE),
+                Map.of("a.bin", DeltaLines.WHOLE_FILE)).get("a.bin"));
+    }
 
     @Test
     void contextLinesAreNotChanges() {

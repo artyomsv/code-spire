@@ -74,6 +74,30 @@ class HarnessScopeTest {
         assertTrue(result.summary().contains("1 new finding below Major was not posted"), result.summary());
     }
 
+    /** A line the compare changed that the pull request's own diff does not is not part of the delta (spec §2). */
+    @Test
+    void aCompareLineOutsideThePullRequestIsNotDelta() {
+        fx.pullRequestDiff = HarnessReviewWorkerFixture.RENAME_DIFF;
+        fx.worker.prepare(reviewAfterAnEarlierOne());
+
+        fx.worker.finish(finish(ReviewRunBinding.Kind.REVIEW, answer(minor("src/A.java", 3), "")));
+
+        ReviewResult result = fx.last(HarnessReviewGenerated.class).result();
+        assertEquals(0, result.findings().size());
+        assertTrue(result.summary().contains("`src/A.java:3` (Minor)"), result.summary());
+    }
+
+    /** The pull request's diff cannot be read: the delta is the compare alone (fail open). */
+    @Test
+    void anUnreadablePullRequestDiffKeepsTheCompare() {
+        fx.pullRequestDiffFailure = new IllegalStateException("TEST forge down");
+        fx.worker.prepare(reviewAfterAnEarlierOne());
+
+        fx.worker.finish(finish(ReviewRunBinding.Kind.REVIEW, answer(minor("src/A.java", 3), "")));
+
+        assertEquals(1, fx.last(HarnessReviewGenerated.class).result().findings().size());
+    }
+
     @Test
     void aRoundWithNoRememberedHeadIsNotBounded() {
         fx.worker.finish(finish(ReviewRunBinding.Kind.REVIEW, answer(minor("src/A.java", 3) + ","
