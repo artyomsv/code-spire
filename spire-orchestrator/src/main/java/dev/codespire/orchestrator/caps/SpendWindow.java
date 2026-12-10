@@ -48,12 +48,22 @@ public class SpendWindow {
      * the row's pricing mode. That also covers a seat run cancelled before it reported usage, which was charged
      * {@code UNKNOWN} until 2026-12-02. Never by {@code UNMETERED}: an unmetered API provider (a self-hosted model)
      * charges zero too, and the call cap is exactly what bounds it (ADR-023). An erased seat keeps its row (V86), so
-     * its past charges stay excluded. A charge whose {@code credential_ref} is empty still counts: the uncertain case
-     * errs toward the cap.
+     * its past charges stay excluded. The ledger's own {@code paid_by = 'SUBSCRIPTION'} marks a seat charge too: a seat
+     * run whose dispatch was re-armed is charged with no {@code credential_ref}, and is still a seat's (the rule the
+     * dashboard uses). A charge with neither mark still counts: the uncertain case errs toward the cap.
      */
     private static final String NOT_A_SEAT = """
+               AND c.paid_by IS DISTINCT FROM 'SUBSCRIPTION'
                AND NOT EXISTS (SELECT 1 FROM harness_credential h
                                 WHERE h.id::text = c.credential_ref AND h.auth_mode = 'SUBSCRIPTION')
+            """;
+
+    /**
+     * The half of {@link #NOT_A_SEAT} the ledger answers alone: the fallback when {@code harness_credential} cannot be
+     * read. A charge the ledger marks as a seat's is still no API call; only the pool member lookup is lost.
+     */
+    private static final String NOT_A_LEDGER_SEAT = """
+               AND c.paid_by IS DISTINCT FROM 'SUBSCRIPTION'
             """;
 
     /**
@@ -85,8 +95,9 @@ public class SpendWindow {
             SELECT COUNT(DISTINCT c.call_ref) AS calls
               FROM llm_charge c
              WHERE c.priced_at >= ?
-               AND EXISTS (SELECT 1 FROM harness_credential h
-                            WHERE h.id::text = c.credential_ref AND h.auth_mode = 'SUBSCRIPTION')
+               AND (c.paid_by = 'SUBSCRIPTION'
+                    OR EXISTS (SELECT 1 FROM harness_credential h
+                                WHERE h.id::text = c.credential_ref AND h.auth_mode = 'SUBSCRIPTION'))
             """;
 
     /** The gate's own rows, narrowed to the ones with no price: a cap's money axis cannot see these. */
@@ -139,17 +150,18 @@ public class SpendWindow {
      * <p><b>The seat exclusion fails toward enforcement.</b> It reads {@code harness_credential}, which the read
      * before 2026-12-02 did not. If that read fails while the ledger alone is readable (a missing grant on the one
      * relation), failing open would let API-paid work pass both caps; so the read falls back to counting every
-     * charge, seats included, and says so. Only a ledger that cannot be read at all is reported empty.
+     * charge the ledger does not itself mark as a seat's ({@link #NOT_A_LEDGER_SEAT}), and says so. Only a ledger
+     * that cannot be read at all is reported empty.
      */
     public Optional<Usage> since(Instant from) {
         try {
             return Optional.of(usage(USAGE_SINCE + NOT_A_SEAT, from));
         } catch (SQLException seatAware) {
-            LOG.warnf("Could not read spend without seat charges (%s); counting every charge, seats included, so "
-                    + "the caps still enforce", seatAware.getClass().getSimpleName());
+            LOG.warnf(seatAware, "Could not read spend since %s without seat charges; counting every charge the "
+                    + "ledger does not mark as a seat's, so the caps still enforce", from);
         }
         try {
-            return Optional.of(usage(USAGE_SINCE, from));
+            return Optional.of(usage(USAGE_SINCE + NOT_A_LEDGER_SEAT, from));
         } catch (SQLException e) {
             LOG.errorf(e, "Could not read spend since %s — allowing the review rather than refusing it",
                     from);
@@ -186,11 +198,11 @@ public class SpendWindow {
         try {
             return oldest(OLDEST_SINCE + NOT_A_SEAT, from);
         } catch (SQLException seatAware) {
-            LOG.warnf("Could not read the oldest charge without seat charges (%s); reading every charge",
-                    seatAware.getClass().getSimpleName());
+            LOG.warnf(seatAware, "Could not read the oldest charge since %s without seat charges; reading every "
+                    + "charge the ledger does not mark as a seat's", from);
         }
         try {
-            return oldest(OLDEST_SINCE, from);
+            return oldest(OLDEST_SINCE + NOT_A_LEDGER_SEAT, from);
         } catch (SQLException e) {
             LOG.errorf(e, "Could not read the oldest charge since %s", from);
             return Optional.empty();

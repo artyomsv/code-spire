@@ -21,7 +21,9 @@ const TITLES: ReadonlyArray<readonly [string, string]> = [
   ['/r/', 'Review detail'],
   ['/analytics/me', 'My activity'],
   ['/analytics', 'Analytics'],
-  ['/usage', 'Usage and limits'],
+  ['/reviews', 'Reviews'],
+  // The old Usage address redirects to the dashboard; its first render says where it goes.
+  ['/usage', 'Dashboard'],
   ['/settings/accounts', 'Accounts'],
   ['/settings/memory', 'Memory'],
   ['/settings/general', 'General'],
@@ -36,6 +38,6 @@ const TITLES: ReadonlyArray<readonly [string, string]> = [
 
 /** A path nobody claimed gets a neutral word, never the name of a screen it is not showing. */
 export function titleFor(pathname: string): string {
-  if (pathname === '/') return 'Reviews';
-  return TITLES.find(([prefix]) => pathname.startsWith(prefix))?.[1] ?? 'Dashboard';
+  if (pathname === '/') return 'Dashboard';
+  return TITLES.find(([prefix]) => pathname.startsWith(prefix))?.[1] ?? 'Not found';
 }

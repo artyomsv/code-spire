@@ -28,7 +28,7 @@ describe('workReason', () => {
   });
 
   it('names resting seats and where to read the time', () => {
-    expect(workReason('subscription_resting')).toContain('Look at Usage and limits for the time.');
+    expect(workReason('subscription_resting')).toContain('Look at Dashboard for the time.');
   });
 
   it('names the cap that fired and the field that raises it (2026-12-02)', () => {

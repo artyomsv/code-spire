@@ -1,7 +1,7 @@
 import WorkPolicies from './components/work-items/WorkPolicies';
 import { useEffect, useState, type ReactElement } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
-import { BarChart3, Bot, Brain, ClipboardCheck, FileText, Gauge, GitPullRequest, KeyRound, ListTodo, SlidersHorizontal, UserRound, UsersRound } from 'lucide-react';
+import { BarChart3, Bot, Brain, ClipboardCheck, FileText, GitPullRequest, LayoutDashboard, KeyRound, ListTodo, SlidersHorizontal, UserRound, UsersRound } from 'lucide-react';
 import Tooltip from './components/Tooltip';
 import AttentionBell from './components/AttentionBell';
 import SessionMenu from './components/SessionMenu';
@@ -25,7 +25,7 @@ import Runs from './components/Runs';
 import RunDetail from './components/RunDetail';
 import WorkItems from './components/work-items/WorkItems';
 import WorkItemDetail from './components/work-items/WorkItemDetail';
-import UsageAndLimits from './components/UsageAndLimits';
+import HomeRoute from './components/dashboard/HomeRoute';
 import { AnalyticsOverview, AnalyticsRepo, MyAnalytics } from './components/Analytics';
 import { SettingsOperators } from './components/SettingsOperators';
 import { SettingsMemory } from './components/SettingsMemory';
@@ -69,7 +69,8 @@ export default function App() {
   // Reviews owns the list and every review detail page -- a POSITIVE test. It used to be styled as
   // "not settings", which was right while the rail had two sections and silently wrong the moment
   // Analytics arrived: both entries lit up at once.
-  const onReviews = location.pathname === '/' || location.pathname.startsWith('/r/');
+  const onReviews = location.pathname.startsWith('/reviews') || location.pathname.startsWith('/r/');
+  const onDashboard = location.pathname === '/';
   const title = titleFor(location.pathname);
   const { me, loading: sessionLoading } = useMe();
   /**
@@ -175,7 +176,11 @@ export default function App() {
           {/* Highlighted by a POSITIVE test, not by "not settings". The negation was right while
               the rail had two sections and silently wrong the moment Analytics was added: both
               entries lit up at once, so the nav no longer told an operator where they were. */}
-          <a className={onReviews ? 'active' : ''} href="#/">
+          <a className={onDashboard ? 'active' : ''} href="#/">
+            <LayoutDashboard className="ic" size={16} />
+            Dashboard
+          </a>
+          <a className={onReviews ? 'active' : ''} href="#/reviews">
             <svg className="ic" viewBox="0 0 16 16" fill="none">
               <rect x="1.5" y="2.5" width="13" height="3" rx="1" stroke="currentColor" strokeWidth="1.4" />
               <rect x="1.5" y="7" width="13" height="3" rx="1" stroke="currentColor" strokeWidth="1.4" />
@@ -188,10 +193,6 @@ export default function App() {
           <a className={onAnalytics ? 'active' : ''} href="#/analytics">
             <BarChart3 className="ic" size={16} />
             Analytics
-          </a>
-          <a className={location.pathname.startsWith('/usage') ? 'active' : ''} href="#/usage">
-            <Gauge className="ic" size={16} />
-            Usage
           </a>
           <a className={onWorkItems ? 'active' : ''} href="#/work-items">
             <ListTodo className="ic" size={16} />
@@ -359,10 +360,8 @@ export default function App() {
         </header>
 
         <Routes>
-          <Route
-            path="/"
-            element={<ReviewsList />}
-          />
+          <Route path="/" element={<HomeRoute />} />
+          <Route path="/reviews" element={<ReviewsList />} />
           <Route path="/r/:workspace/:slug/:pr" element={<ReviewDetail />} />
           <Route path="/runs" element={<Runs />} />
           <Route path="/runs/*" element={<RunDetail />} />
@@ -371,7 +370,7 @@ export default function App() {
           <Route path="/settings/work-policy" element={<RedirectKeepingQuery to="/settings/profiles" />} />
           <Route path="/work-items" element={<WorkItems />} />
           <Route path="/work-items/:id" element={<WorkItemDetail />} />
-          <Route path="/usage" element={<UsageAndLimits />} />
+          <Route path="/usage" element={<Navigate to="/" replace />} />
           <Route path="/analytics" element={<AnalyticsOverview />} />
           {/* Before the :workspace/:slug route, or "me" would be read as a workspace. */}
           <Route path="/analytics/me" element={<MyAnalytics subject={me?.subject} />} />
@@ -404,7 +403,7 @@ export default function App() {
           onRegistered={() => {
             // Registering from anywhere but the Reviews list — jump there so the
             // new review is visible in the live list once the dialog closes.
-            if (!onReviews) navigate('/');
+            if (!onReviews) navigate('/reviews');
           }}
         />
       )}

@@ -1,12 +1,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router';
+import { MemoryRouter } from 'react-router';
 import App from './App';
 import { queryWrapper } from './test/queryWrapper';
+import { jsonResponse, LocationProbe, SilentSocket } from './test/appHarness';
 import { RETURN_ROUTE_KEY } from './auth';
 import { runPage, runView } from './test/liveRuns';
 import { reviewPage } from './test/reviewPage';
-import { emptyCatalog, emptyLens, emptyMemory, emptyUsage } from './test/routePayloads';
+import { emptyCatalog, emptyDashboard, emptyLens, emptyMemory, emptyUsage } from './test/routePayloads';
 import type { WorkItemDetail } from './api';
 
 /**
@@ -17,19 +18,6 @@ import type { WorkItemDetail } from './api';
  *
  * It doubles as a smoke test: every route here has to mount its screen without throwing.
  */
-
-/**
- * jsdom has no WebSocket, and App opens three (the reviews change feed plus the attention panel's two
- * feeds). This stub only has to exist and stay quiet — unlike the harnesses in `useReviewChanges` and
- * `AttentionBell`, nothing here pushes a frame, so it deliberately does not grow their fixture APIs.
- */
-class SilentSocket {
-  onmessage: ((ev: { data: string }) => void) | null = null;
-  onclose: (() => void) | null = null;
-  onerror: (() => void) | null = null;
-  constructor(public url: string) {}
-  close() {}
-}
 
 /**
  * Self-labelling fixture (TEST-* throughout) for the one route that needs a real object rather than
@@ -121,18 +109,12 @@ function payloadFor(url: string): unknown {
   if (/\/api\/analytics\/(overview|me)$/.test(url)) return emptyLens;
   if (/\/api\/memory\/preferences$/.test(url)) return emptyMemory;
   if (/\/api\/usage$/.test(url)) return emptyUsage;
+  if (url.startsWith('/api/dashboard?')) return emptyDashboard;
   // The LLM settings screen reads two OBJECTS: the catalog state and the default review model.
   if (url === '/api/llm-catalog') return emptyCatalog;
   if (url === '/api/settings/llm-default-model') return { provider: null, model: null };
   return [];
 }
-
-const jsonResponse = (payload: unknown) => ({
-  ok: true,
-  status: 200,
-  json: async () => payload,
-  text: async () => JSON.stringify(payload),
-});
 
 const renderAt = (path: string) =>
   render(
@@ -141,12 +123,6 @@ const renderAt = (path: string) =>
     </MemoryRouter>,
     { wrapper: queryWrapper() },
   );
-
-/** Where the router ended up — for the redirect tests, which must see the query survive. */
-function LocationProbe() {
-  const location = useLocation();
-  return <span data-testid="url">{location.pathname + location.search}</span>;
-}
 
 const renderAtWithProbe = (path: string) =>
   render(
@@ -171,10 +147,10 @@ const ROUTES: ReadonlyArray<{ path: string; title: string; nav: string }> = [
   { path: '/work-items/TEST-item', title: 'Work item detail', nav: 'Work items' },
   { path: '/runs', title: 'Runs', nav: 'Runs' },
   { path: `/runs/${runView().runId}`, title: 'Run detail', nav: 'Runs' },
-  { path: '/', title: 'Reviews', nav: 'Reviews' },
+  { path: '/', title: 'Dashboard', nav: 'Dashboard' },
+  { path: '/reviews', title: 'Reviews', nav: 'Reviews' },
   { path: '/analytics', title: 'Analytics', nav: 'Analytics' },
   { path: '/analytics/me', title: 'My activity', nav: 'My activity' },
-  { path: '/usage', title: 'Usage and limits', nav: 'Usage' },
   { path: '/settings/accounts', title: 'Accounts', nav: 'Accounts' },
   { path: '/settings/accounts/people', title: 'Accounts', nav: 'Accounts' },
   { path: '/settings/memory', title: 'Memory', nav: 'Memory' },
@@ -212,7 +188,7 @@ describe('App — routing shell', () => {
     renderAtWithProbe('/settings/profiles');
     await screen.findByText('No profiles yet');
     const rail = document.querySelector('nav.nav') as HTMLElement;
-    for (const name of ['Profiles', 'Work items', 'Usage']) {
+    for (const name of ['Profiles', 'Work items', 'Dashboard']) {
       expect(within(rail).getByRole('link', { name }).querySelector('svg.ic')).not.toBeNull();
     }
   });
@@ -323,7 +299,9 @@ describe('App — rail highlighting', () => {
    * on /analytics both entries lit up, so the nav stopped telling an operator where they were.
    */
   it.each([
-    ['/', 'Reviews'],
+    ['/', 'Dashboard'],
+    ['/reviews', 'Reviews'],
+    ['/r/TEST-WS/TEST-REPO/1', 'Reviews'],
     ['/analytics', 'Analytics'],
     ['/analytics/me', 'My activity'],
   ])('highlights only %s in the rail', async (path, expected) => {

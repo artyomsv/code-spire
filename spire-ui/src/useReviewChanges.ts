@@ -1,7 +1,9 @@
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { reviewKeys, runsForReviewKey } from './api';
+import { dashboardKeys } from './dashboardApi';
 import { useLiveSocket, type LiveSocketState } from './hooks/useLiveSocket';
 import { noticeLive } from './liveCache';
+import { usageKey } from './usageApi';
 
 /** `{"changed":["<reviewId>",…]}` names the reviews that changed. */
 function changedIds(frame: unknown): readonly string[] | null {
@@ -18,11 +20,22 @@ function reviewIdOf(workspace: unknown, slug: unknown, pr: unknown): string {
   return `review::${String(workspace)}/${String(slug)}#${String(pr)}`;
 }
 
-/** Every list page, every review page and every review's run link. Not the prompt preview's sample. */
+/**
+ * The dashboard and its limits. A review's charges are written as it changes, so its notice is when they move. The
+ * dashboard subscribes to the review feed only: the run feed sends a factory run's cost, but the dashboard does not
+ * follow it, and no feed carries a seat's new limit numbers; both show at the next review notice, Refresh or open.
+ */
+function rereadDashboard(client: QueryClient) {
+  noticeLive(client, { queryKey: dashboardKeys.all });
+  noticeLive(client, { queryKey: usageKey });
+}
+
+/** Every list page, every review page and every review's run link, and the dashboard. Not the prompt preview's sample. */
 function rereadAll(client: QueryClient) {
   noticeLive(client, { queryKey: reviewKeys.lists() });
   noticeLive(client, { queryKey: ['review'] });
   noticeLive(client, { queryKey: ['review-runs'] });
+  rereadDashboard(client);
 }
 
 /**
@@ -45,6 +58,7 @@ export function useReviewChanges(): LiveSocketState {
         predicate: query => named.has(reviewIdOf(query.queryKey[1], query.queryKey[2], query.queryKey[3])),
       });
       for (const id of changed) noticeLive(client, { queryKey: runsForReviewKey(id) });
+      rereadDashboard(client);
     },
   });
 }

@@ -33,6 +33,29 @@ evidence would settle it**.
 
 ---
 
+## The dashboard (2026-12-10)
+
+Built, not live-proven. The Usage page became the dashboard at `/`; Reviews moved to `/reviews` and `/usage` redirects.
+
+- **The claim:** `/api/dashboard` reads quickly. **Why nothing catches it:** CI holds a few rows; the read runs about
+  twelve queries over `llm_charge`, each a scan of the period, and no test reads the plans. **Evidence:** the read's
+  time for `90d` on a deployment with thousands of charges, and `EXPLAIN ANALYZE` of its slowest query.
+- **The claim:** a review round is one first review or re-review of one commit, the agents of one run counted once.
+  **Why nothing catches it:** `DashboardResourceTest` writes the `call_ref` shapes `AgentCallSlots` makes; no live
+  multi-agent review was counted. **Evidence:** a live review with two agents, read as one round.
+- **The claim:** the page stays current without a poll. **Why nothing catches it:** the dashboard listens to the review
+  feed only. The factory run feed (`/api/ws/runs`) sends updated run costs, but the dashboard does not subscribe to it,
+  and no feed carries a seat's new limit numbers; both show at the next review notice, Refresh or open. Every review notice re-reads the whole dashboard. **Evidence:** the page left open during several
+  reviews, with its request count read from the browser.
+- **Known wrong on GitLab: the author ranking.** It ranks by the review header's author. On GitHub that is the pull
+  request's author (`pull_request.user`). On GitLab the merge request events carry the actor (`user`), not the
+  author (`object_attributes.author_id`), and the header takes the latest event's person: a push by someone else moves
+  the request and its rounds to them. The Reviews list and Analytics read the same field. The fix needs the author as
+  its own field on the wire event, since the actor decides the allowlist; it is not in this change. Until then the
+  ranking leaves GitLab out, and every review whose forge is unknown (`DashboardAuthorQueries`), and says so.
+- **The claim:** the charts read well on a phone and in dark mode. **Why nothing catches it:** no test renders CSS.
+  **Evidence:** screenshots at 390 px wide, light and dark.
+
 ## Seat limit detection and the Usage page (2026-12-02, PR #485, Part of #391)
 
 Seat limit detection is proven against fakes only. No real vendor answer was read.

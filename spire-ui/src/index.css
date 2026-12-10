@@ -2060,3 +2060,204 @@
   .work-body { margin: 6px 0 0; white-space: pre-wrap; font-size: 13px; line-height: 1.55; color: var(--text); }
   .work-history { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px; font-size: 13px; }
   .work-history time { margin-right: 8px; }
+
+/* ---- the dashboard (/): limits, one period's use, per repository ----
+   Series colours are the dataviz reference palette's categorical slots, stepped per theme and validated against
+   both surfaces (adjacent CVD ΔE ≥ 10, normal-vision ≥ 20). A slot follows its entity: token types keep their
+   slot whatever the filter. The review calendar is one blue ramp, light to dark. */
+:root {
+  --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600;
+  --series-5: #ee7fac; --series-6: #008a17; --series-7: #6a4ce2; --series-8: #ec4647;
+  --cal-1: #b6d5f8; --cal-2: #84b9f3; --cal-3: #338ced; --cal-4: #1b64be;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05;
+    --series-5: #e24d8b; --series-6: #0aac23; --series-7: #9887ef; --series-8: #eb6263;
+    --cal-1: #0f4a96; --cal-2: #1b64be; --cal-3: #338ced; --cal-4: #84b9f3;
+  }
+}
+:root[data-theme="dark"] {
+  --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05;
+  --series-5: #e24d8b; --series-6: #0aac23; --series-7: #9887ef; --series-8: #eb6263;
+  --cal-1: #0f4a96; --cal-2: #1b64be; --cal-3: #338ced; --cal-4: #84b9f3;
+}
+@layer components {
+  .db { display: flex; flex-direction: column; gap: 16px; }
+  .db-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+  .db-spacer { flex: 1; }
+  .db-periods { display: flex; gap: 3px; padding: 3px; border: 1px solid var(--border); border-radius: 9px; background: var(--panel); }
+  .db-periods button {
+    min-height: 32px; padding: 0 13px; border: 0; border-radius: 7px; background: transparent;
+    color: var(--text-2); font: 500 12.5px var(--font-sans); cursor: pointer;
+  }
+  .db-periods button.active { background: var(--iris-soft); color: var(--iris-ink); }
+  .db-label {
+    display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: 10.5px;
+    text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-3);
+  }
+  .db-label i, .db-legend i, .db-model-list i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; flex: none; }
+  .db-h2 { margin: 0; font-size: 14px; font-weight: 600; color: var(--text); }
+  .db-card { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .db-card-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
+  .db-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--text-2); }
+  .db-legend span { display: inline-flex; align-items: center; gap: 6px; }
+
+  .db-limits { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+  .db-limit { display: flex; align-items: center; gap: 16px; padding: 14px 18px; min-width: 0; }
+  .db-limit-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .db-limit-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* A reset date is read, not skimmed: it wraps rather than lose its date at a narrow width. */
+  .db-limit-text > .db-limit-wrap { white-space: normal; overflow: visible; }
+  .db-limit-value { font-size: 14px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+  .db-limits-note { grid-column: 1 / -1; margin: 0; }
+  .db-state { font-size: 12px; font-weight: 550; }
+  .db-state-warn { color: var(--warn); }
+  .db-state-crit { color: var(--crit); }
+  .db-tag {
+    flex: none; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border);
+    font-size: 11px; font-weight: 550; color: var(--text-2);
+  }
+  .db-tag-seat { color: var(--blue); border-color: color-mix(in srgb, var(--blue) 35%, transparent); }
+  .db-gauge { width: 104px; flex: none; }
+  .db-track, .db-arc { fill: none; stroke-width: 11; stroke-linecap: round; }
+  .db-track { stroke: var(--hover); }
+  .db-gauge-value { fill: var(--text); font: 600 15px var(--font-sans); font-variant-numeric: tabular-nums; }
+
+  .db-body { display: grid; grid-template-columns: 270px minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 16px; }
+  .db-rail { grid-column: 1; grid-row: 1; padding: 10px; display: flex; flex-direction: column; gap: 3px; }
+  .db-side { grid-column: 1; grid-row: 2; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .db-main { grid-column: 2; grid-row: 1 / span 2; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .db-rail-title { padding: 6px 8px; }
+  .db-treemap { display: flex; flex-wrap: wrap; gap: 3px; height: 84px; padding: 0 6px 8px; overflow: hidden; }
+  .db-treemap-box {
+    flex-basis: 30%; min-width: 40px; padding: 5px 6px; border-radius: 6px; overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap; font-size: 11px; color: #fff; background: var(--series-1);
+  }
+  .db-treemap-box + .db-treemap-box { background: color-mix(in srgb, var(--series-1) 78%, var(--panel)); }
+  .db-treemap-box + .db-treemap-box + .db-treemap-box { background: color-mix(in srgb, var(--series-1) 60%, var(--panel)); }
+  .db-rail-item {
+    display: flex; flex-direction: column; gap: 6px; min-height: 44px; padding: 9px 10px; border: 0; border-radius: 9px;
+    background: transparent; color: var(--text); text-align: left; font: 13px var(--font-sans); cursor: pointer;
+  }
+  .db-rail-item:hover { background: var(--hover); }
+  .db-rail-item.active { background: var(--iris-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--iris) 40%, transparent); }
+  .db-rail-row { display: flex; justify-content: space-between; gap: 8px; }
+  .db-rail-name { font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .db-rail-bar { display: block; height: 4px; flex: 1; min-width: 40px; border-radius: 2px; background: var(--hover); overflow: hidden; }
+  .db-rail-bar span { display: block; height: 100%; background: var(--series-7); }
+
+  .db-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .db-tile { padding: 13px 15px; display: flex; flex-direction: column; gap: 5px; }
+  .db-tile-value { font-size: 23px; font-weight: 620; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+  .db-row { display: grid; gap: 16px; }
+  .db-row-2-1 { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+  .db-row-3-2 { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+  .db-row-1-1 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .db-row-1-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+
+  .db-area-chart { width: 100%; height: 210px; display: block; }
+  .db-area { stroke: var(--panel); stroke-width: 1; }
+  .db-gridline { stroke: var(--border); stroke-width: 1; vector-effect: non-scaling-stroke; }
+  .db-hit { fill: transparent; }
+  .db-hit:hover { fill: color-mix(in srgb, var(--text) 6%, transparent); }
+  .db-axis { display: flex; justify-content: space-between; margin-top: 6px; font-size: 11px; color: var(--text-3); }
+
+  /* The card is as tall as the token chart beside it, so the pie takes the room and the names go under it, whole. */
+  .db-models { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; }
+  .db-donut { width: min(100%, 220px); height: auto; aspect-ratio: 1; flex: none; }
+  .db-donut-track { fill: none; stroke: var(--hover); stroke-width: 18; }
+  .db-donut-slice { fill: none; stroke-width: 18; }
+  .db-donut-value { fill: var(--text); font: 600 15px var(--font-sans); }
+  .db-donut-caption { fill: var(--text-3); font: 9px var(--font-mono); }
+  .db-model-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 9px; align-self: stretch; }
+  .db-model-list li { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+  .db-model-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .db-seg { height: 14px; border-radius: 4px; overflow: hidden; background: var(--hover); }
+  .db-seg-thin { height: 8px; }
+  .db-seg-fill { display: flex; gap: 2px; height: 100%; }
+  .db-seg-part { display: block; height: 100%; min-width: 2px; }
+  .db-mix { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 10px; }
+  .db-mix > div { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .db-mix-value { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .db-kind { display: grid; grid-template-columns: 96px minmax(0, 1fr) 64px; gap: 12px; align-items: center; }
+  .db-kind > :last-child { text-align: right; font-size: 12px; }
+
+  /* Squares grow with the card: each week is one equal column, each day a square in it. */
+  .db-cal-wrap { flex: 1; display: flex; flex-direction: column; justify-content: center; min-width: 360px; }
+  .db-cal { display: flex; align-items: stretch; gap: 8px; }
+  .db-cal-days { display: grid; grid-template-rows: repeat(7, 1fr); gap: 4px; font-size: 10px; color: var(--text-3); align-items: center; }
+  .db-cal-grid { flex: 1; display: grid; grid-template-rows: repeat(7, auto); grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; }
+  .db-cal-grid .db-cal-cell { width: 100%; height: auto; aspect-ratio: 1; }
+  .db-cal-cell { display: inline-block; border-radius: 3px; background: var(--hover); }
+  .db-cal-blank { background: transparent; }
+  .db-l1 { background: var(--cal-1); } .db-l2 { background: var(--cal-2); }
+  .db-l3 { background: var(--cal-3); } .db-l4 { background: var(--cal-4); }
+  .db-cal-legend { display: flex; align-items: center; gap: 4px; margin-top: 10px; font-size: 11px; color: var(--text-3); }
+  .db-cal-legend .db-cal-cell { width: 12px; height: 12px; }
+
+  .db-columns { display: flex; align-items: stretch; gap: 12px; height: 160px; }
+  .db-column { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 5px; }
+  .db-column-bar { width: 100%; min-height: 2px; border-radius: 4px 4px 0 0; background: var(--series-1); }
+  .db-column-label { border-top: 1px solid var(--border); align-self: stretch; text-align: center; padding-top: 5px; }
+
+  .db-sev { display: grid; grid-template-columns: 64px minmax(0, 1fr) 34px; gap: 10px; align-items: center; font-size: 13px; }
+  .db-sev-name { font-weight: 550; }
+  .db-sev > :last-child { text-align: right; }
+  .db-linkbtn { border: 0; background: none; padding: 6px 0; color: var(--iris-ink); font: 550 13px var(--font-sans); cursor: pointer; text-align: left; }
+  .db-linkbtn:hover { text-decoration: underline; }
+  .db-token-cell { display: flex; align-items: center; gap: 10px; min-width: 160px; }
+  .db-pr-title { max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .db-dots { display: inline-flex; align-items: center; gap: 4px; }
+  .db-dots i { width: 9px; height: 9px; border-radius: 50%; background: var(--border-strong); }
+  .db-dots i:last-of-type { background: var(--series-7); }
+
+  .db-side-card { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+  .db-side-last { flex: 1; }
+  .db-side-foot { margin-top: auto; padding-top: 8px; border-top: 1px solid var(--border); }
+  .db-paid { display: flex; flex-direction: column; gap: 6px; padding-top: 9px; border-top: 1px solid var(--border); }
+  .db-paid-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; }
+  .db-paid-foot { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-2); }
+  .db-mini-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .db-mini-table th { text-align: left; font: 500 10.5px var(--font-mono); text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-3); padding: 0 0 6px; }
+  .db-mini-table td { padding: 5px 0; }
+  .db-mini-table th + th, .db-mini-table td + td { text-align: right; }
+  .db-avatar {
+    display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin-right: 8px;
+    border-radius: 50%; background: var(--iris-soft); color: var(--iris-ink); font-size: 11px; font-weight: 700;
+  }
+  .db-file { display: flex; flex-direction: column; gap: 5px; }
+  .db-file-head { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }
+  .db-file-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  @media (max-width: 1100px) {
+    .db-row-2-1, .db-row-3-2, .db-row-1-1, .db-row-1-2 { grid-template-columns: minmax(0, 1fr); }
+  }
+  /* A phone: one column. The repository list becomes one row of chips that scrolls sideways, the main column
+     follows it, and the who-and-what cards come last. */
+  @media (max-width: 720px) {
+    .db-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+    .db-rail, .db-main, .db-side { grid-column: 1; grid-row: auto; }
+    .db-rail { flex-direction: row; padding: 6px; gap: 6px; }
+    .db-rail-title, .db-treemap, .db-rail-bar { display: none; }
+    .db-rail-item { flex: none; min-height: 40px; justify-content: center; border: 1px solid var(--border); border-radius: 999px; padding: 0 14px; }
+    .db-rail-row { gap: 6px; }
+    .db-limits { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .db-limit { flex-direction: column; text-align: center; padding: 12px; gap: 8px; }
+    .db-limit-text { align-items: center; max-width: 100%; }
+    .db-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .db-periods { width: 100%; }
+    .db-periods button { flex: 1; min-height: 40px; }
+  }
+}
+
+/* Outside any layer on purpose: the shell's `.card` rules are unlayered, so a layered rule loses to them whatever its
+   specificity. Its `.card + .card` margin pushed every card after the first in a grid row lower than its neighbour,
+   and its `overflow: hidden` clipped the two cards that must scroll sideways: the calendar, and on a phone the row of
+   repository chips. */
+.db .card + .card { margin-top: 0; }
+.db .db-scroll { overflow-x: auto; }
+@media (max-width: 720px) {
+  .db .db-rail { overflow-x: auto; }
+}

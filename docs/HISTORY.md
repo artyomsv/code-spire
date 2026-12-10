@@ -3338,3 +3338,29 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
 
   Upgrading: nothing to do. Every review prompt grows by one sentence. A re-review summary with dropped findings
   grows by up to 11 lines.
+
+- **The dashboard replaces the Usage page (2026-12-10, PR #528).** The start page `/` is now the dashboard, first in the
+  rail; Reviews moved to `/reviews`. `/usage` redirects to `/`, and an old review-list link at `/` that carries
+  `filter`, `q`, `page` or `archived` redirects to `/reviews` with its query. `GET /api/dashboard`
+  (`DashboardResource`) reads one period (24h, 7d, 30d, 90d) for the deployment or one repository in one read-only
+  REPEATABLE READ snapshot (`DashboardSnapshot`): reviews, rounds (the agents of one run count once), tokens by type
+  over time, models, kinds, who paid (by pool member and the ledger's payment; an erased member is marked, so a
+  reused label never merges two),
+  rounds per day over 20 weeks, rounds per pull request, PR authors (by forge, origin and stable author id; for an
+  admin only, since per-author activity is performance data under ADR-027; a viewer gets none), findings by
+  severity in four dispositions (resolved, declined, superseded, and open, where UNCHANGED counts as open) and by
+  repository and file, and pull requests. A registered repository is its registration id (`?repo=id:<uuid>`), so two
+  forges that hold `group/app` are two rows, named with their host (or whole origin when the hosts match); a
+  registered row takes the registry's coordinates, and a row recorded before registration keeps its own. The API spend cap card shows the window's unpriced calls beside the enforced amount.
+  Every charge of the window counts for the whole deployment, one whose review or run row is missing included; money
+  carries its unpriced and unlisted call counts, shown with `apiCost` and `seatCost`. The caps and seat windows
+  stay on `/api/usage`, drawn as gauges. Charts are plain SVG (`components/dashboard/`, WIDGETS.md). The reviews
+  change feed re-reads both reads; nothing polls. The first review found 30 issues, among them a GitLab subgroup
+  scope that lost its boundary in the address, a table that paired the next scope with the last rows, a missing price
+  shown as $0, panels read on separate snapshots, and unlayered shell CSS that beat the dashboard's layered rules.
+
+  A viewer may name a registration by id only when it has a review or a run; the registry stays an admin's. The
+  spend caps (`SpendWindow`) now treat a charge the ledger marks `paid_by = SUBSCRIPTION` as a seat's even with no
+  pool member, as the dashboard does, so a re-armed seat run no longer counts against the API caps.
+
+  Upgrading: no migration. Bookmarks to `/` open the dashboard; review-list bookmarks keep working.

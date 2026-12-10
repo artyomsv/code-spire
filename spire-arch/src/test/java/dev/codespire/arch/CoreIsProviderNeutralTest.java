@@ -93,8 +93,7 @@ class CoreIsProviderNeutralTest {
         Map<String, String> allowed = new LinkedHashMap<>(KubernetesArmNeutralityTest.COMPOSITION_ROOTS);
         allowed.put("spire-contract/src/main/java/dev/codespire/contract/port/ScmType.java",
                 "Declares the provider-type names themselves — the single source of the wire strings.");
-        allowed.put("spire-orchestrator/src/main/java/dev/codespire/orchestrator/provider/ProviderClients.java",
-                "Composition root: maps a provider type to its adapter. Choosing an adapter IS its job.");
+        CoreNeutralityAllowlists.addProviders(allowed);
         allowed.put("spire-orchestrator/src/main/java/dev/codespire/orchestrator/ingress/PrUrlParsers.java",
                 "Composition root: assembles the per-provider PR-URL parsers; each URL grammar stays in its adapter.");
         allowed.put("spire-review-worker/src/main/java/dev/codespire/worker/adapters/WorkerScmClients.java",

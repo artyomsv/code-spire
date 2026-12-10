@@ -12,6 +12,16 @@ final class CoreNeutralityAllowlists {
     }
 
     /** Seat limits, Task 6: the one core file that reads a vendor's reported limit numbers. */
+    /** The orchestrator's two provider files: the adapters it builds, and the facts about each type. */
+    static void addProviders(Map<String, String> allowed) {
+        allowed.put("spire-orchestrator/src/main/java/dev/codespire/orchestrator/provider/ProviderClients.java",
+                "Composition root: maps a provider type to its adapter. Choosing an adapter IS its job.");
+        allowed.put("spire-orchestrator/src/main/java/dev/codespire/orchestrator/provider/ProviderTypes.java",
+                "Facts about each provider type that need no client: a forge's API host alias, the account kinds a "
+                        + "context source may use, and the forges whose review header names the actor. Split from "
+                        + "ProviderClients to keep it within its size; callers read the facts and name no provider.");
+    }
+
     static void addSeatLimits(Map<String, String> allowed) {
         allowed.put("spire-orchestrator/src/main/java/dev/codespire/orchestrator/factory/SeatLimitReset.java",
                 "Turns the numbers a vendor reported on a model answer into the instant a limited seat may be used "

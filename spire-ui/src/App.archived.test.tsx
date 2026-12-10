@@ -100,7 +100,7 @@ describe('App — Show archived', () => {
 
   const renderList = () =>
     render(
-      <MemoryRouter initialEntries={['/']}>
+      <MemoryRouter initialEntries={['/reviews']}>
         <App />
       </MemoryRouter>,
       { wrapper: queryWrapper() },

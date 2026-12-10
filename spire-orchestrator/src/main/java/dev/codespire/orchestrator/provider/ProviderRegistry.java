@@ -384,8 +384,8 @@ public class ProviderRegistry {
             try (var rs = ps.executeQuery()) {
                 List<String> invalid = new ArrayList<>();
                 while (rs.next()) {
-                    if (!ProviderClients.supportsContext(rs.getString("type"), in.type())
-                            || !ProviderClients.supportsContextAuth(rs.getString("type"), in.authKind())
+                    if (!ProviderTypes.supportsContext(rs.getString("type"), in.type())
+                            || !ProviderTypes.supportsContextAuth(rs.getString("type"), in.authKind())
                             || !dev.codespire.orchestrator.context.ContextProviderRegistry.sameOrigin(rs.getString("base_url"), in.baseUrl())) {
                         invalid.add(rs.getString("name"));
                     }

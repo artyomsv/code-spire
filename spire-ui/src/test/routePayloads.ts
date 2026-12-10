@@ -39,3 +39,25 @@ export const emptyCatalog = {
   lastChange: null,
   rows: [],
 };
+
+const noTotals = { reviews: 0, rounds: 0, tokens: 0, apiMillicents: 0, listMillicents: 0, seatCalls: 0, apiCalls: 0, unpricedApiCalls: 0, unlistedSeatCalls: 0 };
+
+/** The dashboard read with nothing in the period: an OBJECT, so the list fallback must not answer it. */
+export const emptyDashboard = {
+  asOf: '1970-01-01T00:00:00Z',
+  period: { name: '30d', from: '1970-01-01T00:00:00Z', to: '1970-01-31T00:00:00Z', bucket: 'DAY' },
+  scope: null,
+  repositories: [],
+  totals: noTotals,
+  previous: noTotals,
+  tokens: [],
+  models: [],
+  kinds: [],
+  credentials: [],
+  calendar: { from: '1970-01-01', to: '1970-01-31', days: [] },
+  roundsPerReview: [],
+  authors: [],
+  severities: [],
+  files: [],
+  pullRequests: [],
+};

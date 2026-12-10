@@ -75,7 +75,7 @@ public class RepositoryHistoryBridge {
                 while (rows.next()) {
                     String url = rows.getString(1);
                     if (url == null || url.isBlank()) return null;
-                    origins.add(dev.codespire.orchestrator.provider.ProviderClients.repositoryForgeOrigin(history.type(), url));
+                    origins.add(dev.codespire.orchestrator.provider.ProviderTypes.repositoryForgeOrigin(history.type(), url));
                 }
             }
             return origins.size() == 1 ? origins.iterator().next() : null;

@@ -58,6 +58,19 @@ class SpendWindowSeatFallbackIT {
     }
 
     @Test
+    void aChargeTheLedgerMarksAsASeatsStaysOutWhenTheSeatLookupIsUnreadable() {
+        SpendWindow window = seatLookupRefused();
+        SpendWindow.Usage before = lastHour(window);
+        String runId = "run::github:TEST-acme/app:seat-ledger-" + UUID.randomUUID() + ":1";
+        // A re-armed seat run: paid by a subscription, no pool member named.
+        projection.recordCharges(ChargeCall.forRun(new RunSpend(runId, CallRefs.forRun(runId, "agent"),
+                ChargeKind.BUILD, null), "TEST-RUN-MODEL", List.of(ChargeLine.seat(TokenType.INPUT, 1_000, 1L))));
+
+        assertEquals(before.calls(), lastHour(window).calls(),
+                "the ledger's own seat mark needs no lookup, so the fallback still leaves the seat's call out");
+    }
+
+    @Test
     void aGateAtTheCapRefusesWhenTheSeatLookupIsUnreadable() {
         SpendWindow window = seatLookupRefused();
         int calls = lastHour(window).calls();
