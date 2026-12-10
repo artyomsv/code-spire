@@ -2,6 +2,7 @@ import { apiCost, seatCost } from '../../costDisplay';
 import { repositoryNamer, type AuthorUse, type CredentialUse, type FileFindings } from '../../dashboardApi';
 import { compactTokens, largest, share } from '../../dashboardFormat';
 import CostText from '../CostText';
+import Tooltip from '../Tooltip';
 import SegmentBar from './SegmentBar';
 
 /**
@@ -51,15 +52,19 @@ export function Authors({ authors }: { authors: AuthorUse[] }) {
       <h2 className="db-h2">PR authors</h2>
       {authors.length === 0 ? <p className="prov-note">No reviewed pull requests in this period.</p> : (
         <table className="db-mini-table">
-          <colgroup><col /><col className="db-col-mini" /><col className="db-col-mini" /></colgroup>
-          <thead><tr><th scope="col">Author</th><th scope="col">PRs</th>
-            <th scope="col"><abbr title="Rounds per pull request">Rnd/PR</abbr></th></tr></thead>
+          <thead><tr><th scope="col">Author</th><th scope="col" className="db-fit">PRs</th>
+            <th scope="col" className="db-fit">
+              <Tooltip label="Rounds per pull request"><abbr tabIndex={0}>Rnd/PR</abbr></Tooltip>
+            </th></tr></thead>
           <tbody>
             {authors.map(a => (
               <tr key={a.key}>
-                <td><span className="db-author" title={a.author}>
+                <td className="db-author-cell"><span className="db-author">
                   <span className="db-avatar" aria-hidden="true">{a.author.slice(0, 1).toUpperCase()}</span>
-                  <span className="db-author-name">{a.author}</span>
+                  {/* Cut to one line; the full name is a tooltip, which focus opens as well as hover. */}
+                  <Tooltip label={a.author} className="db-author-tt">
+                    <span className="db-author-name" tabIndex={0}>{a.author}</span>
+                  </Tooltip>
                 </span></td>
                 <td className="mono">{a.pullRequests}</td>
                 <td className="mono">{(a.rounds / Math.max(1, a.pullRequests)).toFixed(1)}</td>

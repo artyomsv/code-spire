@@ -55,6 +55,11 @@ Built, not live-proven. The Usage page became the dashboard at `/`; Reviews move
   ranking leaves GitLab out, and every review whose forge is unknown (`DashboardAuthorQueries`), and says so.
 - **The claim:** the charts read well on a phone and in dark mode. **Why nothing catches it:** no test renders CSS.
   **Evidence:** screenshots at 390 px wide, light and dark.
+- **The claim (PR #530):** the repository table fits its card without a sideways scroll on a desktop, its columns line
+  up, a long author name stays on one line, and the token chart fills its card. **Why nothing catches it:** jsdom lays
+  nothing out; the tests check only the markup (the bar in a plain cell, the seat price in its own line, the name's
+  focusable tooltip) and `styles.contract.test.ts` the chart's flex rules. **Evidence:** screenshots of the dashboard
+  on a desktop and at 390 px, with a long repository name, a seat price and a long author name.
 
 ## Seat limit detection and the Usage page (2026-12-02, PR #485, Part of #391)
 

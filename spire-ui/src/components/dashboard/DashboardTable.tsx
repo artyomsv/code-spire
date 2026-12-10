@@ -29,31 +29,37 @@ function Money({ use }: { use: MoneyUse }) {
 const reviewPath = (scope: DashboardScope, prId: number): string =>
   `/r/${encodeURIComponent(scope.workspace)}/${encodeURIComponent(scope.slug)}/${prId}`;
 
+/** A bar against the largest row and the count, in a div: a td set to flex stops being a table cell. */
+function TokenCell({ tokens, most }: { tokens: number; most: number }) {
+  return (
+    <td>
+      <div className="db-token-cell">
+        <span className="db-rail-bar"><span style={{ width: `${(tokens / most) * 100}%` }} /></span>
+        <span className="mono">{compactTokens(tokens)}</span>
+      </div>
+    </td>
+  );
+}
+
 function RepositoryTable({ repositories, onPick }: { repositories: RepositoryUse[]; onPick: (r: DashboardScope) => void }) {
   const most = largest(repositories.map(r => r.tokens), 1);
   const nameOf = repositoryNamer(repositories);
   return (
     <table className="prov-table db-repo-table">
-      <colgroup><col /><col className="db-col-num" /><col className="db-col-num" /><col className="db-col-tokens" />
-        <col className="db-col-cost" /></colgroup>
       <thead>
-        <tr><th scope="col">Repository</th><th scope="col" className="cell-r">Reviews</th>
-          <th scope="col" className="cell-r">Rounds</th><th scope="col">Tokens</th><th scope="col" className="cell-r">Cost</th></tr>
+        <tr><th scope="col">Repository</th><th scope="col" className="cell-r db-fit">Reviews</th>
+          <th scope="col" className="cell-r db-fit">Rounds</th><th scope="col">Tokens</th>
+          <th scope="col" className="cell-r db-fit">Cost</th></tr>
       </thead>
       <tbody>
         {repositories.map(r => (
           <tr key={scopeParam(r)}>
             <td><button type="button" className="db-linkbtn" onClick={() => onPick(r)} title={r.forgeOrigin ?? undefined}>
               {r.workspace}/{nameOf(r)}</button></td>
-            <td className="mono cell-r">{r.reviews}</td>
-            <td className="mono cell-r">{r.rounds}</td>
-            <td>
-              <div className="db-token-cell">
-                <span className="db-rail-bar"><span style={{ width: `${(r.tokens / most) * 100}%` }} /></span>
-                <span className="mono">{compactTokens(r.tokens)}</span>
-              </div>
-            </td>
-            <td className="mono cell-r"><Money use={r} /></td>
+            <td className="mono cell-r db-fit">{r.reviews}</td>
+            <td className="mono cell-r db-fit">{r.rounds}</td>
+            <TokenCell tokens={r.tokens} most={most} />
+            <td className="mono cell-r db-fit"><Money use={r} /></td>
           </tr>
         ))}
       </tbody>
@@ -66,7 +72,7 @@ function PullRequestTable({ scope, pullRequests }: { scope: DashboardScope; pull
     <table className="prov-table">
       <thead>
         <tr><th scope="col">Pull request</th><th scope="col">Rounds</th><th scope="col">Verdict</th>
-          <th scope="col">Tokens</th><th scope="col" className="cell-r">Cost</th></tr>
+          <th scope="col">Tokens</th><th scope="col" className="cell-r db-fit">Cost</th></tr>
       </thead>
       <tbody>
         {pullRequests.map(p => {
@@ -82,7 +88,7 @@ function PullRequestTable({ scope, pullRequests }: { scope: DashboardScope; pull
               </span></td>
               <td>{verdict ? <span className={verdict.tone}>{verdict.label}</span> : <span className="prov-sub">{p.status}</span>}</td>
               <td className="mono">{compactTokens(p.tokens)}</td>
-              <td className="mono cell-r"><Money use={p} /></td>
+              <td className="mono cell-r db-fit"><Money use={p} /></td>
             </tr>
           );
         })}

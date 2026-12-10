@@ -115,6 +115,51 @@ it('lists repositories for the whole deployment and pull requests for one', asyn
   expect(screen.getByText('Approve')).toBeInTheDocument();
 });
 
+/** The cells of the first body row of the table under a heading, keyed by their column header's text. */
+async function rowByHeader(heading: string): Promise<Record<string, HTMLTableCellElement>> {
+  const card = (await screen.findByRole('heading', { name: heading })).closest('.card') as HTMLElement;
+  const table = within(card).getByRole('table') as HTMLTableElement;
+  const headers = Array.from(table.tHead!.rows[0].cells).map(c => c.textContent ?? '');
+  const cells = Array.from(table.tBodies[0].rows[0].cells);
+  expect(cells).toHaveLength(headers.length);
+  return Object.fromEntries(headers.map((h, i) => [h, cells[i]]));
+}
+
+it('keeps the token bar inside its own cell and puts the seat price under the spend', async () => {
+  const mixed = { apiMillicents: 1_000, listMillicents: 2_000, unpriced: 0, unlisted: 0 };
+  serveDashboard(view({ repositories: [{ ...REPO, ...mixed, reviews: 1, rounds: 2, tokens: 1 }] }));
+  const first = show();
+  const repository = await rowByHeader('Repositories');
+  // A td with display:flex drops out of the table's columns; the bar sits in a div inside a plain cell.
+  expect(repository.Tokens.querySelector('.db-token-cell')).not.toBeNull();
+  expect(repository.Tokens).not.toHaveClass('db-token-cell');
+  expect(repository.Cost.querySelector('.db-money')?.firstElementChild).toHaveTextContent('$0.010');
+  expect(repository.Cost.querySelector('.db-money-seat')).toHaveTextContent('$0.020');
+  first.unmount();
+
+  serveDashboard(view({ scope: REPO, pullRequests: [{ ...mixed, reviewId: 'TEST-review', prId: 1, title: 'TEST-title',
+    status: 'completed', verdict: null, rounds: 1, tokens: 1, lastAt: '1970-01-01T00:00:00Z' }] }));
+  show('/?repo=github:TEST-WS/TEST-REPO');
+  const pullRequest = await rowByHeader('Pull requests in TEST-WS/TEST-REPO');
+  expect(pullRequest.Cost.querySelector('.db-money')?.firstElementChild).toHaveTextContent('$0.010');
+  expect(pullRequest.Cost.querySelector('.db-money-seat')).toHaveTextContent('$0.020');
+});
+
+it('keeps a long author name on one line and opens the full name and the short heading on focus', async () => {
+  const long = 'TEST-platform-maintainer-east';
+  serveDashboard(view({ authors: [{ key: 'github:TEST-1', author: long, pullRequests: 1, rounds: 2 }] }));
+  show();
+  const name = await screen.findByText(long);
+  expect(name).toHaveClass('db-author-name');
+  fireEvent.focus(name);
+  expect(screen.getByRole('tooltip')).toHaveTextContent(long);
+  fireEvent.blur(name);
+  const heading = screen.getByText('Rnd/PR');
+  expect(heading).toHaveAttribute('tabindex', '0');
+  fireEvent.focus(heading);
+  expect(screen.getByRole('tooltip')).toHaveTextContent('Rounds per pull request');
+});
+
 it('shows a spend whose calls came back unpriced as unknown, never as $0', async () => {
   serveDashboard(view({ totals: totals({ reviews: 1, apiCalls: 1, unpricedApiCalls: 1 }) }));
   show();
