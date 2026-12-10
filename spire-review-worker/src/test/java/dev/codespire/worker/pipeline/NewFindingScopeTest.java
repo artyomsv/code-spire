@@ -90,6 +90,29 @@ class NewFindingScopeTest {
                 bounded.summary());
     }
 
+    /** A summary near the forge's body limit gets the count alone, so the list never makes a review fail to post. */
+    @Test
+    void aLongSummaryGetsTheCountAlone() {
+        ReviewResult longSummary = new ReviewResult(List.of(finding("src/A.java", 12, Severity.MINOR)),
+                "TEST " + "s".repeat(59_990), ModelUsage.of("m", 1, 1));
+
+        String summary = NewFindingScope.bound(longSummary, changed()).summary();
+
+        assertTrue(summary.contains("1 new finding below Major was not posted"), summary);
+        assertFalse(summary.contains("listed here"), summary);
+        assertFalse(summary.contains("> - `src/A.java:12`"), summary);
+    }
+
+    /** The excerpt is built in one pass that stops at the cut: a huge run of spaces costs no more than the output. */
+    @Test
+    void aHugeRunOfSpacesIsCutQuickly() {
+        String message = "a" + " ".repeat(500_000) + "b";
+
+        String shown = assertTimeoutPreemptively(Duration.ofSeconds(2), () -> NewFindingScope.oneLine(message));
+
+        assertEquals("a" + " ".repeat(199) + "…", shown);
+    }
+
     /** Only line breaks are flattened: a quoted input keeps its spaces, so the author can reproduce it. */
     @Test
     void spacesInsideALineAreKept() {

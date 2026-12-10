@@ -35,6 +35,12 @@ final class NewFindingScope {
     /** The most characters of a dropped finding's path (after escaping) the summary shows. */
     static final int PATH_CHARS = 200;
 
+    /**
+     * The most characters the summary and the listed note may reach together; above it the note is the count alone.
+     * Below GitHub's 65,536-character review body, leaving room for the header and footer the post adds.
+     */
+    static final int BODY_BUDGET = 60_000;
+
     private NewFindingScope() {
     }
 
@@ -71,11 +77,15 @@ final class NewFindingScope {
         if (dropped == 0) {
             return result;
         }
-        String note = "\n\n> **Note:** " + dropped + (dropped == 1 ? " new finding" : " new findings")
-                + " below Major " + (dropped == 1 ? "was" : "were") + " not posted: " + why + ". "
-                + (dropped == 1 ? "It does not block, and it is listed here so it" : "They do not block, and they "
-                + "are listed here so they") + " can be fixed in this round:" + listOf(result.findings(), kept);
-        return result.withFindings(kept).withSummary(summaryOf(result) + note);
+        String counted = "\n\n> **Note:** " + dropped + (dropped == 1 ? " new finding" : " new findings")
+                + " below Major " + (dropped == 1 ? "was" : "were") + " not posted: " + why + ".";
+        String listed = counted + " " + (dropped == 1 ? "It does not block, and it is listed here so it"
+                : "They do not block, and they are listed here so they") + " can be fixed in this round:"
+                + listOf(result.findings(), kept);
+        String summary = summaryOf(result);
+        // A summary that is already long gets the count alone, so the list never pushes a review body over a limit.
+        String note = summary.length() + listed.length() <= BODY_BUDGET ? listed : counted;
+        return result.withFindings(kept).withSummary(summary + note);
     }
 
     /**
@@ -113,8 +123,38 @@ final class NewFindingScope {
      * breaks (with the blanks around them) become one space; whitespace inside a line is kept, so a quoted input
      * such as {@code a  b} reaches the author as written.
      */
-    private static String oneLine(String message) {
-        return cut(message == null ? "" : message.strip().replaceAll("[ \\t]*\\R[\\s]*", " "), MESSAGE_CHARS);
+    static String oneLine(String message) {
+        String text = message == null ? "" : message.strip();
+        StringBuilder out = new StringBuilder();
+        int shown = 0;
+        int i = 0;
+        // One pass that stops at the cut: the work is bounded by the output, not by a long run in the input.
+        while (i < text.length()) {
+            if (shown == MESSAGE_CHARS) {
+                return out + "…";
+            }
+            int c = text.codePointAt(i);
+            if (lineBreak(c)) {
+                while (!out.isEmpty() && (out.charAt(out.length() - 1) == ' ' || out.charAt(out.length() - 1) == '\t')) {
+                    out.setLength(out.length() - 1);
+                    shown--;
+                }
+                while (i < text.length() && Character.isWhitespace(text.charAt(i))) {
+                    i++;
+                }
+                out.append(' ');
+                shown++;
+                continue;
+            }
+            out.appendCodePoint(c);
+            shown++;
+            i += Character.charCount(c);
+        }
+        return out.toString();
+    }
+
+    private static boolean lineBreak(int c) {
+        return c == '\n' || c == '\r' || c == 0x0B || c == 0x0C || c == 0x85 || c == 0x2028 || c == 0x2029;
     }
 
     /** The last {@code limit} code points, after an ellipsis when cut: the end of a path names the file. */
@@ -126,13 +166,6 @@ final class NewFindingScope {
         return "…" + text.substring(text.offsetByCodePoints(0, length - limit));
     }
 
-    /** The text cut at {@code limit} code points, with an ellipsis when cut; never splits a surrogate pair. */
-    private static String cut(String text, int limit) {
-        if (text.codePointCount(0, text.length()) <= limit) {
-            return text;
-        }
-        return text.substring(0, text.offsetByCodePoints(0, limit)) + "…";
-    }
 
     /**
      * A model-supplied path with every backslash, control character and line separator written out as an escape, so a
