@@ -10,6 +10,7 @@ import dev.codespire.contract.scm.LineType;
 
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
@@ -24,6 +25,24 @@ final class NewFindingScope {
 
     /** A file whose changed lines are unknown (binary or too large): every line of it is in scope. */
     static final Set<Integer> WHOLE_FILE = Set.of(-1);
+
+    /** The most dropped findings the summary names one by one; the rest are counted. */
+    static final int LISTED = 10;
+
+    /** The most characters of a dropped finding's message the summary shows. */
+    static final int MESSAGE_CHARS = 200;
+
+    /** The most characters of a dropped finding's path (after escaping) the summary shows. */
+    static final int PATH_CHARS = 200;
+
+    /** The most UTF-16 units of a dropped finding's message read to build its excerpt. */
+    static final int INPUT_CHARS = 4_000;
+
+    /**
+     * The most characters the summary and the listed note may reach together; above it the note is the count alone.
+     * Below GitHub's 65,536-character review body, leaving room for the header and footer the post adds.
+     */
+    static final int BODY_BUDGET = 60_000;
 
     private NewFindingScope() {
     }
@@ -61,9 +80,144 @@ final class NewFindingScope {
         if (dropped == 0) {
             return result;
         }
-        String note = "\n\n> **Note:** " + dropped + (dropped == 1 ? " new finding" : " new findings")
+        String counted = "\n\n> **Note:** " + dropped + (dropped == 1 ? " new finding" : " new findings")
                 + " below Major " + (dropped == 1 ? "was" : "were") + " not posted: " + why + ".";
-        return result.withFindings(kept).withSummary(summaryOf(result) + note);
+        String listed = counted + " " + (dropped == 1 ? "It does not block, and it is listed here so it"
+                : "They do not block, and they are listed here so they") + " can be fixed in this round:"
+                + listOf(result.findings(), kept);
+        String summary = summaryOf(result);
+        // A summary that is already long gets the count alone, so the list never pushes a review body over a limit.
+        String note = summary.length() + listed.length() <= BODY_BUDGET ? listed : counted;
+        return result.withFindings(kept).withSummary(summary + note);
+    }
+
+    /**
+     * One quoted line per dropped finding: its place, severity and the start of its message on one line. The summary
+     * was written before the bound, so it may describe these findings; this list is what the author can act on.
+     * Escaping is left to the post, which escapes the finished comment once.
+     */
+    private static String listOf(List<Finding> all, List<Finding> kept) {
+        StringBuilder list = new StringBuilder();
+        int dropped = 0;
+        for (Finding finding : all) {
+            if (kept.contains(finding)) {
+                continue;
+            }
+            dropped++;
+            if (dropped <= LISTED) {
+                list.append("\n> - ").append(codeSpan(visible(finding.path()) + ":" + finding.range().startLine()))
+                        .append(" (").append(label(finding.severity())).append("): ")
+                        .append(oneLine(finding.message()));
+            }
+        }
+        if (dropped > LISTED) {
+            list.append("\n> - and ").append(dropped - LISTED).append(" more");
+        }
+        return list.toString();
+    }
+
+    private static String label(Severity severity) {
+        String name = severity.name();
+        return name.charAt(0) + name.substring(1).toLowerCase(Locale.ROOT);
+    }
+
+    /**
+     * The message on one line, cut at {@link #MESSAGE_CHARS}: a list item must not break the quoted note. Only line
+     * breaks (with the blanks around them) become one space; whitespace inside a line is kept, so a quoted input
+     * such as {@code a  b} reaches the author as written.
+     */
+    static String oneLine(String message) {
+        // The input read is bounded too, so the work never depends on how long the model's message is.
+        String raw = message == null ? "" : message;
+        boolean inputCut = raw.length() > INPUT_CHARS;
+        int keep = inputCut && Character.isHighSurrogate(raw.charAt(INPUT_CHARS - 1)) ? INPUT_CHARS - 1 : INPUT_CHARS;
+        String text = (inputCut ? raw.substring(0, keep) : raw).strip();
+        int end = text.length();
+        StringBuilder out = new StringBuilder();
+        StringBuilder blanks = new StringBuilder(); // spaces and tabs not yet known to stay (a line break drops them)
+        int shown = 0;
+        boolean afterBreak = false;
+        int i = 0;
+        while (i < end) {
+            int c = text.codePointAt(i);
+            i += Character.charCount(c); // every step moves on, whatever the character
+            if (lineBreak(c)) {
+                blanks.setLength(0);
+                blanks.append(' ');
+                afterBreak = true;
+            } else if (afterBreak && Character.isWhitespace(c)) {
+                continue;
+            } else if (c == ' ' || c == '\t') {
+                afterBreak = false;
+                blanks.appendCodePoint(c);
+            } else {
+                afterBreak = false;
+                if (shown + blanks.length() + 1 > MESSAGE_CHARS) {
+                    return out.append(blanks, 0, Math.max(0, MESSAGE_CHARS - shown)) + "…";
+                }
+                out.append(blanks).appendCodePoint(c);
+                shown += blanks.length() + 1;
+                blanks.setLength(0);
+            }
+        }
+        if (inputCut) {
+            return out.append(blanks, 0, Math.min(blanks.length(), Math.max(0, MESSAGE_CHARS - shown))) + "…";
+        }
+        return out.toString(); // trailing blanks were stripped, or came before the end of the text
+    }
+
+    private static boolean lineBreak(int c) {
+        return c == '\n' || c == '\r' || c == 0x0B || c == 0x0C || c == 0x85 || c == 0x2028 || c == 0x2029;
+    }
+
+    /** The last {@code limit} code points, after an ellipsis when cut: the end of a path names the file. */
+    private static String cutFromStart(String text, int limit) {
+        int length = text.codePointCount(0, text.length());
+        if (length <= limit) {
+            return text;
+        }
+        return "…" + text.substring(text.offsetByCodePoints(0, length - limit));
+    }
+
+
+    /**
+     * A model-supplied path with every backslash, control character and line separator written out as an escape, so a
+     * line break in it can never start a line of its own in the posted note and two paths never look the same; then
+     * cut to its last {@link #PATH_CHARS} characters (the file name is at the end), so with the message cut and the list
+     * cap the whole note has a size bound.
+     */
+    static String visible(String path) {
+        StringBuilder out = new StringBuilder();
+        path.codePoints().forEach(c -> {
+            switch (c) {
+                case '\\' -> out.append("\\\\");
+                case '\n' -> out.append("\\n");
+                case '\r' -> out.append("\\r");
+                case '\t' -> out.append("\\t");
+                default -> {
+                    if (Character.isISOControl(c) || Character.getType(c) == Character.LINE_SEPARATOR
+                            || Character.getType(c) == Character.PARAGRAPH_SEPARATOR) {
+                        out.append(String.format(Locale.ROOT, "\\u%04x", c));
+                    } else {
+                        out.appendCodePoint(c);
+                    }
+                }
+            }
+        });
+        return cutFromStart(out.toString(), PATH_CHARS);
+    }
+
+    /** A Markdown code span that shows the text as is, backticks included: its fence is longer than any run inside. */
+    static String codeSpan(String text) {
+        int longest = 0;
+        int run = 0;
+        for (int i = 0; i < text.length(); i++) {
+            run = text.charAt(i) == '`' ? run + 1 : 0;
+            longest = Math.max(longest, run);
+        }
+        String fence = "`".repeat(longest + 1);
+        String pad = text.startsWith("`") || text.endsWith("`") ? " " : "";
+        return fence + pad + text + pad + fence;
     }
 
     /** MAJOR and above may be new anywhere: a real bug found late is still worth a round. */

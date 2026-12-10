@@ -61,7 +61,20 @@ public final class VerifyPrompt {
         StringBuilder diff = new StringBuilder();
         Set<String> rendered = new HashSet<>();
         int used = 0;
-        for (int i = 0; i < findings.size() && checked.size() < MAX_CHECKED; i++) {
+        // Most severe first, in review order within a severity: the cap and the diff budget go to the findings that
+        // decide the verdict, so many MINOR findings (one per place of a repeated flaw) never crowd out a BLOCKER.
+        List<Integer> order = new ArrayList<>();
+        for (Severity tier : List.of(Severity.BLOCKER, Severity.MAJOR, Severity.MINOR)) {
+            for (int i = 0; i < findings.size(); i++) {
+                if (findings.get(i).severity() == tier) {
+                    order.add(i);
+                }
+            }
+        }
+        for (int i : order) {
+            if (checked.size() == MAX_CHECKED) {
+                break;
+            }
             Finding finding = findings.get(i);
             FilePatch patch = byPath.get(finding.path());
             if (!checkable(finding) || patch == null) {

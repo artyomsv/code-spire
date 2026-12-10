@@ -79,6 +79,138 @@ class NewFindingScopeTest {
         assertTrue(bounded.summary().contains("`1111111`"), bounded.summary());
     }
 
+    /** A dropped finding is named in the summary, so the author can fix it in the same round (operator feedback). */
+    @Test
+    void aDroppedFindingIsListedWithItsPlaceSeverityAndMessage() {
+        ReviewResult bounded = NewFindingScope.bound(result(new Finding("src/A.java", new LineRange(12, 12),
+                Severity.MINOR, "TEST the header\n  is   ignored", null)), changed());
+
+        assertTrue(bounded.summary().contains("It does not block"), bounded.summary());
+        assertTrue(bounded.summary().contains("\n> - `src/A.java:12` (Minor): TEST the header is   ignored"),
+                bounded.summary());
+    }
+
+    /** A summary near the forge's body limit gets the count alone, so the list never makes a review fail to post. */
+    @Test
+    void aLongSummaryGetsTheCountAlone() {
+        ReviewResult longSummary = new ReviewResult(List.of(finding("src/A.java", 12, Severity.MINOR)),
+                "TEST " + "s".repeat(59_990), ModelUsage.of("m", 1, 1));
+
+        String summary = NewFindingScope.bound(longSummary, changed()).summary();
+
+        assertTrue(summary.contains("1 new finding below Major was not posted"), summary);
+        assertFalse(summary.contains("listed here"), summary);
+        assertFalse(summary.contains("> - `src/A.java:12`"), summary);
+    }
+
+    /** The excerpt is built in one pass that stops at the cut: a huge run of spaces costs no more than the output. */
+    @Test
+    void aHugeRunOfSpacesIsCutQuickly() {
+        String message = "a" + " ".repeat(500_000) + "b";
+
+        String shown = assertTimeoutPreemptively(Duration.ofSeconds(2), () -> NewFindingScope.oneLine(message));
+
+        // Only the first 4,000 characters are read; their trailing blanks say nothing, so the excerpt is "a" and a cut.
+        assertEquals("a…", shown);
+    }
+
+    /** Every line break moves the cursor on, NEL (U+0085) included, which Character.isWhitespace does not name. */
+    @Test
+    void aNextLineCharacterEndsAndDoesNotHang() {
+        String shown = assertTimeoutPreemptively(Duration.ofSeconds(2),
+                () -> NewFindingScope.oneLine("a\u0085b c\r\n  d"));
+
+        assertEquals("a b c d", shown);
+    }
+
+    /** An emoji across the 4,000-unit input limit is dropped whole, never half of it. */
+    @Test
+    void theInputCutNeverSplitsACharacter() {
+        String message = "a\n" + " ".repeat(3_997) + "😀";
+
+        assertEquals("a…", NewFindingScope.oneLine(message));
+    }
+
+    /** Blanks before a line break are dropped before they are counted, so they never push text past the cut. */
+    @Test
+    void blanksBeforeALineBreakDoNotCountTowardTheCut() {
+        assertEquals("a b", NewFindingScope.oneLine("a" + " ".repeat(199) + "\nb"));
+    }
+
+    /** Only line breaks are flattened: a quoted input keeps its spaces, so the author can reproduce it. */
+    @Test
+    void spacesInsideALineAreKept() {
+        ReviewResult bounded = NewFindingScope.bound(result(new Finding("src/A.java", new LineRange(12, 12),
+                Severity.MINOR, "TEST the parser rejects `a  b`\n\nbut accepts `a b`", null)), changed());
+
+        assertTrue(bounded.summary().contains("TEST the parser rejects `a  b` but accepts `a b`"), bounded.summary());
+    }
+
+    @Test
+    void aLongDroppedMessageIsCut() {
+        String message = "TEST " + "x".repeat(400);
+        ReviewResult bounded = NewFindingScope.bound(result(new Finding("src/A.java", new LineRange(12, 12),
+                Severity.MINOR, message, null)), changed());
+
+        assertFalse(bounded.summary().contains(message), bounded.summary());
+        assertTrue(bounded.summary().contains("TEST " + "x".repeat(195) + "…"), bounded.summary());
+    }
+
+    /** The cut counts characters, not UTF-16 units: an emoji at the edge is kept whole or not at all. */
+    @Test
+    void theCutNeverSplitsACharacter() {
+        String emoji = "😀";
+        ReviewResult bounded = NewFindingScope.bound(result(new Finding("src/A.java", new LineRange(12, 12),
+                Severity.MINOR, "x".repeat(199) + emoji + "tail", null)), changed());
+
+        assertTrue(bounded.summary().contains("x".repeat(199) + emoji + "…"), bounded.summary());
+    }
+
+    /** A line break in a model-supplied path is written out, so no line of the path starts a line of the note. */
+    @Test
+    void aPathWithALineBreakStaysOnItsLine() {
+        String path = "src/A.java\n/close";
+        InterHeadDiff diff = new InterHeadDiff.Changed(PRIOR, Map.of(path, Set.of(1)));
+        ReviewResult bounded = NewFindingScope.bound(result(finding(path, 12, Severity.MINOR)), diff);
+
+        assertFalse(bounded.summary().contains("\n/close"), bounded.summary());
+        assertTrue(bounded.summary().contains("> - `src/A.java\\n/close:12` (Minor)"), bounded.summary());
+    }
+
+    /** A real tab and a literal backslash-t must not show as the same file. */
+    @Test
+    void aLiteralBackslashIsEscapedToo() {
+        assertEquals("a\\tb", NewFindingScope.visible("a\tb"));
+        assertEquals("a\\\\tb", NewFindingScope.visible("a\\tb"));
+    }
+
+    /** The path is cut too, keeping its end, so the file name stays visible and the note stays bounded. */
+    @Test
+    void aLongPathIsCutFromItsStart() {
+        String shown = NewFindingScope.visible("d/".repeat(300) + "TestA.java");
+
+        assertEquals("…" + "d/".repeat(95) + "TestA.java", shown);
+    }
+
+    @Test
+    void aPathWithABacktickIsShownAsIs() {
+        assertEquals("``a`b.java:3``", NewFindingScope.codeSpan("a`b.java:3"));
+        assertEquals("`` `a.java ``", NewFindingScope.codeSpan("`a.java"));
+    }
+
+    @Test
+    void theListStopsAtItsCapAndCountsTheRest() {
+        Finding[] dropped = new Finding[12];
+        for (int i = 0; i < dropped.length; i++) {
+            dropped[i] = finding("src/A.java", 12, Severity.NIT);
+        }
+        ReviewResult bounded = NewFindingScope.bound(result(dropped), changed());
+
+        long listed = bounded.summary().lines().filter(l -> l.startsWith("> - `src/A.java:12`")).count();
+        assertEquals(10, listed, bounded.summary());
+        assertTrue(bounded.summary().contains("> - and 2 more"), bounded.summary());
+    }
+
     @Test
     void majorAndAboveMayBeNewAnywhere() {
         ReviewResult bounded = NewFindingScope.bound(result(finding("src/Untouched.java", 5, Severity.MAJOR),

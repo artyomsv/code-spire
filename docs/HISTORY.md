@@ -3312,3 +3312,29 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
 
   Upgrading: nothing to do. On an API review of this repository at Standard or Thorough, each selected agent adds a
   separate model call, and its findings can trigger the paid verify call when no other finding would have.
+
+- **Review quality: dropped findings are listed, and a repeated flaw names its other places (2026-12-09, Part of #391).**
+  Operator feedback on a long monorepo review loop: the re-review scope bound (increment 3) dropped new findings below
+  Major on unchanged lines and said only how many, while the model's summary, written before the bound, still
+  described them, so the author saw a hint and could not act on it; and one flaw (content negotiation) was reported
+  one case per round. `NewFindingScope` now lists each dropped finding in the note under the summary: `path:line`,
+  its severity, and its message on one line (line breaks become a space; spaces inside a line are kept), cut at 200 characters (code points), at most 10 and then "and N more".
+  The excerpt is built in one pass over at most the first 4,000 characters of the message (`INPUT_CHARS`); every
+  step moves on, so a line break Java does not call whitespace (U+0085) cannot stall it, and blanks before a line
+  break are dropped before they count toward the cut. When the model summary and the list together would pass
+  60,000 characters (`BODY_BUDGET`, under GitHub's 65,536-character review body), the note is the count alone.
+  The escaped path is cut to its last 200 characters (the file name is at the end), so the note has a size bound.
+  A backslash or control character in the model's path is written out as an escape, and the place is a code span whose fence is
+  longer than any backtick run in it. They still open no thread and do not block. The locked REVIEW output contract
+  (now its own class, `ReviewContract`) gains one sentence: a new flaw (one no prior finding tracks) in more than one place is reported once per
+  place, and each message names the pattern and up to three of the other places (a bound, so a flaw in many
+  files does not grow the answer with the square of their number). Each place stays a structured finding, so the scope
+  bound, preferences, reconciliation, the agent merge and the review-eval scorer see every place. The agent contract
+  is built from it, so it carries the sentence too; the prompt baselines and the review-eval prompt files are
+  updated with it.
+
+  The verify call now takes the most severe findings first (BLOCKER, then MAJOR, then MINOR, review order within
+  each), so many MINOR findings, one per place of a repeated flaw, never use up its 20 slots before a BLOCKER.
+
+  Upgrading: nothing to do. Every review prompt grows by one sentence. A re-review summary with dropped findings
+  grows by up to 11 lines.
