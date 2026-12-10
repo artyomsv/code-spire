@@ -13,11 +13,17 @@ public record ChecksWait(String reviewId, UUID repositoryId, String head, int ro
                          Instant waitingSince, Stage stage, String failedChecks) {
 
     /**
-     * Where the run is: ADMITTED until its review header is set up, then WAITING; its claimed stages are the recoverable intent of an outcome not yet complete; STARTED, SKIPPED
-     * and TIMED_OUT are terminal and stay as the admission record later writes fence on.
+     * Where the run is: ADMITTED until its review header is set up, then WAITING; its claimed stages (STARTING,
+     * STARTING_UNFINISHED, SKIPPING, REVIVING) are the recoverable intent of an outcome not yet complete. STARTED,
+     * TIMED_OUT and REVIVED are terminal and stay as the admission record later writes fence on. SKIPPED is final for
+     * its round's checks wait, but a green read of its head may claim it REVIVING (ChecksRecheckStore).
      */
     public enum Stage {
-        ADMITTED, WAITING, STARTING, STARTING_UNFINISHED, SKIPPING, STARTED, SKIPPED, TIMED_OUT;
+        ADMITTED, WAITING, STARTING, STARTING_UNFINISHED, SKIPPING, STARTED, SKIPPED, TIMED_OUT,
+        /** A skipped run whose checks read green, claimed for revival: the recoverable intent (SkippedRunRevival). */
+        REVIVING,
+        /** A revival that started its round at once ("Immediately"); a waiting round replaces the row instead. */
+        REVIVED;
 
         /** The stored form ({@code review_checks_wait.state}). */
         public String stored() {

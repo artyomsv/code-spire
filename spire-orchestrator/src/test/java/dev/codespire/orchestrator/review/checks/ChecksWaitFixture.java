@@ -8,6 +8,7 @@ import dev.codespire.contract.lifecycle.ReviewLifecycle;
 import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.orchestrator.TestRepositoryProjection;
+import dev.codespire.orchestrator.factory.FixTargets;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.pipeline.CommandsEmitter;
 import dev.codespire.orchestrator.provider.WorkerCredentials;
@@ -39,6 +40,7 @@ abstract class ChecksWaitFixture extends ChecksWaitFakes {
     static final String NEXT_HEAD = "b".repeat(40);
 
     final InMemoryChecksWaits waits = new InMemoryChecksWaits();
+    final InMemoryChecksRechecks rechecks = new InMemoryChecksRechecks(waits);
 
     {
         waits.currentRound = () -> this.state.round();
@@ -52,6 +54,10 @@ abstract class ChecksWaitFixture extends ChecksWaitFakes {
     ChecksVerdict verdict = ChecksVerdict.PENDING;
     /** The repository's "Verdict labels" (V120), which a red skip reads. */
     boolean verdictLabels;
+    /** The pull request's state on the review row, which a revival reads. */
+    String prState = "OPEN";
+    /** Whether the review has a usable reviewer account, which a revival packs its credential from. */
+    boolean hasReviewerAccount = true;
     /** Runs once inside the next read, before it answers. */
     Runnable duringRead;
     /** Runs once inside the next send, before it is acknowledged; it may throw, as a lost broker ack would. */
@@ -116,12 +122,40 @@ abstract class ChecksWaitFixture extends ChecksWaitFakes {
                 readFailures.add(failure);
             }
         };
+        resolver.revival = revival();
+        resolver.rechecks = rechecks;
         return resolver;
+    }
+
+    SkippedRunRevival revival() {
+        SkippedRunRevival revival = new SkippedRunRevival();
+        revival.projection = projection();
+        revival.lifecycle = lifecycle();
+        revival.rounds = roundLock();
+        revival.gate = gate();
+        revival.credentials = new WorkerCredentials() {
+            @Override
+            public Optional<String> packForReview(String reviewId) {
+                return hasReviewerAccount ? Optional.of("TEST-packed-at-revival") : Optional.empty();
+            }
+        };
+        // The real one opens a database; a revival reads only the pull request's state.
+        revival.targets = new FixTargets() {
+            @Override
+            public Optional<PushTarget> forReview(String reviewId) {
+                return Optional.of(new PushTarget("github", REPO.workspace(), REPO.slug(), 7L, "TEST-feature",
+                        "TEST-main", HEAD, prState, true));
+            }
+        };
+        revival.rechecks = rechecks;
+        wireRevivalGates(revival);
+        return revival;
     }
 
     ChecksWaitSweep sweep() {
         ChecksWaitSweep sweep = new ChecksWaitSweep();
         sweep.waits = waits;
+        sweep.rechecks = rechecks;
         sweep.resolver = resolver();
         return sweep;
     }
@@ -198,7 +232,7 @@ abstract class ChecksWaitFixture extends ChecksWaitFakes {
             }
 
             @Override
-            public Requested request(String reviewId, RecordCommand.RequestReview command) {
+            public Requested request(String reviewId, RecordCommand.RunRequest command) {
                 return new Requested(handle(reviewId, command), state);
             }
 

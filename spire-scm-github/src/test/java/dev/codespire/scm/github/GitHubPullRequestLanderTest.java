@@ -83,7 +83,7 @@ class GitHubPullRequestLanderTest {
     }
 
     private void runs(int page, ArrayNode rows) {
-        api.stubFor(get(urlEqualTo(REPO + "/commits/" + head + "/check-runs?per_page=100&page=" + page))
+        api.stubFor(get(urlEqualTo(REPO + "/commits/" + head + "/check-runs?filter=latest&per_page=100&page=" + page))
                 .willReturn(okJson("{\"total_count\":" + rows.size() + ",\"check_runs\":" + rows + "}")));
     }
 
@@ -172,8 +172,8 @@ class GitHubPullRequestLanderTest {
         LandState state = lander.read(repo, 42);
         assertEquals(Checks.FAILED, state.checks().state());
         assertEquals(101, state.checks().total());
-        api.verify(getRequestedFor(urlEqualTo(REPO + "/commits/" + head + "/check-runs?per_page=100&page=1")));
-        api.verify(getRequestedFor(urlEqualTo(REPO + "/commits/" + head + "/check-runs?per_page=100&page=2")));
+        api.verify(getRequestedFor(urlEqualTo(REPO + "/commits/" + head + "/check-runs?filter=latest&per_page=100&page=1")));
+        api.verify(getRequestedFor(urlEqualTo(REPO + "/commits/" + head + "/check-runs?filter=latest&per_page=100&page=2")));
     }
 
     @Test

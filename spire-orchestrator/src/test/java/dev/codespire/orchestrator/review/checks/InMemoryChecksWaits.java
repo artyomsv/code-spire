@@ -20,7 +20,8 @@ class InMemoryChecksWaits extends ChecksWaitStore {
 
     private static final Set<Stage> DUE = Set.of(Stage.WAITING, Stage.STARTING, Stage.STARTING_UNFINISHED, Stage.SKIPPING);
     private static final Set<Stage> WAITING = Set.of(Stage.ADMITTED, Stage.WAITING);
-    private final Map<String, ChecksWait> rows = new LinkedHashMap<>();
+    /** One row per review; package-private so the recheck store in memory (InMemoryChecksRechecks) shares it. */
+    final Map<String, ChecksWait> rows = new LinkedHashMap<>();
     /** The review's current round, as the aggregate counts it; the real store reads event_log in the same statement. */
     java.util.function.IntSupplier currentRound = () -> Integer.MIN_VALUE;
     /** Fails the next registration once, as a lost database would after the aggregate accepted the run. */

@@ -14,8 +14,9 @@ export const START_REVIEW_LABEL: Record<StartReview, string> = {
 /** The info control's explanation (spire-ui/docs/WIDGETS.md: explanations sit on the info control, not under it). */
 export const START_REVIEW_HINT = 'When a review of a new commit starts. After checks finish: a red build gets no review '
   + 'and no charge, shown as "Skipped: checks failed", and with Verdict labels on it sets review: ci-failed while '
-  + 'the commit is still the head. Re-running CI to green does not start one: push a new commit '
-  + 'or use Re-run. Checks still pending after 60 minutes start a review that never approves.';
+  + 'the commit is still the head. If a re-run of the failed checks passes on the same commit, the review '
+  + 'starts again by itself (read every 15 minutes for 24 hours, or at once on the check\'s webhook). '
+  + 'Checks still pending after 60 minutes start a review that never approves.';
 
 const CHOICES: StartReview[] = ['IMMEDIATELY', 'AFTER_CHECKS'];
 

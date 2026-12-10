@@ -511,7 +511,8 @@ Every event (integration or domain) is wrapped:
 |---|---|
 | `RequestReview{commit,trigger,force}` | new commit → `ReviewRequested`; if newer run active → also `ReviewSuperseded`; `force=true` bypasses the reviewed-commit idempotency (FR-12) |
 | `CancelReview{reason}` | REVIEWING → `ReviewCancelled` (from `PullRequestClosed` or an operator action) |
-| `SkipReview{commit,round,reason}` | commit==current AND round==the current round → `ReviewCancelled{reason}` (review waits for CI: the head's checks failed; reason `CHECKS_FAILED`, projected as `skipped`; a skip for a replaced head → no-op) |
+| `SkipReview{commit,round,reason}` | commit==current AND round==the current round → `ReviewCancelled{reason}` (review waits for CI: the head's checks failed; reason `CHECKS_FAILED`, projected as `skipped`; a skip for a replaced head → no-op). A skipped head whose checks later read green is reviewed again by `ReviveReview` (below; ADR-047, amended 2026-12-10) |
+| `ReviveReview{commit,round,reason}` | status==CANCELLED AND the reason the run ended with == reason (`CHECKS_FAILED`) AND commit==current AND round==the current round → `ReviewRequested{commit,"checks-passed"}`; anything else (an operator's stop, a close, a newer commit or round, a revival already made) → no-op. The state folds the reason of the `ReviewCancelled` that ended the current run (`cancelReason`), cleared by the next `ReviewRequested`, and the trigger of the `ReviewRequested` that started it (`runTrigger`) |
 | `RecordReviewOutcome{commit,findingsCount,summaryDigest}` | commit==current → `ReviewOutcomeRecorded` (aggregate keeps only a digest, not the findings) |
 | `RecordCommentsPosted{commit,summaryCommentId,count}` | commit==current → `ReviewCompleted` |
 | `RecordFailure{commit,phase,retryable}` | commit==current AND !retryable → `ReviewFailedTerminally` (stale failure from a superseded run → no-op) |
@@ -553,6 +554,7 @@ raisedFindingComments: Set<commentId>  // idempotency for /finding, same shape a
 | `REVIEWING` | `CancelReview{reason}` | — | `ReviewCancelled{reason}` | CANCELLED |
 | `IDLE/COMPLETED/FAILED/CANCELLED` | `CancelReview` | — | `[]` (nothing in flight — no-op) | — |
 | `REVIEWING` | `SkipReview{c,r,reason}` | **`c == currentCommit` and `r == round`** (`round` counts the `ReviewRequested` folded; a skip decided for a run a newer commit or a re-run of the same head replaced → no-op) | `ReviewCancelled{reason}` | CANCELLED (a redelivered event for `c` stays a no-op; a new commit requests afresh) |
+| `CANCELLED` | `ReviveReview{c,r,reason}` | **ended by `ReviewCancelled{reason}`, `c == currentCommit` and `r == round`** (a stop, a close, a newer commit or round → no-op) | `ReviewRequested{c,"checks-passed"}` | REVIEWING, round r+1, cancel reason cleared |
 | any | `OpenThread` / `RecordFollowUp` | — | `ThreadOpened` / `FollowUpRecorded` | threads updated |
 | any | `RaiseConversationFinding{threadRef,path,line,severity,message,triggeringCommentId}` | `triggeringCommentId ∉ raisedFindingComments` | `ConversationFindingRaised` (redelivered comment id → `[]`, idempotent no-op) | +raisedFindingComments |
 

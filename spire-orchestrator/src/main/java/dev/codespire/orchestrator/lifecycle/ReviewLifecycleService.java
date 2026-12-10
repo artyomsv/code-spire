@@ -60,7 +60,7 @@ public class ReviewLifecycleService {
     }
 
     /** Handles a run request like {@link #handle}, answering the state it left as well. */
-    public Requested request(String reviewId, RecordCommand.RequestReview command) {
+    public Requested request(String reviewId, RecordCommand.RunRequest command) {
         try {
             return requestOnce(reviewId, command);
         } catch (EventStore.ConcurrencyException conflict) {

@@ -809,6 +809,28 @@ head right before writing, writing nothing when it is no longer the skipped comm
 `REVIEW_LABEL_FAILED`. The window accepted: a dashboard Re-run on the same commit while a ci-failed write is in
 flight can land the label after the new verdict label (docs/UNVERIFIED.md).
 
+**Amended 2026-12-10 — a green re-run of a skipped head reviews it
+([the CI wait design](superpowers/specs/2026-11-24-review-waits-for-ci-design.md), item 6).** "Re-running CI to green
+on the same commit starts nothing" is withdrawn: it left a review skipped for good after one flaky job (spired.dev,
+PR 530, a CodeQL job that lost the Gradle plugin portal and passed on its re-run), and the only way out was a person's
+dashboard Re-run. A skipped run is now read again by the `check_suite`/`status` webhook of its head and by the sweep
+(every 15 minutes, for 24 hours after its wait began). A green read of an open pull request (the forge's state in the same
+read) claims the skipped row `reviving` (V135), a recoverable intent the sweep finishes after a crash, and under the
+review's round lock submits the command `ReviveReview{commit,round,CHECKS_FAILED}`. The aggregate appends
+`ReviewRequested` with trigger `checks-passed` only while the run that ended last is that very skip (its
+`ReviewCancelled` reason is folded as `cancelReason`, and the starting trigger as `runTrigger`), so an operator's Stop, a
+close, a push or a Re-run admitted first is never revived or superseded. Under the same lock it checks every gate an
+automatic review passes: not archived (archive takes the lock too), not Observe mode, the pull request open on the
+review row, its stored author admitted by the selected reviewer's allowlist or the factory account. It clears only
+the worker's claims slotted by that head (conversation receipts and the `review: ci-failed` receipt stay). The new
+round follows the repository's Start review setting, fixed on the claim before the append (`revival_waits`): "After
+checks finish" waits for its checks, "Immediately" starts at once, sent under the lock only while that round is current.
+Recovery after a crash uses that fixed mode and takes only a round whose trigger is `checks-passed`. A verdict label
+replaces `review: ci-failed` if the new round sets one; a Comment assessment sets none, and the old label stays. A late skip event writes `skipped` only over its own
+round's header (`SkippedStatus`). Rejected: keeping a red wait open (the 60-minute timeout would start a
+review on a red build), Spire re-running failed jobs itself (needs `actions:write` on the customer's CI, and a network
+fault inside a job concludes `failure` like a code fault), and CI retries alone (fixes one repository only).
+
 
 **Amended 2026-12-10 — only Major and above block from the round threshold (PR #531, V134;
 [the round-aware re-review design](superpowers/specs/2026-12-10-round-aware-rereview-design.md)).** A repository's "Only

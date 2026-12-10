@@ -5,6 +5,7 @@ import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.review.checks.ChecksWaitStatus;
 import dev.codespire.orchestrator.review.checks.ChecksWaitStore;
+import dev.codespire.orchestrator.review.checks.SkippedStatus;
 import dev.codespire.orchestrator.view.TimelineBroadcaster;
 import io.smallrye.reactive.messaging.annotations.Blocking;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -29,6 +30,10 @@ public class DomainEventSink {
     /** Review waits for CI: a superseded head whose successor waits for checks keeps "Waiting for checks". */
     @Inject
     ChecksWaitStore checksWaits;
+
+    /** A skip's status, fenced to the run it ended: a revived round may already hold the header. */
+    @Inject
+    SkippedStatus skippedStatus;
 
     @Incoming("events-in")
     @Blocking
@@ -60,8 +65,10 @@ public class DomainEventSink {
             // read-model refinement of it that must not be coarsened back (see projectTerminalFailure).
             case DomainEvent.ReviewFailedTerminally ignored -> projection.projectTerminalFailure(reviewId);
             // A skip for failed checks (review waits for CI) ends the run through the same event as a close.
-            case DomainEvent.ReviewCancelled e -> projection.updateStatus(reviewId,
-                    ChecksWaitStatus.CHECKS_FAILED.equals(e.reason()) ? ChecksWaitStatus.SKIPPED : "cancelled");
+            case DomainEvent.ReviewCancelled e -> {
+                if (ChecksWaitStatus.CHECKS_FAILED.equals(e.reason())) skippedStatus.project(reviewId, envelope.sequence());
+                else projection.updateStatus(reviewId, "cancelled");
+            }
             // The new head's run starts in the same step; when it waits for checks, that is what the review shows.
             case DomainEvent.ReviewSuperseded ignored -> {
                 if (!checksWaits.isWaiting(reviewId)) projection.updateStatus(reviewId, "superseded");

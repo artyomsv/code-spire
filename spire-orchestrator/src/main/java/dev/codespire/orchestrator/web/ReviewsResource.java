@@ -58,6 +58,8 @@ public class ReviewsResource {
     @Inject
     ReviewRerunService rerunService;
 
+    @Inject ReviewArchive archive; // under the round lock, as a revival of a skipped run checks the archive
+
     @Inject
     ReviewStopService stopService;
 
@@ -279,13 +281,12 @@ public class ReviewsResource {
     public Response archive(@PathParam("workspace") String workspace,
                             @PathParam("slug") String slug,
                             @PathParam("pr") long pr) {
-        return switch (projection.archiveReview(workspace, slug, pr)) {
+        return switch (archive.archive(workspace, slug, pr)) {
             case ARCHIVED -> Response.noContent().build();
             case ALREADY_ARCHIVED -> throw conflict("This review is already archived.");
             case STILL_RUNNING -> throw conflict("This review is still running. "
                     + "Wait for it to finish, or cancel it, then archive.");
-            case NOT_FOUND -> throw new NotFoundException(
-                    "No review for " + workspace + "/" + slug + "#" + pr);
+            case NOT_FOUND -> throw new NotFoundException("No review for " + workspace + "/" + slug + "#" + pr);
         };
     }
 
@@ -309,7 +310,6 @@ public class ReviewsResource {
      * entity, so the sentence explaining what to do never reaches the client. Build the response.
      */
     private static ClientErrorException conflict(String message) {
-        return new ClientErrorException(
-                Response.status(Response.Status.CONFLICT).entity(message).build());
+        return new ClientErrorException(Response.status(Response.Status.CONFLICT).entity(message).build());
     }
 }

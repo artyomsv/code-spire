@@ -146,13 +146,15 @@ public class ChecksWaitStore {
         }) == 1;
     }
 
-    /** Completes a claimed outcome in its terminal stage, which stays as the run's admission record. */
+    /** Completes a claimed outcome; a skip is read again {@link ChecksWaitDecision#RECHECK} later. */
     public void finish(ChecksWait claimed) {
-        update("UPDATE review_checks_wait SET state = ?" + ROUND + " AND state = ?", statement -> {
+        update("UPDATE review_checks_wait SET state = ?, next_read_at = now() + make_interval(secs => ?)" + ROUND
+                + " AND state = ?", statement -> {
             statement.setString(1, terminal(claimed.stage()).stored());
-            statement.setString(2, claimed.reviewId());
-            statement.setInt(3, claimed.round());
-            statement.setString(4, claimed.stage().stored());
+            statement.setDouble(2, ChecksWaitDecision.RECHECK.toSeconds());
+            statement.setString(3, claimed.reviewId());
+            statement.setInt(4, claimed.round());
+            statement.setString(5, claimed.stage().stored());
         });
     }
 

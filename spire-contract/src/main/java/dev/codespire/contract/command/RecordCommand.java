@@ -9,8 +9,24 @@ import dev.codespire.contract.scm.ThreadRef;
  */
 public sealed interface RecordCommand {
 
+    /** A command that may start a run on {@code commit}: what review admission (ReviewStartGate) accepts. */
+    sealed interface RunRequest extends RecordCommand {
+        String commit();
+    }
+
     /** force=true bypasses the reviewed-commit idempotency (FR-12, "/review"). */
-    record RequestReview(String commit, String trigger, boolean force) implements RecordCommand {
+    record RequestReview(String commit, String trigger, boolean force) implements RunRequest {
+    }
+
+    /**
+     * Review waits for CI: the checks on {@code commit} that skipped run {@code round} passed on a re-run, so the head is
+     * reviewed again. Accepted only while the run that ended last is that very run, ended by a cancel with
+     * {@code reason} ({@code CHECKS_FAILED}): an operator's stop, a close, a newer commit or a newer round is never
+     * revived, and the condition is evaluated on the history the append is made on.
+     */
+    record ReviveReview(String commit, int round, String reason) implements RunRequest {
+        /** The {@code ReviewRequested} trigger a revival appends. */
+        public static final String TRIGGER = "checks-passed";
     }
 
     /** Only PR-close/operator actions emit this — NEVER supersede (ADR-013). */
