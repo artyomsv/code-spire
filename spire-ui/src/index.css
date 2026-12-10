@@ -203,6 +203,8 @@
     /* Wrap: a sentence-length hint used to render as one nowrap line that ran off the viewport. Short
        labels are unaffected — the bubble only grows to what it needs, up to this cap. */
     max-width: min(340px, calc(100vw - 24px)); white-space: normal; text-align: left;
+    /* A long handle has no space to wrap at; break it rather than run past the bubble. */
+    overflow-wrap: anywhere;
     animation: tt-in 0.12s ease;
   }
   .tooltip::before {
@@ -2220,7 +2222,9 @@
   .db-linkbtn:hover { text-decoration: underline; }
   /* A div inside the cell: a td set to flex stops being a table cell, and its row no longer lines up. */
   .db-token-cell { display: flex; align-items: center; gap: 8px; min-width: 96px; }
-  /* Half the shared table's 18 px side padding: five columns share a card that is a third of the row. */
+  /* Every count takes the same width, so every bar has the same track and the bars compare. */
+  .db-token-cell .mono { flex: none; width: 7ch; text-align: right; }
+  /* Reduce the shared 18 px side padding so the five columns fit in a narrower dashboard card. */
   .db-repo-table thead th, .db-repo-table tbody td { padding-left: 9px; padding-right: 9px; }
   .db-repo-table thead th:first-child, .db-repo-table tbody td:first-child { padding-left: 18px; }
   .db-repo-table thead th:last-child, .db-repo-table tbody td:last-child { padding-right: 18px; }

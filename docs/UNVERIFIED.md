@@ -56,11 +56,11 @@ Built, not live-proven. The Usage page became the dashboard at `/`; Reviews move
 - **The claim:** the charts read well on a phone and in dark mode. **Why nothing catches it:** no test renders CSS.
   **Evidence:** screenshots at 390 px wide, light and dark.
 - **The claim (PR #530):** the repository table's columns line up, and it scrolls sideways only when its columns are
-  wider than the card (a card a third of a 1280 px window may still scroll; 0.2.7 did at about 680 px), a long author
-  name stays on one line, and the token chart fills its card. **Why nothing catches it:** jsdom lays
-  nothing out; the tests check only the markup (the bar in a plain cell, the seat price in its own line, the name's
-  focusable tooltip) and `styles.contract.test.ts` the chart's flex rules. **Evidence:** screenshots of the dashboard
-  on a desktop and at 390 px, with a long repository name, a seat price and a long author name.
+  wider than the card (a narrow dashboard card may still scroll; 0.2.7 did at about 680 px), a long author name stays on
+  one line, and the token chart fills its card. **Why nothing catches it:** jsdom lays nothing out. The dashboard tests
+  check markup and focus; `styles.contract.test.ts` checks the CSS for price stacking, author truncation and chart
+  growth, and `Tooltip.test.tsx` the bubble's side and centre from a given size. **Evidence:** screenshots of the
+  dashboard on a desktop and at 390 px, with a long repository name, a seat price and a long author name.
 
 ## Seat limit detection and the Usage page (2026-12-02, PR #485, Part of #391)
 

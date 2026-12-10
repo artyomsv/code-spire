@@ -45,6 +45,22 @@ export function PaidWith({ credentials }: { credentials: CredentialUse[] }) {
   );
 }
 
+/** One author: the name cut to one line, its full text in a tooltip that focus opens as well as hover. */
+function AuthorRow({ author }: { author: AuthorUse }) {
+  return (
+    <tr>
+      <td className="db-author-cell"><span className="db-author">
+        <span className="db-avatar" aria-hidden="true">{author.author.slice(0, 1).toUpperCase()}</span>
+        <Tooltip label={author.author} className="db-author-tt">
+          <span className="db-author-name" tabIndex={0}>{author.author}</span>
+        </Tooltip>
+      </span></td>
+      <td className="mono">{author.pullRequests}</td>
+      <td className="mono">{(author.rounds / Math.max(1, author.pullRequests)).toFixed(1)}</td>
+    </tr>
+  );
+}
+
 /** The people whose pull requests were reviewed, by pull requests, with how many rounds each needed on average. */
 export function Authors({ authors }: { authors: AuthorUse[] }) {
   return (
@@ -58,19 +74,7 @@ export function Authors({ authors }: { authors: AuthorUse[] }) {
               <Tooltip label="Rounds per pull request"><abbr tabIndex={0}>Rnd/PR</abbr></Tooltip>
             </th></tr></thead>
           <tbody>
-            {authors.map(a => (
-              <tr key={a.key}>
-                <td className="db-author-cell"><span className="db-author">
-                  <span className="db-avatar" aria-hidden="true">{a.author.slice(0, 1).toUpperCase()}</span>
-                  {/* Cut to one line; the full name is a tooltip, which focus opens as well as hover. */}
-                  <Tooltip label={a.author} className="db-author-tt">
-                    <span className="db-author-name" tabIndex={0}>{a.author}</span>
-                  </Tooltip>
-                </span></td>
-                <td className="mono">{a.pullRequests}</td>
-                <td className="mono">{(a.rounds / Math.max(1, a.pullRequests)).toFixed(1)}</td>
-              </tr>
-            ))}
+            {authors.map(a => <AuthorRow key={a.key} author={a} />)}
           </tbody>
         </table>
       )}

@@ -152,11 +152,14 @@ it('keeps a long author name on one line and opens the full name and the short h
   const name = await screen.findByText(long);
   expect(name).toHaveClass('db-author-name');
   // Real focus: jsdom moves focus only to a focusable element, so a name without its tabindex fails here.
+  // In the Tab order (tabIndex 0; -1 would still take focus() but not Tab), and taking real focus.
+  expect(name.tabIndex).toBe(0);
   act(() => name.focus());
   expect(document.activeElement).toBe(name);
   expect(screen.getByRole('tooltip')).toHaveTextContent(long);
   act(() => name.blur());
   const heading = screen.getByText('Rnd/PR');
+  expect(heading.tabIndex).toBe(0);
   act(() => heading.focus());
   expect(document.activeElement).toBe(heading);
   expect(screen.getByRole('tooltip')).toHaveTextContent('Rounds per pull request');
