@@ -53,7 +53,7 @@ export interface SeverityCount {
 export interface FileFindings extends DashboardScope { path: string; blockerOrMajor: number; minor: number; infoOrNit: number }
 
 export interface PullRequestUse extends Money {
-  reviewId: string; prId: number; title: string | null; htmlUrl: string | null; status: string; verdict: string | null;
+  reviewId: string; prId: number; title: string | null; status: string; verdict: string | null;
   rounds: number; tokens: number; lastAt: string;
 }
 

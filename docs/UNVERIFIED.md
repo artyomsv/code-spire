@@ -51,7 +51,8 @@ Built, not live-proven. The Usage page became the dashboard at `/`; Reviews move
   request's author (`pull_request.user`). On GitLab the merge request events carry the actor (`user`), not the
   author (`object_attributes.author_id`), and the header takes the latest event's person: a push by someone else moves
   the request and its rounds to them. The Reviews list and Analytics read the same field. The fix needs the author as
-  its own field on the wire event, since the actor decides the allowlist; it is not in this change.
+  its own field on the wire event, since the actor decides the allowlist; it is not in this change. Until then the
+  ranking leaves GitLab out, and every review whose forge is unknown (`DashboardAuthorQueries`), and says so.
 - **The claim:** the charts read well on a phone and in dark mode. **Why nothing catches it:** no test renders CSS.
   **Evidence:** screenshots at 390 px wide, light and dark.
 

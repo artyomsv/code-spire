@@ -86,7 +86,8 @@ public class DashboardQueries {
     public record DayCount(String day, long rounds) {
     }
 
-    public record PullRequestUse(String reviewId, long prId, String title, String htmlUrl, String status,
+    /** No address: a stored one may hold credentials, and the page links to the review instead. */
+    public record PullRequestUse(String reviewId, long prId, String title, String status,
                                  String verdict, long rounds, long tokens, long apiMillicents, long listMillicents,
                                  long unpriced, long unlisted, Instant lastAt) {
     }
@@ -232,12 +233,12 @@ public class DashboardQueries {
                   FROM ch WHERE subject_kind = 'REVIEW' GROUP BY subject_id
                 """;
         String joined = """
-                SELECT p.*, s.title, s.html_url, s.status, s.posted_verdict FROM (%s) p
+                SELECT p.*, s.title, s.status, s.posted_verdict FROM (%s) p
                   JOIN review_status s ON s.review_id = p.review_id
                  ORDER BY p.last_at DESC LIMIT %d
                 """.formatted(sql, limit);
         return query(read, joined, rs -> new PullRequestUse(rs.getString("review_id"), rs.getLong("pr_id"),
-                rs.getString("title"), rs.getString("html_url"), rs.getString("status"),
+                rs.getString("title"), rs.getString("status"),
                 rs.getString("posted_verdict"), rs.getLong("rounds"), rs.getLong("tokens"), rs.getLong("api"),
                 rs.getLong("list"), rs.getLong("unpriced"), rs.getLong("unlisted"),
                 rs.getTimestamp("last_at").toInstant()));

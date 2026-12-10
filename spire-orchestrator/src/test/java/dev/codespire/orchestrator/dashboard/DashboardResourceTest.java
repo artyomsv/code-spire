@@ -222,9 +222,14 @@ class DashboardResourceTest {
         assertTrue(origins.contains("https://test-x.invalid") && origins.contains("https://test-y.invalid")
                 && origins.contains(null), String.valueOf(origins));
         assertFalse(all.prettify().contains("TEST-secret"), "credentials in an address never reach the response");
+        JsonPath unknown = given().queryParam("period", "7d").queryParam("provider", PROVIDER)
+                .queryParam("workspace", legacy).queryParam("slug", SLUG)
+                .get("/api/dashboard").then().statusCode(200).extract().jsonPath();
+        assertFalse(unknown.prettify().contains("TEST-secret"), "nor does the pull request table");
 
         JsonPath one = given().queryParam("period", "7d").queryParam("provider", PROVIDER)
-                .queryParam("workspace", legacy).queryParam("slug", SLUG).queryParam("origin", "https://test-x.invalid")
+                .queryParam("workspace", legacy).queryParam("slug", SLUG)
+                .queryParam("origin", "https://TEST-X.invalid:0443")
                 .get("/api/dashboard").then().statusCode(200).extract().jsonPath();
         assertEquals(2, one.getInt("totals.reviews"), "both spellings count; the other forges' reviews do not");
     }
@@ -385,9 +390,11 @@ class DashboardResourceTest {
     }
 
     private void review(int pr, String author) {
-        update("INSERT INTO review_status (review_id, workspace, slug, pr_id, author, provider_type, status, title)"
-                + " VALUES (?, ?, ?, ?, ?, ?, 'completed', 'TEST title')",
-                reviewId(pr), workspace, SLUG, (long) pr, author, PROVIDER);
+        // An address names the forge; without one an author could be another forge's person, and is not ranked.
+        update("INSERT INTO review_status (review_id, workspace, slug, pr_id, author, provider_type, status, title,"
+                + " html_url) VALUES (?, ?, ?, ?, ?, ?, 'completed', 'TEST title', ?)",
+                reviewId(pr), workspace, SLUG, (long) pr, author, PROVIDER,
+                "https://TEST-dash.invalid/" + workspace + "/" + SLUG + "/pull/" + pr);
     }
 
     private void finding(int pr, String path, String severity, String verdict) {

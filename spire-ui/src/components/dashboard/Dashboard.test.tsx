@@ -108,7 +108,7 @@ it('lists repositories for the whole deployment and pull requests for one', asyn
   expect(await screen.findByRole('heading', { name: 'Repositories' })).toBeInTheDocument();
   first.unmount();
   serveDashboard(view({ scope: REPO, pullRequests: [{ ...PRICED, reviewId: 'TEST-review', prId: 1, title: 'TEST-title',
-    htmlUrl: null, status: 'completed', verdict: 'APPROVE', rounds: 2, tokens: 1, lastAt: '1970-01-01T00:00:00Z' }] }));
+    status: 'completed', verdict: 'APPROVE', rounds: 2, tokens: 1, lastAt: '1970-01-01T00:00:00Z' }] }));
   show('/?repo=github:TEST-WS/TEST-REPO');
   expect(await screen.findByRole('heading', { name: 'Pull requests in TEST-WS/TEST-REPO' })).toBeInTheDocument();
   expect(screen.getByRole('link', { name: '#1' })).toHaveAttribute('href', '/r/TEST-WS/TEST-REPO/1');
@@ -129,7 +129,7 @@ it('shows a spend whose calls came back unpriced as unknown, never as $0', async
 it('links a pull request in a GitLab subgroup with each part encoded', async () => {
   const nested = { repositoryId: null, providerType: 'gitlab', workspace: 'TEST-group', slug: 'TEST-sub/TEST-app' };
   serveDashboard(view({ scope: nested, pullRequests: [{ ...PRICED, reviewId: 'TEST-review', prId: 1, title: null,
-    htmlUrl: null, status: 'completed', verdict: null, rounds: 1, tokens: 1, lastAt: '1970-01-01T00:00:00Z' }] }));
+    status: 'completed', verdict: null, rounds: 1, tokens: 1, lastAt: '1970-01-01T00:00:00Z' }] }));
   show('/?repo=gitlab:TEST-group/TEST-sub%252FTEST-app');
   expect(await screen.findByRole('link', { name: '#1' })).toHaveAttribute('href', '/r/TEST-group/TEST-sub%2FTEST-app/1');
   expect(dashboardApi.fetchDashboard).toHaveBeenCalledWith('30d', nested);

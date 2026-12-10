@@ -16,7 +16,12 @@ import java.util.Map;
  *
  * <p>One person is one forge, one origin and one stable author id: two self-hosted forges can each have an account 42.
  * A registered review has its registry's origin; an older one takes the origin of its pull request's address, as
- * {@code RepositoryHistoryBridge} derives it; a row from before author ids were recorded falls back to the name.
+ * {@code RepositoryHistoryBridge} derives it; a row from before author ids were recorded falls back to the name. A
+ * review whose origin is unknown is left out: its author id could be another forge's person.
+ *
+ * <p>GitLab is left out too. Its merge request events carry the person who acted, not the request's author, and the
+ * review header keeps the latest event's person (docs/UNVERIFIED.md, "The dashboard"); ranking it would credit a
+ * collaborator's push with someone else's request. GitHub and Bitbucket Cloud events carry the request's author.
  */
 @ApplicationScoped
 public class DashboardAuthorQueries {
@@ -25,15 +30,17 @@ public class DashboardAuthorQueries {
     public record AuthorUse(String key, String author, long pullRequests, long rounds) {
     }
 
-    /** Groups by everything the key is made of; Java derives the origin, merges and ranks. */
+    /** The forge whose review header does not name the request's author. */
+    static final String ACTOR_NOT_AUTHOR = "gitlab";
+
+    /** Groups by everything the key is made of; Java derives the origin, merges and ranks. Bound: the actor forge. */
     private static final String BY_AUTHOR = """
-            SELECT provider_type, forge_origin,
-                   substring(html_url FROM '^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]+') AS url_origin,
+            SELECT provider_type, forge_origin, %s AS url_origin,
                    COALESCE(NULLIF(author_id, ''), 'name:' || author) AS person,
                    MAX(author) AS author, COUNT(DISTINCT subject_id) AS prs, COUNT(DISTINCT round) AS rounds
-              FROM ch WHERE round IS NOT NULL AND author IS NOT NULL AND author <> ''
+              FROM ch WHERE round IS NOT NULL AND author IS NOT NULL AND author <> '' AND provider_type <> '%s'
              GROUP BY 1, 2, 3, 4
-            """;
+            """.formatted(DashboardScope.URL_ORIGIN.formatted("ch"), ACTOR_NOT_AUTHOR);
 
     private record Group(String providerType, String origin, String person, String author, long prs, long rounds) {
     }
@@ -43,7 +50,7 @@ public class DashboardAuthorQueries {
         List<Group> groups = DashboardQueries.query(read, sql, rs -> new Group(rs.getString("provider_type"),
                 origin(rs.getString("provider_type"), rs.getString("forge_origin"), rs.getString("url_origin")),
                 rs.getString("person"), rs.getString("author"), rs.getLong("prs"), rs.getLong("rounds")));
-        return merge(groups).values().stream()
+        return merge(groups.stream().filter(g -> g.origin() != null).toList()).values().stream()
                 .sorted(Comparator.comparingLong(AuthorUse::pullRequests).reversed().thenComparing(AuthorUse::author))
                 .limit(limit).toList();
     }
@@ -59,18 +66,18 @@ public class DashboardAuthorQueries {
         return people;
     }
 
-    /** The registry's origin, else the pull request address's; empty when neither is known. */
+    /** The registry's origin, else the pull request address's; null when neither is known. */
     static String origin(String providerType, String forgeOrigin, String urlOrigin) {
         if (forgeOrigin != null) {
             return forgeOrigin;
         }
         if (urlOrigin == null) {
-            return "";
+            return null;
         }
         try {
             return ProviderClients.repositoryForgeOrigin(providerType, urlOrigin);
         } catch (IllegalArgumentException unreadable) {
-            return "";
+            return null;
         }
     }
 }

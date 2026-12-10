@@ -59,6 +59,8 @@ public class DashboardResource {
     static final String UNKNOWN_PERIOD = "Unknown period; use one of 24h, 7d, 30d or 90d";
     static final String PARTIAL_SCOPE = "A repository needs provider, workspace and slug together";
     static final String BAD_REPOSITORY_ID = "The repository parameter must be a repository id (a UUID)";
+    static final String BAD_ORIGIN = "origin must be an http or https origin such as https://gitlab.example";
+
     static final String MIXED_SCOPE = "Name a repository by its id or by provider, workspace and slug, not both";
 
     private static final String DEFAULT_PERIOD = "30d";
@@ -214,8 +216,19 @@ public class DashboardResource {
         if (isBlank(params.provider()) || isBlank(params.workspace()) || isBlank(params.slug())) {
             throw badRequest(PARTIAL_SCOPE);
         }
-        return new DashboardScope(params.provider(), params.workspace(), params.slug(), null,
-                isBlank(params.origin()) ? null : params.origin());
+        return new DashboardScope(params.provider(), params.workspace(), params.slug(), null, origin(params.origin()));
+    }
+
+    /** The forge of an unregistered repository, spelled as the rows' origins are; none when not given. */
+    private static String origin(String value) {
+        if (isBlank(value)) {
+            return null;
+        }
+        String origin = DashboardScope.canonicalOrigin(value);
+        if (origin == null) {
+            throw badRequest(BAD_ORIGIN);
+        }
+        return origin;
     }
 
     private static String repositoryId(String value) {
