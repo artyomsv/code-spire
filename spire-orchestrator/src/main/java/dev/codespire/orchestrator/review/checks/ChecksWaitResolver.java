@@ -56,6 +56,9 @@ public class ChecksWaitResolver {
         for (ChecksWait wait : waits.waitingOn(repositoryId, event.headCommit())) {
             resolve(wait);
         }
+        for (ChecksWait skipped : waits.skippedOn(repositoryId, event.headCommit())) {
+            reconsider(skipped);
+        }
     }
 
     /** A row the sweep claimed: a wait to read, or a claimed outcome to finish. */
@@ -66,8 +69,7 @@ public class ChecksWaitResolver {
             // Fenced by the run's round under the round lock in dispatch: an earlier run's claim never starts a later one.
             case STARTING, STARTING_UNFINISHED -> outcomes.dispatch(wait);
             case SKIPPING -> outcomes.finishSkip(wait);
-            case SKIPPED -> reconsider(wait);
-            case STARTED, TIMED_OUT -> LOG.debugf("review %s: run %d on %s is done", wait.reviewId(), wait.round(),
+            case SKIPPED, STARTED, TIMED_OUT -> LOG.debugf("review %s: run %d on %s is done", wait.reviewId(), wait.round(),
                     wait.head());
         }
     }
@@ -92,8 +94,9 @@ public class ChecksWaitResolver {
      * aggregate is asked first, so a review that moved on (a new commit, a Re-run, a revival) costs no forge read.
      */
     public void reconsider(ChecksWait skipped) {
+        if (!revival.stillSkipped(skipped)) return;
         ChecksVerdict verdict = reader.read(skipped);
-        if (verdict.kind() == ChecksVerdict.Kind.UNREADABLE) {
+        if (verdict.kind() != ChecksVerdict.Kind.GREEN) {
             LOG.debugf("review %s: the skipped checks on %s are %s", skipped.reviewId(), skipped.head(), verdict.kind());
             return;
         }

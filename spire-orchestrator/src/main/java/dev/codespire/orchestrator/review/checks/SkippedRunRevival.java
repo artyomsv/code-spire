@@ -57,19 +57,14 @@ public class SkippedRunRevival {
 
     /** Whether the review still ends at this skip, read without the forge: what decides if a check read is worth it. */
     public boolean stillSkipped(ChecksWait skipped) {
-        return endsAt(lifecycle.currentState(skipped.reviewId()), skipped) && !projection.archived(skipped.reviewId());
+        return endsAt(lifecycle.currentState(skipped.reviewId()), skipped);
     }
 
     /** Starts a new round on the skipped head; false when the review moved on, closed, or has no reviewer account. */
     public boolean revive(ChecksWait skipped) {
         String reviewId = skipped.reviewId();
-        if (!pullRequestOpen(reviewId)) return false;
+        if (projection.archived(reviewId)) return false;
         Optional<String> credential = credentials.packForReview(reviewId);
-        if (credential.isEmpty()) {
-            LOG.warnf("review %s: the checks on %s passed, but no usable reviewer account can review it; select an"
-                    + " enabled Reviewer under Settings -> Repositories", reviewId, skipped.head());
-            return false;
-        }
         Optional<ReviewStartGate.AcceptedRun> run = rounds.holding(reviewId, () -> admitIfStillSkipped(skipped));
         if (run.isEmpty()) return false;
         ReviewIds.Parsed review = ReviewIds.parse(reviewId);
@@ -85,8 +80,8 @@ public class SkippedRunRevival {
     /** Under the round lock, so a dashboard Re-run or a new commit admitted first is never followed by a second round. */
     private Optional<ReviewStartGate.AcceptedRun> admitIfStillSkipped(ChecksWait skipped) {
         String reviewId = skipped.reviewId();
+        if (!endsAt(lifecycle.currentState(reviewId), skipped)) return Optional.empty();
         // The worker caches a result per (review, commit); an earlier round on this head would be replayed otherwise.
-        projection.clearWorkerIdempotency(reviewId);
         Optional<ReviewStartGate.AcceptedRun> run = gate.admitHolding(new ReviewStartGate.Admission(reviewId,
                 new RequestReview(skipped.head(), TRIGGER, true), skipped.untrusted()));
         run.ifPresent(accepted -> projection.markRerunStarted(reviewId, accepted.round(), NOTE));
@@ -95,8 +90,7 @@ public class SkippedRunRevival {
 
     /** The aggregate ended at this skip and nothing came after it. */
     static boolean endsAt(ReviewState state, ChecksWait skipped) {
-        return state.status() == ReviewState.Status.CANCELLED && skipped.head().equals(state.currentCommit())
-                && state.round() == skipped.round();
+        return state.status() == ReviewState.Status.CANCELLED && skipped.head().equals(state.currentCommit());
     }
 
     /** No row reads as open, as the dashboard Re-run reads it. */
