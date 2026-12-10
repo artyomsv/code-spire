@@ -56,6 +56,13 @@ class GitHubAncestryTest {
         assertEquals(Optional.of(false), source.isAncestor(repo, PRIOR, HEAD));
     }
 
+    /** Review of PR #531: a success with no merge base is not proof of divergence. */
+    @Test
+    void noMergeBaseIsUnknown() {
+        compareAnswers(200, "{\"status\":\"ahead\"}");
+        assertEquals(Optional.empty(), source.isAncestor(repo, PRIOR, HEAD));
+    }
+
     @Test
     void aCommitTheForgeNoLongerHasIsNotAnAncestor() {
         compareAnswers(404, "{\"message\":\"Not Found\"}");

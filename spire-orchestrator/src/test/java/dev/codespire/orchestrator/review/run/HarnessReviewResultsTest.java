@@ -69,6 +69,16 @@ class HarnessReviewResultsTest {
         assertTrue(fixture.outcomes.isEmpty(), fixture.outcomes.toString());
     }
 
+    /** Review of PR #531: the finish carries the review's round, so the worker filters it as the round requires. */
+    @Test
+    void theFinishCarriesTheReviewRound() {
+        fixture.reviewRound = new dev.codespire.contract.review.ReviewRound(4, 3);
+
+        fixture.results().accept(answer(ONE_FINDING, ROUND_ONE), ROUND_ONE);
+
+        assertEquals(fixture.reviewRound, onlyFinish().reviewRound());
+    }
+
     /** The tokens were bought, so an answer over the cap is still finished: with no text, as a degraded review. */
     @Test
     void anOverCapAnswerIsSentWithNoText() {

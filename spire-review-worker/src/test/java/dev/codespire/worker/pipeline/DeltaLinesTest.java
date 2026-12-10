@@ -48,6 +48,13 @@ class DeltaLinesTest {
                 Map.of("a.md", Set.of(3))));
     }
 
+    /** Review of PR #531: a pull request patch the forge left out has no lines, which says nothing changed nowhere. */
+    @Test
+    void anEmptyPullRequestFileKeepsTheCompare() {
+        assertEquals(Map.of("big.java", Set.of(7)), DeltaLines.intersect(Map.of("big.java", Set.of(7)),
+                Map.of("big.java", Set.of())));
+    }
+
     @Test
     void wholeFileOnOneSideTakesTheOther() {
         assertEquals(Map.of("a.bin", Set.of(5)), DeltaLines.intersect(Map.of("a.bin", DeltaLines.WHOLE_FILE),

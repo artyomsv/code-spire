@@ -44,8 +44,8 @@ final class NewFindingScope {
             case InterHeadDiff.Unreachable unreachable -> unbounded(result, unreachable.priorHead(), late);
             case InterHeadDiff.SameHead same -> keepOnly(result, Map.of(), "this head was reviewed before (`"
                     + shortSha(same.priorHead()) + "`)", round);
-            case InterHeadDiff.Changed changed -> keepOnly(result, changed.newLines(), "they are on lines not changed "
-                    + "since the previously reviewed head `" + shortSha(changed.priorHead()) + "`", round);
+            case InterHeadDiff.Changed changed -> keepOnly(result, changed.newLines(), "they are on lines this pull request "
+                    + "did not change since the previously reviewed head `" + shortSha(changed.priorHead()) + "`", round);
         };
     }
 

@@ -26,10 +26,12 @@ final class PullRequestLines {
         }
         try {
             Diff pullRequest = source.fetchDiff(repo, prId, commit);
-            return pullRequest == null || pullRequest.truncated() ? null : pullRequest.files();
-        } catch (RuntimeException e) {
+            boolean usable = pullRequest != null && !pullRequest.truncated()
+                    && Commits.matches(pullRequest.headCommit(), commit); // a snapshot of another head says nothing
+            return usable ? pullRequest.files() : null;
+        } catch (RuntimeException e) { // the class only: a forge's error body may quote a credential
             LOG.infof("The diff of pull request %d at %s is unavailable for the scope bound (%s): the delta is the "
-                    + "compare alone", prId, commit, e.getMessage());
+                    + "compare alone", prId, commit, e.getClass().getSimpleName());
             return null;
         }
     }

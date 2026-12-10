@@ -275,15 +275,7 @@ public class RepositoryRegistry {
     }
 
     /** "Only Major and above block from round" (V134); empty when the row is missing, never a default. */
-    public OptionalInt majorBlocksFromRound(UUID repositoryId) {
-        try (Connection connection = dataSource.getConnection(); PreparedStatement statement = connection.prepareStatement(
-                "SELECT major_blocks_from_round FROM repository WHERE id=?")) {
-            statement.setObject(1, repositoryId);
-            try (ResultSet rows = statement.executeQuery()) {
-                return rows.next() ? OptionalInt.of(rows.getInt(1)) : OptionalInt.empty();
-            }
-        } catch (SQLException failure) { throw database(failure); }
-    }
+    public OptionalInt majorBlocksFromRound(UUID repositoryId) { return MajorBlocksFromRound.read(dataSource, repositoryId); }
 
     private RepositoryView.Account account(ResultSet rows, String role) throws SQLException {
         UUID id = rows.getObject(role + "_id", UUID.class);

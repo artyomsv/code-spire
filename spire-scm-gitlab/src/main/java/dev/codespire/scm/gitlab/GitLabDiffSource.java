@@ -109,7 +109,8 @@ public class GitLabDiffSource implements DiffSource, IdentitySource {
         try {
             JsonNode base = client.getJson("/projects/" + encodedProject(repo) + "/repository/merge_base?refs%5B%5D="
                     + ancestor + "&refs%5B%5D=" + head);
-            return Optional.of(ancestor.equalsIgnoreCase(base.path("id").asText("")));
+            String id = base.path("id").asText("");
+            return id.isBlank() ? Optional.empty() : Optional.of(ancestor.equalsIgnoreCase(id));
         } catch (GitLabApiException e) {
             if (e.status() == 404 || e.status() == 400) {
                 return Optional.of(false);

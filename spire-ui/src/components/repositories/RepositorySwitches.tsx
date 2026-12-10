@@ -37,7 +37,7 @@ export default function RepositorySwitches({ fields, onChange }: Props) {
       </select></SettingField>
     <p className="prov-sub">Open findings at this level or higher make the review Request changes and hold a factory land. Info and nits never block.</p>
     <SettingField label="Only Major and above block from round" scope="repository"
-      hint="From this round a finding below Major is still posted but does not hold the pull request.">
+      hint="From this round an open Minor finding no longer holds the pull request. A Minor on a changed line is still posted; a new finding off the changed lines is posted only when it is a Blocker.">
       <select aria-label="Only Major and above block from round"
         value={fields.majorBlocksFromRound ?? DEFAULT_MAJOR_BLOCKS_FROM_ROUND}
         onChange={e => onChange({ majorBlocksFromRound: Number(e.target.value) })}>

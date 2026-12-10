@@ -47,6 +47,16 @@ sealed interface InterHeadDiff {
      * from the target branch are never part of the delta. Every other variant, and an unknown pull request diff
      * ({@code null}: it could not be read whole), is returned unchanged: the bound fails open.
      */
+    static InterHeadDiff withinPullRequest(InterHeadDiff diff, dev.codespire.contract.scm.Diff pullRequest, String head) {
+        boolean usable = pullRequest != null && !pullRequest.truncated() && Commits.matches(pullRequest.headCommit(), head);
+        return withinPullRequest(diff, usable ? pullRequest.files() : null);
+    }
+
+    /** The API path's delta: {@link #forReview} within the pull request's own diff, when that diff is of this head. */
+    static InterHeadDiff forReviewWithin(DiffSource source, GenerateReview command, dev.codespire.contract.scm.Diff diff) {
+        return withinPullRequest(forReview(source, command), diff, command.commit());
+    }
+
     static InterHeadDiff withinPullRequest(InterHeadDiff diff, List<FilePatch> pullRequestFiles) {
         if (diff instanceof Changed changed && pullRequestFiles != null) {
             return changed.within(DeltaLines.changedNewLines(pullRequestFiles));
@@ -97,7 +107,7 @@ sealed interface InterHeadDiff {
             return source.isAncestor(at.repo(), priorHead, at.commit()).map(ancestor -> !ancestor).orElse(false);
         } catch (RuntimeException e) {
             LOG.infof("ancestry of %s in %s unavailable (%s): comparing anyway", priorHead, at.commit(),
-                    e.getMessage());
+                    e.getClass().getSimpleName());
             return false;
         }
     }

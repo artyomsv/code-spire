@@ -130,8 +130,7 @@ public class ReviewWorker {
             }
             // A supplier: the inter-head diff is fetched only after the claim, so a redelivery never refetches it.
             claimThenReview(command, () -> new ReviewMaterial(pr, diff, context, client,
-                    InterHeadDiff.withinPullRequest(InterHeadDiff.forReview(diffSource, command),
-                            diff.truncated() ? null : diff.files())), reconciliation);
+                    InterHeadDiff.forReviewWithin(diffSource, command, diff)), reconciliation);
         } catch (RuntimeException e) {
             Throwable cause = WorkerFailures.unwrap(e);
             if (WorkerFailures.isCommitGone(cause)) {

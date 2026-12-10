@@ -113,6 +113,18 @@ class InterHeadDiffTest {
         assertEquals(java.util.Set.of(2), lines.newLines().get("src/A.java"));
     }
 
+    /** Review of PR #531: a pull request diff of another head cannot limit this head's delta, nor can a cut one. */
+    @Test
+    void aPullRequestDiffOfAnotherHeadOrCutIsNotUsed() {
+        InterHeadDiff changed = new InterHeadDiff.Changed(PRIOR, java.util.Map.of("src/A.java", java.util.Set.of(2)));
+        java.util.List<dev.codespire.contract.scm.FilePatch> none = java.util.List.of();
+
+        assertEquals(changed, InterHeadDiff.withinPullRequest(changed, new Diff(PRIOR, none, false), HEAD));
+        assertEquals(changed, InterHeadDiff.withinPullRequest(changed, new Diff(HEAD, none, true), HEAD));
+        assertEquals(new InterHeadDiff.Changed(PRIOR, java.util.Map.of()),
+                InterHeadDiff.withinPullRequest(changed, new Diff(HEAD, none, false), HEAD), "this head's diff is used");
+    }
+
     /** A force push or a rebase: the compare would read as a delta and is not one (spec §2). */
     @Test
     void aRewrittenHistoryIsUnreachable() {

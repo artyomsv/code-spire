@@ -47,6 +47,9 @@ import static dev.codespire.orchestrator.pipeline.HarnessSagaFakes.REVIEW_ID;
  */
 abstract class AgentResultsFixture {
 
+    /** The round the saga reports for the review; none unless a test sets it (round-aware re-review). */
+    dev.codespire.contract.review.ReviewRound round;
+
     static final Instant NOW = Instant.parse("1970-01-02T00:00:00Z");
 
     final InMemoryAgentFanOut fanOut = new InMemoryAgentFanOut();
@@ -159,7 +162,7 @@ abstract class AgentResultsFixture {
             // Round-aware re-review: the command's round is read through the saga; this fake has no readers, so none.
             @Override
             public dev.codespire.contract.review.ReviewRound reviewRoundOf(String reviewId) {
-                return null;
+                return round;
             }
 
             @Override

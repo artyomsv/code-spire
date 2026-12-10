@@ -815,7 +815,7 @@ flight can land the label after the new verdict label (docs/UNVERIFIED.md).
 Major and above block from round" (0 = never, 2 to 6, default 3 for every repository) raises "Block approval at: Minor"
 to Major from that round of a pull request's review. The round is one more than the reviews already posted
 (`ReviewCompleted`). It applies to every open finding, whichever round raised it, and the verdict, the land gate and the
-review page use the same raised level; a Blocker or Major level is never changed. The posted summary says so first,
+review page use the same raised level; a Blocker or Major level is never changed. The posted summary says so first (after a CI notice, when there is one),
 and the timeline reason names the round and the repository's own level. An unreadable round keeps the repository's
 level.
 ---

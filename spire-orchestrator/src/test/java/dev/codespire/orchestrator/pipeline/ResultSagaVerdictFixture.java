@@ -230,7 +230,7 @@ class ResultSagaVerdictFixture {
             }
         };
         saga.runs = new dev.codespire.orchestrator.llm.ReviewRuns() {
-            // Round-aware re-review: the round read reaches this fake; none is known, so the review keeps today's rule.
+            // Round-aware re-review: the posted reviews this test sets; none by default, so today's rule.
             @Override
             public java.util.OptionalInt postedReviews(String reviewId) {
                 return posted;

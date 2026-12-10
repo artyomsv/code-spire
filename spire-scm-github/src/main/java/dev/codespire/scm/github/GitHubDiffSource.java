@@ -113,7 +113,8 @@ public class GitHubDiffSource implements DiffSource, IdentitySource {
         try {
             JsonNode compare = client.getJson("/repos/" + repo.full() + "/compare/" + ancestor + "..." + head
                     + "?per_page=1");
-            return Optional.of(ancestor.equalsIgnoreCase(compare.path("merge_base_commit").path("sha").asText("")));
+            String base = compare.path("merge_base_commit").path("sha").asText("");
+            return base.isBlank() ? Optional.empty() : Optional.of(ancestor.equalsIgnoreCase(base));
         } catch (GitHubApiException e) {
             if (e.isNotFound()) {
                 return Optional.of(false);

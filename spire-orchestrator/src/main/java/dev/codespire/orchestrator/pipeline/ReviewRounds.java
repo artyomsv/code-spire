@@ -18,6 +18,8 @@ import java.util.UUID;
  */
 public final class ReviewRounds {
 
+    private static final org.jboss.logging.Logger LOG = org.jboss.logging.Logger.getLogger(ReviewRounds.class);
+
     private final ReviewRuns runs;
     private final ReviewProjection projection;
     private final RepositoryRegistry repositories;
@@ -53,7 +55,14 @@ public final class ReviewRounds {
         if (posted.isEmpty()) {
             return Optional.empty();
         }
-        OptionalInt threshold = repositories.majorBlocksFromRound(repositoryId.orElseThrow());
+        OptionalInt threshold;
+        try {
+            threshold = repositories.majorBlocksFromRound(repositoryId.orElseThrow());
+        } catch (RuntimeException unreadable) { // the registry wraps its SQL failure; the round stays unknown
+            LOG.errorf("Could not read the round threshold of %s (%s) -- reviewing it without a round", reviewId,
+                    unreadable.getClass().getSimpleName());
+            return Optional.empty();
+        }
         if (threshold.isEmpty()) {
             return Optional.empty();
         }

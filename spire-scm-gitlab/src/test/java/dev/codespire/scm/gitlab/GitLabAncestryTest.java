@@ -12,7 +12,7 @@ import java.util.Optional;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
-import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /** Whether the last reviewed head is still in the branch's history (round-aware re-review, spec §2). */
@@ -39,7 +39,9 @@ class GitLabAncestryTest {
     }
 
     private void mergeBaseAnswers(int status, String body) {
-        wireMock.stubFor(get(urlPathEqualTo("/projects/ws%2Frepo/repository/merge_base"))
+        // The whole query: GitLab needs both refs, so a request without them must not match (review of PR #531).
+        wireMock.stubFor(get(urlEqualTo("/projects/ws%2Frepo/repository/merge_base?refs%5B%5D=" + PRIOR
+                + "&refs%5B%5D=" + HEAD))
                 .willReturn(aResponse().withStatus(status).withHeader("Content-Type", "application/json")
                         .withBody(body)));
     }
@@ -54,6 +56,13 @@ class GitLabAncestryTest {
     void anotherMergeBaseIsNotAnAncestor() {
         mergeBaseAnswers(200, "{\"id\":\"" + "3".repeat(40) + "\"}");
         assertEquals(Optional.of(false), source.isAncestor(repo, PRIOR, HEAD));
+    }
+
+    /** Review of PR #531: a success with no merge base is not proof of divergence. */
+    @Test
+    void noMergeBaseIsUnknown() {
+        mergeBaseAnswers(200, "{}");
+        assertEquals(Optional.empty(), source.isAncestor(repo, PRIOR, HEAD));
     }
 
     @Test

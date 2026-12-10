@@ -75,6 +75,30 @@ class ReviewRoundsTest {
         assertEquals(Optional.empty(), rounds(Optional.of(REPOSITORY), OptionalInt.of(3), OptionalInt.empty()).of(REVIEW));
     }
 
+    /** Review of PR #531: a threshold read that fails is no round, and never fails the review. */
+    @Test
+    void aFailedThresholdReadIsNoRound() {
+        ReviewProjection projection = new ReviewProjection() {
+            @Override
+            public Optional<UUID> repositoryIdOf(String reviewId) {
+                return Optional.of(REPOSITORY);
+            }
+        };
+        ReviewRuns runs = new ReviewRuns() {
+            @Override
+            public OptionalInt postedReviews(String reviewId) {
+                return OptionalInt.of(3);
+            }
+        };
+        RepositoryRegistry repositories = new RepositoryRegistry() {
+            @Override
+            public OptionalInt majorBlocksFromRound(UUID repositoryId) {
+                throw new IllegalStateException("TEST statement timeout");
+            }
+        };
+        assertEquals(Optional.empty(), new ReviewRounds(runs, projection, repositories).of(REVIEW));
+    }
+
     @Test
     void neverKeepsTheDeltaMode() {
         Optional<ReviewRound> round = rounds(Optional.of(REPOSITORY), OptionalInt.of(3), OptionalInt.of(0)).of(REVIEW);

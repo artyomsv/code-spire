@@ -126,6 +126,17 @@ class AgentResultsTest extends AgentResultsFixture {
         assertTrue(failures.isEmpty());
     }
 
+    /** Review of PR #531: the merge carries the review's round, so the worker filters it as the round requires. */
+    @Test
+    void theMergeCarriesTheReviewRound() {
+        round = new dev.codespire.contract.review.ReviewRound(4, 3);
+        results.planned(planned(List.of("security"), false));
+
+        results.answered(answer("security", 1));
+
+        assertEquals(round, merges().getFirst().reviewRound());
+    }
+
     /** Review of PR #502, M-1: no reason the orchestrator stores or sends carries text it does not know. */
     @Test
     void anUnknownReasonIsStoredAsItsCategory() {
