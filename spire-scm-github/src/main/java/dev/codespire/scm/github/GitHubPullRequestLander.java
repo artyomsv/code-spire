@@ -144,7 +144,7 @@ public final class GitHubPullRequestLander implements PullRequestLander {
         for (int page = 1; page <= CHECK_RUN_PAGES; page++) {
             // The latest attempt of each check only: a job that failed and passed on a re-run counts once, as passed.
             // GitHub's default is the same today; naming it keeps a changed default from reading an old failure.
-            JsonNode rows = client.getIdentityJson(commit + "/check-runs?filter=latest&per_page=" + PAGE_SIZE
+            JsonNode rows = client.getIdentityJson(commit + "/check-runs?per_page=" + PAGE_SIZE
                     + "&page=" + page).path("check_runs");
             if (!rows.isArray()) throw new IllegalStateException("Check runs could not be read for " + headSha);
             rows.forEach(runs::add);
