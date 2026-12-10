@@ -56,15 +56,19 @@ public record DashboardScope(String providerType, String workspace, String slug,
 
     /** The condition on a {@code review_status} alias, whose pull request address gives an unregistered origin. */
     String reviewCondition(String a) {
-        return condition(a, URL_ORIGIN.formatted(a));
+        return condition(a, URL_ORIGIN.formatted(a) + " IS NOT DISTINCT FROM CAST(? AS text)");
     }
 
-    /** The condition on a {@code factory_run} alias: no address, so an unregistered run's origin is null. */
+    /**
+     * The condition on a {@code factory_run} alias. A run has no address, so an unregistered run belongs to its
+     * coordinates on any forge; the origin is still bound, unused, so both conditions bind alike.
+     */
     String runCondition(String a) {
-        return condition(a, "CAST(NULL AS text)");
+        return condition(a, "(TRUE OR CAST(? AS text) IS NULL)");
     }
 
-    private String condition(String a, String originExpression) {
+    /** {@code originClause} binds the scope's origin once. */
+    private String condition(String a, String originClause) {
         if (all()) {
             return "";
         }
@@ -72,7 +76,7 @@ public record DashboardScope(String providerType, String workspace, String slug,
             return " AND " + a + ".repository_id = CAST(? AS uuid) ";
         }
         return " AND " + a + ".repository_id IS NULL AND " + a + ".provider_type = ? AND " + a + ".workspace = ?"
-                + " AND " + a + ".slug = ? AND " + originExpression + " IS NOT DISTINCT FROM CAST(? AS text) ";
+                + " AND " + a + ".slug = ? AND " + originClause + " ";
     }
 
     int bind(PreparedStatement ps, int start) throws SQLException {

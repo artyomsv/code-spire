@@ -40,6 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class DashboardResourceTest {
 
     private static final String PROVIDER = "github";
+    private static final String SEED_ORIGIN = "https://test-dash.invalid";
     private static final String SLUG = "app";
     private static final String MODEL = "TEST-DASH-MODEL";
     private static final long RATE = 1_000_000L;
@@ -321,9 +322,10 @@ class DashboardResourceTest {
         given().get("/api/dashboard").then().statusCode(401);
     }
 
+    /** The seeded repository: unregistered, its reviews' addresses on one forge, its run on none. */
     private JsonPath scoped(String period) {
         return given().queryParam("period", period).queryParam("provider", PROVIDER)
-                .queryParam("workspace", workspace).queryParam("slug", SLUG)
+                .queryParam("workspace", workspace).queryParam("slug", SLUG).queryParam("origin", SEED_ORIGIN)
                 .get("/api/dashboard").then().statusCode(200).extract().jsonPath();
     }
 
@@ -394,7 +396,7 @@ class DashboardResourceTest {
         update("INSERT INTO review_status (review_id, workspace, slug, pr_id, author, provider_type, status, title,"
                 + " html_url) VALUES (?, ?, ?, ?, ?, ?, 'completed', 'TEST title', ?)",
                 reviewId(pr), workspace, SLUG, (long) pr, author, PROVIDER,
-                "https://TEST-dash.invalid/" + workspace + "/" + SLUG + "/pull/" + pr);
+                SEED_ORIGIN + "/" + workspace + "/" + SLUG + "/pull/" + pr);
     }
 
     private void finding(int pr, String path, String severity, String verdict) {
