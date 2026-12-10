@@ -63,7 +63,7 @@ public class SkippedRunRevival {
     /** Starts a new round on the skipped head; false when the review moved on, closed, or has no reviewer account. */
     public boolean revive(ChecksWait skipped) {
         String reviewId = skipped.reviewId();
-        if (!pullRequestOpen(reviewId)) return false;
+        if (projection.archived(reviewId) || !pullRequestOpen(reviewId)) return false;
         Optional<String> credential = credentials.packForReview(reviewId);
         if (credential.isEmpty()) {
             LOG.warnf("review %s: the checks on %s passed, but no usable reviewer account can review it; select an"
@@ -85,6 +85,7 @@ public class SkippedRunRevival {
     /** Under the round lock, so a dashboard Re-run or a new commit admitted first is never followed by a second round. */
     private Optional<ReviewStartGate.AcceptedRun> admitIfStillSkipped(ChecksWait skipped) {
         String reviewId = skipped.reviewId();
+        if (!endsAt(lifecycle.currentState(reviewId), skipped)) return Optional.empty();
         // The worker caches a result per (review, commit); an earlier round on this head would be replayed otherwise.
         projection.clearWorkerIdempotency(reviewId);
         Optional<ReviewStartGate.AcceptedRun> run = gate.admitHolding(new ReviewStartGate.Admission(reviewId,
