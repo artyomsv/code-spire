@@ -27,6 +27,8 @@ abstract class ChecksWaitFakes {
     boolean observeOnly;
     /** Whether the selected reviewer's allowlist admits the review's stored author now. */
     boolean authorAdmitted = true;
+    /** The revival headers written, as {@code head#round}. */
+    final List<String> headers = new ArrayList<>();
     /** The heads whose worker claims a revival cleared, in order. */
     final List<String> clearedClaims = new ArrayList<>();
 
@@ -64,6 +66,14 @@ abstract class ChecksWaitFakes {
             @Override
             public boolean admitsStoredAuthor(String reviewId) {
                 return authorAdmitted;
+            }
+        };
+        revival.header = new RevivalHeader() {
+            @Override
+            public void start(String reviewId, String head, int round) {
+                statuses.add("reviewing");
+                notes.add(SkippedRunRevival.NOTE);
+                headers.add(head + "#" + round);
             }
         };
         revival.claims = new RevivedHeadClaims() {
@@ -106,11 +116,6 @@ abstract class ChecksWaitFakes {
                 return archived;
             }
 
-            /** A revival's header write; the real one opens a database. */
-            @Override
-            public void markRerunStarted(String reviewId, int round) {
-                statuses.add("reviewing");
-            }
         };
     }
 }

@@ -74,6 +74,9 @@ public class SkippedRunRevival {
     @Inject
     RevivedHeadClaims claims;
 
+    @Inject
+    RevivalHeader header;
+
     /** Whether the review still ends at this skip, read without the forge: what decides if a check read is worth it. */
     public boolean stillSkipped(ChecksWait skipped) {
         return endsAt(lifecycle.currentState(skipped.reviewId()), skipped) && !projection.archived(skipped.reviewId());
@@ -133,7 +136,7 @@ public class SkippedRunRevival {
         claims.clear(reviewId, reviving.head());
         Optional<ReviewStartGate.AcceptedRun> run = gate.admitHolding(admission(reviving));
         if (run.isEmpty()) rechecks.restoreSkipped(reviving);
-        else markHeader(reviewId, run.orElseThrow().round());
+        else header.start(reviewId, reviving.head(), run.orElseThrow().round());
         return run;
     }
 
@@ -143,7 +146,7 @@ public class SkippedRunRevival {
      * that starts at once is sent its start, which the stale-run guard and the worker's claims keep from running twice.
      */
     private Optional<ReviewStartGate.AcceptedRun> recover(ChecksWait reviving, int round) {
-        markHeader(reviving.reviewId(), round);
+        header.start(reviving.reviewId(), reviving.head(), round);
         if (!gate.waitsForChecks(reviving.reviewId())) return Optional.of(new ReviewStartGate.AcceptedRun(round, false));
         gate.admitHolding(admission(reviving));
         LOG.infof("review %s: recovered the wait of round %d, revived on %s", reviving.reviewId(), round,
@@ -158,12 +161,6 @@ public class SkippedRunRevival {
         if (!pullRequestOpen(reviewId)) return Optional.of("the pull request is not open");
         if (!authors.admitsStoredAuthor(reviewId)) return Optional.of("its author is not in the reviewer's allowlist");
         return Optional.empty();
-    }
-
-    /** A fresh run token and round on the header (fenced to an earlier round), and why it runs again. */
-    private void markHeader(String reviewId, int round) {
-        projection.markRerunStarted(reviewId, round);
-        projection.setNote(reviewId, NOTE);
     }
 
     private static ReviewStartGate.Admission admission(ChecksWait reviving) {

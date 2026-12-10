@@ -29,6 +29,7 @@ class SkippedRunRevivalTest extends SkippedRunFixture {
         assertEquals(skip.round() + 1, round(), "a new round, through the aggregate");
         assertEquals(List.of(HEAD), clearedClaims, "the worker's claims on that head are cleared");
         assertTrue(notes.contains(SkippedRunRevival.NOTE), notes.toString());
+        assertEquals(List.of(HEAD + "#" + (skip.round() + 1)), headers, "the header names the revived head");
         ChecksWait next = waits.rowOf(REVIEW_ID);
         assertEquals(ChecksWait.Stage.WAITING, next.stage(), "the new round waits for its own checks");
         assertEquals(skip.round() + 1, next.round());

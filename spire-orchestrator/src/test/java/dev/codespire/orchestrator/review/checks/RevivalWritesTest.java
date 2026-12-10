@@ -33,6 +33,7 @@ class RevivalWritesTest {
 
     @Inject RevivedHeadClaims claims;
     @Inject SkippedStatus skippedStatus;
+    @Inject RevivalHeader header;
     @Inject DataSource dataSource;
 
     private final String workspace = "TEST-" + UUID.randomUUID();
@@ -87,6 +88,35 @@ class RevivalWritesTest {
         event(2, "ReviewCancelled");
         skippedStatus.project(reviewId, 2);
         assertEquals(ChecksWaitStatus.SKIPPED, status());
+    }
+
+    /**
+     * A redelivered event of an earlier head left that head on the header; the revived round writes its own head with
+     * its round, token and note, once: a second write for the same round changes nothing.
+     */
+    @Test
+    void aRevivedRoundsHeaderNamesItsHeadOnce() throws SQLException {
+        seedHeader(1, ChecksWaitStatus.SKIPPED);
+        execute("UPDATE review_status SET commit_sha = ?, run_token = 'TEST-token-1' WHERE review_id = ?", OTHER_HEAD,
+                reviewId);
+        header.start(reviewId, HEAD, 2);
+        assertEquals("reviewing|" + HEAD + "|2|true|" + SkippedRunRevival.NOTE, headerRow());
+        header.start(reviewId, OTHER_HEAD, 2);
+        assertEquals("reviewing|" + HEAD + "|2|true|" + SkippedRunRevival.NOTE, headerRow(), "once per round");
+    }
+
+    /** {@code status|commit|run_round|token replaced|note}. */
+    private String headerRow() throws SQLException {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
+                "SELECT status, commit_sha, run_round, run_token <> 'TEST-token-1', note FROM review_status"
+                        + " WHERE review_id = ?")) {
+            ps.setString(1, reviewId);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return rs.getString(1) + "|" + rs.getString(2) + "|" + rs.getInt(3) + "|" + rs.getBoolean(4) + "|"
+                        + rs.getString(5);
+            }
+        }
     }
 
     private void seedHeader(int runRound, String status) throws SQLException {
