@@ -340,6 +340,13 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   `/usage` shows caps (API keys only), spending and each seat's usage. The `x-codex-*` header names are recalled from
   codex-cli, not measured, and nothing is known live about a seat's 429 (docs/UNVERIFIED.md, "Seat limit detection").
 
+- **Round-aware re-review, slice 1** (PR #531, V134; built and proven in CI, not live-proven). Rounds are counted from a
+  pull request's posted reviews; "Only Major and above block from round" (default 3, Never) raises "Block approval at:
+  Minor" to Major from that round in the verdict, the land gate and the review page, and a late-round new finding off
+  the changed lines is listed unless it is a Blocker. The delta is the compare within the pull request's own lines; a
+  non-ancestor prior head is unreachable. The model still reads the whole change (slice 2). Design
+  docs/superpowers/specs/2026-12-10-round-aware-rereview-design.md; docs/UNVERIFIED.md, "Round-aware re-review, slice 1".
+
 - **The dashboard** (branch `feat/usage-dashboard`; built, not live-proven). The Usage page is now the dashboard at `/`, first in the
   rail; Reviews moved to `/reviews` and `/usage` redirects. `/api/dashboard` (`DashboardResource`) reads one period (24h, 7d, 30d,
   90d) for the deployment or one repository: reviews, rounds (agents of one run counted once), tokens by type, models, kinds,

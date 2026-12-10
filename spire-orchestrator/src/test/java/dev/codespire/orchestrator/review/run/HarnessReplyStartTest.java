@@ -163,7 +163,7 @@ class HarnessReplyStartTest {
             }
         };
         start.targets = targets();
-        start.runs = new ReviewRuns() {
+        start.runs = new dev.codespire.orchestrator.llm.NoRoundRuns() {
             @Override
             public int roundOrUnknown(String reviewId) {
                 return round;

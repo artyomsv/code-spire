@@ -26,6 +26,9 @@ export interface Repository {
   reviewerMayApprove: boolean;
   // Open findings at this level or higher make the review Request changes and hold a factory land (V115).
   blockApprovalAt: BlockApprovalAt;
+  // From this round of a pull request's review only Major and above block (V134); 0 is never. Absent from an older
+  // server, which means 3.
+  majorBlocksFromRound?: number;
   // Each posted review sets one `review: ` label from its decided verdict (V120). GitHub only; off by default.
   verdictLabels: boolean;
   // When a review of a new head starts (V121). GitHub only; absent from an older server, which means IMMEDIATELY.
@@ -66,6 +69,7 @@ export interface RepositoryInput {
   factoryAccountId: string | null;
   reviewerMayApprove: boolean;
   blockApprovalAt: BlockApprovalAt;
+  majorBlocksFromRound?: number;
   verdictLabels: boolean;
   startReview?: StartReview;
   reviewDepth?: ReviewDepth;

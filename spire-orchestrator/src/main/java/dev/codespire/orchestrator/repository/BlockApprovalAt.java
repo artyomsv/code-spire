@@ -26,6 +26,19 @@ public enum BlockApprovalAt {
     }
 
     /**
+     * This level from the repository's "Only Major and above block from round" (V134): {@code MINOR} becomes
+     * {@code MAJOR}; a level that already ignores Minor findings is unchanged.
+     */
+    public BlockApprovalAt raisedToMajor() {
+        return this == MINOR ? MAJOR : this;
+    }
+
+    /** The level that blocks in {@code round}: raised to Major when only Major and above block; null is no round. */
+    public BlockApprovalAt in(dev.codespire.contract.review.ReviewRound round) {
+        return round != null && round.majorBlocks() ? raisedToMajor() : this;
+    }
+
+    /**
      * The stored form of an input value; null means {@link #DEFAULT}, like an absent "reviewer may approve" means on.
      *
      * @throws IllegalArgumentException for any other value, so the resource answers 400 with the reason

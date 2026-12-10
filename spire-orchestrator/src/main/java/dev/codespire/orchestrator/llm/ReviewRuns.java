@@ -9,6 +9,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.OptionalInt;
 
 /**
  * Which run of a review is in flight — the discriminator {@link CallRefs#reviewSlot} folds into a
@@ -55,8 +56,31 @@ public class ReviewRuns {
     public static final String REQUEST_EVENT =
             dev.codespire.contract.event.DomainEvent.ReviewRequested.class.getSimpleName();
 
+    /** A posted review of the pull request, the event a review round counts (round-aware re-review, spec §1). */
+    public static final String COMPLETED_EVENT =
+            dev.codespire.contract.event.DomainEvent.ReviewCompleted.class.getSimpleName();
+
     @Inject
     DataSource dataSource;
+
+    /**
+     * How many reviews of this pull request were posted: its {@code ReviewCompleted} events, rows written before the
+     * round-aware re-review included. Every posted review counts, a degraded or partial one too (slice 1). Empty when
+     * it could not be read: a caller then keeps today's behaviour rather than guessing a round.
+     */
+    public OptionalInt postedReviews(String reviewId) {
+        String sql = "SELECT count(*) FROM event_log WHERE stream_id = ? AND event_type = ?";
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setString(1, reviewId);
+            ps.setString(2, COMPLETED_EVENT);
+            try (ResultSet rs = ps.executeQuery()) {
+                return OptionalInt.of(rs.next() ? rs.getInt(1) : 0);
+            }
+        } catch (SQLException e) {
+            LOG.errorf(e, "Could not count the posted reviews of %s -- reviewing it without a round", reviewId);
+            return OptionalInt.empty();
+        }
+    }
 
     /**
      * The current run's number, counting from {@link #FIRST_RUN}.

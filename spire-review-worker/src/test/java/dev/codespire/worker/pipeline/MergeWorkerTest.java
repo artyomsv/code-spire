@@ -69,7 +69,7 @@ class MergeWorkerTest {
         worker.scm = new WorkerScmClients() {
             @Override
             public Clients forCommand(ActionCommand command) {
-                return new Clients(noCompare(), new ReviewWorkerTest.RecordingSink());
+                return new Clients(source(), new ReviewWorkerTest.RecordingSink());
             }
         };
     }
@@ -242,7 +242,33 @@ class MergeWorkerTest {
                 AgentReviewWorker.aad(REVIEW_ID, COMMIT, key)));
     }
 
-    private static DiffSource noCompare() {
+    /** The compare from the prior head and the pull request's diff: nothing changed, unless a test says otherwise. */
+    private String compareText = "";
+
+    /** Review of PR #531: a late-round merge keeps a Major on the changed lines and lists one off them. */
+    @Test
+    void aLateRoundMergeListsAMajorOffTheChangedLines() throws Exception {
+        compareText = """
+                diff --git a/src/A.java b/src/A.java
+                --- a/src/A.java
+                +++ b/src/A.java
+                @@ -11,1 +11,2 @@
+                 eleven
+                +twelve
+                """;
+        store("security", finding(12, Severity.MAJOR, "TEST on the delta").withAgent("security"),
+                finding(40, Severity.MAJOR, "TEST off the delta").withAgent("security"));
+
+        worker.merge(new MergeFindings(REVIEW_ID, REPO, 7L, COMMIT, 1, List.of("security"), List.of(),
+                new dev.codespire.contract.review.PriorRun("1".repeat(40), null, List.of()), List.of(), "TEST-scm")
+                .withReviewRound(new dev.codespire.contract.review.ReviewRound(4, 3)));
+
+        ReviewResult merged = lastMerged().result();
+        assertEquals(List.of(12), merged.findings().stream().map(f -> f.range().startLine()).toList());
+        assertTrue(merged.summary().contains("`src/A.java:40` (Major)"), merged.summary());
+    }
+
+    private DiffSource source() {
         return new DiffSource() {
             @Override
             public ScmType type() {
@@ -261,12 +287,12 @@ class MergeWorkerTest {
 
             @Override
             public Diff fetchDiff(RepoRef repo, long prId, String commit) {
-                throw new UnsupportedOperationException("the merge reads no diff");
+                return new Diff(commit, dev.codespire.diff.UnifiedDiffParser.parse(compareText), false);
             }
 
             @Override
             public String fetchCompareDiff(RepoRef repo, String base, String head) {
-                return "";
+                return compareText;
             }
         };
     }

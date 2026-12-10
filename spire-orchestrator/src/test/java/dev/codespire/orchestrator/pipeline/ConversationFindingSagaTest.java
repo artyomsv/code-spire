@@ -599,7 +599,7 @@ class ConversationFindingSagaTest {
                     dev.codespire.orchestrator.readmodel.ConversationFinding finding) {
             }
         };
-        saga.runs = new dev.codespire.orchestrator.llm.ReviewRuns() {
+        saga.runs = new dev.codespire.orchestrator.llm.NoRoundRuns() {
             @Override
             public int roundOrUnknown(String reviewId) {
                 return FIRST_RUN;

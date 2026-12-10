@@ -64,6 +64,29 @@ class ResultSagaAgentsPackTest {
         assertEquals(ReviewDepth.THOROUGH, generate.agents().depth());
     }
 
+    /** The reviews already posted, as the runs fake reports them; unknown unless a test sets it. */
+    private java.util.OptionalInt posted = java.util.OptionalInt.empty();
+
+    /** Round-aware re-review: one review already posted makes this round 2, at the repository's threshold 3. */
+    @Test
+    void generateReviewCarriesTheReviewRound() {
+        posted = java.util.OptionalInt.of(1);
+
+        saga(2, 2).on(CONTEXT);
+
+        ActionCommand.GenerateReview generate = assertInstanceOf(ActionCommand.GenerateReview.class, emitted.getLast());
+        assertEquals(new dev.codespire.contract.review.ReviewRound(2, 3), generate.reviewRound());
+    }
+
+    /** An unreadable round sends none, and the worker keeps today's rule (Review Focus 3). */
+    @Test
+    void anUnreadableRoundSendsNone() {
+        saga(2, 2).on(CONTEXT);
+
+        ActionCommand.GenerateReview generate = assertInstanceOf(ActionCommand.GenerateReview.class, emitted.getLast());
+        assertEquals(null, generate.reviewRound());
+    }
+
     private ResultSaga saga(int run, int maxAgents) {
         ResultSaga saga = new ResultSaga();
         saga.harnessStart = new HarnessReviewStart() {
@@ -83,6 +106,12 @@ class ResultSagaAgentsPackTest {
         HarnessSagaFakes.wireCalls(saga);
         saga.maxAgents = SagaRepositoryFakes.maxAgents(maxAgents);
         saga.runs = new ReviewRuns() {
+            // Round-aware re-review: the posted reviews this test sets; none by default, so today's rule.
+            @Override
+            public java.util.OptionalInt postedReviews(String reviewId) {
+                return posted;
+            }
+
             @Override
             public int currentRun(String reviewId) {
                 return run;

@@ -30,7 +30,7 @@ class ReviewRunSupersedeListenerTest {
             @Override public void close(String reviewId) { throw new AssertionError("a supersede is not a close"); }
         };
         // The real one reads event_log; this answers the round the supersede at a position ended.
-        listener.rounds = new ReviewRuns() {
+        listener.rounds = new dev.codespire.orchestrator.llm.NoRoundRuns() {
             @Override public int roundSupersededAt(String reviewId, long sequence) { return sequence == 4 ? round : -1; }
             @Override public int currentRun(String reviewId) { throw new AssertionError("the round is read by position"); }
         };

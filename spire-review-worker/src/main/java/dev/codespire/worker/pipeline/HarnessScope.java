@@ -2,6 +2,7 @@ package dev.codespire.worker.pipeline;
 
 import dev.codespire.contract.command.ActionCommand.FinishHarnessReview;
 import dev.codespire.contract.command.ActionCommand.PrepareHarnessReview;
+import dev.codespire.contract.port.DiffSource;
 import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.worker.adapters.WorkerScmClients;
 import org.jboss.logging.Logger;
@@ -53,6 +54,10 @@ final class HarnessScope {
             return parsed;
         }
         ReconcileSteps.ReviewAt at = new ReconcileSteps.ReviewAt(command.repo(), command.prId(), command.commit());
-        return NewFindingScope.bound(parsed, InterHeadDiff.fetch(scm.forCommand(command).diff(), at, priorHead));
+        DiffSource source = scm.forCommand(command).diff();
+        InterHeadDiff diff = InterHeadDiff.fetch(source, at, priorHead);
+        return NewFindingScope.bound(parsed, InterHeadDiff.withinPullRequest(diff,
+                PullRequestLines.files(source, command.repo(), command.prId(), command.commit(), diff)),
+                command.reviewRound());
     }
 }

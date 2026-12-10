@@ -63,6 +63,9 @@ final class HarnessReviewWorkerFixture {
     String compareDiff = TOUCHES_A3;
     RuntimeException compareFailure;
     int compareFetches;
+    /** The pull request's own diff, read at finish to limit the delta (round-aware re-review, slice 1). */
+    String pullRequestDiff = TOUCHES_A3;
+    RuntimeException pullRequestDiffFailure;
     /** What the forge says of a thread reply's author: push access unless a test says otherwise (6b). */
     dev.codespire.contract.scm.RepositoryPermission.State replyAuthor =
             dev.codespire.contract.scm.RepositoryPermission.State.CAN_PUSH;
@@ -127,7 +130,11 @@ final class HarnessReviewWorkerFixture {
 
         @Override
         public Diff fetchDiff(RepoRef repo, long prId, String commit) {
-            throw new AssertionError("a harness review never fetches the full diff: the agent reads its checkout");
+            // Read only by the finish's scope bound; the prompt never carries it: the agent reads its checkout.
+            if (pullRequestDiffFailure != null) {
+                throw pullRequestDiffFailure;
+            }
+            return new Diff(commit, dev.codespire.diff.UnifiedDiffParser.parse(pullRequestDiff), false);
         }
 
         @Override

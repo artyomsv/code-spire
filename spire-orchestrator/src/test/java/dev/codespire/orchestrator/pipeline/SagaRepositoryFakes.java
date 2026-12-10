@@ -39,6 +39,12 @@ final class SagaRepositoryFakes {
             public Optional<Boolean> verdictLabels(UUID id) {
                 return Optional.of(false);
             }
+
+            // Round-aware re-review: read once a test's runs fake knows a round; the default threshold.
+            @Override
+            public java.util.OptionalInt majorBlocksFromRound(UUID id) {
+                return java.util.OptionalInt.of(3);
+            }
         };
     }
 

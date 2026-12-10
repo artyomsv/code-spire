@@ -809,6 +809,15 @@ head right before writing, writing nothing when it is no longer the skipped comm
 `REVIEW_LABEL_FAILED`. The window accepted: a dashboard Re-run on the same commit while a ci-failed write is in
 flight can land the label after the new verdict label (docs/UNVERIFIED.md).
 
+
+**Amended 2026-12-10 — only Major and above block from the round threshold (PR #531, V134;
+[the round-aware re-review design](superpowers/specs/2026-12-10-round-aware-rereview-design.md)).** A repository's "Only
+Major and above block from round" (0 = never, 2 to 6, default 3 for every repository) raises "Block approval at: Minor"
+to Major from that round of a pull request's review. The round is one more than the reviews already posted
+(`ReviewCompleted`). It applies to every open finding, whichever round raised it, and the verdict, the land gate and the
+review page use the same raised level; a Blocker or Major level is never changed. The posted summary says so first (after a CI notice, when there is one),
+and the timeline reason names the round and the repository's own level. An unreadable round keeps the repository's
+level.
 ---
 
 ## ADR-046 — Verify runs the operator's checks on a clean copy of the checkpoint
@@ -3090,6 +3099,12 @@ run inside one locked read-modify-write (`SELECT ... FOR UPDATE`) so a `/finding
 review round for the same reviewId — handled by different sagas off different Kafka topics — cannot
 race and silently drop one writer's update.
 
+
+**Amended 2026-12-10 — rounds (PR #531, round-aware re-review slice 1).** Re-review rounds are counted. From the
+repository's threshold round a new finding off the lines changed since the last reviewed head is listed in the summary
+and not posted unless it is a Blocker (before it, Major and above may still be new anywhere). The delta is the compare
+within the pull request's own changed lines, and a prior head the forge says is not an ancestor is unreachable. The
+model still reads the whole change; slice 2 gives it the delta.
 ---
 
 ## ADR-018 — LLM provider registry: in-app, encrypted, brokered per command

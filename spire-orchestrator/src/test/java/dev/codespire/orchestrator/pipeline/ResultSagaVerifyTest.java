@@ -206,7 +206,7 @@ class ResultSagaVerifyTest {
     }
 
     private static dev.codespire.orchestrator.llm.ReviewRuns runs(int current) {
-        return new dev.codespire.orchestrator.llm.ReviewRuns() {
+        return new dev.codespire.orchestrator.llm.NoRoundRuns() {
             @Override
             public int currentRun(String reviewId) {
                 return current;

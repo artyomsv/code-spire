@@ -114,7 +114,7 @@ public final class RealHarnessLaunch {
     }
 
     private static ReviewRuns firstRound() {
-        return new ReviewRuns() {
+        return new dev.codespire.orchestrator.llm.NoRoundRuns() {
             @Override
             public int currentRun(String reviewId) {
                 return ReviewRuns.FIRST_RUN;

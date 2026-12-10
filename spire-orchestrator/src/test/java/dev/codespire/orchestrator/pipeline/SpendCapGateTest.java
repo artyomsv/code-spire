@@ -278,7 +278,7 @@ class SpendCapGateTest {
         // database through fields this hand-built saga leaves unset.
         saga.maxAgents = SagaRepositoryFakes.maxAgents(4);
         saga.agentSettings = SagaRepositoryFakes.defaultAgentSettings(); // the depth (V130); the real one opens a database
-        saga.runs = new dev.codespire.orchestrator.llm.ReviewRuns() {
+        saga.runs = new dev.codespire.orchestrator.llm.NoRoundRuns() {
             @Override
             public int currentRun(String reviewId) {
                 return 1;

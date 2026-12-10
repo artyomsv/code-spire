@@ -39,6 +39,12 @@ class ReviewRunsFailureTest {
                 brokenRuns().roundOrUnknown("review::TEST-WS/TEST-REPO#1"));
     }
 
+    /** Round-aware re-review: an unread count is no round, never round 1 (Review Focus 3). */
+    @Test
+    void thePostedCountReportsNothingRatherThanZero() {
+        assertTrue(brokenRuns().postedReviews("review::TEST-WS/TEST-REPO#1").isEmpty());
+    }
+
     /**
      * The sentinel has to satisfy the projection's own guard, or the two halves of this fix would
      * pass their tests individually and still let a corrupt write through.

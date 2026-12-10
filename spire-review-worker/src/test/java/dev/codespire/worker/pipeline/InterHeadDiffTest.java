@@ -7,6 +7,7 @@ import dev.codespire.contract.scm.PullRequest;
 import dev.codespire.contract.scm.RepoRef;
 import org.junit.jupiter.api.Test;
 
+import java.util.Optional;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -21,8 +22,26 @@ class InterHeadDiffTest {
     private static final ReconcileSteps.ReviewAt AT = new ReconcileSteps.ReviewAt(new RepoRef("TEST-WS", "TEST-REPO"),
             7L, HEAD);
 
+    private static final String COMPARE = """
+            diff --git a/src/A.java b/src/A.java
+            --- a/src/A.java
+            +++ b/src/A.java
+            @@ -1,1 +1,2 @@
+             one
+            +two
+            """;
+
     private static DiffSource comparing(Supplier<String> compare) {
+        return comparing(compare, Optional::empty);
+    }
+
+    private static DiffSource comparing(Supplier<String> compare, Supplier<Optional<Boolean>> ancestry) {
         return new DiffSource() {
+            @Override
+            public Optional<Boolean> isAncestor(RepoRef repo, String ancestor, String head) {
+                return ancestry.get();
+            }
+
             @Override
             public ScmType type() {
                 return ScmType.GITHUB;
@@ -67,6 +86,13 @@ class InterHeadDiffTest {
         assertEquals(new InterHeadDiff.SameHead(PRIOR), InterHeadDiff.fetch(comparing(() -> "  \n"), AT, PRIOR));
     }
 
+    /** Review of PR #531: text that parses to no file (a proxy's HTML page) is no compare, never an empty delta. */
+    @Test
+    void aCompareThatIsNotADiffIsUnreachable() {
+        assertEquals(new InterHeadDiff.Unreachable(PRIOR),
+                InterHeadDiff.fetch(comparing(() -> "<html>TEST proxy page</html>"), AT, PRIOR));
+    }
+
     @Test
     void aProviderThatCannotCompareIsUnreachable() {
         assertEquals(new InterHeadDiff.Unreachable(PRIOR), InterHeadDiff.fetch(comparing(() -> null), AT, PRIOR));
@@ -92,5 +118,87 @@ class InterHeadDiffTest {
                 """), AT, PRIOR);
         InterHeadDiff.Changed lines = assertInstanceOf(InterHeadDiff.Changed.class, changed);
         assertEquals(java.util.Set.of(2), lines.newLines().get("src/A.java"));
+    }
+
+    /** Review of PR #531: a pull request diff of another head cannot limit this head's delta, nor can a cut one. */
+    @Test
+    void aPullRequestDiffOfAnotherHeadOrCutIsNotUsed() {
+        InterHeadDiff changed = new InterHeadDiff.Changed(PRIOR, java.util.Map.of("src/A.java", java.util.Set.of(2)));
+        java.util.List<dev.codespire.contract.scm.FilePatch> none = java.util.List.of();
+
+        assertEquals(changed, InterHeadDiff.withinPullRequest(changed, new Diff(PRIOR, none, false), HEAD));
+        assertEquals(changed, InterHeadDiff.withinPullRequest(changed, new Diff(HEAD, none, true), HEAD));
+        java.util.List<dev.codespire.contract.scm.FilePatch> other = dev.codespire.diff.UnifiedDiffParser.parse("""
+                diff --git a/src/B.java b/src/B.java
+                --- a/src/B.java
+                +++ b/src/B.java
+                @@ -1,1 +1,2 @@
+                 one
+                +two
+                """);
+        assertEquals(new InterHeadDiff.Changed(PRIOR, java.util.Map.of()),
+                InterHeadDiff.withinPullRequest(changed, new Diff(HEAD, other, false), HEAD), "this head's diff is used");
+    }
+
+    /** Review of PR #531: a pull request diff that parses to no file (a forge's error page) is unknown, not empty. */
+    @Test
+    void aPullRequestDiffWithNoFileIsNotUsed() {
+        InterHeadDiff changed = new InterHeadDiff.Changed(PRIOR, java.util.Map.of("src/A.java", java.util.Set.of(2)));
+
+        assertEquals(changed, InterHeadDiff.withinPullRequest(changed, new Diff(HEAD, java.util.List.of(), false), HEAD));
+    }
+
+    /** Review of PR #531: a pull request diff cut inside a hunk would drop a changed line from the delta. */
+    @Test
+    void aPullRequestDiffWithAShortHunkIsNotUsed() {
+        InterHeadDiff changed = new InterHeadDiff.Changed(PRIOR, java.util.Map.of("src/A.java", java.util.Set.of(3)));
+        java.util.List<dev.codespire.contract.scm.FilePatch> cut = dev.codespire.diff.UnifiedDiffParser.parse("""
+                diff --git a/src/A.java b/src/A.java
+                --- a/src/A.java
+                +++ b/src/A.java
+                @@ -1,1 +1,3 @@
+                 one
+                +two""");
+
+        assertEquals(changed, InterHeadDiff.withinPullRequest(changed, new Diff(HEAD, cut, false), HEAD));
+    }
+
+    /** Review of PR #531: a compare cut inside a hunk cannot say which lines are unchanged. */
+    @Test
+    void aCompareWithAShortHunkIsUnreachable() {
+        assertEquals(new InterHeadDiff.Unreachable(PRIOR), InterHeadDiff.fetch(comparing(() -> """
+                diff --git a/src/A.java b/src/A.java
+                --- a/src/A.java
+                +++ b/src/A.java
+                @@ -1,1 +1,3 @@
+                 one
+                +two"""), AT, PRIOR));
+    }
+
+    /** A force push or a rebase: the compare would read as a delta and is not one (spec §2). */
+    @Test
+    void aRewrittenHistoryIsUnreachable() {
+        InterHeadDiff diff = InterHeadDiff.fetch(comparing(() -> fail("no compare of a rewritten history"),
+                () -> Optional.of(false)), AT, PRIOR);
+        assertEquals(new InterHeadDiff.Unreachable(PRIOR), diff);
+    }
+
+    @Test
+    void anAncestorIsCompared() {
+        assertInstanceOf(InterHeadDiff.Changed.class,
+                InterHeadDiff.fetch(comparing(() -> COMPARE, () -> Optional.of(true)), AT, PRIOR));
+    }
+
+    @Test
+    void anUnknownAncestryStillCompares() {
+        assertInstanceOf(InterHeadDiff.Changed.class,
+                InterHeadDiff.fetch(comparing(() -> COMPARE, Optional::empty), AT, PRIOR));
+    }
+
+    @Test
+    void aFailedAncestryReadStillCompares() {
+        assertInstanceOf(InterHeadDiff.Changed.class, InterHeadDiff.fetch(comparing(() -> COMPARE, () -> {
+            throw new IllegalStateException("TEST ancestry read failed");
+        }), AT, PRIOR));
     }
 }

@@ -3,6 +3,7 @@ package dev.codespire.worker.pipeline;
 import dev.codespire.contract.command.ActionCommand.PrepareHarnessReview;
 import dev.codespire.contract.event.IntegrationEvent.HarnessReviewGenerated;
 import dev.codespire.contract.review.ReviewResult;
+import dev.codespire.contract.review.ReviewRound;
 import dev.codespire.contract.review.ReviewRunBinding;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -72,6 +73,44 @@ class HarnessScopeTest {
         ReviewResult result = fx.last(HarnessReviewGenerated.class).result();
         assertEquals(List.of("src/A.java"), result.findings().stream().map(f -> f.path()).toList());
         assertTrue(result.summary().contains("1 new finding below Major was not posted"), result.summary());
+    }
+
+    /** A line the compare changed that the pull request's own diff does not is not part of the delta (spec §2). */
+    @Test
+    void aCompareLineOutsideThePullRequestIsNotDelta() {
+        fx.pullRequestDiff = HarnessReviewWorkerFixture.RENAME_DIFF;
+        fx.worker.prepare(reviewAfterAnEarlierOne());
+
+        fx.worker.finish(finish(ReviewRunBinding.Kind.REVIEW, answer(minor("src/A.java", 3), "")));
+
+        ReviewResult result = fx.last(HarnessReviewGenerated.class).result();
+        assertEquals(0, result.findings().size());
+        assertTrue(result.summary().contains("`src/A.java:3` (Minor)"), result.summary());
+    }
+
+    /** The pull request's diff cannot be read: the delta is the compare alone (fail open). */
+    @Test
+    void anUnreadablePullRequestDiffKeepsTheCompare() {
+        fx.pullRequestDiffFailure = new IllegalStateException("TEST forge down");
+        fx.worker.prepare(reviewAfterAnEarlierOne());
+
+        fx.worker.finish(finish(ReviewRunBinding.Kind.REVIEW, answer(minor("src/A.java", 3), "")));
+
+        assertEquals(1, fx.last(HarnessReviewGenerated.class).result().findings().size());
+    }
+
+    /** From the round threshold a new Major off the changed lines is listed, not posted (round-aware re-review). */
+    @Test
+    void aLateRoundListsAMajorOffTheChangedLines() {
+        fx.worker.prepare(reviewAfterAnEarlierOne());
+        String major = minor("src/B.java", 9).replace("\"MINOR\"", "\"MAJOR\"");
+
+        fx.worker.finish(finish(ReviewRunBinding.Kind.REVIEW, answer(major, ""))
+                .withReviewRound(new ReviewRound(4, 3)));
+
+        ReviewResult result = fx.last(HarnessReviewGenerated.class).result();
+        assertEquals(0, result.findings().size());
+        assertTrue(result.summary().contains("`src/B.java:9` (Major)"), result.summary());
     }
 
     @Test

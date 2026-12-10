@@ -3377,3 +3377,24 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   hover and focus each hold it open, it follows its trigger on scroll and resize, and Escape hides it. Every token count
   takes the same width, so the bars share one scale. The token chart grows to the card's height, at least 210 px. No
   server change.
+
+- **Round-aware re-review, slice 1 (2026-12-10, PR #531, Part of #391).** Production re-reviews did not converge: new
+  findings per round fell to one to four and stayed there (monorepo#1904 ran 59 rounds), mostly Majors on lines the
+  last push did not touch and Minors that kept a pull request blocked at "Block approval at: Minor". The orchestrator
+  now counts a pull request's posted reviews (`ReviewCompleted` events, rows from before the change included) and
+  sends the round (`ReviewRound`: number and threshold) on `GenerateReview`, `MergeFindings` and
+  `FinishHarnessReview`. A repository setting "Only Major and above block from round" (V134,
+  `repository.major_blocks_from_round`, 0 = never or 2 to 6, default 3) raises a Minor level to Major from that round
+  in the verdict, the land gate and the review page; the posted summary then carries "**Round N.** From round M
+  only findings at Major and above block this pull request" first (after a CI notice, when there is one) and the timeline reason names the round. From the
+  threshold the worker posts a new finding off the lines changed since the last reviewed head only when it is a
+  Blocker, and lists the rest (the #527 list). The delta is now the compare intersected with the pull request's own
+  changed lines, so a merge from the target branch no longer widens it, and a prior head GitHub or GitLab says is not
+  an ancestor (a force push, a rebase) is unreachable rather than compared (`DiffSource.isAncestor`; Bitbucket cannot
+  say and compares as before). What the model reads is unchanged; that is slice 2, which also carries the severity
+  sentence the plan had here.
+
+  Upgrading: V134 gives every repository round 3. A pull request that blocks at Minor and is already past round 2 is
+  approved at its next review when no Major or Blocker is open; set "Never" to keep the old blocking. No roll order:
+  a command without the round (from an older orchestrator) reads as today's rule, proven by the contract's JSON test
+  that removes the field.
