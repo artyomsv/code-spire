@@ -30,7 +30,7 @@ public enum BlockApprovalAt {
      * {@code MAJOR}; a level that already ignores Minor findings is unchanged.
      */
     public BlockApprovalAt raisedToMajor() {
-        return this == MINOR ? MAJOR : this;
+        return this;
     }
 
     /** The level that blocks in {@code round}: raised to Major when only Major and above block; null is no round. */
