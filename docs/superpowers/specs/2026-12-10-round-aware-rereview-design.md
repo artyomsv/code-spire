@@ -3,8 +3,9 @@
 Part of #391. Date: 2026-12-10. Status: design, not built.
 
 Operator's direction (binding): **"The harness should do a full review on the initial step, and on follow-up
-reviews check the diffs."** Everything else here is a call made to turn that into something buildable; each one is
-marked **my call** and listed again at the end.
+reviews check the diffs."** The operator also answered five questions on 2026-12-10; those answers are marked
+**operator's decision** and listed at the end. Everything else is a call made to turn that into something
+buildable; each one is marked **my call** and listed again at the end.
 
 ## Intent
 
@@ -67,7 +68,8 @@ What the code does today:
 
 1. Round 1 is a full review, as today.
 2. Every later round reviews what changed since the last reviewed head, and verifies the open prior findings.
-3. From a round threshold the review is verify-only, and a hard limit ends new findings.
+3. New code is always reviewed fully: every round posts findings of every severity on the changed lines. From a
+   round threshold only Major and above block, and a hard limit ends new findings.
 4. A finding a person declined, or the bot withdrew, is closed, stays closed and is never raised again.
 5. The same rules on the API path, the harness path and the agent merge.
 6. Proven on production data before and after.
@@ -75,7 +77,8 @@ What the code does today:
 ## Non-goals
 
 - Changing round 1, the lenses, the agents or the verify pass.
-- Changing what "Block approval at" means. It still decides which open severity blocks.
+- Changing "Block approval at" in rounds before the threshold. From the threshold it is raised to Major when it
+  is set lower (section 6).
 - Learned preferences across pull requests (ADR-027). Declined memory here is per pull request.
 - Tracking code across a rebase by content. It is the named mitigation if rebases turn out to matter (Risks).
 
@@ -115,21 +118,39 @@ until one complete full review is posted.
 The orchestrator picks the mode from the round and two numbers, and carries it on the command. The worker
 enforces it after parsing.
 
-| Mode | Rounds | The model reads | A new finding is posted when |
-|---|---|---|---|
-| `FULL` | 1 | the whole change | always (today's behaviour) |
-| `DELTA` | 2 to N-1 | the delta | it is on a delta line, or Major and above anywhere (today's rule) |
-| `VERIFY_ONLY` | N to L-1 | the delta | it is Major or above **and** on a delta line |
-| `LIMIT` | L and later | the delta | never |
+| Mode | Rounds | The model reads | A new finding is posted when | What blocks |
+|---|---|---|---|---|
+| `FULL` | 1 | the whole change | always (today's behaviour) | "Block approval at" |
+| `DELTA` | 2 to N-1 | the delta | it is on a delta line (any severity), or Major and above anywhere (today's rule) | "Block approval at" |
+| `MAJOR_BLOCKS` | N to L-1 | the delta | it is on a delta line (any severity) | Major and above only |
+| `LIMIT` | L and later | the delta | never | Major and above only |
 
+- **New code is always reviewed fully (operator's decision).** In every round before the limit, a finding of any
+  severity on a delta line is posted as an inline comment. No round rule lowers what is reported on new lines.
+- **From round N only Major and above block (operator's decision).** A Minor finding is still posted, and its
+  thread is still verified in later rounds, but it does not count toward the verdict. Section 6 has the rule.
+- **N, "Only Major and above block from round":** a repository setting, default **3**, values 2 to 6 and Never.
+  The default applies to every repository on upgrade (operator's decision: the loops must stop). Never keeps
+  `DELTA` for every later round.
+- **Off the delta from round N (my call):** a Major finding on a line that did not change since the last reviewed
+  head is listed and not posted, as findings below Major already are today. This is the 74 % in the evidence; a
+  Major-anywhere rule in late rounds would keep the loop the threshold is meant to end. `DELTA` rounds keep
+  today's Major-anywhere rule, so round 2 still catches what round 1 missed.
 - A BLOCKER is posted in every mode, anywhere (**my call**: a crash, data loss or security hole is never hidden
   by a round rule).
-- **N, "Verify only from round":** a repository setting, default **3**, values 2 to 6 and Never (**my call**;
-  beaver stops after 2 completed rounds). Never keeps `DELTA` for every later round.
 - **L, the round limit:** one app setting `review.round-limit`, default **8**, not per repository (**my call**).
-  Without it nothing guarantees an end: monorepo#1904 had 33 late Major findings on freshly changed lines.
+  Without it nothing guarantees an end: monorepo#1904 had 33 late Major findings on freshly changed lines, and
+  those are still posted and still block.
 - In every mode the open prior findings are verified. Verifying is never limited.
 - A finding that is not posted is listed in the body (section 7), opens no thread and does not block.
+
+What this does to the two loops in the evidence:
+
+- **Code loops** (late Major findings): the 179 off the delta are listed, not posted. The 64 on changed lines
+  are posted and block, as they should; the round limit bounds them.
+- **Docs-only loops** (monorepo#1900, #1898): the Minor on each freshly added line is still posted, so the
+  author sees it, but from round 3 it does not hold the pull request. Neither had a late Major, so each would be
+  approved at the first round from 3 on with no Major open (the replay in section 9 gives the round).
 
 ### 3. The delta
 
@@ -141,9 +162,10 @@ bound").
 - The last reviewed head is `PriorRun.headCommit` (the last posted run), as today.
 - Same head (a Re-run): the delta is empty. Prior findings are verified; no new finding is on a delta line.
 - **The last head is unreachable, or is not an ancestor of this head** (force push, rebase): the delta is
-  unknown. **My call:** the round reads the whole change, the round number does not reset, and only the severity
-  half of the mode applies: `DELTA` bounds nothing (today's fail-open), `VERIFY_ONLY` posts Major and above
-  anywhere, `LIMIT` posts nothing. The body says the earlier head could not be compared.
+  unknown. **My call:** the round reads the whole change, the round number does not reset, and no finding is
+  dropped for its place (today's fail-open) in `DELTA` and `MAJOR_BLOCKS`; `LIMIT` posts nothing. What blocks
+  still follows the mode, so a wide round after a rebase cannot hold a pull request on a Minor from round N.
+  The body says the earlier head could not be compared.
 - `InterHeadDiff` must learn whether the prior head is an ancestor. Today a compare that "works" for a rewritten
   history returns the diff from the old fork point, which reads as a delta and is not one.
 
@@ -157,9 +179,10 @@ bound").
   of the pull request's diff, with the same paragraph. The agent still has the whole checkout to read around the
   change. Unknown delta (`PreparedPrior.incremental` is false): today's merge-base command.
 - **Agents.** A separate API agent gets its slice of the delta. The merge applies the filter once, as today.
-- **From round N** both paths add (prompt only): this is a late round; report a new finding only for a concrete
-  bug, security issue or broken rule in the changed lines; an unlikely input is MINOR, not MAJOR; no polish; an
-  empty list is the expected answer.
+- **No "late round" instruction.** The model is never told to report less on new lines: that would contradict
+  "new code is always reviewed fully". From round N both paths add one severity sentence only (prompt only,
+  **my call**): MAJOR is a bug or risk a user meets in ordinary use; a failure that needs an unlikely input is
+  MINOR. Major is now the line that blocks, so its meaning has to hold.
 - **Reconcile, both paths** (prompt only): judge each prior finding as it was written. When its stated failure
   scenario no longer happens it is resolved; a different scenario is a new finding, never a "still open".
 
@@ -170,7 +193,10 @@ the filter must then drop and list.
 ### 5. Declined findings
 
 A finding is **declined** when one of three things happens. All three need a person with push access who is not
-the reviewer bot (`ReplyTrust`'s rule, measured by the worker).
+the reviewer bot (`ReplyTrust`'s rule, measured by the worker). **The pull request's author counts (operator's
+decision):** any person with push access, the author included, may decline a finding up to Major, by a reply the
+bot accepts or by resolving the thread. The accepted risk: an agent that posts as the operator's account can
+close its own findings. The approval names every declined finding and the timeline keeps who declined it.
 
 | Source | What happened | Detected by |
 |---|---|---|
@@ -178,8 +204,8 @@ the reviewer bot (`ReplyTrust`'s rule, measured by the worker).
 | `REPLY` | The author replied and the reply run withdrew the finding | a new machine-read part of the reply answer: `decision` = `stands` or `withdrawn`. `FollowUpGenerated` carries it; the prose alone never counts |
 | `THREAD_RESOLVED` | A person resolved the bot's thread on the forge | the worker's thread read, which gains `resolved` and `resolvedBy` (stable id). The finding gets an `ACKNOWLEDGED` verdict in code, is left out of the reconcile prompt, and gets no reply |
 
-- **A BLOCKER cannot be declined** by any of the three (**my call**). The reply prompt says so and the code
-  ignores a decline of one; it needs a fix.
+- **A BLOCKER cannot be declined** by any of the three (**my call**), and there is no dashboard decline of one
+  for now (operator's decision). The reply prompt says so and the code ignores a decline of one; it needs a fix.
 - **Stored (event-sourced).** The worker reports the decline on an integration event (a verdict, or the reply's
   decision). A saga sends `RecordFindingDeclined`; the aggregate appends
   `FindingDeclined{threadRef, path, line, severity, source, actorId, reviewRound}`. Coordinates and ids only: no
@@ -203,25 +229,36 @@ the reviewer bot (`ReplyTrust`'s rule, measured by the worker).
 
 ### 6. Verdict and "Block approval at"
 
-- Nothing changes in `ReviewVerdictDecision`'s rule: open findings at or above the repository's level block.
+- `ReviewVerdictDecision`'s rule stays: open findings at or above a level block. The level is the repository's
+  "Block approval at" in rounds 1 to N-1. **From round N the level is "Block approval at", raised to Major when
+  it is set to Minor** (operator's decision). A repository that blocks at Blocker keeps blocking at Blocker.
+- **It applies to every open finding below Major, whichever round raised it (my call).** The alternative, only
+  findings first raised in round N or later, needs a per-finding flag in the open set and lets one old Minor
+  thread hold a pull request through any number of rounds. The cost of the simple rule: an author can leave a
+  round-1 Minor open and be approved in round N with it still open and visible.
+- The orchestrator computes the level from the round; `VerdictFacts.blockAt` receives it, and the timeline line
+  names both ("open_at_or_above_major=0 · round 4, repository level minor").
 - A declined finding is closed, so it does not count. **A pull request reaches Approve once only declined
-  findings remain.** The body lists them, so the approval says what it rests on.
-- A finding listed and not posted (out of scope, late round) does not block, as today.
-- `LIMIT`: if this round listed a new Major or above on a delta line and nothing tracked blocks, the review is a
-  **Comment**, reason `round_limit`, and raises the attention row `REVIEW_ROUND_LIMIT` once per pull request
-  (**my call**): the bot stops, a person decides. With nothing listed it approves.
-- A decline in a reply does not post a new verdict by itself (**my call**, v1). The next push or Re-run does.
-  A Re-run on an unchanged head with nothing open makes **no model call**: an empty result goes through the
-  usual post step and carries the verdict.
-- The factory land gate reads the same count and needs no change.
+  findings, and from round N open findings below Major, remain.** The body lists both, so the approval says
+  what it rests on.
+- A finding listed and not posted (off the delta, or at the limit) does not block, as today.
+- `LIMIT` (operator's decision): if this round listed a new Major or above on a delta line and nothing tracked
+  blocks, the review is a **Comment**, reason `round_limit`, and raises the attention row `REVIEW_ROUND_LIMIT`
+  once per pull request: the bot stops, a person decides. With nothing listed it approves.
+- A decline in a reply does not post a new verdict by itself (operator's decision). The next push or Re-run
+  does. A Re-run on an unchanged head with nothing open makes **no model call** (**my call**): an empty result
+  goes through the usual post step and carries the verdict.
+- The factory land gate reads the same count at the same level, so a factory pull request lands in round N with
+  an open Minor. The review page's "blocking" count uses the same level.
+- The Verdict labels follow the posted verdict and need no change.
 
 ### 7. What the body tells the author
 
 One line under the summary, on every round after the first:
 
 - `DELTA`: "**Round 2.** Reviewed the changes since `abc1234`."
-- `VERIFY_ONLY`: "**Round 4, verify only.** Open findings were checked against the changes since `abc1234`. A
-  new finding is posted only when it is Major or above and on a changed line."
+- `MAJOR_BLOCKS`: "**Round 4.** Reviewed the changes since `abc1234`. From round 3 only findings at Major and
+  above block this pull request; 2 open findings below Major do not."
 - `LIMIT`: "**Round 8, round limit.** No new findings are opened on this pull request. The items below need a
   person."
 - Unknown delta: "The earlier head `abc1234` could not be compared, so this round read the whole change."
@@ -240,7 +277,9 @@ severity, 200 characters, 10 then "and N more", the same size budget). Then:
 | Round number, mode, N, L | | | decides, carries | it owns the stream and the settings |
 | Delta as model input | yes (both paths) | | | the operator's direction; cost; less to drop |
 | New finding on a delta line | says so | `NewFindingScope` enforces | | the prompt rule alone already failed 179 times |
-| Major and above only from round N | says so, with the severity wording | enforces | | severity is model text; the line half is what holds |
+| Every severity posted on delta lines | | keeps them | | the operator's decision; nothing to enforce but the absence of a drop |
+| Major off the delta listed from round N | | `NewFindingScope` enforces | | the measured loop; a prompt cannot hold it |
+| Only Major and above block from round N | one severity sentence | | raises the level for the verdict and the land gate | the verdict is the orchestrator's (ADR-047); the worker and the model never see it |
 | BLOCKER always posted | | enforces | | a safety valve must not depend on the prompt |
 | Thread resolved by a person | | writes the verdict | | a forge fact needs no model |
 | Reply withdrawal | model fills `decision` | reads the field, checks trust and severity | records it | judging a reason needs a model; recording it does not |
@@ -257,8 +296,10 @@ declined).
 
 **Before a slice merges (replay, no model).** Apply the slice's filter to the collected threads:
 
-- Slice 1 at N = 3: of the 243 round-4+ Major threads above, at most 64 would be posted. Re-run with
-  `NewFindingScope`'s real range rule and with rounds 3+ included, and record the number in the PR.
+- Slice 1 at N = 3: of the 243 round-4+ Major threads above, at most 64 would be posted and block. The 56
+  below-Major threads on changed lines would still be posted and would not block. Re-run with
+  `NewFindingScope`'s real range rule and with round 3 included, and record the numbers in the PR. Also record,
+  per pull request, the first round from 3 on with no open Major: the round it would have been approved in.
 - Slice 3: how many later threads match an earlier closed thread at 3 lines and at 60 %, and a hand check of 20
   matches for wrong ones.
 
@@ -269,7 +310,9 @@ the baseline above:
 |---|---|---|
 | Median rounds to approval | 4.5 | 3 or fewer |
 | Pull requests that reached round 9 | 7 of 13 | none without a `REVIEW_ROUND_LIMIT` row |
-| New threads per round, round N and later | 1 to 4 | 0.5 or fewer on average |
+| New blocking threads per round, round N and later | 1 to 4 | 0.5 or fewer on average |
+| New non-blocking threads per round, round N and later | not split today | reported; if authors keep pushing for them, the loop moved rather than ended |
+| Pull requests approved with an open finding below Major | 0 | reported, with the count of those findings |
 | "Still open" after a withdrawal in the same thread | seen on 2 of 13 | 0 |
 | Threads with 2 or more "Still open" replies | 9 threads on 6 pull requests | reported, no target yet |
 
@@ -285,21 +328,28 @@ or apply the mitigation in Risks before the next slice. The result goes into the
   Not taken: a full sweep before Approve (it restarts the loop it ends).
 - **A fix that breaks an unchanged caller.** The finding belongs on the changed line that causes it. A model
   that anchors it on the caller loses it from round N. The prompt says where to anchor; the list shows the miss.
-- **Severity drift.** If only Major is posted, the model may call more things Major, or BLOCKER to pass the
-  valve. Measured as the share of BLOCKER and MAJOR per round before and after.
+- **Severity drift.** Major is now the line that blocks from round N, and severity is model text. A model that
+  calls an edge case Major keeps the loop; one that calls a real bug Minor lets it through. The severity
+  sentence is the only control. Measured as the share of BLOCKER and MAJOR per round before and after.
+- **Minor findings left open at approval.** From round N a pull request is approved with Minor threads open.
+  The body counts them. A repository that wants every Minor fixed sets the threshold to Never.
+- **The loop moves instead of ending.** Minor comments still arrive every round. An author, or an author agent,
+  that fixes every comment keeps pushing. The bot no longer demands it; the measurement shows whether it happens.
 - **A person closes a real finding.** Anyone with push access can decline up to Major by resolving a thread,
   the author included. The approval names it and the timeline keeps who. A BLOCKER cannot be declined.
-- **Agents that author as the operator's account** could learn to resolve threads. Open question 1.
+- **Agents that author as the operator's account** can resolve threads and so close their own findings.
+  Accepted by the operator (section 5).
 - **A wrong match hides a new finding.** The drop is counted in the body; thresholds are tuned on data; a
   BLOCKER is exempt.
-- **Rebases.** Each rebase gives one wide round (bounded by severity from round N). If the data shows this
+- **Rebases.** Each rebase gives one wide round (only Major and above block in it from round N). If the data shows this
   matters, keep a keyed hash of the reviewed added lines per file and take the delta from content. Not built.
-- **A stricter default changes every repository on upgrade.** Never restores today's behaviour per repository.
+- **The default changes every repository on upgrade** (operator's decision). Never restores today's blocking
+  per repository; the upgrade note in HISTORY.md says so.
 
 ## Rollout
 
-- **Migrations** (next free is V134): `repository.verify_only_from_round INT NOT NULL DEFAULT 3` (0 is Never),
-  checked to 0 or 2 to 6; `review_finding.declined_source`, `review_finding.declined_by`. The app setting
+- **Migrations** (next free is V134): `repository.major_blocks_from_round INT NOT NULL DEFAULT 3` (0 is Never),
+  checked to 0 or 2 to 6, so every existing repository gets 3; `review_finding.declined_source`, `review_finding.declined_by`. The app setting
   `review.round-limit` uses the existing settings table.
 - **Wire.** New components, each with a wither and a snapshot change: the mode and round on `GenerateReview`,
   `PrepareHarnessReview`, `FinishHarnessReview` and `MergeFindings`; `PriorRun.declined`;
@@ -310,7 +360,8 @@ or apply the mitigation in Risks before the next slice. The result goes into the
   SECURITY.md (who may decline, and that a BLOCKER cannot be), RUN-TOPOLOGY.md §6B (the harness prompt per mode),
   HISTORY.md per slice, the CLAUDE.md status snapshot rewritten.
 - **ADRs:** amend ADR-019 (the review call reads the delta after round 1; modes; declined findings carried),
-  ADR-047 (declined findings do not block; the `round_limit` hold), ADR-050 (the harness diff command and prompt
+  ADR-047 (the blocking level is raised to Major from round N; declined findings do not block; the
+  `round_limit` hold), ADR-050 (the harness diff command and prompt
   per mode). No new ADR (**my call**).
 - **docs/UNVERIFIED.md**, one entry per slice until live-proven: the modes on each forge; a force push and a
   target-branch merge live; the ancestor check per forge; the reply `decision` on a harness and on the API; the
@@ -319,10 +370,13 @@ or apply the mitigation in Risks before the next slice. The result goes into the
 
 ## Slices (one pull request at a time)
 
-1. **Rounds, modes and the verify-only filter.** The round number, the repository setting and its screen, the
-   mode on the commands, `NewFindingScope` per mode, the delta intersection and the ancestor check, the BLOCKER
-   valve, the body lines, the late-round prompt paragraph. No change to what the model reads otherwise.
-   *First because* it is deterministic, small, and removes most of the measured loop.
+1. **Rounds, modes, the blocking level and the off-delta filter.** The round number, the repository setting
+   "Only Major and above block from round" and its screen, the mode on the commands, the level raised to Major
+   from round N in the verdict, the land gate and the review page, `NewFindingScope` per mode (Major off the
+   delta listed from round N), the delta intersection and the ancestor check, the BLOCKER valve, the body lines,
+   the severity sentence. No change to what the model reads otherwise.
+   *First because* it is deterministic, small, and removes both measured loops: the docs-only one by the level,
+   the code one by the filter.
 2. **The delta as model input** (the operator's direction in full). The API review call's diff, the harness diff
    command, the agents' slices, the reconcile "as written" sentence, prompt baselines and review-eval prompt files.
 3. **Declined findings.** The event and command, the columns, the thread-resolved verdict, the reply `decision`,
@@ -348,26 +402,30 @@ Each slice: guards mutation-checked, CI only, live test on the dev stack before 
 - What counts as a round, and that incomplete runs do not.
 - Resets: Re-run as full review and a target-branch change only; a force push does not reset.
 - Four modes; `DELTA` keeps today's Major-anywhere rule; BLOCKER is posted in every mode.
-- N is a repository setting, default 3, with Never. L is an app setting, default 8.
+- From round N a Major off the delta is listed and not posted.
+- From round N the raised level applies to every open finding below Major, whichever round raised it.
+- The setting's values (2 to 6 and Never) and its column name. L is an app setting, default 8.
+- One severity sentence from round N, and no other late-round instruction.
 - The delta is the compare intersected with the pull request's own changed lines.
-- Unknown delta: whole change for that round, severity rule only, number kept.
-- A BLOCKER cannot be declined. Thread resolution by any person with push access declines up to Major.
+- Unknown delta: whole change for that round, nothing dropped for its place, number kept.
+- A BLOCKER cannot be declined on the forge.
 - `FindingDeclined` as a domain event with coordinates only.
 - Matching by place (3 lines, from the forge thread) or text (60 %), same file.
-- No verdict is posted on a decline alone; a same-head Re-run with nothing open makes no model call.
-- At the limit: a Comment and an attention row when a Major was listed.
+- A same-head Re-run with nothing open makes no model call.
 - The targets in section 9, and the 1-in-5 audit bar.
 - Slice order: the filter before the model input.
 - Amend ADR-019, ADR-047 and ADR-050 rather than write a new ADR.
 
-## Open questions for the operator
+## Decided by the operator (2026-12-10)
 
-1. May the pull request's **author** decline a Major by resolving the thread, or only someone else with push
-   access? Your agents post as your account, so "author included" lets an agent close its own findings.
-2. Is **3** the right default for "Verify only from round", and should existing repositories get it on upgrade
-   or start at Never?
-3. At the **round limit**, is a Comment plus an attention row right, or should the bot approve with the listed
-   items, or keep Request changes?
-4. Should a **decline in a reply** post a new verdict at once (an Approve without a push), or wait for the next
-   push or Re-run as designed?
-5. Should a **BLOCKER** be declinable by an operator in the dashboard, since no one can decline it on the forge?
+1. **Who may decline.** Any person with push access, the pull request's author included, may decline a finding
+   up to Major by resolving its thread or by a reply the bot accepts. The risk that an agent posting as the
+   operator's account closes its own findings is accepted.
+2. **The threshold.** New code is always reviewed fully: every round posts findings of every severity on the
+   changed lines. From round N only Major and above block; a Minor is still posted and does not hold the pull
+   request. N is a repository setting, default 3, and the default applies to every repository on upgrade.
+3. **The round limit.** A Comment plus an attention row.
+4. **A decline in a reply** posts no verdict by itself; the next push or a Re-run does.
+5. **A BLOCKER** cannot be declined from the dashboard for now.
+
+No question is open.
