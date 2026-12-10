@@ -80,6 +80,10 @@ class DashboardResourceTest {
         finding(2, "src/b.ts", "MAJOR", "SUPERSEDED");
         // A re-review that could not inspect the file keeps its finding open.
         finding(1, "src/c.ts", "MINOR", "UNCHANGED");
+        // Raised again at a posted finding's anchor in round 2: the thread stays on round 1's row, so this one has
+        // none. Not posted, never open, or it would outlive the review closing the finding.
+        update("INSERT INTO review_finding (review_id, round, path, start_line, end_line, severity)"
+                + " VALUES (?, 2, 'src/a.ts', 1, 1, 'MINOR')", reviewId(1));
         // A learned preference hid this one: raised, never open.
         update("INSERT INTO review_finding (review_id, round, path, start_line, end_line, severity, suppressed_by)"
                 + " VALUES (?, 1, 'src/d.ts', 1, 1, 'MAJOR', ?)", reviewId(1), preference());
@@ -151,10 +155,12 @@ class DashboardResourceTest {
         assertEquals(1, body.getInt("severities.find { it.severity == 'MAJOR' }.suppressed"));
         assertEquals(2, body.getInt("severities.find { it.severity == 'MAJOR' }.raised"));
         assertEquals(2, body.getInt("severities.find { it.severity == 'MINOR' }.open"), "UNCHANGED stays open");
+        assertEquals(1, body.getInt("severities.find { it.severity == 'MINOR' }.unposted"), "a repeat is not open");
+        assertEquals(3, body.getInt("severities.find { it.severity == 'MINOR' }.raised"));
         assertEquals(SLUG, body.getString("files[0].slug"), "a file is named with its repository");
         assertEquals("src/a.ts", body.getString("files[0].path"));
         assertEquals(1, body.getInt("files[0].blockerOrMajor"));
-        assertEquals(1, body.getInt("files[0].minor"));
+        assertEquals(1, body.getInt("files[0].minor"), "the repeat at a posted finding's anchor is not a second one");
     }
 
     @Test
@@ -446,9 +452,11 @@ class DashboardResourceTest {
                 SEED_ORIGIN + "/" + workspace + "/" + SLUG + "/pull/" + pr, seedRepository);
     }
 
+    /** A posted finding: it has a thread on the forge. */
     private void finding(int pr, String path, String severity, String verdict) {
-        update("INSERT INTO review_finding (review_id, round, path, start_line, end_line, severity, verdict)"
-                + " VALUES (?, 1, ?, 1, 1, ?, ?)", reviewId(pr), path, severity, verdict);
+        update("INSERT INTO review_finding (review_id, round, path, start_line, end_line, severity, verdict,"
+                + " thread_ref) VALUES (?, 1, ?, 1, 1, ?, ?, ?)", reviewId(pr), path, severity, verdict,
+                "TEST-thread-" + UUID.randomUUID());
     }
 
     private void run() {

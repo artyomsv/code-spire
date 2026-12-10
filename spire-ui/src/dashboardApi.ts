@@ -45,10 +45,10 @@ export interface DayCount { day: string; rounds: number }
 /** `key` is the forge and stable author id; `author` is only the name to show. */
 export interface AuthorUse { key: string; author: string; pullRequests: number; rounds: number }
 /** Each finding is in one disposition: resolved, dismissed (declined), superseded (closed), suppressed (hidden by a
- * learned preference) or open. */
+ * learned preference), unposted (never on the forge, mostly a repeat at a posted finding's anchor) or open. */
 export interface SeverityCount {
   severity: string; raised: number; resolved: number; dismissed: number; superseded: number; suppressed: number;
-  open: number;
+  unposted: number; open: number;
 }
 export interface FileFindings extends DashboardScope { path: string; blockerOrMajor: number; minor: number; infoOrNit: number }
 

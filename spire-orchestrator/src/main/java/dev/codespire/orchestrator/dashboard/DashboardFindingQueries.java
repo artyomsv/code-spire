@@ -17,16 +17,19 @@ import java.util.List;
  *
  * <p>Each finding is in exactly one disposition. Hidden by a learned preference ({@code suppressed_by} set) comes
  * first: the review drops such a finding from its open set, so it is raised but never open. Otherwise by its stored
- * verdict: resolved; declined by a person
- * ({@code ACKNOWLEDGED}); superseded (closed by circumstance, as {@code ReviewProjection} closes it); or open (no
- * verdict yet, {@code STILL_OPEN}, or {@code UNCHANGED}: a re-review that could not inspect the file keeps the finding
- * open, as {@code ReviewProjection} does).
+ * verdict: resolved; declined by a person ({@code ACKNOWLEDGED}); superseded (closed by circumstance, as
+ * {@code ReviewProjection} closes it); or still open ({@code STILL_OPEN}, or {@code UNCHANGED}: a re-review that could
+ * not inspect the file keeps the finding open, as {@code ReviewProjection} does). A row with no verdict is open only
+ * once it was posted (its {@code thread_ref} set); one never posted is "not posted". That is mostly a finding raised
+ * again at the anchor of one already posted: the thread stays on the earlier row ({@code FindingProjection}), the
+ * verdicts judge that row, and the repeat would otherwise stay open after the review closed it. A degraded run's
+ * unposted rest, and a round whose posting has not finished yet, are not posted too.
  */
 @ApplicationScoped
 public class DashboardFindingQueries {
 
     public record SeverityCount(String severity, long raised, long resolved, long dismissed, long superseded,
-                                long suppressed, long open) {
+                                long suppressed, long unposted, long open) {
     }
 
     /**
@@ -51,13 +54,20 @@ public class DashboardFindingQueries {
                        COUNT(*) FILTER (WHERE f.suppressed_by IS NULL AND f.verdict = 'RESOLVED') AS resolved,
                        COUNT(*) FILTER (WHERE f.suppressed_by IS NULL AND f.verdict = 'ACKNOWLEDGED') AS dismissed,
                        COUNT(*) FILTER (WHERE f.suppressed_by IS NULL AND f.verdict = 'SUPERSEDED') AS superseded,
+                       COUNT(*) FILTER (WHERE f.suppressed_by IS NULL AND f.verdict IS NULL
+                                          AND f.thread_ref IS NULL) AS unposted,
                        COUNT(*) FILTER (WHERE f.suppressed_by IS NULL
-                                          AND (f.verdict IS NULL OR f.verdict IN ('STILL_OPEN', 'UNCHANGED'))) AS open
+                                          AND (f.verdict IN ('STILL_OPEN', 'UNCHANGED')
+                                               OR (f.verdict IS NULL AND f.thread_ref IS NOT NULL))) AS open
                 """ + inWindow(read.window().scope()) + " GROUP BY f.severity";
         return query(read, sql, rs -> new SeverityCount(rs.getString("severity"), rs.getLong("raised"),
                 rs.getLong("resolved"), rs.getLong("dismissed"), rs.getLong("superseded"), rs.getLong("suppressed"),
-                rs.getLong("open")));
+                rs.getLong("unposted"), rs.getLong("open")));
     }
+
+    /** A file counts each finding once: a never-posted row with no verdict is mostly a repeat of a posted one. */
+    private static final String NOT_A_REPEAT =
+            " AND NOT (f.suppressed_by IS NULL AND f.verdict IS NULL AND f.thread_ref IS NULL) ";
 
     public List<FileFindings> files(Read read, int limit) throws SQLException {
         String sql = """
@@ -67,7 +77,7 @@ public class DashboardFindingQueries {
                        COUNT(*) FILTER (WHERE f.severity IN ('BLOCKER', 'MAJOR')) AS high,
                        COUNT(*) FILTER (WHERE f.severity = 'MINOR') AS minor,
                        COUNT(*) FILTER (WHERE f.severity NOT IN ('BLOCKER', 'MAJOR', 'MINOR')) AS low
-                """.formatted(DashboardScope.URL_ORIGIN.formatted("s")) + inWindow(read.window().scope())
+                """.formatted(DashboardScope.URL_ORIGIN.formatted("s")) + inWindow(read.window().scope()) + NOT_A_REPEAT
                 + " GROUP BY 1, 2, 3, 4, 5, 6 ORDER BY COUNT(*) DESC, 4, 5, 6 LIMIT " + limit;
         return query(read, sql, rs -> new FileFindings(rs.getString("repository_id"), rs.getString("forge_origin"),
                 rs.getString("provider_type"), rs.getString("workspace"),

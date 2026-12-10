@@ -157,8 +157,8 @@ public class SpendWindow {
         try {
             return Optional.of(usage(USAGE_SINCE + NOT_A_SEAT, from));
         } catch (SQLException seatAware) {
-            LOG.warnf("Could not read spend without seat charges (%s); counting every charge the ledger does not "
-                    + "mark as a seat's, so the caps still enforce", seatAware.getClass().getSimpleName());
+            LOG.warnf(seatAware, "Could not read spend since %s without seat charges; counting every charge the "
+                    + "ledger does not mark as a seat's, so the caps still enforce", from);
         }
         try {
             return Optional.of(usage(USAGE_SINCE + NOT_A_LEDGER_SEAT, from));
@@ -198,8 +198,8 @@ public class SpendWindow {
         try {
             return oldest(OLDEST_SINCE + NOT_A_SEAT, from);
         } catch (SQLException seatAware) {
-            LOG.warnf("Could not read the oldest charge without seat charges (%s); reading every charge the ledger "
-                    + "does not mark as a seat's", seatAware.getClass().getSimpleName());
+            LOG.warnf(seatAware, "Could not read the oldest charge since %s without seat charges; reading every "
+                    + "charge the ledger does not mark as a seat's", from);
         }
         try {
             return oldest(OLDEST_SINCE + NOT_A_LEDGER_SEAT, from);

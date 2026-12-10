@@ -61,6 +61,7 @@ const DISPOSITIONS = [
   { key: 'dismissed', label: 'declined', color: 'var(--border-strong)' },
   { key: 'superseded', label: 'superseded', color: 'var(--text-3)' },
   { key: 'suppressed', label: 'hidden by a preference', color: 'var(--muted)' },
+  { key: 'unposted', label: 'not posted', color: 'var(--border)' },
 ] as const;
 
 /**
