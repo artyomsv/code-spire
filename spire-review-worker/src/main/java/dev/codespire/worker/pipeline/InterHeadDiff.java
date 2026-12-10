@@ -95,7 +95,12 @@ sealed interface InterHeadDiff {
         if (compare.isBlank()) {
             return new SameHead(priorHead);
         }
-        return new Changed(priorHead, DeltaLines.changedNewLines(UnifiedDiffParser.parse(compare)));
+        List<FilePatch> patches = UnifiedDiffParser.parse(compare);
+        if (patches.isEmpty()) { // text that is not a diff (a proxy's page): the delta is unknown, so nothing is dropped
+            LOG.infof("compare %s..%s returned no file patches: not bounding", priorHead, at.commit());
+            return new Unreachable(priorHead);
+        }
+        return new Changed(priorHead, DeltaLines.changedNewLines(patches));
     }
 
     /**

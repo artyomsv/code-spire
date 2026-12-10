@@ -86,6 +86,13 @@ class InterHeadDiffTest {
         assertEquals(new InterHeadDiff.SameHead(PRIOR), InterHeadDiff.fetch(comparing(() -> "  \n"), AT, PRIOR));
     }
 
+    /** Review of PR #531: text that parses to no file (a proxy's HTML page) is no compare, never an empty delta. */
+    @Test
+    void aCompareThatIsNotADiffIsUnreachable() {
+        assertEquals(new InterHeadDiff.Unreachable(PRIOR),
+                InterHeadDiff.fetch(comparing(() -> "<html>TEST proxy page</html>"), AT, PRIOR));
+    }
+
     @Test
     void aProviderThatCannotCompareIsUnreachable() {
         assertEquals(new InterHeadDiff.Unreachable(PRIOR), InterHeadDiff.fetch(comparing(() -> null), AT, PRIOR));
