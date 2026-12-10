@@ -91,13 +91,14 @@ public class DashboardQueries {
                                  long unpriced, long unlisted, Instant lastAt) {
     }
 
-    /** Every charge with its repository, payer label, seat flag and round. Bound: from, to, then the scope's three. */
+    /** Every charge with its repository, payer label, seat flag and round. Bound: from, to, then the scope's own. */
     private static final String CHARGES = """
             WITH ch AS (
               SELECT c.*, COALESCE(rp.scm_type, s.provider_type) AS provider_type,
                      COALESCE(rp.workspace, s.workspace) AS workspace, COALESCE(rp.slug, s.slug) AS slug,
                      s.author, s.author_id, s.pr_id, s.html_url,
-                     s.repository_id, rp.forge_origin, h.label AS credential_label,
+                     s.repository_id, rp.forge_origin,
+                     COALESCE(rp.forge_origin, %3$s) AS origin, h.label AS credential_label,
                      h.erased_at IS NOT NULL AS credential_erased,
                      COALESCE(c.paid_by = 'SUBSCRIPTION' OR h.auth_mode = 'SUBSCRIPTION', FALSE) AS seat,
                      CASE WHEN c.kind IN ('REVIEW', 'RECONCILE')
@@ -110,6 +111,7 @@ public class DashboardQueries {
               UNION ALL
               SELECT c.*, COALESCE(rp.scm_type, r.provider_type), COALESCE(rp.workspace, r.workspace),
                      COALESCE(rp.slug, r.slug), NULL, NULL, NULL, NULL, r.repository_id, rp.forge_origin,
+                     rp.forge_origin,
                      h.label, h.erased_at IS NOT NULL,
                      COALESCE(c.paid_by = 'SUBSCRIPTION' OR h.auth_mode = 'SUBSCRIPTION', FALSE), NULL
                 FROM llm_charge c
@@ -132,14 +134,14 @@ public class DashboardQueries {
         Window window = new Window(read.window().from(), read.window().to(), DashboardScope.ALL);
         Read all = new Read(read.connection(), window);
         String sql = charges(DashboardScope.ALL) + """
-                SELECT repository_id, forge_origin, provider_type, workspace, slug, COALESCE(SUM(tokens), 0) AS tokens,
+                SELECT repository_id, origin, provider_type, workspace, slug, COALESCE(SUM(tokens), 0) AS tokens,
                        COUNT(DISTINCT subject_id) FILTER (WHERE round IS NOT NULL) AS reviews,
                        COUNT(DISTINCT round) AS rounds,
                 """ + MONEY + """
-                  FROM ch WHERE slug IS NOT NULL GROUP BY repository_id, forge_origin, provider_type, workspace, slug
-                 ORDER BY tokens DESC, workspace, slug, forge_origin
+                  FROM ch WHERE slug IS NOT NULL GROUP BY repository_id, origin, provider_type, workspace, slug
+                 ORDER BY tokens DESC, workspace, slug, origin
                 """;
-        return query(all, sql, rs -> new RepositoryUse(rs.getString("repository_id"), rs.getString("forge_origin"),
+        return query(all, sql, rs -> new RepositoryUse(rs.getString("repository_id"), rs.getString("origin"),
                 rs.getString("provider_type"), rs.getString("workspace"),
                 rs.getString("slug"), rs.getLong("tokens"), rs.getLong("reviews"), rs.getLong("rounds"),
                 rs.getLong("api"), rs.getLong("list"), rs.getLong("unpriced"), rs.getLong("unlisted")));
@@ -242,7 +244,8 @@ public class DashboardQueries {
     }
 
     static String charges(DashboardScope scope) {
-        return CHARGES.formatted(scope.condition("s"), scope.condition("r"));
+        return CHARGES.formatted(scope.reviewCondition("s"), scope.runCondition("r"),
+                DashboardScope.URL_ORIGIN.formatted("s"));
     }
 
     interface Row<T> {

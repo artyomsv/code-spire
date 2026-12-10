@@ -15,7 +15,9 @@ import java.util.List;
  * decrypted. Archived reviews are skipped, as on the analytics page: these answer "what the reviewer found on reviews
  * you can still open".
  *
- * <p>Each finding is in exactly one disposition, by its stored verdict: resolved; declined by a person
+ * <p>Each finding is in exactly one disposition. Hidden by a learned preference ({@code suppressed_by} set) comes
+ * first: the review drops such a finding from its open set, so it is raised but never open. Otherwise by its stored
+ * verdict: resolved; declined by a person
  * ({@code ACKNOWLEDGED}); superseded (closed by circumstance, as {@code ReviewProjection} closes it); or open (no
  * verdict yet, {@code STILL_OPEN}, or {@code UNCHANGED}: a re-review that could not inspect the file keeps the finding
  * open, as {@code ReviewProjection} does).
@@ -24,12 +26,13 @@ import java.util.List;
 public class DashboardFindingQueries {
 
     public record SeverityCount(String severity, long raised, long resolved, long dismissed, long superseded,
-                                long open) {
+                                long suppressed, long open) {
     }
 
     /**
      * The file's repository (its registration, else its coordinates) and path: the same path in two repositories is two
-     * files. {@code repositoryId} and {@code forgeOrigin} are null before registration.
+     * files. {@code repositoryId} is null before registration, and {@code forgeOrigin} is then the pull request
+     * address's origin.
      */
     public record FileFindings(String repositoryId, String forgeOrigin, String providerType, String workspace,
                                String slug, String path, long blockerOrMajor, long minor, long infoOrNit) {
@@ -44,23 +47,27 @@ public class DashboardFindingQueries {
     public List<SeverityCount> severities(Read read) throws SQLException {
         String sql = """
                 SELECT f.severity, COUNT(*) AS raised,
-                       COUNT(*) FILTER (WHERE f.verdict = 'RESOLVED') AS resolved,
-                       COUNT(*) FILTER (WHERE f.verdict = 'ACKNOWLEDGED') AS dismissed,
-                       COUNT(*) FILTER (WHERE f.verdict = 'SUPERSEDED') AS superseded,
-                       COUNT(*) FILTER (WHERE f.verdict IS NULL OR f.verdict IN ('STILL_OPEN', 'UNCHANGED')) AS open
+                       COUNT(*) FILTER (WHERE f.suppressed_by IS NOT NULL) AS suppressed,
+                       COUNT(*) FILTER (WHERE f.suppressed_by IS NULL AND f.verdict = 'RESOLVED') AS resolved,
+                       COUNT(*) FILTER (WHERE f.suppressed_by IS NULL AND f.verdict = 'ACKNOWLEDGED') AS dismissed,
+                       COUNT(*) FILTER (WHERE f.suppressed_by IS NULL AND f.verdict = 'SUPERSEDED') AS superseded,
+                       COUNT(*) FILTER (WHERE f.suppressed_by IS NULL
+                                          AND (f.verdict IS NULL OR f.verdict IN ('STILL_OPEN', 'UNCHANGED'))) AS open
                 """ + inWindow(read.window().scope()) + " GROUP BY f.severity";
         return query(read, sql, rs -> new SeverityCount(rs.getString("severity"), rs.getLong("raised"),
-                rs.getLong("resolved"), rs.getLong("dismissed"), rs.getLong("superseded"), rs.getLong("open")));
+                rs.getLong("resolved"), rs.getLong("dismissed"), rs.getLong("superseded"), rs.getLong("suppressed"),
+                rs.getLong("open")));
     }
 
     public List<FileFindings> files(Read read, int limit) throws SQLException {
         String sql = """
-                SELECT s.repository_id, rp.forge_origin, COALESCE(rp.scm_type, s.provider_type) AS provider_type,
+                SELECT s.repository_id, COALESCE(rp.forge_origin, %s) AS forge_origin,
+                       COALESCE(rp.scm_type, s.provider_type) AS provider_type,
                        COALESCE(rp.workspace, s.workspace) AS workspace, COALESCE(rp.slug, s.slug) AS slug, f.path,
                        COUNT(*) FILTER (WHERE f.severity IN ('BLOCKER', 'MAJOR')) AS high,
                        COUNT(*) FILTER (WHERE f.severity = 'MINOR') AS minor,
                        COUNT(*) FILTER (WHERE f.severity NOT IN ('BLOCKER', 'MAJOR', 'MINOR')) AS low
-                """ + inWindow(read.window().scope())
+                """.formatted(DashboardScope.URL_ORIGIN.formatted("s")) + inWindow(read.window().scope())
                 + " GROUP BY 1, 2, 3, 4, 5, 6 ORDER BY COUNT(*) DESC, 4, 5, 6 LIMIT " + limit;
         return query(read, sql, rs -> new FileFindings(rs.getString("repository_id"), rs.getString("forge_origin"),
                 rs.getString("provider_type"), rs.getString("workspace"),
@@ -69,7 +76,7 @@ public class DashboardFindingQueries {
     }
 
     private static String inWindow(DashboardScope scope) {
-        return IN_WINDOW.formatted(scope.condition("s"));
+        return IN_WINDOW.formatted(scope.reviewCondition("s"));
     }
 
     private static <T> List<T> query(Read read, String sql, Row<T> row) throws SQLException {

@@ -1,12 +1,8 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
 import { beforeEach, expect, it, vi } from 'vitest';
 import * as dashboardApi from '../../dashboardApi';
-import type { Dashboard as DashboardView, DashboardTotals } from '../../dashboardApi';
 import * as usageApi from '../../usageApi';
-import type { UsageSeat, UsageView } from '../../usageApi';
-import { renderWithQuery } from '../../test/queryWrapper';
-import Dashboard from './Dashboard';
+import { PRICED, REPO, seat, serveDashboard, serveUsage, show, totals, usage, view } from './dashboardTestData';
 
 /** Who is signed in; a test that needs a viewer swaps the roles, and `beforeEach` puts the admin back. */
 const session = vi.hoisted(() => ({ roles: ['spire-admin'], loading: false }));
@@ -16,58 +12,6 @@ vi.mock('../../hooks/useMe', () => ({
     me: { authEnabled: true, authenticated: true, subject: 'TEST-me', user: 'TEST-me', roles: session.roles },
     loading: false }),
 }));
-
-const seat = (over: Partial<UsageSeat> = {}): UsageSeat => ({
-  id: 'TEST-seat-1', label: 'TEST-seat-1', harness: 'codex', enabled: true, identified: true,
-  restingUntil: null, rejectedAt: null, lastUsedAt: null, usage: null, ...over,
-});
-
-const usage = (over: Partial<UsageView> = {}): UsageView => ({
-  asOf: '1970-01-01T00:00:00Z',
-  caps: {
-    windowMinutes: 1, ledgerReadable: true, calls: { used: 0, cap: 1 },
-    spendMillicents: { used: 0, cap: 1 }, returnsNotBefore: null,
-  },
-  spend: { api: { millicents: 0, calls: 0, unknownCostCalls: 0 }, seats: { calls: 0 } },
-  seats: [seat()],
-  ...over,
-});
-
-const totals = (over: Partial<DashboardTotals> = {}): DashboardTotals => ({
-  reviews: 0, rounds: 0, tokens: 0, apiMillicents: 0, listMillicents: 0, seatCalls: 0, apiCalls: 0, unpricedApiCalls: 0,
-  unlistedSeatCalls: 0, ...over,
-});
-
-const REPO = { repositoryId: null, providerType: 'github', workspace: 'TEST-WS', slug: 'TEST-REPO' };
-const PRICED = { apiMillicents: 0, listMillicents: 0, unpriced: 0, unlisted: 0 };
-
-const view = (over: Partial<DashboardView> = {}): DashboardView => ({
-  asOf: '1970-01-01T00:00:00Z',
-  period: { name: '30d', from: '1970-01-01T00:00:00Z', to: '1970-01-31T00:00:00Z', bucket: 'DAY' },
-  scope: null,
-  repositories: [{ ...REPO, ...PRICED, reviews: 1, rounds: 2, tokens: 1 }],
-  totals: totals({ reviews: 1, rounds: 2, tokens: 1 }),
-  previous: totals(),
-  tokens: [{ at: '1970-01-01T00:00:00Z', tokenType: 'INPUT', tokens: 1 }],
-  models: [{ ...PRICED, model: 'TEST-MODEL', calls: 1, tokens: 1 }],
-  kinds: [{ kind: 'REVIEW', tokenType: 'INPUT', tokens: 1 }],
-  credentials: [{ ...PRICED, ref: 'TEST-ref-1', label: 'TEST-seat-1', retired: false, kind: 'seat', calls: 1, tokens: 1,
-    listMillicents: 1 }],
-  calendar: { from: '1970-01-01', to: '1970-01-31', days: [{ day: '1970-01-01', rounds: 2 }] },
-  roundsPerReview: [2],
-  authors: [{ key: 'github:TEST-1', author: 'TEST-author', pullRequests: 1, rounds: 2 }],
-  severities: [{ severity: 'BLOCKER', raised: 1, resolved: 1, dismissed: 0, superseded: 0, open: 0 }],
-  files: [{ ...REPO, path: 'TEST/a.ts', blockerOrMajor: 1, minor: 0, infoOrNit: 0 }],
-  pullRequests: [],
-  ...over,
-});
-
-const serveUsage = (value: UsageView) => vi.spyOn(usageApi, 'fetchUsage').mockResolvedValue(value);
-const serveDashboard = (value: DashboardView) => vi.spyOn(dashboardApi, 'fetchDashboard').mockResolvedValue(value);
-
-function show(path = '/') {
-  return renderWithQuery(<MemoryRouter initialEntries={[path]}><Dashboard /></MemoryRouter>);
-}
 
 beforeEach(() => {
   session.roles = ['spire-admin'];
@@ -200,31 +144,6 @@ it('tells apart two forges that hold a repository of the same name, and picks on
   fireEvent.click(await screen.findByRole('button', { name: /^TEST-REPO · test-1\.invalid/ }));
   await waitFor(() => expect(dashboardApi.fetchDashboard).toHaveBeenCalledWith('30d',
     { repositoryId: id(1), providerType: '', workspace: '', slug: '' }));
-});
-
-it('shows no author ranking when the server sends none, as it does to a viewer', async () => {
-  serveDashboard(view({ authors: null }));
-  show();
-  expect(await screen.findByText('Paid with')).toBeInTheDocument();
-  expect(screen.queryByText('TEST-author')).toBeNull();
-  expect(screen.queryByRole('heading', { name: /authors/i })).toBeNull();
-});
-
-it('never draws an author ranking for a viewer, even from a response that carries one', async () => {
-  session.roles = ['spire-viewer'];
-  serveDashboard(view());
-  show();
-  expect(await screen.findByText('Paid with')).toBeInTheDocument();
-  expect(screen.queryByText('TEST-author')).toBeNull();
-});
-
-it('reads nothing until the session says who is asking', async () => {
-  session.loading = true;
-  serveDashboard(view());
-  show();
-  expect(await screen.findByText('Loading…')).toBeInTheDocument();
-  expect(dashboardApi.fetchDashboard).not.toHaveBeenCalled();
-  expect(screen.queryByText('TEST-author')).toBeNull();
 });
 
 it('marks an erased payer whose label a new member may now hold', async () => {

@@ -18,6 +18,15 @@ describe('the repository in the address', () => {
       .toBe('gitlab:TEST-group/TEST-sub%2FTEST-app');
   });
 
+  it('carries an unregistered repository's forge, so two forges of one name are two scopes', () => {
+    const x = { repositoryId: null, providerType: 'gitlab', workspace: 'TEST-g', slug: 'TEST-a',
+      forgeOrigin: 'https://TEST-x.invalid' };
+    expect(scopeParam(x)).toBe('gitlab:TEST-g/TEST-a@https%3A%2F%2FTEST-x.invalid');
+    expect(parseScope(scopeParam(x))).toEqual(x);
+    expect(sameScope(x, { ...x, forgeOrigin: 'https://TEST-y.invalid' })).toBe(false);
+    expect(parseScope('gitlab:TEST-g/TEST-a@')).toBeNull();
+  });
+
   it('names a registered repository by its id, and compares by id', () => {
     const id = '00000000-0000-4000-8000-000000000001';
     const scope = parseScope(`id:${id}`);

@@ -44,9 +44,11 @@ export interface CredentialUse extends Money {
 export interface DayCount { day: string; rounds: number }
 /** `key` is the forge and stable author id; `author` is only the name to show. */
 export interface AuthorUse { key: string; author: string; pullRequests: number; rounds: number }
-/** Each finding is in one disposition: resolved, dismissed (declined), superseded (closed) or open. */
+/** Each finding is in one disposition: resolved, dismissed (declined), superseded (closed), suppressed (hidden by a
+ * learned preference) or open. */
 export interface SeverityCount {
-  severity: string; raised: number; resolved: number; dismissed: number; superseded: number; open: number;
+  severity: string; raised: number; resolved: number; dismissed: number; superseded: number; suppressed: number;
+  open: number;
 }
 export interface FileFindings extends DashboardScope { path: string; blockerOrMajor: number; minor: number; infoOrNit: number }
 
@@ -94,10 +96,26 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  */
 export function scopeParam(scope: DashboardScope): string {
   if (scope.repositoryId) return ID_PREFIX + scope.repositoryId;
-  return `${scope.providerType}:${encodeURIComponent(scope.workspace)}/${encodeURIComponent(scope.slug)}`;
+  const name = `${scope.providerType}:${encodeURIComponent(scope.workspace)}/${encodeURIComponent(scope.slug)}`;
+  // An unregistered repository's forge, when known: two forges can each hold the same name. `@` is encoded inside the
+  // parts, so the first raw one ends the slug.
+  return scope.forgeOrigin ? `${name}@${encodeURIComponent(scope.forgeOrigin)}` : name;
 }
 
-function parseCoordinates(value: string): DashboardScope | null {
+function parseCoordinates(address: string): DashboardScope | null {
+  const at = address.indexOf('@');
+  const value = at === -1 ? address : address.slice(0, at);
+  const scope = parseName(value);
+  if (!scope || at === -1) return scope;
+  try {
+    const origin = decodeURIComponent(address.slice(at + 1));
+    return origin.trim() === '' ? null : { ...scope, forgeOrigin: origin };
+  } catch {
+    return null;
+  }
+}
+
+function parseName(value: string): DashboardScope | null {
   const colon = value.indexOf(':');
   const slash = value.indexOf('/', colon + 1);
   if (colon <= 0 || slash <= colon + 1 || slash === value.length - 1 || value.indexOf('/', slash + 1) !== -1) return null;
@@ -122,7 +140,8 @@ export function parseScope(value: string | null): DashboardScope | null {
 export function sameScope(a: DashboardScope | null, b: DashboardScope | null): boolean {
   if (!a || !b) return a === b;
   if (a.repositoryId || b.repositoryId) return a.repositoryId === b.repositoryId;
-  return a.providerType === b.providerType && a.workspace === b.workspace && a.slug === b.slug;
+  return a.providerType === b.providerType && a.workspace === b.workspace && a.slug === b.slug
+    && (a.forgeOrigin ?? null) === (b.forgeOrigin ?? null);
 }
 
 /** What a row shows: two forges of different kinds can each hold `north/app`, and the label does not say which. */
@@ -166,6 +185,7 @@ export async function fetchDashboard(period: DashboardPeriod, scope: DashboardSc
     params.set('provider', scope.providerType);
     params.set('workspace', scope.workspace);
     params.set('slug', scope.slug);
+    if (scope.forgeOrigin) params.set('origin', scope.forgeOrigin);
   }
   const res = await apiFetch(`/api/dashboard?${params.toString()}`);
   if (!res.ok) return throwResponse(res, 'Failed to load the dashboard');

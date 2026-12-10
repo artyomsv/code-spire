@@ -55,36 +55,43 @@ const SEVERITIES = [
   { key: 'NIT', label: 'Nit', color: 'var(--muted)' },
 ];
 
+/** The stored dispositions in drawing order; open is drawn last, in the severity's own colour. */
+const DISPOSITIONS = [
+  { key: 'resolved', label: 'resolved', color: 'var(--good)' },
+  { key: 'dismissed', label: 'declined', color: 'var(--border-strong)' },
+  { key: 'superseded', label: 'superseded', color: 'var(--text-3)' },
+  { key: 'suppressed', label: 'hidden by a preference', color: 'var(--muted)' },
+] as const;
+
+/**
+ * One severity's findings, each in exactly one stored disposition; open is counted by the server, never derived from
+ * the rest. A finding a learned preference hid is raised but not open, as on the review page.
+ */
+function SeverityRow({ label, color, count }: { label: string; color: string; count: SeverityCount | undefined }) {
+  const parts = DISPOSITIONS.map(d => ({ ...d, value: count?.[d.key] ?? 0 }));
+  const open = count?.open ?? 0;
+  const words = [...parts.map(p => `${p.value} ${p.label}`), `${open} open`].join(', ');
+  return (
+    <div className="db-sev">
+      <span className="db-sev-name" style={{ color }}>{label}</span>
+      <SegmentBar thin label={`${label}: ${words}`} segments={[
+        ...parts.map(p => ({ key: p.key, value: p.value, color: p.color, title: `${p.value} ${p.label}` })),
+        { key: 'open', value: open, color, title: `${open} open` },
+      ]} />
+      <span className="mono prov-sub">{count?.raised ?? 0}</span>
+    </div>
+  );
+}
+
 export function SeverityCard({ severities }: { severities: SeverityCount[] }) {
-  const rows = SEVERITIES.map(s => ({ ...s, count: severities.find(c => c.severity === s.key) }));
   return (
     <div className="card db-card">
       <h2 className="db-h2">Findings by severity</h2>
-      {rows.map(r => {
-        // Each finding is in one stored disposition; open is counted, never derived from the rest.
-        const raised = r.count?.raised ?? 0;
-        const resolved = r.count?.resolved ?? 0;
-        const dismissed = r.count?.dismissed ?? 0;
-        const superseded = r.count?.superseded ?? 0;
-        const open = r.count?.open ?? 0;
-        return (
-          <div key={r.key} className="db-sev">
-            <span className="db-sev-name" style={{ color: r.color }}>{r.label}</span>
-            <SegmentBar thin label={`${r.label}: ${resolved} resolved, ${dismissed} declined, ${superseded} superseded, ${open} open`}
-              segments={[
-                { key: 'resolved', value: resolved, color: 'var(--good)', title: `${resolved} resolved` },
-                { key: 'dismissed', value: dismissed, color: 'var(--border-strong)', title: `${dismissed} declined` },
-                { key: 'superseded', value: superseded, color: 'var(--text-3)', title: `${superseded} superseded` },
-                { key: 'open', value: open, color: r.color, title: `${open} open` },
-              ]} />
-            <span className="mono prov-sub">{raised}</span>
-          </div>
-        );
-      })}
+      {SEVERITIES.map(s => (
+        <SeverityRow key={s.key} label={s.label} color={s.color} count={severities.find(c => c.severity === s.key)} />
+      ))}
       <div className="db-legend">
-        <span><i style={{ background: 'var(--good)' }} />resolved</span>
-        <span><i style={{ background: 'var(--border-strong)' }} />declined</span>
-        <span><i style={{ background: 'var(--text-3)' }} />superseded</span>
+        {DISPOSITIONS.map(d => <span key={d.key}><i style={{ background: d.color }} />{d.label}</span>)}
         <span>severity colour: still open</span>
       </div>
     </div>

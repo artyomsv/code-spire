@@ -4,19 +4,37 @@ import java.sql.PreparedStatement;
 import java.sql.SQLException;
 
 /**
- * Which repository, or all of them. A registered repository is named by {@code repositoryId}; the coordinates name
- * only rows recorded before registration (whose id is null).
+ * Which repository, or all of them. A registered repository is named by {@code repositoryId}. A repository recorded
+ * before registration (its rows' id is null) is named by its coordinates and its {@code origin}: two forges can each
+ * hold {@code group/app}, and the history bridge leaves both unlinked when it sees more than one origin. Such a row's
+ * origin is the scheme and host of its pull request address; a run carries no address, so its origin is null.
  */
-public record DashboardScope(String providerType, String workspace, String slug, String repositoryId) {
+public record DashboardScope(String providerType, String workspace, String slug, String repositoryId, String origin) {
 
-    static final DashboardScope ALL = new DashboardScope(null, null, null, null);
+    static final DashboardScope ALL = new DashboardScope(null, null, null, null, null);
+
+    /** The scheme and host of a URL column, as the forge wrote it: {@code https://gitlab.example}. */
+    static final String URL_ORIGIN = "substring(%s.html_url FROM '^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]+')";
 
     boolean all() {
         return workspace == null && repositoryId == null;
     }
 
-    /** The SQL condition on alias {@code a} (a review_status or factory_run row); bound by {@link #bind}. */
-    String condition(String a) {
+    static DashboardScope registered(String repositoryId) {
+        return new DashboardScope(null, null, null, repositoryId, null);
+    }
+
+    /** The condition on a {@code review_status} alias, whose pull request address gives an unregistered origin. */
+    String reviewCondition(String a) {
+        return condition(a, URL_ORIGIN.formatted(a));
+    }
+
+    /** The condition on a {@code factory_run} alias: no address, so an unregistered run's origin is null. */
+    String runCondition(String a) {
+        return condition(a, "CAST(NULL AS text)");
+    }
+
+    private String condition(String a, String originExpression) {
         if (all()) {
             return "";
         }
@@ -24,7 +42,7 @@ public record DashboardScope(String providerType, String workspace, String slug,
             return " AND " + a + ".repository_id = CAST(? AS uuid) ";
         }
         return " AND " + a + ".repository_id IS NULL AND " + a + ".provider_type = ? AND " + a + ".workspace = ?"
-                + " AND " + a + ".slug = ? ";
+                + " AND " + a + ".slug = ? AND " + originExpression + " IS NOT DISTINCT FROM CAST(? AS text) ";
     }
 
     int bind(PreparedStatement ps, int start) throws SQLException {
@@ -35,6 +53,7 @@ public record DashboardScope(String providerType, String workspace, String slug,
             ps.setString(i++, providerType);
             ps.setString(i++, workspace);
             ps.setString(i++, slug);
+            ps.setString(i++, origin);
         }
         return i;
     }

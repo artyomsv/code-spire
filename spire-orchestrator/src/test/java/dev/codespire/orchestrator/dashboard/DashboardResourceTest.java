@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.UUID;
@@ -73,6 +74,9 @@ class DashboardResourceTest {
         finding(2, "src/b.ts", "MAJOR", "SUPERSEDED");
         // A re-review that could not inspect the file keeps its finding open.
         finding(1, "src/c.ts", "MINOR", "UNCHANGED");
+        // A learned preference hid this one: raised, never open.
+        update("INSERT INTO review_finding (review_id, round, path, start_line, end_line, severity, suppressed_by)"
+                + " VALUES (?, 1, 'src/d.ts', 1, 1, 'MAJOR', ?)", reviewId(1), preference());
         // A factory build in the same repository: its tokens and money count, it adds no review round, and its
         // second call came back with no price.
         run();
@@ -90,8 +94,9 @@ class DashboardResourceTest {
         exec("DELETE FROM llm_charge WHERE subject_id = '" + runId + "-reg'");
         exec("DELETE FROM factory_run WHERE run_id IN ('" + runId + "', '" + runId + "-reg')");
         exec("DELETE FROM review_finding WHERE review_id LIKE 'review::" + workspace + "/%'");
+        exec("DELETE FROM learned_preference WHERE scope_value = '" + workspace + "'");
         exec("DELETE FROM review_status WHERE workspace LIKE '" + workspace + "%'");
-        exec("DELETE FROM repository WHERE workspace = '" + registeredWorkspace() + "'");
+        exec("DELETE FROM repository WHERE workspace LIKE '" + workspace + "%'");
         exec("DELETE FROM harness_credential WHERE id = '" + seat + "'");
     }
 
@@ -136,7 +141,9 @@ class DashboardResourceTest {
         assertEquals(1, body.getInt("severities.find { it.severity == 'BLOCKER' }.resolved"));
         assertEquals(1, body.getInt("severities.find { it.severity == 'NIT' }.dismissed"));
         assertEquals(1, body.getInt("severities.find { it.severity == 'MAJOR' }.superseded"), "superseded is closed");
-        assertEquals(0, body.getInt("severities.find { it.severity == 'MAJOR' }.open"));
+        assertEquals(0, body.getInt("severities.find { it.severity == 'MAJOR' }.open"), "a hidden finding is not open");
+        assertEquals(1, body.getInt("severities.find { it.severity == 'MAJOR' }.suppressed"));
+        assertEquals(2, body.getInt("severities.find { it.severity == 'MAJOR' }.raised"));
         assertEquals(2, body.getInt("severities.find { it.severity == 'MINOR' }.open"), "UNCHANGED stays open");
         assertEquals(SLUG, body.getString("files[0].slug"), "a file is named with its repository");
         assertEquals("src/a.ts", body.getString("files[0].path"));
@@ -193,6 +200,40 @@ class DashboardResourceTest {
         given().queryParam("repository", first).queryParam("provider", PROVIDER).queryParam("workspace", workspace)
                 .queryParam("slug", SLUG).get("/api/dashboard").then().statusCode(400)
                 .body(containsString("not both"));
+    }
+
+    @Test
+    @TestSecurity(user = "TEST-OPERATOR", roles = "spire-admin")
+    void twoUnregisteredForgesWithTheSameNameAreToldApartByTheirAddress() {
+        String legacy = workspace + "-legacy";
+        legacyReview(5, legacy, "https://TEST-x.invalid/" + legacy + "/" + SLUG + "/-/merge_requests/5", null);
+        legacyReview(6, legacy, "https://TEST-y.invalid/" + legacy + "/" + SLUG + "/-/merge_requests/6", null);
+
+        JsonPath all = given().get("/api/dashboard?period=7d").then().statusCode(200).extract().jsonPath();
+        assertEquals(List.of("https://TEST-x.invalid", "https://TEST-y.invalid"), all.getList(
+                "repositories.findAll { it.workspace == '" + legacy + "' }.forgeOrigin", String.class).stream()
+                .sorted().toList());
+
+        JsonPath one = given().queryParam("period", "7d").queryParam("provider", PROVIDER)
+                .queryParam("workspace", legacy).queryParam("slug", SLUG).queryParam("origin", "https://TEST-x.invalid")
+                .get("/api/dashboard").then().statusCode(200).extract().jsonPath();
+        assertEquals(1, one.getInt("totals.reviews"), "the other forge's review is not counted");
+    }
+
+    @Test
+    @TestSecurity(user = "TEST-OPERATOR", roles = "spire-admin")
+    void anAddressByNameFollowsItsHistoryIntoARegistration() {
+        String linked = workspace + "-linked";
+        String id = UUID.randomUUID().toString();
+        update("INSERT INTO repository (id, scm_type, forge_origin, workspace, slug)"
+                + " VALUES (CAST(? AS uuid), ?, 'https://TEST-linked.invalid', ?, ?)", id, PROVIDER, linked, SLUG);
+        legacyReview(7, linked, null, id);
+
+        JsonPath body = given().queryParam("period", "7d").queryParam("provider", PROVIDER)
+                .queryParam("workspace", linked).queryParam("slug", SLUG)
+                .get("/api/dashboard").then().statusCode(200).extract().jsonPath();
+        assertEquals(id, body.getString("scope.repositoryId"), "the bridge moved every row; the name means it now");
+        assertEquals(1, body.getInt("totals.reviews"));
     }
 
     @Test
@@ -260,6 +301,30 @@ class DashboardResourceTest {
 
     private String registeredWorkspace() {
         return workspace + "-reg";
+    }
+
+    /** A charged review of {@code pr} in {@code ws}, with its address and, once linked, its registration. */
+    private void legacyReview(int pr, String ws, String htmlUrl, String repositoryId) {
+        update("INSERT INTO review_status (review_id, workspace, slug, pr_id, author, provider_type, status, title,"
+                + " html_url, repository_id) VALUES (?, ?, ?, ?, 'TEST-author', ?, 'completed', 'TEST title', ?,"
+                + " CAST(? AS uuid))", reviewId(pr), ws, SLUG, (long) pr, PROVIDER, htmlUrl, repositoryId);
+        charge(pr, CallRefs.reviewSlot("c" + pr, 1), ChargeKind.REVIEW, null,
+                ChargeLine.metered(TokenType.INPUT, 10, RATE));
+    }
+
+    /** An approved learned preference, scoped to this test's workspace so the cleanup finds it. */
+    private long preference() {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO learned_preference (scope_type, scope_value, category, path_glob, severity, state)"
+                        + " VALUES ('repo', ?, 'TEST', 'TEST/**', 'MAJOR', 'APPROVED') RETURNING id")) {
+            ps.setString(1, workspace);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return rs.getLong(1);
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("test SQL failed: learned_preference", e);
+        }
     }
 
     /** A registered repository with no review or run. Returns its id. */

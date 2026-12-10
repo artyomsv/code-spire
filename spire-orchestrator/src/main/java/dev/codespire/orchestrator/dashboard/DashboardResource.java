@@ -20,7 +20,6 @@ import jakarta.inject.Inject;
 import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.BeanParam;
 import jakarta.ws.rs.GET;
-import jakarta.ws.rs.NotFoundException;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
@@ -28,8 +27,6 @@ import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 
 import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
@@ -62,7 +59,6 @@ public class DashboardResource {
     static final String UNKNOWN_PERIOD = "Unknown period; use one of 24h, 7d, 30d or 90d";
     static final String PARTIAL_SCOPE = "A repository needs provider, workspace and slug together";
     static final String BAD_REPOSITORY_ID = "The repository parameter must be a repository id (a UUID)";
-    static final String UNKNOWN_REPOSITORY = "No repository has that id; pick one from the repository list";
     static final String MIXED_SCOPE = "Name a repository by its id or by provider, workspace and slug, not both";
 
     private static final String DEFAULT_PERIOD = "30d";
@@ -83,7 +79,10 @@ public class DashboardResource {
                             String slug) {
     }
 
-    /** The query parameters that pick a repository; all null for the whole deployment. */
+    /**
+     * The query parameters that pick a repository; all null for the whole deployment. {@code origin} goes with the
+     * coordinates of an unregistered repository, whose rows two forges may share.
+     */
     public static class ScopeParams {
 
         @QueryParam("repository")
@@ -97,6 +96,9 @@ public class DashboardResource {
 
         @QueryParam("slug")
         String slug;
+
+        @QueryParam("origin")
+        String origin;
 
         String repository() {
             return repository;
@@ -112,6 +114,10 @@ public class DashboardResource {
 
         String slug() {
             return slug;
+        }
+
+        String origin() {
+            return origin;
         }
     }
 
@@ -147,6 +153,9 @@ public class DashboardResource {
     DashboardAuthorQueries authorQueries;
 
     @Inject
+    DashboardScopes scopes;
+
+    @Inject
     SecurityIdentity identity;
 
     @GET
@@ -154,14 +163,14 @@ public class DashboardResource {
         Instant now = Instant.now();
         Period p = period(period, now);
         DashboardScope scope = scope(repository);
-        return snapshot.read(connection -> assemble(connection, p, scope));
+        return snapshot.read(connection -> assemble(connection, p, scopes.resolve(connection, scope)));
     }
 
     private Dashboard assemble(Connection connection, Period p, DashboardScope scope) throws SQLException {
         Read current = new Read(connection, new Window(p.from(), p.to(), scope));
         Read previous = new Read(connection, new Window(p.from().minus(Duration.between(p.from(), p.to())), p.from(),
                 scope));
-        return new Dashboard(p.to(), p, scopeView(connection, scope),
+        return new Dashboard(p.to(), p, scopes.view(connection, scope, identity.hasRole(ADMIN)),
                 queries.repositories(current), queries.totals(current), queries.totals(previous),
                 queries.tokensOverTime(current, p.bucket()), queries.models(current), queries.kinds(current),
                 queries.credentials(current).stream().map(DashboardResource::credential).toList(),
@@ -187,16 +196,17 @@ public class DashboardResource {
     }
 
     /**
-     * A registered repository by its id, or an unregistered one by all three coordinates, or none: a workspace without
-     * its forge could name two repositories.
+     * A registered repository by its id, or an unregistered one by all three coordinates (and its origin when it has
+     * one), or none: a workspace without its forge could name two repositories.
      */
     static DashboardScope scope(ScopeParams params) {
-        boolean noCoordinates = isBlank(params.provider()) && isBlank(params.workspace()) && isBlank(params.slug());
+        boolean noCoordinates = isBlank(params.provider()) && isBlank(params.workspace()) && isBlank(params.slug())
+                && isBlank(params.origin());
         if (!isBlank(params.repository())) {
             if (!noCoordinates) {
                 throw badRequest(MIXED_SCOPE);
             }
-            return new DashboardScope(null, null, null, repositoryId(params.repository()));
+            return DashboardScope.registered(repositoryId(params.repository()));
         }
         if (noCoordinates) {
             return DashboardScope.ALL;
@@ -204,7 +214,8 @@ public class DashboardResource {
         if (isBlank(params.provider()) || isBlank(params.workspace()) || isBlank(params.slug())) {
             throw badRequest(PARTIAL_SCOPE);
         }
-        return new DashboardScope(params.provider(), params.workspace(), params.slug(), null);
+        return new DashboardScope(params.provider(), params.workspace(), params.slug(), null,
+                isBlank(params.origin()) ? null : params.origin());
     }
 
     private static String repositoryId(String value) {
@@ -212,40 +223,6 @@ public class DashboardResource {
             return UUID.fromString(value).toString();
         } catch (IllegalArgumentException e) {
             throw badRequest(BAD_REPOSITORY_ID);
-        }
-    }
-
-    /**
-     * A registration a viewer may name: one with a review or a run, the activity this read reports. The registry itself
-     * is an admin's (RepositoryResource), so a viewer asking for an id with no activity learns nothing, not even that it
-     * exists. Bound: the id, then whether the caller is an admin.
-     */
-    private static final String VISIBLE_REPOSITORY = """
-            SELECT scm_type, forge_origin, workspace, slug FROM repository r
-             WHERE r.id = CAST(? AS uuid)
-               AND (? OR EXISTS (SELECT 1 FROM review_status s WHERE s.repository_id = r.id)
-                      OR EXISTS (SELECT 1 FROM factory_run f WHERE f.repository_id = r.id))
-            """;
-
-    /** Names the scope for the page; a registration id is read back to its origin and coordinates. */
-    private ScopeView scopeView(Connection connection, DashboardScope scope) throws SQLException {
-        if (scope.all()) {
-            return null;
-        }
-        if (scope.repositoryId() == null) {
-            return new ScopeView(null, null, scope.providerType(), scope.workspace(), scope.slug());
-        }
-        try (PreparedStatement ps = connection.prepareStatement(VISIBLE_REPOSITORY)) {
-            ps.setString(1, scope.repositoryId());
-            ps.setBoolean(2, identity.hasRole(ADMIN));
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) {
-                    throw new NotFoundException(Response.status(Response.Status.NOT_FOUND).entity(UNKNOWN_REPOSITORY)
-                            .type(MediaType.TEXT_PLAIN).build());
-                }
-                return new ScopeView(scope.repositoryId(), rs.getString("forge_origin"), rs.getString("scm_type"),
-                        rs.getString("workspace"), rs.getString("slug"));
-            }
         }
     }
 
