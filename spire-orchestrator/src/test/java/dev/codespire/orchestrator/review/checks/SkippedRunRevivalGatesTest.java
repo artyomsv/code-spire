@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.review.checks;
 import dev.codespire.contract.event.DomainEvent.ReviewCancelled;
 import dev.codespire.contract.lifecycle.ReviewLifecycle;
 import dev.codespire.contract.lifecycle.ReviewState;
+import dev.codespire.orchestrator.repository.StartReview;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -29,6 +30,22 @@ class SkippedRunRevivalGatesTest extends SkippedRunFixture {
         resolver().reconsider(skip);
         assertEquals(2, runRequests().size(), "round 1 and the dashboard's Re-run only");
         assertTrue(clearedClaims.isEmpty());
+    }
+
+    /**
+     * Under "Immediately" a push is admitted with no lock; one that lands after the revival's round was accepted and
+     * before its start is sent takes the review. The start is sent only while the revived round is current, so the push's
+     * head is the only one fetched.
+     */
+    @Test
+    void aPushAdmittedBeforeTheImmediateSendIsNeverSentTheRevivedStart() {
+        skipped();
+        setting = StartReview.IMMEDIATELY;
+        verdict = green();
+        duringHeader = () -> requestRun(NEXT_HEAD);
+        wake(HEAD);
+        assertEquals(List.of(NEXT_HEAD), fetches().stream().map(fetch -> fetch.commit()).toList());
+        assertEquals(ChecksWait.Stage.REVIVED, stage(), "the revival is over either way");
     }
 
     @Test

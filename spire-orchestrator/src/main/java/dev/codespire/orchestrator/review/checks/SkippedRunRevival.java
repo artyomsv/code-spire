@@ -18,6 +18,7 @@ import org.jboss.logging.Logger;
 
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * Reviews a skipped head again once its checks read green on an open pull request: a CI job that failed and passed on
@@ -98,17 +99,15 @@ public class SkippedRunRevival {
             rechecks.restoreSkipped(reviving);
             return;
         }
-        Optional<ReviewStartGate.AcceptedRun> run = rounds.holding(reviewId, () -> decide(reviving));
-        if (run.isEmpty()) return;
-        start(reviving, credential.orElseThrow(), run.orElseThrow());
+        String fetchCredential = credential.orElseThrow();
+        rounds.holding(reviewId, () -> decide(reviving, fetchCredential))
+                .ifPresent(run -> started(reviving, fetchCredential, run));
     }
 
-    private void start(ChecksWait reviving, String credential, ReviewStartGate.AcceptedRun run) {
+    /** After the lock: a waiting round is made readable (round-fenced in the store), and the start is recorded. */
+    private void started(ChecksWait reviving, String credential, ReviewStartGate.AcceptedRun run) {
         String reviewId = reviving.reviewId();
-        ReviewIds.Parsed review = ReviewIds.parse(reviewId);
-        gate.begin(new FetchDiff(reviewId, review.repo(), review.prId(), reviving.head(), credential,
-                reviving.untrusted()), run);
-        if (!run.waits()) rechecks.finishRevival(reviving);
+        if (run.waits()) gate.begin(fetch(reviving, credential), run);
         projection.appendEvent(reviewId, "integration", "ChecksPassedAfterSkip",
                 "checks passed on " + reviving.head() + " after a re-run; round " + run.round() + " starts");
         LOG.infof("review %s: the checks on %s passed after a skip; round %d reviews it", reviewId, reviving.head(),
@@ -116,15 +115,19 @@ public class SkippedRunRevival {
     }
 
     /** Under the round lock, so an archive, a Re-run or a push admitted first is never followed by this round. */
-    private Optional<ReviewStartGate.AcceptedRun> decide(ChecksWait reviving) {
+    private Optional<ReviewStartGate.AcceptedRun> decide(ChecksWait reviving, String credential) {
         ReviewState state = lifecycle.currentState(reviving.reviewId());
-        if (endsAt(state, reviving)) return admit(reviving);
-        if (admittedFor(state, reviving)) return recover(reviving, state.round());
+        if (endsAt(state, reviving)) return admit(reviving, credential);
+        if (admittedFor(state, reviving)) return recover(reviving, credential, state.round());
         rechecks.restoreSkipped(reviving);
         return Optional.empty();
     }
 
-    private Optional<ReviewStartGate.AcceptedRun> admit(ChecksWait reviving) {
+    /**
+     * Fixes how the round starts and records it on the claim before the aggregate is asked, so a recovery never reads
+     * the setting again; then admits it in that mode.
+     */
+    private Optional<ReviewStartGate.AcceptedRun> admit(ChecksWait reviving, String credential) {
         String reviewId = reviving.reviewId();
         Optional<String> refusal = refusal(reviewId);
         if (refusal.isPresent()) {
@@ -134,24 +137,59 @@ public class SkippedRunRevival {
             return Optional.empty();
         }
         claims.clear(reviewId, reviving.head());
-        Optional<ReviewStartGate.AcceptedRun> run = gate.admitHolding(admission(reviving));
-        if (run.isEmpty()) rechecks.restoreSkipped(reviving);
-        else header.start(reviewId, reviving.head(), run.orElseThrow().round());
-        return run;
+        Optional<UUID> waitingIn = gate.waitingRepository(reviewId);
+        rechecks.recordStartMode(reviving, waitingIn.isPresent());
+        Optional<ReviewStartGate.AcceptedRun> run = waitingIn.isPresent()
+                ? gate.admitWaiting(admission(reviving), waitingIn.orElseThrow())
+                : gate.startsAtOnce(admission(reviving));
+        if (run.isEmpty()) {
+            rechecks.restoreSkipped(reviving);
+            return run;
+        }
+        header.start(reviewId, reviving.head(), run.orElseThrow().round());
+        return sentIfCurrent(reviving, credential, run.orElseThrow());
     }
 
     /**
-     * The aggregate accepted this revival's round, but its wait or its start was never recorded. A waiting round is
-     * recorded through the gate (a declined admission of the same request records the accepted, unrecorded run); one
-     * that starts at once is sent its start, which the stale-run guard and the worker's claims keep from running twice.
+     * The aggregate accepted this revival's round, but its wait or its start was never recorded. It is finished in the
+     * start mode fixed at admission, never the setting now: a waiting round is recorded through the gate (a declined
+     * admission of the same request records the accepted, unrecorded run); one that starts at once is sent its start,
+     * which the stale-run guard and the worker's claims keep from running twice.
      */
-    private Optional<ReviewStartGate.AcceptedRun> recover(ChecksWait reviving, int round) {
+    private Optional<ReviewStartGate.AcceptedRun> recover(ChecksWait reviving, String credential, int round) {
+        Optional<Boolean> waits = rechecks.startModeOf(reviving);
+        if (waits.isEmpty()) {
+            rechecks.restoreSkipped(reviving);
+            return Optional.empty();
+        }
         header.start(reviving.reviewId(), reviving.head(), round);
-        if (!gate.waitsForChecks(reviving.reviewId())) return Optional.of(new ReviewStartGate.AcceptedRun(round, false));
-        gate.admitHolding(admission(reviving));
+        if (!waits.orElseThrow()) return sentIfCurrent(reviving, credential, new ReviewStartGate.AcceptedRun(round, false));
+        gate.admitWaiting(admission(reviving), reviving.repositoryId());
         LOG.infof("review %s: recovered the wait of round %d, revived on %s", reviving.reviewId(), round,
                 reviving.head());
         return Optional.empty();
+    }
+
+    /**
+     * Under the round lock: a round that starts at once is sent only while it is still the review's current run, as
+     * ChecksWaitOutcomes.sendIfCurrent does, so a push or a Re-run admitted since is never sent this round's start. The
+     * revival is complete either way. A waiting round is made readable after the lock.
+     */
+    private Optional<ReviewStartGate.AcceptedRun> sentIfCurrent(ChecksWait reviving, String credential,
+                                                                 ReviewStartGate.AcceptedRun run) {
+        if (run.waits()) return Optional.of(run);
+        ReviewState state = lifecycle.currentState(reviving.reviewId());
+        boolean current = state.isReviewing() && reviving.head().equals(state.currentCommit())
+                && state.round() == run.round();
+        if (current) gate.begin(fetch(reviving, credential), run);
+        rechecks.finishRevival(reviving);
+        return current ? Optional.of(run) : Optional.empty();
+    }
+
+    private static FetchDiff fetch(ChecksWait reviving, String credential) {
+        ReviewIds.Parsed review = ReviewIds.parse(reviving.reviewId());
+        return new FetchDiff(reviving.reviewId(), review.repo(), review.prId(), reviving.head(), credential,
+                reviving.untrusted());
     }
 
     /** Why an automatic review of this pull request may not start now, or empty when it may. */
@@ -175,10 +213,13 @@ public class SkippedRunRevival {
                 && skipped.head().equals(state.currentCommit()) && state.round() == skipped.round();
     }
 
-    /** The round right after this skip is running on the same head: the revival's own, accepted before a crash. */
+    /**
+     * The round right after this skip runs on the same head and was started by a revival: this one's, accepted before a
+     * crash. A dashboard Re-run on the same head has the same round and head but its own trigger, and is never taken.
+     */
     private static boolean admittedFor(ReviewState state, ChecksWait reviving) {
         return state.isReviewing() && Objects.equals(reviving.head(), state.currentCommit())
-                && state.round() == reviving.round() + 1;
+                && state.round() == reviving.round() + 1 && ReviveReview.TRIGGER.equals(state.runTrigger());
     }
 
     /** No row reads as open, as the dashboard Re-run reads it. */

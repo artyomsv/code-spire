@@ -15,3 +15,8 @@ CREATE INDEX review_checks_wait_skipped_head ON review_checks_wait (repository_i
 -- The sweep's second claim: skipped runs to read again, and revivals to finish. Terminal rows accumulate, so neither
 -- query may scan them; review_checks_wait_due covers the waits only.
 CREATE INDEX review_checks_wait_recheck_due ON review_checks_wait (next_read_at) WHERE state IN ('skipped', 'reviving');
+
+-- How a revival's round starts, fixed under the round lock before the aggregate accepts it: true waits for its checks,
+-- false starts at once. Recovery uses it, never the repository's setting at recovery time, so a setting changed after
+-- an immediate start was sent never turns that started round into a new check wait. NULL outside 'reviving'.
+ALTER TABLE review_checks_wait ADD COLUMN revival_waits BOOLEAN;

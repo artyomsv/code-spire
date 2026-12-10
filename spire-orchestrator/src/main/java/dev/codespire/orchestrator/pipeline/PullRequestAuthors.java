@@ -62,14 +62,16 @@ public class PullRequestAuthors {
                 .map(id -> openedByFactory(repositoryAccounts, id, author)).orElse(false);
     }
 
-    /** The stable id the review row holds for its author, or null; the email is never stored. */
-    private Author storedAuthor(String reviewId) {
+    /** The stable id the review row holds for its author, or null when none is stored; the email is never stored. */
+    Author storedAuthor(String reviewId) {
         try (Connection connection = dataSource.getConnection(); PreparedStatement statement = connection.prepareStatement(
                 "SELECT author_id, author FROM review_status WHERE review_id = ?")) {
             statement.setString(1, reviewId);
             try (ResultSet rows = statement.executeQuery()) {
-                if (!rows.next() || rows.getString(1) == null) return null;
-                return new Author(rows.getString(1), rows.getString(2), null, null);
+                if (!rows.next()) return null;
+                String providerUserId = rows.getString(1);
+                if (providerUserId == null || providerUserId.isBlank()) return null;
+                return new Author(providerUserId, rows.getString(2), null, null);
             }
         } catch (SQLException failure) {
             throw new IllegalStateException("The author of review " + reviewId + " could not be read", failure);

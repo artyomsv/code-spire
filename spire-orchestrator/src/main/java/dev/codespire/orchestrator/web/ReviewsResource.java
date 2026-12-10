@@ -19,7 +19,6 @@ import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.readmodel.ReviewChip;
 import dev.codespire.orchestrator.readmodel.ReviewListQuery;
 import dev.codespire.orchestrator.readmodel.ReviewPage;
-import dev.codespire.orchestrator.review.run.ReviewRoundLock;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.BadRequestException;
@@ -59,9 +58,7 @@ public class ReviewsResource {
     @Inject
     ReviewRerunService rerunService;
 
-    /** Archive and a revival of a skipped run (SkippedRunRevival) take the same lock: one never follows the other's check. */
-    @Inject
-    ReviewRoundLock rounds;
+    @Inject ReviewArchive archive; // under the round lock, as a revival of a skipped run checks the archive
 
     @Inject
     ReviewStopService stopService;
@@ -284,14 +281,12 @@ public class ReviewsResource {
     public Response archive(@PathParam("workspace") String workspace,
                             @PathParam("slug") String slug,
                             @PathParam("pr") long pr) {
-        String reviewId = ReviewIds.reviewId(new RepoRef(workspace, slug), pr);
-        return switch (rounds.holding(reviewId, () -> projection.archiveReview(workspace, slug, pr))) {
+        return switch (archive.archive(workspace, slug, pr)) {
             case ARCHIVED -> Response.noContent().build();
             case ALREADY_ARCHIVED -> throw conflict("This review is already archived.");
             case STILL_RUNNING -> throw conflict("This review is still running. "
                     + "Wait for it to finish, or cancel it, then archive.");
-            case NOT_FOUND -> throw new NotFoundException(
-                    "No review for " + workspace + "/" + slug + "#" + pr);
+            case NOT_FOUND -> throw new NotFoundException("No review for " + workspace + "/" + slug + "#" + pr);
         };
     }
 
@@ -315,7 +310,6 @@ public class ReviewsResource {
      * entity, so the sentence explaining what to do never reaches the client. Build the response.
      */
     private static ClientErrorException conflict(String message) {
-        return new ClientErrorException(
-                Response.status(Response.Status.CONFLICT).entity(message).build());
+        return new ClientErrorException(Response.status(Response.Status.CONFLICT).entity(message).build());
     }
 }

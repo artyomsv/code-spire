@@ -37,7 +37,8 @@ finished green; a red build gets no review until a new commit (operator decision
    trigger `checks-passed`), only while the run that ended last is that very skip (not an operator's Stop), the
    review is not archived, the deployment is not in Observe mode and the author is still allowed. The new round
    follows the current Start review setting: it waits for its own checks, or starts at once under "Immediately"; its
-   verdict label replaces `review: ci-failed`. The claim is a `reviving` row the sweep finishes after a crash. (Before the amendment a skipped
+   verdict label replaces `review: ci-failed` if the new round sets one (a Comment assessment sets none, and the old
+   label stays). The claim is a `reviving` row the sweep finishes after a crash. (Before the amendment a skipped
    head was reviewed only after a new commit or a dashboard Re-run: one flaky job stopped a review for good, live on
    spired.dev PR 530.) (The label was built and removed on 2026-11-25: a
    skipped run's label has no posted review to tie it to, so a late one could stand beside a newer run's verdict. It

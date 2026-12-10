@@ -14,6 +14,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -108,6 +109,24 @@ class ChecksRecheckStoreTest {
         assertEquals("revived", state());
         dueNow();
         assertTrue(mine(store.claimDue(1000)).isEmpty(), "a finished revival is never claimed");
+    }
+
+    /** The start mode is kept only on the claimed revival of that round, and a move clears it. */
+    @Test
+    void aRevivalsStartModeIsKeptOnlyWhileItIsClaimed() throws SQLException {
+        ChecksWait skipped = skip();
+        ChecksWait reviving = skipped.at(Stage.REVIVING);
+        store.recordStartMode(reviving, true);
+        assertEquals(Optional.empty(), store.startModeOf(reviving), "no claim, no mode");
+        assertTrue(store.claimRevival(skipped));
+        assertEquals(Optional.empty(), store.startModeOf(reviving), "not fixed yet");
+        store.recordStartMode(reviving, false);
+        assertEquals(Optional.of(false), store.startModeOf(reviving));
+        store.recordStartMode(reviving, true);
+        assertEquals(Optional.of(true), store.startModeOf(reviving));
+        store.restoreSkipped(reviving);
+        assertTrue(store.claimRevival(skipped));
+        assertEquals(Optional.empty(), store.startModeOf(reviving), "a new claim starts with no mode");
     }
 
     /** Run 1 on HEAD waited and was skipped, as the outcomes leave it. */

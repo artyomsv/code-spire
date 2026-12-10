@@ -12,6 +12,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -71,6 +72,31 @@ public class ChecksRecheckStore {
         return move(skipped, Stage.SKIPPED, Stage.REVIVING, ChecksWaitDecision.SWEEP.toSeconds());
     }
 
+    /** Fixes how the claimed revival's round starts, before the aggregate is asked: what its recovery uses. */
+    public void recordStartMode(ChecksWait reviving, boolean waits) {
+        update("UPDATE review_checks_wait SET revival_waits = ?" + RUN + " AND state = 'reviving'", statement -> {
+            statement.setBoolean(1, waits);
+            statement.setString(2, reviving.reviewId());
+            statement.setInt(3, reviving.round());
+        });
+    }
+
+    /** How the claimed revival's round starts (true: it waits for its checks), or empty before it was fixed. */
+    public Optional<Boolean> startModeOf(ChecksWait reviving) {
+        try (Connection connection = dataSource.getConnection(); PreparedStatement statement = connection.prepareStatement(
+                "SELECT revival_waits FROM review_checks_wait" + RUN + " AND state = 'reviving'")) {
+            statement.setString(1, reviving.reviewId());
+            statement.setInt(2, reviving.round());
+            try (ResultSet rows = statement.executeQuery()) {
+                if (!rows.next()) return Optional.empty();
+                boolean waits = rows.getBoolean(1);
+                return rows.wasNull() ? Optional.empty() : Optional.of(waits);
+            }
+        } catch (SQLException failure) {
+            throw new IllegalStateException("Check recheck read failed", failure);
+        }
+    }
+
     /** A revival that admitted nothing (refused, or the review moved on) leaves the run skipped, read again later. */
     public void restoreSkipped(ChecksWait reviving) {
         move(reviving, Stage.REVIVING, Stage.SKIPPED, ChecksWaitDecision.RECHECK.toSeconds());
@@ -82,7 +108,8 @@ public class ChecksRecheckStore {
     }
 
     private boolean move(ChecksWait run, Stage from, Stage to, double nextReadInSeconds) {
-        return update("UPDATE review_checks_wait SET state = ?, next_read_at = now() + make_interval(secs => ?)" + RUN
+        return update("UPDATE review_checks_wait SET state = ?, revival_waits = NULL,"
+                + " next_read_at = now() + make_interval(secs => ?)" + RUN
                 + " AND state = ?", statement -> {
             statement.setString(1, to.stored());
             statement.setDouble(2, nextReadInSeconds);

@@ -51,6 +51,43 @@ class SkippedRunRevivalRecoveryTest extends SkippedRunFixture {
         assertEquals(1, fetches().size(), "a finished revival is not sent again");
     }
 
+    /**
+     * The revival was claimed and its start mode fixed, and its append failed; a dashboard Re-run under "Immediately"
+     * then took the next round on the same head and sent its start. Same head, same round: only the trigger tells the
+     * Re-run's round apart, and the recovery never sends it a second start.
+     */
+    @Test
+    void aReRunOnTheSameHeadIsNeverTakenForTheRevival() {
+        ChecksWait skip = skipped();
+        rechecks.claimRevival(skip);
+        rechecks.recordStartMode(skip.at(ChecksWait.Stage.REVIVING), false);
+        setting = StartReview.IMMEDIATELY;
+        requestRun(HEAD);
+        assertEquals(1, fetches().size(), "the Re-run's own start");
+        sweep().sweep();
+        assertEquals(1, fetches().size(), "no second start for the Re-run's round");
+        assertEquals(ChecksWait.Stage.SKIPPED, stage());
+    }
+
+    /**
+     * A revival admitted under "Immediately" lost its send; the repository then switched to "After checks finish". The
+     * recovery uses the mode fixed at admission: it sends the start and records no check wait for a started round.
+     */
+    @Test
+    void aRecoveryKeepsTheStartModeOfItsAdmission() {
+        skipped();
+        setting = StartReview.IMMEDIATELY;
+        verdict = green();
+        duringSend = () -> {
+            throw new IllegalStateException("TEST-broker-lost");
+        };
+        assertThrows(IllegalStateException.class, () -> wake(HEAD));
+        setting = StartReview.AFTER_CHECKS;
+        sweep().sweep();
+        assertEquals(1, fetches().size());
+        assertEquals(ChecksWait.Stage.REVIVED, stage(), "no check wait for a round that already started");
+    }
+
     /** A review that moved on while the revival was unfinished: the sweep puts the row back to skipped. */
     @Test
     void anUnfinishedRevivalOfAReviewThatMovedOnIsRestored() {

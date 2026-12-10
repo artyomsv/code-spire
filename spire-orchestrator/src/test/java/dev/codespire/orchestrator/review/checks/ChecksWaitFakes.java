@@ -27,6 +27,8 @@ abstract class ChecksWaitFakes {
     boolean observeOnly;
     /** Whether the selected reviewer's allowlist admits the review's stored author now. */
     boolean authorAdmitted = true;
+    /** Runs once inside the next revival header write: after the aggregate accepted the round, before its start. */
+    Runnable duringHeader;
     /** The revival headers written, as {@code head#round}. */
     final List<String> headers = new ArrayList<>();
     /** The heads whose worker claims a revival cleared, in order. */
@@ -71,6 +73,9 @@ abstract class ChecksWaitFakes {
         revival.header = new RevivalHeader() {
             @Override
             public void start(String reviewId, String head, int round) {
+                Runnable once = duringHeader;
+                duringHeader = null;
+                if (once != null) once.run();
                 statuses.add("reviewing");
                 notes.add(SkippedRunRevival.NOTE);
                 headers.add(head + "#" + round);

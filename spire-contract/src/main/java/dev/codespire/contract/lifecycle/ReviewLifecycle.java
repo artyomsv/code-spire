@@ -55,16 +55,9 @@ public final class ReviewLifecycle implements Decider<RecordCommand, ReviewState
     public List<DomainEvent> decide(RecordCommand command, ReviewState state) {
         return switch (command) {
             case RequestReview c -> decideRequestReview(c, state);
-            case CancelReview c -> state.isReviewing()
-                    ? List.of(new ReviewCancelled(c.reason()))
-                    : List.of(); // nothing in flight — no-op
-            // Checks failed (review waits for CI): the same terminal event as a cancel, for the current run only.
-            case SkipReview c -> currentRun(state, c.commit()) && state.round() == c.round()
-                    ? List.of(new ReviewCancelled(c.reason())) : List.of();
-            // Checks that failed passed on a re-run of the same commit: a new round, only while the run that ended last
-            // is that very skip. A stop, a close, a newer commit or round, or a revival already made is a no-op.
-            case ReviveReview c -> endedBy(state, c)
-                    ? List.of(new ReviewRequested(c.commit(), ReviveReview.TRIGGER)) : List.of();
+            case CancelReview c -> state.isReviewing() ? List.of(new ReviewCancelled(c.reason())) : List.of();
+            case SkipReview c -> decideSkip(c, state);
+            case ReviveReview c -> decideRevive(c, state);
             case RecordReviewOutcome c -> currentRun(state, c.commit())
                     ? List.of(new ReviewOutcomeRecorded(c.commit(), c.findingsCount(), c.summaryDigest()))
                     : List.of();
@@ -78,16 +71,36 @@ public final class ReviewLifecycle implements Decider<RecordCommand, ReviewState
                     : List.of();
             case OpenThread c -> List.of(new ThreadOpened(c.threadRef(), c.parentCommentId()));
             case RecordFollowUp c -> List.of(new FollowUpRecorded(c.threadRef(), c.commentId()));
-            // Null-guarded: raisedFindingComments() is an immutable Set, whose contains(null) throws
-            // rather than answering false. A null triggeringCommentId cannot be a redelivery of an
-            // already-raised comment (there is nothing to have been raised under), so it always
-            // proceeds — mirrors the guard on the caller side (IntegrationSaga.canFileConversationFinding).
-            case RaiseConversationFinding c -> c.triggeringCommentId() != null
-                    && state.raisedFindingComments().contains(c.triggeringCommentId())
-                    ? List.of()   // redelivered webhook — idempotent no-op, like an already-reviewed commit
-                    : List.of(new ConversationFindingRaised(c.threadRef(), c.path(), c.line(),
-                            c.severity(), c.triggeringCommentId()));
+            case RaiseConversationFinding c -> decideRaise(c, state);
         };
+    }
+
+    /** Checks failed (review waits for CI): the same terminal event as a cancel, for the current run only. */
+    private List<DomainEvent> decideSkip(SkipReview c, ReviewState state) {
+        return currentRun(state, c.commit()) && state.round() == c.round()
+                ? List.of(new ReviewCancelled(c.reason())) : List.of();
+    }
+
+    /**
+     * Checks that failed passed on a re-run of the same commit: a new round, only while the run that ended last is that
+     * very skip. A stop, a close, a newer commit or round, or a revival already made is a no-op.
+     */
+    private static List<DomainEvent> decideRevive(ReviveReview c, ReviewState state) {
+        return endedBy(state, c) ? List.of(new ReviewRequested(c.commit(), ReviveReview.TRIGGER)) : List.of();
+    }
+
+    /**
+     * Null-guarded: raisedFindingComments() is an immutable Set, whose contains(null) throws rather than answering
+     * false. A null triggeringCommentId cannot be a redelivery of an already-raised comment (there is nothing to have
+     * been raised under), so it always proceeds — mirrors the guard on the caller side
+     * (IntegrationSaga.canFileConversationFinding). A redelivered webhook is an idempotent no-op.
+     */
+    private static List<DomainEvent> decideRaise(RaiseConversationFinding c, ReviewState state) {
+        if (c.triggeringCommentId() != null && state.raisedFindingComments().contains(c.triggeringCommentId())) {
+            return List.of();
+        }
+        return List.of(new ConversationFindingRaised(c.threadRef(), c.path(), c.line(), c.severity(),
+                c.triggeringCommentId()));
     }
 
     private List<DomainEvent> decideRequestReview(RequestReview c, ReviewState state) {
@@ -121,7 +134,8 @@ public final class ReviewLifecycle implements Decider<RecordCommand, ReviewState
     public ReviewState evolve(ReviewState state, DomainEvent event) {
         return switch (event) {
             case ReviewRequested e -> with(state, Status.REVIEWING, e.commit(),
-                    state.reviewedCommits(), state.summaryCommentId(), state.threads()).nextRound().withCancelReason(null);
+                    state.reviewedCommits(), state.summaryCommentId(), state.threads()).nextRound().withCancelReason(null)
+                    .withRunTrigger(e.trigger());
             case ReviewSuperseded e -> state; // the paired ReviewRequested carries the new commit
             case ReviewOutcomeRecorded e -> state;
             case ReviewCompleted e -> {
@@ -144,7 +158,8 @@ public final class ReviewLifecycle implements Decider<RecordCommand, ReviewState
                                     Set<String> reviewed, String summaryCommentId,
                                     Map<String, ThreadState> threads) {
         return new ReviewState(s.reviewId(), s.repo(), s.prId(), status, currentCommit,
-                reviewed, summaryCommentId, threads, s.raisedFindingComments(), s.round(), s.cancelReason());
+                reviewed, summaryCommentId, threads, s.raisedFindingComments(), s.round(), s.cancelReason(),
+                s.runTrigger());
     }
 
     private static ReviewState withThread(ReviewState s, String key, ThreadState thread) {
@@ -164,6 +179,7 @@ public final class ReviewLifecycle implements Decider<RecordCommand, ReviewState
         Set<String> raised = new HashSet<>(s.raisedFindingComments());
         raised.add(commentId);
         return new ReviewState(s.reviewId(), s.repo(), s.prId(), s.status(), s.currentCommit(),
-                s.reviewedCommits(), s.summaryCommentId(), s.threads(), Set.copyOf(raised), s.round(), s.cancelReason());
+                s.reviewedCommits(), s.summaryCommentId(), s.threads(), Set.copyOf(raised), s.round(), s.cancelReason(),
+                s.runTrigger());
     }
 }

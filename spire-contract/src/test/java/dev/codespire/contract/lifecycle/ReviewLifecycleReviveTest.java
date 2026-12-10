@@ -33,6 +33,9 @@ class ReviewLifecycleReviveTest {
         assertEquals(2, revived.round());
         assertTrue(revived.isReviewing());
         assertNull(revived.cancelReason(), "a new run clears the reason the last one ended with");
+        assertEquals(ReviveReview.TRIGGER, revived.runTrigger(), "the run knows it was started by a revival");
+        ReviewState rerun = fold(revived, decider.decide(new RequestReview("c1", "rerun", true), revived));
+        assertEquals("rerun", rerun.runTrigger(), "a Re-run on the same head is told apart by its trigger");
     }
 
     /** An operator's stop ends the run as a cancel too; a green check never restarts it. */

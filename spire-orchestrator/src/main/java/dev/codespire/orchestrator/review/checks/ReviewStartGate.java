@@ -83,8 +83,11 @@ public class ReviewStartGate {
         LOG.infof("review %s: waiting for the checks on %s before reviewing", fetch.reviewId(), fetch.commit());
     }
 
-    /** The pre-V121 admission: the aggregate accepts the run, and the caller writes its header and starts it. */
-    private Optional<AcceptedRun> startsAtOnce(Admission admission) {
+    /**
+     * The pre-V121 admission: the aggregate accepts the run, and the caller writes its header and starts it. A revival
+     * (SkippedRunRevival) calls it and {@link #admitWaiting} directly, in the start mode it fixed before the append.
+     */
+    Optional<AcceptedRun> startsAtOnce(Admission admission) {
         ReviewLifecycleService.Requested requested = lifecycle.request(admission.reviewId(), admission.request());
         return requested.accepted() ? Optional.of(new AcceptedRun(requested.state().round(), false)) : Optional.empty();
     }
@@ -94,7 +97,7 @@ public class ReviewStartGate {
      * until {@link #begin} makes it ready). A failure after the acceptance fails the admission; the redelivered event
      * then records the accepted but unrecorded run.
      */
-    private Optional<AcceptedRun> admitWaiting(Admission admission, UUID repositoryId) {
+    Optional<AcceptedRun> admitWaiting(Admission admission, UUID repositoryId) {
         ReviewLifecycleService.Requested requested = lifecycle.request(admission.reviewId(), admission.request());
         if (!requested.accepted()) {
             recordIfUnrecorded(admission, requested.state(), repositoryId);
@@ -126,13 +129,8 @@ public class ReviewStartGate {
                 state.round());
     }
 
-    /** Whether a run of this review admitted now would wait for its checks rather than start at once. */
-    public boolean waitsForChecks(String reviewId) {
-        return waitingRepository(reviewId).isPresent();
-    }
-
     /** The repository when this review waits: the setting asks for it and its forge can report its checks. */
-    private Optional<UUID> waitingRepository(String reviewId) {
+    Optional<UUID> waitingRepository(String reviewId) {
         return projection.repositoryIdOf(reviewId)
                 .filter(id -> setting.of(id) == StartReview.AFTER_CHECKS && reader.available(reviewId));
     }

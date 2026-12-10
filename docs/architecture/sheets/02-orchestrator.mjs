@@ -51,7 +51,7 @@ export default {
     n('sched', 'part', X[2], Y[3], PW, PH, 'Timers', ['about 30 jobs,', 'from every 2 s to every 24 h']),
 
     n('ui', 'service', 48, 632, 226, 56, 'spire-ui', ['the dashboard']),
-    n('pg', 'store', X[1] + 190, 690, 200, 96, 'Postgres', ['schema orchestrator:', '133 migrations']),
+    n('pg', 'store', X[1] + 190, 690, 200, 96, 'Postgres', ['schema orchestrator:', '134 migrations']),
     n('forge', 'ext', 1166, 600, 226, 84, 'Forges and trackers', ['pull requests, checks, merge,', 'labels, comments, permissions']),
     n('other', 'ext', 1166, 720, 226, 84, 'Vendors, catalog, identity', ['key checks, seat renewal,', 'model catalog, OIDC']),
 
@@ -95,7 +95,7 @@ export default {
       ['Review sagas', '`pipeline`, `review/run`', 'One saga for each source of news: `IntegrationSaga` (forge events), `ResultSaga` (worker results), `ConversationSaga` (replies). `ReviewRunDispatch` starts harness reviews.'],
       ['Review lifecycle', '`lifecycle`, `eventstore`, `policy`', '`ReviewLifecycleService` loads the stream, asks the decider, appends to `event_store`, and publishes to `cs.events`.'],
       ['Work items', '`work` (78 files)', 'The largest package. Intake from trackers, the spec and plan, gates, verify, delivery, pull request watch, land. Most steps are timers that move a row to its next state.'],
-      ['Review waits for CI', '`review/checks`', 'On GitHub, a review of a new head can wait as `waiting_for_checks`. `ChecksChanged` or a 5-minute sweep wakes it. Green starts it, red skips it (`skipped`), and checks still pending after 60 minutes start a review that never approves.'],
+      ['Review waits for CI', '`review/checks`', 'On GitHub, a review of a new head can wait as `waiting_for_checks`. `ChecksChanged` or a 5-minute sweep wakes it. Green starts it, red skips it (`skipped`), and checks still pending after 60 minutes start a review that never approves. A skipped head that turns green on a CI re-run is revived: `SkippedRunRevival` sends `ReviveReview`, and the next round starts (V134).'],
       ['Review agents', '`review/agents`, `pipeline`', 'Reads the review depth of a repository. `AgentReviewEmitter` sends one `GenerateAgentReview` for each separate agent on `cs.agent-reviews`, then `MergeFindings`. `ResultSaga` sends `VerifyFindings` before a post.'],
       ['Run dispatch', '`factory` (71 files)', '`RunCommandEmitter` sends run commands. `RunResultSaga` reads results. It also keeps harness credentials, seats, and the model catalogue of each agent image.'],
       ['Read models', '`readmodel`, `view`, `analytics`, `memory`', 'Projections built from `cs.events`. The dashboard reads these tables.'],
@@ -106,7 +106,7 @@ export default {
       ['Dashboard API', '`web`, `ws`, and each package above', 'REST under `/api`. WebSockets: reviews, runs, run transcript, work items, attention, timeline.'],
     ] },
     { h: 'Data it owns', p: [
-      'Postgres schema `orchestrator`, migrations V1 to V133. The main groups are the event store, review read models, settings and registries, the charge ledger, factory runs and harness credentials, work items, and dead letters.',
+      'Postgres schema `orchestrator`, migrations V1 to V134. The main groups are the event store, review read models, settings and registries, the charge ledger, factory runs and harness credentials, work items, and dead letters.',
       'Sensitive fields (findings, context, credentials, work outbox) are encrypted with Tink before they are stored.',
     ] },
     { h: 'Calls to outside systems', items: [

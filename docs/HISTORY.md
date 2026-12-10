@@ -3383,18 +3383,21 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   nothing read the skipped head again, so only a person's dashboard Re-run moved it. A skipped run is now read again by
   its head's `check_suite`/`status` webhook and by the sweep (first 15 minutes after the skip, then every 15 minutes for
   24 hours). A green read of an open pull request claims the row `reviving` (V134) and, under the review's round lock,
-  appends `ReviveReview`, which the aggregate accepts only while the run that ended last is that very skip (the state
-  now folds the cancel's reason). The revival passes the gates an automatic review passes (not archived, not Observe
+  submits the command `ReviveReview`. The aggregate appends `ReviewRequested` with trigger `checks-passed` only while
+  the run that ended last is that very skip (the state now folds the cancel's reason and the run's trigger). The revival passes the gates an automatic review passes (not archived, not Observe
   mode, the author still allowed, the pull request open), clears only the worker's claims on that head, and the new
-  round follows the current Start review setting. The sweep finishes a revival a crash left. Archive now takes the
+  round follows the Start review setting, fixed on the claim before the append. The sweep finishes a revival a crash left,
+  in that mode, and only for a round a revival started; an immediate start is sent under the lock while its round is
+  current. Archive now takes the
   round lock, a late skip event writes `skipped` only over its own round's header, a check read's warning logs the
   reason and not the forge's response, and GitHub's check-run read asks for `filter=latest`. CodeQL retries the
   Gradle configuration three times before its build.
 
-  The first review found 26 issues, 12 of them major: an operator's Stop that a green read would restart, Observe
+  The first review found 26 issues, 13 of them major: an operator's Stop that a green read would restart, Observe
   mode and the author allowlist bypassed, a revival racing an archive or a newer head, a claim clear that dropped
   conversation receipts, no recovery after the aggregate's append, a late skip event hiding the revived round, and two
-  queries that could not use an index.
+  queries that could not use an index. The second review found the revived header still naming an earlier head. The
+  third found that recovery could take a dashboard Re-run's round for its own, that an immediate start was sent after
+  the lock with no round check, and that recovery read the setting at recovery time.
 
   Upgrading: V134 adds the states `reviving` and `revived` and two partial indexes; roll every orchestrator together.
-||||||| f6f5e446
