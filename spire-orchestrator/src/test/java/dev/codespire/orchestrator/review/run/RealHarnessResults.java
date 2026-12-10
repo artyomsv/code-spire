@@ -55,7 +55,7 @@ public final class RealHarnessResults {
     }
 
     private static ReviewRuns round(int currentRound) {
-        return new ReviewRuns() {
+        return new dev.codespire.orchestrator.llm.NoRoundRuns() {
             @Override
             public int currentRun(String reviewId) {
                 return currentRound;

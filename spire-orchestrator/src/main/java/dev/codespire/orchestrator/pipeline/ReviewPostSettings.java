@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.pipeline;
 
 import dev.codespire.contract.event.IntegrationEvent.ReviewGenerated;
 import dev.codespire.contract.review.ReviewResult;
+import dev.codespire.contract.review.ReviewRound;
 import dev.codespire.contract.review.ReviewVerdict;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.repository.BlockApprovalAt;
@@ -10,6 +11,7 @@ import dev.codespire.orchestrator.repository.RepositoryRegistry;
 import dev.codespire.orchestrator.llm.ReviewRuns;
 import dev.codespire.orchestrator.review.checks.ChecksWaitStore;
 
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -46,6 +48,8 @@ final class ReviewPostSettings {
 
     private final Sources sources;
     private CiHold hold;
+    /** The round line {@link #posted} writes, set by {@link #decide} when the level was raised; null otherwise. */
+    private String roundLine;
 
     ReviewPostSettings(Sources sources) {
         this.sources = sources;
@@ -65,8 +69,21 @@ final class ReviewPostSettings {
                 .orElse(BlockApprovalAt.DEFAULT);
         boolean identityKnown = repositoryId.map(id -> sources.repositoryAccounts().reviewerIdentityKnown(id))
                 .orElse(false);
+        // Round-aware re-review: from the repository's threshold only Major and above block. Only Minor can be
+        // raised, so no other level reads the round.
+        Optional<ReviewRound> round = level == BlockApprovalAt.MINOR
+                ? new ReviewRounds(sources.runs(), sources.projection(), sources.repositories()).of(reviewId)
+                : Optional.empty();
+        BlockApprovalAt effective = ReviewRounds.effectiveLevel(level, round);
+        int openBlocking = sources.projection().openBlocking(reviewId, effective);
+        String raised = null;
+        if (effective != level) {
+            ReviewRound at = round.orElseThrow();
+            raised = "round " + at.number() + ", repository level " + level.name().toLowerCase(Locale.ROOT);
+            roundLine = roundLine(at, noLongerBlocking(reviewId, level, openBlocking));
+        }
         ReviewVerdictDecision.Decision decision = ReviewVerdictDecision.decide(new ReviewVerdictDecision.VerdictFacts(
-                visible.degraded(), sources.projection().openBlocking(reviewId, level), level, setting, identityKnown));
+                visible.degraded(), openBlocking, effective, setting, identityKnown, raised));
         ReviewVerdictDecision.Decision held = switch (ciHold(generated)) {
             case NONE -> decision;
             case UNFINISHED, UNREADABLE -> ReviewVerdictDecision.holdForUnfinishedChecks(decision);
@@ -79,8 +96,41 @@ final class ReviewPostSettings {
                 ? ReviewVerdictDecision.holdForFailedAgents(whole) : whole;
     }
 
-    /** The result as posted: a review started before its checks finished says so ahead of its summary. */
+    /** How many open findings the raise stopped counting; 0 (the line without a count) when the read fails. */
+    private int noLongerBlocking(String reviewId, BlockApprovalAt level, int openBlocking) {
+        try {
+            return sources.projection().openBlocking(reviewId, level) - openBlocking;
+        } catch (RuntimeException unreadable) { // only the summary needs it, so it never stops the post
+            return 0;
+        }
+    }
+
+    /**
+     * What a review whose level was raised says first (round-aware re-review, spec §7): the round, the threshold, and
+     * how many open findings below Major no longer block.
+     */
+    static String roundLine(ReviewRound round, int noLongerBlocking) {
+        String line = "**Round " + round.number() + ".** From round " + round.majorBlocksFrom()
+                + " only findings at Major and above block this pull request";
+        if (noLongerBlocking == 1) {
+            line += "; 1 open finding below Major does not";
+        } else if (noLongerBlocking > 1) {
+            line += "; " + noLongerBlocking + " open findings below Major do not";
+        }
+        return line + ".\n\n";
+    }
+
+    /**
+     * The result as posted: a review started before its checks finished says so ahead of its summary, then a review
+     * whose blocking level was raised says so (the CI notice stays first).
+     */
     ReviewResult posted(ReviewGenerated generated, ReviewResult visible) {
+        ReviewResult withRound = roundLine == null ? visible
+                : visible.withSummary(roundLine + Objects.toString(visible.summary(), ""));
+        return withCiNotice(generated, withRound);
+    }
+
+    private ReviewResult withCiNotice(ReviewGenerated generated, ReviewResult visible) {
         CiHold held = ciHold(generated);
         if (held == CiHold.NONE) return visible;
         String notice = switch (held) {

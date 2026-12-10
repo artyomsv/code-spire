@@ -15,6 +15,7 @@ import dev.codespire.contract.review.PriorFinding;
 import dev.codespire.contract.review.PriorRun;
 import dev.codespire.contract.review.ReviewAgents;
 import dev.codespire.contract.review.ReviewResult;
+import dev.codespire.contract.review.ReviewRound;
 import dev.codespire.contract.review.ReviewRunBinding;
 import dev.codespire.contract.review.ReviewVerdict;
 import dev.codespire.contract.review.RuleFile;
@@ -194,10 +195,21 @@ public sealed interface ActionCommand {
                           int attempt, String providerOverride, String scmCredential,
                           String llmCredential, PriorRun priorRun,
                           PromptTemplate reviewPrompt, PromptTemplate reconcilePrompt,
-                          LensAdditions lensAdditions, ReviewAgents agents) implements ActionCommand {
+                          LensAdditions lensAdditions, ReviewAgents agents, ReviewRound reviewRound)
+            implements ActionCommand {
 
         public GenerateReview {
             agents = agents == null ? ReviewAgents.DEFAULT : agents;
+        }
+
+        // 14-arg: without the review round (an orchestrator from before rounds; reviewed as today).
+        public GenerateReview(String reviewId, RepoRef repo, long prId, String commit, String contextRef,
+                              int attempt, String providerOverride, String scmCredential,
+                              String llmCredential, PriorRun priorRun,
+                              PromptTemplate reviewPrompt, PromptTemplate reconcilePrompt,
+                              LensAdditions lensAdditions, ReviewAgents agents) {
+            this(reviewId, repo, prId, commit, contextRef, attempt, providerOverride,
+                    scmCredential, llmCredential, priorRun, reviewPrompt, reconcilePrompt, lensAdditions, agents, null);
         }
 
         // 13-arg: lens additions without the agents' settings (the default).
@@ -238,13 +250,22 @@ public sealed interface ActionCommand {
         /** The same command with other lens additions; every other component carried through (the wither rule). */
         public GenerateReview withLensAdditions(LensAdditions replacement) {
             return new GenerateReview(reviewId, repo, prId, commit, contextRef, attempt, providerOverride,
-                    scmCredential, llmCredential, priorRun, reviewPrompt, reconcilePrompt, replacement, agents);
+                    scmCredential, llmCredential, priorRun, reviewPrompt, reconcilePrompt, replacement, agents,
+                    reviewRound);
         }
 
         /** The same command with other agent settings; every other component carried through (the wither rule). */
         public GenerateReview withAgents(ReviewAgents replacement) {
             return new GenerateReview(reviewId, repo, prId, commit, contextRef, attempt, providerOverride,
-                    scmCredential, llmCredential, priorRun, reviewPrompt, reconcilePrompt, lensAdditions, replacement);
+                    scmCredential, llmCredential, priorRun, reviewPrompt, reconcilePrompt, lensAdditions, replacement,
+                    reviewRound);
+        }
+
+        /** The same command in another review round; every other component carried through (the wither rule). */
+        public GenerateReview withReviewRound(ReviewRound replacement) {
+            return new GenerateReview(reviewId, repo, prId, commit, contextRef, attempt, providerOverride,
+                    scmCredential, llmCredential, priorRun, reviewPrompt, reconcilePrompt, lensAdditions, agents,
+                    replacement);
         }
     }
 
@@ -303,7 +324,7 @@ public sealed interface ActionCommand {
      */
     record MergeFindings(String reviewId, RepoRef repo, long prId, String commit, int run, List<String> answered,
                          List<FailedAgent> failed, PriorRun priorRun, List<FindingVerdict> verdicts,
-                         String scmCredential, boolean harness) implements ActionCommand {
+                         String scmCredential, boolean harness, ReviewRound reviewRound) implements ActionCommand {
 
         public MergeFindings {
             answered = answered == null ? List.of() : List.copyOf(answered);
@@ -318,13 +339,26 @@ public sealed interface ActionCommand {
             this(reviewId, repo, prId, commit, run, answered, failed, priorRun, verdicts, scmCredential, false);
         }
 
+        /** Without the review round (an orchestrator from before rounds; merged as today). */
+        public MergeFindings(String reviewId, RepoRef repo, long prId, String commit, int run, List<String> answered,
+                             List<FailedAgent> failed, PriorRun priorRun, List<FindingVerdict> verdicts,
+                             String scmCredential, boolean harness) {
+            this(reviewId, repo, prId, commit, run, answered, failed, priorRun, verdicts, scmCredential, harness, null);
+        }
+
         /**
          * The same merge of a harness review's agent runs (increment 3): the answers are read under the harness keys;
          * every other component carried through (the wither rule).
          */
         public MergeFindings withHarness() {
             return new MergeFindings(reviewId, repo, prId, commit, run, answered, failed, priorRun, verdicts,
-                    scmCredential, true);
+                    scmCredential, true, reviewRound);
+        }
+
+        /** The same merge in another review round; every other component carried through (the wither rule). */
+        public MergeFindings withReviewRound(ReviewRound replacement) {
+            return new MergeFindings(reviewId, repo, prId, commit, run, answered, failed, priorRun, verdicts,
+                    scmCredential, harness, replacement);
         }
     }
 
@@ -648,7 +682,8 @@ public sealed interface ActionCommand {
      */
     record FinishHarnessReview(String reviewId, RepoRef repo, long prId, String commit, int round,
                                ReviewRunBinding.Kind kind, String answerText, ModelUsage usage,
-                               String scmCredential, HarnessAgentEntry entry) implements ActionCommand {
+                               String scmCredential, HarnessAgentEntry entry, ReviewRound reviewRound)
+            implements ActionCommand {
         public FinishHarnessReview {
             java.util.Objects.requireNonNull(kind, "A harness review names its kind");
             if (round < 1) throw new IllegalArgumentException("A harness review names its round from 1, not " + round);
@@ -661,10 +696,23 @@ public sealed interface ActionCommand {
             this(reviewId, repo, prId, commit, round, kind, answerText, usage, scmCredential, null);
         }
 
+        /** Without the review round (an orchestrator from before rounds; finished as today). */
+        public FinishHarnessReview(String reviewId, RepoRef repo, long prId, String commit, int round,
+                                   ReviewRunBinding.Kind kind, String answerText, ModelUsage usage,
+                                   String scmCredential, HarnessAgentEntry entry) {
+            this(reviewId, repo, prId, commit, round, kind, answerText, usage, scmCredential, entry, null);
+        }
+
         /** The same command for one agent entry; every other component carried through (the wither rule). */
         public FinishHarnessReview withEntry(HarnessAgentEntry replacement) {
             return new FinishHarnessReview(reviewId, repo, prId, commit, round, kind, answerText, usage, scmCredential,
-                    replacement);
+                    replacement, reviewRound);
+        }
+
+        /** The same command in another review round; every other component carried through (the wither rule). */
+        public FinishHarnessReview withReviewRound(ReviewRound replacement) {
+            return new FinishHarnessReview(reviewId, repo, prId, commit, round, kind, answerText, usage, scmCredential,
+                    entry, replacement);
         }
 
         @Override
@@ -673,7 +721,7 @@ public sealed interface ActionCommand {
                     + ", commit=" + commit + ", round=" + round + ", kind=" + kind
                     + ", answerText=" + (answerText == null ? "null" : "<" + answerText.length() + " chars>")
                     + ", usage=" + usage + ", scmCredential=" + ActionCommand.redacted(scmCredential)
-                    + ", entry=" + entry + "]";
+                    + ", entry=" + entry + ", reviewRound=" + reviewRound + "]";
         }
     }
 

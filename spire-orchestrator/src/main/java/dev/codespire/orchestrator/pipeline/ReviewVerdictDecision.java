@@ -39,9 +39,18 @@ public final class ReviewVerdictDecision {
      * @param reviewerMayApprove the repository's "reviewer may approve"; null when the repository is unknown
      * @param reviewerIdentityKnown whether the reviewer registration has a bot identity — without one the
      *     land gate could not tell the bot's own Approve from a human's (spec §1)
+     * @param raised why {@code blockAt} is not the repository's own level (round-aware re-review): the round and the
+     *     repository's level, e.g. {@code round 4, repository level minor}; null when it is the repository's own
      */
     public record VerdictFacts(boolean degraded, int openBlocking, BlockApprovalAt blockAt, Boolean reviewerMayApprove,
-                               boolean reviewerIdentityKnown) {
+                               boolean reviewerIdentityKnown, String raised) {
+
+        /** Facts at the repository's own level: every call site from before the round-aware re-review. */
+        public VerdictFacts(boolean degraded, int openBlocking, BlockApprovalAt blockAt, Boolean reviewerMayApprove,
+                            boolean reviewerIdentityKnown) {
+            this(degraded, openBlocking, blockAt, reviewerMayApprove, reviewerIdentityKnown, null);
+        }
+
         BlockApprovalAt level() {
             return blockAt == null ? BlockApprovalAt.DEFAULT : blockAt;
         }
@@ -68,6 +77,11 @@ public final class ReviewVerdictDecision {
      * MAJOR held a pull request ({@code open_at_or_above_major=N}, {@code no_open_at_or_above_major}).
      */
     private static String openReason(VerdictFacts facts) {
+        String reason = countAtLevel(facts);
+        return facts.raised() == null ? reason : reason + " · " + facts.raised();
+    }
+
+    private static String countAtLevel(VerdictFacts facts) {
         BlockApprovalAt level = facts.level();
         if (level == BlockApprovalAt.BLOCKER) {
             return facts.openBlocking() > 0 ? "open_blockers=" + facts.openBlocking() : REASON_NO_BLOCKERS;

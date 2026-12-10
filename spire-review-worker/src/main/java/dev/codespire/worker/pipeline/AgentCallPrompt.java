@@ -28,10 +28,12 @@ final class AgentCallPrompt {
 
     /** On a re-review: the prior findings, placed by the reconcile's verdicts, which the agent must not report again. */
     static List<PriorFinding> exclusions(GenerateAgentReview command) {
-        if (command.priorRun() == null || command.priorRun().findings().isEmpty()) {
+        if (command.priorRun() == null) {
             return List.of();
         }
-        return ReconcileCall.exclusionsFrom(command.verdicts(), command.priorRun().findings());
+        List<PriorFinding> open = command.priorRun().findings().isEmpty() ? List.of()
+                : ReconcileCall.exclusionsFrom(command.verdicts(), command.priorRun().findings());
+        return dev.codespire.llm.DecidedFindings.withReported(open, command.priorRun().decided());
     }
 
     static ReviewPromptBuilder.Built of(GenerateAgentReview command, Basis basis) {

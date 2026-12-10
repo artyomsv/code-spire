@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.contract.command.ActionCommand.MergeFindings;
 import dev.codespire.contract.event.IntegrationEvent.FindingsMerged;
+import dev.codespire.contract.port.DiffSource;
 import dev.codespire.contract.review.FailedAgent;
 import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.worker.adapters.WorkerScmClients;
@@ -58,7 +59,7 @@ public class MergeWorker {
         ReviewResult proven = UnprovenFindings.dropped(merged);
         ReviewResult placed = command.verdicts().isEmpty() ? proven
                 : ReconcileSteps.dropAnchorCollisions(proven, command.verdicts());
-        ReviewResult bounded = NewFindingScope.bound(placed, interHead(command));
+        ReviewResult bounded = NewFindingScope.bound(placed, interHead(command), command.reviewRound());
         LOG.infof("Merged %d agent answers of %s into %d findings", read.answers().size(), command.reviewId(),
                 bounded.findings().size());
         results.emit(new FindingsMerged(command.reviewId(), command.prId(), command.commit(), command.run(), bounded,
@@ -88,9 +89,12 @@ public class MergeWorker {
 
     /** The scope bound's inter-head diff, from the prior run's head, as the review call computes it. */
     private InterHeadDiff interHead(MergeFindings command) {
-        return InterHeadDiff.fetch(scm.forCommand(command).diff(),
+        DiffSource source = scm.forCommand(command).diff();
+        InterHeadDiff diff = InterHeadDiff.fetch(source,
                 new ReconcileSteps.ReviewAt(command.repo(), command.prId(), command.commit()),
                 command.priorRun() == null ? null : command.priorRun().headCommit());
+        return InterHeadDiff.withinPullRequest(diff,
+                PullRequestLines.files(source, command.repo(), command.prId(), command.commit(), diff));
     }
 
     /** The lead's reconcile outcome, stored under its claim; null on a first review or for an unreadable blob. */

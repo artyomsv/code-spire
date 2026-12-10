@@ -107,6 +107,47 @@ class ReviewProjectionBlockingTest {
         }
     }
 
+    /**
+     * Round-aware re-review (V134): once the last posted review is at the repository's threshold, the page counts at
+     * Major, as the verdict did. Two posted reviews are round 2; the third is round 3.
+     */
+    @Test
+    void theDetailCountsAtMajorFromTheRoundThreshold() throws SQLException {
+        long pr = 4215L;
+        String id = completedReview(pr, oneOfEachBelowBlocker());
+        java.util.UUID repository = java.util.UUID.randomUUID();
+        execute("INSERT INTO repository (id, scm_type, forge_origin, workspace, slug, block_approval_at)"
+                + " VALUES (?, 'github', 'https://TEST-forge.example.test', ?, 'TEST-repo', 'MINOR')",
+                repository, "TEST-V134-" + repository);
+        try {
+            execute("UPDATE review_status SET repository_id = ? WHERE review_id = ?", repository, id);
+            completed(id, 9001L);
+            completed(id, 9002L);
+            ReviewDetail roundTwo = projection.loadDetail("acme", "web", pr).orElseThrow();
+            assertEquals("MINOR", roundTwo.blockApprovalAt());
+            assertEquals(2, roundTwo.openBlocking());
+
+            completed(id, 9003L);
+            ReviewDetail roundThree = projection.loadDetail("acme", "web", pr).orElseThrow();
+            assertEquals("MAJOR", roundThree.blockApprovalAt());
+            assertEquals(1, roundThree.openBlocking(), "the MINOR no longer blocks");
+
+            execute("UPDATE repository SET major_blocks_from_round = 0 WHERE id = ?", repository);
+            assertEquals("MINOR", projection.loadDetail("acme", "web", pr).orElseThrow().blockApprovalAt(),
+                    "Never keeps the repository's level");
+        } finally {
+            execute("DELETE FROM event_log WHERE stream_id = ? AND sequence >= 9001", id);
+            execute("UPDATE review_status SET repository_id = NULL WHERE review_id = ?", id);
+            execute("DELETE FROM repository WHERE id = ?", repository);
+        }
+    }
+
+    private void completed(String stream, long sequence) throws SQLException {
+        execute("INSERT INTO event_log (event_id, stream_id, sequence, event_type, payload, occurred_at)"
+                + " VALUES (?, ?, ?, 'ReviewCompleted', ?, now())", java.util.UUID.randomUUID(), stream, sequence,
+                "{}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
     @Test
     void aReviewWithoutAKnownRepositoryBlocksAtBlocker() {
         long pr = 4214L;

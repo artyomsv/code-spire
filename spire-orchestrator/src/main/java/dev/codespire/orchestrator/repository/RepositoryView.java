@@ -22,8 +22,20 @@ public record RepositoryView(UUID id, String scmType, String forgeOrigin, String
                              String slug, boolean enabled, long revision, Account reviewer, Account factory,
                              boolean reviewerMayApprove, UUID reviewLlmProviderId, String reviewLlmModel,
                              ReviewHarness reviewHarness, BlockApprovalAt blockApprovalAt, boolean verdictLabels,
-                             StartReview startReview, ReviewDepth reviewDepth, AgentFailurePolicy agentFailure) {
+                             StartReview startReview, ReviewDepth reviewDepth, AgentFailurePolicy agentFailure,
+                             int majorBlocksFromRound) {
     public record Account(UUID id, String name, String role, String handle, String state) { }
+
+    /** Call sites from before "Only Major and above block from round" existed (V134): round 3. */
+    public RepositoryView(UUID id, String scmType, String forgeOrigin, String workspace,
+                          String slug, boolean enabled, long revision, Account reviewer, Account factory,
+                          boolean reviewerMayApprove, UUID reviewLlmProviderId, String reviewLlmModel,
+                          ReviewHarness reviewHarness, BlockApprovalAt blockApprovalAt, boolean verdictLabels,
+                          StartReview startReview, ReviewDepth reviewDepth, AgentFailurePolicy agentFailure) {
+        this(id, scmType, forgeOrigin, workspace, slug, enabled, revision, reviewer, factory, reviewerMayApprove,
+                reviewLlmProviderId, reviewLlmModel, reviewHarness, blockApprovalAt, verdictLabels, startReview,
+                reviewDepth, agentFailure, MajorBlocksFromRound.DEFAULT);
+    }
 
     /** Call sites from before the review agent settings existed (V130): Economy, posting what finished. */
     public RepositoryView(UUID id, String scmType, String forgeOrigin, String workspace,
@@ -70,7 +82,7 @@ public record RepositoryView(UUID id, String scmType, String forgeOrigin, String
     public RepositoryView withReviewLlm(UUID providerId, String model) {
         return new RepositoryView(id, scmType, forgeOrigin, workspace, slug, enabled, revision, reviewer, factory,
                 reviewerMayApprove, providerId, model, reviewHarness, blockApprovalAt, verdictLabels, startReview,
-                reviewDepth, agentFailure);
+                reviewDepth, agentFailure, majorBlocksFromRound);
     }
 
     /** Call sites from before "Block approval at" existed; they block at {@code BLOCKER}. */

@@ -221,7 +221,8 @@ public class HarnessReviewResults implements ReviewRunResults {
         ModelUsage usage = RunTokenUsage.of(answer, model, maxReportedTokens);
         commands.emit(new ActionCommand.FinishHarnessReview(binding.reviewId(),
                 ReviewIds.parse(binding.reviewId()).repo(), binding.prId(), binding.commit(), binding.round(),
-                binding.kind(), answer.overCap() ? null : answer.text(), usage, credential.orElseThrow()));
+                binding.kind(), answer.overCap() ? null : answer.text(), usage, credential.orElseThrow())
+                .withReviewRound(saga.reviewRoundOf(binding.reviewId()))); // round-aware re-review; null: today's rule
     }
 
     /**

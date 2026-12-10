@@ -136,4 +136,14 @@ class ReviewVerdictDecisionTest {
         assertTrue(ReviewVerdictDecision.hasFailedAgents(clean.withFailedAgents(java.util.List.of(
                 new dev.codespire.contract.review.FailedAgent("tests", "the call failed: TEST")))));
     }
+
+    /** Round-aware re-review: a raised level names the round and the repository's own level in the reason. */
+    @Test
+    void aRaisedLevelNamesTheRoundAndTheRepositoryLevel() {
+        ReviewVerdictDecision.Decision decision = ReviewVerdictDecision.decide(
+                new VerdictFacts(false, 0, BlockApprovalAt.MAJOR, true, true, "round 4, repository level minor"));
+
+        assertEquals(ReviewVerdict.APPROVE, decision.verdict());
+        assertEquals("no_open_at_or_above_major · round 4, repository level minor", decision.reason());
+    }
 }

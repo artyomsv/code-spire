@@ -126,7 +126,7 @@ abstract class HarnessReviewStartFixture {
 
     /** The real ones read the event log; the ledger's read answers run 1 when the log cannot be read. */
     ReviewRuns runs() {
-        return new ReviewRuns() {
+        return new dev.codespire.orchestrator.llm.NoRoundRuns() {
             @Override
             public int currentRun(String reviewId) {
                 return round == ReviewRuns.UNKNOWN_RUN ? ReviewRuns.FIRST_RUN : round;

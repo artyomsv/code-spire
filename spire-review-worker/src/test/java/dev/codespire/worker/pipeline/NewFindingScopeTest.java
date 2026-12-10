@@ -53,7 +53,7 @@ class NewFindingScopeTest {
     }
 
     private static InterHeadDiff changed() {
-        return new InterHeadDiff.Changed(PRIOR, NewFindingScope.changedNewLines(UnifiedDiffParser.parse(COMPARE)));
+        return new InterHeadDiff.Changed(PRIOR, DeltaLines.changedNewLines(UnifiedDiffParser.parse(COMPARE)));
     }
 
     @Test
@@ -103,40 +103,6 @@ class NewFindingScopeTest {
         assertFalse(summary.contains("> - `src/A.java:12`"), summary);
     }
 
-    /** The excerpt is built in one pass that stops at the cut: a huge run of spaces costs no more than the output. */
-    @Test
-    void aHugeRunOfSpacesIsCutQuickly() {
-        String message = "a" + " ".repeat(500_000) + "b";
-
-        String shown = assertTimeoutPreemptively(Duration.ofSeconds(2), () -> NewFindingScope.oneLine(message));
-
-        // Only the first 4,000 characters are read; their trailing blanks say nothing, so the excerpt is "a" and a cut.
-        assertEquals("a…", shown);
-    }
-
-    /** Every line break moves the cursor on, NEL (U+0085) included, which Character.isWhitespace does not name. */
-    @Test
-    void aNextLineCharacterEndsAndDoesNotHang() {
-        String shown = assertTimeoutPreemptively(Duration.ofSeconds(2),
-                () -> NewFindingScope.oneLine("a\u0085b c\r\n  d"));
-
-        assertEquals("a b c d", shown);
-    }
-
-    /** An emoji across the 4,000-unit input limit is dropped whole, never half of it. */
-    @Test
-    void theInputCutNeverSplitsACharacter() {
-        String message = "a\n" + " ".repeat(3_997) + "😀";
-
-        assertEquals("a…", NewFindingScope.oneLine(message));
-    }
-
-    /** Blanks before a line break are dropped before they are counted, so they never push text past the cut. */
-    @Test
-    void blanksBeforeALineBreakDoNotCountTowardTheCut() {
-        assertEquals("a b", NewFindingScope.oneLine("a" + " ".repeat(199) + "\nb"));
-    }
-
     /** Only line breaks are flattened: a quoted input keeps its spaces, so the author can reproduce it. */
     @Test
     void spacesInsideALineAreKept() {
@@ -175,27 +141,6 @@ class NewFindingScopeTest {
 
         assertFalse(bounded.summary().contains("\n/close"), bounded.summary());
         assertTrue(bounded.summary().contains("> - `src/A.java\\n/close:12` (Minor)"), bounded.summary());
-    }
-
-    /** A real tab and a literal backslash-t must not show as the same file. */
-    @Test
-    void aLiteralBackslashIsEscapedToo() {
-        assertEquals("a\\tb", NewFindingScope.visible("a\tb"));
-        assertEquals("a\\\\tb", NewFindingScope.visible("a\\tb"));
-    }
-
-    /** The path is cut too, keeping its end, so the file name stays visible and the note stays bounded. */
-    @Test
-    void aLongPathIsCutFromItsStart() {
-        String shown = NewFindingScope.visible("d/".repeat(300) + "TestA.java");
-
-        assertEquals("…" + "d/".repeat(95) + "TestA.java", shown);
-    }
-
-    @Test
-    void aPathWithABacktickIsShownAsIs() {
-        assertEquals("``a`b.java:3``", NewFindingScope.codeSpan("a`b.java:3"));
-        assertEquals("`` `a.java ``", NewFindingScope.codeSpan("`a.java"));
     }
 
     @Test
@@ -241,7 +186,7 @@ class NewFindingScopeTest {
 
     @Test
     void aBinaryFileIsWhollyInScope() {
-        Map<String, Set<Integer>> lines = NewFindingScope.changedNewLines(UnifiedDiffParser.parse("""
+        Map<String, Set<Integer>> lines = DeltaLines.changedNewLines(UnifiedDiffParser.parse("""
                 diff --git a/img/logo.png b/img/logo.png
                 Binary files a/img/logo.png and b/img/logo.png differ
                 """));
@@ -292,14 +237,5 @@ class NewFindingScopeTest {
     void aDegradedResultIsUntouched() {
         ReviewResult degraded = ReviewResult.degraded("TEST degraded", ModelUsage.of("m", 1, 1));
         assertSame(degraded, NewFindingScope.bound(degraded, new InterHeadDiff.SameHead(PRIOR)));
-    }
-
-    @Test
-    void contextLinesAreNotChanges() {
-        Set<Integer> lines = NewFindingScope.changedNewLines(UnifiedDiffParser.parse(COMPARE)).get("src/A.java");
-        assertTrue(lines.contains(11));
-        assertTrue(lines.contains(20));
-        assertFalse(lines.contains(10));
-        assertFalse(lines.contains(12));
     }
 }

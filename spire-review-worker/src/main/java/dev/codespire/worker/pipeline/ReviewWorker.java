@@ -16,6 +16,7 @@ import dev.codespire.worker.adapters.WorkerScmClients;
 import dev.codespire.contract.review.ContextItem;
 import dev.codespire.contract.review.Finding;
 import dev.codespire.contract.review.FindingVerdict;
+import dev.codespire.contract.review.DecidedFinding;
 import dev.codespire.contract.review.PriorRun;
 import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.scm.CommentRef;
@@ -25,6 +26,7 @@ import dev.codespire.contract.scm.PullRequest;
 import dev.codespire.contract.scm.ScmApiException;
 import dev.codespire.contract.scm.ThreadRef;
 import dev.codespire.diff.Anchors;
+import dev.codespire.llm.DecidedFindings;
 import dev.codespire.llm.FindingsParser;
 import dev.codespire.llm.ReviewPromptBuilder;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -101,6 +103,11 @@ public class ReviewWorker {
 
     /** Idempotency slot for the paid LLM call itself (finding H4). */
     static final String LLM_KEY = "LLM";
+    /**
+     * The LLM claim of a re-review, followed by the prior head: the stored result holds the scope bound against that
+     * head, so a run of the same commit after another baseline (a force push back to it) pays again.
+     */
+    static final String LLM_AFTER_PREFIX = "LLM@";
 
     /** What the review call reads besides the command: PR, diff, context, model, inter-head diff. */
     private record ReviewMaterial(PullRequest pr, Diff diff, List<ContextItem> context,
@@ -130,7 +137,7 @@ public class ReviewWorker {
             }
             // A supplier: the inter-head diff is fetched only after the claim, so a redelivery never refetches it.
             claimThenReview(command, () -> new ReviewMaterial(pr, diff, context, client,
-                    InterHeadDiff.forReview(diffSource, command)), reconciliation);
+                    InterHeadDiff.forReviewWithin(diffSource, command, diff)), reconciliation);
         } catch (RuntimeException e) {
             Throwable cause = WorkerFailures.unwrap(e);
             if (WorkerFailures.isCommitGone(cause)) {
@@ -164,7 +171,7 @@ public class ReviewWorker {
      */
     private void claimThenReview(GenerateReview command, java.util.function.Supplier<ReviewMaterial> material,
                                  ReconcileCall.Reconciliation reconciliation) {
-        switch (idempotency.claim(command.reviewId(), command.commit(), LLM_KEY)) {
+        switch (idempotency.claim(command.reviewId(), command.commit(), llmKey(command))) {
             case CommentIdempotencyStore.Claim.AlreadyPosted already -> {
                 reEmitPersistedResult(command, already.postedRef(), reconciliation.outcome());
                 return;
@@ -172,6 +179,18 @@ public class ReviewWorker {
             case CommentIdempotencyStore.Claim.Post ignored -> { }
         }
         runReviewCall(command, material.get(), reconciliation);
+    }
+
+    /** {@link #LLM_KEY} for a first review; {@link #LLM_AFTER_PREFIX} and the prior head for a re-review. */
+    static String llmKey(GenerateReview command) {
+        PriorRun prior = command.priorRun();
+        return prior == null || prior.headCommit() == null || prior.headCommit().isBlank()
+                ? LLM_KEY : LLM_AFTER_PREFIX + prior.headCommit();
+    }
+
+    /** The pull request's closed findings the prior run carries; none on a first review. */
+    private static List<DecidedFinding> decided(GenerateReview command) {
+        return command.priorRun() == null ? List.of() : command.priorRun().decided();
     }
 
     /**
@@ -183,7 +202,8 @@ public class ReviewWorker {
                                ReconcileCall.Reconciliation reconciliation) {
         WorkerLlmProvider.LlmClient client = material.client();
         ReviewPromptBuilder.Built built = ReviewPromptBuilder.buildWithAdditions(new ReviewPromptBuilder.ReviewInput(
-                        material.pr(), material.diff().files(), material.context(), reconciliation.exclusions()),
+                        material.pr(), material.diff().files(), material.context(),
+                        DecidedFindings.withReported(reconciliation.exclusions(), decided(command))),
                 ReviewPromptBuilder.review(command.reviewPrompt(), command.lensAdditions()), client.limits());
         Completion completion = PaidCalls.complete(promptLog.tap("review", client.provider()), client.params(),
                 new PaidCalls.Call(built.prompt(), built.size()));
@@ -191,11 +211,12 @@ public class ReviewWorker {
         ReconcileCall.ReconcileOutcome reconcile = reconciliation.outcome();
         ReviewResult parsed = ReviewClipping.apply(FindingsParser.parse(completion), built, reconcile);
         ReviewResult result = NewFindingScope.bound(reconcile == null ? parsed
-                : ReconcileSteps.dropAnchorCollisions(parsed, reconcile.verdicts()), material.interHead());
+                : ReconcileSteps.dropAnchorCollisions(parsed, reconcile.verdicts()), material.interHead(),
+                command.reviewRound());
 
         // Persist-then-emit (finding M2): marking first makes the paid call unrepeatable; the serialized (bounded)
         // result keeps redelivery re-emittable when a crash lands between the mark and the emit.
-        idempotency.markPosted(command.reviewId(), command.commit(), LLM_KEY, writeResult(result));
+        idempotency.markPosted(command.reviewId(), command.commit(), llmKey(command), writeResult(result));
         results.emit(reconcile == null
                 ? new ReviewGenerated(command.reviewId(), command.prId(), command.commit(), result)
                 : new ReviewGenerated(command.reviewId(), command.prId(), command.commit(),

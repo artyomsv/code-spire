@@ -168,6 +168,13 @@ class WorkReviewIT extends WorkPreparedFixture {
     @Test void aMinorOnlyReviewHoldsLandAtMinor() throws Exception {blockApprovalAt("MINOR");String id=delivered();reviewedWith(id,Severity.MINOR);waiting(id,"review_blockers_open");}
     @Test void aMinorOnlyReviewReachesLandAtMajor() throws Exception {blockApprovalAt("MAJOR");String id=delivered();reviewedWith(id,Severity.MINOR);reachesLand(id);}
     @Test void aNitNeverHoldsLandAtMinor() throws Exception {blockApprovalAt("MINOR");String id=delivered();reviewedWith(id,Severity.NIT);reachesLand(id);}
+    /** Round-aware re-review (V134): from round 3 a repository at Minor holds land only at Major, as the verdict did. */
+    @Test void aMinorOnlyReviewReachesLandFromTheRoundThreshold() throws Exception {
+        blockApprovalAt("MINOR");String id=delivered();reviewedWith(id,Severity.MINOR);
+        for(long sequence=9001;sequence<=9003;sequence++)executeWith("INSERT INTO event_log (event_id,stream_id,sequence,event_type,payload,occurred_at) VALUES (?,?,?,'ReviewCompleted',?,now())",java.util.UUID.randomUUID(),review,sequence,"{}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        // The review id is the same for every test of this class: the posted reviews must not outlive this one.
+        try{reachesLand(id);}finally{executeWith("DELETE FROM event_log WHERE stream_id=? AND sequence BETWEEN 9001 AND 9003",review);}
+    }
     @Test void aClosedPullRequestCannotAuthorizeLand() throws Exception {String id=delivered();reviewResult(id,"b".repeat(40),false,false);reviews.setPrState(review,"DECLINED");waiting(id,"review_pr_not_open");}
     @Test void unreadableEvidenceCannotMasqueradeAsZeroFindings() throws Exception {String id=delivered();reviewResult(id,"b".repeat(40),false,false);execute("UPDATE review_status SET findings_json='TEST-unreadable-ciphertext' WHERE review_id=?",review);waiting(id,"review_evidence_unreadable");}
     @Test void anArchivedPullRequestCannotAuthorizeLand() throws Exception {String id=delivered();reviewResult(id,"b".repeat(40),false,false);execute("UPDATE review_status SET archived_at=now() WHERE review_id=?",review);waiting(id,"review_pr_not_open");}

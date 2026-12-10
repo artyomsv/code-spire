@@ -16,10 +16,10 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * The skipped runs of {@code review_checks_wait} read again, and their revivals (V134, ADR-047 amended 2026-12-10).
+ * The skipped runs of {@code review_checks_wait} read again, and their revivals (V135, ADR-047 amended 2026-12-10).
  * A skipped run whose checks read green is claimed {@code reviving} in one compare-and-set on its round and stage, so
  * only one resolver revives it, and the claim is the recoverable intent the sweep finishes after a crash. Each query
- * names its states as literals, so the partial indexes of V134 serve it.
+ * names its states as literals, so the partial indexes of V135 serve it.
  */
 @ApplicationScoped
 public class ChecksRecheckStore {

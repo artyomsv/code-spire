@@ -93,8 +93,8 @@ export default {
       'A separate agent does not finish. By default the review posts what finished and does not approve. The repository can choose to fail the review.',
     ] },
     { h: 'Three kinds of harness run', head: ['Kind', 'When', 'What the agent gets'], rows: [
-      ['`REVIEW`', 'A first review, or a re-review with no open findings', '`/inputs/context.md`'],
-      ['`RECONCILE`', 'A re-review with open findings', '`/inputs/context.md` and `/inputs/prior-findings.md`'],
+      ['`REVIEW`', 'A first review, or a re-review with no open findings', '`/inputs/context.md`, and `/inputs/decided-findings.md` when a person declined a finding'],
+      ['`RECONCILE`', 'A re-review with open findings', '`/inputs/context.md`, `/inputs/prior-findings.md`, and `/inputs/decided-findings.md` when a person declined a finding'],
       ['`FOLLOWUP`', 'A reply in a thread', '`/inputs/thread.md`'],
     ] },
     { h: 'Replies', p: [

@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The skipped rows' SQL against the real schema (V121, V134): the first recheck a skip's completion sets, the sweep's
+ * The skipped rows' SQL against the real schema (V121, V135): the first recheck a skip's completion sets, the sweep's
  * window, and the revival claim's compare-and-set. Sequential calls: these prove the SQL predicates, not concurrency.
  */
 @QuarkusTest

@@ -32,6 +32,8 @@ public class WorkReview {
     @Inject dev.codespire.orchestrator.repository.RepositoryAccounts repositoryAccounts;
     /** The repository's "Block approval at" (V115): the level the land gate counts open findings at. */
     @Inject dev.codespire.orchestrator.repository.RepositoryRegistry repositories;
+    /** The posted reviews of a pull request: from the repository's threshold only Major and above block (V134). */
+    @Inject dev.codespire.orchestrator.llm.ReviewRuns runs;
     private static final org.jboss.logging.Logger LOG=org.jboss.logging.Logger.getLogger(WorkReview.class);
     /** The receipt channel of the reviewer request; the delivery is {@code reviewer-request:<attemptId>:<pr>}. */
     static final String REQUEST_CHANNEL="factory";
@@ -81,6 +83,11 @@ public class WorkReview {
     private int openBlocking(WorkItemEvent item,String reviewId) {
         dev.codespire.orchestrator.repository.BlockApprovalAt level=repositories.blockApprovalAt(item.repositoryId())
                 .orElse(dev.codespire.orchestrator.repository.BlockApprovalAt.DEFAULT);
+        // Round-aware re-review: the level the last posted verdict was decided at. Only Minor can be raised.
+        if(level==dev.codespire.orchestrator.repository.BlockApprovalAt.MINOR) {
+            level=dev.codespire.orchestrator.pipeline.ReviewRounds.effectiveLevel(level,
+                    new dev.codespire.orchestrator.pipeline.ReviewRounds(runs,reviews,repositories).lastPosted(reviewId));
+        }
         return reviews.openBlocking(reviewId,level);
     }
     /**

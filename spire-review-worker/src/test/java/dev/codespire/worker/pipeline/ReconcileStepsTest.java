@@ -182,7 +182,7 @@ class ReconcileStepsTest {
         DiffCoverage coverage = DiffCoverage.clipped(full, full.substring(0, full.indexOf("+new9")));
 
         List<FindingVerdict> verdicts = ReconcileSteps.unchangedWhereUnseen(
-                ReconcileSteps.judge(answer, numbered, null), coverage);
+                ReconcileSteps.judge(answer, numbered, null), coverage, java.util.Set.of());
 
         assertEquals(FindingVerdict.Status.RESOLVED, verdicts.get(0).status(), "src/A.java was seen whole");
         assertEquals(FindingVerdict.Status.UNCHANGED, verdicts.get(1).status(), "src/B.java was cut");
@@ -198,9 +198,52 @@ class ReconcileStepsTest {
         DiffCoverage coverage = DiffCoverage.clipped(full, full.substring(0, full.indexOf("+new9")));
 
         List<FindingVerdict> verdicts = ReconcileSteps.unchangedWhereUnseen(
-                ReconcileSteps.judge(answer, numbered, null), coverage);
+                ReconcileSteps.judge(answer, numbered, null), coverage, java.util.Set.of());
 
         assertEquals(FindingVerdict.Status.UNCHANGED, verdicts.getFirst().status());
+    }
+
+    /** Declined findings: a decline a person wrote in the thread is judged from it, so a cut diff keeps it. */
+    @Test
+    void aDeclineOnAFileTheCutReachedStaysAcknowledged() {
+        List<FindingVerdict> verdicts = ReconcileSteps.unchangedWhereUnseen(ReconcileSteps.judge(ACKNOWLEDGED_3,
+                List.of(at("src/C.java", 4, "TEST-thread-3")), null), cutBeforeB9(), java.util.Set.of("TEST-thread-3"));
+
+        assertEquals(FindingVerdict.Status.ACKNOWLEDGED, verdicts.getFirst().status());
+    }
+
+    /** Review of PR #533: with no reply from a person, nothing shows a decline, so a cut diff keeps it UNCHANGED. */
+    @Test
+    void anAcknowledgedWithNoPersonsReplyOnAFileTheCutReachedIsUnchanged() {
+        List<FindingVerdict> verdicts = ReconcileSteps.unchangedWhereUnseen(ReconcileSteps.judge(ACKNOWLEDGED_3,
+                List.of(at("src/C.java", 4, "TEST-thread-3")), null), cutBeforeB9(), java.util.Set.of("TEST-thread-9"));
+
+        assertEquals(FindingVerdict.Status.UNCHANGED, verdicts.getFirst().status());
+    }
+
+    @Test
+    void onlyAThreadWithAPersonsMessageCountsAsReplied() {
+        Map<String, ThreadTranscript> transcripts = Map.of(
+                "TEST-thread-1", transcript("TEST-thread-1", new dev.codespire.contract.scm.ThreadMessage("TEST-bot",
+                        "TEST report", true)),
+                "TEST-thread-2", transcript("TEST-thread-2", new dev.codespire.contract.scm.ThreadMessage("TEST-bot",
+                        "TEST report", true), new dev.codespire.contract.scm.ThreadMessage("TEST-author",
+                        "TEST intended", false)));
+
+        assertEquals(java.util.Set.of("TEST-thread-2"), ReconcileSteps.humanReplied(transcripts));
+    }
+
+    private static final String ACKNOWLEDGED_3 =
+            "{\"verdicts\":[{\"id\":1,\"status\":\"acknowledged\",\"note\":\"TEST reason\"}]}";
+
+    private static DiffCoverage cutBeforeB9() {
+        String full = TOUCHES_A3 + TOUCHES_B9;
+        return DiffCoverage.clipped(full, full.substring(0, full.indexOf("+new9")));
+    }
+
+    private static ThreadTranscript transcript(String thread, dev.codespire.contract.scm.ThreadMessage... messages) {
+        return new ThreadTranscript(new dev.codespire.contract.scm.ThreadRef(thread), "src/C.java", 4, "TEST-commit",
+                List.of(messages));
     }
 
     @Test
@@ -209,7 +252,7 @@ class ReconcileStepsTest {
         String answer = "{\"verdicts\":[{\"id\":1,\"status\":\"resolved\"}]}";
 
         List<FindingVerdict> verdicts = ReconcileSteps.unchangedWhereUnseen(
-                ReconcileSteps.judge(answer, numbered, null), DiffCoverage.whole());
+                ReconcileSteps.judge(answer, numbered, null), DiffCoverage.whole(), java.util.Set.of());
 
         assertEquals(FindingVerdict.Status.RESOLVED, verdicts.getFirst().status());
     }

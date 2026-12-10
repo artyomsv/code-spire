@@ -47,6 +47,8 @@ final class HarnessResultsFixture {
             """;
 
     int currentRun = 1;
+    /** The review round the saga reports; none unless a test sets it (round-aware re-review). */
+    dev.codespire.contract.review.ReviewRound reviewRound;
 
     /** A forced re-run that held the review's round lock first: it ends the round before the outcome reads it. */
     boolean rerunWhileWaiting;
@@ -112,6 +114,12 @@ final class HarnessResultsFixture {
 
     private ResultSaga saga() {
         return new ResultSaga() {
+            // Round-aware re-review: the command's round is read through the saga; this fake has no readers, so none.
+            @Override
+            public dev.codespire.contract.review.ReviewRound reviewRoundOf(String reviewId) {
+                return reviewRound;
+            }
+
             @Override
             public void acceptHarnessOutcome(IntegrationEvent outcome) {
                 steps.add("outcome");
@@ -149,7 +157,7 @@ final class HarnessResultsFixture {
 
     /** The real ones read the event log; the ledger's read answers run 1 when the log cannot be read. */
     private ReviewRuns runs() {
-        return new ReviewRuns() {
+        return new dev.codespire.orchestrator.llm.NoRoundRuns() {
             @Override
             public int currentRun(String reviewId) {
                 return currentRun == UNKNOWN_RUN ? FIRST_RUN : currentRun;

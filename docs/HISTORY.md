@@ -3382,7 +3382,7 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   stayed "Skipped: checks failed" for good: its CodeQL job lost the Gradle plugin portal, passed on its re-run, and
   nothing read the skipped head again, so only a person's dashboard Re-run moved it. A skipped run is now read again by
   its head's `check_suite`/`status` webhook and by the sweep (first 15 minutes after the skip, then every 15 minutes for
-  24 hours). A green read of an open pull request claims the row `reviving` (V134) and, under the review's round lock,
+  24 hours). A green read of an open pull request claims the row `reviving` (V135) and, under the review's round lock,
   submits the command `ReviveReview`. The aggregate appends `ReviewRequested` with trigger `checks-passed` only while
   the run that ended last is that very skip (the state now folds the cancel's reason and the run's trigger). The revival passes the gates an automatic review passes (not archived, not Observe
   mode, the author still allowed, the pull request open), clears only the worker's claims on that head, and the new
@@ -3400,4 +3400,43 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   third found that recovery could take a dashboard Re-run's round for its own, that an immediate start was sent after
   the lock with no round check, and that recovery read the setting at recovery time.
 
-  Upgrading: V134 adds the states `reviving` and `revived` and two partial indexes; roll every orchestrator together.
+  Upgrading: V135 adds the states `reviving` and `revived` and two partial indexes; roll every orchestrator together.
+
+- **Round-aware re-review, slice 1 (2026-12-10, PR #531, Part of #391).** Production re-reviews did not converge: new
+  findings per round fell to one to four and stayed there (monorepo#1904 ran 59 rounds), mostly Majors on lines the
+  last push did not touch and Minors that kept a pull request blocked at "Block approval at: Minor". The orchestrator
+  now counts a pull request's posted reviews (`ReviewCompleted` events, rows from before the change included) and
+  sends the round (`ReviewRound`: number and threshold) on `GenerateReview`, `MergeFindings` and
+  `FinishHarnessReview`. A repository setting "Only Major and above block from round" (V134,
+  `repository.major_blocks_from_round`, 0 = never or 2 to 6, default 3) raises a Minor level to Major from that round
+  in the verdict, the land gate and the review page; the posted summary then carries "**Round N.** From round M
+  only findings at Major and above block this pull request" first (after a CI notice, when there is one) and the timeline reason names the round. From the
+  threshold the worker posts a new finding off the lines changed since the last reviewed head only when it is a
+  Blocker, and lists the rest (the #527 list). The delta is now the compare intersected with the pull request's own
+  changed lines, so a merge from the target branch no longer widens it, and a prior head GitHub or GitLab says is not
+  an ancestor (a force push, a rebase) is unreachable rather than compared (`DiffSource.isAncestor`; Bitbucket cannot
+  say and compares as before). What the model reads is unchanged; that is slice 2, which also carries the severity
+  sentence the plan had here.
+
+  Upgrading: V134 gives every repository round 3. A pull request that blocks at Minor and is already past round 2 is
+  approved at its next review when no Major or Blocker is open; set "Never" to keep the old blocking. No roll order:
+  a command without the round (from an older orchestrator) reads as today's rule, proven by the contract's JSON test
+  that removes the field.
+
+- **Declined findings (2026-12-10, PR #533, Part of #391).** On #531 the author declined 13 findings with a reason,
+  and the reconcile marked only 2 `acknowledged`: the other 11 were `unchanged` (the code did not change), stayed open and
+  kept the pull request blocked. A closed finding also left the next review's "already reported" list, so a later round
+  could raise it again. The RECONCILE prompt now says: when the code fixes the issue or the code is gone, `resolved` or
+  `superseded` as before; otherwise, when a person replied that a finding is wrong, intentional or out of scope, the
+  status is `acknowledged` or `still-open`, never `unchanged` (`acknowledged` unless it is a real security or
+  correctness defect), with the reason in the note. A clipped reconcile no longer turns `acknowledged` back into
+  `unchanged` (`ReconcileSteps.unchangedWhereUnseen`). `PriorRun` carries `decided`: the newest 40 `acknowledged`
+  entries of `reconciliation_json` (read in the same query as the posted snapshot; message and note cut at 400
+  characters; any open again left out). Fixed and removed findings are not listed, so a problem that comes back is
+  still reported. An API review lists the declines under "Already reported" as `(declined: <reason>)`, each value on one
+  line; a single-run harness review gets `/inputs/decided-findings.md` (32 KiB) and a rule 5a naming it. Separate
+  agent runs do not get the file yet.
+
+  Upgrading: no migration. The harness input cap grows from 320 to 352 KiB, so roll the orchestrator and the run worker
+  before the review worker: an older reader refuses inputs over 320 KiB. A message without `decided` reads as none; a
+  customized RECONCILE prompt keeps its own text.

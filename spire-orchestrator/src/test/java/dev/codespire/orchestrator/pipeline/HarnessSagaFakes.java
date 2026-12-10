@@ -213,7 +213,7 @@ final class HarnessSagaFakes {
                 return List.of();
             }
         };
-        saga.runs = new ReviewRuns() {
+        saga.runs = new dev.codespire.orchestrator.llm.NoRoundRuns() {
             @Override
             public int currentRun(String reviewId) {
                 return 1;
