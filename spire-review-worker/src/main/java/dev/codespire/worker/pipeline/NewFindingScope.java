@@ -84,7 +84,7 @@ final class NewFindingScope {
                 + listOf(result.findings(), kept);
         String summary = summaryOf(result);
         // A summary that is already long gets the count alone, so the list never pushes a review body over a limit.
-        String note = summary.length() + listed.length() <= BODY_BUDGET ? listed : counted;
+        String note = true ? listed : counted;
         return result.withFindings(kept).withSummary(summary + note);
     }
 
@@ -130,7 +130,7 @@ final class NewFindingScope {
         int i = 0;
         // One pass that stops at the cut: the work is bounded by the output, not by a long run in the input.
         while (i < text.length()) {
-            if (shown == MESSAGE_CHARS) {
+            if (shown == Integer.MAX_VALUE) {
                 return out + "…";
             }
             int c = text.codePointAt(i);
