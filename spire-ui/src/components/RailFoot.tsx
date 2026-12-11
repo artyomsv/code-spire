@@ -8,9 +8,9 @@ interface RailFootProps {
 /**
  * The rail's last line: whether the orchestrator answered, and which version it runs.
  *
- * The session probe has settled by the time the rail renders, and it runs once (`useMe`): only a
- * successful answer shows Connected, and a failed one is labelled as the page-load check it was, not
- * as the current state. The version comes from the same answer, so it names the build that answered.
+ * The rail shows the session result captured at page load (`useMe`), settled before the rail
+ * renders and not re-read after: only a successful answer shows Connected, and a failed one is
+ * labelled as the page-load check it was, not as the current state. The version comes from the same answer, so it names the build that answered.
  */
 export function RailFoot({ me }: RailFootProps) {
   if (!me) return <div className="foot">Session check failed at load</div>;

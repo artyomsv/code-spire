@@ -6,9 +6,9 @@ const SESSION = { authEnabled: true, authenticated: true, user: 'TEST-viewer', r
 
 describe('RailFoot', () => {
   it('shows the deployed version beside Connected', () => {
-    render(<RailFoot me={{ ...SESSION, version: '0.0.0-TEST' }} />);
-    expect(screen.getByText(/Connected/)).toBeInTheDocument();
-    expect(screen.getByText('v0.0.0-TEST')).toBeInTheDocument();
+    const { container } = render(<RailFoot me={{ ...SESSION, version: '0.0.0-TEST' }} />);
+    expect(container.textContent).toBe('Connected · v0.0.0-TEST');
+    expect(screen.getByText('v0.0.0-TEST')).toHaveClass('mono');
   });
 
   it('shows Connected alone when the server sends no version', () => {

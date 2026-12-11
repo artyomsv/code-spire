@@ -65,8 +65,10 @@ public class AuthResource {
      *
      * <p>A browser must be able to ask whether it needs to log in <em>before</em> it has logged in;
      * gating this behind authentication would make the answer unobtainable exactly when it is needed.
-     * It is safe to expose because it describes the caller, not the system: an anonymous caller
-     * learns only that authentication is switched on, which the login redirect would tell them anyway.
+     * It is safe to expose because, with authentication on, it describes the caller, not the system: an
+     * anonymous caller learns only that authentication is switched on, which the login redirect would
+     * tell them anyway. The version goes only to an operator then. With authentication off (dev only,
+     * {@link OperatorAuthorization}) everyone reads the dashboard, and the version with it.
      */
     @GET
     @Path("/me")

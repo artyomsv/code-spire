@@ -3444,7 +3444,7 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
 - **The rail names spired and the deployed version** (PR #534, 2026-12-11). The rail wordmark and the browser tab read
   `spired`; the other user-facing "Code Spire" literals (bot name, prompt copy, personas, summary header) are unchanged.
   The rail foot drops `spire-orchestrator :34080 · connected` for `Connected · v<version>`, or `Session check failed
-  at load` when `/api/me` could not be read at page load (`RailFoot`; `useMe` asks once). `/api/me` gains `version`
+  at load` when `/api/me` could not be read at page load (`RailFoot`; the result captured at page load, not re-read). `/api/me` gains `version`
   (`quarkus.application.version`). With authentication on it is sent only to a caller holding `spire-viewer` or
   `spire-admin` (`OperatorRoles`); an anonymous caller or a token with only other realm roles gets `""`. With
   authentication off (dev, test) everyone gets it, as everyone reads the dashboard.

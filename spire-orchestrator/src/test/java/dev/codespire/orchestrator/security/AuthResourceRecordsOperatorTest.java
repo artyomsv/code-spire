@@ -32,35 +32,43 @@ class AuthResourceRecordsOperatorTest {
 
     @Test
     void aViewerReadsTheConfiguredVersion() {
-        assertEquals(VERSION, versionFor(true, withRole(OperatorRoles.VIEWER)));
+        assertEquals(VERSION, versionWithAuthentication(withRole(OperatorRoles.VIEWER)));
     }
 
     @Test
     void anAdminAloneReadsTheConfiguredVersion() {
-        assertEquals(VERSION, versionFor(true, withRole(OperatorRoles.ADMIN)));
+        assertEquals(VERSION, versionWithAuthentication(withRole(OperatorRoles.ADMIN)));
     }
 
     @Test
     void aTokenWithOnlyAnotherRoleReadsNoVersion() {
-        assertEquals("", versionFor(true, withRole("TEST-other-app-role")));
+        assertEquals("", versionWithAuthentication(withRole("TEST-other-app-role")));
     }
 
     @Test
     void anAnonymousCallerReadsNoVersionWhileAuthenticationIsOn() {
-        assertEquals("", versionFor(true, QuarkusSecurityIdentity.builder().setAnonymous(true).build()));
+        assertEquals("", versionWithAuthentication(anonymous()));
     }
 
-    /** Dev and test run with authentication off, and there the rail must still name the build. */
+    /** The %dev profile runs with authentication off, and there the rail must still name the build. */
     @Test
     void anAnonymousCallerReadsTheVersionWhileAuthenticationIsOff() {
-        assertEquals(VERSION, versionFor(false, QuarkusSecurityIdentity.builder().setAnonymous(true).build()));
+        AuthResource resource = withVersion(resource(new RecordingDirectory(), anonymous()));
+        resource.authEnabled = false;
+        assertEquals(VERSION, resource.me().version());
     }
 
-    private static String versionFor(boolean authEnabled, SecurityIdentity identity) {
-        AuthResource resource = resource(new RecordingDirectory(), identity);
-        resource.authEnabled = authEnabled;
+    private static String versionWithAuthentication(SecurityIdentity identity) {
+        return withVersion(resource(new RecordingDirectory(), identity)).me().version();
+    }
+
+    private static AuthResource withVersion(AuthResource resource) {
         resource.version = VERSION;
-        return resource.me().version();
+        return resource;
+    }
+
+    private static SecurityIdentity anonymous() {
+        return QuarkusSecurityIdentity.builder().setAnonymous(true).build();
     }
 
     private static SecurityIdentity withRole(String role) {
