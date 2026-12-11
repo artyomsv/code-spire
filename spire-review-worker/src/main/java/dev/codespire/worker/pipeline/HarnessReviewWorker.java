@@ -244,12 +244,12 @@ public class HarnessReviewWorker {
             return List.of();
         }
         PreparedPrior prepared = readPreparedPrior(persisted);
+        ReconcileSteps.ReviewAt at = new ReconcileSteps.ReviewAt(command.repo(), command.prId(), command.commit());
+        WorkerScmClients.Clients clients = scm.forCommand(command);
         String incremental = prepared.incremental()
-                ? ReconcileSteps.compareOrNull(scm.forCommand(command).diff(),
-                        new ReconcileSteps.ReviewAt(command.repo(), command.prId(), command.commit()),
-                        prepared.priorHead())
-                : null;
-        return ReconcileSteps.judge(command.answerText(), prepared.numbered(), incremental);
+                ? ReconcileSteps.compareOrNull(clients.diff(), at, prepared.priorHead()) : null;
+        return Declines.atFinish(ReconcileSteps.judge(command.answerText(), prepared.numbered(), incremental),
+                prepared.numbered(), clients, at); // slice 3: a resolved thread and a backed acknowledged decline
     }
 
     private static HarnessReviewGenerated outcome(FinishHarnessReview command, ReviewResult result,

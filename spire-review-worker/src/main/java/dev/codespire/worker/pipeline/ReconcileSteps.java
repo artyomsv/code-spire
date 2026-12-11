@@ -82,8 +82,13 @@ final class ReconcileSteps {
      */
     static Map<String, ThreadTranscript> transcripts(WorkerScmClients.Clients clients, ReviewAt at,
                                                      List<PriorFinding> findings) {
-        return new ReplyTrust(clients.permissions(), at.repo(), clients.botAccountId()).filtered(
-                transcripts(clients.comments(), at, findings));
+        return transcripts(clients, at, findings, Declines.trust(clients, at));
+    }
+
+    /** The same, measured by {@code trust}, so the decline that follows measures each author once with it. */
+    static Map<String, ThreadTranscript> transcripts(WorkerScmClients.Clients clients, ReviewAt at,
+                                                     List<PriorFinding> findings, ReplyTrust trust) {
+        return trust.filtered(transcripts(clients.comments(), at, findings));
     }
 
     /** The transcripts as the forge gives them, before {@link ReplyTrust}. */
