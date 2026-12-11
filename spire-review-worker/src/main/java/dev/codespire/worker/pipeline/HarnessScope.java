@@ -3,11 +3,15 @@ package dev.codespire.worker.pipeline;
 import dev.codespire.contract.command.ActionCommand.FinishHarnessReview;
 import dev.codespire.contract.command.ActionCommand.PrepareHarnessReview;
 import dev.codespire.contract.port.DiffSource;
+import dev.codespire.contract.review.DecidedFinding;
 import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.review.ReviewRound;
 import dev.codespire.contract.scm.PullRequest;
 import dev.codespire.worker.adapters.WorkerScmClients;
 import org.jboss.logging.Logger;
+
+import java.util.List;
+import java.util.Map;
 
 /**
  * The re-review scope bound on the harness path (review quality increment 3). The prepare knows the prior head (its
@@ -68,6 +72,7 @@ final class HarnessScope {
 
     /** Persists the prior head once per round; a first review (no prior run) stores nothing and is never bounded. */
     void remember(PrepareHarnessReview command) {
+        rememberDeclined(command);
         if (command.priorRun() == null || command.priorRun().headCommit() == null) {
             return;
         }
@@ -114,17 +119,36 @@ final class HarnessScope {
      * or a round an older worker prepared: the answer is returned as it is.
      */
     ReviewResult bound(FinishHarnessReview command, ReviewResult parsed) {
-        String priorHead = idempotency.postedFor(command.reviewId(), command.commit()).get(scopeKey(command.round()));
+        Map<String, String> kept = idempotency.postedFor(command.reviewId(), command.commit());
+        List<DecidedFinding> declined = DeclinedMatch.read(kept.get(declinedKey(command.round())));
+        String priorHead = kept.get(scopeKey(command.round()));
         if (priorHead == null) {
             LOG.debugf("No remembered prior head for %s round %d: new findings are not bounded",
                     command.reviewId(), command.round());
-            return parsed;
+            return DeclinedMatch.drop(parsed, declined, new InterHeadDiff.NotBounded());
         }
         ReconcileSteps.ReviewAt at = new ReconcileSteps.ReviewAt(command.repo(), command.prId(), command.commit());
         DiffSource source = scm.forCommand(command).diff();
         InterHeadDiff diff = InterHeadDiff.fetch(source, at, priorHead);
-        return NewFindingScope.bound(parsed, InterHeadDiff.withinPullRequest(diff,
-                PullRequestLines.files(source, command.repo(), command.prId(), command.commit(), diff)),
-                command.reviewRound());
+        InterHeadDiff within = InterHeadDiff.withinPullRequest(diff,
+                PullRequestLines.files(source, command.repo(), command.prId(), command.commit(), diff));
+        return DeclinedMatch.drop(NewFindingScope.bound(parsed, within, command.reviewRound()), declined, within);
+    }
+
+    /** Where the prepare keeps the pull request's declined findings for the finish (round-aware re-review, slice 3). */
+    static String declinedKey(int round) {
+        return HarnessReviewWorker.CLAIM_PREFIX + "declined#" + round;
+    }
+
+    /** Keeps the declined findings a finish matches new findings against; nothing when there are none. */
+    private void rememberDeclined(PrepareHarnessReview command) {
+        List<DecidedFinding> declined = command.priorRun() == null ? List.of() : command.priorRun().decided();
+        if (declined.stream().noneMatch(d -> d.decline() != null)) {
+            return;
+        }
+        String key = declinedKey(command.round());
+        if (idempotency.claim(command.reviewId(), command.commit(), key) instanceof CommentIdempotencyStore.Claim.Post) {
+            idempotency.markPosted(command.reviewId(), command.commit(), key, DeclinedMatch.write(declined));
+        }
     }
 }
