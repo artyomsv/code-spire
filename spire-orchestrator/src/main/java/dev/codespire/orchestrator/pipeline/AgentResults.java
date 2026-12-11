@@ -244,7 +244,8 @@ public class AgentResults {
         return new GenerateAgentReview(key.reviewId(), repo, held.prId(), key.commit(), key.run(),
                 AgentFanOut.wire(entry.agent()), entry.attempt(), held.contextRef(), held.agents(),
                 projection.priorRunFor(key.reviewId()).orElse(null), held.verdicts(), prompts.review(),
-                prompts.lensAdditions(), held.deadline(), dispatch.scmCredential(), dispatch.llmCredential(), false);
+                prompts.lensAdditions(), held.deadline(), dispatch.scmCredential(), dispatch.llmCredential(), false)
+                .withReviewRound(saga.reviewRoundOf(key.reviewId()));
     }
 
     /**

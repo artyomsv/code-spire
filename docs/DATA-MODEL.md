@@ -153,7 +153,7 @@ of the run whose header the row holds. Every accepted run's header write sets it
 waiting run's header and its readying). A run's header is initialised once per round, only while the row holds an
 earlier round, evaluated on the locked row: whichever of a waiting run's caller and its readying comes second keeps
 the first one's token (the readying then only shows the run waiting), and a paused run never replaces this or a later
-run's status, posted verdict or run token. V105 adds nullable
+run's status, posted verdict or run token. V136 adds `review_status.outcome_complete` and `posted_complete` (boolean, not null, default FALSE) and `outcome_run_token` (text): whether a review outcome read the whole change (not degraded, no file left out of or cut from its diff, no failed agent, and a forge diff of that commit that was not cut, `diff_truncated`), with the run that wrote it, and that flag copied when the same run's post arrives (another run's post copies FALSE); the next round's `PriorRun.complete` reads it, and only a complete posted review lets that round read just the delta (round-aware re-review, slice 2). V105 adds nullable
 `review_llm_provider_id` (FK to `llm_provider`, no ON DELETE action): the LLM provider the
 repository's reviews and replies use, null meaning the global default. Deleting a provider a
 repository names is refused (409); a switched-off one refuses the repository's reviews rather than

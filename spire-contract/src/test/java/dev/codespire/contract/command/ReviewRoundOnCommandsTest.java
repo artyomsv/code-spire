@@ -42,6 +42,23 @@ class ReviewRoundOnCommandsTest {
                 null);
     }
 
+    private static ActionCommand.GenerateAgentReview agent() {
+        return new ActionCommand.GenerateAgentReview("TEST-r-1", REPO, 5L, "sha", 2, "security", 1, "ctx", null, null,
+                null, null, null, null, "TEST-scm", "TEST-llm", false);
+    }
+
+    @Test
+    void anAgentCallCarriesItsRoundThroughReplayAndTheWire() throws Exception {
+        assertNull(agent().reviewRound());
+        assertEquals(agent(), agent().withReviewRound(ROUND).withReviewRound(null));
+        assertEquals(ROUND, agent().withReviewRound(ROUND).toReplay().reviewRound());
+        ActionCommand command = agent().withReviewRound(ROUND);
+        ObjectNode json = (ObjectNode) mapper.readTree(mapper.writeValueAsString(command));
+        assertEquals(command, mapper.treeToValue(json, ActionCommand.class));
+        json.remove("reviewRound");
+        assertNull(((ActionCommand.GenerateAgentReview) mapper.treeToValue(json, ActionCommand.class)).reviewRound());
+    }
+
     @Test
     void theShorterConstructorsCarryNoRound() {
         assertNull(generate().reviewRound());

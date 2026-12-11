@@ -59,6 +59,14 @@ final class HarnessLaunchFixture {
     /** A forced re-run that held the review's round lock first: it ends the round before the launch reads it. */
     boolean rerunWhileWaiting;
 
+    /**
+     * The reviews already posted (round-aware re-review, slice 2): empty reads as no round. Both reads are overridden,
+     * so a missing one can never read as "no round" by accident.
+     */
+    java.util.OptionalInt postedReviews = java.util.OptionalInt.empty();
+    /** The repository's "Only Major and above block from round". */
+    int majorBlocksFrom = 3;
+
     /** The run wall clock the launch asks for (6c). */
     long wallClock = 600;
     final List<ReviewRunRequest> dispatched = new ArrayList<>();
@@ -109,6 +117,11 @@ final class HarnessLaunchFixture {
             @Override
             public Optional<ReviewHarness> reviewHarness(UUID repositoryId) {
                 return REPOSITORY.equals(repositoryId) ? harness : Optional.empty();
+            }
+
+            @Override
+            public java.util.OptionalInt majorBlocksFromRound(UUID repositoryId) {
+                return java.util.OptionalInt.of(majorBlocksFrom);
             }
         };
     }
@@ -166,6 +179,11 @@ final class HarnessLaunchFixture {
             public int roundOrUnknown(String reviewId) {
                 steps.add("round");
                 return round;
+            }
+
+            @Override
+            public java.util.OptionalInt postedReviews(String reviewId) {
+                return postedReviews;
             }
         };
     }

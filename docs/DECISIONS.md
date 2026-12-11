@@ -561,6 +561,12 @@ in [HARNESS-REVIEWS-8-ACCEPTANCE.md](factory/HARNESS-REVIEWS-8-ACCEPTANCE.md)).
 - **Rejected:** cloning the fork's branch (it needs the fork's URL, a credential for it, and its name in the unit);
   running a fork with the real credential in the agent behind the egress proxy only; Data Center's `from` ref in this step.
 
+**Amended 2026-12-11 — the delta on a harness (PR #535, round-aware re-review slice 2).** The prepare reports the last
+posted head as `HarnessReviewPrepared.deltaFrom` when the forge confirms it is an ancestor; the launch reads the round
+and from round 2 writes a preamble whose diff command starts there, with the merge-base command as the fallback. From
+the round threshold the severity sentence follows the lenses, and rule 6 of a re-review judges each finding as
+written. Agent-entry runs keep the merge-base command.
+
 ---
 
 ## ADR-049 — Specification and plan are read-only harness runs; steps build on one chain
@@ -3127,6 +3133,12 @@ repository's threshold round a new finding off the lines changed since the last 
 and not posted unless it is a Blocker (before it, Major and above may still be new anywhere). The delta is the compare
 within the pull request's own changed lines, and a prior head the forge says is not an ancestor is unreachable. The
 model still reads the whole change; slice 2 gives it the delta.
+
+**Amended 2026-12-11 — the delta as model input (PR #535, round-aware re-review slice 2).** From round 2 the review call
+and each separate API agent read the change since the last reviewed head, cut to the pull request's files, with a
+locked paragraph saying so, but only when the last posted review read the whole change (V136); otherwise, and when the
+delta is unknown or empty, the whole change as before. From the round threshold one severity sentence is added.
+Reconcile judges each prior finding as written (locked in the RECONCILE suffix).
 ---
 
 ## ADR-018 — LLM provider registry: in-app, encrypted, brokered per command

@@ -195,11 +195,25 @@ class RetryingDiffSourceTest {
     }
 
     @Test
-    void branchHeadDelegationPreservesCoordinatesResultAndRetry() {
-        FailingDiffSource delegate = new FailingDiffSource(1, 503);
-        assertEquals("a".repeat(40), source(delegate).fetchBranchHead(REPO, "TEST-resume"));
-        assertEquals(2, delegate.calls);
-        assertEquals(1, slept.size());
+    void branchHeadDelegationPreservesCoordinatesAndResult() {
+        FailingDiffSource delegate = new FailingDiffSource(0, 503);
+        assertEquals("a".repeat(40), source(delegate).fetchBranchHead(REPO, "TEST-main"));
+        assertEquals(1, delegate.calls);
+    }
+
+    /** Review of PR #535: the target head is an optional probe, tried once and never counted against the circuit. */
+    @Test
+    void aBranchHeadFailureIsOneTryOutsideTheCircuit() {
+        FailingDiffSource delegate = new FailingDiffSource(Integer.MAX_VALUE, 503);
+        RetryingDiffSource source = source(delegate);
+        for (int i = 0; i < 20; i++) {
+            assertThrows(TestScmException.class, () -> source.fetchBranchHead(REPO, "TEST-main"));
+        }
+        assertEquals(20, delegate.calls, "one try each, never retried");
+        assertTrue(slept.isEmpty());
+
+        FailingDiffSource healthy = new FailingDiffSource(0, 503);
+        assertNotNull(source(healthy).fetchPullRequest(REPO, 42), "the host's circuit stayed closed");
     }
 
     @Test
@@ -266,7 +280,7 @@ class RetryingDiffSourceTest {
         @Override
         public String fetchBranchHead(RepoRef repo, String branch) {
             assertEquals(REPO, repo);
-            assertEquals("TEST-resume", branch);
+            assertEquals("TEST-main", branch);
             return guard(() -> "a".repeat(40));
         }
 

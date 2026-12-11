@@ -6,12 +6,14 @@ import dev.codespire.contract.llm.PromptKind;
 import dev.codespire.contract.llm.PromptTemplate;
 import dev.codespire.contract.llm.TemplateWithAdditions;
 import dev.codespire.contract.review.HarnessReviewInputs;
+import dev.codespire.contract.review.ReviewRound;
 import dev.codespire.contract.review.ReviewRunBinding;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.orchestrator.factory.FixTargets;
 import dev.codespire.orchestrator.factory.RunFunding;
 import dev.codespire.orchestrator.llm.CallRefs;
 import dev.codespire.orchestrator.llm.ReviewRuns;
+import dev.codespire.orchestrator.pipeline.ReviewRounds;
 import dev.codespire.orchestrator.prompt.WorkerPromptTemplates;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.repository.RepositoryRegistry;
@@ -174,12 +176,17 @@ public class HarnessReviewLaunch {
 
     private String prompt(IntegrationEvent.HarnessReviewPrepared prepared, FixTargets.PushTarget target) {
         RepoRef repo = new RepoRef(target.workspace(), target.slug());
+        // Round-aware re-review, slice 2: the round is read here, where the prompt is written; the prepare only says
+        // whether the delta is known. Round 1, or no round, reads the whole change.
+        Optional<ReviewRound> round = new ReviewRounds(runs, projection, repositories).of(prepared.reviewId());
+        boolean delta = round.isPresent() && round.get().mode() != ReviewRound.Mode.FULL;
         HarnessReviewPrompt.ReviewTarget reviewTarget = new HarnessReviewPrompt.ReviewTarget(target.workspace(),
                 target.slug(), prepared.prId(), prepared.commit(), target.destBranch(),
                 // The agent lines are added only when the prepare wrote an agent file (review agents, spec §1).
                 prepared.inputs().agentFiles(),
                 // The closed-findings line only when the prepare wrote that file (declined findings).
-                prepared.inputs().has(HarnessReviewInputs.DECIDED_FINDINGS));
+                prepared.inputs().has(HarnessReviewInputs.DECIDED_FINDINGS),
+                delta ? prepared.deltaFrom() : null, round.map(ReviewRound::majorBlocks).orElse(false));
         TemplateWithAdditions review =
                 new TemplateWithAdditions(template(PromptKind.REVIEW, repo), promptTemplates.lensAdditions(repo));
         return switch (prepared.kind()) {

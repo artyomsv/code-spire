@@ -55,6 +55,17 @@ abstract class ReviewWorkerInputLimitFixture {
     List<Prompt> llmCalls;
     String diffText;
     String compareDiff;
+    /** What the forge says of the prior head's ancestry: unknown unless a test says (round-aware re-review, slice 2). */
+    java.util.Optional<Boolean> ancestry = java.util.Optional.empty();
+
+    /** The target branch head the forge reports (review of PR #535). */
+    String targetHead = "ba5e000000000000000000000000000000000001";
+
+    /** Stores {@link #targetHead} as the target head the posted review at {@code priorHead} saw. */
+    void baseSeenAt(String priorHead) {
+        idempotency.claim(REVIEW_ID, priorHead, ReviewBase.KEY);
+        idempotency.markPosted(REVIEW_ID, priorHead, ReviewBase.KEY, targetHead);
+    }
     String reconcileResponse;
     /** How often the compare diff was fetched: a redelivery must take the reconcile's persisted verdicts instead. */
     int compareFetches;
@@ -195,6 +206,16 @@ abstract class ReviewWorkerInputLimitFixture {
 
     /** The pull request at {@link #COMMIT}, its diff {@link #diffText}, and its compare {@link #compareDiff}. */
     final class HeadDiffs implements DiffSource {
+        @Override
+        public java.util.Optional<Boolean> isAncestor(RepoRef repo, String ancestor, String head) {
+            return ancestry;
+        }
+
+        @Override
+        public String fetchBranchHead(RepoRef repo, String branch) {
+            return targetHead;
+        }
+
         @Override
         public ScmType type() {
             return ScmType.BITBUCKET_CLOUD;

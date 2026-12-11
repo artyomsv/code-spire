@@ -89,7 +89,8 @@ public class AgentReviewWorker {
     }
 
     /** What the call reads besides the command: the review input, the plan, and the model client. */
-    private record Material(ReviewPromptBuilder.ReviewInput input, AgentPlan plan, WorkerLlmProvider.LlmClient client) {
+    private record Material(ReviewPromptBuilder.ReviewInput input, AgentPlan plan, WorkerLlmProvider.LlmClient client,
+                            String roundText) {
     }
 
     static String agentKey(String agent, int run) {
@@ -215,16 +216,15 @@ public class AgentReviewWorker {
         if (!plan.plans(command.agent())) {
             return recorded(command, key, new Failure(NOT_PLANNED, null, false));
         }
-        ReviewPromptBuilder.ReviewInput input = new ReviewPromptBuilder.ReviewInput(pr, diff.files(), context,
-                AgentCallPrompt.exclusions(command));
-        return call(command, key, new Material(input, plan, llm.forCommand(command)));
+        AgentDelta.Input read = new AgentDelta(idempotency, clients.diff(), context).of(command, pr, diff);
+        return call(command, key, new Material(read.input(), plan, llm.forCommand(command), read.roundText()));
     }
 
     /** The paid call, then the tag, the caps and the notes; the answer is stored, and its announcement returned. */
     private AgentReviewGenerated call(GenerateAgentReview command, String key, Material material) {
         WorkerLlmProvider.LlmClient client = material.client();
         ReviewPromptBuilder.Built built = AgentCallPrompt.of(command,
-                new AgentCallPrompt.Basis(material.input(), material.plan(), client.limits()));
+                new AgentCallPrompt.Basis(material.input(), material.plan(), client.limits(), material.roundText()));
         // Only a separate agent marks its shared prefix: an Economy call never writes a cache it would not read.
         ModelParams params = command.agent() == null ? client.params() : client.params().withCacheSharedPrefix(true);
         Completion completion = PaidCalls.complete(promptLog.tap("review:" + label(command.agent()), client.provider()),

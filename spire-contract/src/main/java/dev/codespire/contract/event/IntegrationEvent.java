@@ -472,11 +472,15 @@ public sealed interface IntegrationEvent {
      *
      * <p>{@code labelFailure} is why the verdict label call failed (verdict labels, V120), or null when it did not run
      * or succeeded. Labelling is best effort: a failure never fails the posted review, it only raises an attention row.
+     *
+     * <p>{@code runToken} is the posting run's token ({@code PostComments.runToken}), so the orchestrator copies only that
+     * run's outcome as the posted baseline (round-aware re-review, slice 2). Null from an older worker: the baseline is
+     * then not known to be complete.
      */
     record CommentsPosted(String reviewId, long prId, String commit, String summaryThreadRef,
                           List<PostedInline> inline, List<ThreadOutcome> threadOutcomes,
                           ReviewVerdict postedVerdict, String reviewRef, String reviewUrl,
-                          String labelFailure) implements IntegrationEvent {
+                          String labelFailure, String runToken) implements IntegrationEvent {
 
         public CommentsPosted {
             inline = inline == null ? null : List.copyOf(inline);
@@ -518,16 +522,30 @@ public sealed interface IntegrationEvent {
             this(reviewId, prId, commit, summaryThreadRef, inline, threadOutcomes, postedVerdict, reviewRef, reviewUrl, null);
         }
 
+        /** Call sites and records from before the run token existed (round-aware re-review, slice 2). */
+        public CommentsPosted(String reviewId, long prId, String commit, String summaryThreadRef,
+                              List<PostedInline> inline, List<ThreadOutcome> threadOutcomes,
+                              ReviewVerdict postedVerdict, String reviewRef, String reviewUrl, String labelFailure) {
+            this(reviewId, prId, commit, summaryThreadRef, inline, threadOutcomes, postedVerdict, reviewRef, reviewUrl,
+                    labelFailure, null);
+        }
+
         /** What the forge now holds, enumerated once, next to the record. */
         public CommentsPosted withPostedReview(ReviewVerdict postedVerdict, String reviewRef, String reviewUrl) {
             return new CommentsPosted(reviewId, prId, commit, summaryThreadRef, inline, threadOutcomes,
-                    postedVerdict, reviewRef, reviewUrl, labelFailure);
+                    postedVerdict, reviewRef, reviewUrl, labelFailure, runToken);
         }
 
         /** Why the verdict label call failed, or null; every other component carried over. */
         public CommentsPosted withLabelFailure(String replacement) {
             return new CommentsPosted(reviewId, prId, commit, summaryThreadRef, inline, threadOutcomes,
-                    postedVerdict, reviewRef, reviewUrl, replacement);
+                    postedVerdict, reviewRef, reviewUrl, replacement, runToken);
+        }
+
+        /** The token of the run that posted, from {@code PostComments.runToken}; every other component carried over. */
+        public CommentsPosted withRunToken(String replacement) {
+            return new CommentsPosted(reviewId, prId, commit, summaryThreadRef, inline, threadOutcomes,
+                    postedVerdict, reviewRef, reviewUrl, labelFailure, replacement);
         }
     }
 
@@ -615,10 +633,14 @@ public sealed interface IntegrationEvent {
 
     /**
      * The worker prepared a harness review's input files (harness reviews, step 6). It always carries its inputs,
-     * {@code NONE} when there are none, and prints their sizes, never their text.
+     * {@code NONE} when there are none, and prints their sizes, never their text. {@code deltaFrom} (round-aware
+     * re-review, slice 2) is the last reviewed head when the forge confirmed it is an ancestor of this head and the
+     * change since it touches the pull request's files; null is the whole change. The orchestrator uses it only from
+     * round 2.
      */
     record HarnessReviewPrepared(String reviewId, long prId, String commit, int round, ReviewRunBinding.Kind kind,
-                                 HarnessReviewInputs inputs, HarnessAgentEntry entry) implements IntegrationEvent {
+                                 HarnessReviewInputs inputs, HarnessAgentEntry entry, String deltaFrom)
+            implements IntegrationEvent {
         public HarnessReviewPrepared {
             java.util.Objects.requireNonNull(inputs, "A prepared harness review carries its inputs");
         }
@@ -626,7 +648,13 @@ public sealed interface IntegrationEvent {
         /** Today's single run: no agent entry. */
         public HarnessReviewPrepared(String reviewId, long prId, String commit, int round, ReviewRunBinding.Kind kind,
                                      HarnessReviewInputs inputs) {
-            this(reviewId, prId, commit, round, kind, inputs, null);
+            this(reviewId, prId, commit, round, kind, inputs, null, null);
+        }
+
+        /** Without a delta: the whole change. */
+        public HarnessReviewPrepared(String reviewId, long prId, String commit, int round, ReviewRunBinding.Kind kind,
+                                     HarnessReviewInputs inputs, HarnessAgentEntry entry) {
+            this(reviewId, prId, commit, round, kind, inputs, entry, null);
         }
 
         /**
@@ -634,7 +662,12 @@ public sealed interface IntegrationEvent {
          * component carried through (the wither rule).
          */
         public HarnessReviewPrepared withEntry(HarnessAgentEntry replacement) {
-            return new HarnessReviewPrepared(reviewId, prId, commit, round, kind, inputs, replacement);
+            return new HarnessReviewPrepared(reviewId, prId, commit, round, kind, inputs, replacement, deltaFrom);
+        }
+
+        /** The same event with the head the agent diffs from; every other component carried through. */
+        public HarnessReviewPrepared withDeltaFrom(String replacement) {
+            return new HarnessReviewPrepared(reviewId, prId, commit, round, kind, inputs, entry, replacement);
         }
     }
 

@@ -76,6 +76,19 @@ abstract class AgentReviewWorkerFixture {
     /** Thrown by the next emit, once: a worker that dies after storing its answer, before announcing it. */
     RuntimeException emitFailure;
     String diffText;
+    /** The compare from the prior head (round-aware re-review, slice 2); blank reads as the same head. */
+    String compareDiff;
+    /** What the forge says of the prior head's ancestry: unknown unless a test says. */
+    java.util.Optional<Boolean> ancestry = java.util.Optional.empty();
+
+    /** The target branch head the forge reports (review of PR #535). */
+    String targetHead = "ba5e000000000000000000000000000000000001";
+
+    /** Stores {@link #targetHead} as the target head the posted review at {@code priorHead} saw. */
+    void baseSeenAt(String priorHead) {
+        idempotency.claim(REVIEW_ID, priorHead, ReviewBase.KEY);
+        idempotency.markPosted(REVIEW_ID, priorHead, ReviewBase.KEY, targetHead);
+    }
     DiffBudget.Limits limits;
     List<ContextItem> context;
 
@@ -87,7 +100,8 @@ abstract class AgentReviewWorkerFixture {
         params = new ArrayList<>();
         answer = answerWith("BLOCKER", "security");
         callFailure = null;
-        diffText = ReviewWorkerInputLimitFixture.fileDiff("db/V1.sql", 3) + ReviewWorkerInputLimitFixture.fileDiff("src/A.java", 3);
+        compareDiff = "";
+        diffText =ReviewWorkerInputLimitFixture.fileDiff("db/V1.sql", 3) + ReviewWorkerInputLimitFixture.fileDiff("src/A.java", 3);
         limits = DiffBudget.Limits.UNKNOWN;
         context = List.of(agentItem("migrations", MIGRATIONS), agentItem("docs", DOCS));
         worker = new AgentReviewWorker();
@@ -172,6 +186,16 @@ abstract class AgentReviewWorkerFixture {
     WorkerScmClients scm() {
         DiffSource diffs = new DiffSource() {
             @Override
+            public java.util.Optional<Boolean> isAncestor(RepoRef repo, String ancestor, String head) {
+                return ancestry;
+            }
+
+            @Override
+            public String fetchBranchHead(RepoRef repo, String branch) {
+                return targetHead;
+            }
+
+            @Override
             public ScmType type() {
                 return ScmType.GITHUB;
             }
@@ -193,7 +217,7 @@ abstract class AgentReviewWorkerFixture {
 
             @Override
             public String fetchCompareDiff(RepoRef repo, String base, String head) {
-                return "";
+                return compareDiff;
             }
         };
         return new WorkerScmClients() {

@@ -16,7 +16,6 @@ import dev.codespire.worker.adapters.WorkerScmClients;
 import dev.codespire.contract.review.ContextItem;
 import dev.codespire.contract.review.Finding;
 import dev.codespire.contract.review.FindingVerdict;
-import dev.codespire.contract.review.DecidedFinding;
 import dev.codespire.contract.review.PriorRun;
 import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.scm.CommentRef;
@@ -26,7 +25,6 @@ import dev.codespire.contract.scm.PullRequest;
 import dev.codespire.contract.scm.ScmApiException;
 import dev.codespire.contract.scm.ThreadRef;
 import dev.codespire.diff.Anchors;
-import dev.codespire.llm.DecidedFindings;
 import dev.codespire.llm.FindingsParser;
 import dev.codespire.llm.ReviewPromptBuilder;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -136,8 +134,9 @@ public class ReviewWorker {
                 return;
             }
             // A supplier: the inter-head diff is fetched only after the claim, so a redelivery never refetches it.
-            claimThenReview(command, () -> new ReviewMaterial(pr, diff, context, client,
-                    InterHeadDiff.forReviewWithin(diffSource, command, diff)), reconciliation);
+            claimThenReview(command, () -> new ReviewMaterial(pr, diff, context, client, new ReviewBase(idempotency,
+                    diffSource, ReviewBase.Target.of(command.reviewId(), pr))
+                    .limit(InterHeadDiff.forReviewWithin(diffSource, command, diff))), reconciliation);
         } catch (RuntimeException e) {
             Throwable cause = WorkerFailures.unwrap(e);
             if (WorkerFailures.isCommitGone(cause)) {
@@ -188,11 +187,6 @@ public class ReviewWorker {
                 ? LLM_KEY : LLM_AFTER_PREFIX + prior.headCommit();
     }
 
-    /** The pull request's closed findings the prior run carries; none on a first review. */
-    private static List<DecidedFinding> decided(GenerateReview command) {
-        return command.priorRun() == null ? List.of() : command.priorRun().decided();
-    }
-
     /**
      * The review call: prompt (with the prior-run exclusion list, if any) -> LLM -> parse ->
      * drop still-open anchor collisions -> persist-then-emit. Split out of generateReview to
@@ -201,10 +195,9 @@ public class ReviewWorker {
     private void runReviewCall(GenerateReview command, ReviewMaterial material,
                                ReconcileCall.Reconciliation reconciliation) {
         WorkerLlmProvider.LlmClient client = material.client();
-        ReviewPromptBuilder.Built built = ReviewPromptBuilder.buildWithAdditions(new ReviewPromptBuilder.ReviewInput(
-                        material.pr(), material.diff().files(), material.context(),
-                        DecidedFindings.withReported(reconciliation.exclusions(), decided(command))),
-                ReviewPromptBuilder.review(command.reviewPrompt(), command.lensAdditions()), client.limits());
+        ReviewPromptBuilder.Built built = ReviewDelta.of(material.interHead(), command.reviewRound(), command.priorRun(),
+                material.diff().files()).reviewPrompt(command, new ReviewPromptBuilder.ReviewInput(material.pr(),
+                material.diff().files(), material.context(), reconciliation.exclusions()), client.limits());
         Completion completion = PaidCalls.complete(promptLog.tap("review", client.provider()), client.params(),
                 new PaidCalls.Call(built.prompt(), built.size()));
 
@@ -273,6 +266,8 @@ public class ReviewWorker {
                         command.reviewId(), command.commit());
                 return;
             }
+            // The target head this review saw, so the next round knows whether the base moved back (PR #535).
+            new ReviewBase(idempotency, diffSource, ReviewBase.Target.of(command.reviewId(), pr)).remember(command.commit());
             // Anchors are resolved against the diff — one more idempotent GET.
             Diff diff = diffSource.fetchDiff(command.repo(), command.prId(), command.commit());
             ReviewResult review = command.findings();
@@ -304,7 +299,8 @@ public class ReviewWorker {
                     results.emit(new CommentsPosted(command.reviewId(), command.prId(), command.commit(),
                             NativeReviewPost.REF_PREFIX + outcome.reviewRef(), posted, outcomes)
                             .withPostedReview(outcome.postedVerdict(), outcome.reviewRef(), outcome.reviewUrl())
-                            .withLabelFailure(new VerdictLabels(idempotency, commentSink).apply(command)));
+                            .withLabelFailure(new VerdictLabels(idempotency, commentSink).apply(command))
+                            .withRunToken(command.runToken()));
                     return;
                 }
             }
@@ -322,7 +318,7 @@ public class ReviewWorker {
             }
             InlineRecovery.recover(previouslyPosted, posted);
             results.emit(new CommentsPosted(command.reviewId(), command.prId(), command.commit(),
-                    summaryThreadRef, posted, outcomes));
+                    summaryThreadRef, posted, outcomes).withRunToken(command.runToken()));
         } catch (RuntimeException e) {
             Throwable cause = WorkerFailures.unwrap(e);
             LOG.warnf(cause, "PostComments failed for %s", command.reviewId());

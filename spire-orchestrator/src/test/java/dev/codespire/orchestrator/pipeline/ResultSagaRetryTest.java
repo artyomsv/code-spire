@@ -166,7 +166,7 @@ class ResultSagaRetryTest {
             }
 
             @Override
-            public void recordPosted(String reviewId, String commit, String summaryCommentId) {
+            public void recordPosted(String reviewId, String commit, String summaryCommentId, String runToken) {
             }
 
             @Override
@@ -323,7 +323,7 @@ class ResultSagaRetryTest {
             }
 
             @Override
-            public void recordPosted(String reviewId, String commit, String summaryCommentId) {
+            public void recordPosted(String reviewId, String commit, String summaryCommentId, String runToken) {
             }
         };
         saga.labelFailures = SagaRepositoryFakes.silentLabelFailures();

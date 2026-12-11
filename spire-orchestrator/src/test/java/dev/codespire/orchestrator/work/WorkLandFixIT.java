@@ -71,7 +71,7 @@ class WorkLandFixIT extends WorkLandFixture {
         List<Finding> findings=blocker?List.of(new Finding("TEST-file",null,Severity.BLOCKER,"TEST unresolved blocker",null)):List.of();
         ReviewResult result=new ReviewResult(findings,"TEST measured review",ModelUsage.of("TEST-review-model",1,1),false,false);
         reviews.recordOutcome(review,result,ReviewProjection.STAGE_DONE);reviews.recordOpenFindings(review,result,List.of(),List.of());
-        reviews.recordPosted(review,head,"TEST-summary");
+        reviews.recordPosted(review,head,"TEST-summary", null);
         domain.on(EventEnvelope.domain(review,reviewEvents++,"TEST-review-completed",null,new DomainEvent.ReviewCompleted(head,"TEST-summary")));
     }
     /** One whole fix of an approved land the sweep just turned into a fix, up to the land gate on {@code head}. */

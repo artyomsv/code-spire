@@ -43,6 +43,36 @@ final class HarnessScope {
     }
 
     /**
+     * The head a harness agent may diff from in a later round (round-aware re-review, slice 2), or null for the whole
+     * change. Only when the last posted review read the whole change, the forge confirms the head is an ancestor (so
+     * the commit is in the agent's checkout; a forge that cannot say, Bitbucket, gets none), the change since it
+     * touches the pull request's files, and the target branch did not move back since that review ({@link ReviewBase}).
+     * Never throws: a fault is the whole change. The orchestrator uses it only from round 2, and the finish still
+     * bounds the answer to the pull request's lines.
+     */
+    static String deltaFrom(DiffSource source, PrepareHarnessReview command, ReviewBase base) {
+        if (command.priorRun() == null || !command.priorRun().complete()
+                || !dev.codespire.contract.llm.RoundPrompts.isCommitId(command.priorRun().headCommit())) {
+            return null;
+        }
+        String priorHead = command.priorRun().headCommit();
+        try {
+            if (!source.isAncestor(command.repo(), priorHead, command.commit()).orElse(false)) {
+                return null;
+            }
+            ReconcileSteps.ReviewAt at = new ReconcileSteps.ReviewAt(command.repo(), command.prId(), command.commit());
+            InterHeadDiff diff = InterHeadDiff.fetch(source, at, priorHead);
+            InterHeadDiff cut = InterHeadDiff.withinPullRequest(diff,
+                    PullRequestLines.files(source, command.repo(), command.prId(), command.commit(), diff));
+            return base.limit(cut) instanceof InterHeadDiff.Changed changed && changed.cut()
+                    && !changed.patches().isEmpty() ? priorHead : null;
+        } catch (RuntimeException e) {
+            LOG.infof("No delta for %s: %s", command.reviewId(), e.getClass().getSimpleName());
+            return null;
+        }
+    }
+
+    /**
      * The parsed answer bounded to lines changed since the remembered head. No remembered head means a first review,
      * or a round an older worker prepared: the answer is returned as it is.
      */

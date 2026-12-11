@@ -3441,6 +3441,49 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   before the review worker: an older reader refuses inputs over 320 KiB. A message without `decided` reads as none; a
   customized RECONCILE prompt keeps its own text.
 
+- **Round-aware re-review, slice 2: the delta as model input (2026-12-11, PR #535, Part of #391).** On spired.dev
+  monorepo#1912 round 5 found 10 new issues, 5 of them Major, on lines the last push did not touch: slice 1 kept them
+  out of the threads, but the model still read the whole change and still wrote them. From round 2 the model now reads
+  only what changed since the last reviewed head, cut to the pull request's files, with a locked paragraph saying so:
+  the API review call (`ReviewDelta`), each separate API agent (`GenerateAgentReview.reviewRound`), and a harness lead
+  run, whose preamble diffs from that head (`HarnessReviewPrepared.deltaFrom`, set by the prepare only when the forge
+  confirms the head is an ancestor; the merge-base command stays as the fallback). From the repository's round
+  threshold both paths add one severity sentence (Major is a bug a user meets in ordinary use). Reconcile, on both
+  paths, judges each prior finding as written: a different failure scenario is a new finding, never "still-open"; the
+  sentence is locked (the RECONCILE suffix, and rule 6 of a harness re-review). A delta is read only when the last
+  posted review read the whole change (V136: `review_status.outcome_complete` with each outcome, `posted_complete`
+  copied when it is posted, `PriorRun.complete`): after a degraded review or one whose diff was cut, the next round
+  reads the whole change. The whole change is also read in round 1, without a round, after a rebase, on a Re-run of
+  the same head, when the push only merged the target branch, and when the pull request's diff cannot be read whole.
+  A path-limited repository agent whose files did not change reads its whole slice. Harness agent-entry runs keep the
+  merge-base command. The plan was reviewed before it was built; that review found the cut-or-degraded case, the
+  harness round lookup, the shell-safe head and the diff budget (the round text rides `TemplateWithAdditions`, so the
+  budget counts it).
+
+  The first review of PR #535 found seven more gaps, each fixed with a test. A diff the forge cut (GitLab's overflow)
+  marked a review complete: the outcome now also needs `diff_truncated` false for its commit. A late post of an earlier
+  run of the same head could mark a newer outcome complete: `CommentsPosted` carries the run token, and the outcome
+  keeps its own (`outcome_run_token`). A target branch moved back adds files to the pull request diff that the change
+  since the last head does not show: each post keeps the target head it saw (`ReviewBase`, claim `base#target`), and
+  the delta is read only while today's target head is that one or a descendant of it. The delta's patches came from the
+  compare, so a target change beside the pull request's own in one file reached the model, and a deleted file did not:
+  they now come from the pull request's own diff, each hunk that holds a changed line, and each file it deleted since
+  the last head. The harness delta lines now review the overlap of the two diffs, quote the target ref for the shell
+  and need the merge-base to succeed. A failed compare logs the exception's class, never its message. The severity
+  sentence no longer says Major blocks: it says Minor no longer does, since the block level is the repository's.
+
+  The second review of PR #535 found four more. The compare cannot tell a target merge from the author undoing an
+  earlier change of the pull request, and an undo can break a caller nobody touched: a change since the last head that
+  is not all in the pull request's own diff now sends no delta, so that round reads the whole change (`DeltaPatches`; a
+  push that merges the target branch now reads the whole change too). A file renamed or deleted in both diffs is sent.
+  The severity sentence keeps the review prompt's own definitions (it had graded every unlikely input Minor). The target
+  head read is one try outside the host's circuit, and a retry logs the status, never the forge's message.
+
+  Upgrading: V136 adds three columns, FALSE (or empty) for every existing row, so each open pull request's next round
+  reads the whole change once; a complete review posted by the new worker keeps its target head, so the round after it
+  can read the delta. No roll order: an older worker ignores `deltaFrom`, `reviewRound` and `complete`; a newer worker
+  reading a `PriorRun` from an older orchestrator reads `complete` false and reads the whole change.
+
 - **The rail names spired and the deployed version** (PR #534, 2026-12-11). The rail wordmark and the browser tab read
   `spired`; the other user-facing "Code Spire" literals (bot name, prompt copy, personas, summary header) are unchanged.
   The rail foot drops `spire-orchestrator :34080 · connected` for `Connected · v<version>`, or `Session check failed

@@ -123,7 +123,7 @@ class HarnessSagaProjection extends TestRepositoryProjection {
     }
 
     @Override
-    public void recordPosted(String reviewId, String commit, String summaryCommentId) {
+    public void recordPosted(String reviewId, String commit, String summaryCommentId, String runToken) {
     }
 
     /** The count at whatever level the saga asks; the real one opens a database. */

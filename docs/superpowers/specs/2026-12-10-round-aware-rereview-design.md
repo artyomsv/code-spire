@@ -440,3 +440,19 @@ No question is open.
 - **Degraded and partial reviews** count as rounds in slice 1; slice 4 decides with the reset.
 - **The severity sentence** moved to slice 2, with the other model-input changes.
 - **Only a Minor level reads the round**: Blocker and Major cannot be raised, so they skip the read.
+
+## Corrections from building slice 2 (2026-12-11)
+
+- **A delta needs a complete posted review.** A round after a degraded review, or one whose diff was cut, reads the
+  whole change: otherwise what that review never saw is never read (V136, `PriorRun.complete`).
+- **`PrepareHarnessReview`** still carries no round: the orchestrator reads the round where it writes the harness
+  prompt (the launch); the prepare only reports whether the delta is known (`HarnessReviewPrepared.deltaFrom`).
+- **An empty delta** (a Re-run of the same head, a push that only merged the target branch) reads the whole change.
+- **The harness command** is not cut to the pull request's files; the preamble says how to list them, and the finish
+  filter keeps only the pull request's lines. A harness gets a delta only when the forge confirms the ancestry, so never
+  on Bitbucket.
+- **Harness agent-entry runs** keep the merge-base command (no caller since 3b stopped).
+- **A path-limited repository agent** whose files did not change since the last head reads its whole slice.
+- **The "as written" reconcile sentence** is locked (the RECONCILE suffix and harness rule 6), not in the editable
+  persona, so a repository's own reconcile text keeps it.
+

@@ -136,8 +136,26 @@ class InterHeadDiffTest {
                  one
                 +two
                 """);
-        assertEquals(new InterHeadDiff.Changed(PRIOR, java.util.Map.of()),
+        assertEquals(new InterHeadDiff.Changed(PRIOR, java.util.Map.of(), java.util.List.of(), true),
                 InterHeadDiff.withinPullRequest(changed, new Diff(HEAD, other, false), HEAD), "this head's diff is used");
+    }
+
+    /** Slice 2: the compare's patches ride along, but only a delta cut to the pull request's files may be sent. */
+    @Test
+    void fetchCarriesThePatchesUncutUntilLimitedToThePullRequest() {
+        InterHeadDiff.Changed changed = assertInstanceOf(InterHeadDiff.Changed.class,
+                InterHeadDiff.fetch(comparing(() -> COMPARE, () -> Optional.of(true)), AT, PRIOR));
+        assertEquals(java.util.List.of("src/A.java"), changed.patches().stream().map(p -> p.newPath()).toList());
+        assertEquals(false, changed.cut());
+    }
+
+    /** Final review of slice 2: an unconfirmed ancestry still bounds the findings but sends the model no delta. */
+    @Test
+    void anUnconfirmedAncestryCarriesNoPatches() {
+        InterHeadDiff.Changed changed = assertInstanceOf(InterHeadDiff.Changed.class,
+                InterHeadDiff.fetch(comparing(() -> COMPARE, Optional::empty), AT, PRIOR));
+        assertEquals(java.util.Set.of(2), changed.newLines().get("src/A.java"));
+        assertEquals(java.util.List.of(), changed.patches());
     }
 
     /** Review of PR #531: a pull request diff that parses to no file (a forge's error page) is unknown, not empty. */
