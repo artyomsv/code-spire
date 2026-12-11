@@ -3440,3 +3440,27 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   Upgrading: no migration. The harness input cap grows from 320 to 352 KiB, so roll the orchestrator and the run worker
   before the review worker: an older reader refuses inputs over 320 KiB. A message without `decided` reads as none; a
   customized RECONCILE prompt keeps its own text.
+
+- **Round-aware re-review, slice 2: the delta as model input (2026-12-11, PR #535, Part of #391).** On spired.dev
+  monorepo#1912 round 5 found 10 new issues, 5 of them Major, on lines the last push did not touch: slice 1 kept them
+  out of the threads, but the model still read the whole change and still wrote them. From round 2 the model now reads
+  only what changed since the last reviewed head, cut to the pull request's files, with a locked paragraph saying so:
+  the API review call (`ReviewDelta`), each separate API agent (`GenerateAgentReview.reviewRound`), and a harness lead
+  run, whose preamble diffs from that head (`HarnessReviewPrepared.deltaFrom`, set by the prepare only when the forge
+  confirms the head is an ancestor; the merge-base command stays as the fallback). From the repository's round
+  threshold both paths add one severity sentence (Major is a bug a user meets in ordinary use). Reconcile, on both
+  paths, judges each prior finding as written: a different failure scenario is a new finding, never "still-open"; the
+  sentence is locked (the RECONCILE suffix, and rule 6 of a harness re-review). A delta is read only when the last
+  posted review read the whole change (V136: `review_status.outcome_complete` with each outcome, `posted_complete`
+  copied when it is posted, `PriorRun.complete`): after a degraded review or one whose diff was cut, the next round
+  reads the whole change. The whole change is also read in round 1, without a round, after a rebase, on a Re-run of
+  the same head, when the push only merged the target branch, and when the pull request's diff cannot be read whole.
+  A path-limited repository agent whose files did not change reads its whole slice. Harness agent-entry runs keep the
+  merge-base command. The plan was reviewed before it was built; that review found the cut-or-degraded case, the
+  harness round lookup, the shell-safe head and the diff budget (the round text rides `TemplateWithAdditions`, so the
+  budget counts it).
+
+  Upgrading: V136 adds two columns, FALSE for every existing row, so each open pull request's next round reads the whole
+  change once. No roll order: an older worker ignores `deltaFrom`, `reviewRound` and `complete`; a newer worker
+  reading a `PriorRun` from an older orchestrator reads `complete` false and reads the whole change.
+

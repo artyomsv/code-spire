@@ -427,6 +427,12 @@ by `HarnessReviewPrepared`) and parses the answer after it (`FinishHarnessReview
 `HarnessReviewGenerated`), both on `cs.commands` and `cs.results`, so the review's outcome is applied on its ordered
 consumer. The run worker's `RunReviewArtifact` reaches the orchestrator on `cs.run-results` as before.
 
+From round 2 (round-aware re-review, slice 2) a lead run's preamble names the last reviewed head and diffs from it
+(`git diff <head> HEAD`), says how to list the pull request's own files, and falls back to the merge-base command when
+the head is not in the checkout. The prepare names the head (`HarnessReviewPrepared.deltaFrom`) only when the forge
+confirmed it is an ancestor; the launch writes it only from round 2 and only as a commit id. Round 1, an unknown delta
+and agent-entry runs keep the merge-base command.
+
 A supersede cancels the live review runs of the review round it ended (rounds, not commits: a forced re-run keeps the
 head), and a closed pull request cancels every live review run, with `CancelRun`. A run still being funded has no row
 yet, so the orchestrator admits a review run's row under an advisory lock per review that the cancellation also takes:
