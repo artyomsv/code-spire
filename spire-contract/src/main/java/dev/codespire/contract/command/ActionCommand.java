@@ -296,11 +296,14 @@ public sealed interface ActionCommand {
      * no call. {@code verdicts} null is none. {@code replayOnly} (absent is false; review of PR #502, H-1) asks only
      * for the answer already stored under the entry's claim: the worker announces it, or does nothing, and never claims
      * or calls the model, so the orchestrator sends it without the spend gate and with no credentials.
+     * {@code reviewRound} (round-aware re-review, slice 2) decides whether the agent reads the change since the last
+     * reviewed head; null (an orchestrator from before it) reads the whole change, as today.
      */
     record GenerateAgentReview(String reviewId, RepoRef repo, long prId, String commit, int run, String agent,
                                int attempt, String contextRef, ReviewAgents agents, PriorRun priorRun,
                                List<FindingVerdict> verdicts, PromptTemplate reviewPrompt, LensAdditions lensAdditions,
-                               Instant notAfter, String scmCredential, String llmCredential, boolean replayOnly)
+                               Instant notAfter, String scmCredential, String llmCredential, boolean replayOnly,
+                               ReviewRound reviewRound)
             implements ActionCommand {
 
         public GenerateAgentReview {
@@ -308,10 +311,27 @@ public sealed interface ActionCommand {
             verdicts = verdicts == null ? List.of() : List.copyOf(verdicts);
         }
 
+        /** Without the review round: the agent reads the whole change. */
+        public GenerateAgentReview(String reviewId, RepoRef repo, long prId, String commit, int run, String agent,
+                                   int attempt, String contextRef, ReviewAgents agents, PriorRun priorRun,
+                                   List<FindingVerdict> verdicts, PromptTemplate reviewPrompt,
+                                   LensAdditions lensAdditions, Instant notAfter, String scmCredential,
+                                   String llmCredential, boolean replayOnly) {
+            this(reviewId, repo, prId, commit, run, agent, attempt, contextRef, agents, priorRun, verdicts,
+                    reviewPrompt, lensAdditions, notAfter, scmCredential, llmCredential, replayOnly, null);
+        }
+
         /** This command as a replay-only one: no credentials, so it can pay for nothing. */
         public GenerateAgentReview toReplay() {
             return new GenerateAgentReview(reviewId, repo, prId, commit, run, agent, attempt, contextRef, agents,
-                    priorRun, verdicts, reviewPrompt, lensAdditions, notAfter, null, null, true);
+                    priorRun, verdicts, reviewPrompt, lensAdditions, notAfter, null, null, true, reviewRound);
+        }
+
+        /** The same command in this review round; every other component carried through (the wither rule). */
+        public GenerateAgentReview withReviewRound(ReviewRound replacement) {
+            return new GenerateAgentReview(reviewId, repo, prId, commit, run, agent, attempt, contextRef, agents,
+                    priorRun, verdicts, reviewPrompt, lensAdditions, notAfter, scmCredential, llmCredential,
+                    replayOnly, replacement);
         }
     }
 

@@ -615,10 +615,14 @@ public sealed interface IntegrationEvent {
 
     /**
      * The worker prepared a harness review's input files (harness reviews, step 6). It always carries its inputs,
-     * {@code NONE} when there are none, and prints their sizes, never their text.
+     * {@code NONE} when there are none, and prints their sizes, never their text. {@code deltaFrom} (round-aware
+     * re-review, slice 2) is the last reviewed head when the forge confirmed it is an ancestor of this head and the
+     * change since it touches the pull request's files; null is the whole change. The orchestrator uses it only from
+     * round 2.
      */
     record HarnessReviewPrepared(String reviewId, long prId, String commit, int round, ReviewRunBinding.Kind kind,
-                                 HarnessReviewInputs inputs, HarnessAgentEntry entry) implements IntegrationEvent {
+                                 HarnessReviewInputs inputs, HarnessAgentEntry entry, String deltaFrom)
+            implements IntegrationEvent {
         public HarnessReviewPrepared {
             java.util.Objects.requireNonNull(inputs, "A prepared harness review carries its inputs");
         }
@@ -626,7 +630,13 @@ public sealed interface IntegrationEvent {
         /** Today's single run: no agent entry. */
         public HarnessReviewPrepared(String reviewId, long prId, String commit, int round, ReviewRunBinding.Kind kind,
                                      HarnessReviewInputs inputs) {
-            this(reviewId, prId, commit, round, kind, inputs, null);
+            this(reviewId, prId, commit, round, kind, inputs, null, null);
+        }
+
+        /** Without a delta: the whole change. */
+        public HarnessReviewPrepared(String reviewId, long prId, String commit, int round, ReviewRunBinding.Kind kind,
+                                     HarnessReviewInputs inputs, HarnessAgentEntry entry) {
+            this(reviewId, prId, commit, round, kind, inputs, entry, null);
         }
 
         /**
@@ -634,7 +644,12 @@ public sealed interface IntegrationEvent {
          * component carried through (the wither rule).
          */
         public HarnessReviewPrepared withEntry(HarnessAgentEntry replacement) {
-            return new HarnessReviewPrepared(reviewId, prId, commit, round, kind, inputs, replacement);
+            return new HarnessReviewPrepared(reviewId, prId, commit, round, kind, inputs, replacement, deltaFrom);
+        }
+
+        /** The same event with the head the agent diffs from; every other component carried through. */
+        public HarnessReviewPrepared withDeltaFrom(String replacement) {
+            return new HarnessReviewPrepared(reviewId, prId, commit, round, kind, inputs, entry, replacement);
         }
     }
 
