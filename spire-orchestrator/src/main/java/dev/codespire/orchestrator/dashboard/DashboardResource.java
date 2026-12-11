@@ -14,6 +14,7 @@ import dev.codespire.orchestrator.dashboard.DashboardQueries.RepositoryUse;
 import dev.codespire.orchestrator.dashboard.DashboardQueries.TokenPoint;
 import dev.codespire.orchestrator.dashboard.DashboardQueries.Totals;
 import dev.codespire.orchestrator.dashboard.DashboardQueries.Window;
+import dev.codespire.orchestrator.security.OperatorRoles;
 import io.quarkus.security.identity.SecurityIdentity;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
@@ -45,7 +46,7 @@ import java.util.UUID;
  */
 @Path("/api/dashboard")
 @Produces(MediaType.APPLICATION_JSON)
-@RolesAllowed({"spire-viewer", "spire-admin"})
+@RolesAllowed({OperatorRoles.VIEWER, OperatorRoles.ADMIN})
 public class DashboardResource {
 
     /** The periods the dashboard offers. */

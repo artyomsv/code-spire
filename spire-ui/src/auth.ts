@@ -12,18 +12,9 @@
 
 import { recordAuthEvent } from './authLog';
 
-export interface Me {
-  authEnabled: boolean;
-  authenticated: boolean;
-  user: string;
-  roles: string[];
-  /**
-   * The caller's own OIDC subject. Needed because operator_identity is keyed on it and
-   * nothing else lists operators, so without this an admin would be asked to type a value
-   * nobody can see. Optional so an older backend that does not send it still parses.
-   */
-  subject?: string;
-}
+import type { Me } from './session';
+
+export type { Me } from './session';
 
 /**
  * Marks a request as script-initiated.

@@ -32,6 +32,7 @@ import { SettingsMemory } from './components/SettingsMemory';
 import { useReviewChanges } from './useReviewChanges';
 import { useMe } from './hooks/useMe';
 import { titleFor } from './routeTitles';
+import { RailFoot } from './components/RailFoot';
 import { canAdminister, ensureServiceSessions, goToFullLogin, needsLogin, takeReturnRoute } from './auth';
 
 function toggleTheme() {
@@ -167,9 +168,7 @@ export default function App() {
             <path d="M11 1 L15 15 L11 13 L7 15 Z" fill="var(--iris)" />
             <path d="M11 13 L15 15 L11 23 L7 15 Z" fill="var(--iris)" opacity="0.45" />
           </svg>
-          <span className="word">
-            code<b>·</b>spire
-          </span>
+          <span className="word">spired</span>
         </div>
         <nav className="nav">
           <div className="label">Operate</div>
@@ -315,11 +314,7 @@ export default function App() {
         {/* Reads as well as writes: the mode endpoint is admin-only, so for a viewer this control
             could only render an error where a state belongs. */}
         {admin && <ReviewModeToggle />}
-        <div className="foot">
-          spire-orchestrator
-          <br />
-          <span className="mono">:34080</span> · connected
-        </div>
+        <RailFoot me={me} />
       </aside>
 
       <main className="main">

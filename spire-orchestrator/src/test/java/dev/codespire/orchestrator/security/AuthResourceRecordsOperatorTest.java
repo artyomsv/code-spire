@@ -28,6 +28,56 @@ class AuthResourceRecordsOperatorTest {
 
     private static final String SUBJECT = "TEST-SUBJECT-0001";
 
+    private static final String VERSION = "0.0.0-TEST";
+
+    @Test
+    void aViewerReadsTheConfiguredVersion() {
+        assertEquals(VERSION, versionWithAuthentication(withRole(OperatorRoles.VIEWER)));
+    }
+
+    @Test
+    void anAdminAloneReadsTheConfiguredVersion() {
+        assertEquals(VERSION, versionWithAuthentication(withRole(OperatorRoles.ADMIN)));
+    }
+
+    @Test
+    void aTokenWithOnlyAnotherRoleReadsNoVersion() {
+        assertEquals("", versionWithAuthentication(withRole("TEST-other-app-role")));
+    }
+
+    @Test
+    void anAnonymousCallerReadsNoVersionWhileAuthenticationIsOn() {
+        assertEquals("", versionWithAuthentication(anonymous()));
+    }
+
+    /** The %dev profile runs with authentication off, and there the rail must still name the build. */
+    @Test
+    void anAnonymousCallerReadsTheVersionWhileAuthenticationIsOff() {
+        AuthResource resource = withVersion(resource(new RecordingDirectory(), anonymous()));
+        resource.authEnabled = false;
+        assertEquals(VERSION, resource.me().version());
+    }
+
+    private static String versionWithAuthentication(SecurityIdentity identity) {
+        return withVersion(resource(new RecordingDirectory(), identity)).me().version();
+    }
+
+    private static AuthResource withVersion(AuthResource resource) {
+        resource.version = VERSION;
+        return resource;
+    }
+
+    private static SecurityIdentity anonymous() {
+        return QuarkusSecurityIdentity.builder().setAnonymous(true).build();
+    }
+
+    private static SecurityIdentity withRole(String role) {
+        return QuarkusSecurityIdentity.builder()
+                .setPrincipal(jwt(Map.of(Claims.sub.name(), SUBJECT), "TEST-version-reader"))
+                .addRole(role)
+                .build();
+    }
+
     @Test
     void recordsTheNameAndAnEmptyUsernameWhenTheLoginIsAnEmail() {
         RecordingDirectory directory = new RecordingDirectory();

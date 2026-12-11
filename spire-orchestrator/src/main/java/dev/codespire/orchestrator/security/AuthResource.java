@@ -11,6 +11,7 @@ import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
+import org.jboss.resteasy.reactive.Cache;
 
 import java.net.URI;
 import java.util.List;
@@ -42,15 +43,22 @@ public class AuthResource {
     @ConfigProperty(name = "spire.security.auth-enabled", defaultValue = "true")
     boolean authEnabled;
 
+    /** The Quarkus application version, which defaults to the Gradle project version supplied at build time. */
+    @ConfigProperty(name = "quarkus.application.version", defaultValue = "")
+    String version;
+
     /**
      * @param authEnabled whether this deployment authenticates at all
      * @param authenticated whether THIS caller is signed in
      * @param user the signed-in operator, or empty
      * @param roles the operator's spire roles, or empty
      * @param subject the caller's own OIDC subject, or empty
+     * @param version the deployed version, shown in the rail; with authentication on, empty unless
+     *     the caller holds an operator role, so an outsider (or a token with only other realm roles)
+     *     cannot learn which release to probe
      */
     public record Me(boolean authEnabled, boolean authenticated, String user, List<String> roles,
-                     String subject) {
+                     String subject, String version) {
     }
 
     /**
@@ -58,11 +66,17 @@ public class AuthResource {
      *
      * <p>A browser must be able to ask whether it needs to log in <em>before</em> it has logged in;
      * gating this behind authentication would make the answer unobtainable exactly when it is needed.
-     * It is safe to expose because it describes the caller, not the system: an anonymous caller
-     * learns only that authentication is switched on, which the login redirect would tell them anyway.
+     * It is safe to expose because, with authentication on, it describes the caller, not the system: an
+     * anonymous caller learns only that authentication is switched on, which the login redirect would
+     * tell them anyway. The version goes only to an operator then. With authentication off (dev and test
+     * only, {@link OperatorAuthorization}) everyone reads the dashboard, and the version with it.
+     *
+     * <p>{@code no-store}: the answer differs by caller, so no shared cache may keep one operator's
+     * answer, version included, and serve it to another.
      */
     @GET
     @Path("/me")
+    @Cache(noStore = true)
     public Me me() {
         boolean signedIn = !identity.isAnonymous();
         if (signedIn) {
@@ -73,7 +87,8 @@ public class AuthResource {
                 signedIn,
                 signedIn ? identity.getPrincipal().getName() : "",
                 signedIn ? spireRoles(identity.getRoles()) : List.of(),
-                signedIn ? OidcSubjects.of(identity) : "");
+                signedIn ? OidcSubjects.of(identity) : "",
+                isOperator() ? version : "");
     }
 
     /**
@@ -106,6 +121,18 @@ public class AuthResource {
         } catch (RuntimeException e) {
             LOG.warn("could not record the signed-in operator", e);
         }
+    }
+
+    /**
+     * The dashboard's read boundary. With authentication on, a viewer or an admin, not merely a valid
+     * token; an anonymous identity holds no role, so the role test alone refuses it. With it off (dev and test only, {@link OperatorAuthorization}), everyone reads the
+     * dashboard, so everyone reads the version too.
+     */
+    private boolean isOperator() {
+        if (!authEnabled) {
+            return true;
+        }
+        return identity.hasRole(OperatorRoles.VIEWER) || identity.hasRole(OperatorRoles.ADMIN);
     }
 
     /** Only this application's own roles; an operator's other realm roles are not our business. */
@@ -142,7 +169,7 @@ public class AuthResource {
 
     @GET
     @Path("/auth/login")
-    @RolesAllowed({"spire-viewer", "spire-admin"})
+    @RolesAllowed({OperatorRoles.VIEWER, OperatorRoles.ADMIN})
     public Response login(@QueryParam("chain") String chain) {
         return Response.seeOther(URI.create("1".equals(chain) ? CHAINED_NEXT : "/")).build();
     }
@@ -169,7 +196,7 @@ public class AuthResource {
      */
     @GET
     @Path("/auth/callback")
-    @RolesAllowed({"spire-viewer", "spire-admin"})
+    @RolesAllowed({OperatorRoles.VIEWER, OperatorRoles.ADMIN})
     public Response staleCallback() {
         return Response.seeOther(URI.create("/")).build();
     }
