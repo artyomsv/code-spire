@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.is;
 
@@ -190,6 +191,7 @@ class OperatorAuthTest {
     @Test
     void meIsReadableAnonymouslyAndReportsNotSignedIn() {
         given().when().get("/api/me").then().statusCode(200)
+                .header("Cache-Control", containsString("no-store"))
                 .body("authenticated", is(false))
                 .body("user", is(""))
                 .body("roles", empty())

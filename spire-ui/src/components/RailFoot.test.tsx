@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import type { Me } from '../session';
 import { RailFoot } from './RailFoot';
 
 const SESSION = { authEnabled: true, authenticated: true, user: 'TEST-viewer', roles: ['spire-viewer'] };
@@ -21,8 +22,14 @@ describe('RailFoot', () => {
     expect(container.textContent).toBe('Connected');
   });
 
+  it('shows Connected alone when the version is not a string', () => {
+    const me = { ...SESSION, version: { TEST: 1 } } as unknown as Me;
+    const { container } = render(<RailFoot me={me} />);
+    expect(container.textContent).toBe('Connected');
+  });
+
   it('does not claim a connection the session probe never got', () => {
     const { container } = render(<RailFoot me={null} />);
-    expect(container.textContent).toBe('Session check failed at load');
+    expect(container.textContent).toBe('Session check failed at load. Reload the page.');
   });
 });

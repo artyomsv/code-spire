@@ -5,6 +5,6 @@ import { describe, expect, it } from 'vitest';
 describe('the product name', () => {
   it('is the browser tab title', () => {
     const page = readFileSync(join(process.cwd(), 'index.html'), 'utf8');
-    expect(page).toMatch(/<title>spired<\/title>/);
+    expect(new DOMParser().parseFromString(page, 'text/html').title).toBe('spired');
   });
 });

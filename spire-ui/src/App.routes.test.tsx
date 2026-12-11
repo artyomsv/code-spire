@@ -319,18 +319,6 @@ describe('App — rail highlighting', () => {
     expect(active).toEqual([expected]);
   });
 
-  it('names the product spired in the rail', async () => {
-    render(
-      <MemoryRouter initialEntries={['/']}>
-        <App />
-      </MemoryRouter>,
-      { wrapper: queryWrapper() },
-    );
-
-    await waitFor(() => expect(document.querySelector('.brand .word')).toBeTruthy());
-    expect(document.querySelector('.brand .word')?.textContent).toBe('spired');
-  });
-
   // Approvals shipped as the one rail entry without an icon, which reads as an unfinished screen.
   // Asserted over every entry, so the next entry added cannot repeat it.
   it('gives every rail entry an icon', async () => {

@@ -13,14 +13,16 @@ interface RailFootProps {
  * labelled as the page-load check it was, not as the current state. The version comes from the same answer, so it names the build that answered.
  */
 export function RailFoot({ me }: RailFootProps) {
-  if (!me) return <div className="foot">Session check failed at load</div>;
+  if (!me) return <div className="foot">Session check failed at load. Reload the page.</div>;
+  // Optional JSON from the server: render it only as a non-empty string, never as whatever arrived.
+  const version = typeof me.version === 'string' ? me.version : '';
   return (
     <div className="foot">
       Connected
-      {me.version && (
+      {version && (
         <>
           {' · '}
-          <span className="mono">v{me.version}</span>
+          <span className="mono">v{version}</span>
         </>
       )}
     </div>

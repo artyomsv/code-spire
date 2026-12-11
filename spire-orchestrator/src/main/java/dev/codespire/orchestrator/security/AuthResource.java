@@ -11,6 +11,7 @@ import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
+import org.jboss.resteasy.reactive.Cache;
 
 import java.net.URI;
 import java.util.List;
@@ -67,11 +68,15 @@ public class AuthResource {
      * gating this behind authentication would make the answer unobtainable exactly when it is needed.
      * It is safe to expose because, with authentication on, it describes the caller, not the system: an
      * anonymous caller learns only that authentication is switched on, which the login redirect would
-     * tell them anyway. The version goes only to an operator then. With authentication off (dev only,
-     * {@link OperatorAuthorization}) everyone reads the dashboard, and the version with it.
+     * tell them anyway. The version goes only to an operator then. With authentication off (dev and test
+     * only, {@link OperatorAuthorization}) everyone reads the dashboard, and the version with it.
+     *
+     * <p>{@code no-store}: the answer differs by caller, so no shared cache may keep one operator's
+     * answer, version included, and serve it to another.
      */
     @GET
     @Path("/me")
+    @Cache(noStore = true)
     public Me me() {
         boolean signedIn = !identity.isAnonymous();
         if (signedIn) {
@@ -120,15 +125,14 @@ public class AuthResource {
 
     /**
      * The dashboard's read boundary. With authentication on, a viewer or an admin, not merely a valid
-     * token. With it off (dev and test only, {@link OperatorAuthorization}), everyone reads the
+     * token; an anonymous identity holds no role, so the role test alone refuses it. With it off (dev and test only, {@link OperatorAuthorization}), everyone reads the
      * dashboard, so everyone reads the version too.
      */
     private boolean isOperator() {
         if (!authEnabled) {
             return true;
         }
-        return !identity.isAnonymous()
-                && (identity.hasRole(OperatorRoles.VIEWER) || identity.hasRole(OperatorRoles.ADMIN));
+        return identity.hasRole(OperatorRoles.VIEWER) || identity.hasRole(OperatorRoles.ADMIN);
     }
 
     /** Only this application's own roles; an operator's other realm roles are not our business. */
