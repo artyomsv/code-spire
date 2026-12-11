@@ -137,13 +137,12 @@ public class HarnessReviewWorker {
         HarnessReviewInputs inputs = command.kind() == ReviewRunBinding.Kind.RECONCILE
                 ? HarnessReviewInputFiles.reReview(pr, context, prior(command, clients), decided(command))
                 : HarnessReviewInputFiles.firstReview(pr, context, decided(command));
-        new HarnessScope(idempotency, scm).remember(command);
+        HarnessScope scope = new HarnessScope(idempotency, scm);
+        scope.remember(command);
         new HarnessRules(idempotency).remember(command, HarnessRuleInputs.rules(context),
                 ReviewPromptBuilder.inputNotes(context));
-        // Round-aware re-review, slice 2: not persisted; a redelivered prepare may differ, and the first launch wins.
         results.emit(new HarnessReviewPrepared(command.reviewId(), command.prId(), command.commit(),
-                command.round(), command.kind(), inputs).withDeltaFrom(HarnessScope.deltaFrom(clients.diff(), command,
-                new ReviewBase(idempotency, clients.diff(), ReviewBase.Target.of(command.reviewId(), pr)))));
+                command.round(), command.kind(), inputs).withDeltaFrom(scope.deltaOnce(command, clients.diff(), pr)));
     }
 
     /** The pull request's closed findings, for {@code decided-findings.md}; none on a first review. */
@@ -224,10 +223,11 @@ public class HarnessReviewWorker {
                 .withVerifyDropped(FindingsParser.verifyDropped(command.answerText()));
         HarnessScope scope = new HarnessScope(idempotency, scm);
         if (command.kind() != ReviewRunBinding.Kind.RECONCILE) {
-            return outcome(command, scope.bound(command, parsed), List.of());
+            return outcome(command, scope.named(command, scope.bound(command, parsed)), List.of());
         }
         List<FindingVerdict> verdicts = verdicts(command);
-        return outcome(command, scope.bound(command, ReconcileSteps.dropAnchorCollisions(parsed, verdicts)), verdicts);
+        return outcome(command, scope.named(command,
+                scope.bound(command, ReconcileSteps.dropAnchorCollisions(parsed, verdicts))), verdicts);
     }
 
     /**

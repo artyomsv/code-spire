@@ -3493,3 +3493,13 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   authentication off (dev, test) everyone gets it, as everyone reads the dashboard.
   The rail shows `Connected` alone when the answer has no version: an older orchestrator, or a caller
   the version is not sent to. Upgrading: no migration.
+
+- **Round-aware re-review: the round line names the delta (2026-12-11, Part of #391).** The live test of slice 2 on
+  spire-test #119 found that a round which read only the change since the last head did not say so: slice 1 left the
+  "Reviewed the changes since" line to slice 2, and slice 2 did not write it. The result now carries the head the model
+  read from (`ReviewResult.deltaFrom`): the API review call and each API agent set it from their `ReviewDelta`, the
+  agent merge keeps the one an agent read, and the harness finish names the head its prepare decided, now decided once
+  per round (claim `harness:delta#<round>`) so a redelivered prepare emits the delta the first launch used. The
+  orchestrator writes "**Round N.** Reviewed the changes since `abc1234`." ahead of the summary at any blocking level,
+  with the raised-level sentence after it when that applies, and without the number when the round cannot be read.
+  Upgrading: no migration and no roll order; an older orchestrator ignores `deltaFrom`.

@@ -4,6 +4,8 @@ import dev.codespire.contract.command.ActionCommand.FinishHarnessReview;
 import dev.codespire.contract.command.ActionCommand.PrepareHarnessReview;
 import dev.codespire.contract.port.DiffSource;
 import dev.codespire.contract.review.ReviewResult;
+import dev.codespire.contract.review.ReviewRound;
+import dev.codespire.contract.scm.PullRequest;
 import dev.codespire.worker.adapters.WorkerScmClients;
 import org.jboss.logging.Logger;
 
@@ -16,6 +18,8 @@ import org.jboss.logging.Logger;
 final class HarnessScope {
 
     private static final Logger LOG = Logger.getLogger(HarnessScope.class);
+    /** What the delta claim holds when the round has no delta: a claim cannot hold null. */
+    private static final String NO_DELTA = "-";
 
     private final CommentIdempotencyStore idempotency;
     private final WorkerScmClients scm;
@@ -27,6 +31,39 @@ final class HarnessScope {
 
     static String scopeKey(int round) {
         return HarnessReviewWorker.CLAIM_PREFIX + "scope#" + round;
+    }
+
+    static String deltaKey(int round) {
+        return HarnessReviewWorker.CLAIM_PREFIX + "delta#" + round;
+    }
+
+    /**
+     * The head the agent may diff from ({@link #deltaFrom}), decided once per round (round-aware re-review, slice 2): a
+     * redelivered prepare emits the first answer, which the orchestrator launched on, so the finish can name what the
+     * agent read.
+     */
+    String deltaOnce(PrepareHarnessReview command, DiffSource source, PullRequest pr) {
+        String key = deltaKey(command.round());
+        switch (idempotency.claim(command.reviewId(), command.commit(), key)) {
+            case CommentIdempotencyStore.Claim.AlreadyPosted already -> {
+                return NO_DELTA.equals(already.postedRef()) ? null : already.postedRef();
+            }
+            case CommentIdempotencyStore.Claim.Post ignored -> { }
+        }
+        String from = deltaFrom(source, command, new ReviewBase(idempotency, source,
+                ReviewBase.Target.of(command.reviewId(), pr)));
+        idempotency.markPosted(command.reviewId(), command.commit(), key, from == null ? NO_DELTA : from);
+        return from;
+    }
+
+    /**
+     * The finished review naming the head its agent read the change from, for the posted round line (spec §7). The
+     * launch gives the agent the prepare's delta only in a round after the first, so the same rule applies here.
+     */
+    ReviewResult named(FinishHarnessReview command, ReviewResult result) {
+        String from = idempotency.postedFor(command.reviewId(), command.commit()).get(deltaKey(command.round()));
+        boolean laterRound = command.reviewRound() != null && command.reviewRound().mode() != ReviewRound.Mode.FULL;
+        return laterRound && from != null && !NO_DELTA.equals(from) ? result.withDeltaFrom(from) : result;
     }
 
     /** Persists the prior head once per round; a first review (no prior run) stores nothing and is never bounded. */

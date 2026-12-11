@@ -63,7 +63,15 @@ final class FindingMerge {
                 union(answers, ReviewResult::omittedFiles), union(answers, ReviewResult::clippedInputs),
                 ruleNotes, union(answers, ReviewResult::inputNotes),
                 answers.stream().mapToInt(a -> a.result().unprovenDropped()).sum(),
-                answers.stream().mapToInt(a -> a.result().verifyDropped()).sum(), failures);
+                answers.stream().mapToInt(a -> a.result().verifyDropped()).sum(), failures, deltaFromOf(answers));
+    }
+
+    /**
+     * The last reviewed head an agent read the change from (round-aware re-review); null when every agent read its
+     * whole change. Agents of one round share the prior head, so the first one named is the head.
+     */
+    private static String deltaFromOf(List<AgentAnswer> answers) {
+        return answers.stream().map(a -> a.result().deltaFrom()).filter(Objects::nonNull).findFirst().orElse(null);
     }
 
     /** Same path, overlapping line ranges, and the same category or the same rule (neither null). */

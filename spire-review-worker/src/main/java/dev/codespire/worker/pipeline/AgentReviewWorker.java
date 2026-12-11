@@ -88,9 +88,8 @@ public class AgentReviewWorker {
     private record Failure(String reason, ModelUsage usage, boolean retryable) {
     }
 
-    /** What the call reads besides the command: the review input, the plan, and the model client. */
-    private record Material(ReviewPromptBuilder.ReviewInput input, AgentPlan plan, WorkerLlmProvider.LlmClient client,
-                            String roundText) {
+    /** What the call reads besides the command: the round's input, the plan, and the model client. */
+    private record Material(AgentDelta.Input read, AgentPlan plan, WorkerLlmProvider.LlmClient client) {
     }
 
     static String agentKey(String agent, int run) {
@@ -217,21 +216,22 @@ public class AgentReviewWorker {
             return recorded(command, key, new Failure(NOT_PLANNED, null, false));
         }
         AgentDelta.Input read = new AgentDelta(idempotency, clients.diff(), context).of(command, pr, diff);
-        return call(command, key, new Material(read.input(), plan, llm.forCommand(command), read.roundText()));
+        return call(command, key, new Material(read, plan, llm.forCommand(command)));
     }
 
     /** The paid call, then the tag, the caps and the notes; the answer is stored, and its announcement returned. */
     private AgentReviewGenerated call(GenerateAgentReview command, String key, Material material) {
         WorkerLlmProvider.LlmClient client = material.client();
         ReviewPromptBuilder.Built built = AgentCallPrompt.of(command,
-                new AgentCallPrompt.Basis(material.input(), material.plan(), client.limits(), material.roundText()));
+                new AgentCallPrompt.Basis(material.read().input(), material.plan(), client.limits(),
+                        material.read().roundText()));
         // Only a separate agent marks its shared prefix: an Economy call never writes a cache it would not read.
         ModelParams params = command.agent() == null ? client.params() : client.params().withCacheSharedPrefix(true);
         Completion completion = PaidCalls.complete(promptLog.tap("review:" + label(command.agent()), client.provider()),
                 params, new PaidCalls.Call(built.prompt(), built.size()));
         ReviewResult parsed = FindingsParser.parse(completion);
-        ReviewResult result = ReviewClipping.forAgent(
-                command.agent() == null ? parsed : ReviewClipping.tagged(parsed, command.agent()), built);
+        ReviewResult result = material.read().named(ReviewClipping.forAgent(
+                command.agent() == null ? parsed : ReviewClipping.tagged(parsed, command.agent()), built));
         // Persist-then-emit, only on this attempt's own claim: a claim settled meanwhile keeps its outcome (H-4).
         if (!new AgentOutcomes(idempotency).keep(command, key, write(result, aad(command.reviewId(), command.commit(),
                 key)))) {

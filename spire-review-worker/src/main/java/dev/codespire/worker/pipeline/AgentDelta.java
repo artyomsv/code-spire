@@ -3,6 +3,7 @@ package dev.codespire.worker.pipeline;
 import dev.codespire.contract.command.ActionCommand.GenerateAgentReview;
 import dev.codespire.contract.port.DiffSource;
 import dev.codespire.contract.review.ContextItem;
+import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.review.ReviewRound;
 import dev.codespire.contract.scm.Diff;
 import dev.codespire.contract.scm.PullRequest;
@@ -17,8 +18,16 @@ import java.util.List;
  */
 final class AgentDelta {
 
-    /** What the call reads: the review input with the round's diff, and the round text for its system message. */
-    record Input(ReviewPromptBuilder.ReviewInput input, String roundText) {
+    /**
+     * What the call reads: the review input with the round's diff, the round text for its system message, and the
+     * last reviewed head when that diff is the change since it (null for the whole change or the agent's whole slice).
+     */
+    record Input(ReviewPromptBuilder.ReviewInput input, String roundText, String deltaFrom) {
+
+        /** The answer, saying what it read ({@link ReviewResult#deltaFrom}). */
+        ReviewResult named(ReviewResult answer) {
+            return deltaFrom == null ? answer : answer.withDeltaFrom(deltaFrom);
+        }
     }
 
     private final CommentIdempotencyStore idempotency;
@@ -38,7 +47,7 @@ final class AgentDelta {
         ReviewDelta delta = AgentCallPrompt.forAgent(command, ReviewDelta.of(interHead, command.reviewRound(),
                 command.priorRun(), diff.files()), diff.files(), context);
         return new Input(new ReviewPromptBuilder.ReviewInput(pr, delta.patches(), context,
-                AgentCallPrompt.exclusions(command)), delta.roundText());
+                AgentCallPrompt.exclusions(command)), delta.roundText(), delta.from());
     }
 
     /**

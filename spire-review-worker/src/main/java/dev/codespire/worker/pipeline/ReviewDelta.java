@@ -7,6 +7,7 @@ import dev.codespire.llm.DecidedFindings;
 import dev.codespire.llm.DiffBudget;
 import dev.codespire.llm.ReviewPromptBuilder;
 import dev.codespire.contract.review.PriorRun;
+import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.review.ReviewRound;
 import dev.codespire.contract.scm.FilePatch;
 
@@ -21,11 +22,23 @@ import java.util.List;
  *
  * @param patches   the diff the model reads
  * @param roundText the locked text for the end of the system message; empty for none
+ * @param from      the last reviewed head when {@code patches} is the change since it; null for the whole change.
+ *                  The result carries it, so the posted round line can say what was read
  */
-record ReviewDelta(List<FilePatch> patches, String roundText) {
+record ReviewDelta(List<FilePatch> patches, String roundText, String from) {
 
     ReviewDelta {
         patches = List.copyOf(patches);
+    }
+
+    /** The whole change: nothing was cut to a delta. */
+    ReviewDelta(List<FilePatch> patches, String roundText) {
+        this(patches, roundText, null);
+    }
+
+    /** {@code result} saying what this round read ({@link ReviewResult#deltaFrom}). */
+    ReviewResult named(ReviewResult result) {
+        return from == null ? result : result.withDeltaFrom(from);
     }
 
     /**
@@ -54,7 +67,8 @@ record ReviewDelta(List<FilePatch> patches, String roundText) {
         }
         if (prior != null && prior.complete() && diff instanceof InterHeadDiff.Changed changed && changed.cut()
                 && !changed.patches().isEmpty() && RoundPrompts.isCommitId(changed.priorHead())) {
-            return new ReviewDelta(changed.patches(), RoundPrompts.text(changed.priorHead(), round.majorBlocks()));
+            return new ReviewDelta(changed.patches(), RoundPrompts.text(changed.priorHead(), round.majorBlocks()),
+                    changed.priorHead());
         }
         return new ReviewDelta(whole, RoundPrompts.text(null, round.majorBlocks()));
     }

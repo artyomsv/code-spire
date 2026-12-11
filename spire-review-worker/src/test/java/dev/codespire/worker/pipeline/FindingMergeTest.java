@@ -34,6 +34,21 @@ class FindingMergeTest {
         return FindingMerge.merge(List.of(answers), List.of()).findings();
     }
 
+    /**
+     * Round-aware re-review: an agent that read the change since the last head names it; one that read its whole
+     * slice does not. The merged review read the delta when any agent did, so the round line can say so.
+     */
+    @Test
+    void theMergeNamesTheHeadAnAgentReadTheDeltaFrom() {
+        AgentAnswer whole = answer("db");
+        AgentAnswer delta = new AgentAnswer("correctness", answer("correctness").result()
+                .withDeltaFrom("be8c7b471609f9320fb0e738aa108721a04e9298"));
+
+        assertEquals("be8c7b471609f9320fb0e738aa108721a04e9298",
+                FindingMerge.merge(List.of(whole, delta), List.of()).deltaFrom());
+        assertNull(FindingMerge.merge(List.of(whole), List.of()).deltaFrom());
+    }
+
     @Test
     void overlappingSameCategoryIsOne() {
         List<Finding> findings = merged(

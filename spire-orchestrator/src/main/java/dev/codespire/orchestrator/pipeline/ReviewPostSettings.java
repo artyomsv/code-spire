@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.pipeline;
 
 import dev.codespire.contract.event.IntegrationEvent.ReviewGenerated;
+import dev.codespire.contract.llm.RoundPrompts;
 import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.review.ReviewRound;
 import dev.codespire.contract.review.ReviewVerdict;
@@ -11,6 +12,8 @@ import dev.codespire.orchestrator.repository.RepositoryRegistry;
 import dev.codespire.orchestrator.llm.ReviewRuns;
 import dev.codespire.orchestrator.review.checks.ChecksWaitStore;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
@@ -46,9 +49,12 @@ final class ReviewPostSettings {
                    ChecksWaitStore checksWaits, ReviewRuns runs) {
     }
 
+    /** The length of a commit as the round line shows it. */
+    private static final int SHORT_SHA = 7;
+
     private final Sources sources;
     private CiHold hold;
-    /** The round line {@link #posted} writes, set by {@link #decide} when the level was raised; null otherwise. */
+    /** The round line {@link #posted} writes, set by {@link #decide}: a delta read or a raised level; else null. */
     private String roundLine;
 
     ReviewPostSettings(Sources sources) {
@@ -70,18 +76,16 @@ final class ReviewPostSettings {
         boolean identityKnown = repositoryId.map(id -> sources.repositoryAccounts().reviewerIdentityKnown(id))
                 .orElse(false);
         // Round-aware re-review: from the repository's threshold only Major and above block. Only Minor can be
-        // raised, so no other level reads the round.
-        Optional<ReviewRound> round = level == BlockApprovalAt.MINOR
+        // raised, so no other level reads the round unless the round line names the delta it read.
+        Optional<ReviewRound> round = level == BlockApprovalAt.MINOR || visible.deltaFrom() != null
                 ? new ReviewRounds(sources.runs(), sources.projection(), sources.repositories()).of(reviewId)
                 : Optional.empty();
         BlockApprovalAt effective = ReviewRounds.effectiveLevel(level, round);
         int openBlocking = sources.projection().openBlocking(reviewId, effective);
-        String raised = null;
-        if (effective != level) {
-            ReviewRound at = round.orElseThrow();
-            raised = "round " + at.number() + ", repository level " + level.name().toLowerCase(Locale.ROOT);
-            roundLine = roundLine(at, noLongerBlocking(reviewId, level, openBlocking));
-        }
+        String raised = effective == level ? null : "round " + round.orElseThrow().number() + ", repository level "
+                + level.name().toLowerCase(Locale.ROOT);
+        roundLine = roundLine(round, visible.deltaFrom(), effective == level ? null
+                : levelSentence(round.orElseThrow(), noLongerBlocking(reviewId, level, openBlocking)));
         ReviewVerdictDecision.Decision decision = ReviewVerdictDecision.decide(new ReviewVerdictDecision.VerdictFacts(
                 visible.degraded(), openBlocking, effective, setting, identityKnown, raised));
         ReviewVerdictDecision.Decision held = switch (ciHold(generated)) {
@@ -105,19 +109,40 @@ final class ReviewPostSettings {
         }
     }
 
-    /**
-     * What a review whose level was raised says first (round-aware re-review, spec §7): the round, the threshold, and
-     * how many open findings below Major no longer block.
-     */
+    /** What a review whose level was raised says first, with no delta named. */
     static String roundLine(ReviewRound round, int noLongerBlocking) {
-        String line = "**Round " + round.number() + ".** From round " + round.majorBlocksFrom()
-                + " only findings at Major and above block this pull request";
+        return roundLine(Optional.of(round), null, levelSentence(round, noLongerBlocking));
+    }
+
+    /**
+     * What a later round says first (round-aware re-review, spec §7): its number, the head it read the change since
+     * (a delta round; missing until the live test on spire-test #119), and the raised level. Null when it has neither;
+     * no number when the round could not be read.
+     */
+    static String roundLine(Optional<ReviewRound> round, String deltaFrom, String levelSentence) {
+        List<String> parts = new ArrayList<>();
+        if (RoundPrompts.isCommitId(deltaFrom)) {
+            parts.add("Reviewed the changes since `" + deltaFrom.substring(0, SHORT_SHA) + "`.");
+        }
+        if (levelSentence != null) {
+            parts.add(levelSentence);
+        }
+        if (parts.isEmpty()) {
+            return null;
+        }
+        return round.map(at -> "**Round " + at.number() + ".** ").orElse("") + String.join(" ", parts) + "\n\n";
+    }
+
+    /** The threshold, and how many open findings below Major no longer block. */
+    private static String levelSentence(ReviewRound round, int noLongerBlocking) {
+        String line = "From round " + round.majorBlocksFrom() + " only findings at Major and above block this "
+                + "pull request";
         if (noLongerBlocking == 1) {
             line += "; 1 open finding below Major does not";
         } else if (noLongerBlocking > 1) {
             line += "; " + noLongerBlocking + " open findings below Major do not";
         }
-        return line + ".\n\n";
+        return line + ".";
     }
 
     /**
