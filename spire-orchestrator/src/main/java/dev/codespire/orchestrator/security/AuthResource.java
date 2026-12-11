@@ -42,15 +42,21 @@ public class AuthResource {
     @ConfigProperty(name = "spire.security.auth-enabled", defaultValue = "true")
     boolean authEnabled;
 
+    /** The version this image was built as (the release tag, or 0.0.0-edge.&lt;sha7&gt;); see build.gradle.kts. */
+    @ConfigProperty(name = "quarkus.application.version", defaultValue = "")
+    String version;
+
     /**
      * @param authEnabled whether this deployment authenticates at all
      * @param authenticated whether THIS caller is signed in
      * @param user the signed-in operator, or empty
      * @param roles the operator's spire roles, or empty
      * @param subject the caller's own OIDC subject, or empty
+     * @param version the deployed version, shown in the rail; empty for an anonymous caller, who
+     *     has no use for it and should not learn which release to probe
      */
     public record Me(boolean authEnabled, boolean authenticated, String user, List<String> roles,
-                     String subject) {
+                     String subject, String version) {
     }
 
     /**
@@ -73,7 +79,8 @@ public class AuthResource {
                 signedIn,
                 signedIn ? identity.getPrincipal().getName() : "",
                 signedIn ? spireRoles(identity.getRoles()) : List.of(),
-                signedIn ? OidcSubjects.of(identity) : "");
+                signedIn ? OidcSubjects.of(identity) : "",
+                signedIn ? version : "");
     }
 
     /**

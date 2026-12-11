@@ -7,7 +7,9 @@ import org.junit.jupiter.api.Test;
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.empty;
+import static org.hamcrest.Matchers.emptyOrNullString;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.not;
 
 /**
  * The authorization boundary on the orchestrator (D10 slice 3) — the largest surface, and the one
@@ -188,7 +190,16 @@ class OperatorAuthTest {
         given().when().get("/api/me").then().statusCode(200)
                 .body("authenticated", is(false))
                 .body("user", is(""))
-                .body("roles", empty());
+                .body("roles", empty())
+                .body("version", is(""));
+    }
+
+    /** The rail shows the deployed version to a signed-in operator. */
+    @Test
+    @TestSecurity(user = "dev-viewer", roles = "spire-viewer")
+    void meReportsTheDeployedVersionToASignedInOperator() {
+        given().when().get("/api/me").then().statusCode(200)
+                .body("version", not(emptyOrNullString()));
     }
 
     @Test

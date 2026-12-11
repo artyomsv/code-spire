@@ -23,6 +23,8 @@ export interface Me {
    * nobody can see. Optional so an older backend that does not send it still parses.
    */
   subject?: string;
+  /** The deployed version, shown in the rail. Empty for an anonymous caller; optional for an older backend. */
+  version?: string;
 }
 
 /**
