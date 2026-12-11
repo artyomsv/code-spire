@@ -75,12 +75,14 @@ class DeclinesTest {
                 Map.of("t-2", new ThreadResolvedBy("TEST-dev", "dev")), trust()));
     }
 
+    /** Review of PR #538: a person resolved the thread because they fixed it; it stays RESOLVED, not declined. */
     @Test
-    void anUnresolvedThreadIsJudgedByTheModel() {
-        List<FindingVerdict> declined = Declines.resolved(List.of(MAJOR, BLOCKER),
+    void aFixedFindingStaysResolvedThoughAPersonResolvedItsThread() {
+        FindingVerdict fixed = new FindingVerdict("t-1", "src/A.java", 4, FindingVerdict.Status.RESOLVED, "TEST");
+        List<FindingVerdict> resolved = Declines.resolved(List.of(MAJOR),
                 Map.of("t-1", new ThreadResolvedBy("TEST-dev", "dev")), trust());
 
-        assertEquals(List.of(BLOCKER), Declines.unresolved(List.of(MAJOR, BLOCKER), declined));
+        assertEquals(List.of(fixed), Declines.merged(List.of(fixed), resolved));
     }
 
     @Test

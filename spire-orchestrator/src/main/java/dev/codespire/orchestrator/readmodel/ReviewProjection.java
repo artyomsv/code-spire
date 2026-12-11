@@ -598,11 +598,18 @@ public class ReviewProjection {
                 // for new baselines.
                 List<ReviewDetail.FindingView> posted =
                         dedupeByAnchor(parseFindings(rs.getString("posted_findings_json"), reviewId));
-                List<PriorFinding> findings = toPriorFindings(posted, index);
+                List<ReconciliationEntry> entries = parseReconciliationEntries(rs.getString("reconciliation_json"),
+                        reviewId);
+                // Declined is final (round-aware re-review, slice 3): a review that started before a decline and
+                // rewrote the carried findings after it cannot carry the declined thread as open again.
+                Set<String> declinedThreads = new HashSet<>();
+                entries.stream().filter(ReconciliationEntry::declined).map(ReconciliationEntry::threadRef)
+                        .filter(java.util.Objects::nonNull).forEach(declinedThreads::add);
+                List<PriorFinding> findings = toPriorFindings(posted, index).stream()
+                        .filter(f -> f.threadRef() == null || !declinedThreads.contains(f.threadRef())).toList();
                 return Optional.of(new PriorRun(rs.getString("last_posted_commit"),
-                        rs.getString("last_summary_comment_id"), findings, DeclinedFindings.of(parseReconciliationEntries(
-                                rs.getString("reconciliation_json"), reviewId), findings, reviewId),
-                        rs.getBoolean("posted_complete")));
+                        rs.getString("last_summary_comment_id"), findings,
+                        DeclinedFindings.of(entries, findings, reviewId), rs.getBoolean("posted_complete")));
             }
         } catch (SQLException e) {
             LOG.warnf(e, "priorRunFor read failed for %s", reviewId);
@@ -796,9 +803,6 @@ public class ReviewProjection {
      * round that has no thread in the JSON yet. Idempotent: a second call finds nothing left to remove.
      */
     public void recordDeclined(String reviewId, Declined declined) {
-        String sev = severitySlug(declined.severity());
-        java.util.function.Predicate<ReviewDetail.FindingView> isIt = v -> declined.threadRef().equals(v.threadRef())
-                || (declined.loc().equals(v.loc()) && sev.equals(v.sev()));
         try (Connection c = dataSource.getConnection()) {
             boolean autoCommit = c.getAutoCommit();
             c.setAutoCommit(false);
@@ -812,7 +816,10 @@ public class ReviewProjection {
                 all.addAll(parseFindings(columns.findings(), reviewId));
                 all.addAll(parseFindings(columns.open(), reviewId));
                 all.addAll(parseFindings(columns.posted(), reviewId));
-                ReviewDetail.FindingView found = all.stream().filter(isIt).findFirst().orElse(null);
+                String sev = severitySlug(declined.severity());
+                DeclinedRow isIt = DeclinedRow.of(declined, sev, all, buildThreadIndex(loadThreadRows(c, reviewId))
+                        .locByThread().getOrDefault(declined.threadRef(), declined.loc()));
+                ReviewDetail.FindingView found = all.stream().filter(isIt.matcher()).findFirst().orElse(null);
                 ReconciliationEntry entry = new ReconciliationEntry(sev, found == null ? declined.loc() : found.loc(),
                         found == null ? "" : found.msg(), FindingVerdict.Status.ACKNOWLEDGED.name(), declined.note(),
                         declined.threadRef(), found == null ? null : found.origin(), declined.decline().source().name(),
@@ -820,8 +827,9 @@ public class ReviewProjection {
                 List<ReconciliationEntry> entries = mergeReconciliation(
                         parseReconciliationEntries(columns.reconciliation(), reviewId), List.of(entry));
                 columns.write(c, reviewId, new String[] {
-                        without(columns.findings(), reviewId, isIt), without(columns.open(), reviewId, isIt),
-                        without(columns.posted(), reviewId, isIt),
+                        without(columns.findings(), reviewId, isIt.matcher()),
+                        without(columns.open(), reviewId, isIt.matcher()),
+                        without(columns.posted(), reviewId, isIt.matcher()),
                         encryption.encryptString(mapper.writeValueAsString(entries), reviewId)});
                 c.commit();
             } catch (SQLException | JsonProcessingException | RuntimeException e) {

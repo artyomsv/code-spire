@@ -10,6 +10,7 @@ import dev.codespire.contract.review.Finding;
 import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.review.Severity;
 import dev.codespire.contract.scm.FilePatch;
+import org.jboss.logging.Logger;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -50,6 +51,8 @@ final class DeclinedMatch {
             "or", "is", "are", "be", "it", "this", "that", "with", "as", "by", "from", "not", "no", "when", "if", "its",
             "into", "was", "can", "will", "so", "but", "than", "then", "which", "only", "after", "before", "does",
             "do", "has", "have");
+
+    private static final Logger LOG = Logger.getLogger(DeclinedMatch.class);
 
     private static final ObjectMapper MAPPER = new ObjectMapper()
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
@@ -154,6 +157,8 @@ final class DeclinedMatch {
         try {
             return MAPPER.readValue(stored, new TypeReference<List<DecidedFinding>>() { });
         } catch (JsonProcessingException e) {
+            // Best effort: the finish still posts; only the match against declined findings is skipped.
+            LOG.warnf(e, "Declined findings kept by the prepare not read: new findings are not matched against them");
             return List.of();
         }
     }

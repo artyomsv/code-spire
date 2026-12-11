@@ -97,13 +97,11 @@ final class ReconcileCall {
         }
         ReconcileSteps.ReviewAt at = new ReconcileSteps.ReviewAt(command.repo(), command.prId(), command.commit());
         ReconcileSteps.Basis basis = ReconcileSteps.basis(sources.clients().diff(), at, prior);
-        // Round-aware re-review, slice 3: a thread a person resolved is declined in code and never sent to the model.
+        // Round-aware re-review, slice 3: a thread a person resolved is declined unless the model finds it fixed.
         ReplyTrust trust = Declines.trust(sources.clients(), at);
         List<FindingVerdict> resolved = Declines.resolved(basis.remapped(),
                 Declines.resolvedThreads(sources.clients().comments(), at), trust);
-        List<PriorFinding> judged = Declines.unresolved(basis.remapped(), resolved);
-        ReconcileOutcome outcome = judged.isEmpty() ? new ReconcileOutcome(resolved, null)
-                : judge(command, sources, new Judged(basis, judged, at, trust), resolved);
+        ReconcileOutcome outcome = judge(command, sources, new Judged(basis, basis.remapped(), at, trust), resolved);
         ports.idempotency().markPosted(command.reviewId(), command.commit(), RECONCILE_KEY, writeOutcome(outcome));
         return new Reconciliation(basis.remapped(), outcome);
     }
@@ -113,7 +111,7 @@ final class ReconcileCall {
                           ReplyTrust trust) {
     }
 
-    /** The paid reconcile call over the findings no resolve closed, merged with the resolved threads' declines. */
+    /** The paid reconcile call, merged with the resolved threads' declines. */
     private ReconcileOutcome judge(GenerateReview command, Sources sources, Judged judged,
                                    List<FindingVerdict> resolved) {
         Map<String, ThreadTranscript> transcripts =

@@ -476,3 +476,8 @@ No question is open.
 - **`PostComments.declined`** carries the declined list to the body; the worker had no prior run at post time.
 - **THREAD_RESOLVED is GitHub only**; the harness reply keeps who may decide at prepare; the no-call Re-run is the API
   path only.
+- **A resolved thread is still judged** (review of PR #538): a person usually resolves a thread after fixing the code,
+  and a decline would drop the same defect when it comes back. A finding the model finds fixed stays RESOLVED; any other
+  verdict on a thread a person resolved becomes the decline. The section 8 row "Thread resolved by a person — worker
+  filter writes the verdict" keeps the decision in code, after the model's verdict.
+- **The body names a person in a code span**, never an @-mention: every round's body would notify them again.

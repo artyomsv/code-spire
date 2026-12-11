@@ -2,7 +2,6 @@ package dev.codespire.worker.pipeline;
 
 import dev.codespire.contract.command.ActionCommand;
 import dev.codespire.contract.event.IntegrationEvent.ReviewGenerated;
-import dev.codespire.contract.llm.Prompt;
 import dev.codespire.contract.port.CommentSink;
 import dev.codespire.contract.review.Decline;
 import dev.codespire.contract.review.FindingVerdict;
@@ -26,8 +25,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Round-aware re-review, slice 3: on the API path a thread a person with push access resolved is declined in code,
- * left out of the reconcile prompt, and gets no reply.
+ * Round-aware re-review, slice 3: on the API path a thread a person with push access resolved is declined unless the
+ * model finds the finding fixed, and gets no reply.
  */
 class ReviewWorkerDeclinesTest extends ReviewWorkerInputLimitFixture {
 
@@ -71,14 +70,12 @@ class ReviewWorkerDeclinesTest extends ReviewWorkerInputLimitFixture {
     }
 
     @Test
-    void aResolvedThreadIsDeclinedAndNotSentToTheModel() {
+    void aResolvedThreadTheModelFindsOpenIsDeclined() {
         resolved.put("t-1", new ThreadResolvedBy("TEST-dev", "dev"));
+        reconcileResponse = "{\"verdicts\":[{\"id\":1,\"status\":\"still-open\",\"note\":\"TEST\"}]}";
 
         worker.generateReview(followUp(prior(LEAK, NAMING)));
 
-        Prompt reconcile = llmCalls.stream().filter(p -> p.user().contains("Prior findings")).findFirst().orElseThrow();
-        assertFalse(reconcile.user().contains("TEST leak"), reconcile.user());
-        assertTrue(reconcile.user().contains("TEST naming"), reconcile.user());
         ReviewGenerated generated = lastReviewGenerated();
         FindingVerdict declined = generated.verdicts().stream().filter(v -> "t-1".equals(v.threadRef()))
                 .findFirst().orElseThrow();
@@ -86,14 +83,16 @@ class ReviewWorkerDeclinesTest extends ReviewWorkerInputLimitFixture {
         assertEquals(new Decline(Decline.Source.THREAD_RESOLVED, "TEST-dev", "dev"), declined.decline());
     }
 
+    /** Review of PR #538: the author resolved the thread because they fixed it; it stays RESOLVED. */
     @Test
-    void allResolvedMakesNoReconcileCall() {
+    void aResolvedThreadTheModelFindsFixedStaysResolved() {
         resolved.put("t-1", new ThreadResolvedBy("TEST-dev", "dev"));
 
         worker.generateReview(followUp(prior(LEAK)));
 
-        assertTrue(llmCalls.stream().noneMatch(p -> p.user().contains("Prior findings")), "no reconcile call");
-        assertEquals(1, lastReviewGenerated().verdicts().size());
+        FindingVerdict verdict = lastReviewGenerated().verdicts().getFirst();
+        assertEquals(FindingVerdict.Status.RESOLVED, verdict.status());
+        assertEquals(null, verdict.decline());
     }
 
     @Test

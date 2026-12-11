@@ -21,8 +21,9 @@ import java.util.stream.Collectors;
 
 /**
  * Which prior findings a person declined (round-aware re-review, slice 3, spec §5). Two of the three ways are seen
- * here: a thread a person with push access resolved on the forge (decided in code, never sent to the model), and a
- * reconcile {@code acknowledged} backed by such a person's reply in the thread. The third, a reply the bot withdrew,
+ * here: a thread a person with push access resolved on the forge, and a reconcile {@code acknowledged} backed by such a
+ * person's reply in the thread. A resolved thread is still judged: a person usually resolves a thread because they
+ * fixed the code, and a fixed finding stays RESOLVED, so a later regression is reported again (review of PR #538). The third, a reply the bot withdrew,
  * is {@link ReplyDecisions}. A BLOCKER is never declined: its {@code acknowledged} stays open.
  */
 final class Declines {
@@ -73,12 +74,6 @@ final class Declines {
         return declined;
     }
 
-    /** The prior findings no {@link #resolved} verdict closed: what the model still judges. */
-    static List<PriorFinding> unresolved(List<PriorFinding> prior, List<FindingVerdict> resolved) {
-        Set<String> closed = threads(resolved);
-        return prior.stream().filter(f -> f.threadRef() == null || !closed.contains(f.threadRef())).toList();
-    }
-
     /**
      * The model's verdicts with each ACKNOWLEDGED one decided: on a BLOCKER, or with no reply in its thread from a
      * person who may decide, it is STILL_OPEN (its note kept); otherwise it names that person as a {@code RECONCILE}
@@ -119,18 +114,24 @@ final class Declines {
         return last;
     }
 
-    /** {@code judged} with each thread a {@link #resolved} verdict closed replaced by that verdict. */
+    /**
+     * {@code judged} with each resolved thread's verdict replaced by its decline, unless the model found the finding
+     * fixed: then it stays RESOLVED.
+     */
     static List<FindingVerdict> merged(List<FindingVerdict> judged, List<FindingVerdict> resolved) {
-        Set<String> closed = threads(resolved);
+        Set<String> fixed = threads(judged.stream().filter(v -> v.status() == FindingVerdict.Status.RESOLVED).toList());
+        List<FindingVerdict> declines = resolved.stream().filter(r -> !fixed.contains(r.threadRef())).toList();
+        Set<String> closed = threads(declines);
         List<FindingVerdict> out = new ArrayList<>(judged.stream()
                 .filter(v -> v.threadRef() == null || !closed.contains(v.threadRef())).toList());
-        out.addAll(resolved);
+        out.addAll(declines);
         return out;
     }
 
     /**
-     * A harness finish: the agent judged every prior finding, so a thread a person resolved overrides its verdict and
-     * each ACKNOWLEDGED one is {@link #backed} by the thread read again now (the prepare does not keep it).
+     * A harness finish: the agent judged every prior finding, so a thread a person resolved overrides its verdict
+     * unless it found the finding fixed, and each ACKNOWLEDGED one is {@link #backed} by the thread read again now (the
+     * prepare does not keep it).
      */
     static List<FindingVerdict> atFinish(List<FindingVerdict> judged, List<PriorFinding> prior,
                                          WorkerScmClients.Clients clients, ReconcileSteps.ReviewAt at) {

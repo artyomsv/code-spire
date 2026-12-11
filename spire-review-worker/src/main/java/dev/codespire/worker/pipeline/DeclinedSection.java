@@ -42,7 +42,7 @@ final class DeclinedSection {
         return "\n\n---\n**Reconciliation:** " + closed + " closed · " + open + " still open.";
     }
 
-    /** "**Declined (N):** `path:line` (Major), withdrawn after a reply by @handle; …." — each thread once. */
+    /** "**Declined (N):** `path:line` (Major), withdrawn after a reply by `handle`; …." — each thread once. */
     static String lines(List<DecidedFinding> declined) {
         Set<String> seen = new HashSet<>();
         List<DecidedFinding> listed = declined.stream()
@@ -69,8 +69,9 @@ final class DeclinedSection {
         if (decline == null) {
             return "declined";
         }
+        // A code span, never an @-mention: every round's body would notify each person who declined (review of PR #538).
         String by = decline.actorHandle() == null || decline.actorHandle().isBlank() ? "by a person"
-                : "by @" + decline.actorHandle();
+                : "by " + DroppedFindingsNote.codeSpan(decline.actorHandle());
         return switch (decline.source()) {
             case REPLY -> "withdrawn after a reply " + by;
             case THREAD_RESOLVED -> "thread resolved " + by;

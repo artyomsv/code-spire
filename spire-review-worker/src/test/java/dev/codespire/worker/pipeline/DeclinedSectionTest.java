@@ -29,8 +29,8 @@ class DeclinedSectionTest {
                 declined("t-3", 12, Severity.MINOR, new Decline(Decline.Source.RECONCILE, "TEST-3", null)),
                 declined("t-4", 15, Severity.NIT, null)));
 
-        assertEquals("\n\n**Declined (4):** `src/A.java:4` (Major), withdrawn after a reply by @dev; "
-                + "`src/A.java:9` (Minor), thread resolved by @owner; "
+        assertEquals("\n\n**Declined (4):** `src/A.java:4` (Major), withdrawn after a reply by `dev`; "
+                + "`src/A.java:9` (Minor), thread resolved by `owner`; "
                 + "`src/A.java:12` (Minor), declined in the thread by a person; "
                 + "`src/A.java:15` (Nit), declined.", lines);
     }
@@ -45,7 +45,7 @@ class DeclinedSectionTest {
         String lines = DeclinedSection.lines(many);
 
         assertTrue(lines.startsWith("\n\n**Declined (11):** "), lines);
-        assertTrue(lines.endsWith("`src/A.java:10` (Minor), withdrawn after a reply by @dev, and 1 more."), lines);
+        assertTrue(lines.endsWith("`src/A.java:10` (Minor), withdrawn after a reply by `dev`, and 1 more."), lines);
     }
 
     @Test
