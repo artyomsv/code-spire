@@ -6,7 +6,9 @@ import dev.codespire.contract.port.PullRequestLander.Checks;
 import dev.codespire.contract.port.PullRequestLander.FailedCheck;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 
@@ -48,7 +50,7 @@ final class GitHubCheckReduction {
                         cap(status.path("description").asText(""), MAX_TEXT), "", List.of()));
             }
         }
-        for (JsonNode run : checkRuns) {
+        for (JsonNode run : newestOfEachCheck(checkRuns)) {
             Checks entry = runVerdict(run);
             total++;
             if (entry != Checks.PENDING) done++;
@@ -56,6 +58,22 @@ final class GitHubCheckReduction {
             if (keep(entry, failed)) failed.add(failedRun(run, entry, annotations));
         }
         return new CheckSummary(state, done, total, failed);
+    }
+
+    /**
+     * The newest run of each check, a check being one app's name. {@code filter=latest} is the newest run per check
+     * <em>suite</em>: when a newer workflow run cancels an older one on the same commit (a {@code concurrency} group),
+     * the older suite's cancelled runs stay in the list beside the newer suite's results, and would read as red for
+     * ever. GitHub's own pull request page and required checks take the newest run of a name; a run's id grows with
+     * its creation, so the highest id is the newest. Input order is kept for the rest.
+     */
+    static List<JsonNode> newestOfEachCheck(List<JsonNode> checkRuns) {
+        Map<String, JsonNode> newest = new LinkedHashMap<>();
+        for (JsonNode run : checkRuns) {
+            String check = run.path("app").path("id").asText("") + "/" + run.path("name").asText("");
+            newest.merge(check, run, (kept, other) -> other.path("id").asLong() > kept.path("id").asLong() ? other : kept);
+        }
+        return List.copyOf(newest.values());
     }
 
     static Checks statusVerdict(String state) {

@@ -163,6 +163,45 @@ class GitHubCheckReductionTest {
         }
     }
 
+    private ObjectNode completed(String name, String conclusion, long id, long appId) {
+        ObjectNode run = completed(name, conclusion).put("id", id);
+        run.putObject("app").put("id", appId);
+        return run;
+    }
+
+    @Test
+    void aSupersededRunOfTheSameCheckIsNotCounted() {
+        // filter=latest is per check suite: a workflow run cancelled by a newer one on the same commit keeps its
+        // cancelled runs beside the newer suite's passing runs (stukans/monorepo#1912, 2026-12-11).
+        CheckSummary summary = GitHubCheckReduction.reduce(statuses(),
+                List.of(completed("TEST-build", "success", 900200, 15368),
+                        completed("TEST-build", "cancelled", 900100, 15368),
+                        completed("TEST-lint", "cancelled", 900101, 15368),
+                        completed("TEST-lint", "success", 900201, 15368)));
+        assertEquals(Checks.PASSED, summary.state());
+        assertEquals(2, summary.done());
+        assertEquals(2, summary.total());
+        assertTrue(summary.failed().isEmpty());
+    }
+
+    @Test
+    void theNewestRunOfACheckDecidesEvenWhenItFails() {
+        CheckSummary summary = GitHubCheckReduction.reduce(statuses(),
+                List.of(completed("TEST-build", "success", 900100, 15368),
+                        completed("TEST-build", "failure", 900200, 15368)));
+        assertEquals(Checks.FAILED, summary.state());
+        assertEquals(1, summary.total());
+    }
+
+    @Test
+    void theSameNameFromAnotherAppIsAnotherCheck() {
+        CheckSummary summary = GitHubCheckReduction.reduce(statuses(),
+                List.of(completed("TEST-build", "success", 900200, 15368),
+                        completed("TEST-build", "failure", 900100, 77)));
+        assertEquals(Checks.FAILED, summary.state());
+        assertEquals(2, summary.total());
+    }
+
     @Test
     void annotationsAreAskedForFailedRunsOnly() {
         List<String> asked = new ArrayList<>();
