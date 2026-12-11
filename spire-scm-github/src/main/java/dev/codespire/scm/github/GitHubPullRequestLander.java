@@ -10,6 +10,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -22,8 +23,9 @@ import java.util.regex.Pattern;
  *
  * <ul>
  *   <li>{@link #read}: {@code GET /pulls/{n}}, then the head's {@code statuses[]} and every page of
- *   its check runs, reduced by {@link GitHubCheckReduction} (A4). Annotations are read for failed
- *   check runs only.</li>
+ *   its check runs, without those a newer run of the same check cancelled ({@link SupersededCancellations}, which
+ *   reads the head's workflow runs only when a run was cancelled), reduced by {@link GitHubCheckReduction} (A4).
+ *   Annotations are read for failed check runs only.</li>
  *   <li>{@link #merge}: {@code PUT /pulls/{n}/merge} with {@code sha} and {@code merge_method}. A 4xx
  *   is definite; a 5xx and an I/O failure, an unreadable response included, are uncertain (A5).</li>
  *   <li>{@link #deleteBranch}: reads the ref and sends the {@code DELETE} only when it read the
@@ -153,8 +155,32 @@ public final class GitHubPullRequestLander implements PullRequestLander {
                 break;
             }
         }
-        CheckSummary reduced = GitHubCheckReduction.reduce(statuses, runs, run -> annotations(repo, run));
+        Map<Long, Long> workflows = SupersededCancellations.anyCancelled(runs) ? workflowsOf(repo, headSha) : Map.of();
+        CheckSummary reduced = GitHubCheckReduction.reduce(statuses, SupersededCancellations.drop(runs, workflows),
+                run -> annotations(repo, run));
         return complete && pagesComplete ? reduced : incomplete(reduced);
+    }
+
+    /**
+     * The workflow of each Actions check suite on the head: {@code GET /actions/runs?head_sha=}, one page. A refused or
+     * missing read (no {@code actions: read}) knows no workflow, so no Actions run is dropped as superseded and a
+     * cancelled one stays red, as before; a suite past the first page is the same.
+     */
+    private Map<Long, Long> workflowsOf(RepoRef repo, String headSha) {
+        JsonNode rows;
+        try {
+            rows = client.getIdentityJson(repoPath(repo) + "/actions/runs?head_sha=" + headSha + "&per_page=" + PAGE_SIZE)
+                    .path("workflow_runs");
+        } catch (GitHubApiException refused) {
+            return Map.of();
+        }
+        Map<Long, Long> workflows = new HashMap<>();
+        for (JsonNode row : rows) {
+            if (row.path("check_suite_id").isIntegralNumber() && row.path("workflow_id").isIntegralNumber()) {
+                workflows.put(row.path("check_suite_id").asLong(), row.path("workflow_id").asLong());
+            }
+        }
+        return workflows;
     }
 
     /** History that could not be read in full is never PASSED, nor FAILED: no fix can complete it. */

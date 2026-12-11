@@ -3509,7 +3509,9 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   runs started on that commit and the newer one cancelled the older (a `concurrency` group). `filter=latest` is the
   newest run per check suite, so the older suite's ten cancelled runs stayed beside the newer suite's ten passing ones,
   and `GitHubCheckReduction` counted all twenty: the head read red on every read, and the revival of #532 could never
-  fire. The reduction now drops a run only when it was cancelled and a newer run (higher id) of the same app and name
-  exists. Any other older run still counts: an Actions run is named after its job alone, so two workflows with a
-  `build` job share a name, and a failure in either keeps the head red. This serves the review wait and the land path.
-  Upgrading: no migration.
+  fire. The land reader now drops a run only when it was cancelled and a newer run (higher id) of the same check
+  exists (`SupersededCancellations`). For GitHub Actions a check is one workflow's job name: a run is named after its
+  job alone, so the workflow comes from the head's workflow runs (`GET /actions/runs?head_sha=`, read only when a run
+  was cancelled), and two workflows with a `build` job stay two checks. Any other older run, a failure included, still
+  counts. Without `actions: read` the workflow read is refused and nothing is dropped, as before. This serves the
+  review wait and the land path. Upgrading: no migration; give the reviewer's GitHub token `actions: read`.

@@ -158,6 +158,58 @@ class GitHubPullRequestLanderTest {
         api.verify(0, getRequestedFor(urlPathMatching(REPO + "/check-runs/900501/annotations.*")));
     }
 
+    /** A cancelled workflow run's job beside the newer workflow run's passing job (stukans/monorepo#1912). */
+    private void supersededRun() {
+        pull(openPull());
+        statuses("[]");
+        ArrayNode page = rows();
+        addActionsRun(page, 900510, "TEST-build", "cancelled", 900300);
+        addActionsRun(page, 900520, "TEST-build", "success", 900301);
+        runs(1, page);
+    }
+
+    private void addActionsRun(ArrayNode rows, long id, String name, String conclusion, long suite) {
+        addRun(rows, id, name, conclusion);
+        ObjectNode run = (ObjectNode) rows.get(rows.size() - 1);
+        run.putObject("app").put("id", 15368).put("slug", "github-actions");
+        run.putObject("check_suite").put("id", suite);
+    }
+
+    private String workflowRunsPath() {
+        return REPO + "/actions/runs?head_sha=" + head + "&per_page=100";
+    }
+
+    @Test
+    void aCancelledRunReplacedInItsWorkflowIsNotCounted() {
+        supersededRun();
+        api.stubFor(get(urlEqualTo(workflowRunsPath())).willReturn(okJson("{\"total_count\":2,\"workflow_runs\":["
+                + "{\"id\":900600,\"workflow_id\":900400,\"check_suite_id\":900300},"
+                + "{\"id\":900601,\"workflow_id\":900400,\"check_suite_id\":900301}]}")));
+        LandState state = lander.read(repo, 42);
+        assertEquals(Checks.PASSED, state.checks().state());
+        assertEquals(1, state.checks().total());
+    }
+
+    @Test
+    void aRefusedWorkflowReadKeepsACancelledRunRed() {
+        supersededRun();
+        api.stubFor(get(urlEqualTo(workflowRunsPath())).willReturn(aResponse().withStatus(403)));
+        LandState state = lander.read(repo, 42);
+        assertEquals(Checks.NOT_CODE, state.checks().state());
+        assertEquals(2, state.checks().total());
+    }
+
+    @Test
+    void noCancelledRunReadsNoWorkflows() {
+        pull(openPull());
+        statuses("[]");
+        ArrayNode page = rows();
+        addRun(page, 900501, "TEST-pass", "success");
+        runs(1, page);
+        assertEquals(Checks.PASSED, lander.read(repo, 42).checks().state());
+        api.verify(0, getRequestedFor(urlPathMatching(REPO + "/actions/runs.*")));
+    }
+
     @Test
     void aFailureOnTheSecondCheckRunPageFails() {
         pull(openPull());
