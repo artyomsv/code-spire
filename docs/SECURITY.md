@@ -446,6 +446,12 @@ request is reviewed only under these rules, each enforced in code:
   the authors who counted, or `ContextLinksSkipped` with those who did not and why; no comment text is stored or
   sent. Residual: a person with push access who quotes a fork author's link in a comment vouches for it; and the
   permission read is current, so someone who loses push access later still counted for a review already gathered.
+- **Who may decline a finding (round-aware re-review, slice 3).** Only a person with push access who is not the bot,
+  measured as for a thread reply (`ReplyTrust`); nobody while the bot's stable id is unknown. The pull request's
+  author counts, so an agent that posts as the operator's account can close its own findings (accepted by the
+  operator); the approval body names every declined finding and the timeline keeps who declined it, by stable id. A
+  BLOCKER can never be declined: the worker keeps its `acknowledged` open and the aggregate refuses it. The model's
+  `DECISION` line counts only for such a person, and is never posted.
 - **Init never runs the fork's code.** Init is JGit in the publisher image, not a git binary: it makes a fresh
   clone with a config of its own, no submodules, and fetches a pull ref
   Code Spire chose against an allowlist. The agent diffs the head against the target branch's copy and reads the rules
