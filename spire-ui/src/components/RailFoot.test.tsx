@@ -23,6 +23,6 @@ describe('RailFoot', () => {
 
   it('does not claim a connection the session probe never got', () => {
     const { container } = render(<RailFoot me={null} />);
-    expect(container.textContent).toBe('Not connected');
+    expect(container.textContent).toBe('Session check failed at load');
   });
 });

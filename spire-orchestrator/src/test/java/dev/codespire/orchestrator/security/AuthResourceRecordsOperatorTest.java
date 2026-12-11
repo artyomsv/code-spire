@@ -28,6 +28,48 @@ class AuthResourceRecordsOperatorTest {
 
     private static final String SUBJECT = "TEST-SUBJECT-0001";
 
+    private static final String VERSION = "0.0.0-TEST";
+
+    @Test
+    void aViewerReadsTheConfiguredVersion() {
+        assertEquals(VERSION, versionFor(true, withRole(OperatorRoles.VIEWER)));
+    }
+
+    @Test
+    void anAdminAloneReadsTheConfiguredVersion() {
+        assertEquals(VERSION, versionFor(true, withRole(OperatorRoles.ADMIN)));
+    }
+
+    @Test
+    void aTokenWithOnlyAnotherRoleReadsNoVersion() {
+        assertEquals("", versionFor(true, withRole("TEST-other-app-role")));
+    }
+
+    @Test
+    void anAnonymousCallerReadsNoVersionWhileAuthenticationIsOn() {
+        assertEquals("", versionFor(true, QuarkusSecurityIdentity.builder().setAnonymous(true).build()));
+    }
+
+    /** Dev and test run with authentication off, and there the rail must still name the build. */
+    @Test
+    void anAnonymousCallerReadsTheVersionWhileAuthenticationIsOff() {
+        assertEquals(VERSION, versionFor(false, QuarkusSecurityIdentity.builder().setAnonymous(true).build()));
+    }
+
+    private static String versionFor(boolean authEnabled, SecurityIdentity identity) {
+        AuthResource resource = resource(new RecordingDirectory(), identity);
+        resource.authEnabled = authEnabled;
+        resource.version = VERSION;
+        return resource.me().version();
+    }
+
+    private static SecurityIdentity withRole(String role) {
+        return QuarkusSecurityIdentity.builder()
+                .setPrincipal(jwt(Map.of(Claims.sub.name(), SUBJECT), "TEST-version-reader"))
+                .addRole(role)
+                .build();
+    }
+
     @Test
     void recordsTheNameAndAnEmptyUsernameWhenTheLoginIsAnEmail() {
         RecordingDirectory directory = new RecordingDirectory();

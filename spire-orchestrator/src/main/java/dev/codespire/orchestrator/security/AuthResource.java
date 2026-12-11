@@ -52,9 +52,9 @@ public class AuthResource {
      * @param user the signed-in operator, or empty
      * @param roles the operator's spire roles, or empty
      * @param subject the caller's own OIDC subject, or empty
-     * @param version the deployed version, shown in the rail; empty unless the caller holds an
-     *     operator role, so an outsider (or a token with only other realm roles) cannot learn which
-     *     release to probe
+     * @param version the deployed version, shown in the rail; with authentication on, empty unless
+     *     the caller holds an operator role, so an outsider (or a token with only other realm roles)
+     *     cannot learn which release to probe
      */
     public record Me(boolean authEnabled, boolean authenticated, String user, List<String> roles,
                      String subject, String version) {
@@ -116,10 +116,17 @@ public class AuthResource {
         }
     }
 
-    /** The same read boundary as the dashboard: a viewer or an admin, not merely a valid token. */
+    /**
+     * The dashboard's read boundary. With authentication on, a viewer or an admin, not merely a valid
+     * token. With it off (dev and test only, {@link OperatorAuthorization}), everyone reads the
+     * dashboard, so everyone reads the version too.
+     */
     private boolean isOperator() {
+        if (!authEnabled) {
+            return true;
+        }
         return !identity.isAnonymous()
-                && (identity.hasRole("spire-viewer") || identity.hasRole("spire-admin"));
+                && (identity.hasRole(OperatorRoles.VIEWER) || identity.hasRole(OperatorRoles.ADMIN));
     }
 
     /** Only this application's own roles; an operator's other realm roles are not our business. */
@@ -156,7 +163,7 @@ public class AuthResource {
 
     @GET
     @Path("/auth/login")
-    @RolesAllowed({"spire-viewer", "spire-admin"})
+    @RolesAllowed({OperatorRoles.VIEWER, OperatorRoles.ADMIN})
     public Response login(@QueryParam("chain") String chain) {
         return Response.seeOther(URI.create("1".equals(chain) ? CHAINED_NEXT : "/")).build();
     }
@@ -183,7 +190,7 @@ public class AuthResource {
      */
     @GET
     @Path("/auth/callback")
-    @RolesAllowed({"spire-viewer", "spire-admin"})
+    @RolesAllowed({OperatorRoles.VIEWER, OperatorRoles.ADMIN})
     public Response staleCallback() {
         return Response.seeOther(URI.create("/")).build();
     }

@@ -154,6 +154,8 @@
   }
   .rail .spacer { flex: 1; }
   .rail .foot { font-size: 11px; color: var(--text-3); padding: 0 8px; line-height: 1.45; }
+  /* A version can be one long unbroken build id; wrap it inside the rail rather than over the page. */
+  .rail .foot .mono { overflow-wrap: anywhere; }
 
   /* Review-mode switch docked at the bottom of the sidebar. */
   .rail-mode {
