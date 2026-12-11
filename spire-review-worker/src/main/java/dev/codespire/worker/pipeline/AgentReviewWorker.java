@@ -9,6 +9,7 @@ import dev.codespire.contract.llm.ModelParams;
 import dev.codespire.contract.review.ContextItem;
 import dev.codespire.contract.review.ModelUsage;
 import dev.codespire.contract.review.ReviewResult;
+import dev.codespire.contract.review.ReviewRound;
 import dev.codespire.contract.scm.Diff;
 import dev.codespire.contract.scm.PullRequest;
 import dev.codespire.encryption.EncryptionService;
@@ -89,7 +90,8 @@ public class AgentReviewWorker {
     }
 
     /** What the call reads besides the command: the review input, the plan, and the model client. */
-    private record Material(ReviewPromptBuilder.ReviewInput input, AgentPlan plan, WorkerLlmProvider.LlmClient client) {
+    private record Material(ReviewPromptBuilder.ReviewInput input, AgentPlan plan, WorkerLlmProvider.LlmClient client,
+                            String roundText) {
     }
 
     static String agentKey(String agent, int run) {
@@ -215,16 +217,33 @@ public class AgentReviewWorker {
         if (!plan.plans(command.agent())) {
             return recorded(command, key, new Failure(NOT_PLANNED, null, false));
         }
-        ReviewPromptBuilder.ReviewInput input = new ReviewPromptBuilder.ReviewInput(pr, diff.files(), context,
+        ReviewDelta delta = AgentCallPrompt.forAgent(command, ReviewDelta.of(interHead(clients, command, diff),
+                command.reviewRound(), command.priorRun(), diff.files()), diff.files(), context);
+        ReviewPromptBuilder.ReviewInput input = new ReviewPromptBuilder.ReviewInput(pr, delta.patches(), context,
                 AgentCallPrompt.exclusions(command));
-        return call(command, key, new Material(input, plan, llm.forCommand(command)));
+        return call(command, key, new Material(input, plan, llm.forCommand(command), delta.roundText()));
+    }
+
+    /**
+     * The change since the last reviewed head, limited to the pull request's files (round-aware re-review, slice 2).
+     * Read only from round 2; each agent reads its own, so a fault on one gives that agent the whole change.
+     */
+    private static InterHeadDiff interHead(WorkerScmClients.Clients clients, GenerateAgentReview command, Diff diff) {
+        if (command.reviewRound() == null || command.reviewRound().mode() == ReviewRound.Mode.FULL
+                || command.priorRun() == null) {
+            return new InterHeadDiff.NotBounded();
+        }
+        InterHeadDiff fetched = InterHeadDiff.fetch(clients.diff(),
+                new ReconcileSteps.ReviewAt(command.repo(), command.prId(), command.commit()),
+                command.priorRun().headCommit());
+        return InterHeadDiff.withinPullRequest(fetched, diff, command.commit());
     }
 
     /** The paid call, then the tag, the caps and the notes; the answer is stored, and its announcement returned. */
     private AgentReviewGenerated call(GenerateAgentReview command, String key, Material material) {
         WorkerLlmProvider.LlmClient client = material.client();
         ReviewPromptBuilder.Built built = AgentCallPrompt.of(command,
-                new AgentCallPrompt.Basis(material.input(), material.plan(), client.limits()));
+                new AgentCallPrompt.Basis(material.input(), material.plan(), client.limits(), material.roundText()));
         // Only a separate agent marks its shared prefix: an Economy call never writes a cache it would not read.
         ModelParams params = command.agent() == null ? client.params() : client.params().withCacheSharedPrefix(true);
         Completion completion = PaidCalls.complete(promptLog.tap("review:" + label(command.agent()), client.provider()),

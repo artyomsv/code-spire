@@ -22,8 +22,36 @@ final class AgentCallPrompt {
     private AgentCallPrompt() {
     }
 
-    /** What the prompt is built from: the review input, the recomputed plan and the model's input limits. */
-    record Basis(ReviewPromptBuilder.ReviewInput input, AgentPlan plan, DiffBudget.Limits limits) {
+    /**
+     * What the prompt is built from: the review input, the recomputed plan, the model's input limits and the round's
+     * locked text (round-aware re-review, slice 2; empty for none).
+     */
+    record Basis(ReviewPromptBuilder.ReviewInput input, AgentPlan plan, DiffBudget.Limits limits, String roundText) {
+
+        /** Without a round text: today's prompt. */
+        Basis(ReviewPromptBuilder.ReviewInput input, AgentPlan plan, DiffBudget.Limits limits) {
+            this(input, plan, limits, "");
+        }
+    }
+
+    /**
+     * The round's delta for one agent call (round-aware re-review, slice 2). A separate agent limited to some paths
+     * whose files did not change since the last reviewed head reads its whole slice, as today, rather than an empty
+     * diff: the merge's scope bound still keeps only new findings on the changed lines.
+     */
+    static ReviewDelta forAgent(GenerateAgentReview command, ReviewDelta delta, List<dev.codespire.contract.scm.FilePatch>
+            whole, List<ContextItem> context) {
+        if (command.agent() == null) {
+            return delta;
+        }
+        AgentReviewPrompt.Reviewer reviewer = reviewer(command.agent(), context);
+        RepoAgent agent = reviewer.repoAgent();
+        boolean limited = agent != null && !agent.paths().isEmpty();
+        if (!limited || !dev.codespire.llm.AgentDiffSlice.of(delta.patches(), agent).isEmpty()) {
+            return delta;
+        }
+        boolean majorBlocks = command.reviewRound() != null && command.reviewRound().majorBlocks();
+        return new ReviewDelta(whole, dev.codespire.contract.llm.RoundPrompts.text(null, majorBlocks));
     }
 
     /** On a re-review: the prior findings, placed by the reconcile's verdicts, which the agent must not report again. */
@@ -38,7 +66,8 @@ final class AgentCallPrompt {
 
     static ReviewPromptBuilder.Built of(GenerateAgentReview command, Basis basis) {
         ReviewPromptBuilder.Setup setup = new ReviewPromptBuilder.Setup(
-                ReviewPromptBuilder.review(command.reviewPrompt(), command.lensAdditions()), basis.limits());
+                ReviewPromptBuilder.review(command.reviewPrompt(), command.lensAdditions())
+                        .withRoundText(basis.roundText()), basis.limits());
         if (command.agent() == null) {
             return ReviewPromptBuilder.buildCombined(basis.input(), basis.plan(), setup);
         }

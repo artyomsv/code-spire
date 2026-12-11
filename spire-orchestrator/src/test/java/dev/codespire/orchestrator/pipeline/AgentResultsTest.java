@@ -137,6 +137,17 @@ class AgentResultsTest extends AgentResultsFixture {
         assertEquals(round, merges().getFirst().reviewRound());
     }
 
+    /** Round-aware re-review, slice 2: each agent call carries the round, so the worker reads the delta from round 2. */
+    @Test
+    void eachAgentCallCarriesTheReviewRound() {
+        round = new dev.codespire.contract.review.ReviewRound(2, 3);
+
+        results.planned(planned(List.of("security", "tests"), true));
+
+        assertEquals(3, sent.size());
+        assertTrue(sent.stream().allMatch(c -> round.equals(c.reviewRound())), sent.toString());
+    }
+
     /** Review of PR #502, M-1: no reason the orchestrator stores or sends carries text it does not know. */
     @Test
     void anUnknownReasonIsStoredAsItsCategory() {

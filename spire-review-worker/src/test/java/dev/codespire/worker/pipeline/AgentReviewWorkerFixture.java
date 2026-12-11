@@ -76,6 +76,8 @@ abstract class AgentReviewWorkerFixture {
     /** Thrown by the next emit, once: a worker that dies after storing its answer, before announcing it. */
     RuntimeException emitFailure;
     String diffText;
+    /** The compare from the prior head (round-aware re-review, slice 2); blank reads as the same head. */
+    String compareDiff;
     DiffBudget.Limits limits;
     List<ContextItem> context;
 
@@ -87,7 +89,8 @@ abstract class AgentReviewWorkerFixture {
         params = new ArrayList<>();
         answer = answerWith("BLOCKER", "security");
         callFailure = null;
-        diffText = ReviewWorkerInputLimitFixture.fileDiff("db/V1.sql", 3) + ReviewWorkerInputLimitFixture.fileDiff("src/A.java", 3);
+        compareDiff = "";
+        diffText =ReviewWorkerInputLimitFixture.fileDiff("db/V1.sql", 3) + ReviewWorkerInputLimitFixture.fileDiff("src/A.java", 3);
         limits = DiffBudget.Limits.UNKNOWN;
         context = List.of(agentItem("migrations", MIGRATIONS), agentItem("docs", DOCS));
         worker = new AgentReviewWorker();
@@ -193,7 +196,7 @@ abstract class AgentReviewWorkerFixture {
 
             @Override
             public String fetchCompareDiff(RepoRef repo, String base, String head) {
-                return "";
+                return compareDiff;
             }
         };
         return new WorkerScmClients() {
