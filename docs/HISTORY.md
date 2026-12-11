@@ -3472,8 +3472,16 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   and need the merge-base to succeed. A failed compare logs the exception's class, never its message. The severity
   sentence no longer says Major blocks: it says Minor no longer does, since the block level is the repository's.
 
+  The second review of PR #535 found four more. The compare cannot tell a target merge from the author undoing an
+  earlier change of the pull request, and an undo can break a caller nobody touched: a change since the last head that
+  is not all in the pull request's own diff now sends no delta, so that round reads the whole change (`DeltaPatches`; a
+  push that merges the target branch now reads the whole change too). A file renamed or deleted in both diffs is sent.
+  The severity sentence keeps the review prompt's own definitions (it had graded every unlikely input Minor). The target
+  head read is one try outside the host's circuit, and a retry logs the status, never the forge's message.
+
   Upgrading: V136 adds three columns, FALSE (or empty) for every existing row, so each open pull request's next round
-  reads the whole change once; so does the round after the first post of a new worker (no target head kept yet). No roll order: an older worker ignores `deltaFrom`, `reviewRound` and `complete`; a newer worker
+  reads the whole change once; a complete review posted by the new worker keeps its target head, so the round after it
+  can read the delta. No roll order: an older worker ignores `deltaFrom`, `reviewRound` and `complete`; a newer worker
   reading a `PriorRun` from an older orchestrator reads `complete` false and reads the whole change.
 
 - **The rail names spired and the deployed version** (PR #534, 2026-12-11). The rail wordmark and the browser tab read

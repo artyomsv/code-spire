@@ -21,19 +21,27 @@ final class ReviewBase {
 
     private static final Logger LOG = Logger.getLogger(ReviewBase.class);
 
+    /** The review and the pull request's target branch whose head is kept. */
+    record Target(String reviewId, RepoRef repo, String targetBranch) {
+
+        /** The review's target: its pull request's repository and target branch. */
+        static Target of(String reviewId, dev.codespire.contract.scm.PullRequest pr) {
+            return new Target(reviewId, pr.repo(), pr.targetBranch());
+        }
+    }
+
     private final CommentIdempotencyStore idempotency;
     private final DiffSource source;
     private final String reviewId;
     private final RepoRef repo;
     private final String targetBranch;
 
-    ReviewBase(CommentIdempotencyStore idempotency, DiffSource source, String reviewId, RepoRef repo,
-               String targetBranch) {
+    ReviewBase(CommentIdempotencyStore idempotency, DiffSource source, Target target) {
         this.idempotency = idempotency;
         this.source = source;
-        this.reviewId = reviewId;
-        this.repo = repo;
-        this.targetBranch = targetBranch;
+        this.reviewId = target.reviewId();
+        this.repo = target.repo();
+        this.targetBranch = target.targetBranch();
     }
 
     /** Stores the target branch head once for a posted {@code commit}. Never throws: a fault stores nothing. */

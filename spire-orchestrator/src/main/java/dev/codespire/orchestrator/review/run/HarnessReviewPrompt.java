@@ -51,9 +51,9 @@ public final class HarnessReviewPrompt {
 
     /**
      * Round-aware re-review, slice 2: from round 2 the agent reviews the pull request's hunks that changed since the last
-     * reviewed head (argument 6). A change merged in from the target branch is in the second diff and not in the first,
-     * in a file of its own or beside the pull request's own change in one file, so only the overlap is reviewed (review
-     * of PR #535). Argument 7 is the target ref quoted for the shell: a branch name may hold {@code &} or {@code ;}. The
+     * reviewed head (argument 6), and the files both diffs rename or delete. The prepare names that head only when the
+     * change since it is all the pull request's own; should the agent still see a change outside the first diff (a
+     * target merge, or the author undoing an earlier change), it reviews the whole pull request (review of PR #535). Argument 7 is the target ref quoted for the shell: a branch name may hold {@code &} or {@code ;}. The
      * checkout holds the whole history, and the prepare names the head only when the forge confirmed it is an ancestor;
      * the last sentence is the fallback should it still be missing.
      */
@@ -64,10 +64,11 @@ public final class HarnessReviewPrompt {
               base=$(git merge-base %7$s HEAD) && git diff "$base" HEAD
             What changed since %6$s, changes merged in from the target branch included, is:
               git diff %6$s HEAD
-            Review only the hunks of the first diff that overlap lines the second diff adds, changes or deletes. A change \
-            in the second diff that is not in the first came from the target branch: never report on it. Report new \
-            findings only on lines of the hunks you review; read the rest of each file and its callers to judge them. If \
-            %6$s is not in your checkout, or a command fails, review the whole pull request (the first diff) instead.
+            Review the hunks of the first diff that overlap lines the second diff adds, changes or deletes, and every \
+            file both diffs rename or delete. Report new findings only on lines of what you review; read the rest of each \
+            file and its callers to judge them. If the second diff changes anything the first does not (a target branch \
+            merge, or an earlier change of the pull request undone), if %6$s is not in your checkout, or if a command \
+            fails, review the whole pull request (the first diff) instead.
             """;
 
     /** {@link #PREAMBLE} with the delta lines in place of the whole change; every rule is shared, never copied. */

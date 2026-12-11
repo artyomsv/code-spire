@@ -65,7 +65,7 @@ class ReviewBaseTest {
     };
 
     private ReviewBase base() {
-        return new ReviewBase(store, forge, REVIEW_ID, REPO, "main");
+        return new ReviewBase(store, forge, new ReviewBase.Target(REVIEW_ID, REPO, "main"));
     }
 
     private static InterHeadDiff.Changed withPatches() {

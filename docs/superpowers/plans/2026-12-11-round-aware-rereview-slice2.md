@@ -86,9 +86,9 @@ pull request diff, locked reconcile text, agent command constructor, diff budget
 static final String DELTA = "This pull request was reviewed before, at commit %s. The diff below holds only the "
         + "parts of the pull request that changed since then. Report new findings only on lines this diff adds or "
         + "changes. Read the rest of each file, and the callers, to judge them.";
-public static final String SEVERITY = "From this round a Minor finding no longer blocks approval, so grade "
-        + "severity strictly: MAJOR is a bug or risk a user meets in ordinary use; a failure that needs an unlikely "
-        + "input is MINOR.";
+public static final String SEVERITY = "From this round a Minor finding no longer blocks approval. Grade each "
+        + "finding by the severity definitions above, as strictly as before: never raise a finding to MAJOR only so "
+        + "that it blocks, and never lower one below its definition.";
 public static final String AS_WRITTEN = "Judge each prior finding as it was written. When the failure scenario it "
         + "states no longer happens, it is resolved, even if other code nearby could still fail; a different failure "
         + "scenario is a new finding, never a reason for \"still-open\".";

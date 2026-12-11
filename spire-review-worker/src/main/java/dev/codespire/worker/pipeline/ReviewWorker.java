@@ -137,7 +137,7 @@ public class ReviewWorker {
             }
             // A supplier: the inter-head diff is fetched only after the claim, so a redelivery never refetches it.
             claimThenReview(command, () -> new ReviewMaterial(pr, diff, context, client, new ReviewBase(idempotency,
-                    diffSource, command.reviewId(), command.repo(), pr.targetBranch())
+                    diffSource, ReviewBase.Target.of(command.reviewId(), pr))
                     .limit(InterHeadDiff.forReviewWithin(diffSource, command, diff))), reconciliation);
         } catch (RuntimeException e) {
             Throwable cause = WorkerFailures.unwrap(e);
@@ -204,8 +204,9 @@ public class ReviewWorker {
         WorkerLlmProvider.LlmClient client = material.client();
         // Round-aware re-review, slice 2: from round 2 the model reads the change since the last reviewed head.
         ReviewPromptBuilder.Built built = ReviewDelta.of(material.interHead(), command.reviewRound(), command.priorRun(),
-                material.diff().files()).reviewPrompt(command, material.pr(), material.context(),
-                DecidedFindings.withReported(reconciliation.exclusions(), decided(command)), client.limits());
+                material.diff().files()).reviewPrompt(command, new ReviewPromptBuilder.ReviewInput(material.pr(),
+                material.diff().files(), material.context(),
+                DecidedFindings.withReported(reconciliation.exclusions(), decided(command))), client.limits());
         Completion completion = PaidCalls.complete(promptLog.tap("review", client.provider()), client.params(),
                 new PaidCalls.Call(built.prompt(), built.size()));
 
@@ -275,8 +276,7 @@ public class ReviewWorker {
                 return;
             }
             // The target head this review saw, so the next round knows whether the base moved back (PR #535).
-            new ReviewBase(idempotency, diffSource, command.reviewId(), command.repo(), pr.targetBranch())
-                    .remember(command.commit());
+            new ReviewBase(idempotency, diffSource, ReviewBase.Target.of(command.reviewId(), pr)).remember(command.commit());
             // Anchors are resolved against the diff — one more idempotent GET.
             Diff diff = diffSource.fetchDiff(command.repo(), command.prId(), command.commit());
             ReviewResult review = command.findings();

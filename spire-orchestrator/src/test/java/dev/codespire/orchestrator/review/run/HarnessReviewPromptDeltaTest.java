@@ -39,18 +39,20 @@ class HarnessReviewPromptDeltaTest {
                 + "  base=$(git merge-base 'refs/spire-base/TEST-main' HEAD) && git diff \"$base\" HEAD\n"), prompt);
         assertTrue(prompt.contains("included, is:\n  git diff " + PRIOR + " HEAD\n"), prompt);
         assertFalse(prompt.contains("The change under review is:\n"), prompt);
-        assertTrue(prompt.contains("If " + PRIOR + " is not in your checkout, or a command fails, review the whole"),
+        assertTrue(prompt.contains("if " + PRIOR + " is not in your checkout, or if a command fails, review the whole"),
                 prompt);
         assertTrue(prompt.contains("Read /inputs/context.md first"), "the rules after the diff lines are kept");
     }
 
-    /** Review of PR #535: a target change beside the pull request's own in one file is not reviewed. */
+    /** Review of PR #535: the overlap, renames and deletions are reviewed; any change outside the PR is the whole PR. */
     @Test
-    void aDeltaReviewsOnlyThePullRequestsHunks() {
+    void aDeltaReviewsThePullRequestsOwnChangeOrTheWholePullRequest() {
         String prompt = HarnessReviewPrompt.compose(REVIEW, target(PRIOR, false));
-        assertTrue(prompt.contains("Review only the hunks of the first diff that overlap lines the second diff adds, "
-                + "changes or deletes."), prompt);
-        assertTrue(prompt.contains("came from the target branch: never report on it."), prompt);
+        assertTrue(prompt.contains("Review the hunks of the first diff that overlap lines the second diff adds, "
+                + "changes or deletes, and every file both diffs rename or delete."), prompt);
+        assertTrue(prompt.contains("If the second diff changes anything the first does not (a target branch merge, "
+                + "or an earlier change of the pull request undone)"), prompt);
+        assertFalse(prompt.contains("never report on it"), prompt);
     }
 
     /** Review of PR #535: a target branch name is one shell word, whatever it holds. */

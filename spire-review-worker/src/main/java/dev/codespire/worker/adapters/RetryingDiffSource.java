@@ -140,7 +140,9 @@ public class RetryingDiffSource implements DiffSource {
 
     @Override
     public String fetchBranchHead(RepoRef repo, String branch) {
-        return withRetry("fetchBranchHead", () -> delegate.fetchBranchHead(repo, branch));
+        // An optional probe in the worker (the target head a review saw, ReviewBase): one try, outside the host's
+        // circuit, so its failures never open the circuit that the posting's own reads need (review of PR #535).
+        return delegate.fetchBranchHead(repo, branch);
     }
 
     @Override
@@ -193,8 +195,10 @@ public class RetryingDiffSource implements DiffSource {
     private void backOff(String operation, int attempt, RuntimeException cause) {
         long ceiling = BASE_DELAY_MS << (attempt - 1);
         long delay = 1 + jitter.nextLong(ceiling);
-        LOG.warnf("Retrying %s after a transient SCM failure (attempt %d/%d, waiting %dms): %s",
-                operation, attempt, MAX_ATTEMPTS, delay, cause.getMessage());
+        // The status only, never the message: a forge error message can quote its response body (review of PR #535).
+        LOG.warnf("Retrying %s after a transient SCM failure (attempt %d/%d, waiting %dms): %s HTTP %d",
+                operation, attempt, MAX_ATTEMPTS, delay, cause.getClass().getSimpleName(),
+                ((ScmApiException) cause).status());
         try {
             sleeper.sleep(delay);
         } catch (InterruptedException interrupted) {

@@ -9,7 +9,6 @@ import dev.codespire.contract.llm.ModelParams;
 import dev.codespire.contract.review.ContextItem;
 import dev.codespire.contract.review.ModelUsage;
 import dev.codespire.contract.review.ReviewResult;
-import dev.codespire.contract.review.ReviewRound;
 import dev.codespire.contract.scm.Diff;
 import dev.codespire.contract.scm.PullRequest;
 import dev.codespire.encryption.EncryptionService;
@@ -217,28 +216,11 @@ public class AgentReviewWorker {
         if (!plan.plans(command.agent())) {
             return recorded(command, key, new Failure(NOT_PLANNED, null, false));
         }
-        InterHeadDiff interHead = new ReviewBase(idempotency, clients.diff(), command.reviewId(), command.repo(),
-                pr.targetBranch()).limit(interHead(clients, command, diff));
-        ReviewDelta delta = AgentCallPrompt.forAgent(command, ReviewDelta.of(interHead,
-                command.reviewRound(), command.priorRun(), diff.files()), diff.files(), context);
+        ReviewDelta delta = AgentCallPrompt.forAgent(command,
+                new AgentDelta(idempotency, clients.diff()).of(command, pr, diff), diff.files(), context);
         ReviewPromptBuilder.ReviewInput input = new ReviewPromptBuilder.ReviewInput(pr, delta.patches(), context,
                 AgentCallPrompt.exclusions(command));
         return call(command, key, new Material(input, plan, llm.forCommand(command), delta.roundText()));
-    }
-
-    /**
-     * The change since the last reviewed head, limited to the pull request's files (round-aware re-review, slice 2).
-     * Read only from round 2; each agent reads its own, so a fault on one gives that agent the whole change.
-     */
-    private static InterHeadDiff interHead(WorkerScmClients.Clients clients, GenerateAgentReview command, Diff diff) {
-        if (command.reviewRound() == null || command.reviewRound().mode() == ReviewRound.Mode.FULL
-                || command.priorRun() == null) {
-            return new InterHeadDiff.NotBounded();
-        }
-        InterHeadDiff fetched = InterHeadDiff.fetch(clients.diff(),
-                new ReconcileSteps.ReviewAt(command.repo(), command.prId(), command.commit()),
-                command.priorRun().headCommit());
-        return InterHeadDiff.withinPullRequest(fetched, diff, command.commit());
     }
 
     /** The paid call, then the tag, the caps and the notes; the answer is stored, and its announcement returned. */
