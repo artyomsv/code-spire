@@ -6,7 +6,7 @@ import dev.codespire.contract.port.PullRequestLander.Checks;
 import dev.codespire.contract.port.PullRequestLander.FailedCheck;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -25,6 +25,7 @@ final class GitHubCheckReduction {
     static final int MAX_ANNOTATION = 300;
 
     private static final Set<String> PASSING_CONCLUSIONS = Set.of("success", "neutral", "skipped");
+    private static final String CANCELLED = "cancelled";
     private static final Set<String> RUNNING_STATUSES = Set.of("queued", "in_progress", "waiting", "requested", "pending");
 
     private GitHubCheckReduction() {}
@@ -50,7 +51,7 @@ final class GitHubCheckReduction {
                         cap(status.path("description").asText(""), MAX_TEXT), "", List.of()));
             }
         }
-        for (JsonNode run : newestOfEachCheck(checkRuns)) {
+        for (JsonNode run : withoutSupersededCancellations(checkRuns)) {
             Checks entry = runVerdict(run);
             total++;
             if (entry != Checks.PENDING) done++;
@@ -61,19 +62,28 @@ final class GitHubCheckReduction {
     }
 
     /**
-     * The newest run of each check, a check being one app's name. {@code filter=latest} is the newest run per check
+     * The runs without those a newer run of the same check cancelled. {@code filter=latest} is the newest run per check
      * <em>suite</em>: when a newer workflow run cancels an older one on the same commit (a {@code concurrency} group),
      * the older suite's cancelled runs stay in the list beside the newer suite's results, and would read as red for
-     * ever. GitHub's own pull request page and required checks take the newest run of a name; a run's id grows with
-     * its creation, so the highest id is the newest. Input order is kept for the rest.
+     * ever (stukans/monorepo#1912). A check here is one app's run name; a run's id grows with its creation.
+     *
+     * <p>Only a cancelled run is dropped. An Actions run is named after its job alone, so two workflows with a job of
+     * the same name are one "check" here: a failure in either must keep the head red, whichever ran last. A newest
+     * run that was cancelled is kept too: nothing replaced it. Input order is kept.
      */
-    static List<JsonNode> newestOfEachCheck(List<JsonNode> checkRuns) {
-        Map<String, JsonNode> newest = new LinkedHashMap<>();
-        for (JsonNode run : checkRuns) {
-            String check = run.path("app").path("id").asText("") + "/" + run.path("name").asText("");
-            newest.merge(check, run, (kept, other) -> other.path("id").asLong() > kept.path("id").asLong() ? other : kept);
-        }
-        return List.copyOf(newest.values());
+    static List<JsonNode> withoutSupersededCancellations(List<JsonNode> checkRuns) {
+        Map<String, Long> newestIds = new HashMap<>();
+        for (JsonNode run : checkRuns) newestIds.merge(checkOf(run), run.path("id").asLong(), Math::max);
+        return checkRuns.stream().filter(run -> !supersededCancellation(run, newestIds)).toList();
+    }
+
+    private static boolean supersededCancellation(JsonNode run, Map<String, Long> newestIds) {
+        return CANCELLED.equals(run.path("conclusion").asText(""))
+                && run.path("id").asLong() < newestIds.get(checkOf(run));
+    }
+
+    private static String checkOf(JsonNode run) {
+        return run.path("app").path("id").asText("") + "/" + run.path("name").asText("");
     }
 
     static Checks statusVerdict(String state) {

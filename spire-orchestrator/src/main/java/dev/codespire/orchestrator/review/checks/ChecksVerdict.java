@@ -9,7 +9,8 @@ import java.util.List;
 
 /**
  * What one read of a waiting head's checks says (review waits for CI). The read is the land path's
- * ({@code GitHubCheckReduction}): commit statuses plus check runs, every check counted.
+ * ({@code GitHubCheckReduction}): commit statuses plus check runs, every run counted except one a newer run of the same check
+ * cancelled.
  *
  * <ul>
  *   <li>{@link Kind#PENDING}: a check has not finished, or the pull request's head is no longer the waited one (the new

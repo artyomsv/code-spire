@@ -185,20 +185,30 @@ class GitHubCheckReductionTest {
     }
 
     @Test
-    void theNewestRunOfACheckDecidesEvenWhenItFails() {
+    void aFailureIsNotHiddenByANewerPassingRunOfTheSameName() {
+        // Two workflows with a job named "build": an Actions run carries the job name only, so they share a name.
+        CheckSummary summary = GitHubCheckReduction.reduce(statuses(),
+                List.of(completed("TEST-build", "failure", 900100, 15368),
+                        completed("TEST-build", "success", 900200, 15368)));
+        assertEquals(Checks.FAILED, summary.state());
+        assertEquals(2, summary.total());
+    }
+
+    @Test
+    void theNewestRunCancelledIsKept() {
         CheckSummary summary = GitHubCheckReduction.reduce(statuses(),
                 List.of(completed("TEST-build", "success", 900100, 15368),
-                        completed("TEST-build", "failure", 900200, 15368)));
-        assertEquals(Checks.FAILED, summary.state());
-        assertEquals(1, summary.total());
+                        completed("TEST-build", "cancelled", 900200, 15368)));
+        assertEquals(Checks.NOT_CODE, summary.state());
+        assertEquals(2, summary.total());
     }
 
     @Test
     void theSameNameFromAnotherAppIsAnotherCheck() {
         CheckSummary summary = GitHubCheckReduction.reduce(statuses(),
                 List.of(completed("TEST-build", "success", 900200, 15368),
-                        completed("TEST-build", "failure", 900100, 77)));
-        assertEquals(Checks.FAILED, summary.state());
+                        completed("TEST-build", "cancelled", 900100, 77)));
+        assertEquals(Checks.NOT_CODE, summary.state());
         assertEquals(2, summary.total());
     }
 
