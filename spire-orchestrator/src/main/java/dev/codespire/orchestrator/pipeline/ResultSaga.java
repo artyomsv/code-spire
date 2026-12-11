@@ -976,7 +976,8 @@ public class ResultSaga {
      */
     private void chargeGeneratedCalls(ReviewGenerated e) {
         ModelUsage reviewUsage = e.result().usage();
-        if (reviewUsage == null) {
+        if (reviewUsage == null && !ReviewResult.NO_CALL_SUMMARY.equals(e.result().summary())) {
+            // A no-call Re-run (round-aware re-review, slice 3) paid for nothing and is not a defect.
             // Guarded like the two sibling sites below, which is what this one was missing:
             // charge() dereferences the usage for the model name, so a usage-less result
             // NPE'd the WHOLE handler into cs.dlq — findings, verdicts and PostComments with

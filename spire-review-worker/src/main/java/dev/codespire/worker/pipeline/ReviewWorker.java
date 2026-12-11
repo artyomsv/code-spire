@@ -122,6 +122,9 @@ public class ReviewWorker {
                         command.reviewId(), command.commit());
                 return;
             }
+            if (NoChangeReview.emitted(command, results)) { // slice 3: a same-head Re-run with nothing open
+                return;
+            }
             Diff diff = diffSource.fetchDiff(command.repo(), command.prId(), command.commit());
             List<ContextItem> context = contextReader.load(command.contextRef(), command.agents().maxRepoAgents());
             WorkerLlmProvider.LlmClient client = llm.forCommand(command);

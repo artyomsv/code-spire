@@ -38,6 +38,13 @@ public record ReviewResult(List<Finding> findings, String summary, ModelUsage us
     /** The name of the diff in {@link #clippedInputs}. */
     public static final String DIFF_INPUT = "diff";
 
+    /**
+     * The summary of a Re-run that made no model call: the head was reviewed completely before and no finding is open
+     * (round-aware re-review, slice 3). Its usage is null, and nothing is charged.
+     */
+    public static final String NO_CALL_SUMMARY =
+            "Nothing changed since the last review and no finding is open, so the model was not called.";
+
     /** The name of the repository rules in {@link #clippedInputs}. */
     public static final String RULES_INPUT = "rules";
 
