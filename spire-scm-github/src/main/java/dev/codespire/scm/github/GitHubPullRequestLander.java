@@ -10,6 +10,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -22,8 +23,10 @@ import java.util.regex.Pattern;
  *
  * <ul>
  *   <li>{@link #read}: {@code GET /pulls/{n}}, then the head's {@code statuses[]} and every page of
- *   its check runs, reduced by {@link GitHubCheckReduction} (A4). Annotations are read for failed
- *   check runs only.</li>
+ *   its check runs, without a cancelled run that a newer run of the same check replaced
+ *   ({@link SupersededCancellations}, which reads the head's workflow runs only when a run was cancelled), reduced
+ *   by {@link GitHubCheckReduction} (A4).
+ *   Annotations are read for failed check runs only.</li>
  *   <li>{@link #merge}: {@code PUT /pulls/{n}/merge} with {@code sha} and {@code merge_method}. A 4xx
  *   is definite; a 5xx and an I/O failure, an unreadable response included, are uncertain (A5).</li>
  *   <li>{@link #deleteBranch}: reads the ref and sends the {@code DELETE} only when it read the
@@ -153,8 +156,40 @@ public final class GitHubPullRequestLander implements PullRequestLander {
                 break;
             }
         }
-        CheckSummary reduced = GitHubCheckReduction.reduce(statuses, runs, run -> annotations(repo, run));
+        Map<Long, Long> workflows = SupersededCancellations.anyCancelled(runs) ? workflowsOf(repo, headSha) : Map.of();
+        CheckSummary reduced = GitHubCheckReduction.reduce(statuses, SupersededCancellations.drop(runs, workflows),
+                run -> annotations(repo, run));
         return complete && pagesComplete ? reduced : incomplete(reduced);
+    }
+
+    /**
+     * The workflow of each Actions check suite on the head: {@code GET /actions/runs?head_sha=}, one page. A lasting
+     * refusal (no {@code actions: read}) knows no workflow, so no Actions run is dropped and a cancelled one stays red,
+     * as before; a suite past the first page is the same. Any other failure fails the read.
+     */
+    private Map<Long, Long> workflowsOf(RepoRef repo, String headSha) {
+        JsonNode rows;
+        try {
+            String path = repoPath(repo) + "/actions/runs?head_sha=" + headSha + "&per_page=" + PAGE_SIZE;
+            rows = client.getIdentityJson(path).path("workflow_runs");
+        } catch (GitHubApiException failure) {
+            // Only a lasting refusal reads as no workflow; a fault or a rate limit fails the whole read, which the
+            // caller retries, rather than turning a green head red for one bad answer.
+            if (lastingRefusal(failure)) return Map.of();
+            throw failure;
+        }
+        Map<Long, Long> workflows = new HashMap<>();
+        for (JsonNode row : rows) {
+            if (row.path("check_suite_id").isIntegralNumber() && row.path("workflow_id").isIntegralNumber()) {
+                workflows.put(row.path("check_suite_id").asLong(), row.path("workflow_id").asLong());
+            }
+        }
+        return workflows;
+    }
+
+    /** No {@code actions: read} (403 that is not a rate limit) or no Actions on the repository (404). */
+    private static boolean lastingRefusal(GitHubApiException failure) {
+        return failure.status() == 404 || (failure.status() == 403 && !failure.isRateLimited());
     }
 
     /** History that could not be read in full is never PASSED, nor FAILED: no fix can complete it. */

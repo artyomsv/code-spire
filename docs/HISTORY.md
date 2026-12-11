@@ -3503,3 +3503,16 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   orchestrator writes "**Round N.** Reviewed the changes since `abc1234`." ahead of the summary at any blocking level,
   with the raised-level sentence after it when that applies, and without the number when the round cannot be read.
   Upgrading: no migration and no roll order; an older orchestrator ignores `deltaFrom`.
+
+- **A cancelled run that a newer run of the same check replaced no longer reads red (2026-12-11, PR #537).** On
+  spired.dev, stukans/monorepo#1912 stayed skipped on `af8bbec` although every check was green on GitHub. Two workflow
+  runs started on that commit and the newer one cancelled the older (a `concurrency` group). `filter=latest` is the
+  newest run per check suite, so the older suite's ten cancelled runs stayed beside the newer suite's ten passing ones,
+  and `GitHubCheckReduction` counted all twenty: the head read red on every read, and the revival of #532 could never
+  fire. The land reader now drops a run only when it was cancelled and a newer run (higher id) of the same check
+  exists (`SupersededCancellations`). For GitHub Actions a check is one workflow's job name: a run is named after its
+  job alone, so the workflow comes from the head's workflow runs (`GET /actions/runs?head_sha=`, read only when a run
+  was cancelled), and two workflows with a `build` job stay two checks. Any other older run, a failure included, still
+  counts. Without `actions: read` the workflow read is refused and no Actions run is dropped, as before; another app's
+  runs are still matched by app id and name. A fault or a rate limit on that read fails the whole check read, which is
+  read again, rather than reading a green head red. This serves the review wait and the land path. Upgrading: no migration; give the reviewer's GitHub token `actions: read`.
