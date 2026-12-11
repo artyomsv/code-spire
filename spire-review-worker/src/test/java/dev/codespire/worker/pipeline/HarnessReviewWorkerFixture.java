@@ -66,6 +66,8 @@ final class HarnessReviewWorkerFixture {
     /** The pull request's own diff, read at finish to limit the delta (round-aware re-review, slice 1). */
     String pullRequestDiff = TOUCHES_A3;
     RuntimeException pullRequestDiffFailure;
+    /** What the forge says of the prior head's ancestry: unknown unless a test says (round-aware re-review, slice 2). */
+    java.util.Optional<Boolean> ancestry = java.util.Optional.empty();
     /** What the forge says of a thread reply's author: push access unless a test says otherwise (6b). */
     dev.codespire.contract.scm.RepositoryPermission.State replyAuthor =
             dev.codespire.contract.scm.RepositoryPermission.State.CAN_PUSH;
@@ -107,6 +109,11 @@ final class HarnessReviewWorkerFixture {
 
         FakeDiff(String host) {
             this.host = host;
+        }
+
+        @Override
+        public java.util.Optional<Boolean> isAncestor(RepoRef repo, String ancestor, String headCommit) {
+            return ancestry;
         }
 
         @Override

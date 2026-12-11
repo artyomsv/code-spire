@@ -140,8 +140,9 @@ public class HarnessReviewWorker {
         new HarnessScope(idempotency, scm).remember(command);
         new HarnessRules(idempotency).remember(command, HarnessRuleInputs.rules(context),
                 ReviewPromptBuilder.inputNotes(context));
+        // Round-aware re-review, slice 2: not persisted; a redelivered prepare may differ, and the first launch wins.
         results.emit(new HarnessReviewPrepared(command.reviewId(), command.prId(), command.commit(),
-                command.round(), command.kind(), inputs));
+                command.round(), command.kind(), inputs).withDeltaFrom(HarnessScope.deltaFrom(clients.diff(), command)));
     }
 
     /** The pull request's closed findings, for {@code decided-findings.md}; none on a first review. */
