@@ -500,7 +500,7 @@ public class ReviewProjection {
         String findingsJson = encryption.encryptString(toFindingsJson(result.findings()), reviewId);
         update("""
                 UPDATE review_status SET findings_count = ?, findings_json = ?, degraded = ?, stage = ?,
-                       updated_at = now()
+                       outcome_complete = ?, updated_at = now()
                 WHERE review_id = ?
                 """, ps -> {
             ps.setInt(1, result.findings().size());
@@ -509,9 +509,19 @@ public class ReviewProjection {
             // it, or the attention row it drives becomes permanent.
             ps.setBoolean(3, result.degraded());
             ps.setInt(4, stage);
-            ps.setString(5, reviewId);
+            ps.setBoolean(5, readWholeChange(result));
+            ps.setString(6, reviewId);
         });
         broadcast(reviewId);
+    }
+
+    /**
+     * Whether a review read the whole change (round-aware re-review, slice 2): not degraded, and no changed file left out
+     * of or cut from its diff. Only then may the next round read just the change since this head.
+     */
+    static boolean readWholeChange(ReviewResult result) {
+        return !result.degraded() && result.omittedFiles().isEmpty()
+                && !result.clippedInputs().contains(ReviewResult.DIFF_INPUT);
     }
 
     /**
@@ -534,7 +544,8 @@ public class ReviewProjection {
     public void recordPosted(String reviewId, String commit, String summaryCommentId) {
         update("""
                 UPDATE review_status SET last_posted_commit = ?, last_summary_comment_id = ?,
-                       posted_findings_json = COALESCE(open_findings_json, findings_json), updated_at = now()
+                       posted_findings_json = COALESCE(open_findings_json, findings_json),
+                       posted_complete = outcome_complete, updated_at = now()
                  WHERE review_id = ? AND commit_sha = ?
                 """, ps -> {
             ps.setString(1, commit);
@@ -581,8 +592,8 @@ public class ReviewProjection {
     public Optional<PriorRun> priorRunFor(String reviewId) {
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement(
-                     "SELECT last_posted_commit, last_summary_comment_id, posted_findings_json, reconciliation_json "
-                             + "FROM review_status WHERE review_id = ?")) {
+                     "SELECT last_posted_commit, last_summary_comment_id, posted_findings_json, reconciliation_json, "
+                             + "posted_complete FROM review_status WHERE review_id = ?")) {
             ps.setString(1, reviewId);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next() || rs.getString("last_posted_commit") == null) {
@@ -601,7 +612,8 @@ public class ReviewProjection {
                         rs.getString("last_posted_commit"), rs.getString("last_summary_comment_id"), findings)
                         .withDecided(DeclinedFindings.of(
                                 parseReconciliationEntries(rs.getString("reconciliation_json"), reviewId), findings,
-                                reviewId)));
+                                reviewId))
+                        .withComplete(rs.getBoolean("posted_complete")));
             }
         } catch (SQLException e) {
             LOG.warnf(e, "priorRunFor read failed for %s", reviewId);
