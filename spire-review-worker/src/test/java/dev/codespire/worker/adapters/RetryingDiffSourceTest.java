@@ -280,7 +280,7 @@ class RetryingDiffSourceTest {
         @Override
         public String fetchBranchHead(RepoRef repo, String branch) {
             assertEquals(REPO, repo);
-            assertEquals("TEST-resume", branch);
+            assertEquals("TEST-main", branch);
             return guard(() -> "a".repeat(40));
         }
 

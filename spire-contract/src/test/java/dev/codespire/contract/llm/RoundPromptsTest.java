@@ -31,7 +31,7 @@ class RoundPromptsTest {
     @Test
     void theDeltaComesBeforeTheSeverity() {
         String text = RoundPrompts.text("abcdef1", true);
-        assertTrue(text.indexOf("reviewed before") < text.indexOf("grade severity"), text);
+        assertTrue(text.indexOf("reviewed before") < text.indexOf("Grade each finding"), text);
         assertTrue(text.contains("\n\n" + RoundPrompts.SEVERITY), text);
     }
 
