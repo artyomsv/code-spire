@@ -17,7 +17,9 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** From round 2 the API review call reads the change since the last reviewed head (round-aware re-review, slice 2). */
@@ -83,6 +85,21 @@ class ReviewWorkerDeltaTest extends ReviewWorkerInputLimitFixture {
         assertFalse(prompt.user().contains("TEST b1 reviewed in round 1"), prompt.user());
         assertTrue(prompt.system().contains("reviewed before, at commit " + PRIOR + "."), prompt.system());
         assertFalse(prompt.system().contains(RoundPrompts.SEVERITY), prompt.system());
+    }
+
+    /** Review of PR #536: the emitted result names the head the round read from, so the round line can say it. */
+    @Test
+    void theEmittedReviewNamesTheHeadItReadTheDeltaFrom() {
+        worker.generateReview(followUp(COMPLETE).withReviewRound(new ReviewRound(2, 3)));
+
+        assertEquals(PRIOR, lastReviewGenerated().result().deltaFrom());
+    }
+
+    @Test
+    void aFullReadNamesNoHead() {
+        worker.generateReview(followUp(COMPLETE));
+
+        assertNull(lastReviewGenerated().result().deltaFrom());
     }
 
     @Test

@@ -188,9 +188,8 @@ public class ReviewWorker {
     }
 
     /**
-     * The review call: prompt (with the prior-run exclusion list, if any) -> LLM -> parse ->
-     * drop still-open anchor collisions -> persist-then-emit. Split out of generateReview to
-     * keep that method within the method-length budget.
+     * The review call: prompt (with the prior-run exclusion list, if any) -> LLM -> parse -> drop still-open anchor
+     * collisions -> persist-then-emit. Split out of generateReview for the method-length budget.
      */
     private void runReviewCall(GenerateReview command, ReviewMaterial material,
                                ReconcileCall.Reconciliation reconciliation) {
