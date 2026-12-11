@@ -23,7 +23,8 @@ public final class EventTypes {
             DomainEvent.ReviewCancelled.class,
             DomainEvent.ThreadOpened.class,
             DomainEvent.FollowUpRecorded.class,
-            DomainEvent.ConversationFindingRaised.class
+            DomainEvent.ConversationFindingRaised.class,
+            DomainEvent.FindingDeclined.class
     ).collect(Collectors.toUnmodifiableMap(Class::getSimpleName, Function.identity()));
 
     private EventTypes() {

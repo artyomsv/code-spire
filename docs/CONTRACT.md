@@ -480,6 +480,7 @@ Every event (integration or domain) is wrapped:
 | `ThreadOpened` | a conversational thread was started |
 | `FollowUpRecorded` | a follow-up answer was posted in a thread |
 | `ConversationFindingRaised` | a human ran `/finding` in a thread; anchor + severity only — no `message` (may quote source, stays out of the replayable log, DATA-MODEL §5) |
+| `FindingDeclined` | a person with push access declined the finding of a thread (source `RECONCILE`, `REPLY` or `THREAD_RESOLVED`); threadRef, path, line, severity, source, actorId (stable id), reviewRound — no message, no reason, no handle; never for a BLOCKER, once per thread (round-aware re-review slice 3) |
 
 ## 5. Command catalog
 
@@ -519,6 +520,7 @@ Every event (integration or domain) is wrapped:
 | `OpenThread{threadRef,parentCommentId}` | → `ThreadOpened` |
 | `RecordFollowUp{threadRef,commentId}` | → `FollowUpRecorded` |
 | `RaiseConversationFinding{threadRef,path,line,severity,message,triggeringCommentId}` | `triggeringCommentId ∉ raisedFindingComments` → `ConversationFindingRaised` (redelivered comment id → no-op) |
+| `RecordFindingDeclined{threadRef,path,line,severity,source,actorId,reviewRound}` | severity ≠ BLOCKER, a thread, and the thread not yet declined → `FindingDeclined` (otherwise no-op) |
 
 Sagas translate integration result events → the next Action command *and* the matching Record command
 (e.g. on `CommentsPosted` → `RecordCommentsPosted`; on `PullRequestClosed` → `CancelReview`; on
@@ -557,6 +559,7 @@ raisedFindingComments: Set<commentId>  // idempotency for /finding, same shape a
 | `CANCELLED` | `ReviveReview{c,r,reason}` | **ended by `ReviewCancelled{reason}`, `c == currentCommit` and `r == round`** (a stop, a close, a newer commit or round → no-op) | `ReviewRequested{c,"checks-passed"}` | REVIEWING, round r+1, cancel reason cleared |
 | any | `OpenThread` / `RecordFollowUp` | — | `ThreadOpened` / `FollowUpRecorded` | threads updated |
 | any | `RaiseConversationFinding{threadRef,path,line,severity,message,triggeringCommentId}` | `triggeringCommentId ∉ raisedFindingComments` | `ConversationFindingRaised` (redelivered comment id → `[]`, idempotent no-op) | +raisedFindingComments |
+| any | `RecordFindingDeclined{threadRef,path,line,severity,source,actorId,reviewRound}` | threadRef set, severity ≠ BLOCKER, `threads[threadRef].status ≠ DECLINED` | `FindingDeclined` (else `[]`) | threads[threadRef] = `DECLINED` (a later `FollowUpRecorded` keeps it) |
 
 **Invariants**
 - One active run per PR; a newer commit supersedes an in-flight run (latest-commit-wins).

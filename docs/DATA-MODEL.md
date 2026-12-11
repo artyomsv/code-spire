@@ -430,7 +430,10 @@ ADR-027, **V36**): `id` BIGSERIAL PK, `review_id` TEXT, `round` INT, `commit_sha
 `start_line` INT, `end_line` INT, `severity` TEXT, `category` TEXT (nullable), `origin` TEXT
 (`review` | `conversation`), `message` TEXT (**Tink-encrypted**, AAD = `review_id` — may quote
 source), `suggestion` TEXT (**encrypted**, nullable), `thread_ref` TEXT (nullable), `verdict` TEXT
-(nullable), `verdict_at` TIMESTAMPTZ, `suppressed_by` BIGINT (nullable), `created_at`.
+(nullable), `verdict_at` TIMESTAMPTZ, `suppressed_by` BIGINT (nullable), `created_at`; **V137**: `declined_source`
+TEXT and `declined_by` TEXT (nullable; set with `verdict = ACKNOWLEDGED` when a person declined the finding —
+`RECONCILE`, `REPLY` or `THREAD_RESOLVED` — and who, the forge's stable user id, never a handle or an email;
+round-aware re-review slice 3).
 
 Four of those columns carry decisions rather than data, and this file is where they are recorded.
 **`round`** is in the row because `review_status` overwrites per round, and a corpus with the same

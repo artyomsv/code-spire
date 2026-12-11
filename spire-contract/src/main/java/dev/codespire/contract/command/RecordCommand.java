@@ -1,5 +1,6 @@
 package dev.codespire.contract.command;
 
+import dev.codespire.contract.review.Decline;
 import dev.codespire.contract.review.Severity;
 import dev.codespire.contract.scm.ThreadRef;
 
@@ -64,5 +65,13 @@ public sealed interface RecordCommand {
      */
     record RaiseConversationFinding(ThreadRef threadRef, String path, int line, Severity severity,
                                     String message, String triggeringCommentId) implements RecordCommand {
+    }
+
+    /**
+     * A person with push access declined the finding of {@code threadRef} (round-aware re-review, slice 3).
+     * Coordinates and ids only: the reason stays in the forge thread. {@code reviewRound} is the round it was seen in.
+     */
+    record RecordFindingDeclined(ThreadRef threadRef, String path, int line, Severity severity,
+                                 Decline.Source source, String actorId, int reviewRound) implements RecordCommand {
     }
 }

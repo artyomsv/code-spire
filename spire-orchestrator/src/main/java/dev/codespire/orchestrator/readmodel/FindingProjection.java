@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.readmodel;
 
+import dev.codespire.contract.event.DomainEvent.FindingDeclined;
 import dev.codespire.contract.event.IntegrationEvent.CommentsPosted.PostedInline;
 import dev.codespire.contract.review.Finding;
 import dev.codespire.contract.review.FindingVerdict;
@@ -85,6 +86,12 @@ public class FindingProjection {
      * <p>Suppressed findings are unreachable here for free: the suppression filter runs before
      * posting, so their {@code thread_ref} stays NULL and {@code WHERE thread_ref = ?} never matches.
      */
+    private static final String MARK_DECLINED = """
+                UPDATE review_finding
+                   SET verdict = ?, verdict_at = now(), verdict_round = ?, declined_source = ?, declined_by = ?
+                 WHERE review_id = ? AND thread_ref = ?
+                """;
+
     private static final String FIND_BY_THREAD = """
                 SELECT id, round, path, start_line, end_line, severity, verdict, origin
                   FROM review_finding
@@ -352,6 +359,25 @@ public class FindingProjection {
             LOG.warnf(e, "Could not record verdicts for %s — dismissal rates will under-count", reviewId);
         }
     }
+    /**
+     * Marks the finding of a declined thread (round-aware re-review, slice 3): ACKNOWLEDGED, with how and who (a stable
+     * id) and the round it was declined in. Every row of the thread, so the corpus never counts it as open. Best-effort
+     * like the other writes: the open set the verdict reads lives in {@code review_status}.
+     */
+    public void recordDeclined(String reviewId, FindingDeclined declined) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(MARK_DECLINED)) {
+            ps.setString(1, FindingVerdict.Status.ACKNOWLEDGED.name());
+            ps.setInt(2, declined.reviewRound());
+            ps.setString(3, declined.source().name());
+            ps.setString(4, declined.actorId());
+            ps.setString(5, reviewId);
+            ps.setString(6, declined.threadRef().value());
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            LOG.warnf(e, "Could not mark a declined finding of %s — the corpus will count it as open", reviewId);
+        }
+    }
+
     /** A finding a human filed with {@code /finding}. Carries no message by design (DATA-MODEL §5). */
     public void recordConversationFinding(String reviewId, int round, ConversationFinding finding) {
         if (round <= 0) {
