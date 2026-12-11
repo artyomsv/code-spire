@@ -54,13 +54,13 @@ class ReviewDeltaTest {
 
     @Test
     void roundTwoReadsTheDeltaWithoutSeverity() {
-        assertEquals(new ReviewDelta(DELTA, RoundPrompts.text(PRIOR, false)),
+        assertEquals(new ReviewDelta(DELTA, RoundPrompts.text(PRIOR, false), PRIOR),
                 ReviewDelta.of(cut(), ROUND2, COMPLETE, WHOLE));
     }
 
     @Test
     void roundThreeReadsTheDeltaWithSeverity() {
-        assertEquals(new ReviewDelta(DELTA, RoundPrompts.text(PRIOR, true)),
+        assertEquals(new ReviewDelta(DELTA, RoundPrompts.text(PRIOR, true), PRIOR),
                 ReviewDelta.of(cut(), ROUND3, COMPLETE, WHOLE));
     }
 

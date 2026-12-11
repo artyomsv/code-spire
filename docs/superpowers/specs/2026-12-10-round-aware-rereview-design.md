@@ -453,6 +453,10 @@ No question is open.
   on Bitbucket.
 - **Harness agent-entry runs** keep the merge-base command (no caller since 3b stopped).
 - **A path-limited repository agent** whose files did not change since the last head reads its whole slice.
+- **The "Reviewed the changes since…" line** was left out of slice 2 and found missing by its live test (spire-test
+  #119): the result now names the head it read from (`ReviewResult.deltaFrom`, set by the worker on each path) and the
+  orchestrator writes it into the round line, at any blocking level. A round that read the whole change writes no such
+  line; the "could not be compared" line is not built.
 - **The "as written" reconcile sentence** is locked (the RECONCILE suffix and harness rule 6), not in the editable
   persona, so a repository's own reconcile text keeps it.
 

@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.pipeline;
 
 import dev.codespire.contract.command.ActionCommand;
+import dev.codespire.contract.event.IntegrationEvent.ReviewGenerated;
 import dev.codespire.contract.review.ReviewVerdict;
 import dev.codespire.orchestrator.repository.BlockApprovalAt;
 import org.junit.jupiter.api.Test;
@@ -22,9 +23,52 @@ class ResultSagaRoundLevelTest {
 
     private final ResultSagaVerdictFixture fx = new ResultSagaVerdictFixture();
 
+    /** The head a delta round read from (round-aware re-review, slice 2, spec §7). */
+    private static final String PRIOR = "be8c7b471609f9320fb0e738aa108721a04e9298";
+
     private ActionCommand.PostComments post() {
-        fx.saga().on(generated());
+        return post(generated());
+    }
+
+    private ActionCommand.PostComments post(ReviewGenerated generated) {
+        fx.saga().on(generated);
         return assertInstanceOf(ActionCommand.PostComments.class, fx.emitted.getLast());
+    }
+
+    private static ReviewGenerated readTheDelta() {
+        ReviewGenerated whole = generated();
+        return new ReviewGenerated(whole.reviewId(), whole.prId(), whole.commit(), whole.result().withDeltaFrom(PRIOR));
+    }
+
+    /** Live test on spire-test #119: a round that read the delta says so, at any blocking level. */
+    @Test
+    void aDeltaRoundSaysWhatItRead() {
+        fx.posted = OptionalInt.of(1);
+
+        assertTrue(post(readTheDelta()).findings().summary().startsWith(
+                "**Round 2.** Reviewed the changes since `be8c7b4`.
+
+"), fx.emitted.toString());
+    }
+
+    @Test
+    void aRaisedRoundSaysWhatItReadBeforeTheLevel() {
+        minorRepository(2);
+
+        assertTrue(post(readTheDelta()).findings().summary().startsWith("**Round 3.** Reviewed the changes since "
+                + "`be8c7b4`. From round 3 only findings at Major and above block this pull request; 1 open finding "
+                + "below Major does not.
+
+"), fx.emitted.toString());
+    }
+
+    /** The round cannot be read: the line still says what was read, without a number. */
+    @Test
+    void aDeltaWithAnUnreadableRoundStillSaysWhatItRead() {
+        assertTrue(post(readTheDelta()).findings().summary().startsWith(
+                "Reviewed the changes since `be8c7b4`.
+
+s"), fx.emitted.toString());
     }
 
     private void minorRepository(int postedBefore) {

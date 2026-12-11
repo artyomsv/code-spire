@@ -195,17 +195,18 @@ public class ReviewWorker {
     private void runReviewCall(GenerateReview command, ReviewMaterial material,
                                ReconcileCall.Reconciliation reconciliation) {
         WorkerLlmProvider.LlmClient client = material.client();
-        ReviewPromptBuilder.Built built = ReviewDelta.of(material.interHead(), command.reviewRound(), command.priorRun(),
-                material.diff().files()).reviewPrompt(command, new ReviewPromptBuilder.ReviewInput(material.pr(),
+        ReviewDelta delta = ReviewDelta.of(material.interHead(), command.reviewRound(), command.priorRun(),
+                material.diff().files());
+        ReviewPromptBuilder.Built built = delta.reviewPrompt(command, new ReviewPromptBuilder.ReviewInput(material.pr(),
                 material.diff().files(), material.context(), reconciliation.exclusions()), client.limits());
         Completion completion = PaidCalls.complete(promptLog.tap("review", client.provider()), client.params(),
                 new PaidCalls.Call(built.prompt(), built.size()));
 
         ReconcileCall.ReconcileOutcome reconcile = reconciliation.outcome();
         ReviewResult parsed = ReviewClipping.apply(FindingsParser.parse(completion), built, reconcile);
-        ReviewResult result = NewFindingScope.bound(reconcile == null ? parsed
+        ReviewResult result = delta.named(NewFindingScope.bound(reconcile == null ? parsed
                 : ReconcileSteps.dropAnchorCollisions(parsed, reconcile.verdicts()), material.interHead(),
-                command.reviewRound());
+                command.reviewRound()));
 
         // Persist-then-emit (finding M2): marking first makes the paid call unrepeatable; the serialized (bounded)
         // result keeps redelivery re-emittable when a crash lands between the mark and the emit.

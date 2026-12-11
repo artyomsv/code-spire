@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 /**
  * {@code failedAgents} on a nested wire type that {@code ContractSchemaSnapshotTest} does not reach: every wither must
@@ -33,6 +34,41 @@ class ReviewResultTest {
         assertEquals(FAILED, result.withClippedInputs(List.of("context")).failedAgents());
         assertEquals(FAILED, result.withSummary("TEST other").failedAgents());
         assertEquals(FAILED, result.withFindings(List.of()).failedAgents());
+    }
+
+    /**
+     * {@code deltaFrom} is nested too: a wither that drops it posts a round that read only the delta without saying so
+     * (round-aware re-review; two withers dropped it when it was added).
+     */
+    @Test
+    void everyWitherKeepsDeltaFrom() {
+        String head = "be8c7b471609f9320fb0e738aa108721a04e9298";
+        ReviewResult result = new ReviewResult(List.of(), "TEST summary", null).withDeltaFrom(head);
+
+        assertEquals(head, result.deltaFrom());
+        assertEquals(head, result.withFailedAgents(FAILED).deltaFrom());
+        assertEquals(head, result.withUnprovenDropped(List.of(), 1).deltaFrom());
+        assertEquals(head, result.withVerifyDropped(1).deltaFrom());
+        assertEquals(head, result.withInputNotes(List.of("TEST input note")).deltaFrom());
+        assertEquals(head, result.withRuleNotes(List.of("TEST rule note")).deltaFrom());
+        assertEquals(head, result.withTruncated(true).deltaFrom());
+        assertEquals(head, result.withOmittedFiles(List.of("src/TEST-A.java")).deltaFrom());
+        assertEquals(head, result.withClippedInputs(List.of("context")).deltaFrom());
+        assertEquals(head, result.withSummary("TEST other").deltaFrom());
+        assertEquals(head, result.withFindings(List.of()).deltaFrom());
+    }
+
+    @Test
+    void deltaFromRoundTripsAndAnOldResultHasNone() throws Exception {
+        String head = "be8c7b471609f9320fb0e738aa108721a04e9298";
+        ReviewResult back = mapper.readValue(mapper.writeValueAsString(
+                new ReviewResult(List.of(), "TEST summary", null).withDeltaFrom(head)), ReviewResult.class);
+        ReviewResult legacy = mapper.readValue("""
+                {"findings":[],"summary":"TEST summary","usage":null,"truncated":false,"degraded":false}""",
+                ReviewResult.class);
+
+        assertEquals(head, back.deltaFrom());
+        assertNull(legacy.deltaFrom());
     }
 
     @Test
