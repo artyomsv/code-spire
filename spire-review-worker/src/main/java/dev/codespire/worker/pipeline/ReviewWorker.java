@@ -201,10 +201,14 @@ public class ReviewWorker {
     private void runReviewCall(GenerateReview command, ReviewMaterial material,
                                ReconcileCall.Reconciliation reconciliation) {
         WorkerLlmProvider.LlmClient client = material.client();
+        // Round-aware re-review, slice 2: from round 2 the model reads the change since the last reviewed head.
+        ReviewDelta delta = ReviewDelta.of(material.interHead(), command.reviewRound(), command.priorRun(),
+                material.diff().files());
         ReviewPromptBuilder.Built built = ReviewPromptBuilder.buildWithAdditions(new ReviewPromptBuilder.ReviewInput(
-                        material.pr(), material.diff().files(), material.context(),
+                        material.pr(), delta.patches(), material.context(),
                         DecidedFindings.withReported(reconciliation.exclusions(), decided(command))),
-                ReviewPromptBuilder.review(command.reviewPrompt(), command.lensAdditions()), client.limits());
+                ReviewPromptBuilder.review(command.reviewPrompt(), command.lensAdditions())
+                        .withRoundText(delta.roundText()), client.limits());
         Completion completion = PaidCalls.complete(promptLog.tap("review", client.provider()), client.params(),
                 new PaidCalls.Call(built.prompt(), built.size()));
 

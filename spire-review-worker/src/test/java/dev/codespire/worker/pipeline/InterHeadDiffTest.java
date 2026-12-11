@@ -136,8 +136,35 @@ class InterHeadDiffTest {
                  one
                 +two
                 """);
-        assertEquals(new InterHeadDiff.Changed(PRIOR, java.util.Map.of()),
+        assertEquals(new InterHeadDiff.Changed(PRIOR, java.util.Map.of(), java.util.List.of(), true),
                 InterHeadDiff.withinPullRequest(changed, new Diff(HEAD, other, false), HEAD), "this head's diff is used");
+    }
+
+    /** Slice 2: the compare's patches ride along, but only a delta cut to the pull request's files may be sent. */
+    @Test
+    void fetchCarriesThePatchesUncutUntilLimitedToThePullRequest() {
+        InterHeadDiff.Changed changed = assertInstanceOf(InterHeadDiff.Changed.class,
+                InterHeadDiff.fetch(comparing(() -> COMPARE), AT, PRIOR));
+        assertEquals(java.util.List.of("src/A.java"), changed.patches().stream().map(p -> p.newPath()).toList());
+        assertEquals(false, changed.cut());
+    }
+
+    @Test
+    void withinKeepsOnlyThePullRequestsFiles() {
+        InterHeadDiff fetched = InterHeadDiff.fetch(comparing(() -> COMPARE + """
+                diff --git a/src/B.java b/src/B.java
+                --- a/src/B.java
+                +++ b/src/B.java
+                @@ -1,1 +1,2 @@
+                 one
+                +two
+                """), AT, PRIOR);
+        java.util.List<dev.codespire.contract.scm.FilePatch> pullRequest = dev.codespire.diff.UnifiedDiffParser.parse(
+                COMPARE);
+        InterHeadDiff.Changed cut = assertInstanceOf(InterHeadDiff.Changed.class,
+                InterHeadDiff.withinPullRequest(fetched, new Diff(HEAD, pullRequest, false), HEAD));
+        assertEquals(true, cut.cut());
+        assertEquals(java.util.List.of("src/A.java"), cut.patches().stream().map(p -> p.newPath()).toList());
     }
 
     /** Review of PR #531: a pull request diff that parses to no file (a forge's error page) is unknown, not empty. */

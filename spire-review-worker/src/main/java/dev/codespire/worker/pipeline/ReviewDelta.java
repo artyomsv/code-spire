@@ -1,0 +1,42 @@
+package dev.codespire.worker.pipeline;
+
+import dev.codespire.contract.llm.RoundPrompts;
+import dev.codespire.contract.review.PriorRun;
+import dev.codespire.contract.review.ReviewRound;
+import dev.codespire.contract.scm.FilePatch;
+
+import java.util.List;
+
+/**
+ * What a review call reads in its round (round-aware re-review, slice 2, spec §4): from round 2 the change since the
+ * last reviewed head, cut to the pull request's files, with a paragraph that says so; else the whole change. From the
+ * repository's round threshold the round text also holds the severity sentence. The delta is read only when the last
+ * posted review read the whole change ({@link PriorRun#complete()}): otherwise files that review never saw would never
+ * be read. The scope bound (slice 1) still decides which findings are kept.
+ *
+ * @param patches   the diff the model reads
+ * @param roundText the locked text for the end of the system message; empty for none
+ */
+record ReviewDelta(List<FilePatch> patches, String roundText) {
+
+    ReviewDelta {
+        patches = List.copyOf(patches);
+    }
+
+    /**
+     * @param diff  the inter-head diff, limited to the pull request's files when its diff was usable
+     * @param round the review's round; null (an orchestrator from before rounds) reads the whole change, as today
+     * @param prior the last posted run; null on a first review
+     * @param whole the pull request's whole diff
+     */
+    static ReviewDelta of(InterHeadDiff diff, ReviewRound round, PriorRun prior, List<FilePatch> whole) {
+        if (round == null || round.mode() == ReviewRound.Mode.FULL) {
+            return new ReviewDelta(whole, "");
+        }
+        if (prior != null && prior.complete() && diff instanceof InterHeadDiff.Changed changed && changed.cut()
+                && !changed.patches().isEmpty() && RoundPrompts.isCommitId(changed.priorHead())) {
+            return new ReviewDelta(changed.patches(), RoundPrompts.text(changed.priorHead(), round.majorBlocks()));
+        }
+        return new ReviewDelta(whole, RoundPrompts.text(null, round.majorBlocks()));
+    }
+}

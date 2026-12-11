@@ -33,12 +33,33 @@ sealed interface InterHeadDiff {
     record Unreachable(String priorHead) implements InterHeadDiff {
     }
 
-    /** The new-side lines changed since the prior head, per new path; {@link DeltaLines#WHOLE_FILE} = all. */
-    record Changed(String priorHead, Map<String, Set<Integer>> newLines) implements InterHeadDiff {
+    /**
+     * The new-side lines changed since the prior head, per new path; {@link DeltaLines#WHOLE_FILE} = all.
+     * {@code patches} are the compare's file patches the model may read from round 2 (round-aware re-review, slice 2),
+     * and {@code cut} says they were limited to the pull request's own files: only a cut delta is ever sent, so files
+     * that came in by merging the target branch never reach the model.
+     */
+    record Changed(String priorHead, Map<String, Set<Integer>> newLines, List<FilePatch> patches, boolean cut)
+            implements InterHeadDiff {
 
-        /** The same prior head, with only the lines the pull request's own diff also changes. */
+        Changed {
+            patches = patches == null ? List.of() : List.copyOf(patches);
+        }
+
+        /** The changed lines alone, with no patches to send. */
+        Changed(String priorHead, Map<String, Set<Integer>> newLines) {
+            this(priorHead, newLines, List.of(), false);
+        }
+
+        /**
+         * The same prior head, with only the lines the pull request's own diff also changes, and only the patches of
+         * the files it changes (a deleted file has no line a finding could sit on, so it is left out).
+         */
         Changed within(Map<String, Set<Integer>> pullRequestLines) {
-            return new Changed(priorHead, DeltaLines.intersect(newLines, pullRequestLines));
+            List<FilePatch> own = patches.stream()
+                    .filter(p -> p.newPath() != null && pullRequestLines.containsKey(p.newPath()))
+                    .toList();
+            return new Changed(priorHead, DeltaLines.intersect(newLines, pullRequestLines), own, true);
         }
     }
 
@@ -107,7 +128,7 @@ sealed interface InterHeadDiff {
             LOG.infof("compare %s..%s has a hunk shorter than its header: not bounding", priorHead, at.commit());
             return new Unreachable(priorHead);
         }
-        return new Changed(priorHead, DeltaLines.changedNewLines(patches));
+        return new Changed(priorHead, DeltaLines.changedNewLines(patches), patches, false);
     }
 
     /**

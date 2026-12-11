@@ -1,0 +1,110 @@
+package dev.codespire.worker.pipeline;
+
+import dev.codespire.contract.llm.Completion;
+import dev.codespire.contract.llm.ModelParams;
+import dev.codespire.contract.llm.Prompt;
+import dev.codespire.contract.llm.RoundPrompts;
+import dev.codespire.contract.port.LlmProvider;
+import dev.codespire.contract.review.ModelUsage;
+import dev.codespire.contract.review.PriorRun;
+import dev.codespire.contract.review.ReviewRound;
+import dev.codespire.llm.DiffBudget;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** From round 2 the API review call reads the change since the last reviewed head (round-aware re-review, slice 2). */
+class ReviewWorkerDeltaTest extends ReviewWorkerInputLimitFixture {
+
+    private static final String PRIOR = "aaa1111111111111111111111111111111111111";
+    private static final PriorRun COMPLETE = new PriorRun(PRIOR, null, List.of()).withComplete(true);
+
+    private final List<Prompt> prompts = new ArrayList<>();
+
+    @BeforeEach
+    void captureThePrompt() {
+        worker.llm = llm(new LlmProvider() {
+            @Override
+            public String id() {
+                return "test-llm";
+            }
+
+            @Override
+            public CompletionStage<Completion> complete(Prompt prompt, ModelParams params) {
+                prompts.add(prompt);
+                return CompletableFuture.completedFuture(
+                        new Completion("{\"summary\":\"TEST\",\"findings\":[]}", ModelUsage.of("m", 1, 1)));
+            }
+        }, DiffBudget.Limits.UNKNOWN);
+        diffText = """
+                diff --git a/src/A.java b/src/A.java
+                --- a/src/A.java
+                +++ b/src/A.java
+                @@ -1,1 +1,2 @@
+                 TEST a0
+                +TEST a1 changed since the prior head
+                diff --git a/src/B.java b/src/B.java
+                --- a/src/B.java
+                +++ b/src/B.java
+                @@ -1,1 +1,2 @@
+                 TEST b0
+                +TEST b1 reviewed in round 1
+                """;
+        compareDiff = """
+                diff --git a/src/A.java b/src/A.java
+                --- a/src/A.java
+                +++ b/src/A.java
+                @@ -1,1 +1,2 @@
+                 TEST a0
+                +TEST a1 changed since the prior head
+                """;
+    }
+
+    private Prompt onlyPrompt() {
+        assertTrue(prompts.size() == 1, "one review call, got " + prompts.size());
+        return prompts.getFirst();
+    }
+
+    @Test
+    void roundTwoReadsOnlyTheChangeSinceThePriorHead() {
+        worker.generateReview(followUp(COMPLETE).withReviewRound(new ReviewRound(2, 3)));
+
+        Prompt prompt = onlyPrompt();
+        assertTrue(prompt.user().contains("TEST a1 changed since the prior head"), prompt.user());
+        assertFalse(prompt.user().contains("TEST b1 reviewed in round 1"), prompt.user());
+        assertTrue(prompt.system().contains("reviewed before, at commit " + PRIOR + "."), prompt.system());
+        assertFalse(prompt.system().contains(RoundPrompts.SEVERITY), prompt.system());
+    }
+
+    @Test
+    void roundThreeAddsTheSeveritySentence() {
+        worker.generateReview(followUp(COMPLETE).withReviewRound(new ReviewRound(3, 3)));
+
+        assertTrue(onlyPrompt().system().endsWith(RoundPrompts.SEVERITY), onlyPrompt().system());
+    }
+
+    @Test
+    void noRoundReadsTheWholeChangeAsToday() {
+        worker.generateReview(followUp(COMPLETE));
+
+        Prompt prompt = onlyPrompt();
+        assertTrue(prompt.user().contains("TEST b1 reviewed in round 1"), prompt.user());
+        assertFalse(prompt.system().contains("reviewed before"), prompt.system());
+    }
+
+    @Test
+    void aPriorReviewNotKnownCompleteReadsTheWholeChange() {
+        worker.generateReview(followUp(new PriorRun(PRIOR, null, List.of())).withReviewRound(new ReviewRound(2, 3)));
+
+        Prompt prompt = onlyPrompt();
+        assertTrue(prompt.user().contains("TEST b1 reviewed in round 1"), prompt.user());
+        assertFalse(prompt.system().contains("reviewed before"), prompt.system());
+    }
+}
