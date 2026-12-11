@@ -429,6 +429,11 @@ public class ResultSaga {
                             CallRefs.followUpSlot(e.threadRef().value(), e.triggeringCommentId()),
                             ChargeKind.FOLLOWUP), e.usage());
                 }
+                if (e.decision() != null) {
+                    // A reply withdrew the finding (slice 3): recorded now, no verdict is posted until the next round.
+                    declines().record(e.reviewId(), new DeclineRecorder.Seen(e.threadRef().value(), e.decision(),
+                            DeclineRecorder.WITHDRAWN_NOTE), runs.roundOrUnknown(e.reviewId()));
+                }
                 projection.touch(e.reviewId());
             }
             case FollowUpPosted e -> {
@@ -604,7 +609,11 @@ public class ResultSaga {
      * before this runs, because spend is a fact about a call that already happened rather than a step
      * in the run's progress.
      */
-    private boolean onReviewGenerated(ReviewGenerated e) { // true when its PostComments was sent
+    private boolean onReviewGenerated(ReviewGenerated generated) { // true when its PostComments was sent
+        // Round-aware re-review, slice 3: a verdict on a thread declined since this review started is dropped first.
+        ReviewGenerated e = new ReviewGenerated(generated.reviewId(), generated.prId(), generated.commit(),
+                generated.result(), declines().withoutDeclined(generated.reviewId(), generated.verdicts()),
+                generated.reconcileUsage());
         projection.appendEvent(e.reviewId(), "result", "ReviewGenerated",
                 e.result().findings().size() + " findings");
         int round = runs.roundOrUnknown(e.reviewId());
@@ -623,6 +632,7 @@ public class ResultSaga {
         // findings (recordPosted's COALESCE keeps first-review posted_findings_json unchanged).
         projection.recordOpenFindings(e.reviewId(), visible, e.verdicts(),
                 prior.map(PriorRun::findings).orElse(List.of()));
+        declines().recordVerdicts(e.reviewId(), e.verdicts(), round);
         projection.setNote(e.reviewId(), noteFor(visible));
         lifecycle.handle(e.reviewId(), new RecordCommand.RecordReviewOutcome(
                 e.commit(), visible.findings().size(),
@@ -644,7 +654,14 @@ public class ResultSaga {
                 settings.posted(e, filtered.result()), cred, e.verdicts(), priorSummaryRef, filtered.suppressedCount())
                 .withVerdict(decision.assessment(), decision.verdict(), decision.mayApprove())
                 .withRunToken(runToken)
-                .withVerdictLabels(settings.verdictLabels(e, decision)));
+                .withVerdictLabels(settings.verdictLabels(e, decision))
+                // The approval says what it rests on: the pull request's declined findings (slice 3, spec §7).
+                .withDeclined(projection.priorRunFor(e.reviewId()).map(PriorRun::decided).orElse(List.of())));
+    }
+
+    /** Records declined findings (round-aware re-review, slice 3). */
+    private DeclineRecorder declines() {
+        return new DeclineRecorder(new DeclineRecorder.Sinks(lifecycle, findings, projection));
     }
 
     /**

@@ -67,6 +67,8 @@ class ResultSagaVerdictFixture {
     String checksReadFailure;
     /** The run being posted; a hold names run 1. */
     int round = FIRST_RUN;
+    /** The prior run the projection reports (round-aware re-review, slice 3: its declined findings). */
+    PriorRun prior = new PriorRun(COMMIT, "sum-prior-1", List.of());
 
     static ReviewGenerated generated() {
         return new ReviewGenerated(REVIEW_ID, 412L, COMMIT, new ReviewResult(List.of(), "s", ModelUsage.of(null, 0, 0)));
@@ -134,7 +136,7 @@ class ResultSagaVerdictFixture {
 
             @Override
             public Optional<PriorRun> priorRunFor(String reviewId) {
-                return Optional.of(new PriorRun(COMMIT, "sum-prior-1", List.of()));
+                return Optional.of(prior);
             }
 
             @Override

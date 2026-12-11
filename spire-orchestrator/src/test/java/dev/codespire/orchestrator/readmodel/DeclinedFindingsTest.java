@@ -24,9 +24,20 @@ class DeclinedFindingsTest {
 
     @Test
     void aDeclineIsCarriedWithItsNote() {
-        assertEquals(List.of(new DecidedFinding("src/A.java", 4, Severity.MAJOR, "TEST-src/A.java:4",
-                        FindingVerdict.Status.ACKNOWLEDGED, "TEST-note src/A.java:4")),
+        assertEquals(List.of(new DecidedFinding("t-1", "src/A.java", 4, Severity.MAJOR, "TEST-src/A.java:4",
+                        FindingVerdict.Status.ACKNOWLEDGED, "TEST-note src/A.java:4", null)),
                 DeclinedFindings.of(List.of(entry("src/A.java:4", "ACKNOWLEDGED", "t-1")), List.of(), REVIEW));
+    }
+
+    /** Round-aware re-review, slice 3: a declined entry carries how and who, so the next round matches it. */
+    @Test
+    void aDeclinedEntryCarriesHowAndWho() {
+        ReviewProjection.ReconciliationEntry declined = new ReviewProjection.ReconciliationEntry("warning",
+                "src/A.java:4", "TEST message", "ACKNOWLEDGED", "Withdrawn after a reply.", "t-1", null, "REPLY",
+                "TEST-dev-id", "dev");
+
+        assertEquals(new dev.codespire.contract.review.Decline(dev.codespire.contract.review.Decline.Source.REPLY,
+                "TEST-dev-id", "dev"), DeclinedFindings.of(List.of(declined), List.of(), REVIEW).getFirst().decline());
     }
 
     /** Review of PR #533: a fixed or removed finding is not listed, so a later return of the problem is reported. */
