@@ -7,6 +7,7 @@ import dev.codespire.contract.llm.PromptTemplate;
 import dev.codespire.contract.port.ScmType;
 import dev.codespire.contract.review.CodeReferences;
 import dev.codespire.contract.review.ContextItem;
+import dev.codespire.contract.review.DecidedFinding;
 import dev.codespire.contract.review.FailedAgent;
 import dev.codespire.contract.review.FindingVerdict;
 import dev.codespire.contract.review.HarnessAgentEntry;
@@ -400,10 +401,32 @@ public sealed interface ActionCommand {
                         ReviewResult findings, String scmCredential,
                         List<FindingVerdict> verdicts, String priorSummaryRef,
                         int suppressedCount, ReviewVerdict assessment, ReviewVerdict verdict,
-                        Boolean reviewerMayApprove, String runToken, Boolean verdictLabels) implements ActionCommand {
+                        Boolean reviewerMayApprove, String runToken, Boolean verdictLabels,
+                        List<DecidedFinding> declined) implements ActionCommand {
 
         public PostComments {
             verdicts = verdicts == null ? List.of() : List.copyOf(verdicts);
+            declined = declined == null ? List.of() : List.copyOf(declined);
+        }
+
+        /**
+         * Records from before slice 3: the body lists no declined finding. {@code declined} are the pull request's
+         * declined findings, which the posted body names so an approval says what it rests on.
+         */
+        public PostComments(String reviewId, RepoRef repo, long prId, String commit,
+                            ReviewResult findings, String scmCredential,
+                            List<FindingVerdict> verdicts, String priorSummaryRef, int suppressedCount,
+                            ReviewVerdict assessment, ReviewVerdict verdict, Boolean reviewerMayApprove,
+                            String runToken, Boolean verdictLabels) {
+            this(reviewId, repo, prId, commit, findings, scmCredential, verdicts, priorSummaryRef,
+                    suppressedCount, assessment, verdict, reviewerMayApprove, runToken, verdictLabels, List.of());
+        }
+
+        /** The pull request's declined findings for the body (slice 3), enumerated once, next to the record. */
+        public PostComments withDeclined(List<DecidedFinding> replacement) {
+            return new PostComments(reviewId, repo, prId, commit, findings, scmCredential, verdicts,
+                    priorSummaryRef, suppressedCount, assessment, verdict, reviewerMayApprove, runToken, verdictLabels,
+                    replacement);
         }
 
         public PostComments(String reviewId, RepoRef repo, long prId, String commit,
@@ -452,13 +475,13 @@ public sealed interface ActionCommand {
          */
         public PostComments withSuppressedCount(int replacement) {
             return new PostComments(reviewId, repo, prId, commit, findings, scmCredential, verdicts,
-                    priorSummaryRef, replacement, assessment, verdict, reviewerMayApprove, runToken, verdictLabels);
+                    priorSummaryRef, replacement, assessment, verdict, reviewerMayApprove, runToken, verdictLabels, declined);
         }
 
         /** The orchestrator's decision (ADR-047 D4), enumerated once, next to the record. */
         public PostComments withVerdict(ReviewVerdict assessment, ReviewVerdict verdict, boolean reviewerMayApprove) {
             return new PostComments(reviewId, repo, prId, commit, findings, scmCredential, verdicts,
-                    priorSummaryRef, suppressedCount, assessment, verdict, reviewerMayApprove, runToken, verdictLabels);
+                    priorSummaryRef, suppressedCount, assessment, verdict, reviewerMayApprove, runToken, verdictLabels, declined);
         }
 
         /**
@@ -469,13 +492,13 @@ public sealed interface ActionCommand {
          */
         public PostComments withRunToken(String runToken) {
             return new PostComments(reviewId, repo, prId, commit, findings, scmCredential, verdicts,
-                    priorSummaryRef, suppressedCount, assessment, verdict, reviewerMayApprove, runToken, verdictLabels);
+                    priorSummaryRef, suppressedCount, assessment, verdict, reviewerMayApprove, runToken, verdictLabels, declined);
         }
 
         /** The repository's "Verdict labels" setting (V120), enumerated once, next to the record. */
         public PostComments withVerdictLabels(boolean replacement) {
             return new PostComments(reviewId, repo, prId, commit, findings, scmCredential, verdicts,
-                    priorSummaryRef, suppressedCount, assessment, verdict, reviewerMayApprove, runToken, replacement);
+                    priorSummaryRef, suppressedCount, assessment, verdict, reviewerMayApprove, runToken, replacement, declined);
         }
     }
 

@@ -6,6 +6,7 @@ import dev.codespire.contract.review.CodeReferences;
 import dev.codespire.contract.review.ContextContribution;
 import dev.codespire.contract.review.ContextItem;
 import dev.codespire.contract.review.ContextRequest;
+import dev.codespire.contract.review.Decline;
 import dev.codespire.contract.review.FindingVerdict;
 import dev.codespire.contract.review.HarnessAgentEntry;
 import dev.codespire.contract.review.HarnessReviewInputs;
@@ -562,7 +563,18 @@ public sealed interface IntegrationEvent {
      * where the derivation falls back to the thread ref it used at the time.
      */
     record FollowUpGenerated(String reviewId, ThreadRef threadRef, String answerText,
-                             ModelUsage usage, String triggeringCommentId) implements IntegrationEvent {
+                             ModelUsage usage, String triggeringCommentId, Decline decision)
+            implements IntegrationEvent {
+
+        /**
+         * Convenience: no decision — every answer that withdrew nothing, and every event from before slice 3.
+         * {@code decision} is non-null only when the answer withdrew the thread's finding ({@code DECISION: withdrawn})
+         * after a reply by a person with push access; the orchestrator records it as a decline.
+         */
+        public FollowUpGenerated(String reviewId, ThreadRef threadRef, String answerText, ModelUsage usage,
+                                 String triggeringCommentId) {
+            this(reviewId, threadRef, answerText, usage, triggeringCommentId, null);
+        }
     }
 
     /**

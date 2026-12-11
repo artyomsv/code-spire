@@ -58,6 +58,39 @@ class ReviewResultTest {
         assertEquals(head, result.withFindings(List.of()).deltaFrom());
     }
 
+    /** {@code declinedMatched} is nested too: a wither that drops it hides a finding the worker did not post (slice 3). */
+    @Test
+    void everyWitherKeepsDeclinedMatched() {
+        List<DroppedMatch> dropped = List.of(new DroppedMatch("src/TEST-A.java", 4, Severity.MAJOR, "TEST message"));
+        ReviewResult result = new ReviewResult(List.of(), "TEST summary", null).withDeclinedMatched(dropped);
+
+        assertEquals(dropped, result.declinedMatched());
+        assertEquals(dropped, result.withFailedAgents(FAILED).declinedMatched());
+        assertEquals(dropped, result.withUnprovenDropped(List.of(), 1).declinedMatched());
+        assertEquals(dropped, result.withVerifyDropped(1).declinedMatched());
+        assertEquals(dropped, result.withInputNotes(List.of("TEST input note")).declinedMatched());
+        assertEquals(dropped, result.withRuleNotes(List.of("TEST rule note")).declinedMatched());
+        assertEquals(dropped, result.withTruncated(true).declinedMatched());
+        assertEquals(dropped, result.withOmittedFiles(List.of("src/TEST-A.java")).declinedMatched());
+        assertEquals(dropped, result.withClippedInputs(List.of("context")).declinedMatched());
+        assertEquals(dropped, result.withSummary("TEST other").declinedMatched());
+        assertEquals(dropped, result.withFindings(List.of()).declinedMatched());
+        assertEquals(dropped, result.withDeltaFrom("be8c7b471609f9320fb0e738aa108721a04e9298").declinedMatched());
+    }
+
+    @Test
+    void declinedMatchedRoundTripsAndAnOldResultHasNone() throws Exception {
+        List<DroppedMatch> dropped = List.of(new DroppedMatch("src/TEST-A.java", 4, Severity.MAJOR, "TEST message"));
+        ReviewResult back = mapper.readValue(mapper.writeValueAsString(
+                new ReviewResult(List.of(), "TEST summary", null).withDeclinedMatched(dropped)), ReviewResult.class);
+        ReviewResult legacy = mapper.readValue("""
+                {"findings":[],"summary":"TEST summary","usage":null,"truncated":false,"degraded":false}""",
+                ReviewResult.class);
+
+        assertEquals(dropped, back.declinedMatched());
+        assertEquals(List.of(), legacy.declinedMatched());
+    }
+
     @Test
     void deltaFromRoundTripsAndAnOldResultHasNone() throws Exception {
         String head = "be8c7b471609f9320fb0e738aa108721a04e9298";
