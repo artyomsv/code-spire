@@ -3513,5 +3513,6 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   exists (`SupersededCancellations`). For GitHub Actions a check is one workflow's job name: a run is named after its
   job alone, so the workflow comes from the head's workflow runs (`GET /actions/runs?head_sha=`, read only when a run
   was cancelled), and two workflows with a `build` job stay two checks. Any other older run, a failure included, still
-  counts. Without `actions: read` the workflow read is refused and nothing is dropped, as before. This serves the
-  review wait and the land path. Upgrading: no migration; give the reviewer's GitHub token `actions: read`.
+  counts. Without `actions: read` the workflow read is refused and no Actions run is dropped, as before; another app's
+  runs are still matched by app id and name. A fault or a rate limit on that read fails the whole check read, which is
+  read again, rather than reading a green head red. This serves the review wait and the land path. Upgrading: no migration; give the reviewer's GitHub token `actions: read`.

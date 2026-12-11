@@ -7,8 +7,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Drops a check run that a newer run of the same check cancelled. {@code filter=latest} is the newest run per check
- * <em>suite</em>: when a newer workflow run cancels an older one on the same commit (a {@code concurrency} group), the
+ * Drops a cancelled check run when a newer run of the same check exists, whoever cancelled it. {@code filter=latest}
+ * is the newest run per check <em>suite</em>: when a newer workflow run cancels an older one on the same commit (a {@code concurrency} group), the
  * older suite's cancelled runs stay in the list beside the newer suite's results, and would read as red for ever
  * (stukans/monorepo#1912, 2026-12-11).
  *
