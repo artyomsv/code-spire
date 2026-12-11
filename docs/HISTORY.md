@@ -3519,8 +3519,9 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   finding in the same file (renames since the last head followed) that shares 70 % of its words with a declined one,
   or 50 % within 3 lines, is dropped and named in the body ("N findings matched a declined finding and were not
   posted"), tuned on 18 collected pull requests with common words left out. The body lists "Declined (N)", each
-  person's handle in a code span, never an @-mention. A finding is closed by its thread; by place only when no row
-  carries the thread, one row per column, so another finding on the same line stays open. A Re-run on
+  person's handle in a code span, never an @-mention. A finding is closed by its thread; only a reply withdrawal
+  falls back to the thread's place and severity when no row carries the thread (one row per column), so another
+  finding on the same line stays open. A Re-run on
   the head the last complete review read, with nothing open, makes no model call (API path; a harness Re-run still
   runs, and until slice 4 a same-head Re-run cannot force a fresh read after a model, rule or prompt change). The four
   Minor follow-ups of #536 are in the same pull request. Upgrading: V137 is additive; roll the review worker before the
