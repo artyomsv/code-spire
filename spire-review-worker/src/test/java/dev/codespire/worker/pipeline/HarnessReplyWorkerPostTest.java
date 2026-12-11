@@ -67,6 +67,38 @@ class HarnessReplyWorkerPostTest extends HarnessReplyWorkerFixture {
         assertEquals("TEST-posted-9", slots.get(THREAD.value() + "/" + KEY));
     }
 
+    /** Round-aware re-review, slice 3: the prepare keeps who may decide; the post emits the withdrawal, not its line. */
+    @Test
+    void aWithdrawalIsEmittedAndNotPosted() {
+        botId = "TEST-bot";
+        permissions = (repository, id) -> new dev.codespire.contract.scm.RepositoryPermission(
+                dev.codespire.contract.scm.RepositoryPermission.State.CAN_PUSH, "TEST");
+        threadIs(thread(new ThreadMessage("TEST-alice", "TEST-intended", false)));
+        when(sink.replyInThread(eq(REPO), eq(7L), eq(THREAD), anyString()))
+                .thenReturn(new CommentRef("TEST-posted-9", THREAD, CommentKind.REPLY));
+
+        worker.prepare(prepare(false, 1));
+        worker.post(post("TEST-AGREED\nDECISION: withdrawn"));
+
+        verify(sink).replyInThread(REPO, 7, THREAD, "TEST-AGREED");
+        IntegrationEvent.FollowUpGenerated generated = (IntegrationEvent.FollowUpGenerated) emitted.get(1);
+        assertEquals(new dev.codespire.contract.review.Decline(dev.codespire.contract.review.Decline.Source.REPLY,
+                ALICE.providerUserId(), ALICE.username()), generated.decision());
+    }
+
+    @Test
+    void aWithdrawalByAPersonWhoMayNotDecideIsNone() {
+        threadIs(thread(new ThreadMessage("TEST-alice", "TEST-intended", false)));
+        when(sink.replyInThread(eq(REPO), eq(7L), eq(THREAD), anyString()))
+                .thenReturn(new CommentRef("TEST-posted-9", THREAD, CommentKind.REPLY));
+
+        worker.prepare(prepare(false, 1));
+        worker.post(post("TEST-AGREED\nDECISION: withdrawn"));
+
+        verify(sink).replyInThread(REPO, 7, THREAD, "TEST-AGREED");
+        assertNull(((IntegrationEvent.FollowUpGenerated) emitted.get(1)).decision());
+    }
+
     @Test
     void aRedeliveredPostPostsNothing() {
         when(sink.replyInThread(eq(REPO), eq(7L), eq(THREAD), anyString()))

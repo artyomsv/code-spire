@@ -68,7 +68,12 @@ public final class PromptCatalog {
     private static final String FOLLOWUP_CONTRACT =
             "Respond with ONLY the reply to post in the thread — no JSON, no surrounding quotes. Write "
             + "Markdown; put every code snippet in a fenced ``` block (never rely on indentation) so it "
-            + "renders as code on the SCM.";
+            + "renders as code on the SCM.\n\n"
+            // Round-aware re-review, slice 3: the worker reads this line and never posts it.
+            + "When the person's message says the finding is wrong, intentional or out of scope, end your reply "
+            + "with one more line: exactly `DECISION: withdrawn` if you agree and withdraw the finding, or "
+            + "`DECISION: stands` if it stands. Never withdraw a Blocker. Write no DECISION line when the "
+            + "message does not ask about the finding.";
 
     private static final String REVIEW_PERSONA = """
             You are Code Spire, an automated code reviewer. Review the pull request through every lens \

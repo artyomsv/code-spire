@@ -5,6 +5,7 @@ import dev.codespire.contract.command.ActionCommand.PrepareHarnessReply;
 import dev.codespire.contract.event.IntegrationEvent.FollowUpGenerated;
 import dev.codespire.contract.event.IntegrationEvent.FollowUpPosted;
 import dev.codespire.contract.event.IntegrationEvent.HarnessReplyPrepared;
+import dev.codespire.contract.review.Decline;
 import dev.codespire.contract.scm.CommentRef;
 import dev.codespire.contract.scm.ThreadTranscript;
 import dev.codespire.llm.FollowUpAnswer;
@@ -64,6 +65,14 @@ public class HarnessReplyWorker {
         return HarnessReviewWorker.CLAIM_PREFIX + "mention:" + triggeringCommentId;
     }
 
+    /**
+     * Where the prepare keeps who may withdraw the finding by this reply (round-aware re-review, slice 3): the post has
+     * no author and no permission read of its own. Nothing is kept for a person who may not decide.
+     */
+    static String deciderKey(String triggeringCommentId) {
+        return HarnessReviewWorker.CLAIM_PREFIX + "decider:" + triggeringCommentId;
+    }
+
     /** Where the post records that both completion events went out, so a retry knows whether to send them again. */
     static String doneKey(String triggeringCommentId) {
         return HarnessReviewWorker.CLAIM_PREFIX + "reply-done:" + triggeringCommentId;
@@ -80,6 +89,15 @@ public class HarnessReplyWorker {
         idempotency.markPosted(command.reviewId(), thread, key, mention);
     }
 
+    private void rememberDecider(PrepareHarnessReply command, Decline decider) {
+        if (decider == null) {
+            return;
+        }
+        String key = deciderKey(command.triggeringCommentId());
+        idempotency.claim(command.reviewId(), command.threadRef().value(), key);
+        idempotency.markPosted(command.reviewId(), command.threadRef().value(), key, ReplyDecisions.stored(decider));
+    }
+
     private void doPrepare(PrepareHarnessReply command) {
         WorkerScmClients.Clients clients = scm.forCommand(command);
         Optional<ThreadTranscript> transcript = new ReplyGate(results, () -> idempotency.claim(command.reviewId(),
@@ -90,6 +108,8 @@ public class HarnessReplyWorker {
             return;
         }
         rememberMention(command, clients.comments().mention(command.replyAuthor()).orElse(null));
+        rememberDecider(command, ReplyDecisions.decider(command.replyAuthor(),
+                new ReplyTrust(clients.permissions(), command.repo(), clients.botAccountId())));
         // The run checks out the head, not the thread's anchor commit: a force-push can make that one unreachable.
         String head = clients.diff().fetchPullRequest(command.repo(), command.prId()).headCommit();
         results.emit(new HarnessReplyPrepared(command.reviewId(), command.prId(), head, command.threadRef(),
@@ -114,14 +134,15 @@ public class HarnessReplyWorker {
                     command.triggeringCommentId(), command.reviewId());
             return;
         }
-        String text = ReplyMention.posted(posted.get(mentionKey(command.triggeringCommentId())),
-                FollowUpAnswer.of(command.answerText()).text());
+        FollowUpAnswer answer = FollowUpAnswer.of(command.answerText());
+        String text = ReplyMention.posted(posted.get(mentionKey(command.triggeringCommentId())), answer.text());
         String key = claimKey(command.triggeringCommentId());
         String commentId = idempotency.claim(command.reviewId(), thread, key)
                 instanceof CommentIdempotencyStore.Claim.AlreadyPosted already
                 ? already.postedRef() : postAndMark(command, key, text);
         results.emit(new FollowUpGenerated(command.reviewId(), command.threadRef(), text, null,
-                command.triggeringCommentId()));
+                command.triggeringCommentId(), ReplyDecisions.of(answer.decision(),
+                        ReplyDecisions.read(posted.get(deciderKey(command.triggeringCommentId()))))));
         results.emit(new FollowUpPosted(command.reviewId(), command.threadRef(), commentId, true,
                 command.triggeringCommentId()));
         String done = doneKey(command.triggeringCommentId());
