@@ -46,9 +46,7 @@ class ResultSagaRoundLevelTest {
         fx.posted = OptionalInt.of(1);
 
         assertTrue(post(readTheDelta()).findings().summary().startsWith(
-                "**Round 2.** Reviewed the changes since `be8c7b4`.
-
-"), fx.emitted.toString());
+                "**Round 2.** Reviewed the changes since `be8c7b4`.\n\n"), fx.emitted.toString());
     }
 
     @Test
@@ -57,18 +55,14 @@ class ResultSagaRoundLevelTest {
 
         assertTrue(post(readTheDelta()).findings().summary().startsWith("**Round 3.** Reviewed the changes since "
                 + "`be8c7b4`. From round 3 only findings at Major and above block this pull request; 1 open finding "
-                + "below Major does not.
-
-"), fx.emitted.toString());
+                + "below Major does not.\n\n"), fx.emitted.toString());
     }
 
     /** The round cannot be read: the line still says what was read, without a number. */
     @Test
     void aDeltaWithAnUnreadableRoundStillSaysWhatItRead() {
         assertTrue(post(readTheDelta()).findings().summary().startsWith(
-                "Reviewed the changes since `be8c7b4`.
-
-s"), fx.emitted.toString());
+                "Reviewed the changes since `be8c7b4`.\n\ns"), fx.emitted.toString());
     }
 
     private void minorRepository(int postedBefore) {
