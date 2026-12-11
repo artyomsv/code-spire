@@ -42,7 +42,7 @@ public class AuthResource {
     @ConfigProperty(name = "spire.security.auth-enabled", defaultValue = "true")
     boolean authEnabled;
 
-    /** The version this image was built as (the release tag, or 0.0.0-edge.&lt;sha7&gt;); see build.gradle.kts. */
+    /** The Quarkus application version, which defaults to the Gradle project version supplied at build time. */
     @ConfigProperty(name = "quarkus.application.version", defaultValue = "")
     String version;
 
@@ -52,8 +52,9 @@ public class AuthResource {
      * @param user the signed-in operator, or empty
      * @param roles the operator's spire roles, or empty
      * @param subject the caller's own OIDC subject, or empty
-     * @param version the deployed version, shown in the rail; empty for an anonymous caller, who
-     *     has no use for it and should not learn which release to probe
+     * @param version the deployed version, shown in the rail; empty unless the caller holds an
+     *     operator role, so an outsider (or a token with only other realm roles) cannot learn which
+     *     release to probe
      */
     public record Me(boolean authEnabled, boolean authenticated, String user, List<String> roles,
                      String subject, String version) {
@@ -80,7 +81,7 @@ public class AuthResource {
                 signedIn ? identity.getPrincipal().getName() : "",
                 signedIn ? spireRoles(identity.getRoles()) : List.of(),
                 signedIn ? OidcSubjects.of(identity) : "",
-                signedIn ? version : "");
+                isOperator() ? version : "");
     }
 
     /**
@@ -113,6 +114,12 @@ public class AuthResource {
         } catch (RuntimeException e) {
             LOG.warn("could not record the signed-in operator", e);
         }
+    }
+
+    /** The same read boundary as the dashboard: a viewer or an admin, not merely a valid token. */
+    private boolean isOperator() {
+        return !identity.isAnonymous()
+                && (identity.hasRole("spire-viewer") || identity.hasRole("spire-admin"));
     }
 
     /** Only this application's own roles; an operator's other realm roles are not our business. */

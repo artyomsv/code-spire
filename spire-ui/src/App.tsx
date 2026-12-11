@@ -32,6 +32,7 @@ import { SettingsMemory } from './components/SettingsMemory';
 import { useReviewChanges } from './useReviewChanges';
 import { useMe } from './hooks/useMe';
 import { titleFor } from './routeTitles';
+import { RailFoot } from './components/RailFoot';
 import { canAdminister, ensureServiceSessions, goToFullLogin, needsLogin, takeReturnRoute } from './auth';
 
 function toggleTheme() {
@@ -313,16 +314,7 @@ export default function App() {
         {/* Reads as well as writes: the mode endpoint is admin-only, so for a viewer this control
             could only render an error where a state belongs. */}
         {admin && <ReviewModeToggle />}
-        {/* The app renders only after /api/me answered, so reaching here means the server is reachable. */}
-        <div className="foot">
-          Connected
-          {me?.version && (
-            <>
-              {' · '}
-              <span className="mono">v{me.version}</span>
-            </>
-          )}
-        </div>
+        <RailFoot me={me} />
       </aside>
 
       <main className="main">

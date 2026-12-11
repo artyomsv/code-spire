@@ -3440,3 +3440,10 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   Upgrading: no migration. The harness input cap grows from 320 to 352 KiB, so roll the orchestrator and the run worker
   before the review worker: an older reader refuses inputs over 320 KiB. A message without `decided` reads as none; a
   customized RECONCILE prompt keeps its own text.
+
+- **The rail names spired and the deployed version** (PR #534, 2026-12-11). The rail wordmark and the browser tab read
+  `spired`; the other user-facing "Code Spire" literals (bot name, prompt copy, personas, summary header) are unchanged.
+  The rail foot drops `spire-orchestrator :34080 · connected` for `Connected · v<version>`, or `Not connected` when
+  `/api/me` could not be read (`RailFoot`). `/api/me` gains `version` (`quarkus.application.version`), sent only to a
+  caller holding `spire-viewer` or `spire-admin`; an anonymous caller or a token with only other realm roles gets `""`.
+  Upgrading: no migration; an older orchestrator sends no `version` and the rail shows `Connected` alone.

@@ -2,14 +2,13 @@ package dev.codespire.orchestrator.security;
 
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.junit.jupiter.api.Test;
 
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.empty;
-import static org.hamcrest.Matchers.emptyOrNullString;
 import static org.hamcrest.Matchers.is;
-import static org.hamcrest.Matchers.not;
 
 /**
  * The authorization boundary on the orchestrator (D10 slice 3) — the largest surface, and the one
@@ -35,6 +34,9 @@ import static org.hamcrest.Matchers.not;
  */
 @QuarkusTest
 class OperatorAuthTest {
+
+    @ConfigProperty(name = "quarkus.application.version")
+    String applicationVersion;
 
     /**
      * Every configuration read the dashboard's Configure section is built from — one entry per
@@ -194,12 +196,21 @@ class OperatorAuthTest {
                 .body("version", is(""));
     }
 
-    /** The rail shows the deployed version to a signed-in operator. */
+    /** The rail shows the deployed version to an operator: exactly the configured one. */
     @Test
-    @TestSecurity(user = "dev-viewer", roles = "spire-viewer")
-    void meReportsTheDeployedVersionToASignedInOperator() {
+    @TestSecurity(user = "TEST-version-viewer", roles = "spire-viewer")
+    void meReportsTheDeployedVersionToAnOperator() {
         given().when().get("/api/me").then().statusCode(200)
-                .body("version", not(emptyOrNullString()));
+                .body("version", is(applicationVersion));
+    }
+
+    /** A valid token with no operator role reads the session, not the build. */
+    @Test
+    @TestSecurity(user = "TEST-other-app-user", roles = "some-other-app-role")
+    void meHidesTheVersionFromASignedInNonOperator() {
+        given().when().get("/api/me").then().statusCode(200)
+                .body("authenticated", is(true))
+                .body("version", is(""));
     }
 
     @Test
