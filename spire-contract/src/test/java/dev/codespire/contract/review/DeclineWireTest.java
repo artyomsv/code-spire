@@ -106,7 +106,7 @@ class DeclineWireTest {
                 new RepoRef("TEST-owner", "TEST-repo"), 7L, "a".repeat(40),
                 new ReviewResult(List.of(), "TEST summary", null), null));
         String legacy = json.replace(",\"declined\":[]", "");
-        assertTrue(!legacy.contains("declined"), legacy);
+        assertTrue(!legacy.contains("\"declined\""), legacy); // the result's "declinedMatched" stays
 
         PostComments back = (PostComments) mapper.readValue(legacy, ActionCommand.class);
 
