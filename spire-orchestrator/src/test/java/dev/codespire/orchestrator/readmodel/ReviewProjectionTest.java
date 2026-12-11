@@ -376,7 +376,7 @@ class ReviewProjectionTest {
                 "https://x/pr/4110", "github", "completed", ReviewProjection.STAGE_DONE);
         assertTrue(projection.summaryRefOf(id).isEmpty(), "never posted -> empty");
 
-        projection.recordPosted(id, "sha-head-10", "sum-42");
+        projection.recordPosted(id, "sha-head-10", "sum-42", null);
         assertEquals("sum-42", projection.summaryRefOf(id).orElseThrow());
         assertTrue(projection.summaryRefOf(ReviewIds.reviewId(REPO, 99999L)).isEmpty(), "unknown review -> empty");
     }

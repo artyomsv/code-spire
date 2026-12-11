@@ -194,7 +194,7 @@ public static final String AS_WRITTEN = "Judge each prior finding as it was writ
 - [ ] **Step 1: Write the failing tests** — round 3, complete prior, compare touching only `A.java`: the separate
   agent's prompt holds only `A.java` and its system message ends with `RoundPrompts.SEVERITY`; the combined call
   (`agent == null`) the same; two agents of one slice given the same compare send equal system and first user
-  messages; a path-scoped agent with no delta file makes no paid call and answers empty; `reviewRound` null → both
+  messages; a path-scoped agent with no delta file reads its whole slice and makes its paid call (`aPathLimitedAgentWithNoChangedFileReadsItsWholeSlice`); `reviewRound` null → both
   files. Orchestrator: the sent `GenerateAgentReview` carries `ReviewRound(2, 3)`; override every saga-fake method the
   new path reaches (CLAUDE.md gotcha).
 - [ ] **Step 2: CI fails.** - [ ] **Step 3: Implement.** - [ ] **Step 4: CI green.**

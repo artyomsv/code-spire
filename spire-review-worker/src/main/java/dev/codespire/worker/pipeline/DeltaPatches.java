@@ -47,10 +47,20 @@ final class DeltaPatches {
         return sent;
     }
 
-    /** True when every change the compare made to this file is part of the pull request's own diff. */
+    /**
+     * True when every change the compare made to this file is part of the pull request's own diff. A deletion or a
+     * rename is only when the pull request diff makes the same file operation (review of PR #535: a rename of a file the
+     * pull request added earlier shows there as an added file, and must not drop out of the delta unseen).
+     */
     private boolean inPullRequest(FilePatch change, List<FilePatch> pullRequest, Map<String, Set<Integer>> own) {
+        boolean fileOperation = change.newPath() == null
+                || change.oldPath() != null && !change.oldPath().equals(change.newPath());
+        if (fileOperation && pullRequest.stream().noneMatch(p -> Objects.equals(p.oldPath(), change.oldPath())
+                && Objects.equals(p.newPath(), change.newPath()))) {
+            return false;
+        }
         if (change.newPath() == null) {
-            return pullRequest.stream().anyMatch(p -> p.newPath() == null && Objects.equals(p.oldPath(), change.oldPath()));
+            return true;
         }
         Set<Integer> ownLines = own.get(change.newPath());
         Set<Integer> changed = compareLines.getOrDefault(change.newPath(), Set.of());

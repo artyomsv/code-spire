@@ -10,13 +10,16 @@ import dev.codespire.contract.review.ReviewResult;
 final class ReviewCompleteness {
 
     /**
-     * The columns {@link ReviewProjection#recordOutcome} writes, with the result's own flag as the one parameter: the
-     * forge's diff of this commit must be whole too ({@code diff_truncated} from {@code DiffFetched}; a forge cut, such as
-     * GitLab's overflow, never names the files it left out, so it is never in the result), and the outcome is tied to
-     * the run that wrote it.
+     * The columns {@link ReviewProjection#recordOutcome} writes for {@code result}: its own flag (a literal from
+     * {@link #readWholeChange}, never input), and the forge's diff of this commit must be whole too ({@code
+     * diff_truncated} from {@code DiffFetched}; a forge cut, such as GitLab's overflow, never names the files it left
+     * out, so it is never in the result); the outcome is tied to the run that wrote it.
      */
-    static final String OUTCOME_COLUMNS = "outcome_complete = ? AND diff_commit = commit_sha "
-            + "AND NOT COALESCE(diff_truncated, TRUE), outcome_run_token = run_token";
+    static String outcomeColumns(ReviewResult result) {
+        return "outcome_complete = COALESCE(" + (readWholeChange(result) ? "TRUE" : "FALSE")
+                + " AND diff_commit = commit_sha AND NOT COALESCE(diff_truncated, TRUE), FALSE), "
+                + "outcome_run_token = run_token";
+    }
 
     /**
      * The column {@link ReviewProjection#recordPosted} writes, with the posting run's token as the one parameter:

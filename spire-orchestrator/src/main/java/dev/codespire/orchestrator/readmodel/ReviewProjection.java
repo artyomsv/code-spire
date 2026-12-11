@@ -502,15 +502,14 @@ public class ReviewProjection {
                 UPDATE review_status SET findings_count = ?, findings_json = ?, degraded = ?, stage = ?,
                        %s, updated_at = now()
                 WHERE review_id = ?
-                """.formatted(ReviewCompleteness.OUTCOME_COLUMNS), ps -> {
+                """.formatted(ReviewCompleteness.outcomeColumns(result)), ps -> {
             ps.setInt(1, result.findings().size());
             ps.setString(2, findingsJson);
             // Written on every outcome, not only when true: a later good run has to be able to clear
             // it, or the attention row it drives becomes permanent.
             ps.setBoolean(3, result.degraded());
             ps.setInt(4, stage);
-            ps.setBoolean(5, ReviewCompleteness.readWholeChange(result));
-            ps.setString(6, reviewId);
+            ps.setString(5, reviewId);
         });
         broadcast(reviewId);
     }
@@ -530,18 +529,12 @@ public class ReviewProjection {
      * commit that can no longer match (a newer run's header/outcome write has since
      * advanced {@code commit_sha}), so the write no-ops and the prior, consistent
      * snapshot is left in place instead of being paired with findings that may
-     * already hold the newer run's data.
+     * already hold the newer run's data. {@code runToken} is the posting run's; null is not known to be complete.
      */
-    public void recordPosted(String reviewId, String commit, String summaryCommentId) {
-        recordPosted(reviewId, commit, summaryCommentId, null);
-    }
-
-    /** {@link #recordPosted(String, String, String)} by the run {@code runToken}; null is not known to be complete. */
     public void recordPosted(String reviewId, String commit, String summaryCommentId, String runToken) {
         update("""
                 UPDATE review_status SET last_posted_commit = ?, last_summary_comment_id = ?,
-                       posted_findings_json = COALESCE(open_findings_json, findings_json),
-                       %s, updated_at = now()
+                       posted_findings_json = COALESCE(open_findings_json, findings_json), %s, updated_at = now()
                  WHERE review_id = ? AND commit_sha = ?
                 """.formatted(ReviewCompleteness.POSTED_COLUMN), ps -> {
             ps.setString(1, commit);
@@ -605,12 +598,10 @@ public class ReviewProjection {
                 List<ReviewDetail.FindingView> posted =
                         dedupeByAnchor(parseFindings(rs.getString("posted_findings_json"), reviewId));
                 List<PriorFinding> findings = toPriorFindings(posted, index);
-                return Optional.of(new PriorRun(
-                        rs.getString("last_posted_commit"), rs.getString("last_summary_comment_id"), findings)
-                        .withDecided(DeclinedFindings.of(
-                                parseReconciliationEntries(rs.getString("reconciliation_json"), reviewId), findings,
-                                reviewId))
-                        .withComplete(rs.getBoolean("posted_complete")));
+                return Optional.of(new PriorRun(rs.getString("last_posted_commit"),
+                        rs.getString("last_summary_comment_id"), findings, DeclinedFindings.of(parseReconciliationEntries(
+                                rs.getString("reconciliation_json"), reviewId), findings, reviewId),
+                        rs.getBoolean("posted_complete")));
             }
         } catch (SQLException e) {
             LOG.warnf(e, "priorRunFor read failed for %s", reviewId);

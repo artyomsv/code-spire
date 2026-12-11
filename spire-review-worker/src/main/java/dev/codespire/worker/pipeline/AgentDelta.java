@@ -2,9 +2,13 @@ package dev.codespire.worker.pipeline;
 
 import dev.codespire.contract.command.ActionCommand.GenerateAgentReview;
 import dev.codespire.contract.port.DiffSource;
+import dev.codespire.contract.review.ContextItem;
 import dev.codespire.contract.review.ReviewRound;
 import dev.codespire.contract.scm.Diff;
 import dev.codespire.contract.scm.PullRequest;
+import dev.codespire.llm.ReviewPromptBuilder;
+
+import java.util.List;
 
 /**
  * What one API agent call reads in its round (round-aware re-review, slice 2): the change since the last reviewed head,
@@ -13,19 +17,28 @@ import dev.codespire.contract.scm.PullRequest;
  */
 final class AgentDelta {
 
-    private final CommentIdempotencyStore idempotency;
-    private final DiffSource source;
-
-    AgentDelta(CommentIdempotencyStore idempotency, DiffSource source) {
-        this.idempotency = idempotency;
-        this.source = source;
+    /** What the call reads: the review input with the round's diff, and the round text for its system message. */
+    record Input(ReviewPromptBuilder.ReviewInput input, String roundText) {
     }
 
-    /** The round's delta for {@code command} against the pull request {@code pr} and its diff at this head. */
-    ReviewDelta of(GenerateAgentReview command, PullRequest pr, Diff diff) {
+    private final CommentIdempotencyStore idempotency;
+    private final DiffSource source;
+    private final List<ContextItem> context;
+
+    AgentDelta(CommentIdempotencyStore idempotency, DiffSource source, List<ContextItem> context) {
+        this.idempotency = idempotency;
+        this.source = source;
+        this.context = context;
+    }
+
+    /** The call's input for {@code command} against the pull request {@code pr} and its diff at this head. */
+    Input of(GenerateAgentReview command, PullRequest pr, Diff diff) {
         InterHeadDiff interHead = new ReviewBase(idempotency, source, ReviewBase.Target.of(command.reviewId(), pr))
                 .limit(interHead(command, diff));
-        return ReviewDelta.of(interHead, command.reviewRound(), command.priorRun(), diff.files());
+        ReviewDelta delta = AgentCallPrompt.forAgent(command, ReviewDelta.of(interHead, command.reviewRound(),
+                command.priorRun(), diff.files()), diff.files(), context);
+        return new Input(new ReviewPromptBuilder.ReviewInput(pr, delta.patches(), context,
+                AgentCallPrompt.exclusions(command)), delta.roundText());
     }
 
     /**

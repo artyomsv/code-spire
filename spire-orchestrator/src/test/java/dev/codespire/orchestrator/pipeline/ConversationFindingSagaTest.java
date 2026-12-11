@@ -147,7 +147,7 @@ class ConversationFindingSagaTest {
         long pr = liveReview();
         String reviewId = reviewIdFor(pr);
         String summaryRef = "TEST-SUMMARY-" + pr;
-        projection.recordPosted(reviewId, "TESTSHA" + pr, summaryRef);
+        projection.recordPosted(reviewId, "TESTSHA" + pr, summaryRef, null);
 
         sagaAllowingEveryone().onRepository(finding(pr, "major something", HUMAN, null, null, commentIdOf(pr)), ReviewFixtures.repositoryId());
 

@@ -65,7 +65,7 @@ class WorkReviewIT extends WorkPreparedFixture {
                 execution.pullRequest().url(),"github","reviewing",1);
         reviews.setPrState(review,"OPEN");
         reviews.recordOutcome(review,result,ReviewProjection.STAGE_DONE);reviews.recordOpenFindings(review,result,List.of(),List.of());
-        reviews.recordPosted(review,head,"TEST-summary");
+        reviews.recordPosted(review,head,"TEST-summary", null);
         domain.on(EventEnvelope.domain(review,0,"TEST-review-completed",null,new DomainEvent.ReviewCompleted(head,"TEST-summary")));
     }
     void waiting(String id,String reason) {

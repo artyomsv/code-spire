@@ -81,7 +81,7 @@ abstract class WorkLandFixture extends WorkPreparedFixture {
         reviews.setPrState(review,"OPEN");
         var result=new ReviewResult(List.<Finding>of(),"TEST measured review",ModelUsage.of("TEST-review-model",1,1),false,false);
         reviews.recordOutcome(review,result,ReviewProjection.STAGE_DONE);reviews.recordOpenFindings(review,result,List.of(),List.of());
-        reviews.recordPosted(review,HEAD,"TEST-summary");
+        reviews.recordPosted(review,HEAD,"TEST-summary", null);
         domain.on(EventEnvelope.domain(review,0,"TEST-review-completed",null,new DomainEvent.ReviewCompleted(HEAD,"TEST-summary")));
     }
     String atLandGate() throws Exception {

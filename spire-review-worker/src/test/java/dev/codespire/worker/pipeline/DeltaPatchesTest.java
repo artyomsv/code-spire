@@ -161,6 +161,23 @@ class DeltaPatchesTest {
                 paths(sent(A_SINCE_PRIOR + RENAMED, A_SINCE_PRIOR + RENAMED)));
     }
 
+    /**
+     * Review of PR #535: the pull request added the file in round 1 and renames it in round 2. Its diff shows an added
+     * file, not the rename, so the change is not all its own and the whole change is read.
+     */
+    @Test
+    void aRenameThePullRequestDiffDoesNotShowSendsNothing() {
+        String addedUnderTheNewName = """
+                diff --git a/bin/launch.sh b/bin/launch.sh
+                new file mode 100755
+                --- /dev/null
+                +++ b/bin/launch.sh
+                @@ -0,0 +1,1 @@
+                +TEST launch
+                """;
+        assertEquals(List.of(), sent(A_SINCE_PRIOR + RENAMED, A_SINCE_PRIOR + addedUnderTheNewName));
+    }
+
     @Test
     void aRenameBeforeThePriorHeadIsNotSent() {
         assertEquals(List.of("src/A.java"), paths(sent(A_SINCE_PRIOR, A_SINCE_PRIOR + RENAMED)));

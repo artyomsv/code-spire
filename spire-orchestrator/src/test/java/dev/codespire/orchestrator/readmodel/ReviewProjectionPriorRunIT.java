@@ -105,7 +105,7 @@ class ReviewProjectionPriorRunIT {
                 List.of(new Finding("src/A.java", new LineRange(7, 7), Severity.MAJOR, "leak", null)),
                 "summary", ModelUsage.of("m", 1, 1)), 4);
         threads.markFindingThread(reviewId, new ThreadRef("thread-9"), "src/A.java", 7);
-        projection.recordPosted(reviewId, "aaa111", "sum-1");
+        projection.recordPosted(reviewId, "aaa111", "sum-1", null);
 
         Optional<PriorRun> prior = projection.priorRunFor(reviewId);
         assertTrue(prior.isPresent());
@@ -130,7 +130,7 @@ class ReviewProjectionPriorRunIT {
                 "summary", ModelUsage.of("m", 1, 1)), 4);
         threads.markFindingThread(reviewId, new ThreadRef("3610391801"), "src/A.java", 7);
         threads.markFindingThread(reviewId, new ThreadRef("3648554983"), "src/A.java", 7);
-        projection.recordPosted(reviewId, "c40", "sum-40");
+        projection.recordPosted(reviewId, "c40", "sum-40", null);
 
         assertEquals("3648554983", projection.priorRunFor(reviewId).orElseThrow()
                 .findings().getFirst().threadRef());
@@ -153,7 +153,7 @@ class ReviewProjectionPriorRunIT {
         threads.markFindingThread(reviewId, new ThreadRef("bot-finding-thread"), "src/A.java", 7);
         // Written LATER, so it wins the loc index on insertion order alone.
         threads.markThreadLocation(reviewId, new ThreadRef("human-thread"), "src/A.java", 7);
-        projection.recordPosted(reviewId, "c43", "sum-43");
+        projection.recordPosted(reviewId, "c43", "sum-43", null);
 
         assertEquals("bot-finding-thread", projection.priorRunFor(reviewId).orElseThrow()
                         .findings().getFirst().threadRef(),
@@ -178,7 +178,7 @@ class ReviewProjectionPriorRunIT {
         // Deliberately ordered so that sorting the refs as text picks the WRONG (older) one.
         threads.markFindingThread(reviewId, new ThreadRef("discussion-aaa1"), "src/A.java", 7);
         threads.markFindingThread(reviewId, new ThreadRef("discussion-zzz9"), "src/A.java", 7);
-        projection.recordPosted(reviewId, "c41", "sum-41");
+        projection.recordPosted(reviewId, "c41", "sum-41", null);
 
         assertEquals("discussion-zzz9", projection.priorRunFor(reviewId).orElseThrow()
                         .findings().getFirst().threadRef(),
@@ -194,10 +194,10 @@ class ReviewProjectionPriorRunIT {
                 List.of(new Finding("src/A.java", new LineRange(7, 7), Severity.MAJOR, "leak", null)),
                 "summary", ModelUsage.of("m", 1, 1)), 4);
 
-        projection.recordPosted(reviewId, "stale00", "sum-X");
+        projection.recordPosted(reviewId, "stale00", "sum-X", null);
         assertTrue(projection.priorRunFor(reviewId).isEmpty());
 
-        projection.recordPosted(reviewId, "new111", "sum-1");
+        projection.recordPosted(reviewId, "new111", "sum-1", null);
         Optional<PriorRun> prior = projection.priorRunFor(reviewId);
         assertTrue(prior.isPresent());
         assertEquals("new111", prior.get().headCommit());
@@ -302,7 +302,7 @@ class ReviewProjectionPriorRunIT {
         List<PriorFinding> priorFindings = List.of(
                 new PriorFinding("src/Old.java", 7, Severity.MAJOR, "old issue", "t-old"));
         projection.recordOpenFindings(reviewId, result, verdicts, priorFindings);
-        projection.recordPosted(reviewId, "c2", "sum");
+        projection.recordPosted(reviewId, "c2", "sum", null);
 
         Optional<PriorRun> prior = projection.priorRunFor(reviewId);
         assertTrue(prior.isPresent());
@@ -331,7 +331,7 @@ class ReviewProjectionPriorRunIT {
         List<PriorFinding> priorFindings = List.of(
                 new PriorFinding("src/Old.java", 5, Severity.MAJOR, "old issue", "t-old"));
         projection.recordOpenFindings(reviewId, result, verdicts, priorFindings);
-        projection.recordPosted(reviewId, "c9", "sum");
+        projection.recordPosted(reviewId, "c9", "sum", null);
 
         Optional<PriorRun> prior = projection.priorRunFor(reviewId);
         assertTrue(prior.isPresent());
@@ -358,7 +358,7 @@ class ReviewProjectionPriorRunIT {
         List<PriorFinding> priorFindings = List.of(
                 new PriorFinding("src/Old.java", 7, Severity.MAJOR, "old issue", "t-old"));
         projection.recordOpenFindings(reviewId, result, verdicts, priorFindings);
-        projection.recordPosted(reviewId, "c3", "sum");
+        projection.recordPosted(reviewId, "c3", "sum", null);
 
         Optional<PriorRun> prior = projection.priorRunFor(reviewId);
         assertTrue(prior.isPresent());
@@ -380,7 +380,7 @@ class ReviewProjectionPriorRunIT {
                 new PriorFinding("src/Old.java", 7, Severity.MAJOR, "TEST too large", "t-old"));
         projection.recordReconciliation(reviewId, verdicts, priorFindings);
         projection.recordOpenFindings(reviewId, result, verdicts, priorFindings);
-        projection.recordPosted(reviewId, "c17", "sum");
+        projection.recordPosted(reviewId, "c17", "sum", null);
 
         PriorRun prior = projection.priorRunFor(reviewId).orElseThrow();
 
@@ -443,7 +443,7 @@ class ReviewProjectionPriorRunIT {
                 "summary", ModelUsage.of("m", 1, 1));
         projection.recordOutcome(reviewId, result, 4);
         projection.recordOpenFindings(reviewId, result, List.of(), List.of());
-        projection.recordPosted(reviewId, "c11", "sum");
+        projection.recordPosted(reviewId, "c11", "sum", null);
 
         Optional<PriorRun> prior = projection.priorRunFor(reviewId);
         assertTrue(prior.isPresent());
@@ -491,7 +491,7 @@ class ReviewProjectionPriorRunIT {
                         new Finding("src/Legacy.java", new LineRange(9, 9), Severity.MINOR, "legacy second", null)),
                 "summary", ModelUsage.of("m", 1, 1));
         projection.recordOutcome(reviewId, result, 4);
-        projection.recordPosted(reviewId, "c12", "sum");
+        projection.recordPosted(reviewId, "c12", "sum", null);
 
         Optional<PriorRun> prior = projection.priorRunFor(reviewId);
         assertTrue(prior.isPresent());
@@ -516,7 +516,7 @@ class ReviewProjectionPriorRunIT {
                 "summary1", ModelUsage.of("m", 1, 1));
         projection.recordOutcome(reviewId, result1, 4);
         projection.recordOpenFindings(reviewId, result1, List.of(), List.of());
-        projection.recordPosted(reviewId, "c13", "sum1");
+        projection.recordPosted(reviewId, "c13", "sum1", null);
 
         // Verify round 1 produced the expected merged message.
         Optional<PriorRun> priorRound1 = projection.priorRunFor(reviewId);
@@ -543,7 +543,7 @@ class ReviewProjectionPriorRunIT {
         List<PriorFinding> priorFindings = List.of(
                 new PriorFinding("src/Idempotent.java", 5, Severity.MAJOR, mergedMsg, null));
         projection.recordOpenFindings(reviewId, result2, verdicts, priorFindings);
-        projection.recordPosted(reviewId, "c13", "sum2");
+        projection.recordPosted(reviewId, "c13", "sum2", null);
 
         // Verify round 2: the merged message must be idempotent (no duplicated segments).
         Optional<PriorRun> priorRound2 = projection.priorRunFor(reviewId);

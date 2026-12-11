@@ -2,6 +2,8 @@ package dev.codespire.worker.pipeline;
 
 import dev.codespire.contract.command.ActionCommand.GenerateReview;
 import dev.codespire.contract.llm.RoundPrompts;
+import dev.codespire.contract.review.DecidedFinding;
+import dev.codespire.llm.DecidedFindings;
 import dev.codespire.llm.DiffBudget;
 import dev.codespire.llm.ReviewPromptBuilder;
 import dev.codespire.contract.review.PriorRun;
@@ -27,14 +29,17 @@ record ReviewDelta(List<FilePatch> patches, String roundText) {
     }
 
     /**
-     * The API review call's prompt: {@code input} with this round's diff in place of its own, and the round text at the
-     * end of the system message.
+     * The API review call's prompt: {@code input} with this round's diff in place of its own, the pull request's
+     * declined findings (the prior run's) added to its already reported ones, and the round text at the end of the
+     * system message.
      */
     ReviewPromptBuilder.Built reviewPrompt(GenerateReview command, ReviewPromptBuilder.ReviewInput input,
                                            DiffBudget.Limits limits) {
+        List<DecidedFinding> decided = command.priorRun() == null ? List.of() : command.priorRun().decided();
         return ReviewPromptBuilder.buildWithAdditions(new ReviewPromptBuilder.ReviewInput(input.pr(), patches,
-                input.context(), input.alreadyReported()), ReviewPromptBuilder.review(command.reviewPrompt(),
-                command.lensAdditions()).withRoundText(roundText), limits);
+                input.context(), DecidedFindings.withReported(input.alreadyReported(), decided)),
+                ReviewPromptBuilder.review(command.reviewPrompt(), command.lensAdditions()).withRoundText(roundText),
+                limits);
     }
 
     /**

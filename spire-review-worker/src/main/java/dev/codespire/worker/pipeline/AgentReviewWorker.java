@@ -216,11 +216,8 @@ public class AgentReviewWorker {
         if (!plan.plans(command.agent())) {
             return recorded(command, key, new Failure(NOT_PLANNED, null, false));
         }
-        ReviewDelta delta = AgentCallPrompt.forAgent(command,
-                new AgentDelta(idempotency, clients.diff()).of(command, pr, diff), diff.files(), context);
-        ReviewPromptBuilder.ReviewInput input = new ReviewPromptBuilder.ReviewInput(pr, delta.patches(), context,
-                AgentCallPrompt.exclusions(command));
-        return call(command, key, new Material(input, plan, llm.forCommand(command), delta.roundText()));
+        AgentDelta.Input read = new AgentDelta(idempotency, clients.diff(), context).of(command, pr, diff);
+        return call(command, key, new Material(read.input(), plan, llm.forCommand(command), read.roundText()));
     }
 
     /** The paid call, then the tag, the caps and the notes; the answer is stored, and its announcement returned. */

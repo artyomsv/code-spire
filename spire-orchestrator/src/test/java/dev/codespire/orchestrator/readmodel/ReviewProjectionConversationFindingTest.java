@@ -833,7 +833,7 @@ class ReviewProjectionConversationFindingTest {
                 "TEST-SUMMARY", ModelUsage.of("TEST-MODEL", 1, 1));
         projection.recordOutcome(reviewId, result, ReviewProjection.STAGE_COMMENTS);
         projection.recordOpenFindings(reviewId, result, List.of(), List.of());
-        projection.recordPosted(reviewId, commit, "TEST-SUM-" + pr);
+        projection.recordPosted(reviewId, commit, "TEST-SUM-" + pr, null);
         return reviewId;
     }
 
