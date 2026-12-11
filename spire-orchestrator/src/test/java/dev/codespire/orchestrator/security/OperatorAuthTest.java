@@ -2,10 +2,12 @@ package dev.codespire.orchestrator.security;
 
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.junit.jupiter.api.Test;
 
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.is;
 
@@ -33,6 +35,9 @@ import static org.hamcrest.Matchers.is;
  */
 @QuarkusTest
 class OperatorAuthTest {
+
+    @ConfigProperty(name = "quarkus.application.version")
+    String applicationVersion;
 
     /**
      * Every configuration read the dashboard's Configure section is built from — one entry per
@@ -186,9 +191,28 @@ class OperatorAuthTest {
     @Test
     void meIsReadableAnonymouslyAndReportsNotSignedIn() {
         given().when().get("/api/me").then().statusCode(200)
+                .header("Cache-Control", containsString("no-store"))
                 .body("authenticated", is(false))
                 .body("user", is(""))
-                .body("roles", empty());
+                .body("roles", empty())
+                .body("version", is(""));
+    }
+
+    /** The rail shows the deployed version to an operator: exactly the configured one. */
+    @Test
+    @TestSecurity(user = "TEST-version-viewer", roles = "spire-viewer")
+    void meReportsTheDeployedVersionToAnOperator() {
+        given().when().get("/api/me").then().statusCode(200)
+                .body("version", is(applicationVersion));
+    }
+
+    /** A valid token with no operator role reads the session, not the build. */
+    @Test
+    @TestSecurity(user = "TEST-other-app-user", roles = "some-other-app-role")
+    void meHidesTheVersionFromASignedInNonOperator() {
+        given().when().get("/api/me").then().statusCode(200)
+                .body("authenticated", is(true))
+                .body("version", is(""));
     }
 
     @Test
