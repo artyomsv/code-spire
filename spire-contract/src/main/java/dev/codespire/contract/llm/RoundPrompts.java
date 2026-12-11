@@ -7,18 +7,19 @@ import java.util.regex.Pattern;
 /**
  * The locked texts a round adds to a review's system message (round-aware re-review, spec §4). From round 2 the model
  * reads only what changed since the last reviewed head, and is told so; from the repository's round threshold it gets
- * one severity sentence, since Major is then the line that blocks. Reconcile, on both paths, judges each prior finding
+ * one severity sentence, since Minor then no longer blocks. It never names what does block: that is the repository's
+ * "Block approval at" (Blocker by default), which the verdict applies (review of PR #535). Reconcile, on both paths, judges each prior finding
  * as it was written. No text tells the model to report less on new lines: new code is always reviewed fully.
  */
 public final class RoundPrompts {
 
-    static final String DELTA = "This pull request was reviewed before, at commit %s. The diff below holds only what "
-            + "changed since then, in the files the pull request changes. Report new findings only on lines this diff "
-            + "adds or changes. Read the rest of each file, and the callers, to judge them.";
+    static final String DELTA = "This pull request was reviewed before, at commit %s. The diff below holds only the "
+            + "parts of the pull request that changed since then. Report new findings only on lines this diff adds or "
+            + "changes. Read the rest of each file, and the callers, to judge them.";
 
-    public static final String SEVERITY = "In this round only Major and above block approval, so grade severity "
-            + "strictly: MAJOR is a bug or risk a user meets in ordinary use; a failure that needs an unlikely input is "
-            + "MINOR.";
+    public static final String SEVERITY = "From this round a Minor finding no longer blocks approval, so grade "
+            + "severity strictly: MAJOR is a bug or risk a user meets in ordinary use; a failure that needs an unlikely "
+            + "input is MINOR.";
 
     public static final String AS_WRITTEN = "Judge each prior finding as it was written. When the failure scenario it "
             + "states no longer happens, it is resolved, even if other code nearby could still fail; a different failure "
@@ -28,6 +29,14 @@ public final class RoundPrompts {
     private static final Pattern COMMIT_ID = Pattern.compile("[0-9a-fA-F]{7,64}");
 
     private RoundPrompts() {
+    }
+
+    /**
+     * The locked RECONCILE suffix's contract part: the "as written" rule first, so a repository's own RECONCILE text
+     * still judges each prior finding as written (spec §4).
+     */
+    static String reconcileSuffix(String contract) {
+        return AS_WRITTEN + "\n\n" + contract;
     }
 
     /** Whether {@code value} is a commit id, the only prior head a prompt may name. */

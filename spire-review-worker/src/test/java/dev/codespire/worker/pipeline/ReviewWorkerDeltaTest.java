@@ -31,6 +31,7 @@ class ReviewWorkerDeltaTest extends ReviewWorkerInputLimitFixture {
     @BeforeEach
     void captureThePrompt() {
         ancestry = java.util.Optional.of(true);
+        baseSeenAt(PRIOR);
         worker.llm = llm(new LlmProvider() {
             @Override
             public String id() {
@@ -104,6 +105,18 @@ class ReviewWorkerDeltaTest extends ReviewWorkerInputLimitFixture {
     @Test
     void anUnconfirmedAncestryReadsTheWholeChange() {
         ancestry = java.util.Optional.empty();
+
+        worker.generateReview(followUp(COMPLETE).withReviewRound(new ReviewRound(2, 3)));
+
+        Prompt prompt = onlyPrompt();
+        assertTrue(prompt.user().contains("TEST b1 reviewed in round 1"), prompt.user());
+        assertFalse(prompt.system().contains("reviewed before"), prompt.system());
+    }
+
+    /** Review of PR #535: with no target head kept for the prior head, a moved-back base cannot be ruled out. */
+    @Test
+    void noKeptTargetHeadReadsTheWholeChange() {
+        idempotency.slots.clear();
 
         worker.generateReview(followUp(COMPLETE).withReviewRound(new ReviewRound(2, 3)));
 

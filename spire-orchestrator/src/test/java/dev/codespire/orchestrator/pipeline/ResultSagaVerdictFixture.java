@@ -163,7 +163,7 @@ class ResultSagaVerdictFixture {
             }
 
             @Override
-            public void recordPosted(String reviewId, String commit, String summaryCommentId) {
+            public void recordPosted(String reviewId, String commit, String summaryCommentId, String runToken) {
             }
 
             // The three the decision and the posted-verdict write reach; the real ones open a database.

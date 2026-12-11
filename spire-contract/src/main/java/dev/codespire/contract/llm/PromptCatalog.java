@@ -225,8 +225,7 @@ public final class PromptCatalog {
     public static String lockedSystemSuffix(PromptKind kind) {
         return SECURITY_CLAUSE + "\n\n" + switch (kind) {
             case REVIEW -> ReviewContract.TEXT;
-            // Locked, so a repository's own RECONCILE text still judges each finding as written (round-aware, §4).
-            case RECONCILE -> RoundPrompts.AS_WRITTEN + "\n\n" + RECONCILE_CONTRACT;
+            case RECONCILE -> RoundPrompts.reconcileSuffix(RECONCILE_CONTRACT);
             case FOLLOWUP -> FOLLOWUP_CONTRACT;
             case LENS_SECURITY, LENS_CORRECTNESS, LENS_RULES, LENS_TESTS ->
                     throw new IllegalArgumentException(kind + " is a lens addition, not a call; it has no suffix");

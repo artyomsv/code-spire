@@ -472,11 +472,15 @@ public sealed interface IntegrationEvent {
      *
      * <p>{@code labelFailure} is why the verdict label call failed (verdict labels, V120), or null when it did not run
      * or succeeded. Labelling is best effort: a failure never fails the posted review, it only raises an attention row.
+     *
+     * <p>{@code runToken} is the posting run's token ({@code PostComments.runToken}), so the orchestrator copies only that
+     * run's outcome as the posted baseline (round-aware re-review, slice 2). Null from an older worker: the baseline is
+     * then not known to be complete.
      */
     record CommentsPosted(String reviewId, long prId, String commit, String summaryThreadRef,
                           List<PostedInline> inline, List<ThreadOutcome> threadOutcomes,
                           ReviewVerdict postedVerdict, String reviewRef, String reviewUrl,
-                          String labelFailure) implements IntegrationEvent {
+                          String labelFailure, String runToken) implements IntegrationEvent {
 
         public CommentsPosted {
             inline = inline == null ? null : List.copyOf(inline);
@@ -518,16 +522,30 @@ public sealed interface IntegrationEvent {
             this(reviewId, prId, commit, summaryThreadRef, inline, threadOutcomes, postedVerdict, reviewRef, reviewUrl, null);
         }
 
+        /** Call sites and records from before the run token existed (round-aware re-review, slice 2). */
+        public CommentsPosted(String reviewId, long prId, String commit, String summaryThreadRef,
+                              List<PostedInline> inline, List<ThreadOutcome> threadOutcomes,
+                              ReviewVerdict postedVerdict, String reviewRef, String reviewUrl, String labelFailure) {
+            this(reviewId, prId, commit, summaryThreadRef, inline, threadOutcomes, postedVerdict, reviewRef, reviewUrl,
+                    labelFailure, null);
+        }
+
         /** What the forge now holds, enumerated once, next to the record. */
         public CommentsPosted withPostedReview(ReviewVerdict postedVerdict, String reviewRef, String reviewUrl) {
             return new CommentsPosted(reviewId, prId, commit, summaryThreadRef, inline, threadOutcomes,
-                    postedVerdict, reviewRef, reviewUrl, labelFailure);
+                    postedVerdict, reviewRef, reviewUrl, labelFailure, runToken);
         }
 
         /** Why the verdict label call failed, or null; every other component carried over. */
         public CommentsPosted withLabelFailure(String replacement) {
             return new CommentsPosted(reviewId, prId, commit, summaryThreadRef, inline, threadOutcomes,
-                    postedVerdict, reviewRef, reviewUrl, replacement);
+                    postedVerdict, reviewRef, reviewUrl, replacement, runToken);
+        }
+
+        /** The token of the run that posted, from {@code PostComments.runToken}; every other component carried over. */
+        public CommentsPosted withRunToken(String replacement) {
+            return new CommentsPosted(reviewId, prId, commit, summaryThreadRef, inline, threadOutcomes,
+                    postedVerdict, reviewRef, reviewUrl, labelFailure, replacement);
         }
     }
 

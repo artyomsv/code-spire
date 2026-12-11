@@ -28,6 +28,7 @@ class AgentReviewWorkerDeltaTest extends AgentReviewWorkerFixture {
     @BeforeEach
     void aDeltaOnlyInSrc() {
         ancestry = java.util.Optional.of(true);
+        baseSeenAt(PRIOR);
         diffText = """
                 diff --git a/db/V1.sql b/db/V1.sql
                 --- a/db/V1.sql
@@ -103,6 +104,18 @@ class AgentReviewWorkerDeltaTest extends AgentReviewWorkerFixture {
         assertTrue(prompt.user().contains("TEST d1 reviewed in round 1"), prompt.user());
         assertFalse(prompt.system().contains("reviewed before"), prompt.system());
         assertTrue(prompt.system().endsWith(RoundPrompts.SEVERITY), prompt.system());
+    }
+
+    /** Review of PR #535: with no target head kept for the prior head, a moved-back base cannot be ruled out. */
+    @Test
+    void noKeptTargetHeadReadsTheWholeChange() {
+        idempotency.slots.clear();
+
+        worker.generate(inRound("security", ReviewDepth.THOROUGH, ROUND3));
+
+        Prompt prompt = onlyPrompt();
+        assertTrue(prompt.user().contains("TEST d1 reviewed in round 1"), prompt.user());
+        assertFalse(prompt.system().contains("reviewed before"), prompt.system());
     }
 
     @Test

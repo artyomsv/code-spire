@@ -31,6 +31,7 @@ class HarnessPrepareDeltaTest {
     void setUp() {
         fx = new HarnessReviewWorkerFixture();
         fx.ancestry = Optional.of(true);
+        fx.baseSeenAt(PRIOR_HEAD);
     }
 
     private static PrepareHarnessReview after(PriorRun prior) {
@@ -64,6 +65,13 @@ class HarnessPrepareDeltaTest {
     void aCompareOutsideThePullRequestHasNoDelta() {
         fx.pullRequestDiff = "diff --git a/src/B.java b/src/B.java\n"
                 + "--- a/src/B.java\n+++ b/src/B.java\n@@ -2,3 +2,3 @@\n line2\n-old3\n+new3\n line4\n";
+        assertNull(deltaFrom(after(prior().withComplete(true))));
+    }
+
+    /** Review of PR #535: with no target head kept for the prior head, a moved-back base cannot be ruled out. */
+    @Test
+    void noKeptTargetHeadHasNoDelta() {
+        fx.idempotency.slots.clear();
         assertNull(deltaFrom(after(prior().withComplete(true))));
     }
 

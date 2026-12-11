@@ -50,19 +50,24 @@ public final class HarnessReviewPrompt {
             """;
 
     /**
-     * Round-aware re-review, slice 2: from round 2 the agent diffs from the last reviewed head (argument 6). The checkout
-     * holds the whole history, and the prepare names the head only when the forge confirmed it is an ancestor; the last
-     * line is the fallback should it still be missing.
+     * Round-aware re-review, slice 2: from round 2 the agent reviews the pull request's hunks that changed since the last
+     * reviewed head (argument 6). A change merged in from the target branch is in the second diff and not in the first,
+     * in a file of its own or beside the pull request's own change in one file, so only the overlap is reviewed (review
+     * of PR #535). Argument 7 is the target ref quoted for the shell: a branch name may hold {@code &} or {@code ;}. The
+     * checkout holds the whole history, and the prepare names the head only when the forge confirmed it is an ancestor;
+     * the last sentence is the fallback should it still be missing.
      */
     static final String DELTA_LINES = """
             The pull request's target branch is kept as refs/spire-base/%5$s. The pull request was reviewed before, \
-            at %6$s. The change under review in this round is what changed since then:
+            at %6$s. The change under review in this round is the part of the pull request that changed since then. \
+            The whole pull request is:
+              base=$(git merge-base %7$s HEAD) && git diff "$base" HEAD
+            What changed since %6$s, changes merged in from the target branch included, is:
               git diff %6$s HEAD
-            Only the files the pull request changes are part of it: \
-            git diff --name-only $(git merge-base refs/spire-base/%5$s HEAD) HEAD lists them, and changes to other files \
-            came from the target branch. Report new findings only on lines this diff adds or changes; read the rest of \
-            each file and its callers to judge them. If %6$s is not in your checkout, review the whole change instead:
-              git diff $(git merge-base refs/spire-base/%5$s HEAD) HEAD
+            Review only the hunks of the first diff that overlap lines the second diff adds, changes or deletes. A change \
+            in the second diff that is not in the first came from the target branch: never report on it. Report new \
+            findings only on lines of the hunks you review; read the rest of each file and its callers to judge them. If \
+            %6$s is not in your checkout, or a command fails, review the whole pull request (the first diff) instead.
             """;
 
     /** {@link #PREAMBLE} with the delta lines in place of the whole change; every rule is shared, never copied. */
@@ -221,7 +226,8 @@ public final class HarnessReviewPrompt {
                 ? PREAMBLE.formatted(target.prId(), target.workspace(), target.slug(), target.commit(),
                         target.targetBranch())
                 : DELTA_PREAMBLE.formatted(target.prId(), target.workspace(), target.slug(), target.commit(),
-                        target.targetBranch(), target.deltaFrom()))
+                        target.targetBranch(), target.deltaFrom(),
+                        shellQuoted("refs/spire-base/" + target.targetBranch())))
                 + (target.decided() ? DECIDED_RULE : "");
         if (!target.hasAgents()) {
             return preamble;
@@ -233,6 +239,11 @@ public final class HarnessReviewPrompt {
     /** The severity sentence from the round threshold (round-aware re-review, slice 2); empty before it. */
     private static String severity(ReviewTarget target) {
         return target.majorBlocks() ? RoundPrompts.SEVERITY + "\n\n" : "";
+    }
+
+    /** {@code value} as one single-quoted shell word: each {@code '} inside ends the quote, is escaped and reopens it. */
+    static String shellQuoted(String value) {
+        return "'" + value.replace("'", "'\\''") + "'";
     }
 
     /** {@code text} with its one {@code part} replaced; fails at class load if the part moved. */

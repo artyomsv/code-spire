@@ -116,65 +116,6 @@ class ReviewProjectionPriorRunIT {
         assertEquals(7, prior.get().findings().getFirst().line());
     }
 
-    /** Posts one outcome on a fresh review and returns its prior run (round-aware re-review, slice 2). */
-    private PriorRun postedPrior(String slug, ReviewResult outcome) {
-        String reviewId = "review::ws/" + slug + "#1";
-        projection.registerHeader(reviewId, new RepoRef("ws", slug), 1L,
-                "t", "a", "aid", "src", "dst", "ccc333", "http://x", "github", "reviewing", 0);
-        projection.recordOutcome(reviewId, outcome, 4);
-        projection.recordPosted(reviewId, "ccc333", "sum-1");
-        return projection.priorRunFor(reviewId).orElseThrow();
-    }
-
-    private static ReviewResult cleanOutcome() {
-        return new ReviewResult(List.of(), "summary", ModelUsage.of("m", 1, 1));
-    }
-
-    @Test
-    void aCompletePostedReviewIsComplete() {
-        assertTrue(postedPrior("complete-it", cleanOutcome()).complete());
-    }
-
-    @Test
-    void aDegradedPostedReviewIsNotComplete() {
-        assertFalse(postedPrior("degraded-it", ReviewResult.degraded("partial", ModelUsage.of("m", 1, 1))).complete());
-    }
-
-    @Test
-    void aReviewWithAnOmittedFileIsNotComplete() {
-        assertFalse(postedPrior("omitted-it", cleanOutcome().withOmittedFiles(List.of("src/Big.java"))).complete());
-    }
-
-    @Test
-    void aReviewWithACutDiffIsNotComplete() {
-        assertFalse(postedPrior("cut-it", cleanOutcome().withClippedInputs(List.of(ReviewResult.DIFF_INPUT)))
-                .complete());
-    }
-
-    /** Final review of slice 2: an agent that did not answer never read its part of the change. */
-    @Test
-    void aReviewWithAFailedAgentIsNotComplete() {
-        assertFalse(postedPrior("failed-agent-it", cleanOutcome().withFailedAgents(
-                List.of(new dev.codespire.contract.review.FailedAgent("security", "TEST timeout")))).complete());
-    }
-
-    /** A result clipped without naming what (written before the inputs were named) is read as the worst case. */
-    @Test
-    void aLegacyTruncatedReviewIsNotComplete() {
-        assertFalse(postedPrior("legacy-cut-it", cleanOutcome().withTruncated(true)).complete());
-    }
-
-    @Test
-    void aLaterOutcomeBeforeItsPostDoesNotChangeThePostedFlag() {
-        String reviewId = "review::ws/later-it#1";
-        projection.registerHeader(reviewId, new RepoRef("ws", "later-it"), 1L,
-                "t", "a", "aid", "src", "dst", "ddd444", "http://x", "github", "reviewing", 0);
-        projection.recordOutcome(reviewId, cleanOutcome(), 4);
-        projection.recordPosted(reviewId, "ddd444", "sum-1");
-        projection.recordOutcome(reviewId, cleanOutcome().withOmittedFiles(List.of("src/Big.java")), 4);
-        assertTrue(projection.priorRunFor(reviewId).orElseThrow().complete());
-    }
-
     /**
      * A finding re-posted at the same anchor across rounds leaves several review_thread rows for one
      * loc. The verdict must target the CURRENT thread, not a stale already-resolved earlier one.

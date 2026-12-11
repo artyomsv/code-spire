@@ -5,8 +5,12 @@ import dev.codespire.contract.port.DiffSource;
 import dev.codespire.diff.UnifiedDiffParser;
 import org.jboss.logging.Logger;
 
+import dev.codespire.contract.scm.DiffLine;
 import dev.codespire.contract.scm.FilePatch;
+import dev.codespire.contract.scm.Hunk;
+import dev.codespire.contract.scm.LineType;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -36,9 +40,9 @@ sealed interface InterHeadDiff {
 
     /**
      * The new-side lines changed since the prior head, per new path; {@link DeltaLines#WHOLE_FILE} = all.
-     * {@code patches} are the compare's file patches the model may read from round 2 (round-aware re-review, slice 2),
-     * and {@code cut} says they were limited to the pull request's own files: only a cut delta is ever sent, so files
-     * that came in by merging the target branch never reach the model.
+     * {@code patches} are the file patches the model may read from round 2 (round-aware re-review, slice 2): the
+     * compare's as fetched, and once {@code cut}, the pull request's own hunks that changed since the prior head. Only a
+     * cut delta is ever sent, so a change merged in from the target branch never reaches the model.
      */
     record Changed(String priorHead, Map<String, Set<Integer>> newLines, List<FilePatch> patches, boolean cut)
             implements InterHeadDiff {
@@ -53,17 +57,59 @@ sealed interface InterHeadDiff {
         }
 
         /**
-         * The same prior head, with only the lines the pull request's own diff also changes, and only the patches of
-         * the files it changes (a deleted file has no line a finding could sit on, so it is left out).
+         * The same prior head, with only the lines the pull request's own diff also changes. Its patches are taken from
+         * the pull request's diff, never the compare's (review of PR #535): each file's hunks that hold a delta line,
+         * so a target-branch change beside the pull request's own in one file is never sent, and each file the pull
+         * request deletes that the compare deleted too, so the model still sees why a caller changed. With no compare
+         * patches (an ancestry the forge did not confirm) there is nothing to send.
          */
-        Changed within(Map<String, Set<Integer>> pullRequestLines) {
-            Map<String, Set<Integer>> lines = DeltaLines.intersect(newLines, pullRequestLines);
-            // A file both sides change but whose changed lines differ (a merge from the target branch touching a file
-            // the pull request also changes) holds no delta line, so its patch is not sent either.
-            List<FilePatch> own = patches.stream()
-                    .filter(p -> p.newPath() != null && !lines.getOrDefault(p.newPath(), Set.of()).isEmpty())
-                    .toList();
+        Changed within(List<FilePatch> pullRequest) {
+            Map<String, Set<Integer>> lines = DeltaLines.intersect(newLines, DeltaLines.pullRequestLines(pullRequest));
+            if (patches.isEmpty()) {
+                return new Changed(priorHead, lines, List.of(), true);
+            }
+            Set<String> deletedSince = new java.util.HashSet<>();
+            patches.stream().filter(p -> p.newPath() == null && p.oldPath() != null)
+                    .forEach(p -> deletedSince.add(p.oldPath()));
+            List<FilePatch> own = new ArrayList<>();
+            for (FilePatch patch : pullRequest) {
+                if (patch.newPath() == null) {
+                    if (deletedSince.contains(patch.oldPath())) {
+                        own.add(patch);
+                    }
+                    continue;
+                }
+                Set<Integer> changed = lines.getOrDefault(patch.newPath(), Set.of());
+                if (changed.isEmpty()) {
+                    continue; // only the target branch changed this file since the prior head
+                }
+                if (changed == DeltaLines.WHOLE_FILE || patch.hunks() == null) {
+                    own.add(patch);
+                    continue;
+                }
+                List<Hunk> hunks = patch.hunks().stream().filter(h -> touches(h, changed)).toList();
+                if (!hunks.isEmpty()) {
+                    own.add(new FilePatch(patch.oldPath(), patch.newPath(), patch.change(), patch.language(),
+                            patch.binary(), patch.tooLarge(), hunks));
+                }
+            }
             return new Changed(priorHead, lines, own, true);
+        }
+
+        /**
+         * True when a pull request hunk holds a delta line. Its changed lines, removal markers included, are lines of
+         * the hunk itself, and pull request hunks never overlap, so any new-side line of it in {@code changed} is one.
+         */
+        private static boolean touches(Hunk hunk, Set<Integer> changed) {
+            if (hunk.lines() == null) {
+                return false;
+            }
+            for (DiffLine line : hunk.lines()) {
+                if (line.type() != LineType.REMOVED && line.newLine() != null && changed.contains(line.newLine())) {
+                    return true;
+                }
+            }
+            return false;
         }
     }
 
@@ -87,7 +133,7 @@ sealed interface InterHeadDiff {
     static InterHeadDiff withinPullRequest(InterHeadDiff diff, List<FilePatch> pullRequestFiles) {
         if (diff instanceof Changed changed && pullRequestFiles != null && !pullRequestFiles.isEmpty()
                 && DeltaLines.complete(pullRequestFiles)) {
-            return changed.within(DeltaLines.pullRequestLines(pullRequestFiles));
+            return changed.within(pullRequestFiles);
         }
         return diff;
     }
@@ -114,8 +160,9 @@ sealed interface InterHeadDiff {
         try {
             compare = source.fetchCompareDiff(at.repo(), priorHead, at.commit());
         } catch (RuntimeException e) {
+            // The class only: a forge error message can quote its response body (review of PR #535).
             LOG.infof("compare %s..%s unavailable for the scope bound (%s): not bounding", priorHead, at.commit(),
-                    e.getMessage());
+                    e.getClass().getSimpleName());
             return new Unreachable(priorHead);
         }
         if (compare == null) {

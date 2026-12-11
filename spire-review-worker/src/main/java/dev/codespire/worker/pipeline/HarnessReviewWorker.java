@@ -142,7 +142,8 @@ public class HarnessReviewWorker {
                 ReviewPromptBuilder.inputNotes(context));
         // Round-aware re-review, slice 2: not persisted; a redelivered prepare may differ, and the first launch wins.
         results.emit(new HarnessReviewPrepared(command.reviewId(), command.prId(), command.commit(),
-                command.round(), command.kind(), inputs).withDeltaFrom(HarnessScope.deltaFrom(clients.diff(), command)));
+                command.round(), command.kind(), inputs).withDeltaFrom(HarnessScope.deltaFrom(clients.diff(), command,
+                new ReviewBase(idempotency, clients.diff(), command.reviewId(), command.repo(), pr.targetBranch()))));
     }
 
     /** The pull request's closed findings, for {@code decided-findings.md}; none on a first review. */

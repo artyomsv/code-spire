@@ -83,12 +83,12 @@ pull request diff, locked reconcile text, agent command constructor, diff budget
 - `lockedSystemSuffix(RECONCILE)` = `AS_WRITTEN + "\n\n" + RECONCILE_CONTRACT`.
 
 ```java
-static final String DELTA = "This pull request was reviewed before, at commit %s. The diff below holds only what "
-        + "changed since then, in the files the pull request changes. Report new findings only on lines this diff "
-        + "adds or changes. Read the rest of each file, and the callers, to judge them.";
-public static final String SEVERITY = "In this round only Major and above block approval, so grade severity "
-        + "strictly: MAJOR is a bug or risk a user meets in ordinary use; a failure that needs an unlikely input is "
-        + "MINOR.";
+static final String DELTA = "This pull request was reviewed before, at commit %s. The diff below holds only the "
+        + "parts of the pull request that changed since then. Report new findings only on lines this diff adds or "
+        + "changes. Read the rest of each file, and the callers, to judge them.";
+public static final String SEVERITY = "From this round a Minor finding no longer blocks approval, so grade "
+        + "severity strictly: MAJOR is a bug or risk a user meets in ordinary use; a failure that needs an unlikely "
+        + "input is MINOR.";
 public static final String AS_WRITTEN = "Judge each prior finding as it was written. When the failure scenario it "
         + "states no longer happens, it is resolved, even if other code nearby could still fail; a different failure "
         + "scenario is a new finding, never a reason for \"still-open\".";
@@ -181,8 +181,12 @@ public static final String AS_WRITTEN = "Judge each prior finding as it was writ
   `command.priorRun()`, `NotBounded` when none) and `ReviewDelta.of(diff, command.reviewRound(), command.priorRun(),
   pullRequestDiff.files())`; its `ReviewInput` takes `delta.patches()`; `AgentCallPrompt.of` applies
   `withRoundText(delta.roundText())` to the setup's template before building (combined and separate).
-- A separate agent whose slice of the delta is empty (`AgentDiffSlice.of(delta.patches(), …)` empty) answers an empty,
-  non-degraded result with no paid call.
+- A separate agent whose slice of the delta is empty (`AgentDiffSlice.of(delta.patches(), …)` empty) reads its whole
+  slice of the pull request, as before slice 2, and makes its paid call (ruling while building: an empty answer would
+  drop a path-limited agent's view of the change). The cost: that call is paid, and before the round threshold the merge
+  keeps a Major it raises anywhere in its slice (`NewFindingScope`). Changed after the review of PR #535: the delta's
+  patches are the pull request's own hunks that changed since the prior head, never the compare's, and the delta is
+  read only while the target branch did not move back (`ReviewBase`).
 - `AgentResults` sets `.withReviewRound(saga.reviewRoundOf(reviewId))`. `AgentRecovery` (replay, no prompt) is unchanged.
 - Each agent fetches its own compare: a transient fault gives that agent the whole change (a cache miss only; the merge
   filter still bounds). Stated in UNVERIFIED (Task 7).

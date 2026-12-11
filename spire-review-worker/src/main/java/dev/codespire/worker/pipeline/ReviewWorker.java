@@ -136,8 +136,9 @@ public class ReviewWorker {
                 return;
             }
             // A supplier: the inter-head diff is fetched only after the claim, so a redelivery never refetches it.
-            claimThenReview(command, () -> new ReviewMaterial(pr, diff, context, client,
-                    InterHeadDiff.forReviewWithin(diffSource, command, diff)), reconciliation);
+            claimThenReview(command, () -> new ReviewMaterial(pr, diff, context, client, new ReviewBase(idempotency,
+                    diffSource, command.reviewId(), command.repo(), pr.targetBranch())
+                    .limit(InterHeadDiff.forReviewWithin(diffSource, command, diff))), reconciliation);
         } catch (RuntimeException e) {
             Throwable cause = WorkerFailures.unwrap(e);
             if (WorkerFailures.isCommitGone(cause)) {
@@ -202,13 +203,9 @@ public class ReviewWorker {
                                ReconcileCall.Reconciliation reconciliation) {
         WorkerLlmProvider.LlmClient client = material.client();
         // Round-aware re-review, slice 2: from round 2 the model reads the change since the last reviewed head.
-        ReviewDelta delta = ReviewDelta.of(material.interHead(), command.reviewRound(), command.priorRun(),
-                material.diff().files());
-        ReviewPromptBuilder.Built built = ReviewPromptBuilder.buildWithAdditions(new ReviewPromptBuilder.ReviewInput(
-                        material.pr(), delta.patches(), material.context(),
-                        DecidedFindings.withReported(reconciliation.exclusions(), decided(command))),
-                ReviewPromptBuilder.review(command.reviewPrompt(), command.lensAdditions())
-                        .withRoundText(delta.roundText()), client.limits());
+        ReviewPromptBuilder.Built built = ReviewDelta.of(material.interHead(), command.reviewRound(), command.priorRun(),
+                material.diff().files()).reviewPrompt(command, material.pr(), material.context(),
+                DecidedFindings.withReported(reconciliation.exclusions(), decided(command)), client.limits());
         Completion completion = PaidCalls.complete(promptLog.tap("review", client.provider()), client.params(),
                 new PaidCalls.Call(built.prompt(), built.size()));
 
@@ -277,6 +274,9 @@ public class ReviewWorker {
                         command.reviewId(), command.commit());
                 return;
             }
+            // The target head this review saw, so the next round knows whether the base moved back (PR #535).
+            new ReviewBase(idempotency, diffSource, command.reviewId(), command.repo(), pr.targetBranch())
+                    .remember(command.commit());
             // Anchors are resolved against the diff — one more idempotent GET.
             Diff diff = diffSource.fetchDiff(command.repo(), command.prId(), command.commit());
             ReviewResult review = command.findings();
@@ -308,7 +308,8 @@ public class ReviewWorker {
                     results.emit(new CommentsPosted(command.reviewId(), command.prId(), command.commit(),
                             NativeReviewPost.REF_PREFIX + outcome.reviewRef(), posted, outcomes)
                             .withPostedReview(outcome.postedVerdict(), outcome.reviewRef(), outcome.reviewUrl())
-                            .withLabelFailure(new VerdictLabels(idempotency, commentSink).apply(command)));
+                            .withLabelFailure(new VerdictLabels(idempotency, commentSink).apply(command))
+                            .withRunToken(command.runToken()));
                     return;
                 }
             }
@@ -326,7 +327,7 @@ public class ReviewWorker {
             }
             InlineRecovery.recover(previouslyPosted, posted);
             results.emit(new CommentsPosted(command.reviewId(), command.prId(), command.commit(),
-                    summaryThreadRef, posted, outcomes));
+                    summaryThreadRef, posted, outcomes).withRunToken(command.runToken()));
         } catch (RuntimeException e) {
             Throwable cause = WorkerFailures.unwrap(e);
             LOG.warnf(cause, "PostComments failed for %s", command.reviewId());

@@ -35,12 +35,31 @@ class HarnessReviewPromptDeltaTest {
     @Test
     void aDeltaReplacesTheMergeBaseCommand() {
         String prompt = HarnessReviewPrompt.compose(REVIEW, target(PRIOR, false));
-        assertTrue(prompt.contains("The change under review in this round is what changed since then:\n  git diff "
-                + PRIOR + " HEAD\n"), prompt);
+        assertTrue(prompt.contains("The whole pull request is:\n"
+                + "  base=$(git merge-base 'refs/spire-base/TEST-main' HEAD) && git diff \"$base\" HEAD\n"), prompt);
+        assertTrue(prompt.contains("included, is:\n  git diff " + PRIOR + " HEAD\n"), prompt);
         assertFalse(prompt.contains("The change under review is:\n"), prompt);
-        assertTrue(prompt.contains("If " + PRIOR + " is not in your checkout, review the whole change instead:\n"
-                + "  git diff $(git merge-base refs/spire-base/TEST-main HEAD) HEAD\n"), prompt);
+        assertTrue(prompt.contains("If " + PRIOR + " is not in your checkout, or a command fails, review the whole"),
+                prompt);
         assertTrue(prompt.contains("Read /inputs/context.md first"), "the rules after the diff lines are kept");
+    }
+
+    /** Review of PR #535: a target change beside the pull request's own in one file is not reviewed. */
+    @Test
+    void aDeltaReviewsOnlyThePullRequestsHunks() {
+        String prompt = HarnessReviewPrompt.compose(REVIEW, target(PRIOR, false));
+        assertTrue(prompt.contains("Review only the hunks of the first diff that overlap lines the second diff adds, "
+                + "changes or deletes."), prompt);
+        assertTrue(prompt.contains("came from the target branch: never report on it."), prompt);
+    }
+
+    /** Review of PR #535: a target branch name is one shell word, whatever it holds. */
+    @Test
+    void theTargetRefIsQuotedForTheShell() {
+        String prompt = HarnessReviewPrompt.compose(REVIEW, new HarnessReviewPrompt.ReviewTarget("TEST-WS",
+                "TEST-REPO", 7L, "TEST-HEAD", "release&qa", List.of(), false, PRIOR, false));
+        assertTrue(prompt.contains("git merge-base 'refs/spire-base/release&qa' HEAD"), prompt);
+        assertEquals("'refs/spire-base/it'\\''s'", HarnessReviewPrompt.shellQuoted("refs/spire-base/it's"));
     }
 
     @Test
@@ -52,6 +71,9 @@ class HarnessReviewPromptDeltaTest {
     @Test
     void severityFollowsTheLenses() {
         String prompt = HarnessReviewPrompt.compose(REVIEW, target(null, true));
+        String lensesEnd = HarnessReviewPrompt.reviewSystem(
+                dev.codespire.contract.llm.TemplateWithAdditions.of(REVIEW));
+        assertTrue(prompt.startsWith(lensesEnd + RoundPrompts.SEVERITY), "after every lens, before the preamble");
         assertTrue(prompt.indexOf(RoundPrompts.SEVERITY) < prompt.indexOf("Review pull request #7"), prompt);
         assertTrue(prompt.contains(RoundPrompts.SEVERITY + "\n\n"), prompt);
     }

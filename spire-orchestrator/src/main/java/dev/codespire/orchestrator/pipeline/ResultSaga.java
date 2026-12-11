@@ -413,7 +413,7 @@ public class ResultSaga {
                 // (possible only through the worker's head-re-check race) cannot stamp a
                 // snapshot inconsistent with findings_json, which may already hold the
                 // newer run's findings.
-                projection.recordPosted(e.reviewId(), e.commit(), e.summaryThreadRef());
+                projection.recordPosted(e.reviewId(), e.commit(), e.summaryThreadRef(), e.runToken());
                 if (e.postedVerdict() != null) {
                     projection.recordPostedVerdict(e.reviewId(), e.commit(), e.postedVerdict(), e.reviewRef(), e.reviewUrl());
                 }

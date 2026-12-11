@@ -1,6 +1,12 @@
 package dev.codespire.worker.pipeline;
 
+import dev.codespire.contract.command.ActionCommand.GenerateReview;
 import dev.codespire.contract.llm.RoundPrompts;
+import dev.codespire.contract.review.ContextItem;
+import dev.codespire.contract.review.PriorFinding;
+import dev.codespire.contract.scm.PullRequest;
+import dev.codespire.llm.DiffBudget;
+import dev.codespire.llm.ReviewPromptBuilder;
 import dev.codespire.contract.review.PriorRun;
 import dev.codespire.contract.review.ReviewRound;
 import dev.codespire.contract.scm.FilePatch;
@@ -21,6 +27,14 @@ record ReviewDelta(List<FilePatch> patches, String roundText) {
 
     ReviewDelta {
         patches = List.copyOf(patches);
+    }
+
+    /** The API review call's prompt: this round's diff, and the round text at the end of its system message. */
+    ReviewPromptBuilder.Built reviewPrompt(GenerateReview command, PullRequest pr, List<ContextItem> context,
+                                           List<PriorFinding> exclusions, DiffBudget.Limits limits) {
+        return ReviewPromptBuilder.buildWithAdditions(new ReviewPromptBuilder.ReviewInput(pr, patches, context,
+                exclusions), ReviewPromptBuilder.review(command.reviewPrompt(), command.lensAdditions())
+                .withRoundText(roundText), limits);
     }
 
     /**

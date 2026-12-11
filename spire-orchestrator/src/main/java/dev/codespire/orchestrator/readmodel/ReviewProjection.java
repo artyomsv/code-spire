@@ -500,28 +500,19 @@ public class ReviewProjection {
         String findingsJson = encryption.encryptString(toFindingsJson(result.findings()), reviewId);
         update("""
                 UPDATE review_status SET findings_count = ?, findings_json = ?, degraded = ?, stage = ?,
-                       outcome_complete = ?, updated_at = now()
+                       %s, updated_at = now()
                 WHERE review_id = ?
-                """, ps -> {
+                """.formatted(ReviewCompleteness.OUTCOME_COLUMNS), ps -> {
             ps.setInt(1, result.findings().size());
             ps.setString(2, findingsJson);
             // Written on every outcome, not only when true: a later good run has to be able to clear
             // it, or the attention row it drives becomes permanent.
             ps.setBoolean(3, result.degraded());
             ps.setInt(4, stage);
-            ps.setBoolean(5, readWholeChange(result));
+            ps.setBoolean(5, ReviewCompleteness.readWholeChange(result));
             ps.setString(6, reviewId);
         });
         broadcast(reviewId);
-    }
-
-    /**
-     * Whether a review read the whole change (round-aware re-review, slice 2): not degraded, no changed line it may not
-     * have seen ({@link ReviewResult#diffNotWhole}), and no review agent that failed to answer. Only then may the next
-     * round read just the change since this head.
-     */
-    static boolean readWholeChange(ReviewResult result) {
-        return !result.degraded() && !result.diffNotWhole() && result.failedAgents().isEmpty();
     }
 
     /**
@@ -542,16 +533,22 @@ public class ReviewProjection {
      * already hold the newer run's data.
      */
     public void recordPosted(String reviewId, String commit, String summaryCommentId) {
+        recordPosted(reviewId, commit, summaryCommentId, null);
+    }
+
+    /** {@link #recordPosted(String, String, String)} by the run {@code runToken}; null is not known to be complete. */
+    public void recordPosted(String reviewId, String commit, String summaryCommentId, String runToken) {
         update("""
                 UPDATE review_status SET last_posted_commit = ?, last_summary_comment_id = ?,
                        posted_findings_json = COALESCE(open_findings_json, findings_json),
-                       posted_complete = outcome_complete, updated_at = now()
+                       %s, updated_at = now()
                  WHERE review_id = ? AND commit_sha = ?
-                """, ps -> {
+                """.formatted(ReviewCompleteness.POSTED_COLUMN), ps -> {
             ps.setString(1, commit);
             ps.setString(2, summaryCommentId);
-            ps.setString(3, reviewId);
-            ps.setString(4, commit);
+            ps.setString(3, runToken);
+            ps.setString(4, reviewId);
+            ps.setString(5, commit);
         });
     }
 

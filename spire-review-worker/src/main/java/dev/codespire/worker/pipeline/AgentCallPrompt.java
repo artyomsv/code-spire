@@ -37,7 +37,8 @@ final class AgentCallPrompt {
     /**
      * The round's delta for one agent call (round-aware re-review, slice 2). A separate agent limited to some paths
      * whose files did not change since the last reviewed head reads its whole slice, as today, rather than an empty
-     * diff: the merge's scope bound still keeps only new findings on the changed lines.
+     * diff, and its call is paid. The merge's scope bound ({@link NewFindingScope}) then keeps a new Minor only on a
+     * changed line, a Major or above anywhere before the round threshold, and a Blocker anywhere from it.
      */
     static ReviewDelta forAgent(GenerateAgentReview command, ReviewDelta delta, List<dev.codespire.contract.scm.FilePatch>
             whole, List<ContextItem> context) {

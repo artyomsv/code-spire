@@ -222,6 +222,14 @@ class ReviewWorkerVerdictLabelTest {
         assertTrue(fx.emitted.stream().noneMatch(ReviewFailed.class::isInstance), "the review does not fail");
     }
 
+    /** Review of PR #535: the orchestrator copies only the posting run's outcome as the next round's baseline. */
+    @Test
+    void thePostedEventCarriesTheRunToken() {
+        worker.postComments(labelled(ReviewVerdict.APPROVE).withRunToken("TEST-RUN-TOKEN"));
+
+        assertEquals("TEST-RUN-TOKEN", posted().runToken());
+    }
+
     /** GitLab and Bitbucket keep the port's default. */
     @Test
     void aForgeWithoutLabelsAnswersUnsupported() {

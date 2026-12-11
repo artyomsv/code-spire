@@ -217,7 +217,9 @@ public class AgentReviewWorker {
         if (!plan.plans(command.agent())) {
             return recorded(command, key, new Failure(NOT_PLANNED, null, false));
         }
-        ReviewDelta delta = AgentCallPrompt.forAgent(command, ReviewDelta.of(interHead(clients, command, diff),
+        InterHeadDiff interHead = new ReviewBase(idempotency, clients.diff(), command.reviewId(), command.repo(),
+                pr.targetBranch()).limit(interHead(clients, command, diff));
+        ReviewDelta delta = AgentCallPrompt.forAgent(command, ReviewDelta.of(interHead,
                 command.reviewRound(), command.priorRun(), diff.files()), diff.files(), context);
         ReviewPromptBuilder.ReviewInput input = new ReviewPromptBuilder.ReviewInput(pr, delta.patches(), context,
                 AgentCallPrompt.exclusions(command));

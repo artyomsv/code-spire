@@ -3460,7 +3460,19 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   harness round lookup, the shell-safe head and the diff budget (the round text rides `TemplateWithAdditions`, so the
   budget counts it).
 
-  Upgrading: V136 adds two columns, FALSE for every existing row, so each open pull request's next round reads the whole
-  change once. No roll order: an older worker ignores `deltaFrom`, `reviewRound` and `complete`; a newer worker
+  The first review of PR #535 found seven more gaps, each fixed with a test. A diff the forge cut (GitLab's overflow)
+  marked a review complete: the outcome now also needs `diff_truncated` false for its commit. A late post of an earlier
+  run of the same head could mark a newer outcome complete: `CommentsPosted` carries the run token, and the outcome
+  keeps its own (`outcome_run_token`). A target branch moved back adds files to the pull request diff that the change
+  since the last head does not show: each post keeps the target head it saw (`ReviewBase`, claim `base#target`), and
+  the delta is read only while today's target head is that one or a descendant of it. The delta's patches came from the
+  compare, so a target change beside the pull request's own in one file reached the model, and a deleted file did not:
+  they now come from the pull request's own diff, each hunk that holds a changed line, and each file it deleted since
+  the last head. The harness delta lines now review the overlap of the two diffs, quote the target ref for the shell
+  and need the merge-base to succeed. A failed compare logs the exception's class, never its message. The severity
+  sentence no longer says Major blocks: it says Minor no longer does, since the block level is the repository's.
+
+  Upgrading: V136 adds three columns, FALSE (or empty) for every existing row, so each open pull request's next round
+  reads the whole change once; so does the round after the first post of a new worker (no target head kept yet). No roll order: an older worker ignores `deltaFrom`, `reviewRound` and `complete`; a newer worker
   reading a `PriorRun` from an older orchestrator reads `complete` false and reads the whole change.
 
