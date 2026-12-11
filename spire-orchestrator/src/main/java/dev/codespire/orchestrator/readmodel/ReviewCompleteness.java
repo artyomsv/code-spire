@@ -21,10 +21,10 @@ final class ReviewCompleteness {
     /**
      * The column {@link ReviewProjection#recordPosted} writes, with the posting run's token as the one parameter:
      * complete only when that run is the run whose outcome is stored, so a late post of an earlier run of the same head
-     * never lends its baseline the newer outcome's flag (review of PR #535).
+     * never lends its baseline the newer outcome's flag (review of PR #535). A missing token compares as NULL, which
+     * COALESCE turns into FALSE for the NOT NULL column.
      */
-    static final String POSTED_COLUMN = "posted_complete = outcome_complete AND outcome_run_token IS NOT NULL "
-            + "AND outcome_run_token = ?";
+    static final String POSTED_COLUMN = "posted_complete = COALESCE(outcome_complete AND outcome_run_token = ?, FALSE)";
 
     private ReviewCompleteness() {
     }
