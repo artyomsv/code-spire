@@ -163,8 +163,14 @@ class GitHubCheckReductionTest {
         }
     }
 
-    private ObjectNode completed(String name, String conclusion, long id, long appId) {
-        ObjectNode run = completed(name, conclusion).put("id", id);
+    /** The GitHub Actions app's id on stukans/monorepo#1912's runs. */
+    private static final long ACTIONS_APP = 15368;
+
+    private ObjectNode completed(String name, String conclusion, long id) {
+        return fromApp(completed(name, conclusion).put("id", id), ACTIONS_APP);
+    }
+
+    private static ObjectNode fromApp(ObjectNode run, long appId) {
         run.putObject("app").put("id", appId);
         return run;
     }
@@ -174,10 +180,10 @@ class GitHubCheckReductionTest {
         // filter=latest is per check suite: a workflow run cancelled by a newer one on the same commit keeps its
         // cancelled runs beside the newer suite's passing runs (stukans/monorepo#1912, 2026-12-11).
         CheckSummary summary = GitHubCheckReduction.reduce(statuses(),
-                List.of(completed("TEST-build", "success", 900200, 15368),
-                        completed("TEST-build", "cancelled", 900100, 15368),
-                        completed("TEST-lint", "cancelled", 900101, 15368),
-                        completed("TEST-lint", "success", 900201, 15368)));
+                List.of(completed("TEST-build", "success", 900200),
+                        completed("TEST-build", "cancelled", 900100),
+                        completed("TEST-lint", "cancelled", 900101),
+                        completed("TEST-lint", "success", 900201)));
         assertEquals(Checks.PASSED, summary.state());
         assertEquals(2, summary.done());
         assertEquals(2, summary.total());
@@ -188,8 +194,8 @@ class GitHubCheckReductionTest {
     void aFailureIsNotHiddenByANewerPassingRunOfTheSameName() {
         // Two workflows with a job named "build": an Actions run carries the job name only, so they share a name.
         CheckSummary summary = GitHubCheckReduction.reduce(statuses(),
-                List.of(completed("TEST-build", "failure", 900100, 15368),
-                        completed("TEST-build", "success", 900200, 15368)));
+                List.of(completed("TEST-build", "failure", 900100),
+                        completed("TEST-build", "success", 900200)));
         assertEquals(Checks.FAILED, summary.state());
         assertEquals(2, summary.total());
     }
@@ -197,8 +203,17 @@ class GitHubCheckReductionTest {
     @Test
     void theNewestRunCancelledIsKept() {
         CheckSummary summary = GitHubCheckReduction.reduce(statuses(),
-                List.of(completed("TEST-build", "success", 900100, 15368),
-                        completed("TEST-build", "cancelled", 900200, 15368)));
+                List.of(completed("TEST-build", "success", 900100),
+                        completed("TEST-build", "cancelled", 900200)));
+        assertEquals(Checks.NOT_CODE, summary.state());
+        assertEquals(2, summary.total());
+    }
+
+    @Test
+    void aCancelledRunIsNotDroppedForANewerRunOfAnotherName() {
+        CheckSummary summary = GitHubCheckReduction.reduce(statuses(),
+                List.of(completed("TEST-deploy", "cancelled", 900100),
+                        completed("TEST-lint", "success", 900200)));
         assertEquals(Checks.NOT_CODE, summary.state());
         assertEquals(2, summary.total());
     }
@@ -206,8 +221,8 @@ class GitHubCheckReductionTest {
     @Test
     void theSameNameFromAnotherAppIsAnotherCheck() {
         CheckSummary summary = GitHubCheckReduction.reduce(statuses(),
-                List.of(completed("TEST-build", "success", 900200, 15368),
-                        completed("TEST-build", "cancelled", 900100, 77)));
+                List.of(completed("TEST-build", "success", 900200),
+                        fromApp(completed("TEST-build", "cancelled", 900100), 77)));
         assertEquals(Checks.NOT_CODE, summary.state());
         assertEquals(2, summary.total());
     }
