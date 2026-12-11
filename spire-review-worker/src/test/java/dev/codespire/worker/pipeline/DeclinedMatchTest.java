@@ -108,6 +108,6 @@ class DeclinedMatchTest {
 
     @Test
     void codeSpansAndPunctuationAreNotWords() {
-        assertEquals(Set.of("call", "before", "close"), DeclinedMatch.words("Call `flush()` before close!"));
+        assertEquals(Set.of("call", "close"), DeclinedMatch.words("Call `flush()` before the close!"));
     }
 }

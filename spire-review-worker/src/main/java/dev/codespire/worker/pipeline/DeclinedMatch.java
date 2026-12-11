@@ -28,6 +28,11 @@ import java.util.Set;
  * <p>The declined line is where the finding was when it was declined, not where the forge shows its thread now: after
  * pushes it can be stale, so a place match also needs {@link #PLACE_SHARE} of the words (a correction to the spec,
  * which matches by place alone on the forge's current line).
+ *
+ * <p>Tuned on 18 collected pull requests (spec §9, 2026-12-11): of 479 later threads with an earlier closed thread in
+ * the same file, the best word share (common words removed) was 0.5 or more for 7 and 0.7 or more for 1; a hand check
+ * of the 20 closest pairs found 1 repeat and 19 different findings in the same area. So text alone must be nearly the
+ * same, and common words are not counted: they made unrelated findings share 30 % and more.
  */
 final class DeclinedMatch {
 
@@ -35,10 +40,16 @@ final class DeclinedMatch {
     static final int PLACE_LINES = 3;
 
     /** The word share a match by place also needs. */
-    static final double PLACE_SHARE = 0.3;
+    static final double PLACE_SHARE = 0.5;
 
     /** The word share that matches anywhere in the file. */
-    static final double TEXT_SHARE = 0.6;
+    static final double TEXT_SHARE = 0.7;
+
+    /** Words every finding uses; counted, they made unrelated findings look alike. */
+    private static final Set<String> COMMON = Set.of("a", "an", "the", "of", "to", "in", "on", "at", "for", "and",
+            "or", "is", "are", "be", "it", "this", "that", "with", "as", "by", "from", "not", "no", "when", "if", "its",
+            "into", "was", "can", "will", "so", "but", "than", "then", "which", "only", "after", "before", "does",
+            "do", "has", "have");
 
     private static final ObjectMapper MAPPER = new ObjectMapper()
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
@@ -99,7 +110,7 @@ final class DeclinedMatch {
         return (double) common.size() / Math.max(left.size(), right.size());
     }
 
-    /** Lower case, code spans removed, punctuation as spaces. */
+    /** Lower case, code spans removed, punctuation as spaces, common words left out. */
     static Set<String> words(String message) {
         if (message == null) {
             return Set.of();
@@ -107,7 +118,7 @@ final class DeclinedMatch {
         String plain = message.toLowerCase(Locale.ROOT).replaceAll("`[^`]*`", " ").replaceAll("[^\\p{L}\\p{N}]+", " ");
         Set<String> words = new HashSet<>();
         for (String word : plain.trim().split(" ")) {
-            if (!word.isEmpty()) {
+            if (!word.isEmpty() && !COMMON.contains(word)) {
                 words.add(word);
             }
         }
