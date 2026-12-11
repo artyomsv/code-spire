@@ -3448,4 +3448,5 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   (`quarkus.application.version`). With authentication on it is sent only to a caller holding `spire-viewer` or
   `spire-admin` (`OperatorRoles`); an anonymous caller or a token with only other realm roles gets `""`. With
   authentication off (dev, test) everyone gets it, as everyone reads the dashboard.
-  Upgrading: no migration; an older orchestrator sends no `version` and the rail shows `Connected` alone.
+  The rail shows `Connected` alone when the answer has no version: an older orchestrator, or a caller
+  the version is not sent to. Upgrading: no migration.
