@@ -42,7 +42,8 @@ final class DeclinedFindings {
             ReviewProjection.ReconciliationEntry entry = entries.get(i);
             if (entry == null || !FindingVerdict.Status.ACKNOWLEDGED.name().equals(entry.status())
                     || openKeys.contains(ReviewProjection.reconciliationKey(entry))
-                    || openKeys.contains("l:" + entry.loc())) {
+                    // A recorded decline is its thread's (slice 3): another finding on the same line does not undo it.
+                    || (!entry.declined() && openKeys.contains("l:" + entry.loc()))) {
                 continue;
             }
             try {

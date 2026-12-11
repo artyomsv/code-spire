@@ -424,28 +424,30 @@ class ReviewProjectionPriorRunIT {
     }
 
     /**
-     * Review of PR #538: a carried finding declined by its thread closes that thread only; a new finding of this round
-     * on the same line, with the same severity, stays open.
+     * Review of PR #538: the reconcile declines a carried finding on its thread while the same round raises a new,
+     * unrelated finding on the same line with the same severity. The new one stays open. In the saga's order: the
+     * reconciliation, the carried findings, the post, then the decline.
      */
     @Test
     void aDeclineClosesOnlyItsOwnThread() {
         String reviewId = "review::ws/prior-run-it#20";
         projection.registerHeader(reviewId, new RepoRef("ws", "prior-run-it"), 20L,
                 "t", "a", "aid", "src", "dst", "c20", "http://x", "github", "reviewing", 0);
-        ReviewResult round1 = new ReviewResult(List.of(), "summary", ModelUsage.of("m", 1, 1));
-        projection.recordOutcome(reviewId, round1, 0);
         List<PriorFinding> prior = List.of(new PriorFinding("src/Foo.java", 10, Severity.MINOR, "TEST old", "t-1"));
-        projection.recordOpenFindings(reviewId, round1, List.of(), prior);
+        dev.codespire.contract.review.Decline decline = new dev.codespire.contract.review.Decline(
+                dev.codespire.contract.review.Decline.Source.RECONCILE, "TEST-dev-id", "dev");
+        List<FindingVerdict> verdicts = List.of(new FindingVerdict("t-1", "src/Foo.java", 10,
+                FindingVerdict.Status.ACKNOWLEDGED, "TEST by design").withDecline(decline));
         ReviewResult round2 = new ReviewResult(List.of(new dev.codespire.contract.review.Finding("src/Foo.java",
                 new dev.codespire.contract.review.LineRange(10, 10), Severity.MINOR, "TEST new unrelated", null)),
                 "summary", ModelUsage.of("m", 1, 1));
         projection.recordOutcome(reviewId, round2, 0);
-        projection.recordOpenFindings(reviewId, round2, List.of(), prior);
+        projection.recordReconciliation(reviewId, verdicts, prior);
+        projection.recordOpenFindings(reviewId, round2, verdicts, prior);
         projection.recordPosted(reviewId, "c20", "sum", null);
 
         projection.recordDeclined(reviewId, new ReviewProjection.Declined("t-1", "src/Foo.java:10", Severity.MINOR,
-                "TEST by design", new dev.codespire.contract.review.Decline(
-                        dev.codespire.contract.review.Decline.Source.RECONCILE, "TEST-dev-id", "dev")));
+                "TEST by design", decline));
 
         assertEquals(1, projection.openBlocking(reviewId,
                 dev.codespire.orchestrator.repository.BlockApprovalAt.MINOR), "the new finding still blocks");
