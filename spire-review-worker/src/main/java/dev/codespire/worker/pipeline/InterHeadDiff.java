@@ -42,12 +42,12 @@ sealed interface InterHeadDiff {
     record Changed(String priorHead, Map<String, Set<Integer>> newLines, List<FilePatch> patches, boolean cut)
             implements InterHeadDiff {
 
-        Changed {
+        public Changed {
             patches = patches == null ? List.of() : List.copyOf(patches);
         }
 
         /** The changed lines alone, with no patches to send. */
-        Changed(String priorHead, Map<String, Set<Integer>> newLines) {
+        public Changed(String priorHead, Map<String, Set<Integer>> newLines) {
             this(priorHead, newLines, List.of(), false);
         }
 
