@@ -78,6 +78,8 @@ abstract class AgentReviewWorkerFixture {
     String diffText;
     /** The compare from the prior head (round-aware re-review, slice 2); blank reads as the same head. */
     String compareDiff;
+    /** What the forge says of the prior head's ancestry: unknown unless a test says. */
+    java.util.Optional<Boolean> ancestry = java.util.Optional.empty();
     DiffBudget.Limits limits;
     List<ContextItem> context;
 
@@ -174,6 +176,11 @@ abstract class AgentReviewWorkerFixture {
 
     WorkerScmClients scm() {
         DiffSource diffs = new DiffSource() {
+            @Override
+            public java.util.Optional<Boolean> isAncestor(RepoRef repo, String ancestor, String head) {
+                return ancestry;
+            }
+
             @Override
             public ScmType type() {
                 return ScmType.GITHUB;

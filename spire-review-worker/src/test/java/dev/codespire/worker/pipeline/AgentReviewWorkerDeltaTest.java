@@ -27,6 +27,7 @@ class AgentReviewWorkerDeltaTest extends AgentReviewWorkerFixture {
 
     @BeforeEach
     void aDeltaOnlyInSrc() {
+        ancestry = java.util.Optional.of(true);
         diffText = """
                 diff --git a/db/V1.sql b/db/V1.sql
                 --- a/db/V1.sql

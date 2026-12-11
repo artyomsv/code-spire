@@ -30,6 +30,7 @@ class ReviewWorkerDeltaTest extends ReviewWorkerInputLimitFixture {
 
     @BeforeEach
     void captureThePrompt() {
+        ancestry = java.util.Optional.of(true);
         worker.llm = llm(new LlmProvider() {
             @Override
             public String id() {
@@ -93,6 +94,18 @@ class ReviewWorkerDeltaTest extends ReviewWorkerInputLimitFixture {
     @Test
     void noRoundReadsTheWholeChangeAsToday() {
         worker.generateReview(followUp(COMPLETE));
+
+        Prompt prompt = onlyPrompt();
+        assertTrue(prompt.user().contains("TEST b1 reviewed in round 1"), prompt.user());
+        assertFalse(prompt.system().contains("reviewed before"), prompt.system());
+    }
+
+    /** Final review of slice 2: a forge that cannot confirm the ancestry (Bitbucket) never gets the delta paragraph. */
+    @Test
+    void anUnconfirmedAncestryReadsTheWholeChange() {
+        ancestry = java.util.Optional.empty();
+
+        worker.generateReview(followUp(COMPLETE).withReviewRound(new ReviewRound(2, 3)));
 
         Prompt prompt = onlyPrompt();
         assertTrue(prompt.user().contains("TEST b1 reviewed in round 1"), prompt.user());

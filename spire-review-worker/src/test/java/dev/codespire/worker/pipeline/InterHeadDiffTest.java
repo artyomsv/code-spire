@@ -144,9 +144,35 @@ class InterHeadDiffTest {
     @Test
     void fetchCarriesThePatchesUncutUntilLimitedToThePullRequest() {
         InterHeadDiff.Changed changed = assertInstanceOf(InterHeadDiff.Changed.class,
-                InterHeadDiff.fetch(comparing(() -> COMPARE), AT, PRIOR));
+                InterHeadDiff.fetch(comparing(() -> COMPARE, () -> Optional.of(true)), AT, PRIOR));
         assertEquals(java.util.List.of("src/A.java"), changed.patches().stream().map(p -> p.newPath()).toList());
         assertEquals(false, changed.cut());
+    }
+
+    /** Final review of slice 2: an unconfirmed ancestry still bounds the findings but sends the model no delta. */
+    @Test
+    void anUnconfirmedAncestryCarriesNoPatches() {
+        InterHeadDiff.Changed changed = assertInstanceOf(InterHeadDiff.Changed.class,
+                InterHeadDiff.fetch(comparing(() -> COMPARE, Optional::empty), AT, PRIOR));
+        assertEquals(java.util.Set.of(2), changed.newLines().get("src/A.java"));
+        assertEquals(java.util.List.of(), changed.patches());
+    }
+
+    /** Final review of slice 2: a file both sides change on different lines (a target-branch merge) is not sent. */
+    @Test
+    void withinDropsAFileWhoseChangedLinesAreNotThePullRequests() {
+        InterHeadDiff fetched = InterHeadDiff.fetch(comparing(() -> COMPARE, () -> Optional.of(true)), AT, PRIOR);
+        java.util.List<dev.codespire.contract.scm.FilePatch> pullRequest = dev.codespire.diff.UnifiedDiffParser.parse("""
+                diff --git a/src/A.java b/src/A.java
+                --- a/src/A.java
+                +++ b/src/A.java
+                @@ -5,1 +5,2 @@
+                 five
+                +six
+                """);
+        InterHeadDiff.Changed cut = assertInstanceOf(InterHeadDiff.Changed.class,
+                InterHeadDiff.withinPullRequest(fetched, new Diff(HEAD, pullRequest, false), HEAD));
+        assertEquals(java.util.List.of(), cut.patches());
     }
 
     @Test
@@ -158,7 +184,7 @@ class InterHeadDiffTest {
                 @@ -1,1 +1,2 @@
                  one
                 +two
-                """), AT, PRIOR);
+                """, () -> Optional.of(true)), AT, PRIOR);
         java.util.List<dev.codespire.contract.scm.FilePatch> pullRequest = dev.codespire.diff.UnifiedDiffParser.parse(
                 COMPARE);
         InterHeadDiff.Changed cut = assertInstanceOf(InterHeadDiff.Changed.class,

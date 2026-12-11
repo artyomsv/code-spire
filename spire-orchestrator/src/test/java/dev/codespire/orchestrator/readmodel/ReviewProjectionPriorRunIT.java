@@ -151,6 +151,19 @@ class ReviewProjectionPriorRunIT {
                 .complete());
     }
 
+    /** Final review of slice 2: an agent that did not answer never read its part of the change. */
+    @Test
+    void aReviewWithAFailedAgentIsNotComplete() {
+        assertFalse(postedPrior("failed-agent-it", cleanOutcome().withFailedAgents(
+                List.of(new dev.codespire.contract.review.FailedAgent("security", "TEST timeout")))).complete());
+    }
+
+    /** A result clipped without naming what (written before the inputs were named) is read as the worst case. */
+    @Test
+    void aLegacyTruncatedReviewIsNotComplete() {
+        assertFalse(postedPrior("legacy-cut-it", cleanOutcome().withTruncated(true)).complete());
+    }
+
     @Test
     void aLaterOutcomeBeforeItsPostDoesNotChangeThePostedFlag() {
         String reviewId = "review::ws/later-it#1";

@@ -516,12 +516,12 @@ public class ReviewProjection {
     }
 
     /**
-     * Whether a review read the whole change (round-aware re-review, slice 2): not degraded, and no changed file left out
-     * of or cut from its diff. Only then may the next round read just the change since this head.
+     * Whether a review read the whole change (round-aware re-review, slice 2): not degraded, no changed line it may not
+     * have seen ({@link ReviewResult#diffNotWhole}), and no review agent that failed to answer. Only then may the next
+     * round read just the change since this head.
      */
     static boolean readWholeChange(ReviewResult result) {
-        return !result.degraded() && result.omittedFiles().isEmpty()
-                && !result.clippedInputs().contains(ReviewResult.DIFF_INPUT);
+        return !result.degraded() && !result.diffNotWhole() && result.failedAgents().isEmpty();
     }
 
     /**

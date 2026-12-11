@@ -9,6 +9,7 @@ import dev.codespire.contract.scm.FilePatch;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -56,10 +57,13 @@ sealed interface InterHeadDiff {
          * the files it changes (a deleted file has no line a finding could sit on, so it is left out).
          */
         Changed within(Map<String, Set<Integer>> pullRequestLines) {
+            Map<String, Set<Integer>> lines = DeltaLines.intersect(newLines, pullRequestLines);
+            // A file both sides change but whose changed lines differ (a merge from the target branch touching a file
+            // the pull request also changes) holds no delta line, so its patch is not sent either.
             List<FilePatch> own = patches.stream()
-                    .filter(p -> p.newPath() != null && pullRequestLines.containsKey(p.newPath()))
+                    .filter(p -> p.newPath() != null && !lines.getOrDefault(p.newPath(), Set.of()).isEmpty())
                     .toList();
-            return new Changed(priorHead, DeltaLines.intersect(newLines, pullRequestLines), own, true);
+            return new Changed(priorHead, lines, own, true);
         }
     }
 
@@ -102,7 +106,8 @@ sealed interface InterHeadDiff {
         if (Commits.matches(priorHead, at.commit())) {
             return new SameHead(priorHead);
         }
-        if (rewritten(source, at, priorHead)) {
+        Optional<Boolean> ancestry = ancestry(source, at, priorHead);
+        if (ancestry.equals(Optional.of(false))) {
             return new Unreachable(priorHead);
         }
         String compare;
@@ -128,20 +133,23 @@ sealed interface InterHeadDiff {
             LOG.infof("compare %s..%s has a hunk shorter than its header: not bounding", priorHead, at.commit());
             return new Unreachable(priorHead);
         }
-        return new Changed(priorHead, DeltaLines.changedNewLines(patches), patches, false);
+        // Only a confirmed ancestor's compare is a delta the model may read (slice 2); an unknown one still bounds.
+        return new Changed(priorHead, DeltaLines.changedNewLines(patches),
+                ancestry.orElse(false) ? patches : List.of(), false);
     }
 
     /**
-     * True only when the forge says the prior head is not an ancestor (a force push or a rebase): a compare would read
-     * as a delta and is not one. A forge that cannot say, or a failed read, goes on to the compare as before.
+     * What the forge says of the prior head: false is a force push or a rebase (a compare would read as a delta and is
+     * not one). A forge that cannot say (Bitbucket), or a failed read, is empty: the compare still bounds the findings,
+     * but the model never reads it as the delta.
      */
-    private static boolean rewritten(DiffSource source, ReconcileSteps.ReviewAt at, String priorHead) {
+    private static Optional<Boolean> ancestry(DiffSource source, ReconcileSteps.ReviewAt at, String priorHead) {
         try {
-            return source.isAncestor(at.repo(), priorHead, at.commit()).map(ancestor -> !ancestor).orElse(false);
+            return source.isAncestor(at.repo(), priorHead, at.commit());
         } catch (RuntimeException e) {
             LOG.infof("ancestry of %s in %s unavailable (%s): comparing anyway", priorHead, at.commit(),
                     e.getClass().getSimpleName());
-            return false;
+            return Optional.empty();
         }
     }
 }
