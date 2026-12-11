@@ -245,7 +245,6 @@ public class AgentResults {
                 AgentFanOut.wire(entry.agent()), entry.attempt(), held.contextRef(), held.agents(),
                 projection.priorRunFor(key.reviewId()).orElse(null), held.verdicts(), prompts.review(),
                 prompts.lensAdditions(), held.deadline(), dispatch.scmCredential(), dispatch.llmCredential(), false)
-                // Round-aware re-review, slice 2: the round decides whether the agent reads the delta.
                 .withReviewRound(saga.reviewRoundOf(key.reviewId()));
     }
 
