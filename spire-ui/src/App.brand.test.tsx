@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router';
 import App from './App';
 import { queryWrapper } from './test/queryWrapper';
 import { jsonResponse, SilentSocket } from './test/appHarness';
-import { emptyDashboard } from './test/routePayloads';
+import { emptyDashboard, emptyUsage } from './test/routePayloads';
 
 /** The product name in the rail. Kept apart from App.routes.test.tsx, which is over the size limit. */
 
@@ -12,6 +12,7 @@ const SESSION = { authEnabled: true, authenticated: true, user: 'TEST-operator',
 
 function payloadFor(url: string): unknown {
   if (/\/api\/me$/.test(url)) return SESSION;
+  if (/\/api\/usage$/.test(url)) return emptyUsage;
   if (url.startsWith('/api/dashboard?')) return emptyDashboard;
   return [];
 }
