@@ -4,6 +4,7 @@ import dev.codespire.contract.llm.AgentPrompts;
 import dev.codespire.contract.llm.PromptCatalog;
 import dev.codespire.contract.llm.PromptKind;
 import dev.codespire.contract.llm.PromptTemplate;
+import dev.codespire.contract.llm.RoundPrompts;
 import dev.codespire.contract.llm.TemplateWithAdditions;
 
 import java.util.List;
@@ -42,6 +43,31 @@ public final class HarnessReviewPrompt {
             5. Never edit, commit or push.
             """;
 
+    /** The two lines of {@link #PREAMBLE} that name the whole change, which a round with a delta replaces. */
+    static final String WHOLE_CHANGE_LINES = """
+            The pull request's target branch is kept as refs/spire-base/%5$s. The change under review is:
+              git diff $(git merge-base refs/spire-base/%5$s HEAD) HEAD
+            """;
+
+    /**
+     * Round-aware re-review, slice 2: from round 2 the agent diffs from the last reviewed head (argument 6). The checkout
+     * holds the whole history, and the prepare names the head only when the forge confirmed it is an ancestor; the last
+     * line is the fallback should it still be missing.
+     */
+    static final String DELTA_LINES = """
+            The pull request's target branch is kept as refs/spire-base/%5$s. The pull request was reviewed before, \
+            at %6$s. The change under review in this round is what changed since then:
+              git diff %6$s HEAD
+            Only the files the pull request changes are part of it: \
+            git diff --name-only $(git merge-base refs/spire-base/%5$s HEAD) HEAD lists them, and changes to other files \
+            came from the target branch. Report new findings only on lines this diff adds or changes; read the rest of \
+            each file and its callers to judge them. If %6$s is not in your checkout, review the whole change instead:
+              git diff $(git merge-base refs/spire-base/%5$s HEAD) HEAD
+            """;
+
+    /** {@link #PREAMBLE} with the delta lines in place of the whole change; every rule is shared, never copied. */
+    static final String DELTA_PREAMBLE = replaceOnce(PREAMBLE, WHOLE_CHANGE_LINES, DELTA_LINES);
+
     /**
      * The line after rule 1 when the prepared inputs hold repository agents (review agents, spec §1). Each agent file
      * starts with its locked lead, so the limit travels with the instructions.
@@ -58,11 +84,16 @@ public final class HarnessReviewPrompt {
             Never report one of them again, even moved or in a renamed file, and give them no verdict.
             """;
 
-    /** A re-review's two rules after rule 5 (harness reviews, step 6). */
+    /**
+     * A re-review's two rules after rule 5 (harness reviews, step 6). Rule 6 ends with the locked "as written" rule
+     * (round-aware re-review, slice 2): the harness takes no RECONCILE locked suffix, so a repository's own reconcile
+     * text cannot drop it.
+     */
     static final String RE_REVIEW_RULES = """
             6. This pull request was reviewed before. /inputs/prior-findings.md lists the earlier review's open \
             findings, numbered from 1, with their threads and how to see what changed since. Judge every one by its \
-            number, as the reconcile instructions above define the statuses.
+            number, as the reconcile instructions above define the statuses.\
+            """ + " " + RoundPrompts.AS_WRITTEN + "\n" + """
             7. Never report a prior finding again as a new finding, even if it is still present, moved or in a renamed \
             file.
             """;
@@ -109,12 +140,23 @@ public final class HarnessReviewPrompt {
      * @param targetBranch the pull request's target branch, kept in the checkout as {@code refs/spire-base/<target>}
      * @param agentFiles   the repository agent input files the prepare wrote (review agents, spec §1); empty for none
      * @param decided      true when the prepare wrote {@code decided-findings.md} (declined findings)
+     * @param deltaFrom    the last reviewed head the agent diffs from (round-aware re-review, slice 2); null, or any
+     *                     value that is not a commit id, is the whole change
+     * @param majorBlocks  true from the repository's round threshold: the severity sentence follows the lenses
      */
     public record ReviewTarget(String workspace, String slug, long prId, String commit, String targetBranch,
-                               List<String> agentFiles, boolean decided) {
+                               List<String> agentFiles, boolean decided, String deltaFrom, boolean majorBlocks) {
 
         public ReviewTarget {
             agentFiles = agentFiles == null ? List.of() : List.copyOf(agentFiles);
+            // It reaches a shell command in the prompt: only a commit id ever does.
+            deltaFrom = RoundPrompts.isCommitId(deltaFrom) ? deltaFrom : null;
+        }
+
+        /** A review that reads the whole change, with no severity sentence. */
+        public ReviewTarget(String workspace, String slug, long prId, String commit, String targetBranch,
+                            List<String> agentFiles, boolean decided) {
+            this(workspace, slug, prId, commit, targetBranch, agentFiles, decided, null, false);
         }
 
         /** A review with no closed finding to list. */
@@ -139,7 +181,8 @@ public final class HarnessReviewPrompt {
 
     /** A first review with the repository's lens additions under the lens bases (review quality increment 2b). */
     public static String compose(TemplateWithAdditions review, ReviewTarget target) {
-        return reviewSystem(review) + preamble(target) + SELF_CHECK + ANSWER_SHAPE + lockedSuffix(target)
+        return reviewSystem(review) + severity(target) + preamble(target) + SELF_CHECK + ANSWER_SHAPE
+                + lockedSuffix(target)
                 + SELF_CHECK_ADDENDUM + "\n\n" + CONTRACT_MAPPING + "\n\n" + LAST_LINE + "\n";
     }
 
@@ -153,7 +196,8 @@ public final class HarnessReviewPrompt {
 
     /** A re-review with the repository's lens additions under the lens bases. */
     public static String composeReReview(TemplateWithAdditions review, PromptTemplate reconcile, ReviewTarget target) {
-        return reviewSystem(review) + reconcile.system() + "\n\n" + preamble(target) + RE_REVIEW_RULES + SELF_CHECK
+        return reviewSystem(review) + severity(target) + reconcile.system() + "\n\n" + preamble(target)
+                + RE_REVIEW_RULES + SELF_CHECK
                 + ANSWER_SHAPE + lockedSuffix(target) + VERDICTS_ADDENDUM + "\n\n" + SELF_CHECK_ADDENDUM + "\n\n"
                 + CONTRACT_MAPPING + "\n\n" + LAST_LINE + "\n";
     }
@@ -173,13 +217,31 @@ public final class HarnessReviewPrompt {
      * decided-findings line after rule 5 when it wrote that file.
      */
     private static String preamble(ReviewTarget target) {
-        String preamble = PREAMBLE.formatted(target.prId(), target.workspace(), target.slug(), target.commit(),
-                target.targetBranch()) + (target.decided() ? DECIDED_RULE : "");
+        String preamble = (target.deltaFrom() == null
+                ? PREAMBLE.formatted(target.prId(), target.workspace(), target.slug(), target.commit(),
+                        target.targetBranch())
+                : DELTA_PREAMBLE.formatted(target.prId(), target.workspace(), target.slug(), target.commit(),
+                        target.targetBranch(), target.deltaFrom()))
+                + (target.decided() ? DECIDED_RULE : "");
         if (!target.hasAgents()) {
             return preamble;
         }
         int rule2 = preamble.indexOf("2. Read every changed hunk");
         return preamble.substring(0, rule2) + AGENT_RULE + preamble.substring(rule2);
+    }
+
+    /** The severity sentence from the round threshold (round-aware re-review, slice 2); empty before it. */
+    private static String severity(ReviewTarget target) {
+        return target.majorBlocks() ? RoundPrompts.SEVERITY + "\n\n" : "";
+    }
+
+    /** {@code text} with its one {@code part} replaced; fails at class load if the part moved. */
+    private static String replaceOnce(String text, String part, String replacement) {
+        int at = text.indexOf(part);
+        if (at < 0 || text.indexOf(part, at + 1) >= 0) {
+            throw new IllegalStateException("The harness preamble no longer holds its diff lines once");
+        }
+        return text.substring(0, at) + replacement + text.substring(at + part.length());
     }
 
     /** The locked REVIEW suffix; with agents, the one whose findings contract asks for the agent. */
