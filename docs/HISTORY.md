@@ -3527,6 +3527,28 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   Minor follow-ups of #536 are in the same pull request. Upgrading: V137 is additive; roll the review worker before the
   orchestrator. An older orchestrator drops a reply's decision and posts no declined list; an older worker sends none.
 
+- **Round-aware re-review, slice 4: the round limit and Re-run as full review (2026-12-12, Part of artyomsv/code-spire#391).**
+  Nothing guaranteed a review loop ends: Major findings on freshly changed lines were still posted and still blocked in
+  every round. A new app setting, Round limit (`review.round-limit`, Settings → General, default 8, 0 or 2 to 20), makes
+  every round from it `LIMIT`: no new finding but a Blocker is posted, the rest are listed in the body
+  (`RoundLimitScope`, on the API path, the harness finish even with no remembered head, and the agent merge), and the
+  Major-and-above ones on the delta are counted in `ReviewResult.limitHeld`. Above 0 the review is a Comment with reason
+  `round_limit` instead of an approval (an open Blocker still requests changes), the approved label is withheld, and the
+  orchestrator marks the pull request before the post is sent (V138 `round_limit_head`, `round_limit_raised_at`):
+  `REVIEW_ROUND_LIMIT` is raised once, a factory land waits (`review_round_limit`), and every later round at the limit
+  holds again until a reset (the plan review's correction of spec §6, which held one head only). The body opens with
+  "**Round 8, round limit.** Only a new Blocker is opened on this pull request from this round; any other new finding
+  is listed for a person to decide." at every blocking level. A round below the limit (the setting raised or turned off)
+  releases an earlier hold, so the land gate and the attention row follow the verdict. Declined matches are dropped
+  before the scope and the limit on every path, so a repeat of a declined finding never holds a pull request. The round count now starts at `review_status.round_base`, which the dashboard's new Re-run as full
+  review (`POST …/rerun-full`, trigger `rerun_full`) and a change of the target branch (`retarget`, compared with
+  `round_target_branch`, which a header refresh never writes) move: the next round is `FULL`, bounds nothing and always
+  calls the model, and open and declined findings are kept. Degraded and partial reviews still count as rounds. Also
+  in this pull request: the PR #537 follow-up (`GitHubLanderSupersededRunsTest.addRun` takes three parameters).
+  Upgrading: V138 is additive, and every deployment gets the round limit 8; set 0 in Settings → General to keep today's
+  behaviour. `round_base` starts at 0 for every existing pull request, so one with 8 or more posted reviews is at the
+  limit on its next push. No roll order: an older worker ignores `roundLimit`, and an older orchestrator sends none.
+
 - **A cancelled run that a newer run of the same check replaced no longer reads red (2026-12-11, PR #537).** On
   spired.dev, stukans/monorepo#1912 stayed skipped on `af8bbec` although every check was green on GitHub. Two workflow
   runs started on that commit and the newer one cancelled the older (a `concurrency` group). `filter=latest` is the

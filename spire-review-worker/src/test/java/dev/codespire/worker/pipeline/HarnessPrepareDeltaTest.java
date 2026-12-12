@@ -106,7 +106,7 @@ class HarnessPrepareDeltaTest {
     void aDeltaRoundNamesItsHeadOnTheFinishedReview() {
         deltaFrom(after(prior().withComplete(true)));
 
-        fx.worker.finish(finish(ReviewRunBinding.Kind.REVIEW, answer("", "")).withReviewRound(new ReviewRound(2, 3)));
+        fx.worker.finish(finish(ReviewRunBinding.Kind.REVIEW, answer("", "")).withReviewRound(new ReviewRound(2, 3, ReviewRound.NO_LIMIT)));
 
         assertEquals(PRIOR_HEAD, fx.last(HarnessReviewGenerated.class).result().deltaFrom());
     }
@@ -126,7 +126,7 @@ class HarnessPrepareDeltaTest {
         fx.ancestry = Optional.of(false);
         deltaFrom(after(prior().withComplete(true)));
 
-        fx.worker.finish(finish(ReviewRunBinding.Kind.REVIEW, answer("", "")).withReviewRound(new ReviewRound(2, 3)));
+        fx.worker.finish(finish(ReviewRunBinding.Kind.REVIEW, answer("", "")).withReviewRound(new ReviewRound(2, 3, ReviewRound.NO_LIMIT)));
 
         assertNull(fx.last(HarnessReviewGenerated.class).result().deltaFrom());
     }

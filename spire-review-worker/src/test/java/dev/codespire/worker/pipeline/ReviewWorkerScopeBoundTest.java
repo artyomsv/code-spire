@@ -101,7 +101,7 @@ class ReviewWorkerScopeBoundTest extends ReviewWorkerInputLimitFixture {
                   {"path":"src/A.java","line":3,"endLine":3,"severity":"MAJOR","message":"TEST off the delta","scenario":"TEST scenario"}]}
                 """;
 
-        worker.generateReview(followUp(NOTHING_OPEN).withReviewRound(new ReviewRound(4, 3)));
+        worker.generateReview(followUp(NOTHING_OPEN).withReviewRound(new ReviewRound(4, 3, ReviewRound.NO_LIMIT)));
 
         ReviewResult result = lastReviewGenerated().result();
         assertEquals(List.of(), result.findings());

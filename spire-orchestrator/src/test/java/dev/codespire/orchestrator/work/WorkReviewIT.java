@@ -175,6 +175,10 @@ class WorkReviewIT extends WorkPreparedFixture {
         // The review id is the same for every test of this class: the posted reviews must not outlive this one.
         try{reachesLand(id);}finally{executeWith("DELETE FROM event_log WHERE stream_id=? AND sequence BETWEEN 9001 AND 9003",review);}
     }
+    /** Slice 4: the round limit held the delivered head, so a person decides and the land waits. */
+    @Test void aRoundLimitHoldOnThisHeadKeepsLandWaiting() throws Exception {String id=delivered();reviewResult(id,"b".repeat(40),false,false);executeWith("UPDATE review_status SET round_limit_head=?, round_limit_raised_at=now() WHERE review_id=?","b".repeat(40),review);waiting(id,"review_round_limit");}
+    /** The control: a hold on an earlier head does not stop the land of a newer one the review approved. */
+    @Test void aRoundLimitHoldOnAnotherHeadDoesNotKeepLandWaiting() throws Exception {String id=delivered();reviewResult(id,"b".repeat(40),false,false);executeWith("UPDATE review_status SET round_limit_head=? WHERE review_id=?","c".repeat(40),review);reachesLand(id);}
     @Test void aClosedPullRequestCannotAuthorizeLand() throws Exception {String id=delivered();reviewResult(id,"b".repeat(40),false,false);reviews.setPrState(review,"DECLINED");waiting(id,"review_pr_not_open");}
     @Test void unreadableEvidenceCannotMasqueradeAsZeroFindings() throws Exception {String id=delivered();reviewResult(id,"b".repeat(40),false,false);execute("UPDATE review_status SET findings_json='TEST-unreadable-ciphertext' WHERE review_id=?",review);waiting(id,"review_evidence_unreadable");}
     @Test void anArchivedPullRequestCannotAuthorizeLand() throws Exception {String id=delivered();reviewResult(id,"b".repeat(40),false,false);execute("UPDATE review_status SET archived_at=now() WHERE review_id=?",review);waiting(id,"review_pr_not_open");}

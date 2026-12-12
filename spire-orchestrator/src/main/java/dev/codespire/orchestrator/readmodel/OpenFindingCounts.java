@@ -4,6 +4,7 @@ import dev.codespire.contract.review.Severity;
 import dev.codespire.contract.review.ReviewRound;
 import dev.codespire.orchestrator.llm.ReviewRuns;
 import dev.codespire.orchestrator.repository.BlockApprovalAt;
+import dev.codespire.orchestrator.settings.ReviewRoundLimit;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -55,33 +56,43 @@ record OpenFindingCounts(int open, int openBlockers, int carriedOver, List<Sever
      */
     static BlockApprovalAt levelOf(Connection c, String reviewId) throws SQLException {
         BlockApprovalAt level;
-        int threshold;
+        RoundSettings settings;
         try (PreparedStatement ps = c.prepareStatement("""
-                SELECT r.block_approval_at, r.major_blocks_from_round
+                SELECT r.block_approval_at, r.major_blocks_from_round,
+                       (SELECT value FROM app_setting WHERE key = ?)
                   FROM review_status s JOIN repository r ON r.id = s.repository_id
                  WHERE s.review_id = ?
                 """)) {
-            ps.setString(1, reviewId);
+            ps.setString(1, ReviewRoundLimit.KEY);
+            ps.setString(2, reviewId);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
                     return BlockApprovalAt.DEFAULT;
                 }
                 level = BlockApprovalAt.valueOf(rs.getString(1));
-                threshold = rs.getInt(2);
+                String limit = rs.getString(3);
+                settings = new RoundSettings(rs.getInt(2),
+                        limit == null ? ReviewRound.DEFAULT_LIMIT : ReviewRoundLimit.ofStored(limit));
             }
         }
-        return level == BlockApprovalAt.MINOR ? level.in(lastPostedRound(c, reviewId, threshold)) : level;
+        return level == BlockApprovalAt.MINOR ? level.in(lastPostedRound(c, reviewId, settings)) : level;
+    }
+
+    /** The repository's threshold and the deployment's round limit (slice 4), read with the level. */
+    private record RoundSettings(int threshold, int roundLimit) {
     }
 
     /** The round of the last posted review; null when the count cannot be read (a savepoint keeps the transaction). */
-    private static ReviewRound lastPostedRound(Connection c, String reviewId, int threshold) throws SQLException {
+    private static ReviewRound lastPostedRound(Connection c, String reviewId, RoundSettings settings)
+            throws SQLException {
         java.sql.Savepoint before = c.getAutoCommit() ? null : c.setSavepoint();
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT count(*) FROM event_log WHERE stream_id = ? AND event_type = ?")) {
+        try (PreparedStatement ps = c.prepareStatement(ReviewRuns.POSTED_SINCE_RESET)) {
             ps.setString(1, reviewId);
             ps.setString(2, ReviewRuns.COMPLETED_EVENT);
+            ps.setString(3, reviewId);
             try (ResultSet rs = ps.executeQuery()) {
-                return new ReviewRound(Math.max(1, rs.next() ? rs.getInt(1) : 0), threshold);
+                return new ReviewRound(Math.max(1, rs.next() ? rs.getInt(1) : 0), settings.threshold(),
+                        settings.roundLimit());
             }
         } catch (SQLException unreadable) {
             if (before != null) {

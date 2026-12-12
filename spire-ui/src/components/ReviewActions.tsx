@@ -6,6 +6,7 @@ import { canAdminister } from '../auth';
 import { useMe } from '../hooks/useMe';
 import ConfirmDialog from './ConfirmDialog';
 import StopReviewButton from './StopReviewButton';
+import RerunFullReviewButton from './RerunFullReviewButton';
 import Tooltip from './Tooltip';
 
 interface Props {
@@ -82,6 +83,7 @@ export default function ReviewActions({ review, onChanged }: Props) {
             </button>
           </Tooltip>
         )}
+        {admin && !archived && rerunnable && <RerunFullReviewButton review={review} onChanged={onChanged} />}
         {admin && !archived && <StopReviewButton review={review} onChanged={onChanged} />}
         {admin && !archived && (
           <Tooltip label="Archive review">

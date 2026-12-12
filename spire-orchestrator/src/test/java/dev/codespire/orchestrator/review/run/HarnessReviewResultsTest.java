@@ -72,7 +72,7 @@ class HarnessReviewResultsTest {
     /** Review of PR #531: the finish carries the review's round, so the worker filters it as the round requires. */
     @Test
     void theFinishCarriesTheReviewRound() {
-        fixture.reviewRound = new dev.codespire.contract.review.ReviewRound(4, 3);
+        fixture.reviewRound = new dev.codespire.contract.review.ReviewRound(4, 3, dev.codespire.contract.review.ReviewRound.NO_LIMIT);
 
         fixture.results().accept(answer(ONE_FINDING, ROUND_ONE), ROUND_ONE);
 

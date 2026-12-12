@@ -129,7 +129,7 @@ class AgentResultsTest extends AgentResultsFixture {
     /** Review of PR #531: the merge carries the review's round, so the worker filters it as the round requires. */
     @Test
     void theMergeCarriesTheReviewRound() {
-        round = new dev.codespire.contract.review.ReviewRound(4, 3);
+        round = new dev.codespire.contract.review.ReviewRound(4, 3, dev.codespire.contract.review.ReviewRound.NO_LIMIT);
         results.planned(planned(List.of("security"), false));
 
         results.answered(answer("security", 1));
@@ -140,7 +140,7 @@ class AgentResultsTest extends AgentResultsFixture {
     /** Round-aware re-review, slice 2: each agent call carries the round, so the worker reads the delta from round 2. */
     @Test
     void eachAgentCallCarriesTheReviewRound() {
-        round = new dev.codespire.contract.review.ReviewRound(2, 3);
+        round = new dev.codespire.contract.review.ReviewRound(2, 3, dev.codespire.contract.review.ReviewRound.NO_LIMIT);
 
         results.planned(planned(List.of("security", "tests"), true));
 

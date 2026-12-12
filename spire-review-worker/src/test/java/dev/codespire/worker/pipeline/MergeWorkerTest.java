@@ -261,7 +261,7 @@ class MergeWorkerTest {
 
         worker.merge(new MergeFindings(REVIEW_ID, REPO, 7L, COMMIT, 1, List.of("security"), List.of(),
                 new dev.codespire.contract.review.PriorRun("1".repeat(40), null, List.of()), List.of(), "TEST-scm")
-                .withReviewRound(new dev.codespire.contract.review.ReviewRound(4, 3)));
+                .withReviewRound(new dev.codespire.contract.review.ReviewRound(4, 3, dev.codespire.contract.review.ReviewRound.NO_LIMIT)));
 
         ReviewResult merged = lastMerged().result();
         assertEquals(List.of(12), merged.findings().stream().map(f -> f.range().startLine()).toList());

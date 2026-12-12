@@ -206,10 +206,13 @@ public class ReviewWorker {
 
         ReconcileCall.ReconcileOutcome reconcile = reconciliation.outcome();
         ReviewResult parsed = ReviewClipping.apply(FindingsParser.parse(completion), built, reconcile);
-        ReviewResult result = delta.named(DeclinedMatch.drop(NewFindingScope.bound(reconcile == null ? parsed
-                : ReconcileSteps.dropAnchorCollisions(parsed, reconcile.verdicts()), material.interHead(),
-                command.reviewRound()), command.priorRun() == null ? null : command.priorRun().decided(),
-                material.interHead()));
+        // Declined matches first, then the scope (PR artyomsv/code-spire#539): at the round limit the scope holds back
+        // every new finding but a Blocker, and a repeat of a declined one must never count as held back.
+        ReviewResult placed = reconcile == null ? parsed
+                : ReconcileSteps.dropAnchorCollisions(parsed, reconcile.verdicts());
+        ReviewResult result = delta.named(NewFindingScope.bound(DeclinedMatch.drop(placed,
+                command.priorRun() == null ? null : command.priorRun().decided(), material.interHead()),
+                material.interHead(), command.reviewRound()));
 
         // Persist-then-emit (finding M2): marking first makes the paid call unrepeatable; the serialized (bounded)
         // result keeps redelivery re-emittable when a crash lands between the mark and the emit.

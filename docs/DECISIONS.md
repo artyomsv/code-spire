@@ -852,6 +852,14 @@ push access declined it (a reconcile `acknowledged` backed by their reply, a rep
 resolved by them), recorded as `FindingDeclined`, never for a BLOCKER. The approval body lists every declined finding.
 A decline in a reply posts no verdict by itself; the next push or Re-run does, and a same-head Re-run with nothing open
 makes no model call.
+
+**Amended 2026-12-12 (round-aware re-review, slice 4).** The round limit (app setting `review.round-limit`, default 8, 0
+or 2 to 20): from it no new finding but a Blocker is posted, and only Major and above block. A round that held back a
+new Major or above on the delta, with nothing tracked blocking, posts a Comment with reason `round_limit`, withholds
+the approved label, marks the pull request (V138) and raises `REVIEW_ROUND_LIMIT` once; a factory land waits
+(`review_round_limit`) while the limit held the delivered head. The hold lasts until a reset: every later round at the
+limit posts the same Comment, so the bot stops and a person decides, by merging or by Re-run as full review. An open
+Blocker still requests changes.
 ---
 
 ## ADR-046 — Verify runs the operator's checks on a clean copy of the checkpoint
@@ -3149,6 +3157,11 @@ Reconcile judges each prior finding as written (locked in the RECONCILE suffix).
 **Amended 2026-12-11 (round-aware re-review, slice 3).** Declined findings are carried in the prior run (the newest 50)
 and never judged again; a new finding that matches one is dropped by the worker and named in the body. A thread a
 person resolved is declined in code and left out of the reconcile prompt.
+
+**Amended 2026-12-12 (round-aware re-review, slice 4).** The round count starts again on Re-run as full review (trigger
+`rerun_full`) and on a change of the pull request's target branch (`retarget`, seen at the next webhook of the pull
+request). The next round is `FULL`: the whole change, no scope bound and always a model call. Open and declined
+findings are kept, and the round limit's hold is lifted.
 ---
 
 ## ADR-018 — LLM provider registry: in-app, encrypted, brokered per command

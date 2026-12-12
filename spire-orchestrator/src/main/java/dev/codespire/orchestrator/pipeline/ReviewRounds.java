@@ -5,6 +5,7 @@ import dev.codespire.orchestrator.llm.ReviewRuns;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.repository.BlockApprovalAt;
 import dev.codespire.orchestrator.repository.RepositoryRegistry;
+import dev.codespire.orchestrator.settings.ReviewRoundLimit;
 
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -23,11 +24,27 @@ public final class ReviewRounds {
     private final ReviewRuns runs;
     private final ReviewProjection projection;
     private final RepositoryRegistry repositories;
+    private final ReviewRoundLimit limit;
 
+    /** Rounds with no round limit: the tests' readers. Production readers add the limit with {@link #limitedBy}. */
     public ReviewRounds(ReviewRuns runs, ReviewProjection projection, RepositoryRegistry repositories) {
+        this(runs, projection, new Sources(repositories, null));
+    }
+
+    private ReviewRounds(ReviewRuns runs, ReviewProjection projection, Sources sources) {
         this.runs = runs;
         this.projection = projection;
-        this.repositories = repositories;
+        this.repositories = sources.repositories();
+        this.limit = sources.limit();
+    }
+
+    /** The repository registry and the round limit setting, so the private constructor stays at three. */
+    private record Sources(RepositoryRegistry repositories, ReviewRoundLimit limit) {
+    }
+
+    /** The same rounds, each carrying the deployment's round limit (round-aware re-review slice 4). */
+    public ReviewRounds limitedBy(ReviewRoundLimit roundLimit) {
+        return new ReviewRounds(runs, projection, new Sources(repositories, roundLimit));
     }
 
     /** The round a review being made now belongs to: one more than the reviews already posted. */
@@ -69,6 +86,7 @@ public final class ReviewRounds {
         if (threshold.isEmpty()) {
             return Optional.empty();
         }
-        return Optional.of(new ReviewRound(Math.max(1, posted.getAsInt() + added), threshold.getAsInt()));
+        int roundLimit = limit == null ? ReviewRound.NO_LIMIT : limit.current();
+        return Optional.of(new ReviewRound(Math.max(1, posted.getAsInt() + added), threshold.getAsInt(), roundLimit));
     }
 }

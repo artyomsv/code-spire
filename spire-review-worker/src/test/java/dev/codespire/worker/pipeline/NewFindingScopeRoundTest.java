@@ -13,15 +13,14 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The re-review scope bound per round (round-aware re-review, spec §3): from the threshold, a Blocker only off the delta. */
 class NewFindingScopeRoundTest {
 
     private static final String PRIOR = "1111111111111111111111111111111111111111";
-    private static final ReviewRound LATE = new ReviewRound(4, 3);
-    private static final ReviewRound EARLY = new ReviewRound(2, 3);
+    private static final ReviewRound LATE = new ReviewRound(4, 3, ReviewRound.NO_LIMIT);
+    private static final ReviewRound EARLY = new ReviewRound(2, 3, ReviewRound.NO_LIMIT);
     private static final InterHeadDiff CHANGED = new InterHeadDiff.Changed(PRIOR, Map.of("a.java", Set.of(10)));
 
     private static Finding finding(int line, Severity severity) {
@@ -107,13 +106,16 @@ class NewFindingScopeRoundTest {
                 severities(NewFindingScope.bound(result(finding(50, Severity.MAJOR)), CHANGED, null)));
     }
 
+    /**
+     * Slice 4: round 1 has a prior head only after a reset (Re-run as full review, a retarget), and that round is a full
+     * review, so nothing is bounded. Before slice 4 this case could not arise: a prior head meant a posted review.
+     */
     @Test
-    void aFirstRoundWithAPriorHeadIsTodaysRule() {
+    void aFirstRoundWithAPriorHeadBoundsNothing() {
         ReviewResult bounded = NewFindingScope.bound(result(finding(50, Severity.MINOR)), CHANGED,
-                new ReviewRound(1, 3));
+                new ReviewRound(1, 3, ReviewRound.NO_LIMIT));
 
-        assertTrue(bounded.findings().isEmpty());
-        assertTrue(bounded.summary().contains("1 new finding below Major was not posted"), bounded.summary());
-        assertFalse(bounded.summary().contains("From round"), bounded.summary());
+        assertEquals(List.of(Severity.MINOR), severities(bounded));
+        assertEquals("TEST summary", bounded.summary());
     }
 }

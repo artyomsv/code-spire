@@ -123,6 +123,9 @@ public class ResultSaga {
     /** Max repository agents per review (Settings → General), read for every GenerateReview (agents increment 2). */
     @Inject
     dev.codespire.orchestrator.settings.ReviewMaxAgents maxAgents;
+
+    @Inject dev.codespire.orchestrator.settings.ReviewRoundLimit roundLimit; // slice 4; null in a test saga: no limit
+    @Inject dev.codespire.orchestrator.readmodel.ReviewRoundState roundState; // the round limit's hold (V138)
     @Inject dev.codespire.orchestrator.review.agents.ReviewAgentSettings agentSettings; // the depth (V130)
     @Inject AgentResults agentResults; // separate agents' fan-out (review agents 2b); a CDI cycle, as harness results
 
@@ -232,7 +235,7 @@ public class ResultSaga {
      * their commands too.
      */
     public dev.codespire.contract.review.ReviewRound reviewRoundOf(String reviewId) {
-        return new ReviewRounds(runs, projection, repositories).of(reviewId).orElse(null);
+        return new ReviewRounds(runs, projection, repositories).limitedBy(roundLimit).of(reviewId).orElse(null);
     }
 
     public void acceptHarnessRefusal(String reviewId, String commit, HarnessReviewStart.Refused refused) {
@@ -379,8 +382,10 @@ public class ResultSaga {
             case CommentsPosted e -> {
                 projection.appendEvent(e.reviewId(), "result", "CommentsPosted", e.inline().size() + " inline comments");
                 projection.updateStage(e.reviewId(), ReviewProjection.STAGE_POSTING);
-                lifecycle.handle(e.reviewId(), new RecordCommand.RecordCommentsPosted(
-                        e.commit(), e.summaryThreadRef(), e.inline().size()));
+                if (!EarlierRunPosts.isEarlier(projection, e)) { // a re-run's late post completes no round (slice 4)
+                    lifecycle.handle(e.reviewId(), new RecordCommand.RecordCommentsPosted(
+                            e.commit(), e.summaryThreadRef(), e.inline().size()));
+                }
                 // Scope A: every inline finding's comment id is a thread we own — a reply there engages the bot.
                 // Record its (path, line) too so the review detail can nest that finding's conversation.
                 // (The partial-retry reconstruction branch in the worker emits (anchorKey, 0); such a row simply
@@ -643,10 +648,11 @@ public class ResultSaga {
     /** The verdict (ADR-047 D4, V115), the label (V120) and the CI hold (V121), sent as this run's PostComments. */
     private boolean postReview(ReviewGenerated e, dev.codespire.orchestrator.memory.PreferenceFilter.Filtered filtered,
                             String priorSummaryRef) {
-        ReviewPostSettings settings = new ReviewPostSettings(
-                new ReviewPostSettings.Sources(projection, repositories, repositoryAccounts, checksWaits, runs));
+        ReviewPostSettings settings = new ReviewPostSettings(new ReviewPostSettings.Sources(projection, repositories,
+                repositoryAccounts, checksWaits, runs, new ReviewPostSettings.RoundLimitSources(roundLimit, roundState)));
         ReviewVerdictDecision.Decision decision = settings.decide(e, filtered.result());
         projection.appendEvent(e.reviewId(), "result", "ReviewVerdictDecided", decision.detail());
+        settings.recordRoundLimit(e.reviewId(), e.commit()); // before the post, so the land gate sees the hold first
         // The worker marks this run's review with its token, so a re-run on the same head posts beside the earlier one.
         String runToken = projection.runTokenOf(e.reviewId()).orElse(null);
         return emitWithCredential(e.reviewId(), "PostComments", cred -> new ActionCommand.PostComments(

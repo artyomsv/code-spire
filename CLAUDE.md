@@ -340,8 +340,8 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   `/usage` shows caps (API keys only), spending and each seat's usage. The `x-codex-*` header names are recalled from
   codex-cli, not measured, and nothing is known live about a seat's 429 (docs/UNVERIFIED.md, "Seat limit detection").
 
-- **Round-aware re-review, slices 1 to 3** (PRs #531, #535, #536, V134, V136; slice 3 on branch
-  `feat/round-aware-declined`, V137). Rounds are counted from a pull request's posted reviews; "Only Major and above
+- **Round-aware re-review, slices 1 to 4** (PRs #531, #535, #536, #538, V134, V136, V137; slice 4 on branch
+  `feat/round-limit`, V138). Rounds are counted from a pull request's posted reviews; "Only Major and above
   block from round" (default 3, Never) raises "Block approval at: Minor" to Major from that round in the verdict, the
   land gate and the review page, and a late-round new finding off the changed lines is listed unless it is a Blocker.
   From round 2 the model reads only the change since the last complete posted review, and the round line says so
@@ -350,8 +350,11 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   withdrawn`, never posted), or the bot's thread resolved by them and not found fixed (GitHub only) — as `FindingDeclined` (never a
   BLOCKER, once per thread), out of the open set at once; a new finding that matches a declined one is dropped and
   named in the body, which lists the declined findings (the newest 50 counted, 10 named); a same-head Re-run with nothing open makes no model call (API
-  path). Design docs/superpowers/specs/2026-12-10-round-aware-rereview-design.md; docs/UNVERIFIED.md, the round-aware
-  entries.
+  path). Slice 4 (live-proven on spire-test #119 on GitHub, API path): from the round limit (app setting `review.round-limit`, default 8, 0 or 2
+  to 20) no new finding but a Blocker is posted; a round that held back a Major or above posts a Comment (`round_limit`),
+  raises `REVIEW_ROUND_LIMIT` and holds a factory land, and every later round holds too until Re-run as full review or
+  a retarget starts the round count again (V138 `review_status.round_base`). Design
+  docs/superpowers/specs/2026-12-10-round-aware-rereview-design.md; docs/UNVERIFIED.md, the round-aware entries.
 
 - **The dashboard** (branch `feat/usage-dashboard`; built, not live-proven). The Usage page is now the dashboard at `/`, first in the
   rail; Reviews moved to `/reviews` and `/usage` redirects. `/api/dashboard` (`DashboardResource`) reads one period (24h, 7d, 30d,

@@ -57,19 +57,23 @@ class GitHubLanderSupersededRunsTest {
                 .willReturn(okJson("{\"total_count\":" + rows.size() + ",\"check_runs\":" + rows + "}")));
     }
 
-    private void addRun(ArrayNode rows, long id, String conclusion, long suite) {
-        ObjectNode run = rows.addObject().put("id", id).put("name", "TEST-build").put("status", "completed")
-                .put("conclusion", conclusion);
-        run.putObject("output").put("title", "TEST-title").put("summary", "TEST-summary");
-        run.putObject("app").put("id", 15368).put("slug", "github-actions");
-        run.putObject("check_suite").put("id", suite);
+    /** One check run: its id, its conclusion and the check suite (one workflow run) it belongs to. */
+    private record Run(long id, String conclusion, long suite) {
+    }
+
+    private void addRun(ArrayNode rows, Run run) {
+        ObjectNode row = rows.addObject().put("id", run.id()).put("name", "TEST-build").put("status", "completed")
+                .put("conclusion", run.conclusion());
+        row.putObject("output").put("title", "TEST-title").put("summary", "TEST-summary");
+        row.putObject("app").put("id", 15368).put("slug", "github-actions");
+        row.putObject("check_suite").put("id", run.suite());
     }
 
     /** A cancelled workflow run's job beside the newer workflow run's passing job. */
     private void supersededRun() {
         ArrayNode rows = mapper.createArrayNode();
-        addRun(rows, 900510, "cancelled", 900300);
-        addRun(rows, 900520, "success", 900301);
+        addRun(rows, new Run(900510, "cancelled", 900300));
+        addRun(rows, new Run(900520, "success", 900301));
         runs(rows);
     }
 
@@ -116,7 +120,7 @@ class GitHubLanderSupersededRunsTest {
     @Test
     void noCancelledRunReadsNoWorkflows() {
         ArrayNode rows = mapper.createArrayNode();
-        addRun(rows, 900501, "success", 900300);
+        addRun(rows, new Run(900501, "success", 900300));
         runs(rows);
         assertEquals(Checks.PASSED, lander.read(repo, 42).checks().state());
         api.verify(0, getRequestedFor(urlPathMatching(REPO + "/actions/runs.*")));

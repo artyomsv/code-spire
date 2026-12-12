@@ -69,6 +69,12 @@ class ResultSagaVerdictFixture {
     int round = FIRST_RUN;
     /** The prior run the projection reports (round-aware re-review, slice 3: its declined findings). */
     PriorRun prior = new PriorRun(COMMIT, "sum-prior-1", List.of());
+    /** The deployment's round limit (slice 4); none by default, so the round is read only as before. */
+    final FixedRoundLimit roundLimit = new FixedRoundLimit();
+    /** The round limit's hold (slice 4): raised in a field, marks recorded against the commands sent. */
+    final RecordingRoundState roundState = new RecordingRoundState(emitted);
+    /** Each command the aggregate was asked to decide. */
+    final List<RecordCommand> handledCommands = new ArrayList<>();
 
     static ReviewGenerated generated() {
         return new ReviewGenerated(REVIEW_ID, 412L, COMMIT, new ReviewResult(List.of(), "s", ModelUsage.of(null, 0, 0)));
@@ -83,6 +89,7 @@ class ResultSagaVerdictFixture {
         saga.lifecycle = new ReviewLifecycleService() {
             @Override
             public List<DomainEvent> handle(String reviewId, RecordCommand command) {
+                handledCommands.add(command);
                 return List.of();
             }
 
@@ -236,6 +243,8 @@ class ResultSagaVerdictFixture {
                 return List.of();
             }
         };
+        saga.roundLimit = roundLimit; // slice 4
+        saga.roundState = roundState;
         saga.runs = new dev.codespire.orchestrator.llm.ReviewRuns() {
             // Round-aware re-review: the posted reviews this test sets; none by default, so today's rule.
             @Override

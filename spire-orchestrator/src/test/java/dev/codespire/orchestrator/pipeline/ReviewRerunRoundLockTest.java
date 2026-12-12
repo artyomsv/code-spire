@@ -45,6 +45,30 @@ class ReviewRerunRoundLockTest {
 
     private final List<String> clearedClaims = new ArrayList<>();
 
+    /** The trigger the admitted request must carry. */
+    private String expectedTrigger = "rerun";
+
+    /**
+     * Slice 4: Re-run as full review starts the round count again before its request, under the round lock, so a
+     * forced request that is always admitted, or a crash between the two, still leaves round 1 for the next run.
+     */
+    @Test
+    void aFullRerunResetsTheRoundCountBeforeItsRequest() {
+        expectedTrigger = "rerun_full";
+
+        assertTrue(service().rerunFull("TEST-WS", "TEST-REPO", 7L));
+
+        assertEquals(List.of("lock " + REVIEW_ID, "reset", "request", "run token", "unlock", "fetch"), steps);
+    }
+
+    /** The control: a plain Re-run keeps the round count (the fake records a reset as a step). */
+    @Test
+    void aPlainRerunKeepsTheRoundCount() {
+        assertTrue(service().rerun("TEST-WS", "TEST-REPO", 7L));
+
+        assertFalse(steps.contains("reset"), steps.toString());
+    }
+
     @Test
     void theRoundAndItsRunTokenMoveUnderTheRoundLock() {
         assertTrue(service().rerun("TEST-WS", "TEST-REPO", 7L));
@@ -118,7 +142,7 @@ class ReviewRerunRoundLockTest {
             @Override
             public Optional<AcceptedRun> admitHolding(Admission admission) {
                 steps.add("request");
-                assertEquals(new RecordCommand.RequestReview("TESTSHA1", "rerun", true), admission.request());
+                assertEquals(new RecordCommand.RequestReview("TESTSHA1", expectedTrigger, true), admission.request());
                 return starts ? Optional.of(new AcceptedRun(2, false)) : Optional.empty();
             }
 
@@ -126,6 +150,14 @@ class ReviewRerunRoundLockTest {
             public void begin(ActionCommand.FetchDiff fetch, AcceptedRun run) {
                 steps.add("fetch");
                 fetches.add(fetch);
+            }
+        };
+        service.roundState = new dev.codespire.orchestrator.readmodel.ReviewRoundState() {
+            @Override
+            public void resetRounds(String reviewId, String targetBranch) {
+                steps.add("reset");
+                assertEquals(REVIEW_ID, reviewId);
+                assertEquals(null, targetBranch, "a re-run keeps the recorded target branch");
             }
         };
         service.workerCredentials = new WorkerCredentials() {

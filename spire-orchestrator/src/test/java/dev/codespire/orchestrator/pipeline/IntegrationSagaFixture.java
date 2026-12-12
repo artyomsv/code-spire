@@ -60,6 +60,8 @@ abstract class IntegrationSagaFixture {
     Optional<ScmProvider> factory;
     /** Set by the archived-notice cases; every other case runs against a live review. */
     boolean reviewIsArchived;
+    /** The round count's target branch and resets (slice 4). */
+    final RecordingRoundState roundState = new RecordingRoundState();
 
     IntegrationSaga sagaWith(ReviewPolicy policy, Optional<ScmProvider> provider) {
         return sagaWith(policy, provider, List.of(new DomainEvent.ReviewRequested("cafe123", "OPENED")));
@@ -252,6 +254,7 @@ abstract class IntegrationSagaFixture {
             }
         };
         saga.replies = ReplyDispatchFakes.recording(saga.projection, saga.commands, answeringStarts);
+        saga.roundState = roundState; // slice 4: the round count, in fields
         return saga;
     }
 

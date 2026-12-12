@@ -111,6 +111,25 @@ class ReviewVerdictDecisionTest {
         assertEquals("no_open_blockers · agent_failed", held.reason());
     }
 
+    /** Slice 4: the round limit turns an approval into a Comment, keeping the assessment. */
+    @Test
+    void theRoundLimitHoldsAnApproval() {
+        ReviewVerdictDecision.Decision held =
+                ReviewVerdictDecision.holdForRoundLimit(decide(0, BlockApprovalAt.BLOCKER));
+
+        assertEquals(ReviewVerdict.APPROVE, held.assessment(), "the assessment is kept");
+        assertEquals(ReviewVerdict.COMMENT, held.verdict());
+        assertFalse(held.mayApprove());
+        assertEquals("no_open_blockers · round_limit", held.reason());
+    }
+
+    @Test
+    void theRoundLimitKeepsRequestChanges() {
+        ReviewVerdictDecision.Decision blocked = decide(1, BlockApprovalAt.BLOCKER);
+
+        assertEquals(blocked, ReviewVerdictDecision.holdForRoundLimit(blocked));
+    }
+
     @Test
     void aFailedAgentKeepsRequestChanges() {
         ReviewVerdictDecision.Decision blocked = decide(1, BlockApprovalAt.BLOCKER);

@@ -151,8 +151,8 @@ class ResultSagaRoundLevelTest {
     @Test
     void theRoundLineCountsWhatNoLongerBlocks() {
         assertEquals("**Round 4.** From round 3 only findings at Major and above block this pull request.\n\n",
-                ReviewPostSettings.roundLine(new dev.codespire.contract.review.ReviewRound(4, 3), 0));
-        assertTrue(ReviewPostSettings.roundLine(new dev.codespire.contract.review.ReviewRound(4, 3), 2)
+                ReviewPostSettings.roundLine(new dev.codespire.contract.review.ReviewRound(4, 3, dev.codespire.contract.review.ReviewRound.NO_LIMIT), 0));
+        assertTrue(ReviewPostSettings.roundLine(new dev.codespire.contract.review.ReviewRound(4, 3, dev.codespire.contract.review.ReviewRound.NO_LIMIT), 2)
                 .contains("; 2 open findings below Major do not."));
     }
 
@@ -162,5 +162,27 @@ class ResultSagaRoundLevelTest {
         assertEquals("Reviewed the changes since `be8c7b4`.\n\n",
                 ReviewPostSettings.roundLine(null, "be8c7b471609f9320fb0e738aa108721a04e9298", null));
         assertNull(ReviewPostSettings.roundLine(null, null, null));
+    }
+
+    /** Slice 4: the limit's line, exactly; the delta it read follows it. */
+    @Test
+    void theLimitRoundLine() {
+        dev.codespire.contract.review.ReviewRound eight = new dev.codespire.contract.review.ReviewRound(8, 3, 8);
+
+        assertEquals("**Round 8, round limit.** Only a new Blocker is opened on this pull request from this round; any "
+                + "other new finding is listed for a person to decide.\n\n", ReviewPostSettings.roundLine(eight, null, null));
+        assertEquals("**Round 8, round limit.** Only a new Blocker is opened on this pull request from this round; any "
+                + "other new finding is listed for a person to decide. Reviewed the changes since `be8c7b4`.\n\n",
+                ReviewPostSettings.roundLine(eight, "be8c7b471609f9320fb0e738aa108721a04e9298", null));
+    }
+
+    /** Slice 4: a Never repository at the limit never names "round 0", whatever level sentence it would have. */
+    @Test
+    void theLimitLineOfANeverRepositoryNamesNoRoundZero() {
+        String line = ReviewPostSettings.roundLine(new dev.codespire.contract.review.ReviewRound(8,
+                dev.codespire.contract.review.ReviewRound.NEVER, 8), 2);
+
+        assertTrue(line.startsWith("**Round 8, round limit.**"), line);
+        assertTrue(!line.contains("round 0"), line);
     }
 }

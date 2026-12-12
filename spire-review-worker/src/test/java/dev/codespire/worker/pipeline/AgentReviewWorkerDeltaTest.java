@@ -22,7 +22,7 @@ class AgentReviewWorkerDeltaTest extends AgentReviewWorkerFixture {
 
     private static final String PRIOR = "aaa1111111111111111111111111111111111111";
     private static final PriorRun COMPLETE = new PriorRun(PRIOR, null, List.of()).withComplete(true);
-    private static final ReviewRound ROUND3 = new ReviewRound(3, 3);
+    private static final ReviewRound ROUND3 = new ReviewRound(3, 3, ReviewRound.NO_LIMIT);
     private static final String DB_AGENT = "---\nkind: agent\nname: dbcheck\nrun: separate\npaths: [\"db/**\"]\n"
             + "---\nTEST check the migrations.";
 

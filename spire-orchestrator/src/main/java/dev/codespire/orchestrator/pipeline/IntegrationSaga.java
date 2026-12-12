@@ -99,6 +99,10 @@ public class IntegrationSaga {
 
     @Inject ReplyDispatch replies; // files a planned reply, marks it answering (V122) and sends it
 
+    /** Where the round count starts: a retarget starts it again (round-aware re-review slice 4). */
+    @Inject
+    dev.codespire.orchestrator.readmodel.ReviewRoundState roundState;
+
     @Incoming("integration-in")
     @Blocking // ordered (default): per-partition = per-review sequencing (CONTRACT §9, finding H3)
     public void on(IntegrationEvent event) {
@@ -124,8 +128,8 @@ public class IntegrationSaga {
         if (event instanceof PullRequestEventReceived e) {
             Optional<ScmProvider> provider = repositoryAccounts.resolve(repositoryId,
                     dev.codespire.orchestrator.provider.ProviderRole.REVIEWER);
-            if (provider.isEmpty() || !(authorAllowed(provider.get().authors(), e.author())
-                    || openedByFactory(repositoryId, e.author()))) {
+            if (provider.isEmpty() || !(PullRequestAuthors.allowlisted(provider.get().authors(), e.author())
+                    || PullRequestAuthors.openedByFactory(repositoryAccounts, repositoryId, e.author()))) {
                 timeline.record("integration", "PullRequestSkipped", reviewId,
                         provider.isEmpty() ? "No usable reviewer account selected for repository " + repositoryId
                                 : "Author is not in the selected account's allowlist");
@@ -288,7 +292,7 @@ public class IntegrationSaga {
                     + "and the once-ever notice stays available", reviewId);
             return Optional.empty();
         }
-        if (!authorAllowed(provider.get().authors(), trigger.author())) {
+        if (!PullRequestAuthors.allowlisted(provider.get().authors(), trigger.author())) {
             LOG.infof("No archived notice on %s — author @%s is not in the provider allowlist",
                     reviewId, username(trigger.author()));
             return Optional.empty();
@@ -309,7 +313,8 @@ public class IntegrationSaga {
             return;
         }
         // /fix has a separate repository policy; other commands keep the selected account list.
-        if (!CommentCommands.FIX.equals(e.command()) && !authorAllowed(allowlistFor(reviewId), e.author())) {
+        if (!CommentCommands.FIX.equals(e.command())
+                && !PullRequestAuthors.allowlisted(allowlistFor(reviewId), e.author())) {
             timeline.record("integration", "ManualCommandSkipped", reviewId,
                     "author not in the provider's allowlist: @" + username(e.author()));
             LOG.infof("Skipping /%s on %s — author @%s not in the provider allowlist",
@@ -705,8 +710,9 @@ public class IntegrationSaga {
 
         // Allowlist gate (per-provider): unlisted authors never get touched — except the repository's own
         // factory account, whose pull requests the routing gate already admitted (openedByFactory).
-        if (!authorAllowed(provider.get().authors(), e.author())
-                && !projection.repositoryIdOf(reviewId).map(id -> openedByFactory(id, e.author())).orElse(false)) {
+        if (!PullRequestAuthors.allowlisted(provider.get().authors(), e.author())
+                && !projection.repositoryIdOf(reviewId)
+                        .map(id -> PullRequestAuthors.openedByFactory(repositoryAccounts, id, e.author())).orElse(false)) {
             timeline.record("integration", "PullRequestSkipped", reviewId,
                     "author not in the provider's allowlist: @" + username(e));
             LOG.infof("Skipping %s — author @%s not in the provider allowlist", reviewId, username(e));
@@ -717,8 +723,11 @@ public class IntegrationSaga {
         // Ask the aggregate FIRST, so the read model only ever claims a run that is actually starting. Observe-only must
         // not advance the aggregate at all: ReviewRequested here would lock the review into REVIEWING, so a later active
         // registration of the same commit would find it "already requested" and never dispatch FetchDiff (V121: gate).
+        RoundTargetBranch target = new RoundTargetBranch(roundState, reviewId, e.targetBranch());
+        boolean retargeted = !observe && target.changed();
+        String trigger = retargeted ? RecordCommand.RequestReview.TRIGGER_RETARGET : e.action().name();
         ReviewStartGate.Admission admission = new ReviewStartGate.Admission(reviewId,
-                new RecordCommand.RequestReview(commit, e.action().name(), false), !Boolean.FALSE.equals(e.fromFork()));
+                new RecordCommand.RequestReview(commit, trigger, false), !Boolean.FALSE.equals(e.fromFork()));
         Optional<ReviewStartGate.AcceptedRun> run = observe ? Optional.empty() : reviewStart.admit(admission);
         boolean started = run.isPresent();
 
@@ -757,6 +766,12 @@ public class IntegrationSaga {
             LOG.infof("Observe-only: registered %s, no review started", reviewId);
             return;
         }
+        // After the header write and before the run starts; a retarget resets even when no run was admitted (slice 4).
+        if (retargeted) {
+            target.startCountAgain();
+        } else {
+            target.recordFirst();
+        }
         if (!started) {
             LOG.infof("Re-delivered event for %s at commit %s — already reviewed, no new run", reviewId, commit);
             return;
@@ -764,22 +779,6 @@ public class IntegrationSaga {
 
         reviewStart.begin(new ActionCommand.FetchDiff(reviewId, e.repo(), e.prId(), commit,
                 workerCredentials.pack(provider.get(), e.repo().workspace()), !Boolean.FALSE.equals(e.fromFork())), run.orElseThrow());
-    }
-
-    /**
-     * A pull request the repository's own factory account opened is always reviewed. The allowlist decides
-     * whose pull requests the review spend covers; a factory pull request was admitted through its work
-     * item's own gates, and the item's review step waits for this very review — skipped, it waited for
-     * ever (item #41, 2026-10-08). Matched on the stable provider id, never on a handle, so a person
-     * named like the bot is still subject to the allowlist.
-     */
-    private boolean openedByFactory(java.util.UUID repositoryId, Author author) {
-        return PullRequestAuthors.openedByFactory(repositoryAccounts, repositoryId, author);
-    }
-
-    /** An empty provider allowlist reviews everyone; else match only the stable account id. */
-    private static boolean authorAllowed(List<String> allowlist, Author author) {
-        return PullRequestAuthors.allowlisted(allowlist, author);
     }
 
     private static String username(PullRequestEventReceived e) {

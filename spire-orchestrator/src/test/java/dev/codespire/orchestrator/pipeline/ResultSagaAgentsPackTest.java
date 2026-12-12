@@ -75,7 +75,7 @@ class ResultSagaAgentsPackTest {
         saga(2, 2).on(CONTEXT);
 
         ActionCommand.GenerateReview generate = assertInstanceOf(ActionCommand.GenerateReview.class, emitted.getLast());
-        assertEquals(new dev.codespire.contract.review.ReviewRound(2, 3), generate.reviewRound());
+        assertEquals(new dev.codespire.contract.review.ReviewRound(2, 3, dev.codespire.contract.review.ReviewRound.NO_LIMIT), generate.reviewRound());
     }
 
     /** An unreadable round sends none, and the worker keeps today's rule (Review Focus 3). */

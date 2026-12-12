@@ -24,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 class ReviewRoundOnCommandsTest {
 
     private static final RepoRef REPO = new RepoRef("TEST-work", "app");
-    private static final ReviewRound ROUND = new ReviewRound(4, 3);
+    private static final ReviewRound ROUND = new ReviewRound(4, 3, ReviewRound.NO_LIMIT);
 
     private final ObjectMapper mapper = new ObjectMapper()
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);

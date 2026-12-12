@@ -98,6 +98,7 @@ const REASONS = new Map(Object.entries({
   review_pr_not_open: 'The reviewed pull request is closed or archived.',
   review_evidence_unreadable: 'The recorded review evidence could not be read. Review remains waiting.',
   review_blockers_open: 'The review still has unresolved blockers.',
+  review_round_limit: 'The review reached its round limit. A person decides: merge, or Re-run as full review.',
   policy_changed_before_dispatch: 'Policy changed before build dispatch. Re-admit under the current policy.',
   build_configuration_unavailable: 'Build settings, credentials or deployment limits prevented dispatch.',
   dispatch_uncertain: 'Build dispatch was not acknowledged. The run may have started; its result will resolve this state.',
