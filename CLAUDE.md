@@ -353,7 +353,9 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   path). Slice 4 (live-proven on spire-test #119 on GitHub, API path): from the round limit (app setting `review.round-limit`, default 8, 0 or 2
   to 20) no new finding but a Blocker is posted; a round that held back a Major or above posts a Comment (`round_limit`),
   raises `REVIEW_ROUND_LIMIT` and holds a factory land, and every later round holds too until Re-run as full review or
-  a retarget starts the round count again (V138 `review_status.round_base`). Design
+  a retarget starts the round count again (V138 `review_status.round_base`). Slice 5's measurement tools are in
+  `spire-review-eval/scripts/rounds/` (collect, measure, audit; data git-ignored); the acceptance records wait until
+  each slice has two weeks or 20 second-round pull requests live. Design
   docs/superpowers/specs/2026-12-10-round-aware-rereview-design.md; docs/UNVERIFIED.md, the round-aware entries.
 
 - **Automatic restart** (branch `feat/auto-restart-reviews`, V139, ADR-016 amended 2026-12-12; live-proven 2026-12-12

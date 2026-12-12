@@ -39,3 +39,6 @@ oidcutils.txt
 
 # Local tooling scratch state. Not project content: review dispositions live in .claude/reviews/.
 .claude/agent-memory/
+
+# The round measurement's collected reviews quote private code (spire-review-eval/scripts/rounds/README.md).
+spire-review-eval/scripts/rounds/data/

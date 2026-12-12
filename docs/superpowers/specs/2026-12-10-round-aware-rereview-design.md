@@ -384,6 +384,8 @@ or apply the mitigation in Risks before the next slice. The result goes into the
 4. **The round limit and Re-run as full review.** The app setting, the `round_limit` hold, the attention row,
    the dashboard action, the target-branch reset.
 5. **Acceptance.** The measurements of section 9 after each slice, in `docs/factory/`-style acceptance records.
+   The tools are in `spire-review-eval/scripts/rounds/` (2026-12-12, before any slice had its two weeks live); the
+   records follow once a slice has two weeks or 20 pull requests with a second round live, whichever is later.
 
 Each slice: guards mutation-checked, CI only, live test on the dev stack before merge.
 
