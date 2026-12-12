@@ -114,7 +114,7 @@ public class GitHubCommentSink implements CommentSink, ThreadSource {
 
     @Override
     public CommentRef postSummary(RepoRef repo, long prId, String bodyMd) {
-        JsonNode created = client.postJson(issueCommentsPath(repo, prId), Map.of("body", bodyMd));
+        JsonNode created = client.postJson(issueCommentsPath(repo, prId), Map.of("body", GitHubReviewApi.fit(repo, prId, bodyMd)));
         String id = requireCommentId(created, issueCommentsPath(repo, prId));
         return new CommentRef(id, new ThreadRef(id), CommentKind.SUMMARY);
     }
@@ -123,7 +123,7 @@ public class GitHubCommentSink implements CommentSink, ThreadSource {
     public CommentRef postInline(RepoRef repo, long prId, String headCommit, InlineAnchor anchor, String bodyMd) {
         boolean old = anchor.side() == Side.OLD;
         Map<String, Object> body = new HashMap<>(Map.of(
-                "body", bodyMd,
+                "body", GitHubReviewApi.fit(repo, prId, bodyMd),
                 "commit_id", headCommit,
                 "path", anchor.path(),
                 "side", old ? "LEFT" : "RIGHT"));
@@ -156,19 +156,19 @@ public class GitHubCommentSink implements CommentSink, ThreadSource {
             // A review has no reply thread on GitHub: the reply is the next top-level PR comment, which
             // is what the 404 fallback below does for a plain root — taken directly, without the failing call.
             String issuePath = issueCommentsPath(repo, prId);
-            JsonNode created = client.postJson(issuePath, Map.of("body", bodyMd));
+            JsonNode created = client.postJson(issuePath, Map.of("body", GitHubReviewApi.fit(repo, prId, bodyMd)));
             return new CommentRef(requireCommentId(created, issuePath), thread, CommentKind.REPLY);
         }
         String path = reviewCommentsPath(repo, prId) + "/" + thread.value() + "/replies";
         try {
-            JsonNode created = client.postJson(path, Map.of("body", bodyMd));
+            JsonNode created = client.postJson(path, Map.of("body", GitHubReviewApi.fit(repo, prId, bodyMd)));
             return new CommentRef(requireCommentId(created, path), thread, CommentKind.REPLY);
         } catch (GitHubApiException notAReviewComment) {
             if (!notAReviewComment.isNotFound()) {
                 throw notAReviewComment;
             }
             String issuePath = issueCommentsPath(repo, prId);
-            JsonNode created = client.postJson(issuePath, Map.of("body", bodyMd));
+            JsonNode created = client.postJson(issuePath, Map.of("body", GitHubReviewApi.fit(repo, prId, bodyMd)));
             return new CommentRef(requireCommentId(created, issuePath), thread, CommentKind.REPLY);
         }
     }
@@ -181,7 +181,7 @@ public class GitHubCommentSink implements CommentSink, ThreadSource {
         }
         // A GitHub issue comment IS its own thread root, so the thread ref is the comment to patch.
         String commentId = thread.value();
-        client.patchJson(issueCommentByIdPath(repo, commentId), Map.of("body", bodyMd));
+        client.patchJson(issueCommentByIdPath(repo, commentId), Map.of("body", GitHubReviewApi.fit(repo, prId, bodyMd)));
         return new CommentRef(commentId, new ThreadRef(commentId), CommentKind.SUMMARY);
     }
 

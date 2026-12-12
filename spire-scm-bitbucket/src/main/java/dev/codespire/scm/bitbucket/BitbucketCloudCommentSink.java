@@ -2,6 +2,7 @@ package dev.codespire.scm.bitbucket;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import dev.codespire.contract.port.CommentSink;
+import dev.codespire.contract.port.ForgeBodyLimit;
 import dev.codespire.contract.port.ScmType;
 import dev.codespire.contract.port.ThreadSource;
 import dev.codespire.contract.scm.Author;
@@ -69,7 +70,7 @@ public class BitbucketCloudCommentSink implements CommentSink, ThreadSource {
     @Override
     public CommentRef postSummary(RepoRef repo, long prId, String bodyMd) {
         JsonNode created = client.postJson(commentsPath(repo, prId),
-                Map.of("content", Map.of("raw", bodyMd)));
+                Map.of("content", Map.of("raw", fit(repo, prId, bodyMd))));
         String id = requireCommentId(created, commentsPath(repo, prId));
         return new CommentRef(id, new ThreadRef(id), CommentKind.SUMMARY);
     }
@@ -81,7 +82,7 @@ public class BitbucketCloudCommentSink implements CommentSink, ThreadSource {
                 ? Map.of("path", anchor.path(), "from", anchor.oldLine())
                 : Map.of("path", anchor.path(), "to", anchor.newLine());
         JsonNode created = client.postJson(commentsPath(repo, prId),
-                Map.of("content", Map.of("raw", bodyMd), "inline", inline));
+                Map.of("content", Map.of("raw", fit(repo, prId, bodyMd)), "inline", inline));
         String id = requireCommentId(created, commentsPath(repo, prId));
         return new CommentRef(id, new ThreadRef(id), CommentKind.INLINE);
     }
@@ -89,7 +90,7 @@ public class BitbucketCloudCommentSink implements CommentSink, ThreadSource {
     @Override
     public CommentRef replyInThread(RepoRef repo, long prId, ThreadRef thread, String bodyMd) {
         JsonNode created = client.postJson(commentsPath(repo, prId),
-                Map.of("content", Map.of("raw", bodyMd),
+                Map.of("content", Map.of("raw", fit(repo, prId, bodyMd)),
                         "parent", Map.of("id", parseCommentId(thread, repo, prId))));
         return new CommentRef(requireCommentId(created, commentsPath(repo, prId)), thread, CommentKind.REPLY);
     }
@@ -121,7 +122,7 @@ public class BitbucketCloudCommentSink implements CommentSink, ThreadSource {
         String commentId = thread.value();
         String path = "/repositories/" + repo.full() + "/pullrequests/" + prId
                 + "/comments/" + commentId;
-        client.putJson(path, Map.of("content", Map.of("raw", bodyMd)));
+        client.putJson(path, Map.of("content", Map.of("raw", fit(repo, prId, bodyMd))));
         return new CommentRef(commentId, new ThreadRef(commentId), CommentKind.SUMMARY);
     }
 
@@ -262,5 +263,10 @@ public class BitbucketCloudCommentSink implements CommentSink, ThreadSource {
                     "botAccountId lookup failed — messages will not be attributed to the bot", transientFailure);
             return "";
         }
+    }
+
+    /** A body as Bitbucket Cloud accepts it: clipped to its limit, logged when cut (artyomsv/code-spire#529). */
+    private static String fit(RepoRef repo, long prId, String bodyMd) {
+        return ForgeBodyLimit.fit(bodyMd, ForgeBodyLimit.BITBUCKET_CLOUD, repo.full() + "#" + prId);
     }
 }
