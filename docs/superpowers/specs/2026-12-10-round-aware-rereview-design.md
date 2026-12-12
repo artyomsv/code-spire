@@ -460,6 +460,23 @@ No question is open.
 - **The "as written" reconcile sentence** is locked (the RECONCILE suffix and harness rule 6), not in the editable
   persona, so a repository's own reconcile text keeps it.
 
+## Corrections from building slice 4 (2026-12-12)
+
+- **The round base is a `review_status` column** (V138 `round_base`), not a read of the stream after the last full-review
+  request: the event payload that names the trigger is encrypted. A reset records the count of posted reviews in the same
+  statement.
+- **Degraded and partial reviews count as rounds** (slice 1 left it to slice 4): the author saw them, and slice 2 already
+  makes the round after one read the whole change.
+- **A retarget resets at the pull request's next webhook**, compared with `round_target_branch` (written only by the first
+  admitted run and a reset): the reviewer ingress does not read GitHub's `edited` action, so a retarget alone changes
+  nothing until then. On Bitbucket the target change arrives with the same head and is reset even though no run starts.
+- **L's range is 0 or 2 to 20**, and a failed read or an invalid row is 8.
+- **The `round_limit` hold lasts until a reset**, not one head (plan review): read literally, §6 held one head only, and
+  the next push or a same-head Re-run approved, which defeats "the bot stops, a person decides". The persisted hold is
+  read only at the limit, so raising the setting above the round releases it.
+- **While a reset run is in flight or after it failed**, the review page and the land gate count at the repository's own
+  level until the reset round posts (stricter, never looser).
+
 ## Corrections from building slice 3 (2026-12-11)
 
 - **Part of slice 3 shipped first** with PR #533: the reconcile reason rule and `PriorRun.decided` in the prompt.

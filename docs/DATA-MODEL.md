@@ -223,6 +223,15 @@ V134 adds `repository.major_blocks_from_round` (int, not null, default 3; 0 = ne
 pull request's review only open findings at Major and above block. Every repository, existing ones included, gets 3.
 The round is derived from the review's `ReviewCompleted` events in `event_log`; nothing stores it.
 
+V138 (round-aware re-review slice 4) adds four `review_status` columns. `round_base` (int, not null, default 0) is the
+count of `ReviewCompleted` events when the round count last started again (Re-run as full review, a retarget): the round
+of a review being made is `max(1, completed - round_base + 1)`, a column because the event payload that names the
+trigger is encrypted. `round_target_branch` is the target branch the count belongs to, written by the first admitted run
+and by a reset, never by a header refresh. `round_limit_head` is the head the last `round_limit` Comment was posted on
+(the land gate waits on it) and `round_limit_raised_at` when the round limit first held the pull request since the last
+reset (the `REVIEW_ROUND_LIMIT` attention row); a reset clears both. The round limit itself is the app setting
+`review.round-limit` (0 or 2 to 20; no row, an invalid row or a failed read is 8).
+
 ## Separate review agents (orchestrator V130, review agents increment 2b)
 
 V130 adds two columns to `repository`: `review_depth` (text, not null, default `ECONOMY`; `ECONOMY`, `STANDARD` or
