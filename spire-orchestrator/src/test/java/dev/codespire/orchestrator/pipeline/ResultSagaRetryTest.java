@@ -39,9 +39,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The C8 bounded-retry decision in {@link ResultSaga}: a retryable failure with
- * budget left restarts the pipeline from FetchDiff; an exhausted budget, a gone
- * provider, or a permanent failure fails the run terminally (leaving REVIEWING).
+ * The C8 bounded-retry decision in {@link ResultSaga}: a retryable failure with budget left restarts the pipeline from
+ * FetchDiff; an exhausted budget, a gone provider, or a permanent failure fails the run terminally (leaving REVIEWING).
  * Collaborators are field-injected, so hand-written fakes are set directly — no
  * CDI container, no mocking framework (mirrors {@link IntegrationSagaPolicyTest}).
  */
@@ -69,6 +68,7 @@ class ResultSagaRetryTest {
 
     private ResultSaga sagaWith(int storedAttempt, int maxAttempts, Optional<String> credential) {
         ResultSaga saga = new ResultSaga();
+        saga.terminalFailures = SagaRepositoryFakes.terminalFailures(SagaRepositoryFakes.noRestarts(new ArrayList<>()));
         saga.findings = SILENT_FINDINGS;
         saga.preferenceFilter = NO_PREFERENCES;
         // The budget is read from the policy on each failure, so Settings changes it without a restart.

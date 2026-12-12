@@ -2,6 +2,7 @@ import { apiFetch } from './auth';
 import { workReason } from './components/work-items/workReasons';
 import type { Preparation, WorkBuild, WorkExecution } from './components/work-items/workPreparationApi';
 import type { SeverityCounts } from './severityCounts';
+import type { ReviewRestart } from './reviewRestart';
 
 export type WorkWorkflowStatus = 'not_eligible' | 'awaiting_input' | 'capability_unavailable' | 'active' | 'waiting_approval' | 'stopped' | 'suspended' | 'retired' | 'completed' | 'failed';
 export interface WorkItemSummary {
@@ -387,10 +388,8 @@ export interface ReviewEvent {
 // off a detail payload a compile error, not a silent `undefined` (how `unpricedCalls` once shipped).
 export interface ReviewDetail
   extends Omit<ReviewSummary, 'model' | 'llmType' | 'costMillicents' | 'carriedOverFindings' | 'openBySeverity' | 'seatCost'> {
-  // findings/blockerCount (from ReviewSummary) stay this RUN's raw counts — the findings card's
-  // "+ N more" math depends on that meaning. openFindings/openBlockers are the reconciled
-  // currently-open counts (this run's new findings + still-open/unchanged reconciliation,
-  // deduped) — the same figures the list row shows, driving the detail HEADER badge instead.
+  // findings/blockerCount (from ReviewSummary) stay this RUN's raw counts: the findings card's "+ N more" needs them.
+  // openFindings/openBlockers are the reconciled open counts (new + still open, deduped) the list row and header show.
   openFindings: number;
   openBlockers: number;
   // Detail only, so declared here and not on ReviewSummary: the open findings at or above the repository's
@@ -407,6 +406,7 @@ export interface ReviewDetail
   note: string | null; // observe/stalled/superseded explanation, may be empty
   errorDetail: string | null; // technical error behind a terminal failure (e.g. the LLM provider's message)
   events: ReviewEvent[];
+  restart?: ReviewRestart | null; // only for a failed review; absent from an orchestrator before V139
 }
 
 /** The reviews list's chips. The server decides which chip a status falls under (`ReviewChip`). */

@@ -3,12 +3,16 @@ package dev.codespire.orchestrator.review.checks;
 import dev.codespire.contract.command.ActionCommand;
 import dev.codespire.contract.command.RecordCommand;
 import dev.codespire.orchestrator.TestRepositoryProjection;
+import dev.codespire.orchestrator.factory.FixTargets;
 import dev.codespire.orchestrator.pipeline.PullRequestAuthors;
 import dev.codespire.orchestrator.policy.ReviewPolicy;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
+import dev.codespire.orchestrator.settings.AutomaticRestart;
+import dev.codespire.orchestrator.settings.AutomaticRestartSettings;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /** What the check-wait tests record, and the read model that records it; the real one opens a database. */
 abstract class ChecksWaitFakes {
@@ -21,6 +25,10 @@ abstract class ChecksWaitFakes {
     final List<String> notes = new ArrayList<>();
     /** Each read's failure as recorded on the wait, null for a read that answered. */
     final List<String> readFailures = new ArrayList<>();
+    /** The pull request's state on the review row, which a revival reads. */
+    String prState = "OPEN";
+    /** The Automatic restart settings; empty when they cannot be read. */
+    Optional<AutomaticRestart> restartValues = Optional.of(AutomaticRestart.DEFAULT);
     /** Whether the review is archived. */
     boolean archived;
     /** The deployment's Observe mode, which an automatic revival honours. */
@@ -58,13 +66,17 @@ abstract class ChecksWaitFakes {
 
     /** The gates a revival checks beyond the review row, each a database read in production. */
     void wireRevivalGates(SkippedRunRevival revival) {
-        revival.policy = new ReviewPolicy() {
+        AutomaticReviewGate gate = new AutomaticReviewGate();
+        revival.automatic = gate;
+        gate.projection = recordingProjection();
+        gate.targets = openedAs();
+        gate.policy = new ReviewPolicy() {
             @Override
             public boolean observeOnly() {
                 return observeOnly;
             }
         };
-        revival.authors = new PullRequestAuthors() {
+        gate.authors = new PullRequestAuthors() {
             @Override
             public boolean admitsStoredAuthor(String reviewId) {
                 return authorAdmitted;
@@ -72,19 +84,39 @@ abstract class ChecksWaitFakes {
         };
         revival.header = new RevivalHeader() {
             @Override
-            public void start(String reviewId, String head, int round) {
+            public void start(Round round, String note) {
                 Runnable once = duringHeader;
                 duringHeader = null;
                 if (once != null) once.run();
                 statuses.add("reviewing");
-                notes.add(SkippedRunRevival.NOTE);
-                headers.add(head + "#" + round);
+                notes.add(note);
+                headers.add(round.head() + "#" + round.number());
             }
         };
         revival.claims = new RevivedHeadClaims() {
             @Override
             public void clear(String reviewId, String head) {
                 clearedClaims.add(head);
+            }
+        };
+    }
+
+    /** The real one opens a database; a revival reads only the pull request's state. */
+    private FixTargets openedAs() {
+        return new FixTargets() {
+            @Override
+            public Optional<PushTarget> forReview(String reviewId) {
+                return Optional.of(new PushTarget("github", "TEST-owner", "TEST-repo", 7L, "TEST-feature", "TEST-main",
+                        "a".repeat(40), prState, true));
+            }
+        };
+    }
+
+    AutomaticRestartSettings restartSettings() {
+        return new AutomaticRestartSettings() {
+            @Override
+            public Optional<AutomaticRestart> current() {
+                return restartValues;
             }
         };
     }

@@ -11,15 +11,18 @@ import { invalidateLive } from '../liveCache';
 import { getReviewDiffLimit } from '../reviewDiffLimitApi';
 import { getReviewMaxAgents } from '../reviewMaxAgentsApi';
 import { getReviewRoundLimit } from '../reviewRoundLimitApi';
+import { getAutomaticRestart } from '../automaticRestartApi';
 import CapFields, { initialCapFields } from './CapSettings';
 import ConversationFields from './ConversationSettings';
 import ReviewFields from './ReviewSettings';
 import ReviewDiffLimitField from './ReviewDiffLimitField';
 import ReviewMaxAgentsField from './ReviewMaxAgentsField';
 import ReviewRoundLimitField from './ReviewRoundLimitField';
+import AutomaticRestartFields from './AutomaticRestartFields';
 import {
   diffLimitFields,
   maxAgentsFields,
+  restartFields,
   roundLimitFields,
   saveChangedGroups,
   validateGeneral,
@@ -47,15 +50,16 @@ export default function SettingsGeneral() {
   const read = useQuery({
     queryKey: generalSettingsKey,
     queryFn: async () => {
-      const [review, conversation, caps, diffLimit, maxAgents, roundLimit] = await Promise.all([
+      const [review, conversation, caps, diffLimit, maxAgents, roundLimit, restart] = await Promise.all([
         getReviewSettings(),
         getConversationSettings(),
         getCapSettings(),
         getReviewDiffLimit(),
         getReviewMaxAgents(),
         getReviewRoundLimit(),
+        getAutomaticRestart(),
       ]);
-      return { review, conversation, caps, diffLimit, maxAgents, roundLimit };
+      return { review, conversation, caps, diffLimit, maxAgents, roundLimit, restart };
     },
   });
   // The form fills once, from a read made on this visit: a cached copy may be out of date, and a save would send it
@@ -72,6 +76,7 @@ export default function SettingsGeneral() {
       ...diffLimitFields(fresh.diffLimit),
       ...maxAgentsFields(fresh.maxAgents),
       ...roundLimitFields(fresh.roundLimit),
+      ...restartFields(fresh.restart),
     };
     setForm(stored);
     setLoaded(stored);
@@ -141,6 +146,14 @@ export default function SettingsGeneral() {
                 disabled={busy}
                 invalidStored={loaded?.roundLimitInvalid === true}
                 onChange={(v) => change('roundLimit', v)}
+              />
+
+              <h3 className="settings-group">Automatic restart</h3>
+              <AutomaticRestartFields
+                value={form.restart}
+                disabled={busy}
+                invalidStored={loaded?.restartInvalid === true}
+                onChange={(v) => change('restart', v)}
               />
 
               <h3 className="settings-group">Conversation</h3>

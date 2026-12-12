@@ -38,6 +38,7 @@ import dev.codespire.orchestrator.llm.ChargeLine;
 import dev.codespire.orchestrator.llm.DefaultLlm;
 import dev.codespire.orchestrator.readmodel.EventLine;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
+import dev.codespire.orchestrator.review.restart.FailureOutlook;
 import dev.codespire.orchestrator.review.run.HarnessReviewStart;
 import dev.codespire.orchestrator.view.TimelineBroadcaster;
 import io.smallrye.reactive.messaging.annotations.Blocking;
@@ -126,6 +127,7 @@ public class ResultSaga {
 
     @Inject dev.codespire.orchestrator.settings.ReviewRoundLimit roundLimit; // slice 4; null in a test saga: no limit
     @Inject dev.codespire.orchestrator.readmodel.ReviewRoundState roundState; // the round limit's hold (V138)
+    @Inject TerminalFailures terminalFailures; // the note of a failed run, and its restart later (V139)
     @Inject dev.codespire.orchestrator.review.agents.ReviewAgentSettings agentSettings; // the depth (V130)
     @Inject AgentResults agentResults; // separate agents' fan-out (review agents 2b); a CDI cycle, as harness results
 
@@ -217,9 +219,23 @@ public class ResultSaga {
         try {
             switch (outcome) {
                 case ReviewGenerated e -> ifCurrentRun(e.reviewId(), e.commit(), HARNESS_OUTCOME, () -> onReviewGenerated(e));
-                case ReviewFailed e -> ifCurrentRun(e.reviewId(), e.commit(), HARNESS_OUTCOME, () -> onReviewFailed(e));
+                case ReviewFailed e -> ifCurrentRun(e.reviewId(), e.commit(), HARNESS_OUTCOME,
+                        () -> onReviewFailed(e, FailureOutlook.of(e)));
                 default -> LOG.debugf("No harness outcome for %s", outcome.getClass().getSimpleName());
             }
+        } finally {
+            MDC.remove("reviewId");
+        }
+    }
+
+    /**
+     * A harness review run that failed: {@link #acceptHarnessOutcome}'s failure, with whether its cause can go away. The
+     * run's cause says it, and the wire's {@code ReviewFailed} does not carry one.
+     */
+    public void acceptHarnessFailure(ReviewFailed failed, FailureOutlook outlook) {
+        MDC.put("reviewId", failed.reviewId());
+        try {
+            ifCurrentRun(failed.reviewId(), failed.commit(), HARNESS_OUTCOME, () -> onReviewFailed(failed, outlook));
         } finally {
             MDC.remove("reviewId");
         }
@@ -524,7 +540,8 @@ public class ResultSaga {
             case IntegrationEvent.AgentsPlanned e -> agentResults.planned(e);
             case IntegrationEvent.AgentReviewGenerated e -> agentResults.answered(e);
             case IntegrationEvent.FindingsMerged e -> agentResults.merged(e); // verified once, then posted
-            case ReviewFailed e -> ifCurrentRun(e.reviewId(), e.commit(), "ReviewFailed", () -> onReviewFailed(e));
+            case ReviewFailed e -> ifCurrentRun(e.reviewId(), e.commit(), "ReviewFailed",
+                    () -> onReviewFailed(e, FailureOutlook.of(e)));
             default -> LOG.debugf("No result reaction for %s", event.getClass().getSimpleName());
         }
     }
@@ -749,8 +766,11 @@ public class ResultSaga {
      * capped) — the LLM/comment idempotency stores make the re-run safe. When the
      * budget is exhausted, the provider is gone, or the failure is permanent, the
      * run fails terminally so the aggregate leaves REVIEWING instead of stalling.
+     *
+     * <p>{@link TerminalFailures} schedules a later restart before the aggregate ends: a crash in between redelivers
+     * the failure rather than losing the restart.
      */
-    void onReviewFailed(ReviewFailed e) {
+    void onReviewFailed(ReviewFailed e, FailureOutlook outlook) {
         projection.appendEvent(e.reviewId(), "result", "ReviewFailed", "failed at " + e.phase());
         ReviewIds.Parsed parsed = ReviewIds.parse(e.reviewId());
         int attempt = projection.currentAttempt(e.reviewId());
@@ -787,14 +807,14 @@ public class ResultSaga {
         // Terminal: budget exhausted, provider gone, or a permanent failure. Drop any retry that was
         // already scheduled, so a run that ends here is not resurrected by the sweeper.
         projection.clearScheduledRetry(e.reviewId());
-        String note = terminalNote(e, attempt, budget);
+        String note = terminalFailures.settle(e, outlook, new TerminalFailures.Attempts(attempt, budget));
         LOG.errorf("Review %s failed terminally at %s (attempt %d/%d, retryable=%s, error: %s) — %s",
                 e.reviewId(), e.phase(), attempt, budget, e.retryable(), e.error(), note);
         // Status, stage, note and the provider/worker error the UI shows, in one status-guarded write:
         // a refusal is a read-model refinement of the same terminal state, and this saga is the second
         // writer of it (DomainEventSink is the first). Writing unguarded relabelled a policy decision as
         // an infrastructure failure on any replay of this event.
-        projection.projectTerminalFailure(e.reviewId(), phaseStage(e.phase()), note, e.error());
+        projection.projectTerminalFailure(e.reviewId(), TerminalFailures.stageOf(e.phase()), note, e.error());
         // Force non-retryable so the decider yields ReviewFailedTerminally and the run leaves REVIEWING.
         lifecycle.handle(e.reviewId(), new RecordCommand.RecordFailure(e.commit(), e.phase(), false));
         // Recording the credential fact runs last, so a persistence failure here cannot swallow the
@@ -923,16 +943,6 @@ public class ResultSaga {
         return remainder == 0 ? (seconds / 60) + "m" : (seconds / 60) + "m " + remainder + "s";
     }
 
-    private String terminalNote(ReviewFailed e, int attempt, int maxAttempts) {
-        if (e.retryable() && attempt >= maxAttempts) {
-            return "Failed at " + e.phase() + " after " + attempt + " attempts (retry budget exhausted).";
-        }
-        if (e.retryable()) {
-            return "Failed at " + e.phase() + " — provider unavailable, cannot retry.";
-        }
-        return "Failed terminally at " + e.phase() + ".";
-    }
-
     /**
      * A paid command that will not be issued, said out loud: timeline note, dashboard note and a WARN.
      * The dashboard note is what turns "nothing happened" into "here is what to fix" — the same shape
@@ -1037,21 +1047,6 @@ public class ResultSaga {
         } else {
             timeline.record("result", "dropped:" + phase, reviewId, "stale run — superseded or cancelled");
         }
-    }
-
-    /** Map a worker failure phase to the pipeline step it stalled on. */
-    private static int phaseStage(String phase) {
-        String p = phase == null ? "" : phase.toLowerCase(java.util.Locale.ROOT);
-        if (p.contains("diff")) {
-            return ReviewProjection.STAGE_DIFF;
-        }
-        if (p.contains("context")) {
-            return ReviewProjection.STAGE_CONTEXT;
-        }
-        if (p.contains("comment") || p.contains("post")) {
-            return ReviewProjection.STAGE_COMMENTS;
-        }
-        return ReviewProjection.STAGE_REVIEW; // generate / llm / unknown
     }
 
     /**

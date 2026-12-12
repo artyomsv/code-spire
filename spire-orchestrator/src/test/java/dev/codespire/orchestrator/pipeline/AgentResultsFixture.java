@@ -7,6 +7,7 @@ import dev.codespire.contract.event.DomainEvent;
 import dev.codespire.contract.event.IntegrationEvent.AgentReviewGenerated;
 import dev.codespire.contract.event.IntegrationEvent.AgentsPlanned;
 import dev.codespire.contract.event.IntegrationEvent.ReviewFailed;
+import dev.codespire.orchestrator.review.restart.FailureOutlook;
 import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.contract.llm.PromptKind;
 import dev.codespire.contract.llm.PromptTemplate;
@@ -57,6 +58,8 @@ abstract class AgentResultsFixture {
     final List<GenerateAgentReview> sent = new ArrayList<>();
     final List<ActionCommand> commands = new ArrayList<>();
     final List<ReviewFailed> failures = new ArrayList<>();
+    /** Whether each failure may restart by itself, beside {@link #failures}. */
+    final List<FailureOutlook> outlooks = new ArrayList<>();
     final List<RecordCommand> recorded = new ArrayList<>();
     final List<String> timelineLines = new ArrayList<>();
     AgentResults results;
@@ -166,8 +169,9 @@ abstract class AgentResultsFixture {
             }
 
             @Override
-            void onReviewFailed(ReviewFailed e) {
+            void onReviewFailed(ReviewFailed e, FailureOutlook outlook) {
                 failures.add(e);
+                outlooks.add(outlook);
             }
         };
     }

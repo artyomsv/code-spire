@@ -13,6 +13,7 @@ import dev.codespire.orchestrator.llm.ReviewRuns;
 import dev.codespire.orchestrator.pipeline.CommandsEmitter;
 import dev.codespire.orchestrator.pipeline.ResultSaga;
 import dev.codespire.orchestrator.provider.WorkerCredentials;
+import dev.codespire.orchestrator.review.restart.FailureOutlook;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
@@ -202,7 +203,7 @@ public class HarnessReviewResults implements ReviewRunResults {
                     runRows.harnessOf(failed.runId()).orElse(UNRECORDED_HARNESS), limit.orElseThrow()));
             return;
         }
-        saga.acceptHarnessOutcome(failure(failed, binding));
+        saga.acceptHarnessFailure(failure(failed, binding), FailureOutlook.ofRunCause(failed.cause()));
     }
 
     /**
@@ -226,10 +227,11 @@ public class HarnessReviewResults implements ReviewRunResults {
     }
 
     /**
-     * Retry budget 1: the operator re-runs the review. Never credential-rejected: that flag marks the REVIEWER's forge
+     * Retry budget 1: no quick retry. A cause that can go away restarts later in a new round; for any other the
+     * operator re-runs the review. Never credential-rejected: that flag marks the REVIEWER's forge
      * account, and a refused seat is already marked by the run plane's credential feedback.
      */
-    private static IntegrationEvent failure(RunResult.RunFailed failed, ReviewRunBinding binding) {
+    private static IntegrationEvent.ReviewFailed failure(RunResult.RunFailed failed, ReviewRunBinding binding) {
         String error = CANCELLED.equals(failed.cause()) ? CANCELLED_ERROR
                 : "Harness review run failed: " + failed.cause();
         return new IntegrationEvent.ReviewFailed(binding.reviewId(), binding.commit(), ResultSaga.HARNESS_PHASE, error,

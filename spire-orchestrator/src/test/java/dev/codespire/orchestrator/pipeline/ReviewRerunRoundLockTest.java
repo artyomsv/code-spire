@@ -45,6 +45,8 @@ class ReviewRerunRoundLockTest {
 
     private final List<String> clearedClaims = new ArrayList<>();
 
+    private final List<String> restartCalls = new ArrayList<>();
+
     /** The trigger the admitted request must carry. */
     private String expectedTrigger = "rerun";
 
@@ -59,6 +61,14 @@ class ReviewRerunRoundLockTest {
         assertTrue(service().rerunFull("TEST-WS", "TEST-REPO", 7L));
 
         assertEquals(List.of("lock " + REVIEW_ID, "reset", "request", "run token", "unlock", "fetch"), steps);
+    }
+
+    /** A person's Re-run ends the automatic restarts: a later failure counts from the start. */
+    @Test
+    void aRerunForgetsTheAutomaticRestarts() {
+        assertTrue(service().rerun("TEST-WS", "TEST-REPO", 7L));
+
+        assertEquals(List.of("forget"), restartCalls);
     }
 
     /** The control: a plain Re-run keeps the round count (the fake records a reset as a step). */
@@ -152,6 +162,7 @@ class ReviewRerunRoundLockTest {
                 fetches.add(fetch);
             }
         };
+        service.restarts = SagaRepositoryFakes.noRestarts(restartCalls);
         service.roundState = new dev.codespire.orchestrator.readmodel.ReviewRoundState() {
             @Override
             public void resetRounds(String reviewId, String targetBranch) {

@@ -8,6 +8,7 @@ import dev.codespire.orchestrator.review.run.ReviewRunCancellation;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Supplier;
@@ -47,6 +48,7 @@ final class ReviewStopFakes {
                 throw new AssertionError("a stop supersedes its round; it never closes the pull request");
             }
         };
+        service.restarts = SagaRepositoryFakes.noRestarts(new ArrayList<>());
         service.clock = Clock.fixed(Instant.EPOCH, ZoneOffset.UTC);
         return service;
     }
@@ -56,6 +58,10 @@ final class ReviewStopFakes {
             @Override
             public Optional<String> commitOf(String reviewId) {
                 return Optional.of("TESTSHA1");
+            }
+
+            @Override
+            public void touch(String reviewId) {
             }
 
             @Override

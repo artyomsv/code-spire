@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.review.checks;
 
 import dev.codespire.orchestrator.review.checks.ChecksWait.Stage;
 import dev.codespire.orchestrator.llm.ReviewRuns;
+import dev.codespire.orchestrator.settings.AutomaticRestartSettings;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.jboss.logging.Logger;
@@ -47,6 +48,10 @@ public class ChecksWaitStore {
 
     @Inject
     DataSource dataSource;
+
+    /** When a skipped run is first read again. */
+    @Inject
+    AutomaticRestartSettings settings;
 
     /** {@code column} set to {@code value} only while the locked header row holds an earlier round than the run's. */
     private static String once(String column, String value) {
@@ -146,24 +151,16 @@ public class ChecksWaitStore {
         }) == 1;
     }
 
-    /** Completes a claimed outcome; a skip is read again {@link ChecksWaitDecision#RECHECK} later. */
+    /** Completes a claimed outcome; a skip is read again one interval of the Automatic restart settings later. */
     public void finish(ChecksWait claimed) {
         update("UPDATE review_checks_wait SET state = ?, next_read_at = now() + make_interval(secs => ?)" + ROUND
                 + " AND state = ?", statement -> {
-            statement.setString(1, terminal(claimed.stage()).stored());
-            statement.setDouble(2, ChecksWaitDecision.RECHECK.toSeconds());
+            statement.setString(1, claimed.stage().terminal().stored());
+            statement.setDouble(2, settings.orDefault().interval().toSeconds());
             statement.setString(3, claimed.reviewId());
             statement.setInt(4, claimed.round());
             statement.setString(5, claimed.stage().stored());
         });
-    }
-
-    private static Stage terminal(Stage claimed) {
-        return switch (claimed) {
-            case STARTING_UNFINISHED -> Stage.TIMED_OUT;
-            case SKIPPING -> Stage.SKIPPED;
-            default -> Stage.STARTED;
-        };
     }
 
     /**

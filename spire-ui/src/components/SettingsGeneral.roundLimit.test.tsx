@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import SettingsGeneral from './SettingsGeneral';
 import * as api from '../api';
 import * as diffLimitApi from '../reviewDiffLimitApi';
+import * as restartApi from '../automaticRestartApi';
 import * as maxAgentsApi from '../reviewMaxAgentsApi';
 import * as roundLimitApi from '../reviewRoundLimitApi';
 import { queryWrapper } from '../test/queryWrapper';
@@ -15,6 +16,9 @@ import { ROUND_LIMIT_REFUSED } from './ReviewRoundLimitField';
 describe('SettingsGeneral — Round limit', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    vi.spyOn(restartApi, 'getAutomaticRestart').mockResolvedValue({
+      skipped: true, failed: true, intervalMinutes: 15, windowHours: 24, maximum: 3,
+    });
     vi.spyOn(diffLimitApi, 'getReviewDiffLimit').mockResolvedValue({ limitTokens: null });
     vi.spyOn(maxAgentsApi, 'getReviewMaxAgents').mockResolvedValue({ maxAgents: null });
     vi.spyOn(api, 'getReviewSettings').mockResolvedValue({ maxAttempts: 3, backoffBaseMs: 5000, backoffFactor: 2 });
