@@ -1,5 +1,6 @@
 package dev.codespire.worker.pipeline;
 
+import dev.codespire.encryption.EncryptionService;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 
@@ -23,6 +24,9 @@ import java.util.Map;
  * - a row with {@code posted_ref} NULL means a previous attempt claimed the
  *   slot but crashed before (or during) the post — it is RECLAIMABLE, so the
  *   retry re-posts instead of silently losing the comment.
+ *
+ * A row that holds a review payload rather than a ref is sealed on write and opened on read
+ * ({@link SealedPayloads}, artyomsv/code-spire#529), so callers never see ciphertext.
  */
 @ApplicationScoped
 public class CommentIdempotencyStore {
@@ -74,6 +78,13 @@ public class CommentIdempotencyStore {
 
     @Inject
     DataSource dataSource;
+
+    @Inject
+    EncryptionService encryption;
+
+    private SealedPayloads sealing() {
+        return new SealedPayloads(encryption);
+    }
 
     /**
      * Claims {@code slot} for {@code attempt} of an agent's call under {@code lease} (V6 records the owning attempt; NULL
@@ -215,7 +226,8 @@ public class CommentIdempotencyStore {
                 ps.setString(3, anchorKey);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next() && rs.getString(1) != null) {
-                        return new Claim.AlreadyPosted(rs.getString(1));
+                        return new Claim.AlreadyPosted(
+                                sealing().opened(new Slot(reviewId, commit, anchorKey), rs.getString(1)));
                     }
                 }
             }
@@ -232,7 +244,7 @@ public class CommentIdempotencyStore {
                 WHERE review_id = ? AND commit = ? AND anchor_key = ?
                 """;
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
-            ps.setString(1, postedRef);
+            ps.setString(1, sealing().sealed(new Slot(reviewId, commit, anchorKey), postedRef));
             ps.setString(2, reviewId);
             ps.setString(3, commit);
             ps.setString(4, anchorKey);
@@ -255,7 +267,8 @@ public class CommentIdempotencyStore {
             Map<String, String> posted = new LinkedHashMap<>();
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    posted.put(rs.getString(1), rs.getString(2));
+                    String anchorKey = rs.getString(1);
+                    posted.put(anchorKey, sealing().opened(new Slot(reviewId, commit, anchorKey), rs.getString(2)));
                 }
             }
             return posted;
