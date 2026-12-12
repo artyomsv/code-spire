@@ -70,11 +70,9 @@ class ResultSagaVerdictFixture {
     /** The prior run the projection reports (round-aware re-review, slice 3: its declined findings). */
     PriorRun prior = new PriorRun(COMMIT, "sum-prior-1", List.of());
     /** The deployment's round limit (slice 4); none by default, so the round is read only as before. */
-    int roundLimit = dev.codespire.contract.review.ReviewRound.NO_LIMIT;
-    /** Whether the round limit has held this pull request since the last reset (slice 4). */
-    boolean limitRaised;
-    /** Each round limit mark, as {@code reviewId:head:afterPost} (whether a PostComments was already sent). */
-    final List<String> roundLimitMarks = new ArrayList<>();
+    final FixedRoundLimit roundLimit = new FixedRoundLimit();
+    /** The round limit's hold (slice 4): raised in a field, marks recorded against the commands sent. */
+    final RecordingRoundState roundState = new RecordingRoundState(emitted);
     /** Each command the aggregate was asked to decide. */
     final List<RecordCommand> handledCommands = new ArrayList<>();
 
@@ -245,24 +243,8 @@ class ResultSagaVerdictFixture {
                 return List.of();
             }
         };
-        saga.roundLimit = new dev.codespire.orchestrator.settings.ReviewRoundLimit() {
-            @Override
-            public int current() {
-                return roundLimit;
-            }
-        };
-        saga.roundState = new dev.codespire.orchestrator.readmodel.ReviewRoundState() {
-            @Override
-            public boolean roundLimitRaised(String reviewId) {
-                return limitRaised;
-            }
-
-            @Override
-            public void markRoundLimit(String reviewId, String head) {
-                boolean afterPost = emitted.stream().anyMatch(ActionCommand.PostComments.class::isInstance);
-                roundLimitMarks.add(reviewId + ":" + head + ":" + afterPost);
-            }
-        };
+        saga.roundLimit = roundLimit; // slice 4
+        saga.roundState = roundState;
         saga.runs = new dev.codespire.orchestrator.llm.ReviewRuns() {
             // Round-aware re-review: the posted reviews this test sets; none by default, so today's rule.
             @Override

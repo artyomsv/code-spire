@@ -3537,8 +3537,10 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   orchestrator marks the pull request before the post is sent (V138 `round_limit_head`, `round_limit_raised_at`):
   `REVIEW_ROUND_LIMIT` is raised once, a factory land waits (`review_round_limit`), and every later round at the limit
   holds again until a reset (the plan review's correction of spec §6, which held one head only). The body opens with
-  "**Round 8, round limit.** No new findings are opened on this pull request. The items below need a person." at every
-  blocking level. The round count now starts at `review_status.round_base`, which the dashboard's new Re-run as full
+  "**Round 8, round limit.** Only a new Blocker is opened on this pull request from this round; any other new finding
+  is listed for a person to decide." at every blocking level. A round below the limit (the setting raised or turned off)
+  releases an earlier hold, so the land gate and the attention row follow the verdict. Declined matches are dropped
+  before the scope and the limit on every path, so a repeat of a declined finding never holds a pull request. The round count now starts at `review_status.round_base`, which the dashboard's new Re-run as full
   review (`POST …/rerun-full`, trigger `rerun_full`) and a change of the target branch (`retarget`, compared with
   `round_target_branch`, which a header refresh never writes) move: the next round is `FULL`, bounds nothing and always
   calls the model, and open and declined findings are kept. Degraded and partial reviews still count as rounds. Also

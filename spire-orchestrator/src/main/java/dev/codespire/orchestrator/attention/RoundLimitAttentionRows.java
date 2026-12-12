@@ -34,8 +34,8 @@ final class RoundLimitAttentionRows {
                 long pr = results.getLong("pr_id");
                 String subject = workspace + "/" + slug + "#" + pr;
                 rows.add(new AttentionView(CODE, AttentionView.Severity.WARNING, subject,
-                        subject + " reached the round limit: the bot opens no new findings. Read the held-back findings"
-                                + " in its last review, then merge, fix, or Re-run as full review.",
+                        subject + " reached the round limit: the bot opens no new finding but a Blocker. Read the"
+                                + " held-back findings in its last review, then merge, fix, or Re-run as full review.",
                         "/r/" + workspace + "/" + slug + "/" + pr)
                         .withSince(StoredTime.of(results, "round_limit_raised_at")));
             }

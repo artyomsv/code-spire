@@ -98,6 +98,12 @@ class ReviewRunsRoundTest {
         roundState.resetRounds(review, null);
         org.junit.jupiter.api.Assertions.assertFalse(roundState.roundLimitRaised(review));
         assertEquals(java.util.Optional.empty(), roundState.roundLimitHead(review));
+
+        // A round below the limit releases a hold the same way (review of PR artyomsv/code-spire#539).
+        roundState.markRoundLimit(review, "TEST-head-2");
+        roundState.clearRoundLimit(review);
+        org.junit.jupiter.api.Assertions.assertFalse(roundState.roundLimitRaised(review));
+        assertEquals(java.util.Optional.empty(), roundState.roundLimitHead(review));
     }
 
     private static String review() {

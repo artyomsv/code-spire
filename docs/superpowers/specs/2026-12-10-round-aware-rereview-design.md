@@ -476,6 +476,13 @@ No question is open.
   read only at the limit, so raising the setting above the round releases it.
 - **While a reset run is in flight or after it failed**, the review page and the land gate count at the repository's own
   level until the reset round posts (stricter, never looser).
+- **The `LIMIT` line** (review of PR artyomsv/code-spire#539): "**Round 8, round limit.** Only a new Blocker is opened on
+  this pull request from this round; any other new finding is listed for a person to decide." The §7 wording said no
+  new finding is opened, which a posted Blocker contradicts.
+- **A round below the limit releases an earlier hold** (the setting raised or turned off), so the land gate and the
+  attention row follow the verdict; at the limit with an open Blocker the hold stays.
+- **Declined matches are dropped before the scope and the limit** on every path, so a repeat of a declined finding is
+  never counted as held back.
 
 ## Corrections from building slice 3 (2026-12-11)
 

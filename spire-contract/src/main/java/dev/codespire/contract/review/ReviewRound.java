@@ -50,6 +50,11 @@ public record ReviewRound(int number, int majorBlocksFrom, int roundLimit) {
         }
     }
 
+    /** Convenience: no round limit, every round built before slice 4. Production readers pass the deployment's limit. */
+    public ReviewRound(int number, int majorBlocksFrom) {
+        this(number, majorBlocksFrom, NO_LIMIT);
+    }
+
     /** Whether {@code limit} is a round limit a deployment may set: {@link #NO_LIMIT}, or 2 to 20. */
     public static boolean isLimit(int limit) {
         return limit == NO_LIMIT || (limit >= MIN_LIMIT && limit <= MAX_LIMIT);

@@ -169,10 +169,10 @@ class ResultSagaRoundLevelTest {
     void theLimitRoundLine() {
         dev.codespire.contract.review.ReviewRound eight = new dev.codespire.contract.review.ReviewRound(8, 3, 8);
 
-        assertEquals("**Round 8, round limit.** No new findings are opened on this pull request. The items below need a "
-                + "person.\n\n", ReviewPostSettings.roundLine(eight, null, null));
-        assertEquals("**Round 8, round limit.** No new findings are opened on this pull request. The items below need a "
-                + "person. Reviewed the changes since `be8c7b4`.\n\n",
+        assertEquals("**Round 8, round limit.** Only a new Blocker is opened on this pull request from this round; any "
+                + "other new finding is listed for a person to decide.\n\n", ReviewPostSettings.roundLine(eight, null, null));
+        assertEquals("**Round 8, round limit.** Only a new Blocker is opened on this pull request from this round; any "
+                + "other new finding is listed for a person to decide. Reviewed the changes since `be8c7b4`.\n\n",
                 ReviewPostSettings.roundLine(eight, "be8c7b471609f9320fb0e738aa108721a04e9298", null));
     }
 

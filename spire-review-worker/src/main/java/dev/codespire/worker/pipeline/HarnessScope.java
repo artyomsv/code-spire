@@ -127,15 +127,16 @@ final class HarnessScope {
                     command.reviewId(), command.round());
             // Through the scope anyway: the round limit holds new findings even with no remembered head (slice 4).
             InterHeadDiff unbounded = new InterHeadDiff.NotBounded();
-            return DeclinedMatch.drop(NewFindingScope.bound(parsed, unbounded, command.reviewRound()), declined,
-                    unbounded);
+            return NewFindingScope.bound(DeclinedMatch.drop(parsed, declined, unbounded), unbounded,
+                    command.reviewRound());
         }
         ReconcileSteps.ReviewAt at = new ReconcileSteps.ReviewAt(command.repo(), command.prId(), command.commit());
         DiffSource source = scm.forCommand(command).diff();
         InterHeadDiff diff = InterHeadDiff.fetch(source, at, priorHead);
         InterHeadDiff within = InterHeadDiff.withinPullRequest(diff,
                 PullRequestLines.files(source, command.repo(), command.prId(), command.commit(), diff));
-        return DeclinedMatch.drop(NewFindingScope.bound(parsed, within, command.reviewRound()), declined, within);
+        // Declined matches first, then the scope: a repeat of a declined finding never counts as held back.
+        return NewFindingScope.bound(DeclinedMatch.drop(parsed, declined, within), within, command.reviewRound());
     }
 
     /** Where the prepare keeps the pull request's declined findings for the finish (round-aware re-review, slice 3). */

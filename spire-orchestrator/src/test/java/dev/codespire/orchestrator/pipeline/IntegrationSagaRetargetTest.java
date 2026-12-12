@@ -25,50 +25,50 @@ class IntegrationSagaRetargetTest extends IntegrationSagaFixture {
     void theFirstEventRecordsTheBranchAndNeverResets() {
         receive(sagaWith(policyMode(false), provider(List.of())));
 
-        assertEquals("main", roundTargetBranch);
-        assertTrue(roundResets.isEmpty(), roundResets.toString());
+        assertEquals("main", roundState.targetBranch);
+        assertTrue(roundState.resets.isEmpty(), roundState.resets.toString());
         assertEquals("OPENED", request().trigger());
     }
 
     @Test
     void aChangedTargetResetsWithTheRetargetTrigger() {
-        roundTargetBranch = "develop";
+        roundState.targetBranch = "develop";
 
         receive(sagaWith(policyMode(false), provider(List.of())));
 
         assertEquals(RecordCommand.RequestReview.TRIGGER_RETARGET, request().trigger());
-        assertEquals(List.of(REVIEW + ":main"), roundResets);
+        assertEquals(List.of(REVIEW + ":main"), roundState.resets);
     }
 
     /** A target change with no push is declined as a known head, and its reset must still make the next push round 1. */
     @Test
     void aDeclinedRetargetStillResets() {
-        roundTargetBranch = "develop";
+        roundState.targetBranch = "develop";
 
         receive(sagaWith(policyMode(false), provider(List.of()), List.of()));
 
-        assertEquals(List.of(REVIEW + ":main"), roundResets);
+        assertEquals(List.of(REVIEW + ":main"), roundState.resets);
     }
 
     @Test
     void theSameTargetKeepsTheTriggerAndTheCount() {
-        roundTargetBranch = "main";
+        roundState.targetBranch = "main";
 
         receive(sagaWith(policyMode(false), provider(List.of())));
 
         assertEquals("OPENED", request().trigger());
-        assertTrue(roundResets.isEmpty(), roundResets.toString());
+        assertTrue(roundState.resets.isEmpty(), roundState.resets.toString());
     }
 
     /** Observe-only admits no run, so it neither records nor resets. */
     @Test
     void observeOnlyLeavesTheRoundCountAlone() {
-        roundTargetBranch = "develop";
+        roundState.targetBranch = "develop";
 
         receive(sagaWith(policyMode(true), provider(List.of())));
 
-        assertEquals("develop", roundTargetBranch);
-        assertTrue(roundResets.isEmpty(), roundResets.toString());
+        assertEquals("develop", roundState.targetBranch);
+        assertTrue(roundState.resets.isEmpty(), roundState.resets.toString());
     }
 
     private RecordCommand.RequestReview request() {

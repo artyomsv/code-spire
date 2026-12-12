@@ -60,6 +60,17 @@ public class ReviewRoundState {
                 """, head, reviewId);
     }
 
+    /**
+     * Releases the round limit's hold: a round below the limit (the setting raised or turned off) posted its own verdict,
+     * so the land gate and the attention row no longer wait for a person. A row with no hold is left untouched.
+     */
+    public void clearRoundLimit(String reviewId) {
+        update("""
+                UPDATE review_status SET round_limit_head = NULL, round_limit_raised_at = NULL
+                 WHERE review_id = ? AND (round_limit_head IS NOT NULL OR round_limit_raised_at IS NOT NULL)
+                """, reviewId);
+    }
+
     /** Whether the round limit has held this pull request since the last reset: every later round is held too. */
     public boolean roundLimitRaised(String reviewId) {
         return readString("SELECT round_limit_raised_at::text FROM review_status WHERE review_id = ?", reviewId)

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { RotateCcw } from 'lucide-react';
-import { rerunFullReview, type ReviewDetail } from '../api';
+import type { ReviewDetail } from '../api';
+import { rerunFullReview } from '../reviewRerunFullApi';
 import ConfirmDialog from './ConfirmDialog';
 import Tooltip from './Tooltip';
 

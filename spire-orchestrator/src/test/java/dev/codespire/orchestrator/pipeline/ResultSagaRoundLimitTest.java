@@ -28,7 +28,7 @@ class ResultSagaRoundLimitTest {
 
     /** Round 8 at a limit of 8: seven reviews were posted before it. */
     private void atTheLimit() {
-        fx.roundLimit = 8;
+        fx.roundLimit.limit = 8;
         fx.posted = OptionalInt.of(7);
     }
 
@@ -51,7 +51,7 @@ class ResultSagaRoundLimitTest {
         assertEquals(ReviewVerdict.APPROVE, post().assessment());
         assertTrue(fx.timelineLines.stream().anyMatch(l -> l.startsWith("ReviewVerdictDecided")
                 && l.contains("round_limit")), fx.timelineLines.toString());
-        assertEquals(List.of(REVIEW_ID + ":" + COMMIT + ":false"), fx.roundLimitMarks);
+        assertEquals(List.of(REVIEW_ID + ":" + COMMIT + ":false"), fx.roundState.marks);
     }
 
     @Test
@@ -61,19 +61,19 @@ class ResultSagaRoundLimitTest {
         fx.saga().on(generated(0));
 
         assertEquals(ReviewVerdict.APPROVE, post().verdict());
-        assertTrue(fx.roundLimitMarks.isEmpty(), fx.roundLimitMarks.toString());
+        assertTrue(fx.roundState.marks.isEmpty(), fx.roundState.marks.toString());
     }
 
     /** Plan review C1: once the limit held the pull request, a later round at the limit holds again until a reset. */
     @Test
     void anEarlierHoldHoldsAgainWithNothingNewHeldBack() {
         atTheLimit();
-        fx.limitRaised = true;
+        fx.roundState.limitRaised = true;
 
         fx.saga().on(generated(0));
 
         assertEquals(ReviewVerdict.COMMENT, post().verdict());
-        assertEquals(List.of(REVIEW_ID + ":" + COMMIT + ":false"), fx.roundLimitMarks);
+        assertEquals(List.of(REVIEW_ID + ":" + COMMIT + ":false"), fx.roundState.marks);
     }
 
     /** Review Focus 3: an open Blocker still requests changes; the limit does not soften it into a Comment. */
@@ -85,7 +85,7 @@ class ResultSagaRoundLimitTest {
         fx.saga().on(generated(1));
 
         assertEquals(ReviewVerdict.REQUEST_CHANGES, post().verdict());
-        assertTrue(fx.roundLimitMarks.isEmpty(), fx.roundLimitMarks.toString());
+        assertTrue(fx.roundState.marks.isEmpty(), fx.roundState.marks.toString());
     }
 
     /** Plan review I4: a held approval gets no "review: approved" label. */
@@ -106,8 +106,8 @@ class ResultSagaRoundLimitTest {
 
         fx.saga().on(generated(1));
 
-        assertTrue(post().findings().summary().startsWith("**Round 8, round limit.** No new findings are opened on "
-                + "this pull request. The items below need a person."), post().findings().summary());
+        assertTrue(post().findings().summary().startsWith("**Round 8, round limit.** Only a new Blocker is opened on "
+                + "this pull request from this round"), post().findings().summary());
     }
 
     /**
@@ -136,12 +136,37 @@ class ResultSagaRoundLimitTest {
                 .filter(dev.codespire.contract.command.RecordCommand.RecordCommentsPosted.class::isInstance).count());
     }
 
+    /** Review of PR artyomsv/code-spire#539: a round below the limit (the setting turned off) releases an earlier hold. */
+    @Test
+    void aRoundBelowTheLimitReleasesAnEarlierHold() {
+        fx.posted = OptionalInt.of(7);
+        fx.roundState.limitRaised = true;
+
+        fx.saga().on(generated(0));
+
+        assertEquals(ReviewVerdict.APPROVE, post().verdict());
+        assertEquals(List.of(REVIEW_ID), fx.roundState.clears);
+    }
+
+    /** The control: at the limit with an open Blocker nothing is held, and the earlier hold stays. */
+    @Test
+    void anOpenBlockerAtTheLimitKeepsAnEarlierHold() {
+        atTheLimit();
+        fx.roundState.limitRaised = true;
+        fx.openBlockers = 1;
+
+        fx.saga().on(generated(0));
+
+        assertTrue(fx.roundState.clears.isEmpty(), fx.roundState.clears.toString());
+        assertTrue(fx.roundState.marks.isEmpty(), fx.roundState.marks.toString());
+    }
+
     /** The control: below the limit an earlier hold is not read, and the review approves. */
     @Test
     void belowTheLimitNoHoldIsRead() {
-        fx.roundLimit = 8;
+        fx.roundLimit.limit = 8;
         fx.posted = OptionalInt.of(3);
-        fx.limitRaised = true;
+        fx.roundState.limitRaised = true;
 
         fx.saga().on(generated(0));
 

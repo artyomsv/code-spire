@@ -124,13 +124,8 @@ public class ResultSaga {
     @Inject
     dev.codespire.orchestrator.settings.ReviewMaxAgents maxAgents;
 
-    /** The deployment's round limit (round-aware re-review slice 4); null in a hand-built test saga: no limit. */
-    @Inject
-    dev.codespire.orchestrator.settings.ReviewRoundLimit roundLimit;
-
-    /** Whether the round limit holds the pull request (slice 4); null in a hand-built test saga. */
-    @Inject
-    dev.codespire.orchestrator.readmodel.ReviewRoundState roundState;
+    @Inject dev.codespire.orchestrator.settings.ReviewRoundLimit roundLimit; // slice 4; null in a test saga: no limit
+    @Inject dev.codespire.orchestrator.readmodel.ReviewRoundState roundState; // the round limit's hold (V138)
     @Inject dev.codespire.orchestrator.review.agents.ReviewAgentSettings agentSettings; // the depth (V130)
     @Inject AgentResults agentResults; // separate agents' fan-out (review agents 2b); a CDI cycle, as harness results
 
@@ -387,10 +382,7 @@ public class ResultSaga {
             case CommentsPosted e -> {
                 projection.appendEvent(e.reviewId(), "result", "CommentsPosted", e.inline().size() + " inline comments");
                 projection.updateStage(e.reviewId(), ReviewProjection.STAGE_POSTING);
-                if (postOfAnEarlierRun(e)) {
-                    LOG.infof("A post of an earlier run of %s on %s completes no round: a re-run took its place",
-                            e.reviewId(), e.commit());
-                } else {
+                if (!EarlierRunPosts.isEarlier(projection, e)) { // a re-run's late post completes no round (slice 4)
                     lifecycle.handle(e.reviewId(), new RecordCommand.RecordCommentsPosted(
                             e.commit(), e.summaryThreadRef(), e.inline().size()));
                 }
@@ -660,10 +652,7 @@ public class ResultSaga {
                 repositoryAccounts, checksWaits, runs, new ReviewPostSettings.RoundLimitSources(roundLimit, roundState)));
         ReviewVerdictDecision.Decision decision = settings.decide(e, filtered.result());
         projection.appendEvent(e.reviewId(), "result", "ReviewVerdictDecided", decision.detail());
-        // Before the post is sent, so the land gate never sees this round complete without its hold (plan review C2).
-        if (settings.heldByRoundLimit()) {
-            roundState.markRoundLimit(e.reviewId(), e.commit());
-        }
+        settings.recordRoundLimit(e.reviewId(), e.commit()); // before the post, so the land gate sees the hold first
         // The worker marks this run's review with its token, so a re-run on the same head posts beside the earlier one.
         String runToken = projection.runTokenOf(e.reviewId()).orElse(null);
         return emitWithCredential(e.reviewId(), "PostComments", cred -> new ActionCommand.PostComments(
@@ -674,25 +663,6 @@ public class ResultSaga {
                 .withVerdictLabels(settings.verdictLabels(e, decision))
                 // The approval says what it rests on: the pull request's declined findings (slice 3, spec §7).
                 .withDeclined(projection.priorRunFor(e.reviewId()).map(PriorRun::decided).orElse(List.of())));
-    }
-
-    /**
-     * A post of an earlier run on the same head: a forced re-run replaced the run token after that run's post was sent
-     * (round-aware re-review slice 4, final review I1). The aggregate guards a completion by commit only, so the late
-     * post would complete the new run and count as a round after a Re-run as full review, which would then review in
-     * DELTA. Its comments were posted and are kept; it completes nothing. An older worker sends no token, and an
-     * unreadable token is no answer: both keep today's behaviour.
-     */
-    private boolean postOfAnEarlierRun(CommentsPosted e) {
-        if (e.runToken() == null) {
-            return false;
-        }
-        try {
-            return projection.runTokenOf(e.reviewId()).map(current -> !current.equals(e.runToken())).orElse(false);
-        } catch (RuntimeException unreadable) { // the completion is the safer answer: it was today's behaviour
-            LOG.errorf(unreadable, "Could not read the run token of %s -- recording its post", e.reviewId());
-            return false;
-        }
     }
 
     /** Records declined findings (round-aware re-review, slice 3). */

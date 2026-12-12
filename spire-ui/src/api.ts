@@ -531,19 +531,6 @@ export async function rerunReview(
   if (!res.ok) await throwResponse(res, 'Failed to re-run review');
 }
 
-/**
- * Re-run as full review (round-aware re-review slice 4): as {@link rerunReview}, and the round count starts again, so
- * the run reviews the whole pull request as round 1. Open and declined findings are kept.
- */
-export async function rerunFullReview(
-  workspace: string,
-  slug: string,
-  pr: string | number,
-): Promise<void> {
-  const res = await apiFetch(`${reviewPath(workspace, slug, pr)}/rerun-full`, { method: 'POST' });
-  if (!res.ok) await throwResponse(res, 'Failed to re-run the full review');
-}
-
 export interface RegisterResult {
   reviewId: string;
   workspace: string;

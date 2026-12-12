@@ -60,8 +60,10 @@ public class MergeWorker {
         ReviewResult placed = command.verdicts().isEmpty() ? proven
                 : ReconcileSteps.dropAnchorCollisions(proven, command.verdicts());
         InterHeadDiff interHead = interHead(command);
-        ReviewResult bounded = DeclinedMatch.drop(NewFindingScope.bound(placed, interHead, command.reviewRound()),
-                command.priorRun() == null ? null : command.priorRun().decided(), interHead);
+        // Declined matches first, then the scope: a repeat of a declined finding never counts as held back.
+        ReviewResult bounded = NewFindingScope.bound(DeclinedMatch.drop(placed,
+                command.priorRun() == null ? null : command.priorRun().decided(), interHead), interHead,
+                command.reviewRound());
         LOG.infof("Merged %d agent answers of %s into %d findings", read.answers().size(), command.reviewId(),
                 bounded.findings().size());
         results.emit(new FindingsMerged(command.reviewId(), command.prId(), command.commit(), command.run(), bounded,
