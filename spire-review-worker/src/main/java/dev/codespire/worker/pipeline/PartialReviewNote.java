@@ -24,7 +24,7 @@ final class PartialReviewNote {
     static String markdown(ReviewResult result) {
         return failedAgents(result.failedAgents()) + partial(result) + ruleNotes(result.ruleNotes())
                 + inputNotes(result.inputNotes()) + unproven(result.unprovenDropped())
-                + verified(result.verifyDropped());
+                + verified(result.verifyDropped()) + DeclinedSection.matched(result.declinedMatched());
     }
 
     /**

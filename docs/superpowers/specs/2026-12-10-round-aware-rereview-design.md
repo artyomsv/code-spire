@@ -460,3 +460,24 @@ No question is open.
 - **The "as written" reconcile sentence** is locked (the RECONCILE suffix and harness rule 6), not in the editable
   persona, so a repository's own reconcile text keeps it.
 
+## Corrections from building slice 3 (2026-12-11)
+
+- **Part of slice 3 shipped first** with PR #533: the reconcile reason rule and `PriorRun.decided` in the prompt.
+- **A decline is recorded only for a person who may decide**, and an `acknowledged` with no such person's reply in the
+  thread stays open on both paths (the harness path had no human-reply guard).
+- **The decline closes the finding in the read model** (`findings_json`, `open_findings_json`, `posted_findings_json`
+  and a declined `reconciliation_json` entry, one transaction); the blocking count did not read the carried columns.
+  A verdict on a declined thread is dropped and a declined entry is never replaced, so a review in flight cannot reopen
+  it. The aggregate keeps a declined thread in its thread map (`DECLINED`) instead of a new state field.
+- **The match uses the line where the finding was declined**, not the forge's current line, so a place match also
+  needs shared words. Tuned on the collected data: common words left out, text alone 70 %, within 3 lines 50 % (the
+  spec's 60 % never matched and 30 % matched unrelated findings). Matched findings are named in the body, not only
+  counted.
+- **`PostComments.declined`** carries the declined list to the body; the worker had no prior run at post time.
+- **THREAD_RESOLVED is GitHub only**; the harness reply keeps who may decide at prepare; the no-call Re-run is the API
+  path only.
+- **A resolved thread is still judged** (review of PR #538): a person usually resolves a thread after fixing the code,
+  and a decline would drop the same defect when it comes back. A finding the model finds fixed stays RESOLVED; any other
+  verdict on a thread a person resolved becomes the decline. The section 8 row "Thread resolved by a person — worker
+  filter writes the verdict" keeps the decision in code, after the model's verdict.
+- **The body names a person in a code span**, never an @-mention: every round's body would notify them again.

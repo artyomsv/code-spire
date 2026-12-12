@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.contract.command.ArchivedNotice;
 import dev.codespire.contract.event.ReviewIds;
+import dev.codespire.contract.review.Decline;
 import dev.codespire.contract.review.Finding;
 import dev.codespire.contract.review.FindingVerdict;
 import dev.codespire.contract.review.PriorFinding;
@@ -597,11 +598,18 @@ public class ReviewProjection {
                 // for new baselines.
                 List<ReviewDetail.FindingView> posted =
                         dedupeByAnchor(parseFindings(rs.getString("posted_findings_json"), reviewId));
-                List<PriorFinding> findings = toPriorFindings(posted, index);
+                List<ReconciliationEntry> entries = parseReconciliationEntries(rs.getString("reconciliation_json"),
+                        reviewId);
+                // Declined is final (round-aware re-review, slice 3): a review that started before a decline and
+                // rewrote the carried findings after it cannot carry the declined thread as open again.
+                Set<String> declinedThreads = new HashSet<>();
+                entries.stream().filter(ReconciliationEntry::declined).map(ReconciliationEntry::threadRef)
+                        .filter(java.util.Objects::nonNull).forEach(declinedThreads::add);
+                List<PriorFinding> findings = toPriorFindings(posted, index).stream()
+                        .filter(f -> f.threadRef() == null || !declinedThreads.contains(f.threadRef())).toList();
                 return Optional.of(new PriorRun(rs.getString("last_posted_commit"),
-                        rs.getString("last_summary_comment_id"), findings, DeclinedFindings.of(parseReconciliationEntries(
-                                rs.getString("reconciliation_json"), reviewId), findings, reviewId),
-                        rs.getBoolean("posted_complete")));
+                        rs.getString("last_summary_comment_id"), findings,
+                        DeclinedFindings.of(entries, findings, reviewId), rs.getBoolean("posted_complete")));
             }
         } catch (SQLException e) {
             LOG.warnf(e, "priorRunFor read failed for %s", reviewId);
@@ -690,8 +698,10 @@ public class ReviewProjection {
         String sev = severitySlug(match == null ? Severity.INFO : match.severity());
         String msg = match == null ? "" : match.message();
         String origin = match == null ? null : match.origin();
+        Decline decline = v.decline();
         return new ReconciliationEntry(sev, v.path() + ":" + v.line(), msg, v.status().name(), v.note(),
-                v.threadRef(), origin);
+                v.threadRef(), origin, decline == null ? null : decline.source().name(),
+                decline == null ? null : decline.actorId(), decline == null ? null : decline.actorHandle());
     }
 
     /** The stored {@code reconciliation_json}, decrypted and parsed — empty (never throws) on a
@@ -759,8 +769,12 @@ public class ReviewProjection {
         Set<String> seen = new HashSet<>();
         for (ReconciliationEntry old : existing) {
             String key = reconciliationKey(old);
-            ReconciliationEntry replacement = byKey.get(key);
-            if (replacement != null) {
+            ReconciliationEntry replacement = old.declined() ? null : byKey.get(key);
+            if (old.declined()) {
+                // Declined is final (slice 3): a review that started before the decline must not reopen it.
+                merged.add(old);
+                seen.add(key);
+            } else if (replacement != null) {
                 merged.add(replacement);
                 seen.add(key);
             } else if (CLOSED_STATUSES.contains(old.status())) {
@@ -775,6 +789,71 @@ public class ReviewProjection {
             }
         }
         return merged;
+    }
+
+    /** A declined finding as the projection closes it: its thread, place, severity, the note, and how and who. */
+    public record Declined(String threadRef, String loc, Severity severity, String note, Decline decline) {
+    }
+
+    /**
+     * Closes a declined finding at once (round-aware re-review, slice 3): in one transaction its thread gets a declined
+     * ACKNOWLEDGED entry in {@code reconciliation_json}, and the finding leaves this round's {@code findings_json} and
+     * the carried {@code open_findings_json} and {@code posted_findings_json}, so the blocking count, the review card and
+     * the next round's prior run all stop counting it. By its thread, or by place and severity for a finding of this
+     * round that has no thread in the JSON yet. Idempotent: a second call finds nothing left to remove.
+     */
+    public void recordDeclined(String reviewId, Declined declined) {
+        try (Connection c = dataSource.getConnection()) {
+            boolean autoCommit = c.getAutoCommit();
+            c.setAutoCommit(false);
+            try {
+                DeclinedColumns columns = DeclinedColumns.read(c, reviewId);
+                if (columns == null) {
+                    c.rollback();
+                    return;
+                }
+                List<ReviewDetail.FindingView> all = new ArrayList<>();
+                all.addAll(parseFindings(columns.findings(), reviewId));
+                all.addAll(parseFindings(columns.open(), reviewId));
+                all.addAll(parseFindings(columns.posted(), reviewId));
+                String sev = severitySlug(declined.severity());
+                DeclinedRow isIt = DeclinedRow.of(declined, sev, all, buildThreadIndex(loadThreadRows(c, reviewId))
+                        .locByThread().getOrDefault(declined.threadRef(), declined.loc()));
+                ReviewDetail.FindingView found = all.stream().filter(isIt.matcher()).findFirst().orElse(null);
+                ReconciliationEntry entry = new ReconciliationEntry(sev, found == null ? declined.loc() : found.loc(),
+                        found == null ? "" : found.msg(), FindingVerdict.Status.ACKNOWLEDGED.name(), declined.note(),
+                        declined.threadRef(), found == null ? null : found.origin(), declined.decline().source().name(),
+                        declined.decline().actorId(), declined.decline().actorHandle());
+                List<ReconciliationEntry> entries = mergeReconciliation(
+                        parseReconciliationEntries(columns.reconciliation(), reviewId), List.of(entry));
+                columns.write(c, reviewId, new String[] {
+                        without(columns.findings(), reviewId, isIt.matcher()),
+                        without(columns.open(), reviewId, isIt.matcher()),
+                        without(columns.posted(), reviewId, isIt.matcher()),
+                        encryption.encryptString(mapper.writeValueAsString(entries), reviewId)});
+                c.commit();
+            } catch (SQLException | JsonProcessingException | RuntimeException e) {
+                c.rollback();
+                throw new IllegalStateException("could not close the declined finding of thread "
+                        + declined.threadRef() + " on " + reviewId, e);
+            } finally {
+                c.setAutoCommit(autoCommit);
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("could not close the declined finding of thread "
+                    + declined.threadRef() + " on " + reviewId, e);
+        }
+        notices.changed(reviewId);
+    }
+
+    /** A findings column without the declined finding; null stays null. */
+    private String without(String stored, String reviewId,
+                           java.util.function.Predicate<ReviewDetail.FindingView> isIt) throws JsonProcessingException {
+        if (stored == null) {
+            return null;
+        }
+        List<ReviewDetail.FindingView> kept = parseFindings(stored, reviewId).stream().filter(isIt.negate()).toList();
+        return encryption.encryptString(mapper.writeValueAsString(kept), reviewId);
     }
 
     static String reconciliationKey(ReconciliationEntry e) {
@@ -800,7 +879,18 @@ public class ReviewProjection {
      *  A stored entry written before {@code origin} existed simply has no such key and reads back
      *  null — review-derived, which is what every one of them is. */
     record ReconciliationEntry(String sev, String loc, String msg, String status, String note,
-                                       String threadRef, String origin) {
+                                       String threadRef, String origin, String src, String byId, String by) {
+
+        /** An entry nobody declined: every verdict but a declined ACKNOWLEDGED one, and every entry before slice 3. */
+        ReconciliationEntry(String sev, String loc, String msg, String status, String note, String threadRef,
+                            String origin) {
+            this(sev, loc, msg, status, note, threadRef, origin, null, null, null);
+        }
+
+        /** Declined (round-aware re-review, slice 3): closed for good, never replaced by a later verdict. */
+        boolean declined() {
+            return src != null && FindingVerdict.Status.ACKNOWLEDGED.name().equals(status);
+        }
     }
 
     /**

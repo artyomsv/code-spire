@@ -385,9 +385,94 @@ class ReviewProjectionPriorRunIT {
         PriorRun prior = projection.priorRunFor(reviewId).orElseThrow();
 
         assertTrue(prior.findings().isEmpty(), "the declined finding is not open");
-        assertEquals(List.of(new dev.codespire.contract.review.DecidedFinding("src/Old.java", 7, Severity.MAJOR,
-                "TEST too large", FindingVerdict.Status.ACKNOWLEDGED, "TEST the author says the size is intended")),
-                prior.decided());
+        assertEquals(List.of(new dev.codespire.contract.review.DecidedFinding("t-old", "src/Old.java", 7,
+                Severity.MAJOR, "TEST too large", FindingVerdict.Status.ACKNOWLEDGED,
+                "TEST the author says the size is intended", null)), prior.decided());
+    }
+
+    /**
+     * Round-aware re-review, slice 3: a reply withdrew a finding the latest review raised. It stops blocking at once,
+     * leaves the next prior run's open findings, and is carried as declined with how and who.
+     */
+    @Test
+    void aWithdrawnFindingStopsBlockingAndIsCarriedAsDecided() {
+        String reviewId = "review::ws/prior-run-it#18";
+        projection.registerHeader(reviewId, new RepoRef("ws", "prior-run-it"), 18L,
+                "t", "a", "aid", "src", "dst", "c18", "http://x", "github", "reviewing", 0);
+        ReviewResult result = new ReviewResult(List.of(new dev.codespire.contract.review.Finding("src/New.java",
+                new dev.codespire.contract.review.LineRange(5, 5), Severity.MAJOR, "TEST cache never cleared", null)),
+                "summary", ModelUsage.of("m", 1, 1));
+        projection.recordOutcome(reviewId, result, 0);
+        projection.recordOpenFindings(reviewId, result, List.of(), List.of());
+        projection.recordPosted(reviewId, "c18", "sum", null);
+        assertEquals(1, projection.openBlocking(reviewId, dev.codespire.orchestrator.repository.BlockApprovalAt.MAJOR));
+        dev.codespire.contract.review.Decline decline = new dev.codespire.contract.review.Decline(
+                dev.codespire.contract.review.Decline.Source.REPLY, "TEST-dev-id", "dev");
+
+        projection.recordDeclined(reviewId, new ReviewProjection.Declined("t-new", "src/New.java:5", Severity.MAJOR,
+                "Withdrawn after a reply.", decline));
+        projection.recordDeclined(reviewId, new ReviewProjection.Declined("t-new", "src/New.java:5", Severity.MAJOR,
+                "Withdrawn after a reply.", decline));
+
+        assertEquals(0, projection.openBlocking(reviewId, dev.codespire.orchestrator.repository.BlockApprovalAt.MAJOR));
+        PriorRun prior = projection.priorRunFor(reviewId).orElseThrow();
+        assertTrue(prior.findings().isEmpty(), "the withdrawn finding is not carried as open");
+        assertEquals(1, prior.decided().size(), "recorded once, though recorded twice");
+        assertEquals("t-new", prior.decided().getFirst().threadRef());
+        assertEquals("TEST cache never cleared", prior.decided().getFirst().message());
+        assertEquals(decline, prior.decided().getFirst().decline());
+    }
+
+    /**
+     * Review of PR #538: the reconcile declines a carried finding on its thread while the same round raises a new,
+     * unrelated finding on the same line with the same severity. The new one stays open. In the saga's order: the
+     * reconciliation, the carried findings, the post, then the decline.
+     */
+    @Test
+    void aDeclineClosesOnlyItsOwnThread() {
+        String reviewId = "review::ws/prior-run-it#20";
+        projection.registerHeader(reviewId, new RepoRef("ws", "prior-run-it"), 20L,
+                "t", "a", "aid", "src", "dst", "c20", "http://x", "github", "reviewing", 0);
+        List<PriorFinding> prior = List.of(new PriorFinding("src/Foo.java", 10, Severity.MINOR, "TEST old", "t-1"));
+        dev.codespire.contract.review.Decline decline = new dev.codespire.contract.review.Decline(
+                dev.codespire.contract.review.Decline.Source.RECONCILE, "TEST-dev-id", "dev");
+        List<FindingVerdict> verdicts = List.of(new FindingVerdict("t-1", "src/Foo.java", 10,
+                FindingVerdict.Status.ACKNOWLEDGED, "TEST by design").withDecline(decline));
+        ReviewResult round2 = new ReviewResult(List.of(new dev.codespire.contract.review.Finding("src/Foo.java",
+                new dev.codespire.contract.review.LineRange(10, 10), Severity.MINOR, "TEST new unrelated", null)),
+                "summary", ModelUsage.of("m", 1, 1));
+        projection.recordOutcome(reviewId, round2, 0);
+        projection.recordReconciliation(reviewId, verdicts, prior);
+        projection.recordOpenFindings(reviewId, round2, verdicts, prior);
+        projection.recordPosted(reviewId, "c20", "sum", null);
+
+        projection.recordDeclined(reviewId, new ReviewProjection.Declined("t-1", "src/Foo.java:10", Severity.MINOR,
+                "TEST by design", decline));
+
+        assertEquals(1, projection.openBlocking(reviewId,
+                dev.codespire.orchestrator.repository.BlockApprovalAt.MINOR), "the new finding still blocks");
+        PriorRun next = projection.priorRunFor(reviewId).orElseThrow();
+        assertEquals(List.of("TEST new unrelated"), next.findings().stream().map(PriorFinding::message).toList());
+        assertEquals("TEST old", next.decided().getFirst().message());
+    }
+
+    /** Slice 3: a review that started before the decline cannot reopen it; the declined entry is kept. */
+    @Test
+    void aLaterVerdictDoesNotReopenADeclinedFinding() {
+        String reviewId = "review::ws/prior-run-it#19";
+        projection.registerHeader(reviewId, new RepoRef("ws", "prior-run-it"), 19L,
+                "t", "a", "aid", "src", "dst", "c19", "http://x", "github", "reviewing", 0);
+        ReviewResult result = new ReviewResult(List.of(), "summary", ModelUsage.of("m", 1, 1));
+        projection.recordOutcome(reviewId, result, 0);
+        List<PriorFinding> prior = List.of(new PriorFinding("src/Old.java", 7, Severity.MAJOR, "TEST leak", "t-old"));
+        projection.recordDeclined(reviewId, new ReviewProjection.Declined("t-old", "src/Old.java:7", Severity.MAJOR,
+                "Withdrawn after a reply.", new dev.codespire.contract.review.Decline(
+                        dev.codespire.contract.review.Decline.Source.REPLY, "TEST-dev-id", "dev")));
+
+        projection.recordReconciliation(reviewId, List.of(new FindingVerdict("t-old", "src/Old.java", 7,
+                FindingVerdict.Status.STILL_OPEN, "TEST still open")), prior);
+
+        assertEquals(0, projection.openBlocking(reviewId, dev.codespire.orchestrator.repository.BlockApprovalAt.MAJOR));
     }
 
     @Test

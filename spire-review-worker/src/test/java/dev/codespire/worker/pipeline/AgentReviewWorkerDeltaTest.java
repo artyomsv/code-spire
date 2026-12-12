@@ -14,6 +14,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** From round 2 each agent call reads its slice of the change since the last reviewed head (round-aware, slice 2). */
@@ -73,6 +74,21 @@ class AgentReviewWorkerDeltaTest extends AgentReviewWorkerFixture {
         assertFalse(prompt.user().contains("TEST d1 reviewed in round 1"), prompt.user());
         assertTrue(prompt.system().contains("reviewed before, at commit " + PRIOR + "."), prompt.system());
         assertTrue(prompt.system().endsWith(RoundPrompts.SEVERITY), prompt.system());
+    }
+
+    /** Review of PR #536: the stored answer the merge reads names the head the agent read the delta from. */
+    @Test
+    void aStoredAgentAnswerKeepsTheHeadItReadTheDeltaFrom() {
+        worker.generate(inRound("security", ReviewDepth.THOROUGH, ROUND3));
+
+        assertEquals(PRIOR, storedAnswer("security", 1).deltaFrom());
+    }
+
+    @Test
+    void aStoredAgentAnswerOfAFullReadNamesNoHead() {
+        worker.generate(inRound("security", ReviewDepth.THOROUGH, null));
+
+        assertNull(storedAnswer("security", 1).deltaFrom());
     }
 
     @Test

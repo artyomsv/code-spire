@@ -97,28 +97,44 @@ final class ReconcileCall {
         }
         ReconcileSteps.ReviewAt at = new ReconcileSteps.ReviewAt(command.repo(), command.prId(), command.commit());
         ReconcileSteps.Basis basis = ReconcileSteps.basis(sources.clients().diff(), at, prior);
-        Map<String, ThreadTranscript> transcripts =
-                ReconcileSteps.transcripts(sources.clients(), at, basis.remapped());
-        ReconcilePrompt.Built built = ReconcilePrompt.build(input(sources, basis, transcripts),
-                command.reconcilePrompt(), sources.llm().limits());
-        Completion completion = PaidCalls.complete(ports.promptLog().tap("reconcile", sources.llm().provider()),
-                sources.llm().params(), new PaidCalls.Call(built.prompt(), built.size()));
-        List<FindingVerdict> verdicts = ReconcileSteps.unchangedWhereUnseen(
-                ReconcileSteps.judge(completion.text(), basis.remapped(), basis.incrementalDiff()), built.coverage(),
-                ReconcileSteps.humanReplied(transcripts));
-        ReconcileOutcome outcome = new ReconcileOutcome(verdicts, completion.usage(), built.truncated(),
-                built.omittedFiles(), List.copyOf(built.clippedInputs()));
+        // Round-aware re-review, slice 3: a thread a person resolved is declined unless the model finds it fixed.
+        ReplyTrust trust = Declines.trust(sources.clients(), at);
+        List<FindingVerdict> resolved = Declines.resolved(basis.remapped(),
+                Declines.resolvedThreads(sources.clients().comments(), at), trust);
+        ReconcileOutcome outcome = judge(command, sources, new Judged(basis, basis.remapped(), at, trust), resolved);
         ports.idempotency().markPosted(command.reviewId(), command.commit(), RECONCILE_KEY, writeOutcome(outcome));
         return new Reconciliation(basis.remapped(), outcome);
     }
 
-    /** The prompt's input: the remapped findings, their transcripts, and the compare diff or the full one. */
-    private static ReconcilePrompt.ReconcileInput input(Sources sources, ReconcileSteps.Basis basis,
+    /** The findings the model judges, with what judging them needs. */
+    private record Judged(ReconcileSteps.Basis basis, List<PriorFinding> findings, ReconcileSteps.ReviewAt at,
+                          ReplyTrust trust) {
+    }
+
+    /** The paid reconcile call, merged with the resolved threads' declines. */
+    private ReconcileOutcome judge(GenerateReview command, Sources sources, Judged judged,
+                                   List<FindingVerdict> resolved) {
+        Map<String, ThreadTranscript> transcripts =
+                ReconcileSteps.transcripts(sources.clients(), judged.at(), judged.findings(), judged.trust());
+        ReconcilePrompt.Built built = ReconcilePrompt.build(input(sources, judged, transcripts),
+                command.reconcilePrompt(), sources.llm().limits());
+        Completion completion = PaidCalls.complete(ports.promptLog().tap("reconcile", sources.llm().provider()),
+                sources.llm().params(), new PaidCalls.Call(built.prompt(), built.size()));
+        List<FindingVerdict> verdicts = ReconcileSteps.unchangedWhereUnseen(
+                ReconcileSteps.judge(completion.text(), judged.findings(), judged.basis().incrementalDiff()),
+                built.coverage(), ReconcileSteps.humanReplied(transcripts));
+        return new ReconcileOutcome(Declines.merged(Declines.backed(verdicts, judged.findings(), transcripts,
+                judged.trust()), resolved), completion.usage(), built.truncated(), built.omittedFiles(),
+                List.copyOf(built.clippedInputs()));
+    }
+
+    /** The prompt's input: the findings to judge, their transcripts, and the compare diff or the full one. */
+    private static ReconcilePrompt.ReconcileInput input(Sources sources, Judged judged,
                                                         Map<String, ThreadTranscript> transcripts) {
-        String incremental = basis.incrementalDiff();
+        String incremental = judged.basis().incrementalDiff();
         return incremental != null
-                ? new ReconcilePrompt.ReconcileInput(basis.remapped(), transcripts, incremental, DiffBasis.INCREMENTAL)
-                : new ReconcilePrompt.ReconcileInput(basis.remapped(), transcripts,
+                ? new ReconcilePrompt.ReconcileInput(judged.findings(), transcripts, incremental, DiffBasis.INCREMENTAL)
+                : new ReconcilePrompt.ReconcileInput(judged.findings(), transcripts,
                         DiffRenderer.render(sources.diff().files()), DiffBasis.FULL);
     }
 

@@ -11,6 +11,7 @@ import java.util.OptionalInt;
 
 import static dev.codespire.orchestrator.pipeline.ResultSagaVerdictFixture.generated;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -153,5 +154,13 @@ class ResultSagaRoundLevelTest {
                 ReviewPostSettings.roundLine(new dev.codespire.contract.review.ReviewRound(4, 3), 0));
         assertTrue(ReviewPostSettings.roundLine(new dev.codespire.contract.review.ReviewRound(4, 3), 2)
                 .contains("; 2 open findings below Major do not."));
+    }
+
+    /** A round that could not be read is null: the line names the delta without a number. */
+    @Test
+    void aNullRoundWritesNoNumber() {
+        assertEquals("Reviewed the changes since `be8c7b4`.\n\n",
+                ReviewPostSettings.roundLine(null, "be8c7b471609f9320fb0e738aa108721a04e9298", null));
+        assertNull(ReviewPostSettings.roundLine(null, null, null));
     }
 }

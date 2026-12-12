@@ -81,6 +81,11 @@ final class HarnessReviewWorkerFixture {
     dev.codespire.contract.scm.RepositoryPermission.State replyAuthor =
             dev.codespire.contract.scm.RepositoryPermission.State.CAN_PUSH;
 
+    /** The reviewer bot's stable id: unknown unless a test says (round-aware re-review, slice 3). */
+    String botId;
+    /** Who resolved which thread on the forge (slice 3). */
+    final java.util.Map<String, dev.codespire.contract.scm.ThreadResolvedBy> resolved = new java.util.HashMap<>();
+
     HarnessReviewWorkerFixture() {
         worker.mapper = new ObjectMapper();
         worker.idempotency = idempotency;
@@ -102,12 +107,18 @@ final class HarnessReviewWorkerFixture {
     }
 
     private void wireScm(DiffSource diff) {
-        ReviewWorkerTest.RecordingSink sink = new ReviewWorkerTest.RecordingSink();
+        ReviewWorkerTest.RecordingSink sink = new ReviewWorkerTest.RecordingSink() {
+            @Override
+            public java.util.Map<String, dev.codespire.contract.scm.ThreadResolvedBy> resolvedThreads(RepoRef repo,
+                                                                                                     long prId) {
+                return java.util.Map.copyOf(resolved);
+            }
+        };
         worker.scm = new WorkerScmClients() {
             @Override
             public Clients forCommand(ActionCommand command) {
                 return new Clients(diff, sink, (repository, providerUserId) ->
-                        new dev.codespire.contract.scm.RepositoryPermission(replyAuthor, "TEST"));
+                        new dev.codespire.contract.scm.RepositoryPermission(replyAuthor, "TEST"), botId);
             }
         };
     }

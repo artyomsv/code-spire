@@ -191,6 +191,13 @@ public class GitHubCommentSink implements CommentSink, ThreadSource {
         return threads.resolve(repo, prId, thread);
     }
 
+    /** Who resolved each review thread, over GraphQL; see {@link GitHubThreadResolver#resolvedThreads}. */
+    @Override
+    public java.util.Map<String, dev.codespire.contract.scm.ThreadResolvedBy> resolvedThreads(RepoRef repo,
+                                                                                             long prId) {
+        return threads.resolvedThreads(repo, prId);
+    }
+
     /** PATCH target for a single existing issue comment (no {@code prId} segment — ids are repo-global). */
     private String issueCommentByIdPath(RepoRef repo, String commentId) {
         return "/repos/" + repo.full() + "/issues/comments/" + commentId;

@@ -425,6 +425,27 @@ class FindingProjectionTest {
         }));
     }
 
+    /** Round-aware re-review, slice 3: a declined thread's row is closed with how and who, and no other row. */
+    @Test
+    void aDeclineMarksTheFindingRowOfItsThreadOnly() {
+        findings.recordGenerated(REVIEW, 1, COMMIT, List.of(
+                finding("src/A.java", 10, Severity.MAJOR, FindingCategory.SECURITY),
+                finding("src/B.java", 20, Severity.MINOR, FindingCategory.NAMING)));
+        findings.recordThreadRefs(REVIEW, List.of(new PostedInline("thread-declined", "src/A.java", 10),
+                new PostedInline("thread-other", "src/B.java", 20)));
+
+        findings.recordDeclined(REVIEW, new dev.codespire.contract.event.DomainEvent.FindingDeclined(
+                new dev.codespire.contract.scm.ThreadRef("thread-declined"), "src/A.java", 10, Severity.MAJOR,
+                dev.codespire.contract.review.Decline.Source.REPLY, "TEST-actor-1", VERDICT_ROUND));
+
+        assertEquals("ACKNOWLEDGED", column("src/A.java", "verdict"));
+        assertEquals("REPLY", column("src/A.java", "declined_source"));
+        assertEquals("TEST-actor-1", column("src/A.java", "declined_by"));
+        assertEquals(String.valueOf(VERDICT_ROUND), column("src/A.java", "verdict_round"));
+        assertNull(column("src/B.java", "verdict"));
+        assertNull(column("src/B.java", "declined_by"));
+    }
+
     private static Finding finding(String path, int line, Severity severity, FindingCategory category) {
         return new Finding(path, new LineRange(line, line), severity, category, "why it matters", null);
     }
@@ -468,7 +489,7 @@ class FindingProjectionTest {
      */
     private static String validated(String column) {
         List<String> allowed = List.of("category", "severity", "thread_ref", "verdict", "verdict_at",
-                "message", "path", "origin", "round");
+                "message", "path", "origin", "round", "declined_source", "declined_by", "verdict_round");
         if (!allowed.contains(column)) {
             throw new IllegalArgumentException("not a queryable column: " + column);
         }

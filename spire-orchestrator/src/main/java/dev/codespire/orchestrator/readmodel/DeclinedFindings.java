@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.readmodel;
 
 import dev.codespire.contract.review.DecidedFinding;
+import dev.codespire.contract.review.Decline;
 import dev.codespire.contract.review.FindingVerdict;
 import dev.codespire.contract.review.PriorFinding;
 import org.jboss.logging.Logger;
@@ -20,8 +21,8 @@ final class DeclinedFindings {
 
     private static final Logger LOG = Logger.getLogger(DeclinedFindings.class);
 
-    /** The newest declines kept; the prompt and the harness file cut further. */
-    static final int MAX_FINDINGS = 40;
+    /** The newest declines kept (spec §5: up to 50); the prompt and the harness file cut further. */
+    static final int MAX_FINDINGS = 50;
 
     /** The longest message or note kept, in characters. */
     static final int MAX_TEXT = 400;
@@ -41,7 +42,8 @@ final class DeclinedFindings {
             ReviewProjection.ReconciliationEntry entry = entries.get(i);
             if (entry == null || !FindingVerdict.Status.ACKNOWLEDGED.name().equals(entry.status())
                     || openKeys.contains(ReviewProjection.reconciliationKey(entry))
-                    || openKeys.contains("l:" + entry.loc())) {
+                    // A recorded decline is its thread's (slice 3): another finding on the same line does not undo it.
+                    || (!entry.declined() && openKeys.contains("l:" + entry.loc()))) {
                 continue;
             }
             try {
@@ -67,9 +69,15 @@ final class DeclinedFindings {
 
     private static DecidedFinding declined(ReviewProjection.ReconciliationEntry entry) {
         int splitAt = entry.loc().lastIndexOf(':');
-        return new DecidedFinding(entry.loc().substring(0, splitAt), Integer.parseInt(entry.loc().substring(splitAt + 1)),
-                ReviewProjection.severityFromSlug(entry.sev()), cut(entry.msg()), FindingVerdict.Status.ACKNOWLEDGED,
-                cut(entry.note()));
+        return new DecidedFinding(entry.threadRef(), entry.loc().substring(0, splitAt),
+                Integer.parseInt(entry.loc().substring(splitAt + 1)), ReviewProjection.severityFromSlug(entry.sev()),
+                cut(entry.msg()), FindingVerdict.Status.ACKNOWLEDGED, cut(entry.note()), declineOf(entry));
+    }
+
+    /** How and who, for an entry a person declined (slice 3); null for an older acknowledged one. */
+    private static Decline declineOf(ReviewProjection.ReconciliationEntry entry) {
+        return entry.src() == null ? null
+                : new Decline(Decline.Source.valueOf(entry.src()), entry.byId(), entry.by());
     }
 
     private static String cut(String text) {

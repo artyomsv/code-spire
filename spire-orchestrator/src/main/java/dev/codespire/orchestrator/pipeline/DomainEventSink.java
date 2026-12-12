@@ -88,6 +88,10 @@ public class DomainEventSink {
             // timeline entry, so nothing is written twice.
             case DomainEvent.ConversationFindingRaised e ->
                     e.severity() + " at " + e.path() + ":" + e.line();
+            // Who declined is a stable id, never a handle or an email; the reason stays in the forge thread.
+            case DomainEvent.FindingDeclined e -> e.path() + ":" + e.line() + " "
+                    + e.severity().name().toLowerCase(java.util.Locale.ROOT) + " declined ("
+                    + e.source().name().toLowerCase(java.util.Locale.ROOT) + ") by " + e.actorId();
             default -> "";
         };
     }

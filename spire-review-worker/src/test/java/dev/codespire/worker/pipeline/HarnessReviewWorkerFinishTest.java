@@ -75,6 +75,32 @@ class HarnessReviewWorkerFinishTest {
         assertEquals("src/C.java", generated.result().findings().getFirst().path());
     }
 
+    /** Round-aware re-review, slice 3: a thread a person with push access resolved declines its finding. */
+    @Test
+    void aThreadAPersonResolvedOverridesTheHarnessVerdict() throws Exception {
+        fx.botId = "TEST-bot";
+        fx.resolved.put("TEST-thread-1", new dev.codespire.contract.scm.ThreadResolvedBy("TEST-dev", "dev"));
+        fx.seedPreparedPrior(true, priorA(), priorB());
+
+        worker.finish(finish(ReviewRunBinding.Kind.RECONCILE, answer("", verdict(1, "still-open"))));
+
+        FindingVerdict declined = verdictFor(fx.last(HarnessReviewGenerated.class), "TEST-thread-1");
+        assertEquals(FindingVerdict.Status.ACKNOWLEDGED, declined.status());
+        assertEquals(new dev.codespire.contract.review.Decline(
+                dev.codespire.contract.review.Decline.Source.THREAD_RESOLVED, "TEST-dev", "dev"), declined.decline());
+    }
+
+    /** Slice 3: an acknowledged with no reply from a person who may decide stays open on a harness too. */
+    @Test
+    void anAcknowledgedWithoutAPersonStaysOpenOnAHarness() throws Exception {
+        fx.seedPreparedPrior(true, priorA());
+
+        worker.finish(finish(ReviewRunBinding.Kind.RECONCILE, answer("", verdict(1, "acknowledged"))));
+
+        assertEquals(FindingVerdict.Status.STILL_OPEN,
+                verdictFor(fx.last(HarnessReviewGenerated.class), "TEST-thread-1").status());
+    }
+
     @Test
     void aReReviewWhoseCompareFailedDowngradesNothing() throws Exception {
         fx.seedPreparedPrior(false, priorA(), priorB());

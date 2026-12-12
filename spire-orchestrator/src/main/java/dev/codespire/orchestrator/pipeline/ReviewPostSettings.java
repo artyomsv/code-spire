@@ -84,7 +84,7 @@ final class ReviewPostSettings {
         int openBlocking = sources.projection().openBlocking(reviewId, effective);
         String raised = effective == level ? null : "round " + round.orElseThrow().number() + ", repository level "
                 + level.name().toLowerCase(Locale.ROOT);
-        roundLine = roundLine(round, visible.deltaFrom(), effective == level ? null
+        roundLine = roundLine(round.orElse(null), visible.deltaFrom(), effective == level ? null
                 : levelSentence(round.orElseThrow(), noLongerBlocking(reviewId, level, openBlocking)));
         ReviewVerdictDecision.Decision decision = ReviewVerdictDecision.decide(new ReviewVerdictDecision.VerdictFacts(
                 visible.degraded(), openBlocking, effective, setting, identityKnown, raised));
@@ -111,15 +111,15 @@ final class ReviewPostSettings {
 
     /** What a review whose level was raised says first, with no delta named. */
     static String roundLine(ReviewRound round, int noLongerBlocking) {
-        return roundLine(Optional.of(round), null, levelSentence(round, noLongerBlocking));
+        return roundLine(round, null, levelSentence(round, noLongerBlocking));
     }
 
     /**
      * What a later round says first (round-aware re-review, spec §7): its number, the head it read the change since
      * (a delta round; missing until the live test on spire-test #119), and the raised level. Null when it has neither;
-     * no number when the round could not be read.
+     * no number when the round could not be read ({@code round} null).
      */
-    static String roundLine(Optional<ReviewRound> round, String deltaFrom, String levelSentence) {
+    static String roundLine(ReviewRound round, String deltaFrom, String levelSentence) {
         List<String> parts = new ArrayList<>();
         if (RoundPrompts.isCommitId(deltaFrom)) {
             parts.add("Reviewed the changes since `" + deltaFrom.substring(0, SHORT_SHA) + "`.");
@@ -130,7 +130,8 @@ final class ReviewPostSettings {
         if (parts.isEmpty()) {
             return null;
         }
-        return round.map(at -> "**Round " + at.number() + ".** ").orElse("") + String.join(" ", parts) + "\n\n";
+        String number = round == null ? "" : "**Round " + round.number() + ".** ";
+        return number + String.join(" ", parts) + "\n\n";
     }
 
     /** The threshold, and how many open findings below Major no longer block. */

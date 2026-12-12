@@ -4,9 +4,11 @@ import com.fasterxml.jackson.databind.JsonNode;
 import dev.codespire.contract.port.CommentSink.ThreadResolution;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.contract.scm.ThreadRef;
+import dev.codespire.contract.scm.ThreadResolvedBy;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Review-thread resolution over GraphQL, the only way to reach a thread's resolution state (no REST equivalent).
@@ -28,7 +30,7 @@ final class GitHubThreadResolver {
               repository(owner:$owner,name:$name){ pullRequest(number:$pr){
                 reviewThreads(first:100,after:$cursor){
                   pageInfo{hasNextPage endCursor}
-                  nodes{id isResolved comments(first:1){nodes{databaseId}}}}}}}""";
+                  nodes{id isResolved resolvedBy{login databaseId} comments(first:1){nodes{databaseId}}}}}}}""";
 
     private static final String RESOLVE_MUTATION = """
             mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}""";
@@ -71,10 +73,47 @@ final class GitHubThreadResolver {
         return ThreadResolution.UNSUPPORTED;
     }
 
+    /**
+     * Every resolved review thread of the pull request and who resolved it, keyed by the root comment's
+     * {@code databaseId} (the {@link ThreadRef} value the bot's findings carry). A thread with no resolver (a deleted
+     * user) is left out. Round-aware re-review, slice 3: a thread a person resolved declines its finding.
+     */
+    Map<String, ThreadResolvedBy> resolvedThreads(RepoRef repo, long prId) {
+        Map<String, ThreadResolvedBy> resolved = new HashMap<>();
+        String cursor = null;
+        for (int page = 0; page < MAX_THREAD_PAGES; page++) {
+            JsonNode threads = client.postGraphQl(THREADS_QUERY, threadsQueryVariables(repo, prId, cursor))
+                    .path("repository").path("pullRequest").path("reviewThreads");
+            for (JsonNode node : threads.path("nodes")) {
+                resolvedBy(node).ifPresent(by -> resolved.put(rootCommentId(node), by));
+            }
+            if (!threads.path("pageInfo").path("hasNextPage").asBoolean(false)) {
+                return Map.copyOf(resolved);
+            }
+            cursor = threads.path("pageInfo").path("endCursor").asText(null);
+        }
+        LOG.log(System.Logger.Level.WARNING, "resolvedThreads: pagination cap (" + MAX_THREAD_PAGES
+                + " pages) exhausted — threads past it are read as unresolved");
+        return Map.copyOf(resolved);
+    }
+
+    private static Optional<ThreadResolvedBy> resolvedBy(JsonNode node) {
+        JsonNode by = node.path("resolvedBy");
+        if (!node.path("isResolved").asBoolean(false) || rootCommentId(node).isEmpty()
+                || !by.path("databaseId").canConvertToLong()) { // null or missing: a deleted user
+            return Optional.empty();
+        }
+        return Optional.of(new ThreadResolvedBy(String.valueOf(by.path("databaseId").asLong()),
+                by.path("login").asText(null)));
+    }
+
+    private static String rootCommentId(JsonNode node) {
+        return node.path("comments").path("nodes").path(0).path("databaseId").asText("");
+    }
+
     private ThreadResolution resolveInPage(JsonNode nodes, ThreadRef thread) {
         for (JsonNode node : nodes) {
-            String rootCommentId = node.path("comments").path("nodes").path(0).path("databaseId").asText("");
-            if (!thread.value().equals(rootCommentId)) {
+            if (!thread.value().equals(rootCommentId(node))) {
                 continue;
             }
             if (node.path("isResolved").asBoolean(false)) {

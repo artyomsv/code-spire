@@ -1,5 +1,6 @@
 package dev.codespire.contract.event;
 
+import dev.codespire.contract.review.Decline;
 import dev.codespire.contract.review.Severity;
 import dev.codespire.contract.scm.ThreadRef;
 
@@ -43,5 +44,13 @@ public sealed interface DomainEvent {
      */
     record ConversationFindingRaised(ThreadRef threadRef, String path, int line, Severity severity,
                                      String triggeringCommentId) implements DomainEvent {
+    }
+
+    /**
+     * A finding was declined and is closed (round-aware re-review, slice 3): never for a BLOCKER, once per thread.
+     * Coordinates and ids only — no message, no reason text, no email; {@code actorId} is the forge's stable id.
+     */
+    record FindingDeclined(ThreadRef threadRef, String path, int line, Severity severity, Decline.Source source,
+                           String actorId, int reviewRound) implements DomainEvent {
     }
 }

@@ -72,7 +72,8 @@ public class FollowUpWorker {
 
     /** The parsed answer, the id of the reply the bot posted, and the LLM call's usage (cost breakdown,
      * roadmap 11). */
-    public record FollowUpResult(String answerText, String postedCommentId, ModelUsage usage) {
+    public record FollowUpResult(String answerText, String postedCommentId, ModelUsage usage,
+                                 FollowUpAnswer.Decision decision) {
     }
 
     /**
@@ -108,7 +109,9 @@ public class FollowUpWorker {
         // The triggering comment rides along because it is half of the claim key above: without it the
         // orchestrator's ledger identity cannot tell turn 2 of this thread from a redelivery of turn 1.
         results.emit(new FollowUpGenerated(command.reviewId(), command.threadRef(), result.answerText(),
-                result.usage(), command.triggeringCommentId()));
+                result.usage(), command.triggeringCommentId(), ReplyDecisions.of(result.decision(),
+                        ReplyDecisions.decider(command.replyAuthor(), new ReplyTrust(clients.permissions(),
+                                command.repo(), clients.botAccountId())))));
         results.emit(new FollowUpPosted(command.reviewId(), command.threadRef(), result.postedCommentId(), true,
                 command.triggeringCommentId()));
     }
@@ -329,6 +332,6 @@ public class FollowUpWorker {
         // must not become markup, and code keeps its "<" (review of PR #371, rules/H-1).
         String posted = ReplyMention.posted(ports.sink().mention(call.replyAuthor()).orElse(null), parsed.text());
         CommentRef ref = ports.sink().replyInThread(call.repo(), call.prId(), call.thread(), posted);
-        return new FollowUpResult(posted, ref.commentId(), completion.usage());
+        return new FollowUpResult(posted, ref.commentId(), completion.usage(), parsed.decision());
     }
 }

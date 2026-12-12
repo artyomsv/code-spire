@@ -50,6 +50,38 @@ class FollowUpWorkerAnswerTest {
     private static final String COMMIT = "b".repeat(40);
 
     private final List<IntegrationEvent> emitted = new ArrayList<>();
+    /** The reviewer bot's id and the permission read: unknown and none unless a test says (slice 3). */
+    private String botId;
+    private dev.codespire.contract.port.RepositoryPermissionSource permissions =
+            WorkerScmClients.Clients.NO_PERMISSIONS;
+
+    /** Round-aware re-review, slice 3: a trusted person's reply the model withdrew is a decline; the line is not posted. */
+    @Test
+    void aWithdrawalIsEmittedAndNotPosted() {
+        botId = "TEST-bot";
+        permissions = (repository, id) -> new dev.codespire.contract.scm.RepositoryPermission(
+                dev.codespire.contract.scm.RepositoryPermission.State.CAN_PUSH, "TEST");
+        CommentSink sink = mock(CommentSink.class, withSettings().extraInterfaces(ThreadSource.class));
+        DiffSource diffs = mock(DiffSource.class);
+        LlmProvider llm = mock(LlmProvider.class);
+        when(((ThreadSource) sink).fetchThread(REPO, 7, THREAD)).thenReturn(new ThreadTranscript(THREAD, "src/A.java",
+                3, COMMIT, List.of(new ThreadMessage("TEST-alice", "TEST-intended", false, "TEST-id-9"))));
+        when(diffs.fetchDiff(REPO, 7, COMMIT)).thenReturn(new Diff(COMMIT, List.of(), false));
+        when(llm.complete(any(), any())).thenReturn(CompletableFuture.completedFuture(
+                new Completion("TEST-AGREED\nDECISION: withdrawn", ModelUsage.of("TEST-model", 1, 1))));
+        when(sink.replyInThread(eq(REPO), eq(7L), eq(THREAD), anyString()))
+                .thenReturn(new CommentRef("TEST-posted-3", THREAD, CommentKind.REPLY));
+        dev.codespire.contract.scm.Author alice =
+                dev.codespire.contract.scm.Author.of("TEST-id-9", "TEST-alice", "TEST Alice");
+
+        worker(sink, diffs, llm).answer(new AnswerFollowUp(REVIEW_ID, REPO, 7, THREAD, "TEST-comment-5",
+                "TEST-intended", null, null, true, 1, 0, 1.0, null, List.of(), alice));
+
+        org.mockito.Mockito.verify(sink).replyInThread(REPO, 7, THREAD, "TEST-AGREED");
+        IntegrationEvent.FollowUpGenerated generated = (IntegrationEvent.FollowUpGenerated) emitted.getFirst();
+        assertEquals(new dev.codespire.contract.review.Decline(dev.codespire.contract.review.Decline.Source.REPLY,
+                "TEST-id-9", "TEST-alice"), generated.decision());
+    }
 
     @Test
     void aPostedAnswerIsReportedAsATurn() {
@@ -78,7 +110,7 @@ class FollowUpWorkerAnswerTest {
         worker.scm = new WorkerScmClients() {
             @Override
             public Clients forCommand(ActionCommand command) {
-                return new Clients(diffs, sink);
+                return new Clients(diffs, sink, permissions, botId);
             }
         };
         worker.llm = new WorkerLlmProvider() {

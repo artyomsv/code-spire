@@ -340,12 +340,18 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   `/usage` shows caps (API keys only), spending and each seat's usage. The `x-codex-*` header names are recalled from
   codex-cli, not measured, and nothing is known live about a seat's 429 (docs/UNVERIFIED.md, "Seat limit detection").
 
-- **Round-aware re-review, slice 1** (PR #531, V134; built and proven in CI, not live-proven). Rounds are counted from a
-  pull request's posted reviews; "Only Major and above block from round" (default 3, Never) raises "Block approval at:
-  Minor" to Major from that round in the verdict, the land gate and the review page, and a late-round new finding off
-  the changed lines is listed unless it is a Blocker. The delta is the compare within the pull request's own lines; a
-  non-ancestor prior head is unreachable. The model still reads the whole change (slice 2). Design
-  docs/superpowers/specs/2026-12-10-round-aware-rereview-design.md; docs/UNVERIFIED.md, "Round-aware re-review, slice 1".
+- **Round-aware re-review, slices 1 to 3** (PRs #531, #535, #536, V134, V136; slice 3 on branch
+  `feat/round-aware-declined`, V137). Rounds are counted from a pull request's posted reviews; "Only Major and above
+  block from round" (default 3, Never) raises "Block approval at: Minor" to Major from that round in the verdict, the
+  land gate and the review page, and a late-round new finding off the changed lines is listed unless it is a Blocker.
+  From round 2 the model reads only the change since the last complete posted review, and the round line says so
+  (slice 2, live-proven on spire-test #119 and released in v0.2.10). Slice 3: a finding a person with push access
+  declines stays closed — a reconcile `acknowledged` backed by their reply, a reply the bot withdrew (`DECISION:
+  withdrawn`, never posted), or the bot's thread resolved by them and not found fixed (GitHub only) — as `FindingDeclined` (never a
+  BLOCKER, once per thread), out of the open set at once; a new finding that matches a declined one is dropped and
+  named in the body, which lists the declined findings (the newest 50 counted, 10 named); a same-head Re-run with nothing open makes no model call (API
+  path). Design docs/superpowers/specs/2026-12-10-round-aware-rereview-design.md; docs/UNVERIFIED.md, the round-aware
+  entries.
 
 - **The dashboard** (branch `feat/usage-dashboard`; built, not live-proven). The Usage page is now the dashboard at `/`, first in the
   rail; Reviews moved to `/reviews` and `/usage` redirects. `/api/dashboard` (`DashboardResource`) reads one period (24h, 7d, 30d,

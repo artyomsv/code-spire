@@ -67,6 +67,9 @@ abstract class HarnessReplyWorkerFixture {
     int failingDoneMarks;
     CommentSink sink;
     DiffSource diffs;
+    /** The reviewer bot's id and the permission read: unknown and none unless a test says (slice 3). */
+    String botId;
+    dev.codespire.contract.port.RepositoryPermissionSource permissions = WorkerScmClients.Clients.NO_PERMISSIONS;
     HarnessReplyWorker worker;
 
     @BeforeEach
@@ -84,7 +87,7 @@ abstract class HarnessReplyWorkerFixture {
         built.scm = new WorkerScmClients() {
             @Override
             public Clients forCommand(ActionCommand command) {
-                return new Clients(diffs, comments);
+                return new Clients(diffs, comments, permissions, botId);
             }
         };
         built.idempotency = idempotency();

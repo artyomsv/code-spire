@@ -73,6 +73,14 @@ final class ReplyTrust {
                 kept);
     }
 
+    /**
+     * Whether {@code actorId} may decline a finding (round-aware re-review, slice 3): a person with push access who is
+     * not the bot. With no known bot id nobody may, since the bot could not be told apart from a person.
+     */
+    boolean mayDecide(String actorId) {
+        return botId != null && actorId != null && !botId.equals(actorId) && canPush(actorId);
+    }
+
     private boolean canPush(String authorId) {
         if (authorId == null || authorId.isBlank()) {
             return false;

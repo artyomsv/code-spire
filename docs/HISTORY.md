@@ -3504,6 +3504,29 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   with the raised-level sentence after it when that applies, and without the number when the round cannot be read.
   Upgrading: no migration and no roll order; an older orchestrator ignores `deltaFrom`.
 
+- **Round-aware re-review, slice 3: declined findings (2026-12-11, Part of #391).** A finding a person declined came
+  back: the reconcile judged it again, a reply's withdrawal was prose nobody recorded, and a new round raised it under
+  new words. A decline is now seen three ways, each only from a person with push access who is not the bot
+  (`ReplyTrust.mayDecide`; nobody while the bot's id is unknown): a reconcile `acknowledged` backed by their reply in
+  the thread (`Decline` RECONCILE; with no such reply it stays open), a reply whose answer ends `DECISION: withdrawn`
+  (REPLY; the line is read by `FollowUpAnswer` and never posted; the harness prepare keeps who may decide for the post),
+  and the bot's thread resolved by them (THREAD_RESOLVED, GitHub's `resolvedBy`; still judged, and a finding the model
+  finds fixed stays RESOLVED, since a person usually resolves a thread after fixing it; no reply). A BLOCKER is never declined. The orchestrator sends `RecordFindingDeclined`; the aggregate appends
+  `FindingDeclined` once per thread (V137 adds `review_finding.declined_source` and `declined_by`, a stable id) and
+  the finding leaves `findings_json`, `open_findings_json` and `posted_findings_json` in one transaction beside a
+  declined `reconciliation_json` entry, so it stops blocking at once and the next prior run carries it as decided
+  (the newest 50). A verdict on a declined thread is dropped, so a review in flight cannot reopen it. A new non-BLOCKER
+  finding in the same file (renames since the last head followed) that shares 70 % of its words with a declined one,
+  or 50 % within 3 lines, is dropped and named in the body ("N findings matched a declined finding and were not
+  posted"), tuned on 18 collected pull requests with common words left out. The body lists "Declined (N)", each
+  person's handle in a code span, never an @-mention. A finding is closed by its thread; only a reply withdrawal
+  falls back to the thread's place and severity when no row carries the thread (one row per column), so another
+  finding on the same line stays open. A Re-run on
+  the head the last complete review read, with nothing open, makes no model call (API path; a harness Re-run still
+  runs, and until slice 4 a same-head Re-run cannot force a fresh read after a model, rule or prompt change). The four
+  Minor follow-ups of #536 are in the same pull request. Upgrading: V137 is additive; roll the review worker before the
+  orchestrator. An older orchestrator drops a reply's decision and posts no declined list; an older worker sends none.
+
 - **A cancelled run that a newer run of the same check replaced no longer reads red (2026-12-11, PR #537).** On
   spired.dev, stukans/monorepo#1912 stayed skipped on `af8bbec` although every check was green on GitHub. Two workflow
   runs started on that commit and the newer one cancelled the older (a `concurrency` group). `filter=latest` is the

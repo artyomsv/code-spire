@@ -122,6 +122,9 @@ public class ReviewWorker {
                         command.reviewId(), command.commit());
                 return;
             }
+            if (NoChangeReview.emitted(command, results)) { // slice 3: a same-head Re-run with nothing open
+                return;
+            }
             Diff diff = diffSource.fetchDiff(command.repo(), command.prId(), command.commit());
             List<ContextItem> context = contextReader.load(command.contextRef(), command.agents().maxRepoAgents());
             WorkerLlmProvider.LlmClient client = llm.forCommand(command);
@@ -188,9 +191,8 @@ public class ReviewWorker {
     }
 
     /**
-     * The review call: prompt (with the prior-run exclusion list, if any) -> LLM -> parse ->
-     * drop still-open anchor collisions -> persist-then-emit. Split out of generateReview to
-     * keep that method within the method-length budget.
+     * The review call: prompt (with the prior-run exclusion list, if any) -> LLM -> parse -> drop still-open anchor
+     * collisions -> persist-then-emit. Split out of generateReview for the method-length budget.
      */
     private void runReviewCall(GenerateReview command, ReviewMaterial material,
                                ReconcileCall.Reconciliation reconciliation) {
@@ -204,9 +206,10 @@ public class ReviewWorker {
 
         ReconcileCall.ReconcileOutcome reconcile = reconciliation.outcome();
         ReviewResult parsed = ReviewClipping.apply(FindingsParser.parse(completion), built, reconcile);
-        ReviewResult result = delta.named(NewFindingScope.bound(reconcile == null ? parsed
+        ReviewResult result = delta.named(DeclinedMatch.drop(NewFindingScope.bound(reconcile == null ? parsed
                 : ReconcileSteps.dropAnchorCollisions(parsed, reconcile.verdicts()), material.interHead(),
-                command.reviewRound()));
+                command.reviewRound()), command.priorRun() == null ? null : command.priorRun().decided(),
+                material.interHead()));
 
         // Persist-then-emit (finding M2): marking first makes the paid call unrepeatable; the serialized (bounded)
         // result keeps redelivery re-emittable when a crash lands between the mark and the emit.
@@ -284,7 +287,7 @@ public class ReviewWorker {
             if (command.assessment() != null) {
                 NativeReviewPost.Rendering rendering = new NativeReviewPost.Rendering(
                         (unanchored, failed) -> renderSummary(review, unanchored, failed, command.commit(), command.suppressedCount())
-                                + renderReconciliationSection(command.verdicts()),
+                                + DeclinedSection.after(command),
                         this::renderInline,
                         (anchor, body) -> {
                             CommentRef ref = postInlineWithBackoff(commentSink, command, diff, anchor, body, backoffBudget);
@@ -573,7 +576,7 @@ public class ReviewWorker {
                 try {
                     String body = renderSummary(review, unanchored, failed, command.commit(),
                             command.suppressedCount())
-                            + renderReconciliationSection(command.verdicts());
+                            + DeclinedSection.after(command);
                     CommentRef summary = updateOrPost(commentSink, command, body);
                     // The THREAD, matching what inline slots record: it is what core needs as the
                     // conversation key AND what updateComment rewrites next round. Recording the
@@ -609,17 +612,6 @@ public class ReviewWorker {
             }
         }
         return sink.postSummary(command.repo(), command.prId(), body);
-    }
-
-    private String renderReconciliationSection(List<FindingVerdict> verdicts) {
-        if (verdicts.isEmpty()) {
-            return "";
-        }
-        long closed = verdicts.stream().filter(v -> v.status() == FindingVerdict.Status.RESOLVED
-                || v.status() == FindingVerdict.Status.ACKNOWLEDGED
-                || v.status() == FindingVerdict.Status.SUPERSEDED).count();
-        long open = verdicts.size() - closed; // STILL_OPEN + UNCHANGED
-        return "\n\n---\n**Reconciliation:** " + closed + " closed · " + open + " still open.";
     }
 
     // --- rendering (model output sanitized: raw HTML escaped, SECURITY.md) ---
