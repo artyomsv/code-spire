@@ -44,6 +44,32 @@ class ReviewRoundsTest {
         return new ReviewRounds(runs, projection, repositories);
     }
 
+    /** Slice 4: a production reader carries the deployment's round limit, so round 8 is LIMIT at a limit of 8. */
+    @Test
+    void theRoundCarriesTheLimit() {
+        dev.codespire.orchestrator.settings.ReviewRoundLimit eight = new dev.codespire.orchestrator.settings.ReviewRoundLimit() {
+            @Override
+            public int current() {
+                return 8;
+            }
+        };
+        Optional<ReviewRound> round = rounds(Optional.of(REPOSITORY), OptionalInt.of(7), OptionalInt.of(3))
+                .limitedBy(eight).of(REVIEW);
+
+        assertEquals(Optional.of(new ReviewRound(8, 3, 8)), round);
+        assertEquals(ReviewRound.Mode.LIMIT, round.orElseThrow().mode());
+    }
+
+    /** Slice 4: a reset whose run never posted (the count since the reset is 0) is round 1 for both readers. */
+    @Test
+    void aResetWhoseRunNeverPostedIsStillRoundOne() {
+        ReviewRounds rounds = rounds(Optional.of(REPOSITORY), OptionalInt.of(0), OptionalInt.of(3));
+
+        assertEquals(1, rounds.of(REVIEW).orElseThrow().number());
+        assertEquals(ReviewRound.Mode.FULL, rounds.of(REVIEW).orElseThrow().mode());
+        assertEquals(1, rounds.lastPosted(REVIEW).orElseThrow().number());
+    }
+
     @Test
     void threePostedReviewsMakeRoundFour() {
         assertEquals(Optional.of(new ReviewRound(4, 3, ReviewRound.NO_LIMIT)),

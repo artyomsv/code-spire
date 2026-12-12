@@ -123,6 +123,10 @@ public class ResultSaga {
     /** Max repository agents per review (Settings → General), read for every GenerateReview (agents increment 2). */
     @Inject
     dev.codespire.orchestrator.settings.ReviewMaxAgents maxAgents;
+
+    /** The deployment's round limit (round-aware re-review slice 4); null in a hand-built test saga: no limit. */
+    @Inject
+    dev.codespire.orchestrator.settings.ReviewRoundLimit roundLimit;
     @Inject dev.codespire.orchestrator.review.agents.ReviewAgentSettings agentSettings; // the depth (V130)
     @Inject AgentResults agentResults; // separate agents' fan-out (review agents 2b); a CDI cycle, as harness results
 
@@ -232,7 +236,7 @@ public class ResultSaga {
      * their commands too.
      */
     public dev.codespire.contract.review.ReviewRound reviewRoundOf(String reviewId) {
-        return new ReviewRounds(runs, projection, repositories).of(reviewId).orElse(null);
+        return new ReviewRounds(runs, projection, repositories).limitedBy(roundLimit).of(reviewId).orElse(null);
     }
 
     public void acceptHarnessRefusal(String reviewId, String commit, HarnessReviewStart.Refused refused) {

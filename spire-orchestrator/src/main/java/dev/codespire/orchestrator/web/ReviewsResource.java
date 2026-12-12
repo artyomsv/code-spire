@@ -225,6 +225,20 @@ public class ReviewsResource {
     }
 
     /**
+     * Re-run as full review (round-aware re-review slice 4): as {@code /rerun}, and the round count starts again, so the
+     * run reviews the whole pull request as round 1. Open and declined findings are kept.
+     */
+    @POST
+    @RolesAllowed("spire-admin")
+    @Path("/{workspace}/{slug}/{pr}/rerun-full")
+    public Map<String, Object> rerunFull(@PathParam("workspace") String workspace,
+                                         @PathParam("slug") String slug,
+                                         @PathParam("pr") long pr) {
+        boolean started = rerunService.rerunFull(workspace, slug, pr);
+        return Map.of("reviewId", ReviewIds.reviewId(new RepoRef(workspace, slug), pr), "started", started);
+    }
+
+    /**
      * Stop a review in progress (spired.dev #468): its round is cancelled through the aggregate and its live review runs
      * are sent {@code CancelRun}. 409 when it is not in progress. Any pull request state, a merged one included.
      */

@@ -60,6 +60,10 @@ abstract class IntegrationSagaFixture {
     Optional<ScmProvider> factory;
     /** Set by the archived-notice cases; every other case runs against a live review. */
     boolean reviewIsArchived;
+    /** The target branch the round count belongs to (slice 4); null until a run is admitted. */
+    String roundTargetBranch;
+    /** Each round count reset, as {@code reviewId:targetBranch} (slice 4). */
+    final List<String> roundResets = new ArrayList<>();
 
     IntegrationSaga sagaWith(ReviewPolicy policy, Optional<ScmProvider> provider) {
         return sagaWith(policy, provider, List.of(new DomainEvent.ReviewRequested("cafe123", "OPENED")));
@@ -252,6 +256,26 @@ abstract class IntegrationSagaFixture {
             }
         };
         saga.replies = ReplyDispatchFakes.recording(saga.projection, saga.commands, answeringStarts);
+        // The real one writes review_status; this keeps the round's target branch in a field (slice 4).
+        saga.roundState = new dev.codespire.orchestrator.readmodel.ReviewRoundState() {
+            @Override
+            public Optional<String> targetBranchOf(String reviewId) {
+                return Optional.ofNullable(roundTargetBranch);
+            }
+
+            @Override
+            public void recordTargetBranch(String reviewId, String targetBranch) {
+                if (roundTargetBranch == null) {
+                    roundTargetBranch = targetBranch;
+                }
+            }
+
+            @Override
+            public void resetRounds(String reviewId, String targetBranch) {
+                roundResets.add(reviewId + ":" + targetBranch);
+                roundTargetBranch = targetBranch;
+            }
+        };
         return saga;
     }
 

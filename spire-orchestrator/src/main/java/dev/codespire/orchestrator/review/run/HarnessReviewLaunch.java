@@ -71,6 +71,10 @@ public class HarnessReviewLaunch {
     @Inject
     ReviewRuns runs;
 
+    /** The deployment's round limit (round-aware re-review slice 4); a round at it is still a delta round. */
+    @Inject
+    dev.codespire.orchestrator.settings.ReviewRoundLimit roundLimit;
+
     @Inject
     WorkerPromptTemplates promptTemplates;
 
@@ -178,7 +182,8 @@ public class HarnessReviewLaunch {
         RepoRef repo = new RepoRef(target.workspace(), target.slug());
         // Round-aware re-review, slice 2: the round is read here, where the prompt is written; the prepare only says
         // whether the delta is known. Round 1, or no round, reads the whole change.
-        Optional<ReviewRound> round = new ReviewRounds(runs, projection, repositories).of(prepared.reviewId());
+        Optional<ReviewRound> round = new ReviewRounds(runs, projection, repositories).limitedBy(roundLimit)
+                .of(prepared.reviewId());
         boolean delta = round.isPresent() && round.get().mode() != ReviewRound.Mode.FULL;
         HarnessReviewPrompt.ReviewTarget reviewTarget = new HarnessReviewPrompt.ReviewTarget(target.workspace(),
                 target.slug(), prepared.prId(), prepared.commit(), target.destBranch(),

@@ -99,6 +99,10 @@ public class IntegrationSaga {
 
     @Inject ReplyDispatch replies; // files a planned reply, marks it answering (V122) and sends it
 
+    /** Where the round count starts: a retarget starts it again (round-aware re-review slice 4). */
+    @Inject
+    dev.codespire.orchestrator.readmodel.ReviewRoundState roundState;
+
     @Incoming("integration-in")
     @Blocking // ordered (default): per-partition = per-review sequencing (CONTRACT §9, finding H3)
     public void on(IntegrationEvent event) {
@@ -717,8 +721,10 @@ public class IntegrationSaga {
         // Ask the aggregate FIRST, so the read model only ever claims a run that is actually starting. Observe-only must
         // not advance the aggregate at all: ReviewRequested here would lock the review into REVIEWING, so a later active
         // registration of the same commit would find it "already requested" and never dispatch FetchDiff (V121: gate).
+        boolean retargeted = !observe && retargeted(reviewId, e.targetBranch());
+        String trigger = retargeted ? RecordCommand.RequestReview.TRIGGER_RETARGET : e.action().name();
         ReviewStartGate.Admission admission = new ReviewStartGate.Admission(reviewId,
-                new RecordCommand.RequestReview(commit, e.action().name(), false), !Boolean.FALSE.equals(e.fromFork()));
+                new RecordCommand.RequestReview(commit, trigger, false), !Boolean.FALSE.equals(e.fromFork()));
         Optional<ReviewStartGate.AcceptedRun> run = observe ? Optional.empty() : reviewStart.admit(admission);
         boolean started = run.isPresent();
 
@@ -757,6 +763,10 @@ public class IntegrationSaga {
             LOG.infof("Observe-only: registered %s, no review started", reviewId);
             return;
         }
+        // After the header write (the row exists) and before the run starts. A retarget resets whether or not a run was
+        // admitted: a target change with no push (Bitbucket's pullrequest:updated) is declined, and its reset must still
+        // make the next push a full review.
+        startRoundCount(reviewId, e.targetBranch(), retargeted);
         if (!started) {
             LOG.infof("Re-delivered event for %s at commit %s — already reviewed, no new run", reviewId, commit);
             return;
@@ -764,6 +774,41 @@ public class IntegrationSaga {
 
         reviewStart.begin(new ActionCommand.FetchDiff(reviewId, e.repo(), e.prId(), commit,
                 workerCredentials.pack(provider.get(), e.repo().workspace()), !Boolean.FALSE.equals(e.fromFork())), run.orElseThrow());
+    }
+
+    /**
+     * Whether the pull request's target branch changed since its round count started (round-aware re-review slice 4).
+     * Compared with the branch recorded at the first admitted run or the last reset, never with {@code dest_branch},
+     * which every webhook refreshes. Unknown on either side is no change; a read that fails is no change, logged.
+     */
+    private boolean retargeted(String reviewId, String targetBranch) {
+        if (targetBranch == null || targetBranch.isBlank()) {
+            return false;
+        }
+        try {
+            return roundState.targetBranchOf(reviewId).filter(b -> !b.isBlank())
+                    .map(recorded -> !recorded.equals(targetBranch)).orElse(false);
+        } catch (RuntimeException unreadable) { // the round count is an aid; it never stops a review
+            LOG.errorf(unreadable, "Could not read the round target branch of %s -- a retarget is not seen", reviewId);
+            return false;
+        }
+    }
+
+    /** Starts the round count again on a retarget, else records the branch the first time; a failure is logged. */
+    private void startRoundCount(String reviewId, String targetBranch, boolean retargeted) {
+        if (targetBranch == null || targetBranch.isBlank()) {
+            return;
+        }
+        try {
+            if (retargeted) {
+                roundState.resetRounds(reviewId, targetBranch);
+                LOG.infof("The target branch of %s changed to %s -- the round count starts again", reviewId, targetBranch);
+            } else {
+                roundState.recordTargetBranch(reviewId, targetBranch);
+            }
+        } catch (RuntimeException unwritable) { // the round count is an aid; it never stops a review
+            LOG.errorf(unwritable, "Could not write the round target branch of %s", reviewId);
+        }
     }
 
     /**

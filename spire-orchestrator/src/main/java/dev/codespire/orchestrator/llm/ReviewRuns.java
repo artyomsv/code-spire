@@ -60,19 +60,31 @@ public class ReviewRuns {
     public static final String COMPLETED_EVENT =
             dev.codespire.contract.event.DomainEvent.ReviewCompleted.class.getSimpleName();
 
+    /**
+     * The posted reviews since the last reset: parameters stream, event type, review. Never below 0: the base is a
+     * count of the same rows, taken earlier. Shared with the page's level read ({@code OpenFindingCounts}).
+     */
+    public static final String POSTED_SINCE_RESET = """
+            SELECT GREATEST(0, (SELECT count(*) FROM event_log WHERE stream_id = ? AND event_type = ?)
+                    - COALESCE((SELECT round_base FROM review_status WHERE review_id = ?), 0))
+            """;
+
     @Inject
     DataSource dataSource;
 
     /**
-     * How many reviews of this pull request were posted: its {@code ReviewCompleted} events, rows written before the
-     * round-aware re-review included. Every posted review counts, a degraded or partial one too (slice 1). Empty when
-     * it could not be read: a caller then keeps today's behaviour rather than guessing a round.
+     * How many reviews of this pull request were posted since its round count last started again: its
+     * {@code ReviewCompleted} events, rows written before the round-aware re-review included, less the count recorded
+     * at the last reset ({@code review_status.round_base}, slice 4: Re-run as full review, a retarget). Every posted
+     * review counts, a degraded or partial one too (slice 4 kept slice 1's rule). Empty when it could not be read: a
+     * caller then keeps today's behaviour rather than guessing a round.
      */
     public OptionalInt postedReviews(String reviewId) {
-        String sql = "SELECT count(*) FROM event_log WHERE stream_id = ? AND event_type = ?";
+        String sql = POSTED_SINCE_RESET;
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setString(1, reviewId);
             ps.setString(2, COMPLETED_EVENT);
+            ps.setString(3, reviewId);
             try (ResultSet rs = ps.executeQuery()) {
                 return OptionalInt.of(rs.next() ? rs.getInt(1) : 0);
             }

@@ -35,6 +35,13 @@ public class ReviewRerunService {
 
     private static final Logger LOG = Logger.getLogger(ReviewRerunService.class);
 
+    /** The trigger of a plain dashboard Re-run, which keeps the round count. */
+    static final String RERUN = "rerun";
+
+    /** The run a re-run asks for: the review, its stored commit and the trigger. */
+    private record RoundRequest(String reviewId, String commit, String trigger) {
+    }
+
     /** The one pull-request state a re-run may review. */
     private static final String OPEN = "OPEN";
 
@@ -55,13 +62,32 @@ public class ReviewRerunService {
     @Inject
     ReviewStartGate reviewStart;
 
+    /** Where the round count starts: Re-run as full review starts it again (round-aware re-review slice 4). */
+    @Inject
+    dev.codespire.orchestrator.readmodel.ReviewRoundState roundState;
+
     /**
      * @return true if the run was (re)started; false if the aggregate declined it (should not happen
      *         with force=true).
      * @throws NotFoundException if the review has no usable repository/account mapping.
      */
     public boolean rerun(String workspace, String slug, long pr) {
-        RepoRef repo = new RepoRef(workspace, slug);
+        return restart(new RepoRef(workspace, slug), pr, RERUN);
+    }
+
+    /**
+     * Re-run as full review (round-aware re-review slice 4): as {@link #rerun}, and the round count starts again, so the
+     * run is round 1, a full review with a model call. Open and declined findings are kept. The count is reset before
+     * the run is admitted, under the round lock: a forced request is always admitted, and a crash between the two still
+     * leaves round 1 for the next run.
+     */
+    public boolean rerunFull(String workspace, String slug, long pr) {
+        return restart(new RepoRef(workspace, slug), pr, RecordCommand.RequestReview.TRIGGER_RERUN_FULL);
+    }
+
+    private boolean restart(RepoRef repo, long pr, String trigger) {
+        String workspace = repo.workspace();
+        String slug = repo.slug();
         String reviewId = ReviewIds.reviewId(repo, pr);
         // Archived means retired. This path is REST, not an integration event, so the saga's gate
         // never sees it — and the first act below (clearWorkerIdempotency) deletes ALL claims for the
@@ -83,12 +109,13 @@ public class ReviewRerunService {
         projection.clearWorkerIdempotency(reviewId);
 
         boolean untrusted = targets.isUntrustedReview(reviewId);
-        Optional<ReviewStartGate.AcceptedRun> run = rounds.holding(reviewId, () -> requestRound(reviewId, commit, untrusted));
+        Optional<ReviewStartGate.AcceptedRun> run = rounds.holding(reviewId,
+                () -> requestRound(new RoundRequest(reviewId, commit, trigger), untrusted));
         if (run.isEmpty()) {
             return false;
         }
         reviewStart.begin(new ActionCommand.FetchDiff(reviewId, repo, pr, commit, scmCredential, untrusted), run.orElseThrow());
-        LOG.infof("Re-run requested for %s on commit %s", reviewId, commit);
+        LOG.infof("Re-run (%s) requested for %s on commit %s", trigger, reviewId, commit);
         return true;
     }
 
@@ -124,9 +151,13 @@ public class ReviewRerunService {
      * round its answer belongs to: a forced re-run keeps the commit, which is all the outcome path's other checks see.
      * The run is admitted in the same critical section (V121), and its header write carries its round.
      */
-    private Optional<ReviewStartGate.AcceptedRun> requestRound(String reviewId, String commit, boolean untrusted) {
+    private Optional<ReviewStartGate.AcceptedRun> requestRound(RoundRequest request, boolean untrusted) {
+        String reviewId = request.reviewId();
+        if (RecordCommand.RequestReview.resetsRounds(request.trigger())) {
+            roundState.resetRounds(reviewId, null);
+        }
         Optional<ReviewStartGate.AcceptedRun> run = reviewStart.admitHolding(new ReviewStartGate.Admission(reviewId,
-                new RecordCommand.RequestReview(commit, "rerun", true), untrusted));
+                new RecordCommand.RequestReview(request.commit(), request.trigger(), true), untrusted));
         if (run.isPresent()) {
             projection.markRerunStarted(reviewId, run.orElseThrow().round());
         }
