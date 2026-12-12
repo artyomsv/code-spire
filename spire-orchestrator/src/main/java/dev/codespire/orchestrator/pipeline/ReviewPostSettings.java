@@ -203,9 +203,7 @@ final class ReviewPostSettings {
         if (RoundPrompts.isCommitId(deltaFrom)) {
             line += " Reviewed the changes since `" + deltaFrom.substring(0, SHORT_SHA) + "`.";
         }
-        return line + "
-
-";
+        return line + "\n\n";
     }
 
     /** The threshold, and how many open findings below Major no longer block. */

@@ -3544,7 +3544,8 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   calls the model, and open and declined findings are kept. Degraded and partial reviews still count as rounds. Also
   in this pull request: the PR #537 follow-up (`GitHubLanderSupersededRunsTest.addRun` takes three parameters).
   Upgrading: V138 is additive, and every deployment gets the round limit 8; set 0 in Settings → General to keep today's
-  behaviour. No roll order: an older worker ignores `roundLimit`, and an older orchestrator sends none.
+  behaviour. `round_base` starts at 0 for every existing pull request, so one with 8 or more posted reviews is at the
+  limit on its next push. No roll order: an older worker ignores `roundLimit`, and an older orchestrator sends none.
 
 - **A cancelled run that a newer run of the same check replaced no longer reads red (2026-12-11, PR #537).** On
   spired.dev, stukans/monorepo#1912 stayed skipped on `af8bbec` although every check was green on GitHub. Two workflow

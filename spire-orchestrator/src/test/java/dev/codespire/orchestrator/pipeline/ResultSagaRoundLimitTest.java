@@ -110,6 +110,32 @@ class ResultSagaRoundLimitTest {
                 + "this pull request. The items below need a person."), post().findings().summary());
     }
 
+    /**
+     * Final review I1: round N's post arrives after Re-run as full review replaced the run token on the same head. It
+     * must not complete the new run, or that run counts as round 2 and reviews in DELTA.
+     */
+    @Test
+    void aPostOfAnEarlierRunCompletesNothing() {
+        fx.saga().on(new dev.codespire.contract.event.IntegrationEvent.CommentsPosted(REVIEW_ID, 412L, COMMIT, "sum-6",
+                List.of(), List.of()).withRunToken("TEST-run-6"));
+
+        assertTrue(fx.handledCommands.stream()
+                .noneMatch(dev.codespire.contract.command.RecordCommand.RecordCommentsPosted.class::isInstance),
+                fx.handledCommands.toString());
+    }
+
+    /** The control: the current run's post completes it, and a post with no token (an older worker) does too. */
+    @Test
+    void aPostOfTheCurrentRunCompletesIt() {
+        fx.saga().on(new dev.codespire.contract.event.IntegrationEvent.CommentsPosted(REVIEW_ID, 412L, COMMIT, "sum-7",
+                List.of(), List.of()).withRunToken("TEST-run-7"));
+        fx.saga().on(new dev.codespire.contract.event.IntegrationEvent.CommentsPosted(REVIEW_ID, 412L, COMMIT, "sum-7",
+                List.of(), List.of()));
+
+        assertEquals(2, fx.handledCommands.stream()
+                .filter(dev.codespire.contract.command.RecordCommand.RecordCommentsPosted.class::isInstance).count());
+    }
+
     /** The control: below the limit an earlier hold is not read, and the review approves. */
     @Test
     void belowTheLimitNoHoldIsRead() {

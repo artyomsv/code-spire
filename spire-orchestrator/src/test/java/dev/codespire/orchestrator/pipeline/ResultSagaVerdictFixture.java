@@ -75,6 +75,8 @@ class ResultSagaVerdictFixture {
     boolean limitRaised;
     /** Each round limit mark, as {@code reviewId:head:afterPost} (whether a PostComments was already sent). */
     final List<String> roundLimitMarks = new ArrayList<>();
+    /** Each command the aggregate was asked to decide. */
+    final List<RecordCommand> handledCommands = new ArrayList<>();
 
     static ReviewGenerated generated() {
         return new ReviewGenerated(REVIEW_ID, 412L, COMMIT, new ReviewResult(List.of(), "s", ModelUsage.of(null, 0, 0)));
@@ -89,6 +91,7 @@ class ResultSagaVerdictFixture {
         saga.lifecycle = new ReviewLifecycleService() {
             @Override
             public List<DomainEvent> handle(String reviewId, RecordCommand command) {
+                handledCommands.add(command);
                 return List.of();
             }
 
