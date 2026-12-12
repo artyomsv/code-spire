@@ -1,5 +1,6 @@
 package dev.codespire.llm;
 
+import dev.codespire.contract.llm.Completion;
 import dev.codespire.contract.review.ModelUsage;
 import dev.codespire.contract.review.ReviewResult;
 import org.junit.jupiter.api.Test;
