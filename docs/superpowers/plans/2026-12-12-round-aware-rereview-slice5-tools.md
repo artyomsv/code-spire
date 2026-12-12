@@ -33,7 +33,7 @@ and writes `docs/factory/ROUND-AWARE-ACCEPTANCE.md`. The "before a slice merges"
 
 1. A round-limit hold is a GitHub **Comment** review (state `COMMENTED`). The old collector dropped every
    `COMMENTED` review, so held rounds would vanish and rounds-to-approval would read too low. A mole review counts as
-   a round when its state is APPROVED or CHANGES_REQUESTED, or its body has a `**Verdict:**` line.
+   a round when its body starts with `### Code Spire review (`, in any state (ruling 1).
 2. A review body with none of the new lines (before v0.2.10, or a round 1) parses to nulls, never to 0 and never a
    crash.
 3. "Not posted" has three sources with different wording: off the delta (`NewFindingScope`, two variants), at the

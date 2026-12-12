@@ -37,5 +37,6 @@ bodies and threads quote private code.
 - **Approved with an open finding below Major** takes the bot's own count on the approving round; without it, the
   unresolved below-Major threads opened before the approval (marked `threads`).
 
-`lib.mjs` holds every pattern, each beside the production class whose text it mirrors. A change to that text needs
-the same change here; `lib.test.mjs` runs in CI.
+`lib.mjs` holds every pattern (the review text, the reference form and the patch reader), each beside the production
+class whose text it mirrors. A change to that text needs the same change here; `lib.test.mjs` runs in CI.
+`forge.mjs` holds the `gh` calls that collect.mjs and delta.mjs share.

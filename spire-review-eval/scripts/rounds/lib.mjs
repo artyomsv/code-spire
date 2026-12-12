@@ -21,6 +21,27 @@ const num = (re, s) => {
   return m ? Number(m[1]) : null;
 };
 
+/** `owner/repo#N` as its parts; a reference in any other form is refused by name. */
+export function parseRef(ref) {
+  const m = String(ref).match(/^([^/]+)\/([^#]+)#(\d+)$/);
+  if (!m) throw new Error(`not owner/repo#N: ${ref} (for example artyomsv/spire-test#119)`);
+  return { owner: m[1], repo: m[2], n: Number(m[3]) };
+}
+
+/** The new-side line numbers a unified patch adds; null when there is no patch (a binary or too large file). */
+export function addedLines(patch) {
+  if (!patch) return null;
+  const lines = new Set();
+  let n = 0;
+  for (const l of patch.split(/\r?\n/)) {
+    const m = l.match(/^@@ -\d+(?:,\d+)? \+(\d+)/);
+    if (m) { n = Number(m[1]); continue; }
+    const first = l.charAt(0);
+    if (first === '+') { lines.add(n); n++; } else if (first !== '-' && first !== '\\') n++;
+  }
+  return lines;
+}
+
 /** Whether a review is a round: any review whose body is a Code Spire review, dismissed and Comment included. */
 export function isRound(review) {
   return typeof review?.body === 'string' && review.body.startsWith(HEADER);

@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  assignRounds, isRound, listedItems, measure, measurePr, median, modeOf, outcomes, reviewFacts, severities,
+  addedLines, assignRounds, isMajorOrAbove, isRound, listedItems, measure, measurePr, median, modeOf, outcomes, parseRef,
+  reviewFacts, severities,
 } from './lib.mjs';
 
 // Bodies built from the production literals each pattern mirrors (the class is named beside each piece).
@@ -123,6 +124,19 @@ test('a note that is not about posting lists nothing', () => {
 
 test('severities of a comment holding two findings', () => {
   assert.deepEqual(severities('**MAJOR** one\n\n---\n\n**MINOR** two'), ['MAJOR', 'MINOR']);
+  assert.equal(severities('**MINOR** two\n\n---\n\n**BLOCKER** one').some(isMajorOrAbove), true);
+  assert.equal(severities('**MINOR** only').some(isMajorOrAbove), false);
+});
+
+test('a reference is owner/repo#N, and any other form is refused by name', () => {
+  assert.deepEqual(parseRef('artyomsv/spire-test#119'), { owner: 'artyomsv', repo: 'spire-test', n: 119 });
+  assert.throws(() => parseRef('artyomsv/spire-test/119'), /not owner\/repo#N: artyomsv\/spire-test\/119/);
+});
+
+test('the lines a patch adds, on the new side, across hunks', () => {
+  const patch = ['@@ -1,3 +1,4 @@', ' a', '-b', '+B', '+C', ' d', '@@ -10,2 +11,2 @@', ' x', '\\ No newline at end of file', '+y'].join('\n');
+  assert.deepEqual([...addedLines(patch)], [2, 3, 12]);
+  assert.equal(addedLines(undefined), null);
 });
 
 test('a thread belongs to its own review, else to the first round at or after it', () => {
