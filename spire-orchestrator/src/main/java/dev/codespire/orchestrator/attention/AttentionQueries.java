@@ -112,6 +112,7 @@ public class AttentionQueries {
             HarnessRefusalAttentionRows.collect(c, rows);
             LabelFailureAttentionRows.collect(c, rows);
             ChecksUnreadableAttentionRows.collect(c, rows);
+            RoundLimitAttentionRows.collect(c, rows);
             runRows.collect(c, rows);
             credentialRows(c, rows);
             costRows(c, rows);
