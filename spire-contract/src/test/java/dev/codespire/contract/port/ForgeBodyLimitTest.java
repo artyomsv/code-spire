@@ -49,7 +49,7 @@ class ForgeBodyLimitTest {
     @Test
     void aCallersOwnCapSaysSoAndNamesNoForge() {
         String clipped = ForgeBodyLimit.capped(FIRST + "\n" + lines(500, "summary"), 1_000, "summary");
-        assertTrue(clipped.contains("this summary was cut at 1000 bytes;"), clipped);
+        assertTrue(clipped.contains("this summary was cut to its size cap;"), clipped);
         assertFalse(clipped.contains("forge"), clipped);
         assertTrue(ForgeBodyLimit.bytes(clipped) <= 1_000);
     }
@@ -109,19 +109,23 @@ class ForgeBodyLimitTest {
     void aCrlfFenceIsTrackedAndALongRunIsCheap() {
         assertEquals("```", ForgeBodyLimit.openFence("x\r\n```java\r\ncode\r\n").run());
         assertNull(ForgeBodyLimit.openFence("x\r\n```\r\ncode\r\n```\r\n"));
-        String longRun = "~".repeat(200_000) + "\r";
+        // A run the pattern cannot finish (a line separator '.' does not match): without possessive quantifiers the
+        // matcher retries at every shorter run, quadratic in the run's length.
+        String failingRun = "~".repeat(100_000) + "\u2028";
         long started = System.nanoTime();
-        ForgeBodyLimit.openFence("x\n" + longRun + "\n");
+        assertNull(ForgeBodyLimit.openFence("x\n" + failingRun + "\n"));
         assertTrue(System.nanoTime() - started < 2_000_000_000L, "a long run is scanned once");
     }
 
     @Test
-    void aLineCutInTheMiddleKeepsAngleBracketsLiteral() {
-        String body = FIRST + "\n" + "`<b>` and more ".repeat(5_000); // one long line: a code span may lose its close
+    void aLineCutInTheMiddleKeepsAnOpenSpansAngleBracketsLiteralAndAClosedSpanAsWritten() {
+        // One long line: the second span's closing backtick is past the cut.
+        String body = FIRST + "\n" + "`List<T>` is fine, but `<i> " + "z".repeat(30_000) + "`";
         String clipped = ForgeBodyLimit.clip(body, 10_000);
         String prefix = clipped.substring(0, clipped.indexOf("\n\n> **Note:**"));
         assertTrue(prefix.startsWith(FIRST + "\n"), "the run marker line is untouched");
-        assertFalse(prefix.substring(FIRST.length()).contains("<"), "no raw < after the first line");
+        assertTrue(prefix.contains("`List<T>`"), "a span that kept its close shows its code as written");
+        assertTrue(prefix.contains("`&lt;i> "), "the open span's text is escaped: " + prefix.substring(0, 120));
         assertTrue(ForgeBodyLimit.bytes(clipped) <= 10_000);
     }
 

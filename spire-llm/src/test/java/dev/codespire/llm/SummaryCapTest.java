@@ -24,7 +24,7 @@ class SummaryCapTest {
     void aLongSummaryIsCutAtTheCapAndSaysSoWithoutBlamingTheForge() {
         String capped = SummaryCap.capped("TEST a long summary line\n".repeat(5_000));
         assertTrue(SummaryCap.escapedBytes(capped) <= SummaryCap.CAP_BYTES);
-        assertTrue(capped.contains("this summary was cut at"), capped);
+        assertTrue(capped.contains("this summary was cut to its size cap"), capped);
         assertFalse(capped.contains("forge"));
     }
 
@@ -36,10 +36,24 @@ class SummaryCapTest {
     }
 
     @Test
+    void manyAngleBracketsStillLeaveTheProseAndTheNote() {
+        String capped = SummaryCap.capped("<".repeat(11_000) + "TEST".repeat(250));
+        assertTrue(SummaryCap.escapedBytes(capped) <= SummaryCap.CAP_BYTES);
+        assertTrue(capped.startsWith("<<<"), "the prose is kept, not emptied");
+        assertTrue(capped.contains("this summary was cut to its size cap"));
+    }
+
+    @Test
+    void aLongFirstLineThatEscapesOverTheCapIsCutInside() {
+        String capped = SummaryCap.capped("a<".repeat(9_500) + "\n" + "b".repeat(3_000));
+        assertTrue(SummaryCap.escapedBytes(capped) <= SummaryCap.CAP_BYTES, "escaped " + SummaryCap.escapedBytes(capped));
+    }
+
+    @Test
     void theParserCapsTheSummaryBeforeAnyNoteIsAdded() {
         String answer = "{\"summary\":\"" + "TEST prose. ".repeat(4_000) + "\",\"findings\":[]}";
         ReviewResult parsed = FindingsParser.parse(new Completion(answer, ModelUsage.of("m", 1, 1), false));
         assertTrue(SummaryCap.escapedBytes(parsed.summary()) <= SummaryCap.CAP_BYTES);
-        assertTrue(parsed.summary().contains("this summary was cut at"));
+        assertTrue(parsed.summary().contains("this summary was cut to its size cap"));
     }
 }

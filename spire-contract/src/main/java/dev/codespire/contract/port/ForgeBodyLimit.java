@@ -52,11 +52,11 @@ public final class ForgeBodyLimit {
 
     /**
      * {@code body} cut at a cap of the caller's own, not a forge's; unchanged when it fits. The note names {@code what}
-     * ("summary") and the cap, so it never blames a forge limit that was not reached (review of PR
+     * ("summary") and its cap, so it never blames a forge limit that was not reached (review of PR
      * artyomsv/code-spire#542).
      */
     public static String capped(String body, int limitBytes, String what) {
-        return cut(body, limitBytes, "this " + what + " was cut at " + limitBytes + " bytes");
+        return cut(body, limitBytes, "this " + what + " was cut to its size cap");
     }
 
     private static String cut(String body, int limitBytes, String lead) {
@@ -82,8 +82,9 @@ public final class ForgeBodyLimit {
     }
 
     /**
-     * {@code prefix} with every {@code <} of a line cut in the middle written as {@code &lt;}: the cut may drop the
-     * backtick that closed a code span, and text a span kept literal would then be read as HTML (review of PR
+     * {@code prefix} with every {@code <} outside a complete code span of a line cut in the middle written as
+     * {@code &lt;}: the cut may drop the backtick that closed a span, and text the span kept literal would then be read
+     * as HTML, while a span that kept its close still shows its code as written (review of PR
      * artyomsv/code-spire#542). The first line is never touched: its run marker is an HTML comment.
      */
     private static String literalTail(String body, String prefix) {
@@ -93,7 +94,51 @@ public final class ForgeBodyLimit {
         if (!midLine || lineStart == 0) {
             return prefix;
         }
-        return prefix.substring(0, lineStart) + prefix.substring(lineStart).replace("<", "&lt;");
+        return prefix.substring(0, lineStart) + escapedOutsideSpans(prefix.substring(lineStart));
+    }
+
+    /** {@code line} with each {@code <} outside a complete code span written as {@code &lt;}. */
+    private static String escapedOutsideSpans(String line) {
+        StringBuilder out = new StringBuilder(line.length());
+        int at = 0;
+        while (at < line.length()) {
+            if (line.charAt(at) != '`') {
+                out.append(line.charAt(at) == '<' ? "&lt;" : String.valueOf(line.charAt(at)));
+                at++;
+                continue;
+            }
+            int run = runAt(line, at);
+            int close = closingRun(line, at + run, run);
+            int end = close < 0 ? at + run : close + run; // an unclosed opener is plain text: what follows is escaped
+            out.append(line, at, end);
+            at = end;
+        }
+        return out.toString();
+    }
+
+    /** Where the next backtick run of exactly {@code run} starts at or after {@code from}, or -1 (CommonMark spans). */
+    private static int closingRun(String line, int from, int run) {
+        int at = from;
+        while (at < line.length()) {
+            if (line.charAt(at) != '`') {
+                at++;
+                continue;
+            }
+            int length = runAt(line, at);
+            if (length == run) {
+                return at;
+            }
+            at += length;
+        }
+        return -1;
+    }
+
+    private static int runAt(String line, int at) {
+        int end = at;
+        while (end < line.length() && line.charAt(end) == '`') {
+            end++;
+        }
+        return end - at;
     }
 
     /** The UTF-8 length of {@code text}. */

@@ -54,8 +54,10 @@ public class MergeWorker {
         Map<String, String> stored = idempotency.postedFor(command.reviewId(), command.commit());
         Read read = read(command, stored);
         ReviewResult merged = ReviewClipping.withReconcile(FindingMerge.merge(read.answers(), read.failed()),
-                // A harness review has no reconcile call of its own: its lead run judged the prior findings.
-                command.harness() ? null : reconcileOf(stored.get(ReconcileCall.RECONCILE_KEY)));
+                // A harness review has no reconcile call of its own: its lead run judged the prior findings. Read alone:
+                // an unreadable reconcile fails the merge rather than reading as none (review of artyomsv/code-spire#542).
+                command.harness() ? null : reconcileOf(
+                        idempotency.payload(command.reviewId(), command.commit(), ReconcileCall.RECONCILE_KEY)));
         ReviewResult proven = UnprovenFindings.dropped(merged);
         ReviewResult placed = command.verdicts().isEmpty() ? proven
                 : ReconcileSteps.dropAnchorCollisions(proven, command.verdicts());

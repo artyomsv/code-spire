@@ -16,7 +16,6 @@ public final class SummaryCap {
     public static final int CAP_BYTES = 20_000;
     /** The bytes escaping adds for each {@code <}: it becomes {@code &lt;}. */
     private static final int ESCAPE_GROWTH = "&lt;".length() - 1;
-    private static final int ATTEMPTS = 4;
 
     private SummaryCap() {
     }
@@ -26,17 +25,25 @@ public final class SummaryCap {
         if (summary == null) {
             return "";
         }
-        String out = summary;
-        int limit = CAP_BYTES;
-        for (int attempt = 0; attempt < ATTEMPTS; attempt++) {
-            out = ForgeBodyLimit.capped(summary, limit, "summary");
-            int over = escapedBytes(out) - CAP_BYTES;
-            if (over <= 0) {
-                return out;
-            }
-            limit -= over;
+        if (escapedBytes(summary) <= CAP_BYTES) {
+            return summary;
         }
-        return out;
+        // The longest raw cut whose escaped form fits: an escape's growth depends on which < the cut keeps, so the
+        // overage cannot simply be subtracted (review of PR artyomsv/code-spire#542).
+        String best = "";
+        int low = 0;
+        int high = CAP_BYTES;
+        while (low <= high) {
+            int limit = (low + high) >>> 1;
+            String cut = ForgeBodyLimit.capped(summary, limit, "summary");
+            if (escapedBytes(cut) <= CAP_BYTES) {
+                best = cut;
+                low = limit + 1;
+            } else {
+                high = limit - 1;
+            }
+        }
+        return best;
     }
 
     /** The UTF-8 length of {@code text} once each {@code <} is written as {@code &lt;}: never less than the escape. */
