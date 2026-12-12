@@ -125,7 +125,10 @@ final class HarnessScope {
         if (priorHead == null) {
             LOG.debugf("No remembered prior head for %s round %d: new findings are not bounded",
                     command.reviewId(), command.round());
-            return DeclinedMatch.drop(parsed, declined, new InterHeadDiff.NotBounded());
+            // Through the scope anyway: the round limit holds new findings even with no remembered head (slice 4).
+            InterHeadDiff unbounded = new InterHeadDiff.NotBounded();
+            return DeclinedMatch.drop(NewFindingScope.bound(parsed, unbounded, command.reviewRound()), declined,
+                    unbounded);
         }
         ReconcileSteps.ReviewAt at = new ReconcileSteps.ReviewAt(command.repo(), command.prId(), command.commit());
         DiffSource source = scm.forCommand(command).diff();

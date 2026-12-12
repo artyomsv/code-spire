@@ -113,6 +113,20 @@ class HarnessScopeTest {
         assertTrue(result.summary().contains("`src/B.java:9` (Major)"), result.summary());
     }
 
+    /** Slice 4: the round limit holds a new Major even when no head was remembered (plan review I5). */
+    @Test
+    void theRoundLimitHoldsANewFindingWithNoRememberedHead() {
+        String major = minor("src/B.java", 9).replace("\"MINOR\"", "\"MAJOR\"");
+
+        fx.worker.finish(finish(ReviewRunBinding.Kind.REVIEW, answer(major, ""))
+                .withReviewRound(new ReviewRound(8, 3, 8)));
+
+        ReviewResult result = fx.last(HarnessReviewGenerated.class).result();
+        assertEquals(0, result.findings().size());
+        assertEquals(1, result.limitHeld());
+        assertTrue(result.summary().contains("reached the round limit (round 8)"), result.summary());
+    }
+
     @Test
     void aRoundWithNoRememberedHeadIsNotBounded() {
         fx.worker.finish(finish(ReviewRunBinding.Kind.REVIEW, answer(minor("src/A.java", 3) + ","

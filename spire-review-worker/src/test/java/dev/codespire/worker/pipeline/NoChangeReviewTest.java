@@ -74,4 +74,22 @@ class NoChangeReviewTest extends ReviewWorkerInputLimitFixture {
         assertEquals(ReviewResult.NO_CALL_SUMMARY, generated.result().summary());
         assertFalse(generated.result().degraded());
     }
+
+    /** Slice 4: Re-run as full review is round 1 again, so it always calls the model, even on the same head. */
+    @Test
+    void aFullRerunAlwaysCallsTheModel() {
+        GenerateReview full = at(HEAD, completeAt(HEAD))
+                .withReviewRound(new dev.codespire.contract.review.ReviewRound(1, 3, 8));
+
+        assertTrue(NoChangeReview.of(full).isEmpty());
+    }
+
+    /** The control: a later round on the same head with nothing open still makes no call. */
+    @Test
+    void aDeltaRerunOnTheSameHeadMakesNoCall() {
+        GenerateReview delta = at(HEAD, completeAt(HEAD))
+                .withReviewRound(new dev.codespire.contract.review.ReviewRound(2, 3, 8));
+
+        assertTrue(NoChangeReview.of(delta).isPresent());
+    }
 }
