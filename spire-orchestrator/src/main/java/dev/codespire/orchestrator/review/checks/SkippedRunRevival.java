@@ -4,10 +4,7 @@ import dev.codespire.contract.command.ActionCommand.FetchDiff;
 import dev.codespire.contract.command.RecordCommand.ReviveReview;
 import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.contract.lifecycle.ReviewState;
-import dev.codespire.orchestrator.factory.FixTargets;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
-import dev.codespire.orchestrator.pipeline.PullRequestAuthors;
-import dev.codespire.orchestrator.policy.ReviewPolicy;
 import dev.codespire.orchestrator.provider.WorkerCredentials;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.review.checks.ChecksWait.Stage;
@@ -42,7 +39,6 @@ public class SkippedRunRevival {
 
     private static final Logger LOG = Logger.getLogger(SkippedRunRevival.class);
     static final String NOTE = "Checks passed after a CI re-run; reviewing again.";
-    private static final String OPEN = "OPEN";
 
     @Inject
     ReviewProjection projection;
@@ -59,15 +55,9 @@ public class SkippedRunRevival {
     @Inject
     WorkerCredentials credentials;
 
-    /** The review row's pull request state. */
+    /** What every automatic review passes before it starts. */
     @Inject
-    FixTargets targets;
-
-    @Inject
-    ReviewPolicy policy;
-
-    @Inject
-    PullRequestAuthors authors;
+    AutomaticReviewGate automatic;
 
     @Inject
     ChecksRecheckStore rechecks;
@@ -129,10 +119,10 @@ public class SkippedRunRevival {
      */
     private Optional<ReviewStartGate.AcceptedRun> admit(ChecksWait reviving, String credential) {
         String reviewId = reviving.reviewId();
-        Optional<String> refusal = refusal(reviewId);
+        Optional<AutomaticReviewGate.Refusal> refusal = automatic.refusal(reviewId);
         if (refusal.isPresent()) {
             LOG.infof("review %s: the checks on %s passed, but it is not reviewed again: %s", reviewId,
-                    reviving.head(), refusal.orElseThrow());
+                    reviving.head(), refusal.orElseThrow().reason());
             rechecks.restoreSkipped(reviving);
             return Optional.empty();
         }
@@ -146,7 +136,7 @@ public class SkippedRunRevival {
             rechecks.restoreSkipped(reviving);
             return run;
         }
-        header.start(reviewId, reviving.head(), run.orElseThrow().round());
+        header.start(new RevivalHeader.Round(reviewId, reviving.head(), run.orElseThrow().round()), NOTE);
         return sentIfCurrent(reviving, credential, run.orElseThrow());
     }
 
@@ -162,7 +152,7 @@ public class SkippedRunRevival {
             rechecks.restoreSkipped(reviving);
             return Optional.empty();
         }
-        header.start(reviving.reviewId(), reviving.head(), round);
+        header.start(new RevivalHeader.Round(reviving.reviewId(), reviving.head(), round), NOTE);
         if (!waits.orElseThrow()) return sentIfCurrent(reviving, credential, new ReviewStartGate.AcceptedRun(round, false));
         gate.admitWaiting(admission(reviving), reviving.repositoryId());
         LOG.infof("review %s: recovered the wait of round %d, revived on %s", reviving.reviewId(), round,
@@ -192,15 +182,6 @@ public class SkippedRunRevival {
                 reviving.untrusted());
     }
 
-    /** Why an automatic review of this pull request may not start now, or empty when it may. */
-    private Optional<String> refusal(String reviewId) {
-        if (projection.archived(reviewId)) return Optional.of("the review is archived");
-        if (policy.observeOnly()) return Optional.of("the deployment is in Observe mode");
-        if (!pullRequestOpen(reviewId)) return Optional.of("the pull request is not open");
-        if (!authors.admitsStoredAuthor(reviewId)) return Optional.of("its author is not in the reviewer's allowlist");
-        return Optional.empty();
-    }
-
     private static ReviewStartGate.Admission admission(ChecksWait reviving) {
         return new ReviewStartGate.Admission(reviving.reviewId(), new ReviveReview(reviving.head(), reviving.round(),
                 ChecksWaitStatus.CHECKS_FAILED), reviving.untrusted());
@@ -220,10 +201,5 @@ public class SkippedRunRevival {
     private static boolean admittedFor(ReviewState state, ChecksWait reviving) {
         return state.isReviewing() && Objects.equals(reviving.head(), state.currentCommit())
                 && state.round() == reviving.round() + 1 && ReviveReview.TRIGGER.equals(state.runTrigger());
-    }
-
-    /** No row reads as open, as the dashboard Re-run reads it. */
-    private boolean pullRequestOpen(String reviewId) {
-        return targets.forReview(reviewId).map(FixTargets.PushTarget::prState).map(OPEN::equals).orElse(true);
     }
 }

@@ -236,6 +236,9 @@ public class AttentionQueries {
      * until CI finishes or the 60-minute timeout, so it counts as stalled only {@link #CHECKS_WAIT_MARGIN} minutes
      * later (the timeout plus a missed sweep).
      *
+     * <p>A failed review that restarts by itself (V139) is not raised while its restart is pending: nobody has to act
+     * yet. The round is compared, so a later round's failure is never hidden by an earlier one's restart.
+     *
      * <p>EVERY query here excludes archived reviews: nothing makes a failed review un-fail, so archiving it IS the
      * resolution, and a row that survived it would be permanently lit, against the contract that fixing the cause
      * removes the row.
@@ -267,6 +270,10 @@ public class AttentionQueries {
                  WHERE lower(status) = 'failed'
                    AND archived_at IS NULL
                    AND (attention_ack_at IS NULL OR updated_at > attention_ack_at)
+                   AND NOT EXISTS (SELECT 1 FROM review_restart r
+                                    WHERE r.review_id = review_status.review_id
+                                      AND r.round = review_status.run_round
+                                      AND r.state IN ('scheduled', 'starting'))
                  ORDER BY updated_at DESC, review_id
                 """, null, "REVIEW_FAILED",
                 "This review failed. Open it for the reason, then re-run it or dismiss this.",

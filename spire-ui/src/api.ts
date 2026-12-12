@@ -407,6 +407,16 @@ export interface ReviewDetail
   note: string | null; // observe/stalled/superseded explanation, may be empty
   errorDetail: string | null; // technical error behind a terminal failure (e.g. the LLM provider's message)
   events: ReviewEvent[];
+  restart?: ReviewRestart | null; // only for a failed review; absent from an orchestrator before V139
+}
+
+/** The automatic restart of a failed review's current round; `number - 1` restarts were made before it. */
+export interface ReviewRestart {
+  state: 'scheduled' | 'starting' | 'ended';
+  number: number;
+  maximum: number;
+  dueAt: string;
+  endReason: 'maximum' | 'window' | 'switched_off' | 'cancelled' | 'moved_on' | null;
 }
 
 /** The reviews list's chips. The server decides which chip a status falls under (`ReviewChip`). */

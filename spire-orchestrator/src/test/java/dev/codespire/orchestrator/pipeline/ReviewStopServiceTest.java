@@ -6,12 +6,15 @@ import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
+import dev.codespire.orchestrator.review.restart.ReviewRestart;
 import jakarta.ws.rs.ClientErrorException;
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -54,6 +57,30 @@ class ReviewStopServiceTest {
         assertTrue(recorded.isEmpty(), recorded.toString());
         assertTrue(written.supersedes().isEmpty(), written.supersedes().toString());
         assertTrue(written.notes().isEmpty(), written.notes().toString());
+    }
+
+    /** A failed review that restarts by itself: Stop takes the restart back, and the failure stays. */
+    @Test
+    void aFailedReviewsScheduledRestartIsCancelled() {
+        ReviewStopService service = ReviewStopFakes.service(lifecycle(ReviewState.Status.FAILED), written);
+        service.restarts = SagaRepositoryFakes.restarts(new ArrayList<>(), Optional.of(new ReviewRestart(
+                new ReviewRestart.Failure(REVIEW_ID, "TESTSHA1", 3), 1, Instant.EPOCH, Instant.EPOCH,
+                ReviewRestart.State.SCHEDULED)));
+
+        service.stop(REPO, 7L, OPERATOR);
+
+        assertEquals(List.of("ReviewRestartCancelled by TEST-actor"), written.events());
+        assertTrue(recorded.isEmpty(), "the aggregate already ended: " + recorded);
+        assertTrue(written.supersedes().isEmpty(), written.supersedes().toString());
+    }
+
+    @Test
+    void aFailedReviewWithNoRestartIsRefused() {
+        ClientErrorException refused = assertThrows(ClientErrorException.class,
+                () -> ReviewStopFakes.service(lifecycle(ReviewState.Status.FAILED), written).stop(REPO, 7L, OPERATOR));
+
+        assertEquals(409, refused.getResponse().getStatus());
+        assertTrue(written.events().isEmpty(), written.events().toString());
     }
 
     private ReviewLifecycleService lifecycle(ReviewState.Status status) {

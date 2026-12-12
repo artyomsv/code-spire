@@ -12,6 +12,8 @@ import { putReviewMaxAgents, type StoredReviewMaxAgents } from '../reviewMaxAgen
 import { maxAgentsPayload, maxAgentsText, validateMaxAgents } from './ReviewMaxAgentsField';
 import { putReviewRoundLimit, type StoredReviewRoundLimit } from '../reviewRoundLimitApi';
 import { roundLimitPayload, roundLimitText, validateRoundLimit } from './ReviewRoundLimitField';
+import { putAutomaticRestart, type StoredAutomaticRestart } from '../automaticRestartApi';
+import { restartPayload, restartValues, validateRestart, type AutomaticRestartValues } from './AutomaticRestartFields';
 
 /** Every group the General page edits, as the form holds it; also what the form was filled from. */
 export interface GeneralForm {
@@ -33,6 +35,10 @@ export interface GeneralForm {
   roundLimit: string;
   /** Only on the form as loaded: the stored limit is not a valid one, so a blank Save must still clear it. */
   roundLimitInvalid?: boolean;
+  /** Automatic restart: five values, one setting. */
+  restart: AutomaticRestartValues;
+  /** Only on the form as loaded: the stored row cannot be used, so any Save must replace it. */
+  restartInvalid?: boolean;
 }
 
 /**
@@ -41,7 +47,7 @@ export interface GeneralForm {
  */
 export function validateGeneral(form: GeneralForm): string | null {
   return validateDiffLimit(form.diffLimit) ?? validateMaxAgents(form.maxAgents) ?? validateRoundLimit(form.roundLimit)
-    ?? validateCapFields(form.caps);
+    ?? validateRestart(form.restart) ?? validateCapFields(form.caps);
 }
 
 /** The form fields for a stored limit: its text, and whether the stored row is invalid. */
@@ -61,6 +67,11 @@ export function roundLimitFields(
   return { roundLimit: roundLimitText(stored), roundLimitInvalid: stored.invalidStoredValue === true };
 }
 
+/** The form fields for the stored automatic restart, and whether its row cannot be used. */
+export function restartFields(stored: StoredAutomaticRestart): Pick<GeneralForm, 'restart' | 'restartInvalid'> {
+  return { restart: restartValues(stored), restartInvalid: stored.invalidStoredValue === true };
+}
+
 /**
  * Writes only the groups that moved since `loaded` (an untouched group is not rewritten because its sibling was) and
  * returns what the server stored, since it clamps out-of-range values. An invalid stored limit is always written, so a
@@ -70,7 +81,8 @@ export async function saveChangedGroups(form: GeneralForm, loaded: GeneralForm):
   const sendsDiffLimit = loaded.diffLimitInvalid === true || form.diffLimit.trim() !== loaded.diffLimit;
   const sendsMaxAgents = loaded.maxAgentsInvalid === true || form.maxAgents.trim() !== loaded.maxAgents;
   const sendsRoundLimit = loaded.roundLimitInvalid === true || form.roundLimit.trim() !== loaded.roundLimit;
-  const [review, conversation, caps, limit, agents, rounds] = await Promise.all([
+  const sendsRestart = loaded.restartInvalid === true || differs(form.restart, loaded.restart);
+  const [review, conversation, caps, limit, agents, rounds, restart] = await Promise.all([
     form.review.maxAttempts !== loaded.review.maxAttempts ? setReviewSettings(form.review) : Promise.resolve(loaded.review),
     differs(form.conversation, loaded.conversation)
       ? setConversationSettings(form.conversation)
@@ -87,8 +99,11 @@ export async function saveChangedGroups(form: GeneralForm, loaded: GeneralForm):
     sendsRoundLimit
       ? putReviewRoundLimit(roundLimitPayload(form.roundLimit)).then(roundLimitFields)
       : Promise.resolve({ roundLimit: loaded.roundLimit, roundLimitInvalid: loaded.roundLimitInvalid }),
+    sendsRestart
+      ? putAutomaticRestart(restartPayload(form.restart)).then(restartFields)
+      : Promise.resolve({ restart: loaded.restart, restartInvalid: loaded.restartInvalid }),
   ]);
-  return { review, conversation, caps, ...limit, ...agents, ...rounds };
+  return { review, conversation, caps, ...limit, ...agents, ...rounds, ...restart };
 }
 
 function differs(a: unknown, b: unknown): boolean {

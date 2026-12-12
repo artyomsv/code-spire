@@ -1,6 +1,8 @@
 package dev.codespire.orchestrator.review.checks;
 
 import dev.codespire.orchestrator.review.checks.ChecksWait.Stage;
+import dev.codespire.orchestrator.settings.AutomaticRestart;
+import dev.codespire.orchestrator.settings.AutomaticRestartSettings;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.jboss.logging.Logger;
@@ -10,6 +12,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -32,6 +35,10 @@ public class ChecksRecheckStore {
     @Inject
     DataSource dataSource;
 
+    /** Whether skipped runs are read again, how often and for how long (Settings → General, "Automatic restart"). */
+    @Inject
+    AutomaticRestartSettings settings;
+
     /** The skipped runs on {@code head} in the repository: what a check webhook reads again. */
     public List<ChecksWait> skippedOn(UUID repositoryId, String head) {
         return query("SELECT " + COLUMNS + " FROM review_checks_wait WHERE repository_id = ? AND head_commit = ?"
@@ -43,20 +50,23 @@ public class ChecksRecheckStore {
 
     /**
      * Claims up to {@code limit} due rows, pushing each one's next read ahead in the same statement so overlapping
-     * sweeps or replicas never take one row at once: skipped runs whose wait began within
-     * {@link ChecksWaitDecision#RECHECK_WINDOW}, every {@link ChecksWaitDecision#RECHECK}, and revivals left unfinished.
-     * Empty on a database failure: the rows stay due and the next sweep tries again.
+     * sweeps or replicas never take one row at once: skipped runs whose wait began within the settings' window, every
+     * interval of theirs, and revivals left unfinished. While the switch for skipped reviews is off, or the settings
+     * cannot be read, only unfinished revivals. Empty on a database failure: the rows stay due for the next sweep.
      */
     public List<ChecksWait> claimDue(int limit) {
+        boolean readsSkipped = settings.current().filter(AutomaticRestart::skipped).isPresent();
+        AutomaticRestart values = settings.orDefault();
         try {
             return query("UPDATE review_checks_wait SET next_read_at = now() + make_interval(secs => ?)"
                     + " WHERE review_id IN (SELECT review_id FROM review_checks_wait"
                     + " WHERE state IN ('skipped', 'reviving') AND next_read_at <= now()"
-                    + " AND (state = 'reviving' OR waiting_since > now() - make_interval(secs => ?))"
+                    + " AND (state = 'reviving' OR (? AND waiting_since > now() - make_interval(secs => ?)))"
                     + " ORDER BY next_read_at LIMIT ? FOR UPDATE SKIP LOCKED) RETURNING " + COLUMNS, statement -> {
-                statement.setDouble(1, ChecksWaitDecision.RECHECK.toSeconds());
-                statement.setDouble(2, ChecksWaitDecision.RECHECK_WINDOW.toSeconds());
-                statement.setInt(3, limit);
+                statement.setDouble(1, values.interval().toSeconds());
+                statement.setBoolean(2, readsSkipped);
+                statement.setDouble(3, values.window().toSeconds());
+                statement.setInt(4, limit);
             });
         } catch (IllegalStateException failure) {
             LOG.warnf(failure, "Could not claim the due check rechecks; the next sweep tries again");
@@ -99,7 +109,16 @@ public class ChecksRecheckStore {
 
     /** A revival that admitted nothing (refused, or the review moved on) leaves the run skipped, read again later. */
     public void restoreSkipped(ChecksWait reviving) {
-        move(reviving, Stage.REVIVING, Stage.SKIPPED, ChecksWaitDecision.RECHECK.toSeconds());
+        move(reviving, Stage.REVIVING, Stage.SKIPPED, settings.orDefault().interval().toSeconds());
+    }
+
+    /** A shorter interval was saved: no skipped run waits longer than it for its next read. */
+    public void bringForward(Duration interval) {
+        update("UPDATE review_checks_wait SET next_read_at = now() + make_interval(secs => ?)"
+                + " WHERE state = 'skipped' AND next_read_at > now() + make_interval(secs => ?)", statement -> {
+            statement.setDouble(1, interval.toSeconds());
+            statement.setDouble(2, interval.toSeconds());
+        });
     }
 
     /** A revival whose round started at once is complete. */

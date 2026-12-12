@@ -860,6 +860,11 @@ the approved label, marks the pull request (V138) and raises `REVIEW_ROUND_LIMIT
 (`review_round_limit`) while the limit held the delivered head. The hold lasts until a reset: every later round at the
 limit posts the same Comment, so the bot stops and a person decides, by merging or by Re-run as full review. An open
 Blocker still requests changes.
+
+**Amended 2026-12-12 (automatic restart, V139).** How often a skipped head is read again (15 minutes) and for how long
+(24 hours) are now settings, with a switch (Settings → General, "Automatic restart"), shared with the restart of failed
+reviews (ADR-016). Off, or unreadable, neither the sweep nor a check webhook revives a skipped head; a revival already
+claimed is still finished.
 ---
 
 ## ADR-046 — Verify runs the operator's checks on a clean copy of the checkpoint
@@ -3308,6 +3313,19 @@ yields `ReviewFailedTerminally` and leaves `REVIEWING`.
   metadata, not an invariant of the write model.
 - Per-call `@Retry`/`@Timeout` inside a phase (to smooth a single blip without a full pipeline restart)
   remains a possible future refinement layered *under* this budget — not needed to close the stall.
+
+**Amended 2026-12-12 — a failed review restarts by itself ([design](superpowers/specs/2026-12-12-automatic-review-restart-design.md), V139).**
+The budget above covers seconds; a lost node or a model outage lasts longer, and the review then waited for a person.
+A terminal failure whose cause can go away (`FailureOutlook`, an allowlist) now schedules a restart: a **new round**
+admitted by the aggregate (`RestartReview`, trigger `auto-restart`) after the interval of Settings → General,
+"Automatic restart" (default 15 minutes, at most 3 for each commit, inside 24 hours). A new round, not another attempt:
+the failed round already released its claims, its charges and its run rows, and a person's Re-run works the same way.
+The restart is a row of `review_restart` written **before** the aggregate ends, so a crash in between redelivers the
+failure and finds the row. It is scheduled only where the saga handles a failure, never from `ReviewFailedTerminally`:
+a refusal (a spending cap, a switched-off provider) ends the aggregate with that same event and must never restart.
+Not restarted: anything that may have posted comments, a refused credential, a reached limit, a cancelled run, an agent
+that ran and failed, out of memory, a blocked egress and a timeout. A wrong guess costs one paid run and the maximum
+bounds it.
 
 ---
 

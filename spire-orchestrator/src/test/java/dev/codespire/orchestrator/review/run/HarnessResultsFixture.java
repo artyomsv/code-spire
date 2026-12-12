@@ -12,6 +12,7 @@ import dev.codespire.orchestrator.llm.ReviewRuns;
 import dev.codespire.orchestrator.pipeline.CommandsEmitter;
 import dev.codespire.orchestrator.pipeline.ResultSaga;
 import dev.codespire.orchestrator.provider.WorkerCredentials;
+import dev.codespire.orchestrator.review.restart.FailureOutlook;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -61,6 +62,8 @@ final class HarnessResultsFixture {
     final List<String> steps = new ArrayList<>();
 
     final List<IntegrationEvent> outcomes = new ArrayList<>();
+    /** Whether each run failure may restart the review by itself. */
+    final List<FailureOutlook> outlooks = new ArrayList<>();
 
     /** Refusals the saga was handed, as {@code reviewId@commit: attention reason}. */
     final List<String> refusals = new ArrayList<>();
@@ -124,6 +127,13 @@ final class HarnessResultsFixture {
             public void acceptHarnessOutcome(IntegrationEvent outcome) {
                 steps.add("outcome");
                 outcomes.add(outcome);
+            }
+
+            @Override
+            public void acceptHarnessFailure(IntegrationEvent.ReviewFailed failed, FailureOutlook outlook) {
+                steps.add("outcome");
+                outcomes.add(failed);
+                outlooks.add(outlook);
             }
 
             @Override

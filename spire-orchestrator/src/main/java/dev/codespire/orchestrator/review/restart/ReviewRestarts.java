@@ -1,0 +1,118 @@
+package dev.codespire.orchestrator.review.restart;
+
+import dev.codespire.contract.command.RecordCommand.RestartReview;
+import dev.codespire.contract.command.RecordCommand.ReviveReview;
+import dev.codespire.contract.lifecycle.ReviewState;
+import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
+import dev.codespire.orchestrator.readmodel.ReviewProjection;
+import dev.codespire.orchestrator.review.restart.ReviewRestart.EndReason;
+import dev.codespire.orchestrator.review.restart.ReviewRestart.Failure;
+import dev.codespire.orchestrator.review.restart.ReviewRestart.State;
+import dev.codespire.orchestrator.settings.AutomaticRestart;
+import dev.codespire.orchestrator.settings.AutomaticRestartSettings;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+import org.jboss.logging.Logger;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * Schedules the automatic restart of a review that fails for a cause that can go away, and takes it back
+ * (docs/superpowers/specs/2026-12-12-automatic-review-restart-design.md §6). {@link FailedReviewRestart} starts it.
+ *
+ * <p>Called only by the saga's own failure path. A refusal ends the aggregate with the same event, so nothing may ever
+ * schedule from that event: a spending cap's refusal would restart.
+ */
+@ApplicationScoped
+public class ReviewRestarts {
+
+    private static final Logger LOG = Logger.getLogger(ReviewRestarts.class);
+
+    /**
+     * A round one of these started belongs to the series of the failure before it. A skipped round that was revived
+     * does too, or a failure and a skip that follow each other would restart for ever.
+     */
+    private static final Set<String> SAME_SERIES = Set.of(RestartReview.TRIGGER, ReviveReview.TRIGGER);
+
+    @Inject
+    ReviewRestartStore store;
+
+    @Inject
+    AutomaticRestartSettings settings;
+
+    @Inject
+    ReviewLifecycleService lifecycle;
+
+    @Inject
+    ReviewProjection projection;
+
+    Clock clock = Clock.systemUTC();
+
+    /**
+     * Schedules a restart of the round that is failing on {@code commit}, before the aggregate records its end: a crash
+     * in between leaves the review in progress, and the redelivered failure finds its row. Empty when none is scheduled.
+     * Never throws: the review must end as failed whatever happens here.
+     */
+    public Optional<ReviewRestart> schedule(String reviewId, String commit) {
+        try {
+            Optional<AutomaticRestart> values = settings.current().filter(AutomaticRestart::failed);
+            ReviewState state = lifecycle.currentState(reviewId);
+            if (values.isEmpty() || !state.isReviewing() || !Objects.equals(commit, state.currentCommit())) {
+                return Optional.empty();
+            }
+            return record(next(state, new Failure(reviewId, commit, state.round()), values.orElseThrow()),
+                    values.orElseThrow());
+        } catch (RuntimeException failure) {
+            LOG.warnf(failure, "review %s: its automatic restart could not be scheduled; it waits for a person", reviewId);
+            return Optional.empty();
+        }
+    }
+
+    /** The restart of this failure: the next of the series the failing round belongs to, or the first of a new one. */
+    private ReviewRestart next(ReviewState state, Failure failure, AutomaticRestart values) {
+        Instant now = Instant.now(clock);
+        Optional<ReviewRestart> last = store.find(failure.reviewId());
+        if (last.filter(row -> row.round() == failure.round()).isPresent()) return last.orElseThrow();
+        Optional<ReviewRestart> series = last.filter(row -> failure.head().equals(row.head())
+                && state.runTrigger() != null && SAME_SERIES.contains(state.runTrigger()));
+        return new ReviewRestart(failure, series.map(row -> row.number() + 1).orElse(1),
+                series.map(ReviewRestart::since).orElse(now), now.plus(values.interval()), State.SCHEDULED);
+    }
+
+    private Optional<ReviewRestart> record(ReviewRestart restart, AutomaticRestart values) {
+        if (restart.state() != State.SCHEDULED) return Optional.empty();
+        Optional<EndReason> over = over(restart, restart.dueAt(), values);
+        if (over.isPresent()) {
+            store.scheduleEnded(restart, over.orElseThrow());
+            LOG.infof("review %s: round %d is not restarted (%s); it waits for a person", restart.reviewId(),
+                    restart.round(), over.orElseThrow());
+            return Optional.empty();
+        }
+        store.schedule(restart);
+        projection.appendEvent(restart.reviewId(), "result", "ReviewRestartScheduled", "restart " + restart.number()
+                + " of " + values.maximum() + " is due at " + restart.dueAt());
+        return Optional.of(restart);
+    }
+
+    /** Why the series has no restart {@code at} that time under these settings, or empty: the maximum, or its window. */
+    static Optional<EndReason> over(ReviewRestart restart, Instant at, AutomaticRestart values) {
+        if (restart.number() > values.maximum()) return Optional.of(EndReason.MAXIMUM);
+        return at.isAfter(restart.since().plus(values.window())) ? Optional.of(EndReason.WINDOW)
+                : Optional.empty();
+    }
+
+    /** An operator cancels the scheduled restart; false when there is none. The caller holds the review's round lock. */
+    public boolean cancel(String reviewId) {
+        return store.find(reviewId).filter(row -> row.state() == State.SCHEDULED)
+                .filter(row -> store.end(row, EndReason.CANCELLED)).isPresent();
+    }
+
+    /** A person re-runs the review: the series is over, and a later failure starts a new one. */
+    public void forget(String reviewId) {
+        store.forget(reviewId);
+    }
+}

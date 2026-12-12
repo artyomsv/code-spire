@@ -1,5 +1,7 @@
 package dev.codespire.orchestrator.readmodel;
 
+import dev.codespire.orchestrator.review.restart.RestartView;
+
 import java.time.Instant;
 import java.util.List;
 
@@ -79,7 +81,9 @@ public record ReviewDetail(
         int openBlocking,
         /** The review's repository's "Block approval at": {@code BLOCKER}, {@code MAJOR} or {@code MINOR};
          *  {@code BLOCKER} when the review has no known repository. */
-        String blockApprovalAt) {
+        String blockApprovalAt,
+        /** The automatic restart of this failed review's current round (V139), or null when it has none. */
+        RestartView restart) {
 
     /**
      * A finding as the UI renders it: severity slug, "path:line" location, message, and the SCM

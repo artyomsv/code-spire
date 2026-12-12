@@ -38,6 +38,8 @@ import dev.codespire.orchestrator.llm.ChargeLine;
 import dev.codespire.orchestrator.llm.DefaultLlm;
 import dev.codespire.orchestrator.readmodel.EventLine;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
+import dev.codespire.orchestrator.review.restart.FailureOutlook;
+import dev.codespire.orchestrator.review.restart.ReviewRestarts;
 import dev.codespire.orchestrator.review.run.HarnessReviewStart;
 import dev.codespire.orchestrator.view.TimelineBroadcaster;
 import io.smallrye.reactive.messaging.annotations.Blocking;
@@ -126,6 +128,7 @@ public class ResultSaga {
 
     @Inject dev.codespire.orchestrator.settings.ReviewRoundLimit roundLimit; // slice 4; null in a test saga: no limit
     @Inject dev.codespire.orchestrator.readmodel.ReviewRoundState roundState; // the round limit's hold (V138)
+    @Inject ReviewRestarts reviewRestarts; // a failure that can go away restarts later in a new round (V139)
     @Inject dev.codespire.orchestrator.review.agents.ReviewAgentSettings agentSettings; // the depth (V130)
     @Inject AgentResults agentResults; // separate agents' fan-out (review agents 2b); a CDI cycle, as harness results
 
@@ -217,9 +220,23 @@ public class ResultSaga {
         try {
             switch (outcome) {
                 case ReviewGenerated e -> ifCurrentRun(e.reviewId(), e.commit(), HARNESS_OUTCOME, () -> onReviewGenerated(e));
-                case ReviewFailed e -> ifCurrentRun(e.reviewId(), e.commit(), HARNESS_OUTCOME, () -> onReviewFailed(e));
+                case ReviewFailed e -> ifCurrentRun(e.reviewId(), e.commit(), HARNESS_OUTCOME,
+                        () -> onReviewFailed(e, FailureOutlook.of(e)));
                 default -> LOG.debugf("No harness outcome for %s", outcome.getClass().getSimpleName());
             }
+        } finally {
+            MDC.remove("reviewId");
+        }
+    }
+
+    /**
+     * A harness review run that failed: {@link #acceptHarnessOutcome}'s failure, with whether its cause can go away. The
+     * run's cause says it, and the wire's {@code ReviewFailed} does not carry one.
+     */
+    public void acceptHarnessFailure(ReviewFailed failed, FailureOutlook outlook) {
+        MDC.put("reviewId", failed.reviewId());
+        try {
+            ifCurrentRun(failed.reviewId(), failed.commit(), HARNESS_OUTCOME, () -> onReviewFailed(failed, outlook));
         } finally {
             MDC.remove("reviewId");
         }
@@ -524,7 +541,8 @@ public class ResultSaga {
             case IntegrationEvent.AgentsPlanned e -> agentResults.planned(e);
             case IntegrationEvent.AgentReviewGenerated e -> agentResults.answered(e);
             case IntegrationEvent.FindingsMerged e -> agentResults.merged(e); // verified once, then posted
-            case ReviewFailed e -> ifCurrentRun(e.reviewId(), e.commit(), "ReviewFailed", () -> onReviewFailed(e));
+            case ReviewFailed e -> ifCurrentRun(e.reviewId(), e.commit(), "ReviewFailed",
+                    () -> onReviewFailed(e, FailureOutlook.of(e)));
             default -> LOG.debugf("No result reaction for %s", event.getClass().getSimpleName());
         }
     }
@@ -749,8 +767,12 @@ public class ResultSaga {
      * capped) — the LLM/comment idempotency stores make the re-run safe. When the
      * budget is exhausted, the provider is gone, or the failure is permanent, the
      * run fails terminally so the aggregate leaves REVIEWING instead of stalling.
+     *
+     * <p>A terminal failure whose cause can go away is then restarted later in a new round ({@link ReviewRestarts}). It
+     * is scheduled before the aggregate ends, so a crash in between redelivers the failure rather than losing the
+     * restart.
      */
-    void onReviewFailed(ReviewFailed e) {
+    void onReviewFailed(ReviewFailed e, FailureOutlook outlook) {
         projection.appendEvent(e.reviewId(), "result", "ReviewFailed", "failed at " + e.phase());
         ReviewIds.Parsed parsed = ReviewIds.parse(e.reviewId());
         int attempt = projection.currentAttempt(e.reviewId());
@@ -787,7 +809,9 @@ public class ResultSaga {
         // Terminal: budget exhausted, provider gone, or a permanent failure. Drop any retry that was
         // already scheduled, so a run that ends here is not resurrected by the sweeper.
         projection.clearScheduledRetry(e.reviewId());
-        String note = terminalNote(e, attempt, budget);
+        boolean restarts = outlook == FailureOutlook.CAN_GO_AWAY
+                && reviewRestarts.schedule(e.reviewId(), e.commit()).isPresent();
+        String note = restarts ? "Failed at " + e.phase() + "." : terminalNote(e, attempt, budget);
         LOG.errorf("Review %s failed terminally at %s (attempt %d/%d, retryable=%s, error: %s) — %s",
                 e.reviewId(), e.phase(), attempt, budget, e.retryable(), e.error(), note);
         // Status, stage, note and the provider/worker error the UI shows, in one status-guarded write:

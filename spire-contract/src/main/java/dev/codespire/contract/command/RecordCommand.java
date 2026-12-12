@@ -41,6 +41,16 @@ public sealed interface RecordCommand {
         public static final String TRIGGER = "checks-passed";
     }
 
+    /**
+     * Automatic restart: run {@code round} on {@code commit} failed for a cause that can go away, so the head is reviewed
+     * again. Accepted only while that failure is how the review stands: a Re-run, a newer commit or a restart already
+     * made is a no-op. A refusal ends a run as failed too, so only the one that scheduled the restart knows its cause.
+     */
+    record RestartReview(String commit, int round) implements RunRequest {
+        /** The {@code ReviewRequested} trigger a restart appends. */
+        public static final String TRIGGER = "auto-restart";
+    }
+
     /** Only PR-close/operator actions emit this — NEVER supersede (ADR-013). */
     record CancelReview(String reason) implements RecordCommand {
     }

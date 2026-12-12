@@ -6,6 +6,7 @@ import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
+import dev.codespire.orchestrator.review.restart.ReviewRestarts;
 import dev.codespire.orchestrator.review.run.ReviewRoundLock;
 import dev.codespire.orchestrator.review.run.ReviewRunCancellation;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -54,6 +55,10 @@ public class ReviewStopService {
     @Inject
     ReviewRunCancellation runCancellation;
 
+    /** A failed review may have a restart scheduled, which Stop takes back. */
+    @Inject
+    ReviewRestarts restarts;
+
     Clock clock = Clock.systemUTC();
 
     /** Who stopped it: the stable id the event records, and the name the note shows. Never an email address. */
@@ -81,7 +86,7 @@ public class ReviewStopService {
     private boolean stopHolding(String reviewId, Operator operator) {
         ReviewState state = lifecycle.currentState(reviewId);
         if (!state.isReviewing()) {
-            return false;
+            return cancelRestart(state, reviewId, operator);
         }
         lifecycle.handle(reviewId, new RecordCommand.CancelReview(STOPPED));
         runCancellation.supersede(reviewId, state.round());
@@ -89,6 +94,16 @@ public class ReviewStopService {
         projection.setNote(reviewId, "Stopped by " + operator.displayName() + " at "
                 + AT.format(Instant.now(clock).truncatedTo(ChronoUnit.MINUTES)) + ".");
         projection.appendEvent(reviewId, "operator", "ReviewStopped", "by " + operator.actorId());
+        return true;
+    }
+
+    /** The failed review's scheduled restart, if any: cancelled, and the failure waits for a person. */
+    private boolean cancelRestart(ReviewState state, String reviewId, Operator operator) {
+        if (state.status() != ReviewState.Status.FAILED || !restarts.cancel(reviewId)) {
+            return false;
+        }
+        projection.appendEvent(reviewId, "operator", "ReviewRestartCancelled", "by " + operator.actorId());
+        projection.touch(reviewId);
         return true;
     }
 }

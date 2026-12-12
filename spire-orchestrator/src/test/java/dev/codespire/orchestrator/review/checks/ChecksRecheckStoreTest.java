@@ -1,6 +1,8 @@
 package dev.codespire.orchestrator.review.checks;
 
 import dev.codespire.orchestrator.review.checks.ChecksWait.Stage;
+import dev.codespire.orchestrator.settings.AutomaticRestart;
+import dev.codespire.orchestrator.settings.AutomaticRestartSettings;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.AfterEach;
@@ -35,6 +37,7 @@ class ChecksRecheckStoreTest {
 
     @Inject ChecksWaitStore waits;
     @Inject ChecksRecheckStore store;
+    @Inject AutomaticRestartSettings settings;
     @Inject DataSource dataSource;
 
     private final String workspace = "TEST-" + UUID.randomUUID();
@@ -51,6 +54,7 @@ class ChecksRecheckStoreTest {
 
     @AfterEach
     void removeReview() throws SQLException {
+        execute("DELETE FROM app_setting WHERE key = ?", AutomaticRestartSettings.KEY);
         execute("DELETE FROM review_checks_wait WHERE review_id = ?", reviewId);
         execute("DELETE FROM review_status WHERE workspace = ?", workspace);
         execute("DELETE FROM event_log WHERE stream_id = ?", reviewId);
@@ -60,7 +64,7 @@ class ChecksRecheckStoreTest {
     void aSkipsFirstRecheckIsDueAfterTheRecheckInterval() throws SQLException {
         skip();
         long in = nextReadIn();
-        long recheck = ChecksWaitDecision.RECHECK.toSeconds();
+        long recheck = AutomaticRestart.DEFAULT.interval().toSeconds();
         assertTrue(in <= recheck && in > recheck - SLACK_SECONDS, "first recheck in " + in + " s");
     }
 
@@ -74,13 +78,32 @@ class ChecksRecheckStoreTest {
         dueNow();
         assertEquals(Stage.SKIPPED, mine(store.claimDue(1000)).getFirst().stage());
         long in = nextReadIn();
-        long recheck = ChecksWaitDecision.RECHECK.toSeconds();
+        long recheck = AutomaticRestart.DEFAULT.interval().toSeconds();
         assertTrue(in <= recheck && in > recheck - SLACK_SECONDS, "the recheck cadence: " + in + " s");
         dueNow();
         execute("UPDATE review_checks_wait SET waiting_since = now() - make_interval(secs => ?) WHERE review_id = ?",
-                (double) ChecksWaitDecision.RECHECK_WINDOW.plusMinutes(1).toSeconds(), reviewId);
+                (double) AutomaticRestart.DEFAULT.window().plusMinutes(1).toSeconds(), reviewId);
         assertTrue(mine(store.claimDue(1000)).isEmpty(), "past its window the sweep leaves it");
         assertEquals(1, store.skippedOn(repositoryId, HEAD).size(), "a webhook still finds it");
+    }
+
+    /** The interval, the window and the switch come from Settings, General, read on every sweep. */
+    @Test
+    void theSweepFollowsTheSettings() throws SQLException {
+        settings.set(new AutomaticRestart(true, true, 60, 1, 3));
+        skip();
+        long in = nextReadIn();
+        assertTrue(in <= 3600 && in > 3600 - SLACK_SECONDS, "first recheck in " + in + " s");
+        store.bringForward(java.time.Duration.ofMinutes(5));
+        assertTrue(nextReadIn() <= 300, "a shorter interval is not held up by the old one");
+        dueNow();
+        settings.set(new AutomaticRestart(false, true, 60, 1, 3));
+        assertTrue(mine(store.claimDue(1000)).isEmpty(), "switched off");
+        settings.set(new AutomaticRestart(true, true, 60, 1, 3));
+        assertEquals(1, mine(store.claimDue(1000)).size());
+        dueNow();
+        execute("UPDATE review_checks_wait SET waiting_since = now() - interval '61 minutes' WHERE review_id = ?", reviewId);
+        assertTrue(mine(store.claimDue(1000)).isEmpty(), "past the one-hour window");
     }
 
     @Test
@@ -91,7 +114,7 @@ class ChecksRecheckStoreTest {
         assertEquals("reviving", state());
         assertTrue(store.skippedOn(repositoryId, HEAD).isEmpty());
         execute("UPDATE review_checks_wait SET waiting_since = now() - make_interval(secs => ?) WHERE review_id = ?",
-                (double) ChecksWaitDecision.RECHECK_WINDOW.plusMinutes(1).toSeconds(), reviewId);
+                (double) AutomaticRestart.DEFAULT.window().plusMinutes(1).toSeconds(), reviewId);
         dueNow();
         assertEquals(Stage.REVIVING, mine(store.claimDue(1000)).getFirst().stage());
     }

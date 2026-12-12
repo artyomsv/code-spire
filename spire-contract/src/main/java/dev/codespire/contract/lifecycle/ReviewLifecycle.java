@@ -22,6 +22,7 @@ import dev.codespire.contract.command.RecordCommand.RecordFindingDeclined;
 import dev.codespire.contract.command.RecordCommand.RecordFollowUp;
 import dev.codespire.contract.command.RecordCommand.RecordReviewOutcome;
 import dev.codespire.contract.command.RecordCommand.RequestReview;
+import dev.codespire.contract.command.RecordCommand.RestartReview;
 import dev.codespire.contract.command.RecordCommand.ReviveReview;
 import dev.codespire.contract.command.RecordCommand.SkipReview;
 import dev.codespire.contract.lifecycle.ReviewState.Status;
@@ -61,6 +62,7 @@ public final class ReviewLifecycle implements Decider<RecordCommand, ReviewState
             case CancelReview c -> state.isReviewing() ? List.of(new ReviewCancelled(c.reason())) : List.of();
             case SkipReview c -> decideSkip(c, state);
             case ReviveReview c -> decideRevive(c, state);
+            case RestartReview c -> decideRestart(c, state);
             case RecordReviewOutcome c -> currentRun(state, c.commit())
                     ? List.of(new ReviewOutcomeRecorded(c.commit(), c.findingsCount(), c.summaryDigest()))
                     : List.of();
@@ -112,6 +114,13 @@ public final class ReviewLifecycle implements Decider<RecordCommand, ReviewState
      */
     private static List<DomainEvent> decideRevive(ReviveReview c, ReviewState state) {
         return endedBy(state, c) ? List.of(new ReviewRequested(c.commit(), ReviveReview.TRIGGER)) : List.of();
+    }
+
+    /** A failed run starts again as a new round, only while the review still stands at that very failure. */
+    private static List<DomainEvent> decideRestart(RestartReview c, ReviewState state) {
+        boolean stands = state.status() == Status.FAILED && Objects.equals(c.commit(), state.currentCommit())
+                && state.round() == c.round();
+        return stands ? List.of(new ReviewRequested(c.commit(), RestartReview.TRIGGER)) : List.of();
     }
 
     /**

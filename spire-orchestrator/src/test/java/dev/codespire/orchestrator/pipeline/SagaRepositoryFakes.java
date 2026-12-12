@@ -7,9 +7,12 @@ import dev.codespire.orchestrator.review.agents.ReviewAgentSettings;
 import dev.codespire.orchestrator.repository.BlockApprovalAt;
 import dev.codespire.orchestrator.repository.RepositoryRegistry;
 import dev.codespire.orchestrator.review.checks.ChecksWaitStore;
+import dev.codespire.orchestrator.review.restart.ReviewRestart;
+import dev.codespire.orchestrator.review.restart.ReviewRestarts;
 import dev.codespire.orchestrator.settings.ReviewMaxAgents;
 import dev.codespire.orchestrator.settings.ReviewMaxAgentsFixture;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -59,6 +62,33 @@ final class SagaRepositoryFakes {
             @Override
             public Optional<Hold> holdOn(String reviewId, String head) {
                 return commit.equals(head) ? Optional.of(hold) : Optional.empty();
+            }
+        };
+    }
+
+    /** Automatic restart (V139) records every failure it is asked about in {@code asked} and schedules none. */
+    static ReviewRestarts noRestarts(List<String> asked) {
+        return restarts(asked, Optional.empty());
+    }
+
+    /** As {@link #noRestarts}, answering {@code scheduled} for every failure. */
+    static ReviewRestarts restarts(List<String> asked, Optional<ReviewRestart> scheduled) {
+        return new ReviewRestarts() {
+            @Override
+            public Optional<ReviewRestart> schedule(String reviewId, String commit) {
+                asked.add(commit);
+                return scheduled;
+            }
+
+            @Override
+            public boolean cancel(String reviewId) {
+                asked.add("cancel");
+                return scheduled.isPresent();
+            }
+
+            @Override
+            public void forget(String reviewId) {
+                asked.add("forget");
             }
         };
     }

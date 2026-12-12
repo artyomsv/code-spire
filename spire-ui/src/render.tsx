@@ -14,6 +14,7 @@ import type {
   ReviewStatus,
 } from './api';
 import { formatEventTime } from './format';
+import { restartSentence } from './reviewRestart';
 
 export { formatEventTime };
 
@@ -483,6 +484,7 @@ export function findingsCard(r: ReviewDetail) {
     ? DEGRADED_EXPLANATION
     : STATUS_EXPLANATIONS[r.status];
   if (explanation) {
+    const restart = r.status === 'failed' ? restartSentence(r.restart) : null;
     return (
       <div className="card">
         <div className="head">
@@ -494,6 +496,7 @@ export function findingsCard(r: ReviewDetail) {
             <div className="stripe"></div>
             <div className="fbody">
               <div className="msg" style={{ marginTop: 0 }}>{r.note?.trim() ? r.note : NO_NOTE_RECORDED}</div>
+              {restart && <div className="msg">{restart}</div>}
             </div>
           </div>
           {r.errorDetail && (

@@ -3561,3 +3561,17 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   counts. Without `actions: read` the workflow read is refused and no Actions run is dropped, as before; another app's
   runs are still matched by app id and name. A fault or a rate limit on that read fails the whole check read, which is
   read again, rather than reading a green head red. This serves the review wait and the land path. Upgrading: no migration; give the reviewer's GitHub token `actions: read`.
+
+- **A failed review restarts by itself (2026-12-12, V139).** On spired.dev a node restart ended
+  artyomsv/code-spire#538 and artyomsv/marauder#274 as failed, and both waited for a person. A failure whose cause can go
+  away (a transient fault with its quick retries used up, a lost sandbox or worker, an unavailable model, image or
+  runtime, a failed clone, a missing answer file) now schedules a restart: after the interval the aggregate admits a new
+  round on the same commit (`RestartReview`, trigger `auto-restart`), through the gates of every automatic review. A
+  refused credential, a reached limit, a spending cap, a cancelled run, a timeout, out of memory and a failure while
+  posting still wait for a person. Settings → General, "Automatic restart" holds two switches (skipped reviews, failed
+  reviews), the interval (15 minutes), the window (24 hours) and the maximum for each commit (3); the interval
+  and the window also govern the re-check of a skipped review, which was fixed at 15 minutes and 24 hours. The review page says when the
+  restart is due, offers Cancel restart, and the bell stays quiet until the last restart is over.
+  Upgrading: V139 adds one table. **The restart is on by default and each one can be paid for: up to 3 more runs for each
+  failed commit.** Clear "Failed reviews, when the cause can go away" in Settings → General to keep today's behaviour.
+  Reviews that failed before the upgrade are not restarted. Roll every orchestrator together.

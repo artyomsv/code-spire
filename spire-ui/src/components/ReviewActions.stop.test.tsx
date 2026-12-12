@@ -73,6 +73,29 @@ describe('ReviewActions — Stop review', () => {
     },
   );
 
+  it('offers Cancel restart on a failed review that restarts by itself', async () => {
+    const fetchSpy = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetchSpy);
+    const onChanged = vi.fn();
+    const restart = { state: 'scheduled', number: 1, maximum: 3, dueAt: '1970-01-01T00:00:00Z', endReason: null } as const;
+    await renderActions('failed', { restart }, onChanged);
+
+    expect(stopButton()).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel restart' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel restart' }));
+
+    await vi.waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(String(fetchSpy.mock.calls[0][0])).toMatch(/\/stop$/);
+  });
+
+  it.each(['starting', 'ended'] as const)('withholds Cancel restart once the restart is %s', async (state) => {
+    const restart = { state, number: 1, maximum: 3, dueAt: '1970-01-01T00:00:00Z', endReason: null };
+    await renderActions('failed', { restart });
+
+    expect(screen.queryByRole('button', { name: 'Cancel restart' })).not.toBeInTheDocument();
+  });
+
   it('withholds Stop from a viewer', async () => {
     vi.spyOn(auth, 'fetchMe').mockResolvedValue(VIEWER);
     render(<ReviewActions review={review('reviewing')} onChanged={vi.fn()} />);

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import SettingsGeneral from './SettingsGeneral';
 import * as api from '../api';
 import * as diffLimitApi from '../reviewDiffLimitApi';
+import * as restartApi from '../automaticRestartApi';
 import * as maxAgentsApi from '../reviewMaxAgentsApi';
 import * as roundLimitApi from '../reviewRoundLimitApi';
 import { queryWrapper } from '../test/queryWrapper';
@@ -14,6 +15,9 @@ import { queryWrapper } from '../test/queryWrapper';
 describe('SettingsGeneral', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    vi.spyOn(restartApi, 'getAutomaticRestart').mockResolvedValue({
+      skipped: true, failed: true, intervalMinutes: 15, windowHours: 24, maximum: 3,
+    });
     // Every General read fetches the agent cap too (review agents increment 2).
     vi.spyOn(maxAgentsApi, 'getReviewMaxAgents').mockResolvedValue({ maxAgents: null });
     vi.spyOn(roundLimitApi, 'getReviewRoundLimit').mockResolvedValue({ roundLimit: null });

@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.review.checks;
 
 import dev.codespire.orchestrator.review.checks.ChecksWait.Stage;
+import dev.codespire.orchestrator.settings.AutomaticRestart;
 
 import java.time.Instant;
 import java.util.HashMap;
@@ -8,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /**
  * The recheck store over the same rows as {@link InMemoryChecksWaits}, with the real one's guards: a move names the
@@ -17,6 +19,8 @@ import java.util.UUID;
 class InMemoryChecksRechecks extends ChecksRecheckStore {
 
     private final InMemoryChecksWaits waits;
+    /** The Automatic restart settings the sweep reads skipped rows under. */
+    Supplier<Optional<AutomaticRestart>> values = () -> Optional.of(AutomaticRestart.DEFAULT);
     /** How many revivals each caller claimed, as the compare-and-set answered. */
     int revivalsClaimed;
     /** Each review's fixed start mode while its row is reviving, as the revival_waits column. */
@@ -79,8 +83,8 @@ class InMemoryChecksRechecks extends ChecksRecheckStore {
         return true;
     }
 
-    private static boolean recheckDue(ChecksWait row) {
-        return row.stage() == Stage.SKIPPED
-                && row.waitingSince().isAfter(Instant.now().minus(ChecksWaitDecision.RECHECK_WINDOW));
+    private boolean recheckDue(ChecksWait row) {
+        return row.stage() == Stage.SKIPPED && values.get().filter(AutomaticRestart::skipped)
+                .filter(now -> row.waitingSince().isAfter(Instant.now().minus(now.window()))).isPresent();
     }
 }

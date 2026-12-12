@@ -4,6 +4,7 @@ import dev.codespire.contract.command.ActionCommand.GenerateAgentReview;
 import dev.codespire.contract.command.ActionCommand.MergeFindings;
 import dev.codespire.contract.event.IntegrationEvent.AgentsPlanned;
 import dev.codespire.contract.review.FailedAgent;
+import dev.codespire.orchestrator.review.restart.FailureOutlook;
 import dev.codespire.contract.review.ModelUsage;
 import dev.codespire.contract.review.ReviewAgents;
 import dev.codespire.contract.review.ReviewDepth;
@@ -109,6 +110,35 @@ class AgentResultsTest extends AgentResultsFixture {
         assertEquals(List.of(1, 2), sent.stream().map(GenerateAgentReview::attempt).toList());
         assertEquals(1, failures.size(), "the second failure counts, and with nothing finished the review fails");
         assertTrue(fanOut.rows.isEmpty(), "the failed review's row is closed");
+        assertEquals("security: the call failed twice", failures.getFirst().error());
+        assertEquals(List.of(FailureOutlook.CAN_GO_AWAY), outlooks, "a transient fault twice: worth a later restart");
+    }
+
+    /** One agent whose call fails for good is enough to keep the review waiting for a person. */
+    @Test
+    void onlyAllTransientReasonsMayRestartTheReview() {
+        results.planned(planned(List.of("security", "tests"), false));
+        results.answered(failed("tests", 1, false));
+        results.answered(failed("security", 1, true));
+        results.dispatchDue(key(), NOW.plusSeconds(AgentResults.RETRY_DELAY_SECONDS));
+        results.answered(failed("security", 2, true));
+
+        assertEquals(1, failures.size());
+        assertEquals(List.of(FailureOutlook.STAYS), outlooks);
+    }
+
+    @Test
+    void aRefusedCapOrModelNeverRestartsAndNoNamedAgentIsNotAReason() {
+        for (String refused : List.of(AgentFailureReasons.REFUSED_CAP, AgentFailureReasons.REFUSED_MODEL,
+                AgentFailureReasons.REFUSED_ACCOUNT, AgentFailureReasons.CALL_FAILED)) {
+            assertEquals(FailureOutlook.STAYS, AgentFailureReasons.outlook(List.of(new FailedAgent("tests", refused))));
+        }
+        for (String transientReason : List.of(AgentFailureReasons.EXPIRED, AgentFailureReasons.OUTCOME_UNKNOWN,
+                AgentResults.DEADLINE_FAILURE)) {
+            assertEquals(FailureOutlook.CAN_GO_AWAY,
+                    AgentFailureReasons.outlook(List.of(new FailedAgent("tests", transientReason))));
+        }
+        assertEquals(FailureOutlook.STAYS, AgentFailureReasons.outlook(List.of()));
     }
 
     @Test

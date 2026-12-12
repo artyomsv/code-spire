@@ -20,6 +20,8 @@ import dev.codespire.orchestrator.llm.ChargeSubject;
 import dev.codespire.orchestrator.llm.ChargeLine;
 import dev.codespire.orchestrator.llm.catalog.LlmModelCatalog;
 import dev.codespire.orchestrator.repository.BlockApprovalAt;
+import dev.codespire.orchestrator.review.restart.ReviewRestartStore;
+import dev.codespire.orchestrator.settings.AutomaticRestartSettings;
 import dev.codespire.orchestrator.ws.ReviewChangeNotices;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -87,6 +89,13 @@ public class ReviewProjection {
     /** The vendor badge of a review's model: manual models first, then the public catalog. */
     @Inject
     LlmModelCatalog catalog;
+
+    /** A failed review's automatic restart, on its page. */
+    @Inject
+    ReviewRestartStore restarts;
+
+    @Inject
+    AutomaticRestartSettings restartSettings;
 
     public Optional<java.util.UUID> repositoryIdOf(String reviewId) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
@@ -2448,7 +2457,8 @@ public class ReviewProjection {
                 List.of("", "", "", "", "", ""), parts.findings(), parts.reconciliation(),
                 parts.charges().lines(), parts.charges().unpricedCalls(), r.note, decryptError(r.errorDetail, r.id),
                 parts.events(), r.prState, r.archivedAt, r.degraded, verdictSlug(r.postedVerdict), reviewUrl(r),
-                openCounts.atOrAbove(parts.level()), parts.level().name());
+                openCounts.atOrAbove(parts.level()), parts.level().name(),
+                restarts.viewOf(r.id, restartSettings.orDefault().maximum()).orElse(null));
     }
 
     /** Decrypt the stored error detail (AAD = reviewId); tolerate a legacy plaintext value. */
