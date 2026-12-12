@@ -10,14 +10,17 @@ import { usageKey } from '../usageApi';
 import { invalidateLive } from '../liveCache';
 import { getReviewDiffLimit } from '../reviewDiffLimitApi';
 import { getReviewMaxAgents } from '../reviewMaxAgentsApi';
+import { getReviewRoundLimit } from '../reviewRoundLimitApi';
 import CapFields, { initialCapFields } from './CapSettings';
 import ConversationFields from './ConversationSettings';
 import ReviewFields from './ReviewSettings';
 import ReviewDiffLimitField from './ReviewDiffLimitField';
 import ReviewMaxAgentsField from './ReviewMaxAgentsField';
+import ReviewRoundLimitField from './ReviewRoundLimitField';
 import {
   diffLimitFields,
   maxAgentsFields,
+  roundLimitFields,
   saveChangedGroups,
   validateGeneral,
   type GeneralForm,
@@ -44,14 +47,15 @@ export default function SettingsGeneral() {
   const read = useQuery({
     queryKey: generalSettingsKey,
     queryFn: async () => {
-      const [review, conversation, caps, diffLimit, maxAgents] = await Promise.all([
+      const [review, conversation, caps, diffLimit, maxAgents, roundLimit] = await Promise.all([
         getReviewSettings(),
         getConversationSettings(),
         getCapSettings(),
         getReviewDiffLimit(),
         getReviewMaxAgents(),
+        getReviewRoundLimit(),
       ]);
-      return { review, conversation, caps, diffLimit, maxAgents };
+      return { review, conversation, caps, diffLimit, maxAgents, roundLimit };
     },
   });
   // The form fills once, from a read made on this visit: a cached copy may be out of date, and a save would send it
@@ -67,6 +71,7 @@ export default function SettingsGeneral() {
       caps: initialCapFields(fresh.caps),
       ...diffLimitFields(fresh.diffLimit),
       ...maxAgentsFields(fresh.maxAgents),
+      ...roundLimitFields(fresh.roundLimit),
     };
     setForm(stored);
     setLoaded(stored);
@@ -130,6 +135,12 @@ export default function SettingsGeneral() {
                 disabled={busy}
                 invalidStored={loaded?.maxAgentsInvalid === true}
                 onChange={(v) => change('maxAgents', v)}
+              />
+              <ReviewRoundLimitField
+                value={form.roundLimit}
+                disabled={busy}
+                invalidStored={loaded?.roundLimitInvalid === true}
+                onChange={(v) => change('roundLimit', v)}
               />
 
               <h3 className="settings-group">Conversation</h3>
