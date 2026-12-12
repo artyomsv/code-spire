@@ -18,6 +18,8 @@ import java.util.List;
 final class SealedPayloads {
 
     private static final Logger LOG = Logger.getLogger(SealedPayloads.class);
+    /** What the first workers stored under {@code LLM} before the result itself was kept; ReviewWorker skips it. */
+    static final String LEGACY_MARKER = "generated";
 
     /** The exact keys of payload rows. */
     static final List<String> KEYS = List.of(ReviewWorker.LLM_KEY, ReconcileCall.RECONCILE_KEY);
@@ -41,9 +43,9 @@ final class SealedPayloads {
         return anchorKey != null && (KEYS.contains(anchorKey) || PREFIXES.stream().anyMatch(anchorKey::startsWith));
     }
 
-    /** Whether a stored value is plain JSON, as every payload row was before sealing. */
+    /** Whether a stored value is plain, as every payload row was before sealing (review of PR artyomsv/code-spire#542). */
     static boolean isPlain(String stored) {
-        return stored.startsWith("{") || stored.startsWith("[");
+        return stored.startsWith("{") || stored.startsWith("[") || LEGACY_MARKER.equals(stored);
     }
 
     /** What to store for {@code value} under {@code slot}: sealed when it is a payload, as it is otherwise. */

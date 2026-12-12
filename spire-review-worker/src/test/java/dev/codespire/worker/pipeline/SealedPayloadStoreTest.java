@@ -69,7 +69,8 @@ class SealedPayloadStoreTest {
         store.markPosted(reviewId, "abc", "LLM", JSON);
 
         assertFalse(SealedPayloads.isPlain(raw(reviewId, "LLM")), "no plain JSON in the table");
-        var already = assertInstanceOf(CommentIdempotencyStore.Claim.AlreadyPosted.class,
+        CommentIdempotencyStore.Claim.AlreadyPosted already = assertInstanceOf(
+                CommentIdempotencyStore.Claim.AlreadyPosted.class,
                 store.claim(reviewId, "abc", "LLM"));
         assertEquals(JSON, already.postedRef());
         assertEquals(JSON, store.postedFor(reviewId, "abc").get("LLM"));
@@ -94,7 +95,8 @@ class SealedPayloadStoreTest {
         backfill.run();
 
         assertFalse(SealedPayloads.isPlain(raw(reviewId, "LLM")), "the old payload is sealed");
-        var already = assertInstanceOf(CommentIdempotencyStore.Claim.AlreadyPosted.class,
+        CommentIdempotencyStore.Claim.AlreadyPosted already = assertInstanceOf(
+                CommentIdempotencyStore.Claim.AlreadyPosted.class,
                 store.claim(reviewId, "abc", "LLM"));
         assertEquals(JSON, already.postedRef(), "and opens to the same JSON");
         assertEquals(JSON, raw(reviewId, "LLM:reconcile"));
@@ -106,7 +108,8 @@ class SealedPayloadStoreTest {
     void aPlainPayloadWrittenBeforeSealingStillReads() throws SQLException {
         String reviewId = reviewId();
         plainRow(reviewId, "harness:declined#2", "[]", 1);
-        var already = assertInstanceOf(CommentIdempotencyStore.Claim.AlreadyPosted.class,
+        CommentIdempotencyStore.Claim.AlreadyPosted already = assertInstanceOf(
+                CommentIdempotencyStore.Claim.AlreadyPosted.class,
                 store.claim(reviewId, "abc", "harness:declined#2"));
         assertEquals("[]", already.postedRef());
         assertTrue(store.postedFor(reviewId, "abc").containsValue("[]"));

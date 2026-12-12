@@ -42,16 +42,21 @@ public final class ForgeBodyLimit {
         return clipped;
     }
 
-    /** {@code body} as it fits in {@code limitBytes}, with a note naming the cut; unchanged when it fits. */
+    /** {@code body} as it fits in the forge's {@code limitBytes}, with a note naming the cut; unchanged when it fits. */
     public static String clip(String body, int limitBytes) {
-        return clip(body, limitBytes, "comment");
+        return cut(body, limitBytes, "this comment was cut to fit the forge's size limit");
     }
 
     /**
-     * {@code body} as it fits in {@code limitBytes}; unchanged when it fits. {@code what} names the text in the note
-     * ("comment", "summary").
+     * {@code body} cut at a cap of the caller's own, not a forge's; unchanged when it fits. The note names {@code what}
+     * ("summary") and the cap, so it never blames a forge limit that was not reached (review of PR
+     * artyomsv/code-spire#542).
      */
-    public static String clip(String body, int limitBytes, String what) {
+    public static String capped(String body, int limitBytes, String what) {
+        return cut(body, limitBytes, "this " + what + " was cut at " + limitBytes + " bytes");
+    }
+
+    private static String cut(String body, int limitBytes, String lead) {
         if (body == null) {
             return null;
         }
@@ -59,17 +64,17 @@ public final class ForgeBodyLimit {
         if (total <= limitBytes) {
             return body;
         }
-        int room = limitBytes - note(what, total).length() - SLACK;
+        int room = limitBytes - note(lead, total).length() - SLACK;
         for (int attempt = 0; attempt < ATTEMPTS && room > 0; attempt++) {
             Kept kept = closed(body, kept(body, room));
-            String out = kept.prefix() + kept.closer() + note(what, total - bytes(kept.prefix()));
+            String out = kept.prefix() + kept.closer() + note(lead, total - bytes(kept.prefix()));
             int over = bytes(out) - limitBytes;
             if (over <= 0) {
                 return out;
             }
             room -= over + SLACK;
         }
-        return note(what, total).strip();
+        return note(lead, total).strip();
     }
 
     /** The UTF-8 length of {@code text}. */
@@ -77,9 +82,8 @@ public final class ForgeBodyLimit {
         return text.getBytes(StandardCharsets.UTF_8).length;
     }
 
-    private static String note(String what, int left) {
-        return "\n\n> **Note:** this " + what + " was cut to fit the forge's size limit; " + left
-                + " bytes were left out.";
+    private static String note(String lead, int left) {
+        return "\n\n> **Note:** " + lead + "; " + left + " bytes were left out.";
     }
 
     /** The longest prefix within {@code room} bytes, moved back to a line end when one is near, never into line 1. */
@@ -102,7 +106,7 @@ public final class ForgeBodyLimit {
         int at = 0;
         while (at < text.length()) {
             int codePoint = text.codePointAt(at);
-            int size = codePoint < 0x80 ? 1 : codePoint < 0x800 ? 2 : codePoint < 0x10000 ? 3 : 4;
+            int size = bytes(Character.toString(codePoint)); // the encoder's own width, so it agrees with bytes()
             if (used + size > room) {
                 break;
             }

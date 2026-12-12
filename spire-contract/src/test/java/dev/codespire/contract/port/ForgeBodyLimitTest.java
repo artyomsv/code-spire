@@ -47,9 +47,11 @@ class ForgeBodyLimitTest {
     }
 
     @Test
-    void theNoteNamesWhatWasCut() {
-        String clipped = ForgeBodyLimit.clip(FIRST + "\n" + lines(500, "summary"), 1_000, "summary");
-        assertTrue(clipped.contains("this summary was cut"), clipped);
+    void aCallersOwnCapSaysSoAndNamesNoForge() {
+        String clipped = ForgeBodyLimit.capped(FIRST + "\n" + lines(500, "summary"), 1_000, "summary");
+        assertTrue(clipped.contains("this summary was cut at 1000 bytes;"), clipped);
+        assertFalse(clipped.contains("forge"), clipped);
+        assertTrue(ForgeBodyLimit.bytes(clipped) <= 1_000);
     }
 
     @Test

@@ -2,7 +2,6 @@ package dev.codespire.scm.gitlab;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import dev.codespire.contract.port.CommentSink;
-import dev.codespire.contract.port.ForgeBodyLimit;
 import dev.codespire.contract.port.ScmType;
 import dev.codespire.contract.port.ThreadSource;
 import dev.codespire.contract.scm.Author;
@@ -82,7 +81,7 @@ public class GitLabCommentSink implements CommentSink, ThreadSource {
     @Override
     public CommentRef postSummary(RepoRef repo, long prId, String bodyMd) {
         String path = GitLabDiffSource.mrPath(repo, prId) + "/notes";
-        JsonNode created = client.postJson(path, Map.of("body", fit(repo, prId, bodyMd)));
+        JsonNode created = client.postJson(path, Map.of("body", GitLabBodyLimit.fit(repo, prId, bodyMd)));
         String id = requireId(created.path("id"), path);
         return new CommentRef(id, new ThreadRef(id), CommentKind.SUMMARY);
     }
@@ -108,7 +107,7 @@ public class GitLabCommentSink implements CommentSink, ThreadSource {
         }
 
         String path = GitLabDiffSource.mrPath(repo, prId) + "/discussions";
-        JsonNode created = client.postJson(path, Map.of("body", fit(repo, prId, bodyMd), "position", position));
+        JsonNode created = client.postJson(path, Map.of("body", GitLabBodyLimit.fit(repo, prId, bodyMd), "position", position));
         String discussionId = requireId(created.path("id"), path);
         String noteId = firstNoteId(created, discussionId);
         return new CommentRef(noteId, new ThreadRef(discussionId), CommentKind.INLINE);
@@ -148,7 +147,7 @@ public class GitLabCommentSink implements CommentSink, ThreadSource {
     public CommentRef replyInThread(RepoRef repo, long prId, ThreadRef thread, String bodyMd) {
         String discussionPath = GitLabDiffSource.mrPath(repo, prId) + "/discussions/" + thread.value() + "/notes";
         try {
-            JsonNode created = client.postJson(discussionPath, Map.of("body", fit(repo, prId, bodyMd)));
+            JsonNode created = client.postJson(discussionPath, Map.of("body", GitLabBodyLimit.fit(repo, prId, bodyMd)));
             return new CommentRef(requireId(created.path("id"), discussionPath), thread, CommentKind.REPLY);
         } catch (GitLabApiException notADiscussion) {
             if (!notADiscussion.isNotFound()) {
@@ -156,7 +155,7 @@ public class GitLabCommentSink implements CommentSink, ThreadSource {
             }
             // The ref is a plain note id (a summary conversation), not a discussion_id — reply is a new MR note.
             String notesPath = GitLabDiffSource.mrPath(repo, prId) + "/notes";
-            JsonNode created = client.postJson(notesPath, Map.of("body", fit(repo, prId, bodyMd)));
+            JsonNode created = client.postJson(notesPath, Map.of("body", GitLabBodyLimit.fit(repo, prId, bodyMd)));
             return new CommentRef(requireId(created.path("id"), notesPath), thread, CommentKind.REPLY);
         }
     }
@@ -202,7 +201,7 @@ public class GitLabCommentSink implements CommentSink, ThreadSource {
         // so the note to rewrite is the ref itself — no discussion lookup needed.
         String commentId = thread.value();
         String path = GitLabDiffSource.mrPath(repo, prId) + "/notes/" + commentId;
-        client.putJson(path, Map.of("body", fit(repo, prId, bodyMd)));
+        client.putJson(path, Map.of("body", GitLabBodyLimit.fit(repo, prId, bodyMd)));
         return new CommentRef(commentId, new ThreadRef(commentId), CommentKind.SUMMARY);
     }
 
@@ -319,13 +318,5 @@ public class GitLabCommentSink implements CommentSink, ThreadSource {
 
     private static String nullIfBlank(String value) {
         return value == null || value.isBlank() ? null : value;
-    }
-
-    /** The most GitLab takes in one note, in UTF-8 bytes: its API documents 1,000,000 characters. */
-    static final int BODY_LIMIT = 999_000;
-
-    /** A body as GitLab accepts it: clipped to its limit, logged when cut (artyomsv/code-spire#529). */
-    private static String fit(RepoRef repo, long prId, String bodyMd) {
-        return ForgeBodyLimit.fit(bodyMd, BODY_LIMIT, repo.full() + "#" + prId);
     }
 }

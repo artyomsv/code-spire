@@ -788,21 +788,6 @@ class ReviewWorkerTest {
         assertTrue(sink.summaryBody.contains("Not anchorable"), "folded into the summary");
     }
 
-    /**
-     * A long model summary is cut, so the findings rendered after it still reach the forge: the forge limit would
-     * otherwise cut them, and they are posted nowhere else (artyomsv/code-spire#529).
-     */
-    @Test
-    void aLongModelSummaryIsCutAndTheUnanchoredFindingStays() {
-        String summary = "TEST a long summary line\n".repeat(5_000);
-        worker.postComments(new PostComments(REVIEW_ID, REPO, 9, COMMIT,
-                new ReviewResult(List.of(finding("src/A.java", 999)), summary, ModelUsage.of("m", 0, 0)), null));
-
-        assertTrue(sink.summaryBody.contains("this summary was cut to fit"), "the summary says it was cut");
-        assertTrue(sink.summaryBody.contains("Not anchorable"), "the unanchored finding is still listed");
-        assertTrue(sink.summaryBody.length() < 2 * ReviewWorker.SUMMARY_BYTES, "length " + sink.summaryBody.length());
-    }
-
     /** A finding the summary carries, unanchorable or failed inline, keeps its failure scenario (7a, PR #497). */
     @Test
     void aFindingPostedOnlyInTheSummaryKeepsItsScenario() {

@@ -11,7 +11,6 @@ import dev.codespire.contract.command.ActionCommand.GenerateReview;
 import dev.codespire.contract.command.ActionCommand.PostComments;
 import dev.codespire.contract.port.CommentSink;
 import dev.codespire.contract.port.DiffSource;
-import dev.codespire.contract.port.ForgeBodyLimit;
 import dev.codespire.worker.adapters.WorkerLlmProvider;
 import dev.codespire.worker.adapters.WorkerScmClients;
 import dev.codespire.contract.review.ContextItem;
@@ -102,11 +101,6 @@ public class ReviewWorker {
 
     /** Idempotency slot for the paid LLM call itself (finding H4). */
     static final String LLM_KEY = "LLM";
-    /**
-     * The most of the model's own summary a posted body keeps (artyomsv/code-spire#529): the finding lists rendered after
-     * it exist nowhere else on the forge, so the forge limit must cut the summary, not them.
-     */
-    static final int SUMMARY_BYTES = 20_000;
     /**
      * The LLM claim of a re-review, followed by the prior head: the stored result holds the scope bound against that
      * head, so a run of the same commit after another baseline (a force push back to it) pays again.
@@ -645,8 +639,7 @@ public class ReviewWorker {
         StringBuilder sb = new StringBuilder();
         sb.append("### Code Spire review (`").append(commit).append("`)\n\n");
         sb.append(PartialReviewNote.markdown(review));
-        sb.append(review.summary() == null ? "" : ForgeBodyLimit.clip(review.summary(), SUMMARY_BYTES, "summary"))
-                .append('\n');
+        sb.append(ModelSummary.capped(review.summary())).append('\n');
         if (!review.findings().isEmpty()) {
             sb.append("\n**Findings:** ").append(review.findings().size()).append('\n');
         }

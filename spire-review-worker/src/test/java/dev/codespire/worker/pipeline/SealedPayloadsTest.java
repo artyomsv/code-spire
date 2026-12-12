@@ -63,6 +63,8 @@ class SealedPayloadsTest {
     void aPlainRowWrittenBeforeSealingStillReads() {
         assertSame(JSON, sealing.opened(slot("LLM"), JSON));
         assertSame("[]", sealing.opened(slot("harness:declined#1"), "[]"));
+        assertSame(SealedPayloads.LEGACY_MARKER, sealing.opened(slot("LLM"), SealedPayloads.LEGACY_MARKER),
+                "the first workers' marker reads as it is, and ReviewWorker skips it");
     }
 
     @Test
