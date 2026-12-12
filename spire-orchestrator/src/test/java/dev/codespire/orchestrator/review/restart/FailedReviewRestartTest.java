@@ -115,7 +115,7 @@ class FailedReviewRestartTest extends RestartFakes {
     @Test
     void aLoweredMaximumAndAnOverdueRestartAreNotStarted() {
         store.row = restart(1, 2, State.STARTING);
-        restart().resume(store.row, Optional.of(new AutomaticRestart(true, true, 15, 24, 1)));
+        restart().resume(store.row, new AutomaticRestart(true, true, 15, 24, 1));
         assertEquals(EndReason.MAXIMUM, store.reason);
 
         store.row = restart(1, 1, State.STARTING);
@@ -205,7 +205,11 @@ class FailedReviewRestartTest extends RestartFakes {
     }
 
     private void resume() {
-        restart().resume(store.row, values);
+        if (values.isPresent()) {
+            restart().resume(store.row, values.orElseThrow());
+        } else {
+            restart().resumeWithoutSettings(store.row);
+        }
     }
 
     private FailedReviewRestart restart() {

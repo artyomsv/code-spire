@@ -11,6 +11,7 @@ import org.jboss.logging.Logger;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Consumer;
 
 /**
  * Starts the due restarts of failed reviews ({@link FailedReviewRestart}). The due time lives in the database, so a
@@ -45,7 +46,9 @@ public class ReviewRestartSweep {
         if (values.filter(now -> !now.failed()).isPresent()) endScheduled();
         boolean mayStart = values.filter(AutomaticRestart::failed).isPresent();
         List<ReviewRestart> due = mayStart ? store.claimDue(BATCH) : store.claimUnfinished(BATCH);
-        due.forEach(claimed -> resume(claimed, values));
+        Consumer<ReviewRestart> start = values.isPresent() ? row -> restart.resume(row, values.orElseThrow())
+                : restart::resumeWithoutSettings;
+        due.forEach(claimed -> guarded(claimed, start));
     }
 
     /** The reviews' pages and the bell change with it: these failures wait for a person now. */
@@ -57,9 +60,9 @@ public class ReviewRestartSweep {
         }
     }
 
-    private void resume(ReviewRestart claimed, Optional<AutomaticRestart> values) {
+    private static void guarded(ReviewRestart claimed, Consumer<ReviewRestart> start) {
         try {
-            restart.resume(claimed, values);
+            start.accept(claimed);
         } catch (RuntimeException failure) {
             // Claimed, so it is due again after its lease: one failure never stops the rest of the batch.
             LOG.warnf(failure, "review %s: its restart could not be finished; it is tried again later",

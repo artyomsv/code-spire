@@ -74,10 +74,16 @@ class ReviewRestartSweepTest extends RestartFakes {
         sweep.projection = projection();
         sweep.restart = new FailedReviewRestart() {
             @Override
-            public void resume(ReviewRestart starting, Optional<AutomaticRestart> now) {
+            public void resume(ReviewRestart starting, AutomaticRestart now) {
                 resumed.add(starting);
-                given = now;
+                given = Optional.of(now);
                 if (failure != null) throw failure;
+            }
+
+            @Override
+            public void resumeWithoutSettings(ReviewRestart starting) {
+                resumed.add(starting);
+                given = Optional.empty();
             }
         };
         return sweep;

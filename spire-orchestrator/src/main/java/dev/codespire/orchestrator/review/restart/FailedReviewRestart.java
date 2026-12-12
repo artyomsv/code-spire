@@ -73,15 +73,10 @@ public class FailedReviewRestart {
 
     Clock clock = Clock.systemUTC();
 
-    /** A claimed restart and the settings now; empty when they cannot be read. */
-    private record Claim(ReviewRestart restart, Optional<AutomaticRestart> settings) {
+    /** A claimed restart and the settings it is handled under. */
+    private record Claim(ReviewRestart restart, AutomaticRestart values) {
         String reviewId() {
             return restart.reviewId();
-        }
-
-        /** For the words about a round the aggregate already accepted; a new round needs {@link #settings} themselves. */
-        AutomaticRestart values() {
-            return settings.orElse(AutomaticRestart.DEFAULT);
         }
     }
 
@@ -90,12 +85,21 @@ public class FailedReviewRestart {
     }
 
     /**
-     * {@code settings}: empty when they cannot be read. A round the aggregate already accepted is finished whatever they
-     * say; a new round is asked for only while they are readable and the switch for failed reviews is on.
+     * {@code values}: the settings now. A round the aggregate already accepted is finished whatever they say; a new one
+     * is asked for only while the switch for failed reviews is on.
      */
-    public void resume(ReviewRestart starting, Optional<AutomaticRestart> settings) {
-        Claim claim = new Claim(starting, settings);
+    public void resume(ReviewRestart starting, AutomaticRestart values) {
+        Claim claim = new Claim(starting, values);
         rounds.holding(claim.reviewId(), () -> decide(claim)).ifPresent(start -> started(claim, start));
+    }
+
+    /**
+     * The settings cannot be read: an accepted round is still finished, and nothing new is asked for. The defaults only
+     * word what is written about the accepted round.
+     */
+    public void resumeWithoutSettings(ReviewRestart starting) {
+        Claim claim = new Claim(starting, AutomaticRestart.DEFAULT);
+        rounds.holding(claim.reviewId(), () -> decideWithoutSettings(claim)).ifPresent(start -> started(claim, start));
     }
 
     /** After the lock: a waiting round is made readable (round-fenced in the store), and the start is recorded. */
@@ -112,23 +116,29 @@ public class FailedReviewRestart {
     /** Under the round lock, so a Re-run, an archive, a stop or a push admitted first is never followed by this round. */
     private Optional<Start> decide(Claim claim) {
         ReviewState state = lifecycle.currentState(claim.reviewId());
-        boolean stands = endsAt(state, claim.restart());
-        if (!stands && !admittedFor(state, claim.restart())) {
+        return endsAt(state, claim.restart()) ? permitted(claim) : finishAccepted(claim, state);
+    }
+
+    private Optional<Start> decideWithoutSettings(Claim claim) {
+        ReviewState state = lifecycle.currentState(claim.reviewId());
+        if (!endsAt(state, claim.restart())) return finishAccepted(claim, state);
+        LOG.warnf("review %s: its restart waits: the Automatic restart settings cannot be read", claim.reviewId());
+        return Optional.empty(); // still claimed, so it is looked at again after its lease
+    }
+
+    /** The review no longer ends at the failure: this restart's own round was accepted, or the review moved on. */
+    private Optional<Start> finishAccepted(Claim claim, ReviewState state) {
+        if (!admittedFor(state, claim.restart())) {
             store.end(claim.restart(), EndReason.MOVED_ON);
             return Optional.empty();
         }
-        if (stands) return permitted(claim);
         // Accepted before a crash: without an account the claim stays, and the sweep finishes it once there is one.
         return credentials.packForReview(claim.reviewId()).flatMap(packed -> recover(claim,
                 new Start(new ReviewStartGate.AcceptedRun(state.round(), false), packed)));
     }
 
-    /** No round was accepted for this claim (a crash before the aggregate was asked, or a first start): the switch rules. */
+    /** No round was accepted for this claim (a first start, or a crash before that): the switch rules. */
     private Optional<Start> permitted(Claim claim) {
-        if (claim.settings().isEmpty()) {
-            LOG.warnf("review %s: its restart waits: the Automatic restart settings cannot be read", claim.reviewId());
-            return Optional.empty(); // still claimed, so it is looked at again after its lease
-        }
         if (!claim.values().failed()) return end(claim, EndReason.SWITCHED_OFF);
         return credentials.packForReview(claim.reviewId()).map(credential -> admit(claim, credential))
                 .orElseGet(() -> putOff(claim, "no usable reviewer account can review it"));
