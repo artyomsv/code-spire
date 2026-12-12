@@ -272,7 +272,6 @@ public class AttentionQueries {
                    AND (attention_ack_at IS NULL OR updated_at > attention_ack_at)
                    AND NOT EXISTS (SELECT 1 FROM review_restart r
                                     WHERE r.review_id = review_status.review_id
-                                      AND r.round = review_status.run_round
                                       AND r.state IN ('scheduled', 'starting'))
                  ORDER BY updated_at DESC, review_id
                 """, null, "REVIEW_FAILED",

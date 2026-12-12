@@ -61,7 +61,7 @@ public class ReviewRestartStore {
                 ON CONFLICT (review_id) DO UPDATE SET head_commit = EXCLUDED.head_commit, round = EXCLUDED.round,
                        number = EXCLUDED.number, series_since = EXCLUDED.series_since, due_at = EXCLUDED.due_at,
                        state = EXCLUDED.state, end_reason = EXCLUDED.end_reason, starts_waiting = NULL
-                 WHERE review_restart.round < EXCLUDED.round
+                 WHERE review_restart.round <= EXCLUDED.round
                 """, statement -> {
             statement.setString(1, restart.reviewId());
             statement.setString(2, restart.head());
@@ -174,7 +174,7 @@ public class ReviewRestartStore {
     public Optional<RestartView> viewOf(String reviewId, int maximum) {
         try (Connection connection = dataSource.getConnection(); PreparedStatement statement = connection.prepareStatement(
                 "SELECT r.state, r.number, r.due_at, r.end_reason FROM review_restart r"
-                        + " JOIN review_status s ON s.review_id = r.review_id AND s.run_round = r.round"
+                        + " JOIN review_status s ON s.review_id = r.review_id"
                         + " WHERE r.review_id = ? AND lower(s.status) = 'failed' AND r.state <> 'started'")) {
             statement.setString(1, reviewId);
             try (ResultSet rows = statement.executeQuery()) {

@@ -130,7 +130,6 @@ public class FailedReviewRestart {
             return refusal.orElseThrow().lasting() ? end(claim, EndReason.MOVED_ON)
                     : putOff(claim, refusal.orElseThrow().reason());
         }
-        claims.clear(claim.reviewId(), restart.head());
         Optional<UUID> waitingIn = starts.waitingRepository(claim.reviewId());
         store.recordStartMode(restart, waitingIn.isPresent());
         Optional<ReviewStartGate.AcceptedRun> run = waitingIn.isPresent()
@@ -163,7 +162,7 @@ public class FailedReviewRestart {
      */
     private Optional<Start> sent(ReviewRestart restart, Start start) {
         ReviewState state = lifecycle.currentState(restart.reviewId());
-        boolean current = state.isReviewing() && state.round() == start.run().round();
+        boolean current = state.isReviewing();
         if (current && !start.run().waits()) starts.begin(fetch(restart, start.credential()), start.run());
         store.finish(restart);
         return current ? Optional.of(start) : Optional.empty();

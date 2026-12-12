@@ -43,7 +43,7 @@ public class ReviewRestartSweep {
         Optional<AutomaticRestart> values = settings.current();
         if (values.filter(now -> !now.failed()).isPresent()) endScheduled();
         boolean mayStart = values.filter(AutomaticRestart::failed).isPresent();
-        List<ReviewRestart> due = mayStart ? store.claimDue(BATCH) : store.claimUnfinished(BATCH);
+        List<ReviewRestart> due = mayStart || values.isEmpty() ? store.claimDue(BATCH) : store.claimUnfinished(BATCH);
         due.forEach(claimed -> resume(claimed, values.orElse(AutomaticRestart.DEFAULT)));
     }
 

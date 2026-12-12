@@ -99,7 +99,7 @@ public class ReviewStopService {
 
     /** The failed review's scheduled restart, if any: cancelled, and the failure waits for a person. */
     private boolean cancelRestart(ReviewState state, String reviewId, Operator operator) {
-        if (state.status() != ReviewState.Status.FAILED || !restarts.cancel(reviewId)) {
+        if (!restarts.cancel(reviewId)) {
             return false;
         }
         projection.appendEvent(reviewId, "operator", "ReviewRestartCancelled", "by " + operator.actorId());

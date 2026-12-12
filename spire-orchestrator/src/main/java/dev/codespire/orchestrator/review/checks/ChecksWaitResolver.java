@@ -107,7 +107,6 @@ public class ChecksWaitResolver {
      * skipped reviews off, or the settings unreadable, the skip stands whoever asks, a webhook included.
      */
     public void reconsider(ChecksWait skipped) {
-        if (settings.current().filter(AutomaticRestart::skipped).isEmpty()) return;
         if (!revival.stillSkipped(skipped)) return;
         ChecksVerdict verdict = reader.read(skipped);
         if (verdict.kind() != ChecksVerdict.Kind.GREEN || !verdict.pullRequestOpen()) {

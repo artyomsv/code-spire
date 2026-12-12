@@ -41,7 +41,7 @@ const CANCEL_RESTART: Wording = {
 
 function wordingFor(review: ReviewDetail): Wording | null {
   if (IN_PROGRESS.has(review.status)) return STOP;
-  return review.status === 'failed' && review.restart?.state === 'scheduled' ? CANCEL_RESTART : null;
+  return review.status === 'failed' && review.restart ? CANCEL_RESTART : null;
 }
 
 /**

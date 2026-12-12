@@ -809,7 +809,7 @@ public class ResultSaga {
         // Terminal: budget exhausted, provider gone, or a permanent failure. Drop any retry that was
         // already scheduled, so a run that ends here is not resurrected by the sweeper.
         projection.clearScheduledRetry(e.reviewId());
-        boolean restarts = outlook == FailureOutlook.CAN_GO_AWAY
+        boolean restarts = outlook != null
                 && reviewRestarts.schedule(e.reviewId(), e.commit()).isPresent();
         String note = restarts ? "Failed at " + e.phase() + "." : terminalNote(e, attempt, budget);
         LOG.errorf("Review %s failed terminally at %s (attempt %d/%d, retryable=%s, error: %s) — %s",
