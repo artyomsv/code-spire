@@ -78,7 +78,7 @@ class ReviewWorkerDeltaTest extends ReviewWorkerInputLimitFixture {
 
     @Test
     void roundTwoReadsOnlyTheChangeSinceThePriorHead() {
-        worker.generateReview(followUp(COMPLETE).withReviewRound(new ReviewRound(2, 3)));
+        worker.generateReview(followUp(COMPLETE).withReviewRound(new ReviewRound(2, 3, ReviewRound.NO_LIMIT)));
 
         Prompt prompt = onlyPrompt();
         assertTrue(prompt.user().contains("TEST a1 changed since the prior head"), prompt.user());
@@ -90,7 +90,7 @@ class ReviewWorkerDeltaTest extends ReviewWorkerInputLimitFixture {
     /** Review of PR #536: the emitted result names the head the round read from, so the round line can say it. */
     @Test
     void theEmittedReviewNamesTheHeadItReadTheDeltaFrom() {
-        worker.generateReview(followUp(COMPLETE).withReviewRound(new ReviewRound(2, 3)));
+        worker.generateReview(followUp(COMPLETE).withReviewRound(new ReviewRound(2, 3, ReviewRound.NO_LIMIT)));
 
         assertEquals(PRIOR, lastReviewGenerated().result().deltaFrom());
     }
@@ -104,7 +104,7 @@ class ReviewWorkerDeltaTest extends ReviewWorkerInputLimitFixture {
 
     @Test
     void roundThreeAddsTheSeveritySentence() {
-        worker.generateReview(followUp(COMPLETE).withReviewRound(new ReviewRound(3, 3)));
+        worker.generateReview(followUp(COMPLETE).withReviewRound(new ReviewRound(3, 3, ReviewRound.NO_LIMIT)));
 
         assertTrue(onlyPrompt().system().endsWith(RoundPrompts.SEVERITY), onlyPrompt().system());
     }
@@ -123,7 +123,7 @@ class ReviewWorkerDeltaTest extends ReviewWorkerInputLimitFixture {
     void anUnconfirmedAncestryReadsTheWholeChange() {
         ancestry = java.util.Optional.empty();
 
-        worker.generateReview(followUp(COMPLETE).withReviewRound(new ReviewRound(2, 3)));
+        worker.generateReview(followUp(COMPLETE).withReviewRound(new ReviewRound(2, 3, ReviewRound.NO_LIMIT)));
 
         Prompt prompt = onlyPrompt();
         assertTrue(prompt.user().contains("TEST b1 reviewed in round 1"), prompt.user());
@@ -135,7 +135,7 @@ class ReviewWorkerDeltaTest extends ReviewWorkerInputLimitFixture {
     void noKeptTargetHeadReadsTheWholeChange() {
         idempotency.slots.clear();
 
-        worker.generateReview(followUp(COMPLETE).withReviewRound(new ReviewRound(2, 3)));
+        worker.generateReview(followUp(COMPLETE).withReviewRound(new ReviewRound(2, 3, ReviewRound.NO_LIMIT)));
 
         Prompt prompt = onlyPrompt();
         assertTrue(prompt.user().contains("TEST b1 reviewed in round 1"), prompt.user());
@@ -144,7 +144,7 @@ class ReviewWorkerDeltaTest extends ReviewWorkerInputLimitFixture {
 
     @Test
     void aPriorReviewNotKnownCompleteReadsTheWholeChange() {
-        worker.generateReview(followUp(new PriorRun(PRIOR, null, List.of())).withReviewRound(new ReviewRound(2, 3)));
+        worker.generateReview(followUp(new PriorRun(PRIOR, null, List.of())).withReviewRound(new ReviewRound(2, 3, ReviewRound.NO_LIMIT)));
 
         Prompt prompt = onlyPrompt();
         assertTrue(prompt.user().contains("TEST b1 reviewed in round 1"), prompt.user());

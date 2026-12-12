@@ -69,6 +69,6 @@ public final class ReviewRounds {
         if (threshold.isEmpty()) {
             return Optional.empty();
         }
-        return Optional.of(new ReviewRound(Math.max(1, posted.getAsInt() + added), threshold.getAsInt()));
+        return Optional.of(new ReviewRound(Math.max(1, posted.getAsInt() + added), threshold.getAsInt(), ReviewRound.NO_LIMIT));
     }
 }

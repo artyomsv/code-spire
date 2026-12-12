@@ -81,7 +81,7 @@ record OpenFindingCounts(int open, int openBlockers, int carriedOver, List<Sever
             ps.setString(1, reviewId);
             ps.setString(2, ReviewRuns.COMPLETED_EVENT);
             try (ResultSet rs = ps.executeQuery()) {
-                return new ReviewRound(Math.max(1, rs.next() ? rs.getInt(1) : 0), threshold);
+                return new ReviewRound(Math.max(1, rs.next() ? rs.getInt(1) : 0), threshold, ReviewRound.NO_LIMIT);
             }
         } catch (SQLException unreadable) {
             if (before != null) {

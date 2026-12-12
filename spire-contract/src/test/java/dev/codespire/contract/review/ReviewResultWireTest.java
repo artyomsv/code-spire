@@ -173,4 +173,34 @@ class ReviewResultWireTest {
 
         assertFalse(result.truncated());
     }
+
+    /** Slice 4: every wither keeps the count the round limit held back. */
+    @Test
+    void everyWitherKeepsTheLimitHeldCount() {
+        ReviewResult result = new ReviewResult(List.of(), "TEST summary", null).withLimitHeld(2);
+
+        assertEquals(2, result.withTruncated(true).limitHeld());
+        assertEquals(2, result.withOmittedFiles(List.of("src/TEST-A.java")).limitHeld());
+        assertEquals(2, result.withClippedInputs(List.of("context")).limitHeld());
+        assertEquals(2, result.withRuleNotes(List.of("TEST rule note")).limitHeld());
+        assertEquals(2, result.withInputNotes(List.of("TEST input note")).limitHeld());
+        assertEquals(2, result.withSummary("TEST other").limitHeld());
+        assertEquals(2, result.withFindings(List.of()).limitHeld());
+        assertEquals(2, result.withUnprovenDropped(List.of(), 1).limitHeld());
+        assertEquals(2, result.withVerifyDropped(1).limitHeld());
+        assertEquals(2, result.withFailedAgents(List.of()).limitHeld());
+        assertEquals(2, result.withDeltaFrom("TEST-head").limitHeld());
+        assertEquals(2, result.withDeclinedMatched(List.of()).limitHeld());
+    }
+
+    /** Slice 4: a result written before the round limit decodes with nothing held back, and the count round-trips. */
+    @Test
+    void theLimitHeldCountRoundTripsAndDefaultsToZero() throws Exception {
+        ReviewResult held = new ReviewResult(List.of(), "TEST summary", null).withLimitHeld(3);
+        assertEquals(3, mapper.readValue(mapper.writeValueAsString(held), ReviewResult.class).limitHeld());
+        String legacy = mapper.writeValueAsString(new ReviewResult(List.of(), "TEST summary", null))
+                .replace(",\"limitHeld\":0", "");
+        assertFalse(legacy.contains("limitHeld"));
+        assertEquals(0, mapper.readValue(legacy, ReviewResult.class).limitHeld());
+    }
 }

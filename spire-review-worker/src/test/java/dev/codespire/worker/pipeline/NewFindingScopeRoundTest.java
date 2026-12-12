@@ -20,8 +20,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class NewFindingScopeRoundTest {
 
     private static final String PRIOR = "1111111111111111111111111111111111111111";
-    private static final ReviewRound LATE = new ReviewRound(4, 3);
-    private static final ReviewRound EARLY = new ReviewRound(2, 3);
+    private static final ReviewRound LATE = new ReviewRound(4, 3, ReviewRound.NO_LIMIT);
+    private static final ReviewRound EARLY = new ReviewRound(2, 3, ReviewRound.NO_LIMIT);
     private static final InterHeadDiff CHANGED = new InterHeadDiff.Changed(PRIOR, Map.of("a.java", Set.of(10)));
 
     private static Finding finding(int line, Severity severity) {
@@ -110,7 +110,7 @@ class NewFindingScopeRoundTest {
     @Test
     void aFirstRoundWithAPriorHeadIsTodaysRule() {
         ReviewResult bounded = NewFindingScope.bound(result(finding(50, Severity.MINOR)), CHANGED,
-                new ReviewRound(1, 3));
+                new ReviewRound(1, 3, ReviewRound.NO_LIMIT));
 
         assertTrue(bounded.findings().isEmpty());
         assertTrue(bounded.summary().contains("1 new finding below Major was not posted"), bounded.summary());

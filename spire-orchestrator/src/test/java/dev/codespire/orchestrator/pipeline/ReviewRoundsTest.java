@@ -46,21 +46,21 @@ class ReviewRoundsTest {
 
     @Test
     void threePostedReviewsMakeRoundFour() {
-        assertEquals(Optional.of(new ReviewRound(4, 3)),
+        assertEquals(Optional.of(new ReviewRound(4, 3, ReviewRound.NO_LIMIT)),
                 rounds(Optional.of(REPOSITORY), OptionalInt.of(3), OptionalInt.of(3)).of(REVIEW));
     }
 
     @Test
     void theLastPostedRoundIsTheCount() {
-        assertEquals(Optional.of(new ReviewRound(3, 3)),
+        assertEquals(Optional.of(new ReviewRound(3, 3, ReviewRound.NO_LIMIT)),
                 rounds(Optional.of(REPOSITORY), OptionalInt.of(3), OptionalInt.of(3)).lastPosted(REVIEW));
     }
 
     @Test
     void nothingPostedYetIsRoundOneForBoth() {
         ReviewRounds rounds = rounds(Optional.of(REPOSITORY), OptionalInt.of(0), OptionalInt.of(3));
-        assertEquals(Optional.of(new ReviewRound(1, 3)), rounds.of(REVIEW));
-        assertEquals(Optional.of(new ReviewRound(1, 3)), rounds.lastPosted(REVIEW));
+        assertEquals(Optional.of(new ReviewRound(1, 3, ReviewRound.NO_LIMIT)), rounds.of(REVIEW));
+        assertEquals(Optional.of(new ReviewRound(1, 3, ReviewRound.NO_LIMIT)), rounds.lastPosted(REVIEW));
     }
 
     /** Review Focus 3: an unread count is no round, never round 1. */
@@ -120,11 +120,11 @@ class ReviewRoundsTest {
     @Test
     void theLevelIsRaisedOnlyFromTheThreshold() {
         assertEquals(BlockApprovalAt.MAJOR,
-                ReviewRounds.effectiveLevel(BlockApprovalAt.MINOR, Optional.of(new ReviewRound(3, 3))));
+                ReviewRounds.effectiveLevel(BlockApprovalAt.MINOR, Optional.of(new ReviewRound(3, 3, ReviewRound.NO_LIMIT))));
         assertEquals(BlockApprovalAt.MINOR,
-                ReviewRounds.effectiveLevel(BlockApprovalAt.MINOR, Optional.of(new ReviewRound(2, 3))));
+                ReviewRounds.effectiveLevel(BlockApprovalAt.MINOR, Optional.of(new ReviewRound(2, 3, ReviewRound.NO_LIMIT))));
         assertEquals(BlockApprovalAt.MINOR, ReviewRounds.effectiveLevel(BlockApprovalAt.MINOR, Optional.empty()));
         assertEquals(BlockApprovalAt.BLOCKER,
-                ReviewRounds.effectiveLevel(BlockApprovalAt.BLOCKER, Optional.of(new ReviewRound(4, 3))));
+                ReviewRounds.effectiveLevel(BlockApprovalAt.BLOCKER, Optional.of(new ReviewRound(4, 3, ReviewRound.NO_LIMIT))));
     }
 }

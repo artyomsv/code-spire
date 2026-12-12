@@ -17,6 +17,17 @@ public sealed interface RecordCommand {
 
     /** force=true bypasses the reviewed-commit idempotency (FR-12, "/review"). */
     record RequestReview(String commit, String trigger, boolean force) implements RunRequest {
+
+        /** The dashboard's "Re-run as full review": the round count starts again (round-aware re-review, slice 4). */
+        public static final String TRIGGER_RERUN_FULL = "rerun_full";
+
+        /** The pull request's target branch changed: the round count starts again (slice 4). */
+        public static final String TRIGGER_RETARGET = "retarget";
+
+        /** Whether a request with {@code trigger} starts the round count again, so its round is a full review. */
+        public static boolean resetsRounds(String trigger) {
+            return TRIGGER_RERUN_FULL.equals(trigger) || TRIGGER_RETARGET.equals(trigger);
+        }
     }
 
     /**
