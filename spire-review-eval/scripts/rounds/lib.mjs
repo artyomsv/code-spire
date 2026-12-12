@@ -179,10 +179,13 @@ export function assignRounds(rounds, threads) {
 
 /** Each round's outcome (plan ruling 2). */
 export function outcomes(rounds) {
-  const native = rounds.some((r) => r.state === 'APPROVED' || r.state === 'CHANGES_REQUESTED');
+  const native = rounds.some((r) => [r.state, r.dismissedAs].some((s) => s === 'APPROVED' || s === 'CHANGES_REQUESTED'));
   return rounds.map((r) => {
-    if (r.state === 'APPROVED') return 'approve';
-    if (r.state === 'CHANGES_REQUESTED') return 'changes';
+    // A dismissed review keeps its first state in the timeline's review_dismissed event (collect.mjs reads it): a
+    // push dismisses a stale approval when the branch rule says so (artyomsv/code-spire#537, three approvals).
+    const state = r.state === 'DISMISSED' && r.dismissedAs ? r.dismissedAs : r.state;
+    if (state === 'APPROVED') return 'approve';
+    if (state === 'CHANGES_REQUESTED') return 'changes';
     const f = reviewFacts(r.body);
     if (f.verdict === 'changes requested') return 'changes';
     if (f.verdict === 'approve') {

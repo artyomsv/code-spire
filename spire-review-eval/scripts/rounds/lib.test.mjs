@@ -169,6 +169,20 @@ test('outcomes: native states, holds, degraded and the ambiguous limit round', (
   ]), ['changes', 'hold', 'hold', 'ambiguous', 'degraded', 'unknown', 'approve']);
 });
 
+test('a dismissed review takes the state it had before the dismissal', () => {
+  assert.deepEqual(outcomes([
+    { state: 'CHANGES_REQUESTED', body: HEAD },
+    { state: 'DISMISSED', dismissedAs: 'APPROVED', body: HEAD },
+    { state: 'DISMISSED', dismissedAs: 'CHANGES_REQUESTED', body: HEAD },
+    { state: 'DISMISSED', body: HEAD },
+  ]), ['changes', 'approve', 'changes', 'unknown']);
+  // A dismissed native verdict still tells the repository approves natively: a Verdict-approve Comment is a hold.
+  assert.deepEqual(outcomes([
+    { state: 'DISMISSED', dismissedAs: 'APPROVED', body: HEAD },
+    { state: 'COMMENTED', body: HEAD + '**Verdict:** approve\n\nx' },
+  ]), ['approve', 'hold']);
+});
+
 test('median of an odd and an even count', () => {
   assert.equal(median([5, 1, 3]), 3);
   assert.equal(median([4, 1, 3, 2]), 2.5);

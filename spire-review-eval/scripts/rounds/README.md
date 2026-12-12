@@ -27,7 +27,8 @@ bodies and threads quote private code.
 - **A round** is a review whose body starts `### Code Spire review (`.
 - **Its outcome:** `approve`, `changes`, `hold` (an approval held back by CI, a partial review, an agent that did not
   finish, the round limit, or any Comment on a repository where mole approves natively), `degraded` (no verdict),
-  `unknown` (dismissed, no verdict line), `ambiguous` (at the limit, on a repository where mole never approves, with
+  `unknown` (dismissed, with no state in the timeline and no verdict line; a dismissed review otherwise takes the
+  state the timeline's `review_dismissed` event gives it, since a push dismisses a stale approval), `ambiguous` (at the limit, on a repository where mole never approves, with
   no Major held; never counted as approved).
 - **Round numbers** are positions in the pull request. The body's own `**Round N` is compared and differences are
   counted: Re-run as full review and a retarget restart the bot's count.

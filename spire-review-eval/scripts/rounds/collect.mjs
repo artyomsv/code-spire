@@ -15,9 +15,16 @@ for (const ref of process.argv.slice(2)) {
   const { owner, repo, n } = parseRef(ref);
   const pr = gh(['pr', 'view', String(n), '-R', `${owner}/${repo}`, '--json',
     'title,state,author,additions,deletions,changedFiles,createdAt,mergedAt,headRefOid']);
+  // The state each dismissed review had: the review list says only DISMISSED.
+  const dismissedAs = new Map(pages(`repos/${owner}/${repo}/issues/${n}/timeline`)
+    .filter((e) => e.event === 'review_dismissed' && e.dismissed_review?.review_id != null)
+    .map((e) => [e.dismissed_review.review_id, String(e.dismissed_review.state ?? '').toUpperCase() || null]));
   const rounds = pages(`repos/${owner}/${repo}/pulls/${n}/reviews`)
     .filter((r) => r.user?.login === MOLE && isRound(r))
-    .map((r) => ({ id: r.id, at: r.submitted_at, state: r.state, head: r.commit_id, body: r.body }));
+    .map((r) => ({
+      id: r.id, at: r.submitted_at, state: r.state, dismissedAs: dismissedAs.get(r.id) ?? null, head: r.commit_id,
+      body: r.body,
+    }));
   const ts = reviewThreads(owner, repo, n, THREAD).filter((t) => t.comments.nodes[0]?.author?.login === MOLE).map((t) => {
     const [root, ...rest] = t.comments.nodes;
     return {
