@@ -38,6 +38,6 @@ public enum FailureOutlook {
     /** A harness review run's failure, by the cause on the wire. */
     public static FailureOutlook ofRunCause(String cause) {
         boolean outOfMemory = cause != null && OUT_OF_MEMORY.equalsIgnoreCase(cause.strip());
-        return RUN_CAUSES.contains(RunFailureCause.of(cause)) ? CAN_GO_AWAY : STAYS;
+        return !outOfMemory && RUN_CAUSES.contains(RunFailureCause.of(cause)) ? CAN_GO_AWAY : STAYS;
     }
 }

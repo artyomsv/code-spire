@@ -77,7 +77,8 @@ public class ReviewRestarts {
         Instant now = Instant.now(clock);
         Optional<ReviewRestart> last = store.find(failure.reviewId());
         if (last.filter(row -> row.round() == failure.round()).isPresent()) return last.orElseThrow();
-        Optional<ReviewRestart> series = last.filter(row -> state.runTrigger() != null && SAME_SERIES.contains(state.runTrigger()));
+        Optional<ReviewRestart> series = last.filter(row -> failure.head().equals(row.head())
+                && state.runTrigger() != null && SAME_SERIES.contains(state.runTrigger()));
         return new ReviewRestart(failure, series.map(row -> row.number() + 1).orElse(1),
                 series.map(ReviewRestart::since).orElse(now), now.plus(values.interval()), State.SCHEDULED);
     }

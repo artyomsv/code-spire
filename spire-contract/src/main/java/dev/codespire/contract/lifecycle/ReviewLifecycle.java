@@ -118,7 +118,8 @@ public final class ReviewLifecycle implements Decider<RecordCommand, ReviewState
 
     /** A failed run starts again as a new round, only while the review still stands at that very failure. */
     private static List<DomainEvent> decideRestart(RestartReview c, ReviewState state) {
-        boolean stands = state.status() == Status.FAILED && Objects.equals(c.commit(), state.currentCommit());
+        boolean stands = state.status() == Status.FAILED && Objects.equals(c.commit(), state.currentCommit())
+                && state.round() == c.round();
         return stands ? List.of(new ReviewRequested(c.commit(), RestartReview.TRIGGER)) : List.of();
     }
 

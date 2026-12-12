@@ -43,7 +43,7 @@ public class RevivalHeader {
 
     private int write(Round round, String note) {
         try (Connection connection = dataSource.getConnection(); PreparedStatement statement = connection.prepareStatement(
-                "UPDATE review_status SET status = 'reviewing', stage = ?, error_detail = NULL,"
+                "UPDATE review_status SET status = 'reviewing', stage = ?, attempt = 1, error_detail = NULL,"
                         + " note = ?, commit_sha = ?,"
                         + " run_token = " + NEW_RUN_TOKEN + ", run_round = ?, updated_at = now()"
                         + " WHERE review_id = ? AND COALESCE(run_round, 0) < ?")) {
