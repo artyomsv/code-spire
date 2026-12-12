@@ -50,9 +50,14 @@ class BitbucketBodyLimitTest {
     void aSummaryOverTheLimitIsCutAndKeepsItsFirstLine() throws Exception {
         sink.postSummary(REPO, 42, FIRST + "\n\n" + "TEST line of a long summary\n".repeat(2_000));
         String body = sentBody();
-        assertTrue(ForgeBodyLimit.bytes(body) <= ForgeBodyLimit.BITBUCKET_CLOUD, "bytes " + ForgeBodyLimit.bytes(body));
+        assertTrue(ForgeBodyLimit.bytes(body) <= BitbucketCloudCommentSink.BODY_LIMIT, "bytes " + ForgeBodyLimit.bytes(body));
         assertTrue(body.startsWith(FIRST + "\n"));
         assertTrue(body.contains("was cut to fit the forge's size limit"));
+    }
+
+    @Test
+    void theLimitStaysUnderBitbucketServersMeasuredOne() {
+        assertTrue(BitbucketCloudCommentSink.BODY_LIMIT < 32_768);
     }
 
     @Test

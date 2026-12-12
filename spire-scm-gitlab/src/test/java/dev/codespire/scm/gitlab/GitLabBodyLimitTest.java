@@ -50,9 +50,14 @@ class GitLabBodyLimitTest {
     void aSummaryOverTheLimitIsCutAndKeepsItsFirstLine() throws Exception {
         sink.postSummary(REPO, 42, FIRST + "\n\n" + "TEST line of a long summary\n".repeat(40_000));
         String body = sentBody();
-        assertTrue(ForgeBodyLimit.bytes(body) <= ForgeBodyLimit.GITLAB, "bytes " + ForgeBodyLimit.bytes(body));
+        assertTrue(ForgeBodyLimit.bytes(body) <= GitLabCommentSink.BODY_LIMIT, "bytes " + ForgeBodyLimit.bytes(body));
         assertTrue(body.startsWith(FIRST + "\n"));
         assertTrue(body.contains("was cut to fit the forge's size limit"));
+    }
+
+    @Test
+    void theLimitStaysUnderWhatGitLabDocuments() {
+        assertTrue(GitLabCommentSink.BODY_LIMIT < 1_000_000);
     }
 
     @Test

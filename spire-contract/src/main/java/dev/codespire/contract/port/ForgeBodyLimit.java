@@ -9,21 +9,12 @@ import java.util.regex.Pattern;
  * one (artyomsv/code-spire#529): a body over the limit is refused, and the whole post fails.
  *
  * <p>Limits are UTF-8 bytes. Bytes are never fewer than characters, so a byte limit holds whichever unit a forge
- * counts. GitHub refuses a body over 65,536 by every error report (no document names the unit); GitLab documents
- * 1,000,000 characters; Bitbucket Cloud documents none, and 32 KB is Bitbucket Server's measured limit, the nearest
- * known figure (docs/UNVERIFIED.md).
+ * counts. Each adapter names its own forge's limit and the source of that figure (docs/UNVERIFIED.md).
  *
- * <p>A clipped body keeps its whole first line (a GitHub review's run marker sits there, and the look-first matches
+ * <p>A clipped body keeps its whole first line (a native review's run marker sits there, and the look-first matches
  * on it), never leaves a code fence open over the note, and ends with a note that says how much was left out.
  */
 public final class ForgeBodyLimit {
-
-    /** GitHub: 65,536 by every error report, with room to spare. */
-    public static final int GITHUB = 65_000;
-    /** GitLab: 1,000,000 characters, documented. */
-    public static final int GITLAB = 999_000;
-    /** Bitbucket Cloud: none documented; Bitbucket Server's 32 KB. */
-    public static final int BITBUCKET_CLOUD = 32_000;
 
     /** How far back from the cut a line end is looked for, so a cut lands between lines where it can. */
     private static final int LINE_WINDOW = 2_000;

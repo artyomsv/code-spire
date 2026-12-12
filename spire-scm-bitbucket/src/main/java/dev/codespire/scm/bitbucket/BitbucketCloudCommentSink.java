@@ -265,8 +265,14 @@ public class BitbucketCloudCommentSink implements CommentSink, ThreadSource {
         }
     }
 
+    /**
+     * The most Bitbucket Cloud is sent in one comment, in UTF-8 bytes: it documents no limit, and 32 KB is Bitbucket
+     * Server's measured one, the nearest known figure (docs/UNVERIFIED.md).
+     */
+    static final int BODY_LIMIT = 32_000;
+
     /** A body as Bitbucket Cloud accepts it: clipped to its limit, logged when cut (artyomsv/code-spire#529). */
     private static String fit(RepoRef repo, long prId, String bodyMd) {
-        return ForgeBodyLimit.fit(bodyMd, ForgeBodyLimit.BITBUCKET_CLOUD, repo.full() + "#" + prId);
+        return ForgeBodyLimit.fit(bodyMd, BODY_LIMIT, repo.full() + "#" + prId);
     }
 }

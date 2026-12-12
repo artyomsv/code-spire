@@ -321,8 +321,11 @@ public class GitLabCommentSink implements CommentSink, ThreadSource {
         return value == null || value.isBlank() ? null : value;
     }
 
+    /** The most GitLab takes in one note, in UTF-8 bytes: its API documents 1,000,000 characters. */
+    static final int BODY_LIMIT = 999_000;
+
     /** A body as GitLab accepts it: clipped to its limit, logged when cut (artyomsv/code-spire#529). */
     private static String fit(RepoRef repo, long prId, String bodyMd) {
-        return ForgeBodyLimit.fit(bodyMd, ForgeBodyLimit.GITLAB, repo.full() + "#" + prId);
+        return ForgeBodyLimit.fit(bodyMd, BODY_LIMIT, repo.full() + "#" + prId);
     }
 }

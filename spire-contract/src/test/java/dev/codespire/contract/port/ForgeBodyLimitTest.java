@@ -43,7 +43,7 @@ class ForgeBodyLimitTest {
     void fitClipsAsClipDoesAndKeepsABodyThatFits() {
         String body = FIRST + "\n" + lines(500, "a line");
         assertEquals(ForgeBodyLimit.clip(body, 1_000), ForgeBodyLimit.fit(body, 1_000, "o/r#1"));
-        assertSame(body, ForgeBodyLimit.fit(body, ForgeBodyLimit.GITHUB, "o/r#1"));
+        assertSame(body, ForgeBodyLimit.fit(body, 65_000, "o/r#1"));
     }
 
     @Test
@@ -109,12 +109,5 @@ class ForgeBodyLimitTest {
         String clipped = ForgeBodyLimit.clip(body, 1_000);
         assertTrue(ForgeBodyLimit.bytes(clipped) <= 1_000);
         assertTrue(clipped.startsWith("xxx"));
-    }
-
-    @Test
-    void theForgeLimitsStayUnderWhatEachForgeRefuses() {
-        assertTrue(ForgeBodyLimit.GITHUB < 65_536);
-        assertTrue(ForgeBodyLimit.GITLAB < 1_000_000);
-        assertTrue(ForgeBodyLimit.BITBUCKET_CLOUD < 32_768);
     }
 }

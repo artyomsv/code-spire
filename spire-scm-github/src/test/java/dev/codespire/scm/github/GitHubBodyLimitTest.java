@@ -68,10 +68,15 @@ class GitHubBodyLimitTest {
 
         JsonNode review = sent(REVIEWS);
         for (String body : List.of(review.path("body").asText(), review.path("comments").get(0).path("body").asText())) {
-            assertTrue(ForgeBodyLimit.bytes(body) <= ForgeBodyLimit.GITHUB, "bytes " + ForgeBodyLimit.bytes(body));
+            assertTrue(ForgeBodyLimit.bytes(body) <= GitHubReviewApi.BODY_LIMIT, "bytes " + ForgeBodyLimit.bytes(body));
             assertTrue(body.startsWith(FIRST + "\n"), "the run marker line is kept");
             assertTrue(body.contains("was cut to fit the forge's size limit"));
         }
+    }
+
+    @Test
+    void theLimitStaysUnderWhatGitHubRefuses() {
+        assertTrue(GitHubReviewApi.BODY_LIMIT < 65_536);
     }
 
     @Test
@@ -80,7 +85,7 @@ class GitHubBodyLimitTest {
 
         sink.postSummary(REPO, 42, LONG);
         String body = sent(ISSUE_COMMENTS).path("body").asText();
-        assertTrue(ForgeBodyLimit.bytes(body) <= ForgeBodyLimit.GITHUB);
+        assertTrue(ForgeBodyLimit.bytes(body) <= GitHubReviewApi.BODY_LIMIT);
         assertTrue(body.startsWith(FIRST));
 
         server.resetRequests();

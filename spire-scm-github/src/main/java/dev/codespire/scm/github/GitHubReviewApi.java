@@ -190,9 +190,15 @@ final class GitHubReviewApi {
         client.putJson(reviewsPath(repo, prId) + "/" + reviewId, Map.of("body", fit(repo, prId, bodyMd)));
     }
 
+    /**
+     * The most GitHub takes in one body, in UTF-8 bytes: it refuses a body over 65,536 by every error report, and no
+     * document names the unit (docs/UNVERIFIED.md), so this keeps room to spare.
+     */
+    static final int BODY_LIMIT = 65_000;
+
     /** A body as GitHub accepts it: clipped to its limit, logged when cut (artyomsv/code-spire#529). */
     static String fit(RepoRef repo, long prId, String bodyMd) {
-        return ForgeBodyLimit.fit(bodyMd, ForgeBodyLimit.GITHUB, repo.full() + "#" + prId);
+        return ForgeBodyLimit.fit(bodyMd, BODY_LIMIT, repo.full() + "#" + prId);
     }
 
     /**
