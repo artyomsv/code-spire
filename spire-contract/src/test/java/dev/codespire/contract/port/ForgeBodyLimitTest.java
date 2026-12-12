@@ -106,6 +106,32 @@ class ForgeBodyLimitTest {
     }
 
     @Test
+    void aCrlfFenceIsTrackedAndALongRunIsCheap() {
+        assertEquals("```", ForgeBodyLimit.openFence("x\r\n```java\r\ncode\r\n").run());
+        assertNull(ForgeBodyLimit.openFence("x\r\n```\r\ncode\r\n```\r\n"));
+        String longRun = "~".repeat(200_000) + "\r";
+        long started = System.nanoTime();
+        ForgeBodyLimit.openFence("x\n" + longRun + "\n");
+        assertTrue(System.nanoTime() - started < 2_000_000_000L, "a long run is scanned once");
+    }
+
+    @Test
+    void aLineCutInTheMiddleKeepsAngleBracketsLiteral() {
+        String body = FIRST + "\n" + "`<b>` and more ".repeat(5_000); // one long line: a code span may lose its close
+        String clipped = ForgeBodyLimit.clip(body, 10_000);
+        String prefix = clipped.substring(0, clipped.indexOf("\n\n> **Note:**"));
+        assertTrue(prefix.startsWith(FIRST + "\n"), "the run marker line is untouched");
+        assertFalse(prefix.substring(FIRST.length()).contains("<"), "no raw < after the first line");
+        assertTrue(ForgeBodyLimit.bytes(clipped) <= 10_000);
+    }
+
+    @Test
+    void theNoteAloneIsCutToTheLimitToo() {
+        assertTrue(ForgeBodyLimit.bytes(ForgeBodyLimit.clip("x".repeat(100), 64)) <= 64);
+        assertEquals("", ForgeBodyLimit.clip("x".repeat(100), 0));
+    }
+
+    @Test
     void aFirstLineLongerThanTheRoomIsCutToo() {
         String body = "x".repeat(10_000) + "\nrest";
         String clipped = ForgeBodyLimit.clip(body, 1_000);

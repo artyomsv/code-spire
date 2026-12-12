@@ -490,8 +490,9 @@ Design: docs/superpowers/specs/2026-11-26-review-input-limit-design.md.
 - **Comment bodies are cut to the forge's limit, and the cache is sealed** (artyomsv/code-spire#529, 2026-12-12).
   Every body each adapter sends is cut to the forge's limit in UTF-8 bytes (`ForgeBodyLimit`): GitHub 65,000 (65,536
   by every error report; no document names the unit), GitLab 999,000 (documented 1,000,000 characters), Bitbucket Cloud
-  32,000 (none documented; Bitbucket Server's 32 KB). The model's own summary is cut to 20,000 bytes first, so the
-  finding lists after it stay. Unit and WireMock tests prove the cut, the first line kept, the fence handling and the
+  32,000 (none documented; Bitbucket Server's 32 KB). The model's own summary is cut to 20,000 bytes (counted as escaped) where the
+  answer is parsed (`SummaryCap`), before any note is added, which leaves room for the finding lists after it; a
+  forge's limit can still cut a body whose lists alone are over it. Unit and WireMock tests prove the cut, the first line kept, the fence handling and the
   three adapters. Not proven: any live clip on any forge; whether GitHub counts characters or bytes; Bitbucket Cloud's
   real limit. Factory pull request bodies (`GitHubPullRequestSink`) and tracker comments (specification and plan
   drafts) are not cut. The sealed cache is proven by unit and test-database tests (the payload keys, a plain row from

@@ -3582,10 +3582,15 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   likely. `ForgeBodyLimit` (`spire-contract`) cuts a body to a limit in UTF-8 bytes, keeps its first line (the
   run marker `findReview` matches), drops a code fence opened after line 1 or closes one opened on it, and ends with a
   note naming the bytes left out; each adapter calls it on every body it sends (GitHub 65,000, GitLab 999,000,
-  Bitbucket Cloud 32,000) and logs a warning when it cuts. The model's own summary is cut to 20,000 bytes first. The
+  Bitbucket Cloud 32,000) and logs a warning when it cuts. The model's own summary is cut to 20,000 bytes, counted as escaped, where the answer is parsed (`SummaryCap`), before a
+  later step adds the not-posted and declined notes; that leaves room for the finding lists, and a forge's limit can
+  still cut a body whose lists alone are over it. A line the cut splits has its `<` written as `&lt;`, since the cut may
+  drop the backtick that kept it in code. The
   review worker's `comment_idempotency` kept the stored review result, the reconcile outcome, the harness numbering and
   outcome and the declined findings in plain text; the store now seals those rows with the worker's Tink keyset
-  (`SealedPayloads`, chosen by key, never by content), reads a plain row from before as it is, and a sealed row that
-  will not open fails without a retry rather than paying for the call again. `SealedPayloadBackfill` seals the plain
+  (`SealedPayloads`, chosen by their whole key, never by a prefix or the content, so an inline slot on a file named
+  `LLM@…` stays a ref), reads a plain row from before as it is, and a sealed row that
+  will not open fails its own read without a retry rather than paying for the call again (`payload`); the list of a
+  commit's refs leaves it out, so one bad row never stops a post. `SealedPayloadBackfill` seals the plain
   rows every 6 hours, only those a day old. Upgrading: no migration. Roll every review worker together: a worker older
   than this one cannot open a sealed row, so a rollback fails the redelivery of a round sealed after the upgrade.

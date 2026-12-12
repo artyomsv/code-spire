@@ -3,7 +3,7 @@ package dev.codespire.worker.pipeline;
 import dev.codespire.encryption.EncryptionService;
 import org.jboss.logging.Logger;
 
-import java.util.List;
+import java.util.regex.Pattern;
 
 /**
  * The idempotency rows whose value is a review payload, not a forge ref, and their sealing (artyomsv/code-spire#529):
@@ -21,16 +21,16 @@ final class SealedPayloads {
     /** What the first workers stored under {@code LLM} before the result itself was kept; ReviewWorker skips it. */
     static final String LEGACY_MARKER = "generated";
 
-    /** The exact keys of payload rows. */
-    static final List<String> KEYS = List.of(ReviewWorker.LLM_KEY, ReconcileCall.RECONCILE_KEY);
-    /** The key prefixes of payload rows; their SQL form is {@link #SQL_KEYS}. */
-    static final List<String> PREFIXES = List.of(ReviewWorker.LLM_AFTER_PREFIX,
-            HarnessReviewWorker.CLAIM_PREFIX + "prepare#", HarnessReviewWorker.CLAIM_PREFIX + "finish#",
-            HarnessReviewWorker.CLAIM_PREFIX + "declined#");
-    /** The same set in SQL, for the backfill; {@code SealedPayloadsTest} holds it equal to the lists above. */
-    static final String SQL_KEYS = "(anchor_key IN ('LLM', 'LLM:reconcile') OR anchor_key LIKE 'LLM@%' "
-            + "OR anchor_key LIKE 'harness:prepare#%' OR anchor_key LIKE 'harness:finish#%' "
-            + "OR anchor_key LIKE 'harness:declined#%')";
+    /**
+     * The whole key of every payload row: {@code LLM}, {@code LLM:reconcile}, {@code LLM@<prior head>} and the harness
+     * {@code prepare}, {@code finish} and {@code declined} slots of a round. Whole keys, not prefixes: an inline slot is
+     * {@code path:line:side}, and a file named {@code LLM@notes.md} must stay a ref (review of PR
+     * artyomsv/code-spire#542). One pattern serves Java and Postgres ({@link #SQL_KEYS}), so the two never drift.
+     */
+    static final String KEY_REGEX = "^(LLM|LLM:reconcile|LLM@[0-9a-f]{7,64}|harness:(prepare|finish|declined)#[0-9]+)$";
+    private static final Pattern KEY = Pattern.compile(KEY_REGEX);
+    /** The same set in SQL, for the backfill. */
+    static final String SQL_KEYS = "anchor_key ~ '" + KEY_REGEX + "'";
 
     private final EncryptionService encryption;
 
@@ -40,7 +40,7 @@ final class SealedPayloads {
 
     /** Whether the row under {@code anchorKey} holds a review payload. */
     static boolean isPayload(String anchorKey) {
-        return anchorKey != null && (KEYS.contains(anchorKey) || PREFIXES.stream().anyMatch(anchorKey::startsWith));
+        return anchorKey != null && KEY.matcher(anchorKey).matches();
     }
 
     /** Whether a stored value is plain, as every payload row was before sealing (review of PR artyomsv/code-spire#542). */
@@ -73,6 +73,15 @@ final class SealedPayloads {
             throw new IllegalStateException("The stored payload " + slot.anchorKey() + " of " + slot.reviewId()
                     + " on " + slot.commit() + " could not be opened: check that spire.encryption.keyset is the one "
                     + "that wrote it, or Re-run the review to start the round again");
+        }
+    }
+
+    /** {@link #opened}, or null when a sealed payload cannot be opened (already logged there). */
+    String openedOrNull(CommentIdempotencyStore.Slot slot, String stored) {
+        try {
+            return opened(slot, stored);
+        } catch (IllegalStateException unopenable) { // a reader of this payload reads it through payload(), which fails
+            return null;
         }
     }
 

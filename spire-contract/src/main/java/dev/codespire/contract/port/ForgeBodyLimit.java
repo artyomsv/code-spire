@@ -21,8 +21,11 @@ public final class ForgeBodyLimit {
     /** Bytes kept free beside the note, and how many times a cut is shrunk before only the note is sent. */
     private static final int SLACK = 16;
     private static final int ATTEMPTS = 8;
-    /** A fence opener or closer (CommonMark): up to three spaces, then three or more backticks or tildes. */
-    private static final Pattern FENCE = Pattern.compile("^ {0,3}(`{3,}|~{3,})(.*)$");
+    /**
+     * A fence opener or closer (CommonMark): up to three spaces, then three or more backticks or tildes. Possessive, so
+     * a line that does not match is never rescanned at every shorter run (review of PR artyomsv/code-spire#542).
+     */
+    private static final Pattern FENCE = Pattern.compile("^ {0,3}(`{3,}+|~{3,}+)(.*+)$");
 
     private static final System.Logger LOG = System.getLogger(ForgeBodyLimit.class.getName());
 
@@ -67,14 +70,30 @@ public final class ForgeBodyLimit {
         int room = limitBytes - note(lead, total).length() - SLACK;
         for (int attempt = 0; attempt < ATTEMPTS && room > 0; attempt++) {
             Kept kept = closed(body, kept(body, room));
-            String out = kept.prefix() + kept.closer() + note(lead, total - bytes(kept.prefix()));
+            String out = literalTail(body, kept.prefix()) + kept.closer() + note(lead, total - bytes(kept.prefix()));
             int over = bytes(out) - limitBytes;
             if (over <= 0) {
                 return out;
             }
             room -= over + SLACK;
         }
-        return note(lead, total).strip();
+        String alone = note(lead, total).strip(); // nothing of the body fits: the note, as much of it as fits
+        return alone.substring(0, prefixWithin(alone, Math.max(0, limitBytes)));
+    }
+
+    /**
+     * {@code prefix} with every {@code <} of a line cut in the middle written as {@code &lt;}: the cut may drop the
+     * backtick that closed a code span, and text a span kept literal would then be read as HTML (review of PR
+     * artyomsv/code-spire#542). The first line is never touched: its run marker is an HTML comment.
+     */
+    private static String literalTail(String body, String prefix) {
+        boolean midLine = prefix.length() < body.length() && body.charAt(prefix.length()) != '\n'
+                && body.charAt(prefix.length()) != '\r';
+        int lineStart = prefix.lastIndexOf('\n') + 1;
+        if (!midLine || lineStart == 0) {
+            return prefix;
+        }
+        return prefix.substring(0, lineStart) + prefix.substring(lineStart).replace("<", "&lt;");
     }
 
     /** The UTF-8 length of {@code text}. */
@@ -150,7 +169,8 @@ public final class ForgeBodyLimit {
 
     /** The fence open after {@code line}: an opener opens one, its matching closer ends it, anything else keeps it. */
     private static OpenFence afterLine(OpenFence open, String line, int lineStart) {
-        Matcher fence = FENCE.matcher(line);
+        // A CRLF body leaves the CR on the line; CommonMark reads it as the line's end.
+        Matcher fence = FENCE.matcher(line.endsWith("\r") ? line.substring(0, line.length() - 1) : line);
         if (!fence.matches()) {
             return open;
         }

@@ -74,7 +74,7 @@ class VerifyWorkerTest {
         worker.encryption = new dev.codespire.encryption.EncryptionService(
                 dev.codespire.encryption.EncryptionService.generateKeysetBase64());
         worker.promptLog = new PromptLog();
-        worker.idempotency = new ReviewWorkerTest.InMemoryIdempotency();
+        worker.idempotency = new InMemoryIdempotency();
         worker.results = new ResultsEmitter() {
             @Override
             public void emit(IntegrationEvent event) {
@@ -289,7 +289,7 @@ class VerifyWorkerTest {
     /** The stored answer is encrypted at rest: findings may quote source (mole's finding on the replay payload). */
     @Test
     void theStoredAnswerIsEncrypted() {
-        ReviewWorkerTest.InMemoryIdempotency store = new ReviewWorkerTest.InMemoryIdempotency();
+        InMemoryIdempotency store = new InMemoryIdempotency();
         worker.idempotency = store;
 
         worker.verify(command(finding(Severity.MAJOR, "TEST-secret-quote")));

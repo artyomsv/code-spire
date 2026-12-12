@@ -144,18 +144,18 @@ public class GitLabCommentSink implements CommentSink, ThreadSource {
     }
 
     @Override
-    public CommentRef replyInThread(RepoRef repo, long prId, ThreadRef thread, String bodyMd) {
+    public CommentRef replyInThread(RepoRef repo, long prId, ThreadRef thread, String reply) {
+        String bodyMd = GitLabBodyLimit.fit(repo, prId, reply); // once: the fallback below posts the same body
         String discussionPath = GitLabDiffSource.mrPath(repo, prId) + "/discussions/" + thread.value() + "/notes";
         try {
-            JsonNode created = client.postJson(discussionPath, Map.of("body", GitLabBodyLimit.fit(repo, prId, bodyMd)));
+            JsonNode created = client.postJson(discussionPath, Map.of("body", bodyMd));
             return new CommentRef(requireId(created.path("id"), discussionPath), thread, CommentKind.REPLY);
         } catch (GitLabApiException notADiscussion) {
             if (!notADiscussion.isNotFound()) {
                 throw notADiscussion;
             }
-            // The ref is a plain note id (a summary conversation), not a discussion_id — reply is a new MR note.
-            String notesPath = GitLabDiffSource.mrPath(repo, prId) + "/notes";
-            JsonNode created = client.postJson(notesPath, Map.of("body", GitLabBodyLimit.fit(repo, prId, bodyMd)));
+            String notesPath = GitLabDiffSource.mrPath(repo, prId) + "/notes"; // a plain note id: a new MR note
+            JsonNode created = client.postJson(notesPath, Map.of("body", bodyMd));
             return new CommentRef(requireId(created.path("id"), notesPath), thread, CommentKind.REPLY);
         }
     }

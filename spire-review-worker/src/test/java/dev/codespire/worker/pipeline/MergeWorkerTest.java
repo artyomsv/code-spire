@@ -42,14 +42,14 @@ class MergeWorkerTest {
     private static final String COMMIT = "0123456789abcdef0123456789abcdef01234567";
 
     private MergeWorker worker;
-    private ReviewWorkerTest.InMemoryIdempotency idempotency;
+    private InMemoryIdempotency idempotency;
     private EncryptionService encryption;
     private ObjectMapper mapper;
     private List<IntegrationEvent> emitted;
 
     @BeforeEach
     void setUp() {
-        idempotency = new ReviewWorkerTest.InMemoryIdempotency();
+        idempotency = new InMemoryIdempotency();
         encryption = new EncryptionService(EncryptionService.generateKeysetBase64());
         mapper = new ObjectMapper();
         emitted = new ArrayList<>();

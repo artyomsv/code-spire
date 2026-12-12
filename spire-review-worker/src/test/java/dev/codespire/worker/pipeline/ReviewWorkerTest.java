@@ -1658,39 +1658,6 @@ class ReviewWorkerTest {
         }
     }
 
-    /** In-memory mirror of the store's claim semantics. */
-    static class InMemoryIdempotency extends CommentIdempotencyStore {
-
-        /** Key {@code review|commit|anchor} to the recorded ref, or null; the agent lane's claims are InMemoryAgentClaims'. */
-        final Map<String, String> slots = new HashMap<>();
-
-        @Override
-        public Claim claim(String reviewId, String commit, String anchorKey) {
-            String key = reviewId + "|" + commit + "|" + anchorKey;
-            if (slots.containsKey(key) && slots.get(key) != null) {
-                return new Claim.AlreadyPosted(slots.get(key));
-            }
-            slots.put(key, null);
-            return new Claim.Post();
-        }
-
-        @Override
-        public void markPosted(String reviewId, String commit, String anchorKey, String postedRef) {
-            slots.put(reviewId + "|" + commit + "|" + anchorKey, postedRef);
-        }
-
-        @Override
-        public Map<String, String> postedFor(String reviewId, String commit) {
-            Map<String, String> posted = new HashMap<>();
-            slots.forEach((k, v) -> {
-                if (v != null && k.startsWith(reviewId + "|" + commit + "|")) {
-                    posted.put(k.substring((reviewId + "|" + commit + "|").length()), v);
-                }
-            });
-            return posted;
-        }
-    }
-
     /**
      * Records what the worker offers the prompt log. Overrides {@code record} rather than enabling
      * the flag, so the assertion is about the seam being fed the right object — whether the line then

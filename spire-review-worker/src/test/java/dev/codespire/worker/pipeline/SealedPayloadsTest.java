@@ -31,17 +31,24 @@ class SealedPayloadsTest {
             assertTrue(SealedPayloads.isPayload(key), key);
         }
         for (String key : new String[] {"SUMMARY", "REVIEW", "LLM:agent:security#1", "LLM:combined#1",
-                "harness:rules#2", "harness:agents#2", "src/A.java:7:NEW", "LABEL"}) {
+                "harness:rules#2", "harness:agents#2", "src/A.java:7:NEW", "LABEL", "LLM@notes.md:12:NEW",
+                "harness:prepare#1:3:NEW", "LLM:12:NEW"}) {
             assertFalse(SealedPayloads.isPayload(key), key);
         }
         assertFalse(SealedPayloads.isPayload(null));
     }
 
     @Test
-    void theSqlFormNamesTheSameKeys() {
-        SealedPayloads.KEYS.forEach(key -> assertTrue(SealedPayloads.SQL_KEYS.contains("'" + key + "'"), key));
-        SealedPayloads.PREFIXES.forEach(prefix ->
-                assertTrue(SealedPayloads.SQL_KEYS.contains("LIKE '" + prefix + "%'"), prefix));
+    void theSqlFormUsesTheSamePattern() {
+        assertEquals("anchor_key ~ '" + SealedPayloads.KEY_REGEX + "'", SealedPayloads.SQL_KEYS);
+        assertFalse(SealedPayloads.KEY_REGEX.contains("'"), "the pattern quotes safely in SQL");
+    }
+
+    @Test
+    void aPayloadThatCannotBeOpenedIsNullForAListAndAnErrorForItsReader() {
+        String stored = sealing.sealed(slot("LLM"), JSON);
+        assertNull(sealing.openedOrNull(slot("LLM:reconcile"), stored));
+        assertThrows(IllegalStateException.class, () -> sealing.opened(slot("LLM:reconcile"), stored));
     }
 
     @Test

@@ -14,6 +14,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -102,6 +103,19 @@ class SealedPayloadStoreTest {
         assertEquals(JSON, raw(reviewId, "LLM:reconcile"));
         assertEquals("[TEST rule note]", raw(reviewId, "harness:rules#1"));
         assertEquals("c-1", raw(reviewId, "SUMMARY"));
+    }
+
+    @Test
+    void anUnreadablePayloadDoesNotStopTheRefsAndFailsItsOwnRead() throws SQLException {
+        String reviewId = reviewId();
+        plainRow(reviewId, "LLM", "AWpPTESTnotaciphertext", 1);
+        plainRow(reviewId, "SUMMARY", "c-7", 1);
+        plainRow(reviewId, "LLM@notes.md:12:NEW", "c-8", 1); // an inline ref on a file named like a payload key
+
+        assertEquals("c-7", store.postedFor(reviewId, "abc").get("SUMMARY"));
+        assertEquals("c-8", store.postedFor(reviewId, "abc").get("LLM@notes.md:12:NEW"));
+        assertFalse(store.postedFor(reviewId, "abc").containsKey("LLM"));
+        assertThrows(IllegalStateException.class, () -> store.payload(reviewId, "abc", "LLM"));
     }
 
     @Test

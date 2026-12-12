@@ -151,24 +151,24 @@ public class GitHubCommentSink implements CommentSink, ThreadSource {
      * next top-level issue comment.
      */
     @Override
-    public CommentRef replyInThread(RepoRef repo, long prId, ThreadRef thread, String bodyMd) {
+    public CommentRef replyInThread(RepoRef repo, long prId, ThreadRef thread, String reply) {
+        String bodyMd = GitHubReviewApi.fit(repo, prId, reply); // once: the fallback below posts the same body
         if (isReviewRef(thread)) {
-            // A review has no reply thread on GitHub: the reply is the next top-level PR comment, which
-            // is what the 404 fallback below does for a plain root — taken directly, without the failing call.
+            // A review has no reply thread: post the next top-level PR comment, as the 404 fallback below does.
             String issuePath = issueCommentsPath(repo, prId);
-            JsonNode created = client.postJson(issuePath, Map.of("body", GitHubReviewApi.fit(repo, prId, bodyMd)));
+            JsonNode created = client.postJson(issuePath, Map.of("body", bodyMd));
             return new CommentRef(requireCommentId(created, issuePath), thread, CommentKind.REPLY);
         }
         String path = reviewCommentsPath(repo, prId) + "/" + thread.value() + "/replies";
         try {
-            JsonNode created = client.postJson(path, Map.of("body", GitHubReviewApi.fit(repo, prId, bodyMd)));
+            JsonNode created = client.postJson(path, Map.of("body", bodyMd));
             return new CommentRef(requireCommentId(created, path), thread, CommentKind.REPLY);
         } catch (GitHubApiException notAReviewComment) {
             if (!notAReviewComment.isNotFound()) {
                 throw notAReviewComment;
             }
             String issuePath = issueCommentsPath(repo, prId);
-            JsonNode created = client.postJson(issuePath, Map.of("body", GitHubReviewApi.fit(repo, prId, bodyMd)));
+            JsonNode created = client.postJson(issuePath, Map.of("body", bodyMd));
             return new CommentRef(requireCommentId(created, issuePath), thread, CommentKind.REPLY);
         }
     }

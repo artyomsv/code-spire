@@ -219,19 +219,10 @@ public class CommentIdempotencyStore {
                     return new Claim.Post(); // inserted, or reclaimed a crashed claim
                 }
             }
-            try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT posted_ref FROM comment_idempotency WHERE review_id = ? AND commit = ? AND anchor_key = ?")) {
-                ps.setString(1, reviewId);
-                ps.setString(2, commit);
-                ps.setString(3, anchorKey);
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (rs.next() && rs.getString(1) != null) {
-                        return new Claim.AlreadyPosted(
-                                sealing().opened(new Slot(reviewId, commit, anchorKey), rs.getString(1)));
-                    }
-                }
-            }
-            return new Claim.Post(); // raced row vanished/NULL — post
+            Slot slot = new Slot(reviewId, commit, anchorKey);
+            String stored = storedRef(c, slot);
+            // NULL: the raced row vanished or was never posted — post
+            return stored == null ? new Claim.Post() : new Claim.AlreadyPosted(sealing().opened(slot, stored));
         } catch (SQLException e) {
             throw new IllegalStateException("comment_idempotency claim failed", e);
         }
@@ -254,8 +245,31 @@ public class CommentIdempotencyStore {
         }
     }
 
-    /** anchorKey -> what that slot recorded, for every completed slot of this run (redelivery
-     *  reconstruction). */
+    /**
+     * The review payload one slot holds, opened; null when it holds none. A sealed payload that cannot be opened throws:
+     * read a payload through here, never through {@link #postedFor} (review of PR artyomsv/code-spire#542).
+     */
+    public String payload(String reviewId, String commit, String anchorKey) {
+        Slot slot = new Slot(reviewId, commit, anchorKey);
+        try (Connection c = dataSource.getConnection()) {
+            return sealing().opened(slot, storedRef(c, slot));
+        } catch (SQLException e) {
+            throw new IllegalStateException("comment_idempotency payload read failed", e);
+        }
+    }
+
+    private static String storedRef(Connection c, Slot slot) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT posted_ref FROM comment_idempotency WHERE review_id = ? AND commit = ? AND anchor_key = ?")) {
+            bind(ps, slot);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
+    }
+
+    /** anchorKey -> what that slot recorded, for every completed slot of this run (redelivery reconstruction). A
+     *  payload that cannot be opened is left out and logged, so one bad row never stops the refs being read. */
     public Map<String, String> postedFor(String reviewId, String commit) {
         String sql = """
                 SELECT anchor_key, posted_ref FROM comment_idempotency
@@ -267,8 +281,10 @@ public class CommentIdempotencyStore {
             Map<String, String> posted = new LinkedHashMap<>();
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    String anchorKey = rs.getString(1);
-                    posted.put(anchorKey, sealing().opened(new Slot(reviewId, commit, anchorKey), rs.getString(2)));
+                    String opened = sealing().openedOrNull(new Slot(reviewId, commit, rs.getString(1)), rs.getString(2));
+                    if (opened != null) {
+                        posted.put(rs.getString(1), opened);
+                    }
                 }
             }
             return posted;
