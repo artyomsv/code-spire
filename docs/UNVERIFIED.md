@@ -495,8 +495,12 @@ Design: docs/superpowers/specs/2026-11-26-review-input-limit-design.md.
   three adapters. Not proven: any live clip on any forge; whether GitHub counts characters or bytes; Bitbucket Cloud's
   real limit. Factory pull request bodies (`GitHubPullRequestSink`) and tracker comments (specification and plan
   drafts) are not cut. The sealed cache is proven by unit and test-database tests (the payload keys, a plain row from
-  before reading as it is, the backfill sealing only day-old payload rows). Not proven: the backfill on a real table;
-  a worker older than this one cannot open a sealed row, so a rollback fails such a round's redelivery.
+  before reading as it is, the backfill sealing only day-old payload rows), and live on the local dev stack
+  (2026-12-12): two minutes after the worker started, the sweep sealed the 221 day-old plain payload rows of earlier
+  reviews and left the 2 newer ones and the 2 `generated` markers of the first workers as they were; a push to
+  artyomsv/spire-test#119 then posted its review (Request changes, run marker line intact) with its reconcile, result
+  and verify rows sealed and its refs and label in the clear. Not proven: a backfill on a production table; a worker
+  older than this one cannot open a sealed row, so a rollback fails such a round's redelivery.
 - **The prompt preview does not size the diff.** Settings → Prompts' preview (`PromptSampleRenderer`) still clips at
   the palette's fixed budget, so it shows a clip a real review on a large window no longer makes.
 - **Live proof (2026-11-26, dev stack, `spire-test`):** #112, setting empty: the whole diff was sent, no "Partial
