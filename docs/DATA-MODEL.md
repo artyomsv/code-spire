@@ -232,6 +232,15 @@ and by a reset, never by a header refresh. `round_limit_head` is the head the la
 reset (the `REVIEW_ROUND_LIMIT` attention row); a reset clears both. The round limit itself is the app setting
 `review.round-limit` (0 or 2 to 20; no row, an invalid row or a failed read is 8).
 
+V139 (automatic restart) adds `review_restart`, one row per review: the restart of its last failed round that may start
+again. `head_commit` and `round` name the failure, `number` is this restart's place in its series, `series_since` is when
+the series' first failure was recorded, and `due_at` is when the sweep claims it (a lease of 5 minutes once claimed).
+`state` is `scheduled`, `starting`, `started` or `ended`, the last with an `end_reason` (`maximum`, `window`,
+`switched_off`, `cancelled`, `moved_on`). `starts_waiting` is the start mode, fixed before the aggregate accepts the
+round. A row is replaced only by a later round's, and a person's Re-run deletes it. The settings are one app setting,
+`review.automatic-restart`, a JSON object of five values: no row is the defaults, and a damaged row or a failed read
+starts nothing.
+
 ## Separate review agents (orchestrator V130, review agents increment 2b)
 
 V130 adds two columns to `repository`: `review_depth` (text, not null, default `ECONOMY`; `ECONOMY`, `STANDARD` or

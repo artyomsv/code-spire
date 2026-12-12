@@ -8,7 +8,6 @@ import dev.codespire.contract.lifecycle.ReviewLifecycle;
 import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.orchestrator.TestRepositoryProjection;
-import dev.codespire.orchestrator.factory.FixTargets;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.pipeline.CommandsEmitter;
 import dev.codespire.orchestrator.provider.WorkerCredentials;
@@ -44,6 +43,7 @@ abstract class ChecksWaitFixture extends ChecksWaitFakes {
 
     {
         waits.currentRound = () -> this.state.round();
+        rechecks.values = () -> restartValues;
     }
     /** The aggregate: its head, status and round, folded by the real decider. */
     ReviewState state = reviewing(HEAD, 1);
@@ -54,8 +54,6 @@ abstract class ChecksWaitFixture extends ChecksWaitFakes {
     ChecksVerdict verdict = ChecksVerdict.PENDING;
     /** The repository's "Verdict labels" (V120), which a red skip reads. */
     boolean verdictLabels;
-    /** The pull request's state on the review row, which a revival reads. */
-    String prState = "OPEN";
     /** Whether the review has a usable reviewer account, which a revival packs its credential from. */
     boolean hasReviewerAccount = true;
     /** Runs once inside the next read, before it answers. */
@@ -124,6 +122,7 @@ abstract class ChecksWaitFixture extends ChecksWaitFakes {
         };
         resolver.revival = revival();
         resolver.rechecks = rechecks;
+        resolver.settings = restartSettings();
         return resolver;
     }
 
@@ -137,14 +136,6 @@ abstract class ChecksWaitFixture extends ChecksWaitFakes {
             @Override
             public Optional<String> packForReview(String reviewId) {
                 return hasReviewerAccount ? Optional.of("TEST-packed-at-revival") : Optional.empty();
-            }
-        };
-        // The real one opens a database; a revival reads only the pull request's state.
-        revival.targets = new FixTargets() {
-            @Override
-            public Optional<PushTarget> forReview(String reviewId) {
-                return Optional.of(new PushTarget("github", REPO.workspace(), REPO.slug(), 7L, "TEST-feature",
-                        "TEST-main", HEAD, prState, true));
             }
         };
         revival.rechecks = rechecks;

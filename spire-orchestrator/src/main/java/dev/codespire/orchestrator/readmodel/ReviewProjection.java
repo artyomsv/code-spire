@@ -20,6 +20,8 @@ import dev.codespire.orchestrator.llm.ChargeSubject;
 import dev.codespire.orchestrator.llm.ChargeLine;
 import dev.codespire.orchestrator.llm.catalog.LlmModelCatalog;
 import dev.codespire.orchestrator.repository.BlockApprovalAt;
+import dev.codespire.orchestrator.review.restart.ReviewRestartStore;
+import dev.codespire.orchestrator.settings.AutomaticRestartSettings;
 import dev.codespire.orchestrator.ws.ReviewChangeNotices;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -52,7 +54,6 @@ import java.util.function.Function;
 public class ReviewProjection {
 
     private static final Logger LOG = Logger.getLogger(ReviewProjection.class);
-    private static final List<String> STEPS = List.of("Received", "Diff", "Context", "Review", "Comments", "Done");
     /** {@link ReviewDetail.FindingView#origin()} for a finding a human filed with {@code /finding};
      *  null is a finding the review produced, and is what every row stored before the field existed
      *  reads back as. Named once because it is now a value three methods agree on, one of which
@@ -87,6 +88,13 @@ public class ReviewProjection {
     /** The vendor badge of a review's model: manual models first, then the public catalog. */
     @Inject
     LlmModelCatalog catalog;
+
+    /** A failed review's automatic restart, on its page. */
+    @Inject
+    ReviewRestartStore restarts;
+
+    @Inject
+    AutomaticRestartSettings restartSettings;
 
     public Optional<java.util.UUID> repositoryIdOf(String reviewId) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
@@ -2444,11 +2452,12 @@ public class ReviewProjection {
         return new ReviewDetail(r.id, r.workspace, r.slug, r.slug, r.pr, r.title, r.author, r.authorId,
                 r.branch, r.base, r.sha, r.htmlUrl, r.providerType, r.status, r.answering, r.stage, r.findings,
                 blockerCount(r), openCounts.open(), openCounts.openBlockers(), r.updatedAt, r.attempt,
-                computeStages(r.status, r.stage),
+                PipelineStages.of(r.status, r.stage),
                 List.of("", "", "", "", "", ""), parts.findings(), parts.reconciliation(),
                 parts.charges().lines(), parts.charges().unpricedCalls(), r.note, decryptError(r.errorDetail, r.id),
                 parts.events(), r.prState, r.archivedAt, r.degraded, verdictSlug(r.postedVerdict), reviewUrl(r),
-                openCounts.atOrAbove(parts.level()), parts.level().name());
+                openCounts.atOrAbove(parts.level()), parts.level().name(),
+                restarts.viewOf(r.id, restartSettings.orDefault().maximum()).orElse(null));
     }
 
     /** Decrypt the stored error detail (AAD = reviewId); tolerate a legacy plaintext value. */
@@ -2505,46 +2514,6 @@ public class ReviewProjection {
     }
 
     // ---- derivations -------------------------------------------------------
-
-    static List<String> computeStages(String status, int stage) {
-        String[] s = new String[STEPS.size()];
-        for (int i = 0; i < s.length; i++) {
-            s[i] = "pending";
-        }
-        switch (status) {
-            case "completed" -> java.util.Arrays.fill(s, "done");
-            case "observed" -> s[0] = "done";
-            case "failed" -> {
-                int f = Math.min(Math.max(stage, 0), s.length - 1);
-                for (int i = 0; i < f; i++) {
-                    s[i] = "done";
-                }
-                s[f] = "failed";
-            }
-            // "refused" belongs with these and NOT with "failed": the steps that ran really did run
-            // (a pre-spend refusal has already fetched its diff and assembled its context), and no step
-            // failed, because nothing failed. Falling through to default drew all six grey, telling the
-            // operator neither had happened -- the same "a refusal is not a failure" split ADR-025 makes
-            // for the status itself.
-            case "cancelled", "superseded", "refused" -> {
-                int done = Math.min(Math.max(stage, 0), s.length);
-                for (int i = 0; i < done; i++) {
-                    s[i] = "done";
-                }
-            }
-            case "reviewing" -> {
-                int active = Math.min(Math.max(stage, 0), s.length);
-                for (int i = 0; i < active; i++) {
-                    s[i] = "done";
-                }
-                if (active < s.length) {
-                    s[active] = "active";
-                }
-            }
-            default -> { /* all pending */ }
-        }
-        return List.of(s);
-    }
 
     /**
      * A friendly elapsed-since-start delta. Sub-10s keeps one decimal ("+8.0s"); beyond that it

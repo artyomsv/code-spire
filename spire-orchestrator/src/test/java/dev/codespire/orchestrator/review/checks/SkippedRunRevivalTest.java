@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.review.checks;
 import dev.codespire.contract.command.ActionCommand;
 import dev.codespire.contract.command.RecordCommand;
 import dev.codespire.orchestrator.repository.StartReview;
+import dev.codespire.orchestrator.settings.AutomaticRestart;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -108,7 +109,7 @@ class SkippedRunRevivalTest extends SkippedRunFixture {
     @Test
     void theSweepStopsReadingASkippedHeadAfterItsWindow() {
         skipped();
-        waits.age(REVIEW_ID, ChecksWaitDecision.RECHECK_WINDOW.plus(Duration.ofMinutes(1)));
+        waits.age(REVIEW_ID, AutomaticRestart.DEFAULT.window().plus(Duration.ofMinutes(1)));
         verdict = green();
         int readsBefore = reads.size();
         sweep().sweep();

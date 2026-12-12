@@ -11,6 +11,7 @@ import dev.codespire.contract.review.ReviewVerdict;
 import dev.codespire.contract.review.Severity;
 import dev.codespire.orchestrator.provider.WorkerCredentials;
 import dev.codespire.orchestrator.repository.AgentFailurePolicy;
+import dev.codespire.orchestrator.review.restart.FailureOutlook;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -43,8 +44,9 @@ class ResultSagaFindingsMergedTest extends AgentResultsFixture {
         saga = new ResultSaga() {
             // Recorded rather than run: its terminal path is ResultSagaRetryTest's subject.
             @Override
-            void onReviewFailed(ReviewFailed e) {
+            void onReviewFailed(ReviewFailed e, FailureOutlook outlook) {
                 failures.add(e);
+                outlooks.add(outlook);
             }
         };
         saga.findings = HarnessSagaFakes.SILENT_FINDINGS;

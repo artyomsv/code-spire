@@ -66,6 +66,10 @@ public class ReviewRerunService {
     @Inject
     dev.codespire.orchestrator.readmodel.ReviewRoundState roundState;
 
+    /** A Re-run ends the review's automatic restarts: a later failure counts from the start. */
+    @Inject
+    dev.codespire.orchestrator.review.restart.ReviewRestarts restarts;
+
     /**
      * @return true if the run was (re)started; false if the aggregate declined it (should not happen
      *         with force=true).
@@ -156,6 +160,7 @@ public class ReviewRerunService {
         if (RecordCommand.RequestReview.resetsRounds(request.trigger())) {
             roundState.resetRounds(reviewId, null);
         }
+        restarts.forget(reviewId);
         Optional<ReviewStartGate.AcceptedRun> run = reviewStart.admitHolding(new ReviewStartGate.Admission(reviewId,
                 new RecordCommand.RequestReview(request.commit(), request.trigger(), true), untrusted));
         if (run.isPresent()) {

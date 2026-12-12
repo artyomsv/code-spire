@@ -7,30 +7,30 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /** The pipeline-stepper derivation used by the detail view (pure). */
-class ComputeStagesTest {
+class PipelineStagesTest {
 
     @Test
     void observedMarksOnlyReceived() {
         assertEquals(List.of("done", "pending", "pending", "pending", "pending", "pending"),
-                ReviewProjection.computeStages("observed", 0));
+                PipelineStages.of("observed", 0));
     }
 
     @Test
     void reviewingMarksActiveStep() {
         assertEquals(List.of("done", "done", "active", "pending", "pending", "pending"),
-                ReviewProjection.computeStages("reviewing", ReviewProjection.STAGE_CONTEXT));
+                PipelineStages.of("reviewing", ReviewProjection.STAGE_CONTEXT));
     }
 
     @Test
     void completedMarksEveryStepDone() {
         assertEquals(List.of("done", "done", "done", "done", "done", "done"),
-                ReviewProjection.computeStages("completed", ReviewProjection.STAGE_DONE));
+                PipelineStages.of("completed", ReviewProjection.STAGE_DONE));
     }
 
     @Test
     void failedMarksTheStalledStep() {
         assertEquals(List.of("done", "done", "done", "failed", "pending", "pending"),
-                ReviewProjection.computeStages("failed", ReviewProjection.STAGE_REVIEW));
+                PipelineStages.of("failed", ReviewProjection.STAGE_REVIEW));
     }
 
     /**
@@ -45,9 +45,9 @@ class ComputeStagesTest {
     @Test
     void refusedMarksTheStepsThatDidRunWithoutMarkingAnyFailed() {
         assertEquals(List.of("done", "done", "done", "pending", "pending", "pending"),
-                ReviewProjection.computeStages("refused", ReviewProjection.STAGE_REVIEW));
+                PipelineStages.of("refused", ReviewProjection.STAGE_REVIEW));
         assertEquals(List.of("done", "pending", "pending", "pending", "pending", "pending"),
-                ReviewProjection.computeStages("refused", ReviewProjection.STAGE_DIFF),
+                PipelineStages.of("refused", ReviewProjection.STAGE_DIFF),
                 "the diff-size gate refuses one step earlier, and the stepper must say so");
     }
 }

@@ -7,6 +7,7 @@ import dev.codespire.contract.event.IntegrationEvent.ReviewGenerated;
 import dev.codespire.contract.review.FindingVerdict;
 import dev.codespire.contract.review.ModelUsage;
 import dev.codespire.contract.review.ReviewResult;
+import dev.codespire.orchestrator.review.restart.FailureOutlook;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -48,6 +49,16 @@ class HarnessReviewOutcomesTest {
         assertFalse(failure.retryable());
         assertEquals(1, failure.attempt());
         assertTrue(fixture.finishes.isEmpty(), "a failure stays on step 5's path: " + fixture.finishes);
+    }
+
+    /** The run's own cause says whether a later restart can help; the review's failure does not carry it. */
+    @Test
+    void theRunsCauseDecidesWhetherTheReviewMayRestart() {
+        fixture.results().accept(failed("SANDBOX_LOST"), ROUND_ONE);
+        fixture.results().accept(failed("AGENT_FAILED"), ROUND_ONE);
+        fixture.results().accept(failed("OUT_OF_MEMORY"), ROUND_ONE);
+
+        assertEquals(List.of(FailureOutlook.CAN_GO_AWAY, FailureOutlook.STAYS, FailureOutlook.STAYS), fixture.outlooks);
     }
 
     /** Call 11: a re-review's run failure stays on step 5's path too. */

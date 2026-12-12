@@ -135,7 +135,7 @@ public class AgentResults {
         rounds.holding(e.reviewId(), () -> {
             if (current(key, "AgentReviewGenerated")) {
                 calls.answer(key, new Answer(AgentFanOut.stored(e.agent()), e.attempt(),
-                                AgentFailureReasons.publicReason(e.failure()), e.retryable()),
+                                AgentFailureReasons.reasonOf(e), e.retryable()),
                         Instant.now(clock).plusSeconds(RETRY_DELAY_SECONDS));
                 tryMerge(key, Instant.now(clock));
             }
@@ -159,7 +159,7 @@ public class AgentResults {
             List<FailedAgent> failed = e.result().failedAgents();
             if (e.answered().isEmpty() || (!failed.isEmpty() && held.get().policy() == AgentFailurePolicy.FAIL_REVIEW)) {
                 saga.onReviewFailed(new ReviewFailed(key.reviewId(), key.commit(), "agents",
-                        AgentFailureReasons.text(failed), false, 1));
+                        AgentFailureReasons.text(failed), false, 1), AgentFailureReasons.outlook(failed));
             } else if (!saga.verifyThenPost(e.asGenerated())) {
                 // Nothing was sent (no account): the row keeps the review, and the sweep sends the merge again later.
                 timeline.record("result", "kept:FindingsMerged", e.reviewId(), "the post was not sent");
@@ -262,7 +262,7 @@ public class AgentResults {
                 .map(f -> new FailedAgent(f.agent().isEmpty() ? FailedAgent.COMBINED : f.agent(), f.reason())).toList();
         if (merge.answered().isEmpty() || (!failed.isEmpty() && merge.held().policy() == AgentFailurePolicy.FAIL_REVIEW)) {
             saga.onReviewFailed(new ReviewFailed(key.reviewId(), key.commit(), "agents", AgentFailureReasons.text(failed),
-                    false, 1));
+                    false, 1), AgentFailureReasons.outlook(failed));
             fanOut.close(key);
             return;
         }

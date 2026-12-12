@@ -358,6 +358,15 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   each slice has two weeks or 20 second-round pull requests live. Design
   docs/superpowers/specs/2026-12-10-round-aware-rereview-design.md; docs/UNVERIFIED.md, the round-aware entries.
 
+- **Automatic restart** (branch `feat/auto-restart-reviews`, V139, ADR-016 amended 2026-12-12; live-proven 2026-12-12
+  on the dev stack on Docker for one harness re-review on a seat and for Cancel restart; not on Kubernetes). A
+  review that fails for a cause that can go away (`FailureOutlook`, an allowlist) is scheduled in `review_restart` by
+  `ResultSaga.onReviewFailed` and restarted as a new round by `ReviewRestartSweep` (`RestartReview`, trigger
+  `auto-restart`). Never schedule from `ReviewFailedTerminally`: a refusal ends with it too. Settings → General,
+  "Automatic restart" (`review.automatic-restart`): both switches on, 15 minutes, 24 hours, 3 restarts for each commit;
+  the interval and the window also govern the re-check of a skipped review. Design
+  docs/superpowers/specs/2026-12-12-automatic-review-restart-design.md; docs/UNVERIFIED.md, "Automatic restart".
+
 - **The dashboard** (branch `feat/usage-dashboard`; built, not live-proven). The Usage page is now the dashboard at `/`, first in the
   rail; Reviews moved to `/reviews` and `/usage` redirects. `/api/dashboard` (`DashboardResource`) reads one period (24h, 7d, 30d,
   90d) for the deployment or one repository: reviews, rounds (agents of one run counted once), tokens by type, models, kinds,

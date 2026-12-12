@@ -85,9 +85,10 @@ public class ReviewStartGate {
 
     /**
      * The pre-V121 admission: the aggregate accepts the run, and the caller writes its header and starts it. A revival
-     * (SkippedRunRevival) calls it and {@link #admitWaiting} directly, in the start mode it fixed before the append.
+     * (SkippedRunRevival) and a restart (FailedReviewRestart) call it and {@link #admitWaiting} directly, in the start
+     * mode they fixed before the append.
      */
-    Optional<AcceptedRun> startsAtOnce(Admission admission) {
+    public Optional<AcceptedRun> startsAtOnce(Admission admission) {
         ReviewLifecycleService.Requested requested = lifecycle.request(admission.reviewId(), admission.request());
         return requested.accepted() ? Optional.of(new AcceptedRun(requested.state().round(), false)) : Optional.empty();
     }
@@ -97,7 +98,7 @@ public class ReviewStartGate {
      * until {@link #begin} makes it ready). A failure after the acceptance fails the admission; the redelivered event
      * then records the accepted but unrecorded run.
      */
-    Optional<AcceptedRun> admitWaiting(Admission admission, UUID repositoryId) {
+    public Optional<AcceptedRun> admitWaiting(Admission admission, UUID repositoryId) {
         ReviewLifecycleService.Requested requested = lifecycle.request(admission.reviewId(), admission.request());
         if (!requested.accepted()) {
             recordIfUnrecorded(admission, requested.state(), repositoryId);
@@ -130,7 +131,7 @@ public class ReviewStartGate {
     }
 
     /** The repository when this review waits: the setting asks for it and its forge can report its checks. */
-    Optional<UUID> waitingRepository(String reviewId) {
+    public Optional<UUID> waitingRepository(String reviewId) {
         return projection.repositoryIdOf(reviewId)
                 .filter(id -> setting.of(id) == StartReview.AFTER_CHECKS && reader.available(reviewId));
     }

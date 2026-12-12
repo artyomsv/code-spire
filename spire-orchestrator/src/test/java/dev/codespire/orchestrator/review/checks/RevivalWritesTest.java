@@ -97,12 +97,24 @@ class RevivalWritesTest {
     @Test
     void aRevivedRoundsHeaderNamesItsHeadOnce() throws SQLException {
         seedHeader(1, ChecksWaitStatus.SKIPPED);
-        execute("UPDATE review_status SET commit_sha = ?, run_token = 'TEST-token-1' WHERE review_id = ?", OTHER_HEAD,
+        execute("UPDATE review_status SET commit_sha = ?, run_token = 'TEST-token-1', attempt = 3 WHERE review_id = ?", OTHER_HEAD,
                 reviewId);
-        header.start(reviewId, HEAD, 2);
+        header.start(new RevivalHeader.Round(reviewId, HEAD, 2), SkippedRunRevival.NOTE);
+        assertEquals(1, attempt(), "a new round gets the quick retries in full");
         assertEquals("reviewing|" + HEAD + "|2|true|" + SkippedRunRevival.NOTE, headerRow());
-        header.start(reviewId, OTHER_HEAD, 2);
+        header.start(new RevivalHeader.Round(reviewId, OTHER_HEAD, 2), "TEST-second");
         assertEquals("reviewing|" + HEAD + "|2|true|" + SkippedRunRevival.NOTE, headerRow(), "once per round");
+    }
+
+    private int attempt() throws SQLException {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
+                "SELECT attempt FROM review_status WHERE review_id = ?")) {
+            ps.setString(1, reviewId);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return rs.getInt(1);
+            }
+        }
     }
 
     /** {@code status|commit|run_round|token replaced|note}. */

@@ -163,6 +163,8 @@ final class HarnessSagaFakes {
     static void wireRepository(ResultSaga saga) {
         saga.repositories = SagaRepositoryFakes.approvingRepository();
         saga.checksWaits = SagaRepositoryFakes.noUnfinishedChecks();
+        saga.terminalFailures = SagaRepositoryFakes.terminalFailures(
+                SagaRepositoryFakes.noRestarts(new java.util.ArrayList<>()));
         saga.repositoryAccounts = new RepositoryAccounts() {
             @Override
             public boolean reviewerIdentityKnown(UUID repositoryId) {

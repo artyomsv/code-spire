@@ -4,6 +4,8 @@ import dev.codespire.contract.event.IntegrationEvent.ChecksChanged;
 import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
+import dev.codespire.orchestrator.settings.AutomaticRestart;
+import dev.codespire.orchestrator.settings.AutomaticRestartSettings;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.jboss.logging.Logger;
@@ -55,6 +57,10 @@ public class ChecksWaitResolver {
     @Inject
     ChecksRecheckStore rechecks;
 
+    /** Whether a skipped head is reviewed again at all (Settings → General). */
+    @Inject
+    AutomaticRestartSettings settings;
+
     /** A webhook said the checks on {@code event.headCommit()} changed; every review waiting on it reads them now. */
     public void wake(UUID repositoryId, ChecksChanged event) {
         // Both lists first: a wait this webhook skips must not be read again as a skipped row in the same wake.
@@ -96,9 +102,12 @@ public class ChecksWaitResolver {
 
     /**
      * A skipped run read again: green reviews its head in a new round; anything else leaves the skip standing. The
-     * aggregate is asked first, so a review that moved on (a new commit, a Re-run, a revival) costs no forge read.
+     * aggregate is asked first, so a review that moved on (a new commit, a Re-run, a revival) costs no forge read. With
+     * the switch for
+     * skipped reviews off, or the settings unreadable, the skip stands whoever asks, a webhook included.
      */
     public void reconsider(ChecksWait skipped) {
+        if (settings.current().filter(AutomaticRestart::skipped).isEmpty()) return;
         if (!revival.stillSkipped(skipped)) return;
         ChecksVerdict verdict = reader.read(skipped);
         if (verdict.kind() != ChecksVerdict.Kind.GREEN || !verdict.pullRequestOpen()) {
@@ -112,7 +121,8 @@ public class ChecksWaitResolver {
     /**
      * An admitted run whose caller died before it began (its grace has passed: the sweep reads no younger one): made
      * readable with its header set up, in the one compare-and-set its caller would have made ({@link
-     * ChecksWaitStore#ready}), so a recovery that comes second, or late, writes nothing. A caller that only ran late finds
+     * ChecksWaitStore#ready}), so a recovery that comes second, or late, writes nothing. A caller that only ran late
+     * finds
      * its own header write fenced (ReviewProjection).
      */
     private void readyAdmitted(ChecksWait wait) {

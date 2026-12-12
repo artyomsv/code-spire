@@ -4,9 +4,11 @@ import dev.codespire.contract.event.DomainEvent.ReviewCancelled;
 import dev.codespire.contract.lifecycle.ReviewLifecycle;
 import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.orchestrator.repository.StartReview;
+import dev.codespire.orchestrator.settings.AutomaticRestart;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -73,6 +75,27 @@ class SkippedRunRevivalGatesTest extends SkippedRunFixture {
         sweep().sweep();
         assertTrue(revivals().isEmpty());
         assertEquals(ReviewState.Status.CANCELLED, state.status());
+    }
+
+    /** The switch for skipped reviews is off: neither a webhook nor the sweep reads or revives the skipped head. */
+    @Test
+    void switchedOffASkippedReviewIsNotReadOrRevived() {
+        skipped();
+        verdict = green();
+        int readsBefore = reads.size();
+        for (Optional<AutomaticRestart> values : List.of(Optional.<AutomaticRestart>empty(),
+                Optional.of(new AutomaticRestart(false, true, 15, 24, 3)))) {
+            restartValues = values;
+            wake(HEAD);
+            sweep().sweep();
+        }
+        assertEquals(readsBefore, reads.size());
+        assertTrue(revivals().isEmpty());
+        assertEquals(ChecksWait.Stage.SKIPPED, stage());
+
+        restartValues = Optional.of(AutomaticRestart.DEFAULT);
+        wake(HEAD);
+        assertEquals(1, revivals().size(), "switched on again, the same skip is revived");
     }
 
     /** A close after a skip appends nothing to the cancelled aggregate; the review row's state refuses the revival. */
