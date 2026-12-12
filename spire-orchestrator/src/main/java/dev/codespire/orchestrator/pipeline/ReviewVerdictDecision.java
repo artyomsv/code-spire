@@ -22,6 +22,8 @@ public final class ReviewVerdictDecision {
     public static final String REASON_CHECKS_UNCONFIRMED = "checks_unconfirmed";
     public static final String REASON_PARTIAL = "partial_review";
     public static final String REASON_AGENT_FAILED = "agent_failed";
+    /** Round-aware re-review slice 4: the round limit held back a new finding, so a person decides. */
+    public static final String REASON_ROUND_LIMIT = "round_limit";
 
     public record Decision(ReviewVerdict assessment, ReviewVerdict verdict, boolean mayApprove, String reason) {
         /** The timeline line: what is posted, what the findings said, and why they differ when they do. */
@@ -142,6 +144,20 @@ public final class ReviewVerdictDecision {
         }
         String reason = decision.reason() == null ? REASON_AGENT_FAILED
                 : decision.reason() + " · " + REASON_AGENT_FAILED;
+        return new Decision(decision.assessment(), ReviewVerdict.COMMENT, false, reason);
+    }
+
+    /**
+     * The round limit (round-aware re-review slice 4, spec §6): an approving assessment is posted as a Comment with
+     * {@link #REASON_ROUND_LIMIT}, so the bot stops and a person decides; a blocking one still requests changes. The
+     * assessment is kept, as for the other holds.
+     */
+    public static Decision holdForRoundLimit(Decision decision) {
+        if (decision.assessment() != ReviewVerdict.APPROVE) {
+            return decision;
+        }
+        String reason = decision.reason() == null ? REASON_ROUND_LIMIT
+                : decision.reason() + " · " + REASON_ROUND_LIMIT;
         return new Decision(decision.assessment(), ReviewVerdict.COMMENT, false, reason);
     }
 

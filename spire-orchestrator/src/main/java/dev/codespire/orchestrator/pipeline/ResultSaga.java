@@ -127,6 +127,10 @@ public class ResultSaga {
     /** The deployment's round limit (round-aware re-review slice 4); null in a hand-built test saga: no limit. */
     @Inject
     dev.codespire.orchestrator.settings.ReviewRoundLimit roundLimit;
+
+    /** Whether the round limit holds the pull request (slice 4); null in a hand-built test saga. */
+    @Inject
+    dev.codespire.orchestrator.readmodel.ReviewRoundState roundState;
     @Inject dev.codespire.orchestrator.review.agents.ReviewAgentSettings agentSettings; // the depth (V130)
     @Inject AgentResults agentResults; // separate agents' fan-out (review agents 2b); a CDI cycle, as harness results
 
@@ -647,10 +651,14 @@ public class ResultSaga {
     /** The verdict (ADR-047 D4, V115), the label (V120) and the CI hold (V121), sent as this run's PostComments. */
     private boolean postReview(ReviewGenerated e, dev.codespire.orchestrator.memory.PreferenceFilter.Filtered filtered,
                             String priorSummaryRef) {
-        ReviewPostSettings settings = new ReviewPostSettings(
-                new ReviewPostSettings.Sources(projection, repositories, repositoryAccounts, checksWaits, runs));
+        ReviewPostSettings settings = new ReviewPostSettings(new ReviewPostSettings.Sources(projection, repositories,
+                repositoryAccounts, checksWaits, runs, new ReviewPostSettings.RoundLimitSources(roundLimit, roundState)));
         ReviewVerdictDecision.Decision decision = settings.decide(e, filtered.result());
         projection.appendEvent(e.reviewId(), "result", "ReviewVerdictDecided", decision.detail());
+        // Before the post is sent, so the land gate never sees this round complete without its hold (plan review C2).
+        if (settings.heldByRoundLimit()) {
+            roundState.markRoundLimit(e.reviewId(), e.commit());
+        }
         // The worker marks this run's review with its token, so a re-run on the same head posts beside the earlier one.
         String runToken = projection.runTokenOf(e.reviewId()).orElse(null);
         return emitWithCredential(e.reviewId(), "PostComments", cred -> new ActionCommand.PostComments(

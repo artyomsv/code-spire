@@ -1,0 +1,124 @@
+package dev.codespire.orchestrator.pipeline;
+
+import dev.codespire.contract.command.ActionCommand;
+import dev.codespire.contract.event.IntegrationEvent.ReviewGenerated;
+import dev.codespire.contract.review.ModelUsage;
+import dev.codespire.contract.review.ReviewResult;
+import dev.codespire.contract.review.ReviewVerdict;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.OptionalInt;
+
+import static dev.codespire.orchestrator.pipeline.ResultSagaVerdictFixture.COMMIT;
+import static dev.codespire.orchestrator.pipeline.ResultSagaVerdictFixture.REVIEW_ID;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * The round limit's verdict (round-aware re-review slice 4, spec §6): a round that held back a new Major or above, or
+ * any round at the limit once it has held the pull request, posts a Comment with {@code round_limit}; the saga marks
+ * the pull request before the post is sent. The repository blocks at Blocker (the fixture's default level), so the
+ * round is read for the limit alone.
+ */
+class ResultSagaRoundLimitTest {
+
+    private final ResultSagaVerdictFixture fx = new ResultSagaVerdictFixture();
+
+    /** Round 8 at a limit of 8: seven reviews were posted before it. */
+    private void atTheLimit() {
+        fx.roundLimit = 8;
+        fx.posted = OptionalInt.of(7);
+    }
+
+    private static ReviewGenerated generated(int limitHeld) {
+        return new ReviewGenerated(REVIEW_ID, 412L, COMMIT,
+                new ReviewResult(List.of(), "s", ModelUsage.of(null, 0, 0)).withLimitHeld(limitHeld));
+    }
+
+    private ActionCommand.PostComments post() {
+        return assertInstanceOf(ActionCommand.PostComments.class, fx.emitted.getLast());
+    }
+
+    @Test
+    void aHeldBackFindingPostsACommentAndMarksBeforeThePost() {
+        atTheLimit();
+
+        fx.saga().on(generated(1));
+
+        assertEquals(ReviewVerdict.COMMENT, post().verdict());
+        assertEquals(ReviewVerdict.APPROVE, post().assessment());
+        assertTrue(fx.timelineLines.stream().anyMatch(l -> l.startsWith("ReviewVerdictDecided")
+                && l.contains("round_limit")), fx.timelineLines.toString());
+        assertEquals(List.of(REVIEW_ID + ":" + COMMIT + ":false"), fx.roundLimitMarks);
+    }
+
+    @Test
+    void nothingHeldBackApproves() {
+        atTheLimit();
+
+        fx.saga().on(generated(0));
+
+        assertEquals(ReviewVerdict.APPROVE, post().verdict());
+        assertTrue(fx.roundLimitMarks.isEmpty(), fx.roundLimitMarks.toString());
+    }
+
+    /** Plan review C1: once the limit held the pull request, a later round at the limit holds again until a reset. */
+    @Test
+    void anEarlierHoldHoldsAgainWithNothingNewHeldBack() {
+        atTheLimit();
+        fx.limitRaised = true;
+
+        fx.saga().on(generated(0));
+
+        assertEquals(ReviewVerdict.COMMENT, post().verdict());
+        assertEquals(List.of(REVIEW_ID + ":" + COMMIT + ":false"), fx.roundLimitMarks);
+    }
+
+    /** Review Focus 3: an open Blocker still requests changes; the limit does not soften it into a Comment. */
+    @Test
+    void anOpenBlockerStillRequestsChanges() {
+        atTheLimit();
+        fx.openBlockers = 1;
+
+        fx.saga().on(generated(1));
+
+        assertEquals(ReviewVerdict.REQUEST_CHANGES, post().verdict());
+        assertTrue(fx.roundLimitMarks.isEmpty(), fx.roundLimitMarks.toString());
+    }
+
+    /** Plan review I4: a held approval gets no "review: approved" label. */
+    @Test
+    void aRoundLimitCommentGetsNoApprovedLabel() {
+        atTheLimit();
+        fx.labels = java.util.Optional.of(true);
+
+        fx.saga().on(generated(1));
+
+        assertEquals(Boolean.FALSE, post().verdictLabels());
+    }
+
+    /** Review Focus 5: a Blocker-level repository still writes the limit's line, with no delta and no raised level. */
+    @Test
+    void theLimitLineIsWrittenAtABlockerLevel() {
+        atTheLimit();
+
+        fx.saga().on(generated(1));
+
+        assertTrue(post().findings().summary().startsWith("**Round 8, round limit.** No new findings are opened on "
+                + "this pull request. The items below need a person."), post().findings().summary());
+    }
+
+    /** The control: below the limit an earlier hold is not read, and the review approves. */
+    @Test
+    void belowTheLimitNoHoldIsRead() {
+        fx.roundLimit = 8;
+        fx.posted = OptionalInt.of(3);
+        fx.limitRaised = true;
+
+        fx.saga().on(generated(0));
+
+        assertEquals(ReviewVerdict.APPROVE, post().verdict());
+    }
+}

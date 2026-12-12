@@ -69,6 +69,12 @@ class ResultSagaVerdictFixture {
     int round = FIRST_RUN;
     /** The prior run the projection reports (round-aware re-review, slice 3: its declined findings). */
     PriorRun prior = new PriorRun(COMMIT, "sum-prior-1", List.of());
+    /** The deployment's round limit (slice 4); none by default, so the round is read only as before. */
+    int roundLimit = dev.codespire.contract.review.ReviewRound.NO_LIMIT;
+    /** Whether the round limit has held this pull request since the last reset (slice 4). */
+    boolean limitRaised;
+    /** Each round limit mark, as {@code reviewId:head:afterPost} (whether a PostComments was already sent). */
+    final List<String> roundLimitMarks = new ArrayList<>();
 
     static ReviewGenerated generated() {
         return new ReviewGenerated(REVIEW_ID, 412L, COMMIT, new ReviewResult(List.of(), "s", ModelUsage.of(null, 0, 0)));
@@ -234,6 +240,24 @@ class ResultSagaVerdictFixture {
             @Override
             public List<ChargeLine> priceCall(String model, ModelUsage usage) {
                 return List.of();
+            }
+        };
+        saga.roundLimit = new dev.codespire.orchestrator.settings.ReviewRoundLimit() {
+            @Override
+            public int current() {
+                return roundLimit;
+            }
+        };
+        saga.roundState = new dev.codespire.orchestrator.readmodel.ReviewRoundState() {
+            @Override
+            public boolean roundLimitRaised(String reviewId) {
+                return limitRaised;
+            }
+
+            @Override
+            public void markRoundLimit(String reviewId, String head) {
+                boolean afterPost = emitted.stream().anyMatch(ActionCommand.PostComments.class::isInstance);
+                roundLimitMarks.add(reviewId + ":" + head + ":" + afterPost);
             }
         };
         saga.runs = new dev.codespire.orchestrator.llm.ReviewRuns() {

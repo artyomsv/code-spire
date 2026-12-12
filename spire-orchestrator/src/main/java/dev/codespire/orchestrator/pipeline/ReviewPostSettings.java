@@ -6,11 +6,13 @@ import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.review.ReviewRound;
 import dev.codespire.contract.review.ReviewVerdict;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
+import dev.codespire.orchestrator.readmodel.ReviewRoundState;
 import dev.codespire.orchestrator.repository.BlockApprovalAt;
 import dev.codespire.orchestrator.repository.RepositoryAccounts;
 import dev.codespire.orchestrator.repository.RepositoryRegistry;
 import dev.codespire.orchestrator.llm.ReviewRuns;
 import dev.codespire.orchestrator.review.checks.ChecksWaitStore;
+import dev.codespire.orchestrator.settings.ReviewRoundLimit;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -31,6 +33,8 @@ import java.util.UUID;
  */
 final class ReviewPostSettings {
 
+    private static final org.jboss.logging.Logger LOG = org.jboss.logging.Logger.getLogger(ReviewPostSettings.class);
+
     /** What a review started on the check timeout says before its own summary (review waits for CI). */
     static final String CHECKS_UNFINISHED_NOTICE = "**CI had not finished when this review started.** The checks on "
             + "this commit were still pending after 60 minutes, so this review does not approve.\n\n";
@@ -46,7 +50,14 @@ final class ReviewPostSettings {
 
     /** The saga's collaborators this reads. */
     record Sources(ReviewProjection projection, RepositoryRegistry repositories, RepositoryAccounts repositoryAccounts,
-                   ChecksWaitStore checksWaits, ReviewRuns runs) {
+                   ChecksWaitStore checksWaits, ReviewRuns runs, RoundLimitSources roundLimit) {
+    }
+
+    /**
+     * The round limit setting and the review's round state (slice 4); either may be null in a hand-built test saga,
+     * which then reviews with no limit.
+     */
+    record RoundLimitSources(ReviewRoundLimit setting, ReviewRoundState state) {
     }
 
     /** The length of a commit as the round line shows it. */
@@ -56,6 +67,8 @@ final class ReviewPostSettings {
     private CiHold hold;
     /** The round line {@link #posted} writes, set by {@link #decide}: a delta read or a raised level; else null. */
     private String roundLine;
+    /** Whether the round limit turned this review's approval into a Comment (slice 4), set by {@link #decide}. */
+    private boolean heldByRoundLimit;
 
     ReviewPostSettings(Sources sources) {
         this.sources = sources;
@@ -77,8 +90,10 @@ final class ReviewPostSettings {
                 .orElse(false);
         // Round-aware re-review: from the repository's threshold only Major and above block. Only Minor can be
         // raised, so no other level reads the round unless the round line names the delta it read.
-        Optional<ReviewRound> round = level == BlockApprovalAt.MINOR || visible.deltaFrom() != null
-                ? new ReviewRounds(sources.runs(), sources.projection(), sources.repositories()).of(reviewId)
+        // The round limit applies at every level (slice 4), so a limit that is set reads the round too.
+        Optional<ReviewRound> round = level == BlockApprovalAt.MINOR || visible.deltaFrom() != null || limitSet()
+                ? new ReviewRounds(sources.runs(), sources.projection(), sources.repositories())
+                        .limitedBy(sources.roundLimit().setting()).of(reviewId)
                 : Optional.empty();
         BlockApprovalAt effective = ReviewRounds.effectiveLevel(level, round);
         int openBlocking = sources.projection().openBlocking(reviewId, effective);
@@ -96,8 +111,49 @@ final class ReviewPostSettings {
         ReviewVerdictDecision.Decision whole =
                 ReviewVerdictDecision.isPartial(visible) ? ReviewVerdictDecision.holdForPartialReview(held) : held;
         // A review whose agent did not finish never approves either (review agents, spec §6).
-        return ReviewVerdictDecision.hasFailedAgents(visible)
+        ReviewVerdictDecision.Decision finished = ReviewVerdictDecision.hasFailedAgents(visible)
                 ? ReviewVerdictDecision.holdForFailedAgents(whole) : whole;
+        return heldAtTheLimit(reviewId, visible, round.orElse(null), finished);
+    }
+
+    /**
+     * The round limit (slice 4): a round that held back a new Major or above, or any round at the limit once the limit
+     * has held this pull request since the last reset, does not approve. Only an approving assessment changes, so an
+     * open Blocker still requests changes. A persisted hold is read only at the limit: lowering the setting below the
+     * round, or raising it above, is the operator's word.
+     */
+    private ReviewVerdictDecision.Decision heldAtTheLimit(String reviewId, ReviewResult visible, ReviewRound round,
+                                                          ReviewVerdictDecision.Decision decision) {
+        boolean holds = visible.limitHeld() > 0 || (round != null && round.atLimit() && limitRaised(reviewId));
+        if (!holds || decision.assessment() != ReviewVerdict.APPROVE) {
+            return decision;
+        }
+        heldByRoundLimit = true;
+        return ReviewVerdictDecision.holdForRoundLimit(decision);
+    }
+
+    /** Whether the round limit turned this review's approval into a Comment: the saga marks the pull request held. */
+    boolean heldByRoundLimit() {
+        return heldByRoundLimit;
+    }
+
+    private boolean limitSet() {
+        ReviewRoundLimit setting = sources.roundLimit().setting();
+        return setting != null && setting.current() != ReviewRound.NO_LIMIT;
+    }
+
+    /** Whether the limit held this pull request since the last reset; a failed read is no hold, logged. */
+    private boolean limitRaised(String reviewId) {
+        ReviewRoundState state = sources.roundLimit().state();
+        if (state == null) {
+            return false;
+        }
+        try {
+            return state.roundLimitRaised(reviewId);
+        } catch (RuntimeException unreadable) { // the hold is read again on the next round; it never stops a post
+            LOG.errorf(unreadable, "Could not read the round limit hold of %s -- posting without it", reviewId);
+            return false;
+        }
     }
 
     /** How many open findings the raise stopped counting; 0 (the line without a count) when the read fails. */
@@ -120,6 +176,9 @@ final class ReviewPostSettings {
      * no number when the round could not be read ({@code round} null).
      */
     static String roundLine(ReviewRound round, String deltaFrom, String levelSentence) {
+        if (round != null && round.atLimit()) {
+            return limitLine(round, deltaFrom);
+        }
         List<String> parts = new ArrayList<>();
         if (RoundPrompts.isCommitId(deltaFrom)) {
             parts.add("Reviewed the changes since `" + deltaFrom.substring(0, SHORT_SHA) + "`.");
@@ -132,6 +191,21 @@ final class ReviewPostSettings {
         }
         String number = round == null ? "" : "**Round " + round.number() + ".** ";
         return number + String.join(" ", parts) + "\n\n";
+    }
+
+    /**
+     * The round limit's line (slice 4, spec §7), written in every round at the limit whatever the level or the delta;
+     * it replaces the threshold sentence, which would name the threshold of a Never repository as round 0.
+     */
+    static String limitLine(ReviewRound round, String deltaFrom) {
+        String line = "**Round " + round.number() + ", round limit.** No new findings are opened on this pull request. "
+                + "The items below need a person.";
+        if (RoundPrompts.isCommitId(deltaFrom)) {
+            line += " Reviewed the changes since `" + deltaFrom.substring(0, SHORT_SHA) + "`.";
+        }
+        return line + "
+
+";
     }
 
     /** The threshold, and how many open findings below Major no longer block. */
@@ -179,7 +253,7 @@ final class ReviewPostSettings {
         boolean on = sources.projection().repositoryIdOf(generated.reviewId())
                 .flatMap(id -> sources.repositories().verdictLabels(id)).orElse(false);
         boolean approvalHeld = ciHold(generated) != CiHold.NONE || ReviewVerdictDecision.isPartial(generated.result())
-                || ReviewVerdictDecision.hasFailedAgents(generated.result());
+                || ReviewVerdictDecision.hasFailedAgents(generated.result()) || heldByRoundLimit;
         return on && !(decision.assessment() == ReviewVerdict.APPROVE && approvalHeld);
     }
 
