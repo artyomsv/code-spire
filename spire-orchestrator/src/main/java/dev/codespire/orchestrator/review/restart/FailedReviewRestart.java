@@ -125,11 +125,10 @@ public class FailedReviewRestart {
 
     /** No round was accepted for this claim (a crash before the aggregate was asked, or a first start): the switch rules. */
     private Optional<Start> permitted(Claim claim) {
-        if (claim.settings().isEmpty()) {
+        if (claim.settings().isEmpty() && claim.restart() == null) {
             LOG.warnf("review %s: its restart waits: the Automatic restart settings cannot be read", claim.reviewId());
             return Optional.empty(); // still claimed, so it is looked at again after its lease
         }
-        if (!claim.values().failed()) return end(claim, EndReason.SWITCHED_OFF);
         return credentials.packForReview(claim.reviewId()).map(credential -> admit(claim, credential))
                 .orElseGet(() -> putOff(claim, "no usable reviewer account can review it"));
     }

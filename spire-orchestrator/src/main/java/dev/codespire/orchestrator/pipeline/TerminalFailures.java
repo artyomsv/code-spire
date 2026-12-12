@@ -29,7 +29,7 @@ class TerminalFailures {
      * after this, so a crash in between redelivers the failure and finds the scheduled restart.
      */
     String settle(ReviewFailed failed, FailureOutlook outlook, Attempts attempts) {
-        boolean restarted = outlook == FailureOutlook.CAN_GO_AWAY
+        boolean restarted = outlook != null
                 && restarts.schedule(failed.reviewId(), failed.commit()).isPresent();
         return restarted ? "Failed at " + failed.phase() + "." : note(failed, attempts);
     }
