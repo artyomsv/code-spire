@@ -148,6 +148,20 @@ class ResultSagaRoundLimitTest {
         assertEquals(List.of(REVIEW_ID), fx.roundState.clears);
     }
 
+    /**
+     * Review of PR artyomsv/code-spire#539: with a limit set, a round that could not be read keeps an earlier hold; a
+     * transient fault is not a person's decision.
+     */
+    @Test
+    void anUnreadableRoundKeepsAnEarlierHold() {
+        fx.roundLimit.limit = 8;
+        fx.roundState.limitRaised = true;
+
+        fx.saga().on(generated(0));
+
+        assertTrue(fx.roundState.clears.isEmpty(), fx.roundState.clears.toString());
+    }
+
     /** The control: at the limit with an open Blocker nothing is held, and the earlier hold stays. */
     @Test
     void anOpenBlockerAtTheLimitKeepsAnEarlierHold() {

@@ -19,8 +19,14 @@ final class RoundLimitHold {
 
     private final ReviewRoundLimit setting;
     private final ReviewRoundState state;
-    /** Whether this round is at the round limit; a round below it releases an earlier hold. */
+    /** Whether this round is at the round limit. */
     private boolean atLimit;
+    /**
+     * Whether this round is known to be below the limit, or no limit is set: only then is an earlier hold released. A
+     * round that could not be read is neither: a transient fault is not a person's decision (review of PR
+     * artyomsv/code-spire#539).
+     */
+    private boolean belowLimit;
     /** Whether the hold turned this review's approval into a Comment. */
     private boolean held;
 
@@ -37,6 +43,7 @@ final class RoundLimitHold {
     /** The round being posted; null when it was not read or could not be. */
     void observe(ReviewRound round) {
         atLimit = round != null && round.atLimit();
+        belowLimit = round != null ? !round.atLimit() : !limitSet();
     }
 
     /**
@@ -60,9 +67,10 @@ final class RoundLimitHold {
 
     /**
      * Records the hold before the post is sent, so the land gate never sees the round complete without it (plan review
-     * C2). A held round marks the head. A round below the limit (the setting raised or turned off, or a round that could
-     * not be read) clears an earlier hold, so the land gate and the attention row follow the verdict (review of PR
-     * artyomsv/code-spire#539). At the limit with nothing to hold (an open Blocker) the hold stays.
+     * C2). A held round marks the head. A round known to be below the limit (the setting raised), or any round once the
+     * limit is turned off, clears an earlier hold, so the land gate and the attention row follow the verdict (review of
+     * PR artyomsv/code-spire#539). At the limit with nothing to hold (an open Blocker), or a round that could not be
+     * read, the hold stays.
      */
     void record(String reviewId, String head) {
         if (state == null) {
@@ -70,7 +78,7 @@ final class RoundLimitHold {
         }
         if (held) {
             state.markRoundLimit(reviewId, head);
-        } else if (!atLimit) {
+        } else if (belowLimit) {
             release(reviewId);
         }
     }
