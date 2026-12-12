@@ -124,4 +124,4 @@ revival's gates, claim clearing and header. The skipped recheck reads the same s
 - [ ] `docs/DECISIONS.md` (ADR-016, ADR-047), `docs/HISTORY.md` with the upgrade note, `docs/UNVERIFIED.md`,
   `docs/DATA-MODEL.md`, `CLAUDE.md` status line.
 - [ ] Mutation-check the guards in CI, then ask for the review (`review: requested`).
-- [ ] Live proof before the merge, with the operator.
+- [x] Live proof before the merge, with the operator (2026-12-12, dev stack; `docs/UNVERIFIED.md` says what it covers).

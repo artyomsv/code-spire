@@ -356,7 +356,8 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   a retarget starts the round count again (V138 `review_status.round_base`). Design
   docs/superpowers/specs/2026-12-10-round-aware-rereview-design.md; docs/UNVERIFIED.md, the round-aware entries.
 
-- **Automatic restart** (branch `feat/auto-restart-reviews`, V139, ADR-016 amended 2026-12-12; built, not live-proven). A
+- **Automatic restart** (branch `feat/auto-restart-reviews`, V139, ADR-016 amended 2026-12-12; live-proven 2026-12-12
+  on the dev stack on Docker for one harness re-review on a seat and for Cancel restart; not on Kubernetes). A
   review that fails for a cause that can go away (`FailureOutlook`, an allowlist) is scheduled in `review_restart` by
   `ResultSaga.onReviewFailed` and restarted as a new round by `ReviewRestartSweep` (`RestartReview`, trigger
   `auto-restart`). Never schedule from `ReviewFailedTerminally`: a refusal ends with it too. Settings → General,
