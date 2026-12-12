@@ -30,6 +30,15 @@ public record ChecksWait(String reviewId, UUID repositoryId, String head, int ro
             return name().toLowerCase(java.util.Locale.ROOT);
         }
 
+        /** Where a claimed outcome ends once it is complete. */
+        Stage terminal() {
+            return switch (this) {
+                case STARTING_UNFINISHED -> TIMED_OUT;
+                case SKIPPING -> SKIPPED;
+                default -> STARTED;
+            };
+        }
+
         static Stage ofStored(String state) {
             return valueOf(state.toUpperCase(java.util.Locale.ROOT));
         }

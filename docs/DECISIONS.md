@@ -3324,8 +3324,10 @@ The restart is a row of `review_restart` written **before** the aggregate ends, 
 failure and finds the row. It is scheduled only where the saga handles a failure, never from `ReviewFailedTerminally`:
 a refusal (a spending cap, a switched-off provider) ends the aggregate with that same event and must never restart.
 Not restarted: anything that may have posted comments, a refused credential, a reached limit, a cancelled run, an agent
-that ran and failed, out of memory, a blocked egress and a timeout. A wrong guess costs one paid run and the maximum
-bounds it.
+that ran and failed, out of memory, a blocked egress and a harness run that timed out (`AGENT_TIMEOUT`). Separate agents
+with no answer before their deadline are restarted. A wrong guess costs one paid run and the maximum bounds it. A claimed
+restart whose round the aggregate never accepted obeys the switch and the settings as they are now; only an accepted
+round is finished whatever they say.
 
 ---
 

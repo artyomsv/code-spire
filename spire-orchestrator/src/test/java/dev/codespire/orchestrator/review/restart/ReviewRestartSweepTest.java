@@ -17,6 +17,7 @@ class ReviewRestartSweepTest extends RestartFakes {
 
     private final List<ReviewRestart> resumed = new ArrayList<>();
     private RuntimeException failure;
+    private Optional<AutomaticRestart> given;
 
     @Test
     void aScheduledRestartIsClaimedAndStarted() {
@@ -46,7 +47,7 @@ class ReviewRestartSweepTest extends RestartFakes {
 
     /** Its round may already be accepted: leaving it would leave the review reviewing for good. */
     @Test
-    void aClaimedRestartIsFinishedWhateverTheSettingsSay() {
+    void aClaimedRestartIsLookedAtWhateverTheSettingsSay() {
         for (Optional<AutomaticRestart> now : List.of(Optional.<AutomaticRestart>empty(),
                 Optional.of(new AutomaticRestart(true, false, 15, 24, 3)))) {
             values = now;
@@ -54,6 +55,7 @@ class ReviewRestartSweepTest extends RestartFakes {
             store.row = restart(1, 1, State.STARTING);
             sweep().sweep();
             assertEquals(1, resumed.size(), now.toString());
+            assertEquals(now, given, "the settings as they are, never a default in their place");
         }
     }
 
@@ -72,8 +74,9 @@ class ReviewRestartSweepTest extends RestartFakes {
         sweep.projection = projection();
         sweep.restart = new FailedReviewRestart() {
             @Override
-            public void resume(ReviewRestart starting, AutomaticRestart now) {
+            public void resume(ReviewRestart starting, Optional<AutomaticRestart> now) {
                 resumed.add(starting);
+                given = now;
                 if (failure != null) throw failure;
             }
         };

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ReviewRestart } from './api';
-import { restartSentence } from './reviewRestart';
+import { restartSentence, type ReviewRestart } from './reviewRestart';
 
 const restart = (over: Partial<ReviewRestart>): ReviewRestart => ({
   state: 'scheduled', number: 1, maximum: 3, dueAt: '1970-01-02T01:15:00', endReason: null, ...over,

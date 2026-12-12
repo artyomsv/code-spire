@@ -71,6 +71,13 @@ final class SagaRepositoryFakes {
         return restarts(asked, Optional.empty());
     }
 
+    /** The real end of a failed run, over fake restarts. */
+    static TerminalFailures terminalFailures(ReviewRestarts restarts) {
+        TerminalFailures failures = new TerminalFailures();
+        failures.restarts = restarts;
+        return failures;
+    }
+
     /** As {@link #noRestarts}, answering {@code scheduled} for every failure. */
     static ReviewRestarts restarts(List<String> asked, Optional<ReviewRestart> scheduled) {
         return new ReviewRestarts() {

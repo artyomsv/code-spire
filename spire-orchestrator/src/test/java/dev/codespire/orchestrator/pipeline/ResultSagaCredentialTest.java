@@ -175,7 +175,8 @@ class ResultSagaCredentialTest {
      */
     private static ResultSaga sagaWith(RecordingProviderRegistry registry, Optional<ScmProvider> resolved) {
         ResultSaga saga = new ResultSaga();
-        saga.reviewRestarts = SagaRepositoryFakes.noRestarts(new ArrayList<>());
+        saga.terminalFailures = SagaRepositoryFakes.terminalFailures(
+                SagaRepositoryFakes.noRestarts(new ArrayList<>()));
         saga.timeline = new TimelineBroadcaster() {
             @Override
             public void record(String lane, String type, String reviewId, String detail) {

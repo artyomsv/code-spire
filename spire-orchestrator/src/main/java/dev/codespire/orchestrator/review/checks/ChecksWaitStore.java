@@ -155,20 +155,12 @@ public class ChecksWaitStore {
     public void finish(ChecksWait claimed) {
         update("UPDATE review_checks_wait SET state = ?, next_read_at = now() + make_interval(secs => ?)" + ROUND
                 + " AND state = ?", statement -> {
-            statement.setString(1, terminal(claimed.stage()).stored());
+            statement.setString(1, claimed.stage().terminal().stored());
             statement.setDouble(2, settings.orDefault().interval().toSeconds());
             statement.setString(3, claimed.reviewId());
             statement.setInt(4, claimed.round());
             statement.setString(5, claimed.stage().stored());
         });
-    }
-
-    private static Stage terminal(Stage claimed) {
-        return switch (claimed) {
-            case STARTING_UNFINISHED -> Stage.TIMED_OUT;
-            case SKIPPING -> Stage.SKIPPED;
-            default -> Stage.STARTED;
-        };
     }
 
     /**

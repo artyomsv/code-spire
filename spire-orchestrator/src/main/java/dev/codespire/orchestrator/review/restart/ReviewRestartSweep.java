@@ -15,7 +15,8 @@ import java.util.Optional;
 /**
  * Starts the due restarts of failed reviews ({@link FailedReviewRestart}). The due time lives in the database, so a
  * restart of this service resumes it. The settings are read on every pass: with the switch off the scheduled restarts
- * end, and while the settings cannot be read nothing new starts. A restart already claimed is finished either way.
+ * end, and while the settings cannot be read nothing new starts. A claimed restart is looked at either way: a round the
+ * aggregate accepted is finished, and one it never accepted obeys the same settings.
  */
 @ApplicationScoped
 public class ReviewRestartSweep {
@@ -44,7 +45,7 @@ public class ReviewRestartSweep {
         if (values.filter(now -> !now.failed()).isPresent()) endScheduled();
         boolean mayStart = values.filter(AutomaticRestart::failed).isPresent();
         List<ReviewRestart> due = mayStart ? store.claimDue(BATCH) : store.claimUnfinished(BATCH);
-        due.forEach(claimed -> resume(claimed, values.orElse(AutomaticRestart.DEFAULT)));
+        due.forEach(claimed -> resume(claimed, values));
     }
 
     /** The reviews' pages and the bell change with it: these failures wait for a person now. */
@@ -56,7 +57,7 @@ public class ReviewRestartSweep {
         }
     }
 
-    private void resume(ReviewRestart claimed, AutomaticRestart values) {
+    private void resume(ReviewRestart claimed, Optional<AutomaticRestart> values) {
         try {
             restart.resume(claimed, values);
         } catch (RuntimeException failure) {

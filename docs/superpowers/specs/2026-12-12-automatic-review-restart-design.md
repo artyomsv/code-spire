@@ -146,8 +146,9 @@ already scheduled forward. Switching failed restarts off ends the scheduled ones
 bring those back. Switching
 skipped restarts off stops both the recheck and the check webhook's revival **(call)**. The window limits the recheck
 only: while the switch is on, a check webhook still revives a skipped head at any age, as today **(call)**. For a skipped
-review the window starts when its wait for the checks began, as today. A restart already claimed is finished. If the
-settings cannot be read, or the stored value is damaged, nothing new is started in that sweep: the safe answer is the one
+review the window starts when its wait for the checks began, as today. A restart already claimed is finished when the
+aggregate accepted its round; a claim it never accepted ends when the switch is off, and waits while the settings cannot
+be read (review of PR artyomsv/code-spire#541). If the settings cannot be read, or the stored value is damaged, nothing new is started in that sweep: the safe answer is the one
 that does not spend **(call)**.
 
 ## 7. What the operator sees

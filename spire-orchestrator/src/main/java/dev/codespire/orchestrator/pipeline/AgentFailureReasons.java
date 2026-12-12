@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.pipeline;
 
+import dev.codespire.contract.event.IntegrationEvent.AgentReviewGenerated;
 import dev.codespire.contract.review.FailedAgent;
 import dev.codespire.orchestrator.review.restart.FailureOutlook;
 
@@ -39,6 +40,11 @@ final class AgentFailureReasons {
             return null;
         }
         return KNOWN.contains(reason) ? reason : CALL_FAILED;
+    }
+
+    /** The reason an answer is kept with. A retryable one is kept only from the last attempt; before it, it is resent. */
+    static String reasonOf(AgentReviewGenerated answer) {
+        return answer.retryable() ? lastAttemptReason(answer.failure()) : publicReason(answer.failure());
     }
 
     /** The reason kept when a retryable fault ended an entry's last attempt: {@link #publicReason}, its repeat named. */

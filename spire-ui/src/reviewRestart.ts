@@ -1,4 +1,11 @@
-import type { ReviewRestart } from './api';
+/** The automatic restart of a failed review's current round; `number - 1` restarts were made before it. */
+export interface ReviewRestart {
+  state: 'scheduled' | 'starting' | 'ended';
+  number: number;
+  maximum: number;
+  dueAt: string;
+  endReason: 'maximum' | 'window' | 'switched_off' | 'cancelled' | 'moved_on' | null;
+}
 
 /** "01:15" today, else with its date, in the viewer's time zone. */
 function dueText(dueAt: string, now: Date): string {

@@ -26,6 +26,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** A claimed restart makes exactly one round, is put off or ended by its gates, and is finished after a crash. */
 class FailedReviewRestartTest extends RestartFakes {
 
+    private static final AutomaticRestart SWITCHED_OFF = new AutomaticRestart(true, false, 15, 24, 3);
+
     private final RecordingStarts starts = new RecordingStarts();
     private final List<String> cleared = new ArrayList<>();
     private final List<String> headers = new ArrayList<>();
@@ -113,7 +115,7 @@ class FailedReviewRestartTest extends RestartFakes {
     @Test
     void aLoweredMaximumAndAnOverdueRestartAreNotStarted() {
         store.row = restart(1, 2, State.STARTING);
-        restart().resume(store.row, new AutomaticRestart(true, true, 15, 24, 1));
+        restart().resume(store.row, Optional.of(new AutomaticRestart(true, true, 15, 24, 1)));
         assertEquals(EndReason.MAXIMUM, store.reason);
 
         store.row = restart(1, 1, State.STARTING);
@@ -135,6 +137,39 @@ class FailedReviewRestartTest extends RestartFakes {
         assertEquals(2, state.round());
         assertEquals(1, fetches.size());
         assertEquals(State.STARTED, store.row.state());
+    }
+
+    /** A claim left before the aggregate was asked (a crash, a failed read) starts nothing once restarts are off. */
+    @Test
+    void aClaimNeverAcceptedIsNotStartedWhileRestartsAreSwitchedOff() {
+        values = Optional.of(SWITCHED_OFF);
+        resume();
+        assertEquals(EndReason.SWITCHED_OFF, store.reason);
+        assertTrue(recorded.isEmpty(), "the aggregate is never asked for a paid round: " + recorded);
+        assertTrue(fetches.isEmpty());
+    }
+
+    @Test
+    void aClaimNeverAcceptedWaitsWhileTheSettingsCannotBeRead() {
+        values = Optional.empty();
+        resume();
+        assertEquals(State.STARTING, store.row.state(), "claimed, so it is looked at again after its lease");
+        assertTrue(recorded.isEmpty(), recorded.toString());
+        assertTrue(fetches.isEmpty());
+    }
+
+    /** Its round is already the review's current one: leaving it would leave the review reviewing for good. */
+    @Test
+    void anAcceptedRoundIsFinishedWhateverTheSettingsSay() {
+        for (Optional<AutomaticRestart> settings : List.of(Optional.<AutomaticRestart>empty(), Optional.of(SWITCHED_OFF))) {
+            values = settings;
+            fetches.clear();
+            store.row = restart(1, 1, State.STARTING);
+            state = reviewing(HEAD, 2, RestartReview.TRIGGER);
+            resume();
+            assertEquals(1, fetches.size(), settings.toString());
+            assertEquals(State.STARTED, store.row.state());
+        }
     }
 
     /** The start mode fixed at admission is kept, whatever the repository says now. */
@@ -170,7 +205,7 @@ class FailedReviewRestartTest extends RestartFakes {
     }
 
     private void resume() {
-        restart().resume(store.row, AutomaticRestart.DEFAULT);
+        restart().resume(store.row, values);
     }
 
     private FailedReviewRestart restart() {

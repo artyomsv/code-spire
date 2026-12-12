@@ -39,9 +39,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The C8 bounded-retry decision in {@link ResultSaga}: a retryable failure with
- * budget left restarts the pipeline from FetchDiff; an exhausted budget, a gone
- * provider, or a permanent failure fails the run terminally (leaving REVIEWING).
+ * The C8 bounded-retry decision in {@link ResultSaga}: a retryable failure with budget left restarts the pipeline from
+ * FetchDiff; an exhausted budget, a gone provider, or a permanent failure fails the run terminally (leaving REVIEWING).
  * Collaborators are field-injected, so hand-written fakes are set directly — no
  * CDI container, no mocking framework (mirrors {@link IntegrationSagaPolicyTest}).
  */
@@ -67,15 +66,9 @@ class ResultSagaRetryTest {
     /** Set when the saga's lifecycle handles a stop's {@code CancelReview}. */
     private boolean stopped;
 
-    /** The commits whose failure was offered for an automatic restart. */
-    private final List<String> offered = new ArrayList<>();
-    /** What was recorded on the aggregate, and shown as failed, when the restart was scheduled. */
-    private final List<Integer> recordedWhenOffered = new ArrayList<>();
-    private final List<String> terminalNotes = new ArrayList<>();
-
     private ResultSaga sagaWith(int storedAttempt, int maxAttempts, Optional<String> credential) {
         ResultSaga saga = new ResultSaga();
-        saga.reviewRestarts = SagaRepositoryFakes.noRestarts(offered);
+        saga.terminalFailures = SagaRepositoryFakes.terminalFailures(SagaRepositoryFakes.noRestarts(new ArrayList<>()));
         saga.findings = SILENT_FINDINGS;
         saga.preferenceFilter = NO_PREFERENCES;
         // The budget is read from the policy on each failure, so Settings changes it without a restart.
@@ -159,7 +152,6 @@ class ResultSagaRetryTest {
             @Override
             public void projectTerminalFailure(String reviewId, int stage, String note, String error) {
                 terminalStatuses.add("failed");
-                terminalNotes.add(note);
                 terminalErrors.add(error);
             }
 
@@ -388,45 +380,6 @@ class ResultSagaRetryTest {
         assertTrue(emitted.isEmpty(), "cannot retry without a provider credential");
         assertEquals(List.of("failed"), terminalStatuses);
         assertInstanceOf(RecordCommand.RecordFailure.class, recorded.get(0));
-    }
-
-    /** A restart is scheduled before the aggregate ends, so a crash between the two redelivers the failure. */
-    @Test
-    void aTransientFailureWithItsBudgetSpentIsOfferedARestartBeforeTheReviewEnds() {
-        var saga = sagaWith(3, 3, Optional.of("packed-cred"));
-        saga.reviewRestarts = new dev.codespire.orchestrator.review.restart.ReviewRestarts() {
-            @Override
-            public Optional<dev.codespire.orchestrator.review.restart.ReviewRestart> schedule(String reviewId, String commit) {
-                offered.add(commit);
-                recordedWhenOffered.add(recorded.size() + terminalStatuses.size());
-                return Optional.of(new dev.codespire.orchestrator.review.restart.ReviewRestart(
-                        new dev.codespire.orchestrator.review.restart.ReviewRestart.Failure(reviewId, commit, 1), 1,
-                        java.time.Instant.EPOCH, java.time.Instant.EPOCH,
-                        dev.codespire.orchestrator.review.restart.ReviewRestart.State.SCHEDULED));
-            }
-        };
-        saga.on(failure(true));
-
-        assertEquals(List.of(COMMIT), offered);
-        assertEquals(List.of(0), recordedWhenOffered, "scheduled first");
-        assertEquals(List.of("failed"), terminalStatuses, "and the review still ends as failed");
-        assertEquals(List.of("Failed at generate."), terminalNotes, "the note does not ask for a person");
-    }
-
-    @Test
-    void aPermanentFailureIsNeverOfferedARestart() {
-        sagaWith(1, 3, Optional.of("packed-cred")).on(failure(false));
-
-        assertTrue(offered.isEmpty(), offered.toString());
-        assertEquals(List.of("failed"), terminalStatuses);
-    }
-
-    /** The quick retry of ADR-016 comes first: a restart is only for the failure that ends the round. */
-    @Test
-    void aFailureThatIsRetriedIsNotOfferedARestart() {
-        sagaWith(1, 3, Optional.of("packed-cred")).on(failure(true));
-
-        assertTrue(offered.isEmpty(), offered.toString());
     }
 
     /**

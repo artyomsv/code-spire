@@ -134,10 +134,8 @@ public class AgentResults {
         FanOutKey key = new FanOutKey(e.reviewId(), e.commit(), e.run());
         rounds.holding(e.reviewId(), () -> {
             if (current(key, "AgentReviewGenerated")) {
-                // A retryable failure is kept only from the last attempt; before it the entry is sent again.
-                String reason = e.retryable() ? AgentFailureReasons.lastAttemptReason(e.failure())
-                        : AgentFailureReasons.publicReason(e.failure());
-                calls.answer(key, new Answer(AgentFanOut.stored(e.agent()), e.attempt(), reason, e.retryable()),
+                calls.answer(key, new Answer(AgentFanOut.stored(e.agent()), e.attempt(),
+                                AgentFailureReasons.reasonOf(e), e.retryable()),
                         Instant.now(clock).plusSeconds(RETRY_DELAY_SECONDS));
                 tryMerge(key, Instant.now(clock));
             }

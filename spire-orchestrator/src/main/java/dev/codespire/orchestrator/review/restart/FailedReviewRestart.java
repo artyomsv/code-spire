@@ -73,10 +73,15 @@ public class FailedReviewRestart {
 
     Clock clock = Clock.systemUTC();
 
-    /** A claimed restart and the settings it is started under. */
-    private record Claim(ReviewRestart restart, AutomaticRestart values) {
+    /** A claimed restart and the settings now; empty when they cannot be read. */
+    private record Claim(ReviewRestart restart, Optional<AutomaticRestart> settings) {
         String reviewId() {
             return restart.reviewId();
+        }
+
+        /** For the words about a round the aggregate already accepted; a new round needs {@link #settings} themselves. */
+        AutomaticRestart values() {
+            return settings.orElse(AutomaticRestart.DEFAULT);
         }
     }
 
@@ -84,9 +89,12 @@ public class FailedReviewRestart {
     private record Start(ReviewStartGate.AcceptedRun run, String credential) {
     }
 
-    /** {@code values}: the settings now, or the defaults when a claimed restart is finished without them. */
-    public void resume(ReviewRestart starting, AutomaticRestart values) {
-        Claim claim = new Claim(starting, values);
+    /**
+     * {@code settings}: empty when they cannot be read. A round the aggregate already accepted is finished whatever they
+     * say; a new round is asked for only while they are readable and the switch for failed reviews is on.
+     */
+    public void resume(ReviewRestart starting, Optional<AutomaticRestart> settings) {
+        Claim claim = new Claim(starting, settings);
         rounds.holding(claim.reviewId(), () -> decide(claim)).ifPresent(start -> started(claim, start));
     }
 
@@ -109,14 +117,21 @@ public class FailedReviewRestart {
             store.end(claim.restart(), EndReason.MOVED_ON);
             return Optional.empty();
         }
-        Optional<String> credential = credentials.packForReview(claim.reviewId());
-        if (stands) {
-            return credential.isPresent() ? admit(claim, credential.orElseThrow())
-                    : putOff(claim, "no usable reviewer account can review it");
-        }
+        if (stands) return permitted(claim);
         // Accepted before a crash: without an account the claim stays, and the sweep finishes it once there is one.
-        return credential.flatMap(packed -> recover(claim,
+        return credentials.packForReview(claim.reviewId()).flatMap(packed -> recover(claim,
                 new Start(new ReviewStartGate.AcceptedRun(state.round(), false), packed)));
+    }
+
+    /** No round was accepted for this claim (a crash before the aggregate was asked, or a first start): the switch rules. */
+    private Optional<Start> permitted(Claim claim) {
+        if (claim.settings().isEmpty()) {
+            LOG.warnf("review %s: its restart waits: the Automatic restart settings cannot be read", claim.reviewId());
+            return Optional.empty(); // still claimed, so it is looked at again after its lease
+        }
+        if (!claim.values().failed()) return end(claim, EndReason.SWITCHED_OFF);
+        return credentials.packForReview(claim.reviewId()).map(credential -> admit(claim, credential))
+                .orElseGet(() -> putOff(claim, "no usable reviewer account can review it"));
     }
 
     private Optional<Start> admit(Claim claim, String credential) {
