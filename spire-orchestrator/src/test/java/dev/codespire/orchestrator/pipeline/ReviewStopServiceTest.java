@@ -74,6 +74,18 @@ class ReviewStopServiceTest {
         assertTrue(written.supersedes().isEmpty(), written.supersedes().toString());
     }
 
+    /** A restart left from an earlier round, before the sweep ends it, is not something a finished review can stop. */
+    @Test
+    void aFinishedReviewNeverCancelsALeftoverRestart() {
+        ReviewStopService service = ReviewStopFakes.service(lifecycle(ReviewState.Status.COMPLETED), written);
+        service.restarts = SagaRepositoryFakes.restarts(new ArrayList<>(), Optional.of(new ReviewRestart(
+                new ReviewRestart.Failure(REVIEW_ID, "TESTSHA1", 2), 1, Instant.EPOCH, Instant.EPOCH,
+                ReviewRestart.State.SCHEDULED)));
+
+        assertThrows(ClientErrorException.class, () -> service.stop(REPO, 7L, OPERATOR));
+        assertTrue(written.events().isEmpty(), written.events().toString());
+    }
+
     @Test
     void aFailedReviewWithNoRestartIsRefused() {
         ClientErrorException refused = assertThrows(ClientErrorException.class,
