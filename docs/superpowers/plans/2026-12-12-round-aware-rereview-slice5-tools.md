@@ -42,6 +42,39 @@ and writes `docs/factory/ROUND-AWARE-ACCEPTANCE.md`. The "before a slice merges"
    counts N in the total.
 5. A thread is assigned to the first round submitted at or after its root comment (2 min slack), as before.
 
+## Rulings after the plan review (2026-12-12)
+
+These replace the Task 2 definitions they contradict.
+
+1. **A round** is a mole review whose body starts with `### Code Spire review (` (`ReviewWorker.renderSummary`), in
+   any state, dismissed included. The `**Verdict:**` line is written only on a Comment (`NativeReviewPost.body`).
+2. **Each round's outcome:** `approve` (state APPROVED, or a Comment with `Verdict: approve` and no hold), `changes`
+   (CHANGES_REQUESTED, or `Verdict: changes requested`), `hold`, `degraded` (a Comment with no Verdict line: the
+   assessment was COMMENT), `unknown` (dismissed, no Verdict line), `ambiguous` (see below). A `Verdict: approve`
+   Comment is a `hold` when the pull request has any native APPROVED or CHANGES_REQUESTED mole review (the
+   repository may approve, so a Comment is a hold), or when the body has a hold marker: a CI notice
+   (`ReviewPostSettings`), `> **Partial review:**`, `> **Not every agent finished:**`. At the limit on a repository
+   that never approves natively, it is a `hold` when the limit note lists a Major or Blocker, else `ambiguous`;
+   `ambiguous` is not an approval and is counted. The dismissed review's original state is not read (the timeline
+   field was not confirmed); dismissed rounds are counted.
+3. **Round 9:** report the pull requests that reached round 9 and, of those, the ones with a limit hold (a `hold`
+   round with the limit line). The attention row itself needs the database; the README says so.
+4. **Round numbers:** position in the pull request is the measure; the body's `**Round N` is reported beside it with
+   the count of rounds where they differ (a Re-run as full review restarts the body's count).
+5. **Approved with an open finding below Major:** the bot's own count on the approving round (`; N open findings
+   below Major do not`, the level sentence); without that sentence, unresolved below-Major threads opened before the
+   approval, labelled `threads` in the output.
+6. **Still open after a withdrawal:** a thread whose path and `originalLine` (or `line`) match a `Declined` entry with
+   `how: reply`, counting mole replies starting `**Still open after` created at or after the first round that lists
+   the entry. Reported as threads and as pull requests (the baseline is "2 of 13" pull requests).
+7. **Parsers** also take: `how` = `declined` (no actor) and `by a person`; the declined tail `, and N more.`;
+   severity `Unknown`; a longer code-span fence; a count with no list (reported as unlisted); `&lt;` unescaped in
+   messages; the round line anchored at a line start; the `could not be compared` note; the mode per round
+   (`limit`, `raised`, `delta`, `full`); and `n` per pull request from `From round N`, `--n` only as the default.
+8. **Thread to round:** the root comment's `pullRequestReview { databaseId }`; the time rule only when it is missing.
+9. Degraded and unknown rounds and pull requests never approved are printed beside the median.
+10. Task 1 stays in this PR (one PR at a time), named in its body.
+
 ---
 
 ### Task 1: The fix mole asked for on PR artyomsv/code-spire#539

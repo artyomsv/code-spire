@@ -81,10 +81,11 @@ jobs:
       - run: npx tsc --noEmit
       - run: npm run test
       - run: npm run build
-      # The review evaluation tool's pure helpers (tools/review-eval). Node's own runner, no dependencies.
+      # The review evaluation tool's pure helpers (tools/review-eval) and the round measurement's
+      # (spire-review-eval/scripts/rounds). Node's own runner, no dependencies.
       - name: Review evaluation helpers
         working-directory: .
-        run: node --test tools/review-eval/
+        run: node --test tools/review-eval/ spire-review-eval/scripts/rounds/
 
   # The service tier on five runners at once. In one job it took 12-16 minutes: spire-orchestrator's
   # 3,400 tests ran one class at a time (~10 minutes), and when spire-runtime-docker was not in the
