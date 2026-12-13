@@ -74,20 +74,24 @@ export function reviewSeatPart(r: ReviewSummary): CostDisplay | null {
   return seatCost(r.seatCost.listCostMillicents, r.seatCost.unlistedSeatCalls);
 }
 
-/** A price in words: a partial sum is the least it can be. */
-function inWords(cost: CostDisplay): string {
+/** A payer's total in words. A partial one is only about what could be priced, and rounded, so it is no lower bound. */
+function totalInWords(cost: CostDisplay): string {
   if (cost.text === UNKNOWN_COST) return 'an unknown amount';
-  return cost.text.endsWith('*') ? `at least ${cost.text.slice(0, -1)}` : cost.text;
+  if (!cost.text.endsWith('*')) return `a total of ${cost.text}`;
+  return `a total of about ${cost.text.slice(0, -1)} (some calls have no price)`;
 }
 
-/** What the two prices of a review paid both ways mean, one sentence per payer; empty for a review with one payer. */
+/**
+ * What the two prices of a review paid both ways mean, one sentence per payer; empty for a review with one payer. A
+ * total can span several models, so the model is named as the latest one and never as what the money was spent on.
+ */
 export function payerWords(r: ReviewSummary): string[] {
   const seat = reviewSeatPart(r);
   if (!seat) return [];
-  const on = (model?: string) => (model ? ` on ${model}` : '');
+  const latest = (model?: string) => (model ? `, latest model ${model}` : '');
   return [
-    `API key spent ${inWords(reviewCost(r))}${on(r.payerModels?.api?.model)}`,
-    `Subscription seat used ${inWords(seat)} at API price${on(r.payerModels?.seat?.model)}, not spent`,
+    `API key spent ${totalInWords(reviewCost(r))}${latest(r.payerModels?.api?.model)}`,
+    `Subscription seat used ${totalInWords(seat)} at API price, not spent${latest(r.payerModels?.seat?.model)}`,
   ];
 }
 

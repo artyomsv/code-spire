@@ -1,37 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { ReviewSummary, SeatCost } from './api';
 import { apiTone, reviewCost, reviewSeatPart, runCost } from './costDisplay';
+import { reviewSummary } from './test/reviewSummary';
 
-/** Self-labelling fixture (TEST-* throughout): a row can never be mistaken for a real review. */
-const summary = (over: Partial<ReviewSummary> = {}): ReviewSummary => ({
-  id: 'review::TEST-WS/TEST-REPO#1',
-  workspace: 'TEST-WS',
-  slug: 'TEST-REPO',
-  repo: 'TEST-REPO',
-  pr: 1,
-  title: 'TEST review',
-  author: 'TEST-USER',
-  authorId: 'TEST-1',
-  branch: 'TEST-BRANCH',
-  base: 'TEST-BASE',
-  sha: 'TESTSHA00000',
-  htmlUrl: 'https://example.invalid/pr/1',
-  providerType: 'github',
-  prState: 'OPEN',
-  status: 'completed',
-  stage: 6,
-  findings: 0,
-  blockerCount: 0,
-  carriedOverFindings: 0,
-  costMillicents: 0,
-  model: 'TEST-MODEL',
-  llmType: '',
-  updatedAt: '2026-08-07T00:00:00Z',
-  unpricedCalls: 0,
-  archivedAt: null,
-  degraded: false,
-  ...over,
-});
+/** A row with a charge: a blank model means none has landed. */
+const summary = (over: Partial<ReviewSummary> = {}) => reviewSummary({ model: 'TEST-MODEL', ...over });
 
 const seat = (over: Partial<SeatCost> = {}): SeatCost =>
   ({ seatCalls: 1, apiCalls: 0, listCostMillicents: 0, unlistedSeatCalls: 0, unpricedApiCalls: 0, ...over });

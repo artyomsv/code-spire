@@ -21,10 +21,13 @@ final class ReviewSummarySql {
     /** One charge, not an array of them all; the id settles two charges priced at the same instant. */
     private static final String NEWEST = " ORDER BY c.priced_at DESC, c.id DESC LIMIT 1)";
 
+    /** A payer with no call is not looked up: with no row to stop at, LIMIT 1 would read the review's whole history. */
     static final String SELECT = "SELECT rs.*,"
             + " (SELECT c.model " + LIVE_CHARGES + NEWEST + " AS model,"
-            + " (SELECT c.model " + LIVE_CHARGES + " AND c.paid_by IS NULL" + NEWEST + " AS api_model,"
-            + " (SELECT c.model " + LIVE_CHARGES + " AND c.paid_by IS NOT NULL" + NEWEST + " AS seat_model,"
+            + " CASE WHEN seat.api_calls > 0 THEN"
+            + " (SELECT c.model " + LIVE_CHARGES + " AND c.paid_by IS NULL" + NEWEST + " END AS api_model,"
+            + " CASE WHEN seat.seat_calls > 0 THEN"
+            + " (SELECT c.model " + LIVE_CHARGES + " AND c.paid_by IS NOT NULL" + NEWEST + " END AS seat_model,"
             + " COALESCE((SELECT SUM(c.cost_millicents) " + LIVE_CHARGES + "), 0) AS total_cost_millicents,"
             + " COALESCE((SELECT COUNT(DISTINCT c.call_ref) " + LIVE_CHARGES
             + " AND c.pricing_mode = 'UNKNOWN'), 0) AS unpriced_calls,"

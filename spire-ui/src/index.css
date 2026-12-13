@@ -869,7 +869,8 @@
     .thead .h-model, .row .model-cell,
     .thead .h-author, .row .author-cell { display: none; }
     .cost-mark { display: inline-flex; }
-    .thead, .row { grid-template-columns: 52px minmax(0, 1fr) 74px 84px; min-width: 0; }
+    /* Cost holds a model icon beside $1000.000*; the narrower gaps and padding give the pull request its width back. */
+    .thead, .row { grid-template-columns: 52px minmax(0, 1fr) 74px 104px; column-gap: 8px; padding: 0 12px; min-width: 0; }
   }
   :focus-visible { outline: 2px solid var(--iris); outline-offset: 2px; border-radius: 4px; }
 

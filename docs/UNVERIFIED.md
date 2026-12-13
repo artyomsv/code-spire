@@ -121,9 +121,9 @@ the other; (5) on the first real 429 record its status, pairs and Codex's exit h
 - **The claim:** a seat's list price is what the API would have charged. **Why nothing catches it:** no vendor invoice was
   compared, long-context price tiers are not priced, and an earlier line is priced at the rates of the start that filled
   it. **Evidence:** the same review on a seat and on a key, compared with the vendor's usage page.
-- **The claim:** a review paid both ways shows two aligned prices and two model icons in the wide list, and each icon
-  beside its price at 900 px and below (2026-12-13). **Why nothing catches it:** the tests check the DOM and read the
-  style rules; jsdom lays nothing out. **Evidence:** such a row read in a browser at full width and at 390 px.
+- **The claim:** a review paid both ways on two different models (an alias counts as its model) shows two aligned
+  prices and two model icons in the wide list, and each icon beside its price at 900 px and below (2026-12-13). **Why
+  nothing catches it:** the tests check the DOM and read the style rules; jsdom lays nothing out. **Evidence:** such a row read in a browser at full width and at 390 px.
 - **The claim:** an open run page shows its spend without a reload. **Why nothing catches it:** the second push is proven
   against a fake. **Evidence:** a review run watched to its end on the dev stack.
 

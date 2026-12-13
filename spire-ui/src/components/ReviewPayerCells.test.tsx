@@ -59,7 +59,7 @@ describe('a review paid by an API key and by a seat', () => {
 
     expect(prices(row)).toEqual(BOTH_PRICES);
     expect(icons(row)).toEqual([['TEST-SEAT-MODEL', 'llm-icon llm-openai']]);
-    expect(row).toHaveAccessibleName(/API key spent \$0\.250; Subscription seat used \$0\.690 at API price, not spent/);
+    expect(row).toHaveAccessibleName(/API key spent a total of \$0\.250; Subscription seat used a total of \$0\.690 at API price, not spent/);
   });
 
   it('puts each model beside its own price, for the layout that hides the Model column', async () => {
@@ -70,18 +70,19 @@ describe('a review paid by an API key and by a seat', () => {
   });
 
   /** jsdom lays nothing out, so the breakpoint is read from the stylesheet. */
-  it('shows those icons exactly where the Model column is hidden', () => {
+  it('stacks the icons in the Model column, and shows them by the prices exactly where that column is hidden', () => {
     const css = readFileSync(join(process.cwd(), 'src', 'index.css'), 'utf8');
     const [wide, narrow] = css.split(/@media \(max-width: 900px\) \{\s*\.app \{/);
 
+    expect(wide).toMatch(/\.model-cell\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column/);
     expect(wide).toMatch(/\.cost-mark \{ display: none; \}/);
     expect(narrow).toMatch(/\.row \.model-cell,[^}]*\{ display: none; \}\s*\.cost-mark \{ display: inline-flex; \}/);
   });
 
   it('says in words what each price is, in the row name and on keyboard focus', async () => {
     const row = await renderRow(bothWays());
-    const spent = 'API key spent $0.250 on TEST-API-MODEL';
-    const used = 'Subscription seat used $0.690 at API price on TEST-SEAT-MODEL, not spent';
+    const spent = 'API key spent a total of $0.250, latest model TEST-API-MODEL';
+    const used = 'Subscription seat used a total of $0.690 at API price, not spent, latest model TEST-SEAT-MODEL';
 
     expect(row).toHaveAccessibleName(expect.stringContaining(`${spent}; ${used}`));
     expect(row.querySelector('.row-focus-summary')).toHaveTextContent(`${spent} · ${used}`);
@@ -92,7 +93,7 @@ describe('a review paid by an API key and by a seat', () => {
       seatCost: { seatCalls: 1, apiCalls: 2, listCostMillicents: 0, unlistedSeatCalls: 1, unpricedApiCalls: 1 },
     }));
 
-    expect(row).toHaveAccessibleName(/API key spent at least \$0\.250 on .*Subscription seat used an unknown amount/);
+    expect(row).toHaveAccessibleName(/API key spent a total of about \$0\.250 \(some calls have no price\), .*Subscription seat used an unknown amount/);
   });
 });
 
