@@ -112,9 +112,10 @@ class SeatCostProjectionIT {
         long pr = newReview(projection);
         assertEquals(new PayerModels(null, null), row(pr).payerModels());
 
-        projection.recordCharges(call(pr, "seat", ChargeLine.seat(TokenType.INPUT, 10, 300L)));
+        // Not TEST-MODEL: other suites leave it in llm_model, and then it has a vendor.
+        projection.recordCharges(callOn("TEST-SEAT-MODEL", pr, "seat", ChargeLine.seat(TokenType.INPUT, 10, 300L)));
 
-        assertEquals(new PayerModels(null, new PayerModels.ModelBadge("TEST-MODEL", "")), row(pr).payerModels());
+        assertEquals(new PayerModels(null, new PayerModels.ModelBadge("TEST-SEAT-MODEL", "")), row(pr).payerModels());
     }
 
     @Test
