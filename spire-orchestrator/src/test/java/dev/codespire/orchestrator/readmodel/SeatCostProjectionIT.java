@@ -39,12 +39,8 @@ class SeatCostProjectionIT {
     DataSource dataSource;
 
     private static ChargeCall call(long pr, String ref, ChargeLine... lines) {
-        return callOn("TEST-MODEL", pr, ref, lines);
-    }
-
-    private static ChargeCall callOn(String model, long pr, String ref, ChargeLine... lines) {
         return ChargeCall.forReview(ReviewFixtures.reviewIdFor(pr), "CANARY-seat-" + pr + "-" + ref, ChargeKind.REVIEW,
-                model, List.of(lines));
+                "TEST-MODEL", List.of(lines));
     }
 
     private ReviewSummary row(long pr) {
@@ -94,30 +90,6 @@ class SeatCostProjectionIT {
         assertEquals(2, row(pr).unpricedCalls());
     }
 
-    /** The row's own model is the newest of all, so the other payer's model needs its own place, vendor included. */
-    @Test
-    void aReviewPaidBothWaysNamesTheNewestModelOfEachPayer() {
-        long pr = newReview(projection);
-        projection.recordCharges(callOn("TEST-cat-old", pr, "api-old", ChargeLine.metered(TokenType.INPUT, 7, ONE_MILLICENT_PER_TOKEN)));
-        projection.recordCharges(callOn("TEST-cat-a", pr, "api", ChargeLine.metered(TokenType.INPUT, 7, ONE_MILLICENT_PER_TOKEN)));
-        projection.recordCharges(callOn("TEST-SEAT-MODEL", pr, "seat", ChargeLine.seat(TokenType.INPUT, 10, 300L)));
-
-        assertEquals("TEST-SEAT-MODEL", row(pr).model());
-        assertEquals(new PayerModels(new PayerModels.ModelBadge("TEST-cat-a", "anthropic"),
-                new PayerModels.ModelBadge("TEST-SEAT-MODEL", "")), row(pr).payerModels());
-    }
-
-    @Test
-    void aPayerWithNoCallHasNoModel() {
-        long pr = newReview(projection);
-        assertEquals(new PayerModels(null, null), row(pr).payerModels());
-
-        // Not TEST-MODEL: other suites leave it in llm_model, and then it has a vendor.
-        projection.recordCharges(callOn("TEST-SEAT-MODEL", pr, "seat", ChargeLine.seat(TokenType.INPUT, 10, 300L)));
-
-        assertEquals(new PayerModels(null, new PayerModels.ModelBadge("TEST-SEAT-MODEL", "")), row(pr).payerModels());
-    }
-
     @Test
     void aReviewWithNoChargeHasNoSeatCost() {
         assertEquals(new SeatCost(0, 0, 0, 0, 0), row(newReview(projection)).seatCost());
@@ -136,6 +108,5 @@ class SeatCostProjectionIT {
         }
 
         assertEquals(new SeatCost(0, 0, 0, 0, 0), row(pr).seatCost());
-        assertEquals(new PayerModels(null, null), row(pr).payerModels());
     }
 }

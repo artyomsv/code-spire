@@ -1,8 +1,11 @@
+import type { PayerModels, SeatCost } from './reviewPayers';
 import { apiFetch } from './auth';
 import { workReason } from './components/work-items/workReasons';
 import type { Preparation, WorkBuild, WorkExecution } from './components/work-items/workPreparationApi';
 import type { SeverityCounts } from './severityCounts';
 import type { ReviewRestart } from './reviewRestart';
+
+export type { ModelBadge, PayerModels, SeatCost } from './reviewPayers';
 
 export type WorkWorkflowStatus = 'not_eligible' | 'awaiting_input' | 'capability_unavailable' | 'active' | 'waiting_approval' | 'stopped' | 'suspended' | 'retired' | 'completed' | 'failed';
 export interface WorkItemSummary {
@@ -360,27 +363,6 @@ export interface ChargeLineView {
   // A subscription seat paid this line; listCostMillicents is then its API price, null when no rate is known.
   seat?: boolean;
   listCostMillicents?: number | null;
-}
-
-/** What a review's seat-paid calls would have cost on an API key. `unlistedSeatCalls` are missing from that sum. */
-export interface SeatCost {
-  seatCalls: number;
-  apiCalls: number;
-  listCostMillicents: number;
-  unlistedSeatCalls: number;
-  // The unpriced calls that are real spend; `unpricedCalls` counts a seat call that reported nothing too.
-  unpricedApiCalls: number;
-}
-
-export interface ModelBadge {
-  model: string;
-  llmType: string; // as ReviewSummary.llmType
-}
-
-/** The newest model of each payer, null for one that paid for nothing. */
-export interface PayerModels {
-  api: ModelBadge | null;
-  seat: ModelBadge | null;
 }
 
 export interface ReviewEvent {

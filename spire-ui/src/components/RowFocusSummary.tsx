@@ -1,11 +1,13 @@
 import type { ReviewSummary } from '../api';
+import { payerWords } from '../costDisplay';
 import { outcomeOf, providerLabel } from '../render';
 import { prStateLabel, providerName, RESPONDING_LABEL } from './ReviewIcons';
 import { findingsSummary, pipelineSummary } from './ReviewRowCells';
 
 /**
  * The words a list row's marks dropped, in row order: the status, a reply in progress, the pull request's state, the
- * forge, the pipeline's state and the findings breakdown. The same words the marks give on hover.
+ * forge, the pipeline's state, the findings breakdown and, for a review paid both ways, what its two prices are. The
+ * same words the marks give on hover.
  */
 export function rowSummaryParts(r: ReviewSummary): string[] {
   const parts = [outcomeOf(r.status, r.findings, r.blockerCount, r.degraded).label];
@@ -16,7 +18,7 @@ export function rowSummaryParts(r: ReviewSummary): string[] {
   parts.push(`Pipeline: ${pipelineSummary(r.status, r.stage)}`);
   const findings = findingsSummary(r);
   if (findings) parts.push(findings);
-  return parts;
+  return [...parts, ...payerWords(r)];
 }
 
 interface Props {

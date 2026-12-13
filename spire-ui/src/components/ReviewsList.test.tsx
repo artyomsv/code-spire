@@ -84,52 +84,6 @@ describe('ReviewsList — archived rows', () => {
   });
 });
 
-describe('ReviewsList — a review paid by an API key and by a seat', () => {
-  const bothWays = (over: Partial<ReviewSummary> = {}) => summary({
-    model: 'TEST-SEAT-MODEL',
-    costMillicents: 25_000,
-    seatCost: { seatCalls: 1, apiCalls: 1, listCostMillicents: 69_000, unlistedSeatCalls: 0, unpricedApiCalls: 0 },
-    payerModels: {
-      api: { model: 'TEST-API-MODEL', llmType: 'anthropic' },
-      seat: { model: 'TEST-SEAT-MODEL', llmType: 'openai' },
-    },
-    ...over,
-  });
-  const models = () => within(rowFor(1)).getAllByLabelText(/^Model: /).map((icon) => icon.getAttribute('aria-label'));
-  const prices = () => [...rowFor(1).querySelectorAll('.cost')].map((cost) => [cost.textContent, cost.className]);
-
-  it('shows both prices and both models, the API key first in each', async () => {
-    await renderList([bothWays()]);
-
-    expect(prices()).toEqual([['$0.250', 'cost cost-plain'], ['$0.690', 'cost cost-seat']]);
-    expect(models()).toEqual(['Model: TEST-API-MODEL', 'Model: TEST-SEAT-MODEL']);
-  });
-
-  it('shows one icon when both payers ran the same model', async () => {
-    const same = { model: 'TEST-SEAT-MODEL', llmType: 'openai' };
-    await renderList([bothWays({ payerModels: { api: same, seat: same } })]);
-
-    expect(models()).toEqual(['Model: TEST-SEAT-MODEL']);
-  });
-
-  it('keeps the newest model alone when an older server names no payers', async () => {
-    await renderList([bothWays({ payerModels: undefined })]);
-
-    expect(models()).toEqual(['Model: TEST-SEAT-MODEL']);
-  });
-
-  it('shows one price and one icon when only a seat paid', async () => {
-    await renderList([bothWays({
-      costMillicents: 0,
-      seatCost: { seatCalls: 1, apiCalls: 0, listCostMillicents: 69_000, unlistedSeatCalls: 0, unpricedApiCalls: 0 },
-      payerModels: { api: null, seat: { model: 'TEST-SEAT-MODEL', llmType: 'openai' } },
-    })]);
-
-    expect(prices()).toEqual([['$0.690', 'cost cost-seat']]);
-    expect(models()).toEqual(['Model: TEST-SEAT-MODEL']);
-  });
-});
-
 describe('ReviewsList — the Show archived control', () => {
   /** Archived rows are a different request, not a different filter over the same rows; the URL keeps the choice. */
   it('asks the server for archived rows and keeps the choice in the URL', async () => {

@@ -1738,7 +1738,7 @@ public class ReviewProjection {
         }
         Map<String, UntypedSummary> found = new HashMap<>();
         try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement(SUMMARY_SQL + " WHERE rs.review_id = ANY(?)")) {
+             PreparedStatement ps = c.prepareStatement(ReviewSummarySql.SELECT + " WHERE rs.review_id = ANY(?)")) {
             ps.setArray(1, c.createArrayOf("text", reviewIds.toArray()));
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -1765,39 +1765,6 @@ public class ReviewProjection {
         }
         return out;
     }
-
-    /**
-     * A list row's columns over {@code review_status rs}, with the ledger figures; the caller adds the WHERE.
-     *
-     * <p>The model/vendor badges and lifetime cost come from the ledger (llm_charge). unpriced_calls counts distinct
-     * calls the ledger could not price, so the UI can tell "zero spend" apart from "some calls have no known price
-     * yet". All four ledger subqueries exclude purged charges, not just the cost SUM: filtering one of them would leave
-     * a dead review's model name and unpriced-call count leaking into the row of the PR that later reuses its
-     * review_id. The vendor badge (llm_type) is not a subquery: a model may come from the catalog, which has no table.
-     * It is resolved in Java once per distinct model, after the result set is closed.
-     */
-    private static final String SUMMARY_SQL = """
-                SELECT rs.*,
-                       (SELECT model FROM llm_charge c
-                         WHERE c.subject_kind = 'REVIEW' AND c.subject_id = rs.review_id
-                           AND c.archived_at IS NULL
-                         ORDER BY c.priced_at DESC LIMIT 1)                                      AS model,
-                       COALESCE((SELECT SUM(c.cost_millicents) FROM llm_charge c
-                                  WHERE c.subject_kind = 'REVIEW' AND c.subject_id = rs.review_id
-                                    AND c.archived_at IS NULL), 0)
-                                                                                                  AS total_cost_millicents,
-                       COALESCE((SELECT COUNT(DISTINCT c.call_ref) FROM llm_charge c
-                                  WHERE c.subject_kind = 'REVIEW' AND c.subject_id = rs.review_id
-                                    AND c.archived_at IS NULL
-                                    AND c.pricing_mode = 'UNKNOWN'), 0)                          AS unpriced_calls,
-                       seat.*
-                  FROM review_status rs
-                 CROSS JOIN LATERAL (SELECT
-                """ + SeatCost.COLUMNS + ", " + PayerModels.COLUMNS + """
-                                       FROM llm_charge c
-                                      WHERE c.subject_kind = 'REVIEW' AND c.subject_id = rs.review_id
-                                        AND c.archived_at IS NULL) seat
-                """;
 
     /** A list row read before its vendor badge is resolved. */
     private record UntypedSummary(ReviewRow row, LedgerSummary ledger) {
@@ -2238,7 +2205,7 @@ public class ReviewProjection {
                                  SeatCost seatCost, PayerModels payerModels) {
         LedgerSummary typedBy(VendorBadges badges) {
             return new LedgerSummary(model, badges.typeOf(model), totalCostMillicents, unpricedCalls, seatCost,
-                    payerModels.typedBy(badges::typeOf));
+                    payerModels.namedBy(badges));
         }
     }
 

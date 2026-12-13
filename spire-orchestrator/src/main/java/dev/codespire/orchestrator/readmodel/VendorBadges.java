@@ -6,6 +6,7 @@ import org.jboss.logging.Logger;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * The LLM vendor badge of a review's model, manual models first, then the catalog; null when nobody has the model, when
@@ -17,7 +18,7 @@ final class VendorBadges {
     private static final Logger LOG = Logger.getLogger(VendorBadges.class);
 
     private final LlmModelCatalog catalog;
-    private final Map<String, String> answered = new HashMap<>();
+    private final Map<String, Optional<ResolvedModel>> answered = new HashMap<>();
 
     VendorBadges(LlmModelCatalog catalog) {
         this.catalog = catalog;
@@ -27,19 +28,25 @@ final class VendorBadges {
         if (model == null || model.isBlank()) {
             return null;
         }
-        // containsKey, not computeIfAbsent: an unknown model or a fault answers null, and null is an answer too.
-        if (!answered.containsKey(model)) {
-            answered.put(model, resolve(model));
-        }
-        return answered.get(model);
+        return resolved(model).map(ResolvedModel::type).orElse(null);
     }
 
-    private String resolve(String model) {
+    /** The model this recorded name stands for: an alias answers its model's own name, an unknown name itself. */
+    String modelIdOf(String model) {
+        return resolved(model).map(ResolvedModel::name).orElse(model);
+    }
+
+    /** An unknown model or a fault answers empty, and empty is remembered too. */
+    private Optional<ResolvedModel> resolved(String model) {
+        return answered.computeIfAbsent(model, this::resolve);
+    }
+
+    private Optional<ResolvedModel> resolve(String model) {
         try {
-            return catalog.resolve(model).map(ResolvedModel::type).orElse(null);
+            return catalog.resolve(model);
         } catch (LlmModelCatalog.CatalogueReadFailed unreadable) {
             LOG.debugf("vendor badge unknown for model %s: the model tables could not be read", model);
-            return null;
+            return Optional.empty();
         }
     }
 }

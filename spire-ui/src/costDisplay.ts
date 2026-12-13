@@ -74,6 +74,23 @@ export function reviewSeatPart(r: ReviewSummary): CostDisplay | null {
   return seatCost(r.seatCost.listCostMillicents, r.seatCost.unlistedSeatCalls);
 }
 
+/** A price in words: a partial sum is the least it can be. */
+function inWords(cost: CostDisplay): string {
+  if (cost.text === UNKNOWN_COST) return 'an unknown amount';
+  return cost.text.endsWith('*') ? `at least ${cost.text.slice(0, -1)}` : cost.text;
+}
+
+/** What the two prices of a review paid both ways mean, one sentence per payer; empty for a review with one payer. */
+export function payerWords(r: ReviewSummary): string[] {
+  const seat = reviewSeatPart(r);
+  if (!seat) return [];
+  const on = (model?: string) => (model ? ` on ${model}` : '');
+  return [
+    `API key spent ${inWords(reviewCost(r))}${on(r.payerModels?.api?.model)}`,
+    `Subscription seat used ${inWords(seat)} at API price${on(r.payerModels?.seat?.model)}, not spent`,
+  ];
+}
+
 /** A run's total. `listCost` is present exactly when a seat paid; its null figure means no API price is known. */
 export function runCost(cost: RunCost, listCost?: RunCost | null): CostDisplay {
   if (listCost) {

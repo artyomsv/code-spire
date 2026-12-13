@@ -723,6 +723,9 @@
   .cost-seat { color: var(--blue); }
   .cost-pair { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 2px; }
   .cost-pair-seat { font-size: 11.5px; }
+  .cost-line { display: inline-flex; align-items: center; gap: 4px; }
+  /* Hidden while the Model column shows the same icons; the 900 px breakpoint hides that column and shows these. */
+  .cost-mark { display: none; }
   .usage-total-seat { font-weight: 500; }
   .cost-yellow { color: var(--cost-yellow); }
   .cost-orange { color: var(--cost-orange); }
@@ -865,6 +868,7 @@
     .thead .h-prov, .row .prov-cell,
     .thead .h-model, .row .model-cell,
     .thead .h-author, .row .author-cell { display: none; }
+    .cost-mark { display: inline-flex; }
     .thead, .row { grid-template-columns: 52px minmax(0, 1fr) 74px 84px; min-width: 0; }
   }
   :focus-visible { outline: 2px solid var(--iris); outline-offset: 2px; border-radius: 4px; }
