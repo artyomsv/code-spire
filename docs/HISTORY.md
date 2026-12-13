@@ -3598,17 +3598,15 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
 - **The review waits for the checks GitHub marks required (2026-12-13, Part of artyomsv/code-spire#391).** On
   artyomsv/code-spire#542 GitHub's own "Semgrep OSS" code-scanning run stayed `queued` for hours; a review waiting for
   CI held to the 60-minute timeout, which never approves, although nobody required that check. The review wait now asks
-  GitHub first: `GitHubRequiredChecks` reads the head commit's status rollup by GraphQL, page by page, with
-  `isRequired(pullRequestNumber:)` on each check run and status, and reduces the required ones with the whole
-  summary's rules (a required status GitHub shows as EXPECTED is pending). A cancelled run that a newer one
-  replaced is dropped, as on the REST read. The pull request's state and target branch come from the same query
-  (`PullRequestLander.readRequired`), so the verdict never mixes two reads. When any check is required, `ChecksReader`
-  counts only those and reads nothing else, so an optional check's annotations or workflow read never holds the wait;
-  when none are, it reads every check as before. A read GitHub refuses (no permission, or an older server without the
-  field) counts every check; any other GraphQL error, a missing page or a target branch changed between pages fails the
-  read, which the sweep repeats. A list cut short is now held even when nothing in it counted yet; it used to read as a
-  head without checks. The reviewer's read-only wrapper is now
-  `ReadOnlyLander`, which forwards every read the wait makes. The head's REST check read moved to `GitHubHeadChecks`.
+  GitHub in one GraphQL query (`GitHubRollupChecks`, `PullRequestLander.readForReview`) for the pull request and the
+  head's status rollup, with `isRequired(pullRequestNumber:)` on each check: it counts the required ones when there are
+  any, and every check of the same answer otherwise. The rollup lists the same runs as the REST read did (compared on
+  five commits), so a cancelled run that a newer one replaced is dropped as before; a run whose id or app GitHub did not
+  name replaces nothing. Anything missing from an answer fails the read, which the sweep repeats; only a query GitHub
+  refuses (no permission, or an older server without the field) falls back to every check by the REST read, which moved
+  to `GitHubHeadChecks`. `REVIEW_CHECKS_UNREADABLE` asks for token permissions only when the forge refused, and names a
+  GraphQL fault by its type. A list cut short is held even when nothing in it counted yet; it used to read as a head
+  without checks. The reviewer's read-only wrapper is now `ReadOnlyLander`.
   The wait also wakes on `check_run` completed. A first design copied GitHub's rules from the rulesets and branch
   protection APIs; its review (artyomsv/code-spire#544) found app pins, two apps for one name, required workflows,
   merge-commit evaluation and unreadable protection it got wrong, so GitHub's own answer replaced it. Behaviour changes:

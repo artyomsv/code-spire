@@ -12,8 +12,8 @@ import java.util.regex.Pattern;
 /**
  * One read of a head commit's checks: its commit statuses and every page of its check runs, without a cancelled run
  * that a newer run of the same check replaced ({@link SupersededCancellations}, which reads the head's workflow runs
- * only when a run was cancelled). The land path and a wait with no required check count these; a wait with required
- * checks counts {@link GitHubRequiredChecks} instead.
+ * only when a run was cancelled). The land path counts these; the review wait counts {@link GitHubRollupChecks}, and
+ * these only when GitHub refuses that query.
  */
 final class GitHubHeadChecks {
 
@@ -71,6 +71,7 @@ final class GitHubHeadChecks {
             if (lastingRefusal(failure)) return Map.of();
             throw failure;
         }
+        if (!rows.isArray()) throw new IllegalStateException("Workflow runs could not be read for " + headSha);
         Map<Long, Long> workflows = new HashMap<>();
         for (JsonNode row : rows) {
             if (row.path("check_suite_id").isIntegralNumber() && row.path("workflow_id").isIntegralNumber()) {

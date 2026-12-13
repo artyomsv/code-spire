@@ -2,7 +2,6 @@ package dev.codespire.orchestrator.review.checks;
 
 import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.contract.port.PullRequestLander;
-import dev.codespire.contract.port.PullRequestLander.LandState;
 import dev.codespire.contract.scm.ScmApiException;
 import dev.codespire.orchestrator.provider.ProviderClients;
 import dev.codespire.orchestrator.provider.ReviewProviderResolver;
@@ -40,11 +39,8 @@ public class ChecksReader {
         if (reader.isEmpty()) return ChecksVerdict.unreadable("no check read for this forge");
         ReviewIds.Parsed review = ReviewIds.parse(wait.reviewId());
         try {
-            PullRequestLander lander = reader.orElseThrow();
-            // The checks the forge marks required first: when there are any, nothing else about the checks is read,
-            // so a failing read of an optional check (its annotations, its workflow) never holds the wait.
-            LandState required = lander.readRequired(review.repo(), review.prId(), wait.head());
-            return ChecksVerdict.of(required != null ? required : lander.read(review.repo(), review.prId()), wait.head());
+            return ChecksVerdict.of(reader.orElseThrow().readForReview(review.repo(), review.prId(), wait.head()),
+                    wait.head());
         } catch (RuntimeException unreadable) {
             // The reason only, never the exception: a forge error carries up to 500 characters of its authenticated
             // response, which may name the account (an access proxy's error page), and this read repeats every sweep.
@@ -55,10 +51,10 @@ public class ChecksReader {
         }
     }
 
-    /** The forge's HTTP status when one is in the cause chain, else the failure's type. */
+    /** The forge's own reason when one is in the cause chain (an HTTP status, as a rule), else the failure's type. */
     static String reasonOf(Throwable failure) {
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof ScmApiException api) return "HTTP " + api.status();
+            if (cause instanceof ScmApiException api) return api.reason();
         }
         return failure.getClass().getSimpleName();
     }

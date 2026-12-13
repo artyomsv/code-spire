@@ -77,12 +77,12 @@ public interface PullRequestLander {
     }
 
     /**
-     * The pull request with {@code checks} counting only the checks of {@code head} the forge marks required for it, or
-     * null when it marks none, or has no such notion: then {@link #read} and every check count. The merge fields may be
-     * null. Only the review wait reads it; the land path sees every check.
+     * The pull request with the checks of {@code head} a review waits for: the ones the forge marks required for the
+     * pull request, or every check when it marks none or has no such notion. The merge fields may be null. Only the
+     * review wait reads it; the land path sees every check.
      */
-    default LandState readRequired(RepoRef repo, long pullRequest, String head) {
-        return null;
+    default LandState readForReview(RepoRef repo, long pullRequest, String head) {
+        return read(repo, pullRequest);
     }
 
     default AllowedMethods allowedMethods(RepoRef repo) {

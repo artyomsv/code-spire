@@ -11,7 +11,7 @@ import java.util.List;
  * What one read of a waiting head's checks says (review waits for CI). The read is the land path's
  * ({@code GitHubCheckReduction}): commit statuses plus check runs, every run counted except a cancelled run that a
  * newer run of the same check replaced (for Actions, the same workflow and job name). When the forge marks checks
- * required for the pull request, the read holds only those ({@code PullRequestLander.readRequired}).
+ * required for the pull request, the read holds only those ({@code PullRequestLander.readForReview}).
  *
  * <ul>
  *   <li>{@link Kind#PENDING}: a check has not finished, or the pull request's head is no longer the waited one (the new

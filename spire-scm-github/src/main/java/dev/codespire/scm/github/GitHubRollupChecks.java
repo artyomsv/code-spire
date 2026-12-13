@@ -1,0 +1,171 @@
+package dev.codespire.scm.github;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.codespire.contract.port.PullRequestLander.CheckSummary;
+import dev.codespire.contract.port.PullRequestLander.LandState;
+import dev.codespire.contract.scm.RepoRef;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * The pull request with the checks a review waits for, from the head's status rollup: the ones GitHub itself marks
+ * required for the pull request ({@code isRequired}), or every check when it marks none. GitHub applies its own
+ * rulesets, app pins, required workflows and classic protection, so nothing here copies those rules.
+ *
+ * <p>The state, the target branch and the checks come from one query, so a verdict never joins the checks one branch
+ * requires with a pull request moved to another. The rollup lists the runs the REST read does, a cancelled run beside
+ * the newer one that replaced it included ({@link SupersededCancellations}). Anything missing from an answer fails the
+ * read: a gap read as "nothing there" could start a review on red checks (review of PR artyomsv/code-spire#544). A
+ * required check that has reported nothing is not in the rollup, so it is not waited for (docs/UNVERIFIED.md).
+ */
+final class GitHubRollupChecks {
+
+    static final int PAGES = 10;
+    private static final String EXPECTED = "EXPECTED";
+    private static final String COMPLETED = "COMPLETED";
+    private static final String QUERY = """
+            query($owner: String!, $name: String!, $oid: GitObjectID!, $number: Int!, $after: String) {
+              repository(owner: $owner, name: $name) {
+                pullRequest(number: $number) { state merged headRefOid headRefName baseRefName baseRefOid }
+                object(oid: $oid) {
+                  ... on Commit {
+                    statusCheckRollup {
+                      contexts(first: 100, after: $after) {
+                        pageInfo { hasNextPage endCursor }
+                        nodes {
+                          __typename
+                          ... on CheckRun {
+                            databaseId name status conclusion isRequired(pullRequestNumber: $number)
+                            checkSuite { databaseId app { databaseId slug } }
+                          }
+                          ... on StatusContext { context state isRequired(pullRequestNumber: $number) }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }""";
+
+    /** The pull request whose requirements are asked, and the commit whose checks are read. */
+    record Target(RepoRef repo, long pullRequest, String head) {
+    }
+
+    private final GitHubClient client;
+    private final Target target;
+    private final List<JsonNode> nodes = new ArrayList<>();
+
+    private GitHubRollupChecks(GitHubClient client, Target target) {
+        this.client = client;
+        this.target = target;
+    }
+
+    static LandState read(GitHubClient client, Target target) {
+        return new GitHubRollupChecks(client, target).read();
+    }
+
+    private LandState read() {
+        JsonNode pull = null;
+        String after = null;
+        for (int page = 1; page <= PAGES; page++) {
+            JsonNode repository = client.postGraphQl(QUERY, variables(after)).path("repository");
+            String base = pull == null ? null : text(pull, "baseRefName");
+            pull = repository.path("pullRequest");
+            if (base != null && !base.equals(text(pull, "baseRefName"))) {
+                throw new IllegalStateException("The pull request's target branch changed while its checks were read");
+            }
+            JsonNode rollup = repository.path("object").path("statusCheckRollup");
+            if (page == 1 && rollup.isNull()) return landState(pull, reduced()); // GitHub's answer for no checks at all
+            JsonNode pageInfo = keepPage(rollup.path("contexts"));
+            if (!pageInfo.path("hasNextPage").asBoolean()) return landState(pull, reduced());
+            after = text(pageInfo, "endCursor");
+        }
+        return landState(pull, GitHubCheckReduction.incomplete(reduced()));
+    }
+
+    /** Keeps one page's checks and returns its page mark. */
+    private JsonNode keepPage(JsonNode contexts) {
+        if (!contexts.path("nodes").isArray()) throw unreadable("nodes");
+        for (JsonNode node : contexts.path("nodes")) {
+            if (!node.path("isRequired").isBoolean()) throw unreadable("isRequired");
+            nodes.add(node);
+        }
+        if (!contexts.path("pageInfo").path("hasNextPage").isBoolean()) throw unreadable("hasNextPage");
+        return contexts.path("pageInfo");
+    }
+
+    private Map<String, Object> variables(String after) {
+        Map<String, Object> variables = new HashMap<>(); // the first page's cursor is null, which Map.of refuses
+        variables.put("owner", target.repo().workspace());
+        variables.put("name", target.repo().slug());
+        variables.put("oid", target.head());
+        variables.put("number", target.pullRequest());
+        variables.put("after", after);
+        return variables;
+    }
+
+    /** The checks read so far, only the required ones when there are any, reduced like the REST read's. */
+    private CheckSummary reduced() {
+        boolean anyRequired = nodes.stream().anyMatch(GitHubRollupChecks::required);
+        ArrayNode statuses = JsonNodeFactory.instance.arrayNode();
+        List<JsonNode> runs = new ArrayList<>();
+        for (JsonNode node : nodes) {
+            if (anyRequired && !required(node)) continue;
+            if ("StatusContext".equals(text(node, "__typename"))) statuses.add(status(node));
+            else runs.add(run(node));
+        }
+        Map<Long, Long> workflows = SupersededCancellations.anyCancelled(runs)
+                ? GitHubHeadChecks.workflowsOf(client, target.repo(), target.head()) : Map.of();
+        return GitHubCheckReduction.reduce(statuses, SupersededCancellations.drop(runs, workflows));
+    }
+
+    private static boolean required(JsonNode node) {
+        return node.path("isRequired").asBoolean();
+    }
+
+    /** The land fields the query does not ask for are null: only the review wait reads this state. */
+    private static LandState landState(JsonNode pull, CheckSummary checks) {
+        if (!pull.path("merged").isBoolean()) throw unreadable("merged");
+        return new LandState(lower(pull, "state"), pull.path("merged").asBoolean(), null, null, text(pull, "headRefOid"),
+                text(pull, "headRefName"), text(pull, "baseRefName"), text(pull, "baseRefOid"), null, null, checks);
+    }
+
+    /** A status in the REST shape the reduction reads; one GitHub still expects is pending. */
+    private static ObjectNode status(JsonNode node) {
+        String state = text(node, "state");
+        return JsonNodeFactory.instance.objectNode().put("context", text(node, "context"))
+                .put("state", EXPECTED.equals(state) ? "pending" : lower(node, "state"));
+    }
+
+    /** A run in the REST shape the reduction reads; an id GitHub left out stays 0, which replaces nothing. */
+    private static ObjectNode run(JsonNode node) {
+        ObjectNode run = JsonNodeFactory.instance.objectNode().put("id", node.path("databaseId").asLong())
+                .put("name", text(node, "name")).put("status", lower(node, "status"));
+        if (COMPLETED.equals(text(node, "status"))) run.put("conclusion", lower(node, "conclusion"));
+        JsonNode suite = node.path("checkSuite");
+        run.putObject("check_suite").put("id", suite.path("databaseId").asLong());
+        run.putObject("app").put("id", suite.path("app").path("databaseId").asLong())
+                .put("slug", suite.path("app").path("slug").asText(""));
+        return run;
+    }
+
+    private static String lower(JsonNode node, String field) {
+        return text(node, field).toLowerCase(Locale.ROOT);
+    }
+
+    private static String text(JsonNode node, String field) {
+        if (!node.path(field).isTextual()) throw unreadable(field);
+        return node.path(field).asText();
+    }
+
+    private static IllegalStateException unreadable(String field) {
+        return new IllegalStateException("GitHub's status rollup answer carried no usable " + field);
+    }
+}

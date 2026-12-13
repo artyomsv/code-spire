@@ -3,6 +3,7 @@ package dev.codespire.scm.github;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * A GraphQL answer that carried {@code errors}. GitHub sends it with HTTP 200, so the status says nothing: the error
@@ -16,11 +17,23 @@ final class GitHubGraphQlException extends GitHubApiException {
     /** An older GitHub Enterprise Server names an unknown field in the error's extensions, with no type. */
     private static final String UNKNOWN_FIELD = "undefinedField";
 
+    /** GitHub's error types are upper-case words; anything else stays out of what an operator is shown. */
+    private static final Pattern TYPE = Pattern.compile("[A-Z][A-Z_]{0,59}");
+
     private final boolean refusal;
+    private final String reason;
 
     GitHubGraphQlException(String path, JsonNode errors) {
         super(200, "POST", path, "GraphQL errors: " + errors, anyRateLimited(errors), null);
         this.refusal = allRefusals(errors);
+        String type = errors.path(0).path("type").asText("");
+        this.reason = TYPE.matcher(type).matches() ? "GraphQL " + type : "GraphQL error";
+    }
+
+    /** The error's type: its HTTP status is 200, which explains nothing. */
+    @Override
+    public String reason() {
+        return reason;
     }
 
     /** Whether every error is a refusal, so asking again gives the same answer. */

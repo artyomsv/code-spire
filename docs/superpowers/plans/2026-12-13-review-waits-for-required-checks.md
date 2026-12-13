@@ -60,16 +60,17 @@ check counts", line 72, is amended), ADR-047 (amended 2026-11-24).
 
 The review found the rules copy wrong in several ways GitHub handles itself: a requirement pinned to an app, two apps
 requiring one name, required workflows, a status evaluated on the test merge commit, an unreadable protection read as
-none, and branch names with a slash. **Replaced:** the wait asks GitHub which of the head's checks are required, with
-GraphQL `statusCheckRollup.contexts { isRequired(pullRequestNumber:) }`, page by page, and counts those when any are
-required (`GitHubRequiredChecks`); `RequiredChecks` and its rules and protection reads are gone. The port method is
-`readRequired(repo, pullRequest, head)`: the pull request's state, its target branch and its required checks from one
-query, so a verdict never joins one branch's requirements with a pull request moved to another, and no annotation or
-workflow read of an optional check can hold the wait. A cancelled run that a newer one replaced is dropped, as on the
-REST read (the rollup keeps both: stukans/monorepo#1912). A page that is missing or cannot be read, and a target branch
-that changes between pages, fail the read. Only a refusal (no permission, or a server that does not know the field)
-counts every check; GitHub answers GraphQL faults with HTTP 200 too, so the error types decide. The reviewer wrapper is
-`ReadOnlyLander`, tested through `ChecksReader`.
+none, and branch names with a slash. **Replaced:** the wait asks GitHub, in one GraphQL query
+(`GitHubRollupChecks`, the port method `readForReview(repo, pullRequest, head)`), for the pull request's state, its target
+branch and the head's status rollup, page by page, with `isRequired(pullRequestNumber:)` on each check. It counts the
+required checks when there are any and every check of the same answer otherwise, so a retarget can never join two reads,
+and no annotation read can hold the wait. The rollup lists the same runs as the REST read (compared on five commits on
+2026-12-14, one with a re-run job), replaced cancelled runs included, so those are dropped here too; a run whose id or
+app GitHub did not name replaces nothing. Anything missing from an answer fails the read: a gap is never "no checks" or
+"not required". Only a refusal (no permission, or a server that does not know the field) falls back to every check by
+the REST read; GitHub answers GraphQL faults with HTTP 200 too, so the error types decide, and the bell names the type
+instead of asking for a permission the token has. The reviewer wrapper is `ReadOnlyLander`, tested through
+`ChecksReader`.
 
 The rulings below on the rules reads (1, 3, 4, 7) no longer apply; 2 and 8 stand. Of 5, a red check nobody requires no
 longer skips a review, and a skipped head is revived when its required checks pass. Its first part and all of 6 are
@@ -145,5 +146,5 @@ without rulesets, the live proof); docs/SCM-MAPPING.md names the two reads and t
 On a spire-test pull request with "Start review: After checks finish": add a ruleset on its target branch requiring
 one GitHub Actions job; post a commit status `TEST-optional` as `pending` by hand and never finish it. Push: the review
 starts when the required job passes, not at the 60-minute timeout. Then remove the ruleset: the next push waits for
-`TEST-optional` as before. Also read `GET /branches/{base}` with the bot's token on a classic-protected branch to
-settle read 2.
+`TEST-optional` as before. All of it runs with the reviewer's own token, which proves that token may read the rollup
+and `isRequired`.

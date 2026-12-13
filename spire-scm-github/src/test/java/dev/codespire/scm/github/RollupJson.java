@@ -1,6 +1,6 @@
 package dev.codespire.scm.github;
 
-/** GitHub's GraphQL status rollup, as {@link GitHubRequiredChecks} reads it. */
+/** GitHub's GraphQL status rollup, as {@link GitHubRollupChecks} reads it. */
 final class RollupJson {
 
     static final String HEAD = "b".repeat(40);

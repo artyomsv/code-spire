@@ -13,18 +13,23 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.util.List;
+
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.status;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** A required-check read that is cut short, changes under way or is refused (review of PR artyomsv/code-spire#544). */
-class GitHubRequiredChecksFaultsTest {
+/** A check read that is cut short, changes under way or is refused (review of PR artyomsv/code-spire#544). */
+class GitHubRollupChecksFaultsTest {
 
     private static final String GREEN_BUILD = RollupJson.run("build", "SUCCESS").json();
     private final RepoRef repo = new RepoRef("TEST-owner", "TEST-repo");
@@ -45,7 +50,7 @@ class GitHubRequiredChecksFaultsTest {
     }
 
     private LandState read() {
-        return lander.readRequired(repo, 42, RollupJson.HEAD);
+        return lander.readForReview(repo, 42, RollupJson.HEAD);
     }
 
     private void answer(String json) {
@@ -81,22 +86,72 @@ class GitHubRequiredChecksFaultsTest {
         assertThrows(IllegalStateException.class, this::read);
     }
 
-    /** Ten pages of optional checks and more to come: what is required is not known yet. */
+    /** GitHub leaves a field null when it cannot give it: guessing one could start a review on red checks. */
+    @ParameterizedTest
+    @ValueSource(strings = {"\"hasNextPage\":false", "\"isRequired\":true", "\"conclusion\":\"FAILURE\"",
+            "\"status\":\"COMPLETED\"", "\"state\":\"OPEN\"", "\"merged\":false", "\"baseRefName\":\"main\""})
+    void aFieldLeftOutFailsTheRead(String field) {
+        String whole = RollupJson.lastPage("main", GREEN_BUILD, RollupJson.run("deploy", "FAILURE").json());
+        assertTrue(whole.contains(field), "the case must remove something: " + whole);
+        String name = field.substring(0, field.indexOf(':'));
+        answer(whole.replace(field, name + ":null"));
+        assertThrows(IllegalStateException.class, this::read);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "{\"contexts\":null}"})
+    void aRollupWithoutItsListIsNotAHeadWithoutChecks(String rollup) {
+        answer(RollupJson.noRollup("main").replace("\"statusCheckRollup\":null", "\"statusCheckRollup\":" + rollup));
+        assertThrows(IllegalStateException.class, this::read);
+    }
+
     @Test
-    void aRollupPastTheCapIsIncompleteEvenWithNothingRequiredYet() {
+    void aCommitGitHubCannotFindFailsTheRead() {
+        answer(RollupJson.noRollup("main").replace("\"object\":{\"statusCheckRollup\":null}", "\"object\":null"));
+        assertThrows(IllegalStateException.class, this::read);
+    }
+
+    /** Ten pages and more to come: what is required is not known yet. */
+    @Test
+    void aRollupPastTheCapIsIncomplete() {
         answer(RollupJson.firstPage("main", RollupJson.run("lint", "SUCCESS").optional().json()));
         CheckSummary checks = read().checks();
-        assertEquals(0, checks.total());
         assertEquals("history_incomplete", checks.failed().getFirst().conclusion());
-        api.verify(GitHubRequiredChecks.PAGES, postRequestedFor(urlEqualTo("/graphql")));
+        api.verify(GitHubRollupChecks.PAGES, postRequestedFor(urlEqualTo("/graphql")));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"{\"type\":\"FORBIDDEN\"}", "{\"type\":\"INSUFFICIENT_SCOPES\"}",
             "{\"extensions\":{\"code\":\"undefinedField\"}}"})
-    void aRefusedReadCountsEveryCheckAsBefore(String error) {
+    void aRefusedQueryCountsEveryCheckByTheRestRead(String error) {
+        restHead();
         answer("{\"errors\":[" + error + "]}");
-        assertNull(read());
+        assertEquals(new CheckSummary(Checks.PASSED, 1, 1, List.of()), read().checks());
+    }
+
+    @Test
+    void aTokenWithoutGraphQlAccessCountsEveryCheckByTheRestRead() {
+        restHead();
+        api.stubFor(post(urlEqualTo("/graphql")).willReturn(status(403)));
+        assertEquals(1, read().checks().total());
+    }
+
+    @Test
+    void aForgeFaultIsNotARefusal() {
+        restHead();
+        api.stubFor(post(urlEqualTo("/graphql")).willReturn(status(502)));
+        assertThrows(GitHubApiException.class, this::read);
+    }
+
+    /** The pull request and one passing run, as the REST API answers them. */
+    private void restHead() {
+        String base = "/repos/TEST-owner/TEST-repo";
+        api.stubFor(get(urlPathEqualTo(base + "/pulls/42")).willReturn(okJson("{\"number\":42,\"state\":\"open\","
+                + "\"merged\":false,\"head\":{\"sha\":\"" + RollupJson.HEAD + "\"},\"base\":{\"ref\":\"main\"}}")));
+        api.stubFor(get(urlPathEqualTo(base + "/commits/" + RollupJson.HEAD + "/status"))
+                .willReturn(okJson("{\"total_count\":0,\"statuses\":[]}")));
+        api.stubFor(get(urlPathEqualTo(base + "/commits/" + RollupJson.HEAD + "/check-runs")).willReturn(okJson(
+                "{\"check_runs\":[{\"id\":1,\"name\":\"build\",\"status\":\"completed\",\"conclusion\":\"success\"}]}")));
     }
 
     /** GitHub answers these with HTTP 200 too: counting every check would let an optional red one skip the review. */
@@ -105,6 +160,7 @@ class GitHubRequiredChecksFaultsTest {
             "{\"message\":\"TEST something went wrong\"}", "{\"type\":\"FORBIDDEN\"},{\"message\":\"TEST fault\"}"})
     void aFaultFailsTheReadToBeReadAgain(String errors) {
         answer("{\"errors\":[" + errors + "]}");
-        assertThrows(GitHubApiException.class, this::read);
+        GitHubApiException fault = assertThrows(GitHubApiException.class, this::read);
+        assertTrue(fault.reason().matches("GraphQL (error|FORBIDDEN|RATE_LIMITED|RESOURCE_LIMITS_EXCEEDED)"), fault.reason());
     }
 }

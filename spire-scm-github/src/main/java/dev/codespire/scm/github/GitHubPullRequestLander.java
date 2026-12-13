@@ -72,23 +72,22 @@ public final class GitHubPullRequestLander implements PullRequestLander {
     }
 
     /**
-     * The pull request with only the checks GitHub marks required for it, or null when it marks none (the review waits
-     * for required checks, docs/superpowers/plans/2026-12-13-review-waits-for-required-checks.md). A read GitHub
-     * refuses for good is null too, so the wait counts every check as before; any other failure fails the read.
+     * {@link GitHubRollupChecks}: the required checks, or every check when none is (the review waits for required checks,
+     * docs/superpowers/plans/2026-12-13-review-waits-for-required-checks.md). A query GitHub refuses for good counts
+     * every check by the REST read, as before; any other failure fails the read.
      */
     @Override
-    public LandState readRequired(RepoRef repo, long pullRequest, String head) {
+    public LandState readForReview(RepoRef repo, long pullRequest, String head) {
         requirePullRequest(pullRequest);
         requireSha(head);
         try {
-            return GitHubRequiredChecks.read(client, new GitHubRequiredChecks.Target(repo, pullRequest, head));
+            return GitHubRollupChecks.read(client, new GitHubRollupChecks.Target(repo, pullRequest, head));
         } catch (GitHubGraphQlException answered) {
-            if (answered.isRefusal()) return null;
-            throw answered;
+            if (!answered.isRefusal()) throw answered;
         } catch (GitHubApiException failure) {
-            if (GitHubHeadChecks.lastingRefusal(failure)) return null;
-            throw failure;
+            if (!GitHubHeadChecks.lastingRefusal(failure)) throw failure;
         }
+        return read(repo, pullRequest);
     }
 
     @Override

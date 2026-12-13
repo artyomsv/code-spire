@@ -22,19 +22,17 @@ import static com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
-import static com.github.tomakehurst.wiremock.client.WireMock.status;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The pull request with the checks GitHub marks required for it, against a WireMock GraphQL endpoint (the review waits
- * for required checks, 2026-12-13). What a rollup says wrong is in {@link GitHubRequiredChecksFaultsTest}.
+ * The pull request with the checks a review waits for, against a WireMock GraphQL endpoint (the review waits for
+ * required checks, 2026-12-13). What a rollup says wrong is in {@link GitHubRollupChecksFaultsTest}.
  */
-class GitHubRequiredChecksTest {
+class GitHubRollupChecksTest {
 
     private final RepoRef repo = new RepoRef("TEST-owner", "TEST-repo");
     private WireMockServer api;
@@ -57,14 +55,14 @@ class GitHubRequiredChecksTest {
         api.stubFor(post(urlEqualTo("/graphql")).willReturn(okJson(RollupJson.lastPage("main", nodes))));
     }
 
-    private CheckSummary required() {
-        return lander.readRequired(repo, 42, RollupJson.HEAD).checks();
+    private CheckSummary counted() {
+        return lander.readForReview(repo, 42, RollupJson.HEAD).checks();
     }
 
     @Test
     void aRequiredGreenCheckPassesWhileANotRequiredOneIsStuckQueued() {
         rollup(RollupJson.run("build", "SUCCESS").json(), RollupJson.run("Semgrep OSS", null).optional().json());
-        assertEquals(new CheckSummary(Checks.PASSED, 1, 1, List.of()), required());
+        assertEquals(new CheckSummary(Checks.PASSED, 1, 1, List.of()), counted());
         api.verify(1, postRequestedFor(urlEqualTo("/graphql"))
                 .withRequestBody(matchingJsonPath("$.variables.number", equalTo("42")))
                 .withRequestBody(matchingJsonPath("$.variables.oid", equalTo(RollupJson.HEAD))));
@@ -75,7 +73,7 @@ class GitHubRequiredChecksTest {
     @Test
     void thePullRequestStateComesWithItsRequiredChecks() {
         rollup(RollupJson.run("build", "SUCCESS").json());
-        LandState state = lander.readRequired(repo, 42, RollupJson.HEAD);
+        LandState state = lander.readForReview(repo, 42, RollupJson.HEAD);
         assertEquals("open", state.state());
         assertEquals(RollupJson.HEAD, state.headSha());
         assertEquals("main", state.baseBranch());
@@ -85,7 +83,7 @@ class GitHubRequiredChecksTest {
     @Test
     void theQueryAsksWhetherEachKindOfCheckIsRequired() throws Exception {
         rollup(RollupJson.run("build", "SUCCESS").json());
-        required();
+        counted();
         JsonNode sent = new ObjectMapper().readTree(
                 api.findAll(postRequestedFor(urlEqualTo("/graphql"))).getFirst().getBodyAsString());
         String query = sent.path("query").asText().replaceAll("\\s+", " ");
@@ -96,36 +94,40 @@ class GitHubRequiredChecksTest {
         assertTrue(statuses.contains(asked), statuses);
     }
 
+    /** The same answer holds them all, so a retarget between two reads cannot mix two branches. */
     @Test
-    void nothingMarkedRequiredIsNullSoEveryCheckCounts() {
-        rollup(RollupJson.run("build", "SUCCESS").optional().json());
-        assertNull(lander.readRequired(repo, 42, RollupJson.HEAD));
+    void everyCheckCountsWhenNoneIsMarkedRequired() {
+        rollup(RollupJson.run("build", "SUCCESS").optional().json(), RollupJson.run("lint", "FAILURE").optional().json());
+        CheckSummary counted = counted();
+        assertEquals(Checks.FAILED, counted.state());
+        assertEquals(2, counted.total());
+        api.verify(0, getRequestedFor(anyUrl()));
     }
 
     @Test
-    void aHeadWithNoChecksAtAllIsNull() {
+    void aHeadWithNoChecksAtAllCountsNone() {
         api.stubFor(post(urlEqualTo("/graphql")).willReturn(okJson(RollupJson.noRollup("main"))));
-        assertNull(lander.readRequired(repo, 42, RollupJson.HEAD));
+        assertEquals(new CheckSummary(Checks.PASSED, 0, 0, List.of()), counted());
     }
 
     @Test
     void aRequiredCheckStillRunningIsPending() {
         rollup(RollupJson.run("build", null).json(), RollupJson.run("lint", "FAILURE").optional().json());
-        assertEquals(new CheckSummary(Checks.PENDING, 0, 1, List.of()), required());
+        assertEquals(new CheckSummary(Checks.PENDING, 0, 1, List.of()), counted());
     }
 
     @Test
     void anExpectedRequiredStatusIsPending() {
         rollup(RollupJson.status("ci/legacy", "EXPECTED"));
-        assertEquals(Checks.PENDING, required().state());
+        assertEquals(Checks.PENDING, counted().state());
     }
 
     @Test
     void aRequiredFailureIsFailed() {
         rollup(RollupJson.run("build", "FAILURE").json(), RollupJson.status("ci/legacy", "SUCCESS"));
-        CheckSummary required = required();
-        assertEquals(Checks.FAILED, required.state());
-        assertEquals("build", required.failed().getFirst().name());
+        CheckSummary counted = counted();
+        assertEquals(Checks.FAILED, counted.state());
+        assertEquals("build", counted.failed().getFirst().name());
     }
 
     /** The rollup lists a cancelled run beside the newer run that replaced it (stukans/monorepo#1912). */
@@ -133,7 +135,7 @@ class GitHubRequiredChecksTest {
     void aCancelledRequiredRunANewerOneReplacedIsNotCounted() {
         rollup(RollupJson.run("build", "CANCELLED").ids(1, 10).json(), RollupJson.run("build", "SUCCESS").ids(2, 20).json());
         workflows(7, 7);
-        assertEquals(new CheckSummary(Checks.PASSED, 1, 1, List.of()), required());
+        assertEquals(new CheckSummary(Checks.PASSED, 1, 1, List.of()), counted());
     }
 
     /** Two workflows may each have a required {@code build}: one never replaces the other. */
@@ -141,7 +143,7 @@ class GitHubRequiredChecksTest {
     void aCancelledRequiredRunOfAnotherWorkflowStillCounts() {
         rollup(RollupJson.run("build", "CANCELLED").ids(1, 10).json(), RollupJson.run("build", "SUCCESS").ids(2, 20).json());
         workflows(7, 8);
-        assertEquals(Checks.NOT_CODE, required().state());
+        assertEquals(Checks.NOT_CODE, counted().state());
     }
 
     /** The workflow of suite 10 and of suite 20. */
@@ -151,11 +153,29 @@ class GitHubRequiredChecksTest {
                         + "{\"check_suite_id\":20,\"workflow_id\":" + second + "}]}")));
     }
 
+    /** GitHub may leave a run's id or app out: such a run is never taken for the older one of a pair. */
     @Test
-    void aTokenWithoutGraphQlAccessCountsEveryCheckAsBefore() {
-        api.stubFor(post(urlEqualTo("/graphql")).willReturn(status(403)));
-        assertNull(lander.readRequired(repo, 42, RollupJson.HEAD));
-        api.stubFor(post(urlEqualTo("/graphql")).willReturn(status(502)));
-        assertThrows(GitHubApiException.class, this::required);
+    void aCancelledRunWithNoIdIsNotReplacedByAnOlderSuccess() {
+        rollup(RollupJson.run("build", "SUCCESS").ids(1, 10).json(),
+                RollupJson.run("build", "CANCELLED").ids(2, 20).json().replace("\"databaseId\":2,", "\"databaseId\":null,"));
+        workflows(7, 7);
+        assertEquals(Checks.NOT_CODE, counted().state());
+    }
+
+    @Test
+    void runsWhoseAppIsNotNamedNeverReplaceEachOther() {
+        String app = ",\"app\":{\"databaseId\":15368,\"slug\":\"github-actions\"}";
+        rollup(RollupJson.run("build", "CANCELLED").ids(1, 10).json().replace(app, ",\"app\":null"),
+                RollupJson.run("build", "SUCCESS").ids(2, 20).json().replace(app, ",\"app\":null"));
+        workflows(7, 7);
+        assertEquals(Checks.NOT_CODE, counted().state());
+    }
+
+    /** A workflow list GitHub left out is not "no workflow": the read fails and is made again. */
+    @Test
+    void aWorkflowAnswerWithNoListFailsTheRead() {
+        rollup(RollupJson.run("build", "CANCELLED").ids(1, 10).json());
+        api.stubFor(get(urlPathEqualTo("/repos/TEST-owner/TEST-repo/actions/runs")).willReturn(okJson("{}")));
+        assertThrows(IllegalStateException.class, this::counted);
     }
 }
