@@ -1,5 +1,6 @@
 package dev.codespire.worker.pipeline;
 
+import dev.codespire.encryption.EncryptionService;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 
@@ -23,6 +24,9 @@ import java.util.Map;
  * - a row with {@code posted_ref} NULL means a previous attempt claimed the
  *   slot but crashed before (or during) the post — it is RECLAIMABLE, so the
  *   retry re-posts instead of silently losing the comment.
+ *
+ * A row that holds a review payload rather than a ref is sealed on write and opened on read
+ * ({@link SealedPayloads}, artyomsv/code-spire#529), so callers never see ciphertext.
  */
 @ApplicationScoped
 public class CommentIdempotencyStore {
@@ -74,6 +78,13 @@ public class CommentIdempotencyStore {
 
     @Inject
     DataSource dataSource;
+
+    @Inject
+    EncryptionService encryption;
+
+    private SealedPayloads sealing() {
+        return new SealedPayloads(encryption);
+    }
 
     /**
      * Claims {@code slot} for {@code attempt} of an agent's call under {@code lease} (V6 records the owning attempt; NULL
@@ -208,18 +219,10 @@ public class CommentIdempotencyStore {
                     return new Claim.Post(); // inserted, or reclaimed a crashed claim
                 }
             }
-            try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT posted_ref FROM comment_idempotency WHERE review_id = ? AND commit = ? AND anchor_key = ?")) {
-                ps.setString(1, reviewId);
-                ps.setString(2, commit);
-                ps.setString(3, anchorKey);
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (rs.next() && rs.getString(1) != null) {
-                        return new Claim.AlreadyPosted(rs.getString(1));
-                    }
-                }
-            }
-            return new Claim.Post(); // raced row vanished/NULL — post
+            Slot slot = new Slot(reviewId, commit, anchorKey);
+            String stored = storedRef(c, slot);
+            // NULL: the raced row vanished or was never posted — post
+            return stored == null ? new Claim.Post() : new Claim.AlreadyPosted(sealing().opened(slot, stored));
         } catch (SQLException e) {
             throw new IllegalStateException("comment_idempotency claim failed", e);
         }
@@ -232,7 +235,7 @@ public class CommentIdempotencyStore {
                 WHERE review_id = ? AND commit = ? AND anchor_key = ?
                 """;
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
-            ps.setString(1, postedRef);
+            ps.setString(1, sealing().sealed(new Slot(reviewId, commit, anchorKey), postedRef));
             ps.setString(2, reviewId);
             ps.setString(3, commit);
             ps.setString(4, anchorKey);
@@ -242,8 +245,31 @@ public class CommentIdempotencyStore {
         }
     }
 
-    /** anchorKey -> what that slot recorded, for every completed slot of this run (redelivery
-     *  reconstruction). */
+    /**
+     * The review payload one slot holds, opened; null when it holds none. A sealed payload that cannot be opened throws:
+     * read a payload through here, never through {@link #postedFor} (review of PR artyomsv/code-spire#542).
+     */
+    public String payload(String reviewId, String commit, String anchorKey) {
+        Slot slot = new Slot(reviewId, commit, anchorKey);
+        try (Connection c = dataSource.getConnection()) {
+            return sealing().opened(slot, storedRef(c, slot));
+        } catch (SQLException e) {
+            throw new IllegalStateException("comment_idempotency payload read failed", e);
+        }
+    }
+
+    private static String storedRef(Connection c, Slot slot) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT posted_ref FROM comment_idempotency WHERE review_id = ? AND commit = ? AND anchor_key = ?")) {
+            bind(ps, slot);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
+    }
+
+    /** anchorKey -> what that slot recorded, for every completed slot of this run (redelivery reconstruction). A
+     *  payload that cannot be opened is left out and logged, so one bad row never stops the refs being read. */
     public Map<String, String> postedFor(String reviewId, String commit) {
         String sql = """
                 SELECT anchor_key, posted_ref FROM comment_idempotency
@@ -255,7 +281,10 @@ public class CommentIdempotencyStore {
             Map<String, String> posted = new LinkedHashMap<>();
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    posted.put(rs.getString(1), rs.getString(2));
+                    String opened = sealing().openedOrNull(new Slot(reviewId, commit, rs.getString(1)), rs.getString(2));
+                    if (opened != null) {
+                        posted.put(rs.getString(1), opened);
+                    }
                 }
             }
             return posted;

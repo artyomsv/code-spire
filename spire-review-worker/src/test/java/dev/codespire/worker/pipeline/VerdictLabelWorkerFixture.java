@@ -19,7 +19,7 @@ import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.contract.scm.ThreadRef;
 import dev.codespire.diff.UnifiedDiffParser;
 import dev.codespire.worker.adapters.WorkerScmClients;
-import dev.codespire.worker.pipeline.ReviewWorkerTest.InMemoryIdempotency;
+import dev.codespire.worker.pipeline.InMemoryIdempotency;
 
 import java.util.ArrayList;
 import java.util.List;

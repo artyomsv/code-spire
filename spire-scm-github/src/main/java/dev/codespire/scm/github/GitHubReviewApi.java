@@ -2,6 +2,7 @@ package dev.codespire.scm.github;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import dev.codespire.contract.port.CommentSink;
+import dev.codespire.contract.port.ForgeBodyLimit;
 import dev.codespire.contract.review.ReviewVerdict;
 import dev.codespire.contract.scm.InlineAnchor;
 import dev.codespire.contract.scm.PostedReview;
@@ -45,10 +46,12 @@ final class GitHubReviewApi {
         Map<String, Object> body = new HashMap<>();
         body.put("commit_id", headCommit);
         body.put("event", review.verdict().name());
-        body.put("body", review.bodyMd());
+        body.put("body", fit(repo, prId, review.bodyMd()));
         List<Map<String, Object>> comments = new ArrayList<>();
         for (InlineComment comment : review.comments()) {
-            comments.add(comment(comment));
+            Map<String, Object> inline = comment(comment);
+            inline.put("body", fit(repo, prId, comment.bodyMd()));
+            comments.add(inline);
         }
         body.put("comments", comments);
         String path = reviewsPath(repo, prId);
@@ -184,7 +187,18 @@ final class GitHubReviewApi {
     }
 
     void updateBody(RepoRef repo, long prId, String reviewId, String bodyMd) {
-        client.putJson(reviewsPath(repo, prId) + "/" + reviewId, Map.of("body", bodyMd));
+        client.putJson(reviewsPath(repo, prId) + "/" + reviewId, Map.of("body", fit(repo, prId, bodyMd)));
+    }
+
+    /**
+     * The most GitHub takes in one body, in UTF-8 bytes: it refuses a body over 65,536 by every error report, and no
+     * document names the unit (docs/UNVERIFIED.md), so this keeps room to spare.
+     */
+    static final int BODY_LIMIT = 65_000;
+
+    /** A body as GitHub accepts it: clipped to its limit, logged when cut (artyomsv/code-spire#529). */
+    static String fit(RepoRef repo, long prId, String bodyMd) {
+        return ForgeBodyLimit.fit(bodyMd, BODY_LIMIT, repo.full() + "#" + prId);
     }
 
     /**

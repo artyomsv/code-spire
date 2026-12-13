@@ -490,9 +490,13 @@ Infra tables (per consuming service):
 - `consumed_event(consumer TEXT, event_id UUID, PRIMARY KEY(consumer,event_id))` — idempotency dedup.
 
 Operational state (not projections — ADR-013 guards):
-- `comment_idempotency(review_id TEXT, commit TEXT, anchor_key TEXT, comment_id TEXT NULL,
-  posted_at TIMESTAMPTZ NULL, PRIMARY KEY(review_id, commit, anchor_key))` — owned by
-  `spire-review-worker`. Row inserted **before** the external post; `comment_id` filled on success;
+- `comment_idempotency(review_id TEXT, commit TEXT, anchor_key TEXT, posted_ref TEXT NULL,
+  posted_at TIMESTAMPTZ NULL, attempt INT NULL, PRIMARY KEY(review_id, commit, anchor_key))` — owned by
+  `spire-review-worker` (`comment_id` was renamed `posted_ref` by V4). Row inserted **before** the external post;
+  `posted_ref` filled on success. A row that holds a review payload rather than a ref (`LLM`, `LLM@<head>`,
+  `LLM:reconcile`, `harness:prepare#`, `harness:finish#`, `harness:declined#`) is Tink-sealed, AAD
+  `review_id|commit|anchor_key` (`SealedPayloads`, artyomsv/code-spire#529); a plain JSON row from before reads as it
+  is, and `SealedPayloadBackfill` seals it once it is a day old;
   on retry, existing rows (reconciled against the PR's bot comments) are skipped — prevents duplicate
   comments under at-least-once. `anchor_key` = `SUMMARY` or `path:line:side` for inline; `LABEL` is a posted review's
   verdict label attempt, `LLM:agent:<name>#<run>` and `LLM:combined#<run>` a separate review agent's encrypted answer

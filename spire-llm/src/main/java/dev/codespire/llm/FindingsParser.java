@@ -54,7 +54,7 @@ public final class FindingsParser {
             // set, not a finished review. That reads as clean without this, and raising the output
             // cap makes it the likelier remnant rather than removing it.
             return new ReviewResult(findings(root.path("findings")),
-                    root.path("summary").asText("").trim(), usage, false, completion.outputCapped());
+                    SummaryCap.capped(root.path("summary").asText("").trim()), usage, false, completion.outputCapped());
         }
         // Degraded mode: never fail the review because the model rambled, but a
         // "0 findings" degraded parse must NOT look like a clean pass — mark it

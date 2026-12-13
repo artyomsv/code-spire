@@ -56,7 +56,7 @@ final class HarnessReviewWorkerFixture {
 
     final HarnessReviewWorker worker = new HarnessReviewWorker();
     final List<IntegrationEvent> emitted = new ArrayList<>();
-    final ReviewWorkerTest.InMemoryIdempotency idempotency = new ReviewWorkerTest.InMemoryIdempotency();
+    final InMemoryIdempotency idempotency = new InMemoryIdempotency();
     final ReviewWorkerTest.InMemoryBlobStore blobs = new ReviewWorkerTest.InMemoryBlobStore();
     String head = COMMIT;
     RuntimeException prFailure;
