@@ -26,11 +26,23 @@ final class GitHubGraphQlException extends GitHubApiException {
     GitHubGraphQlException(String path, JsonNode errors) {
         super(200, "POST", path, "GraphQL errors: " + errors, anyRateLimited(errors), null);
         this.refusal = allRefusals(errors);
-        String type = errors.path(0).path("type").asText("");
-        this.reason = TYPE.matcher(type).matches() ? "GraphQL " + type : "GraphQL error";
+        this.reason = reasonOf(deciding(errors));
     }
 
-    /** The error's type: its HTTP status is 200, which explains nothing. */
+    /** The error that decides what happens next: the first that is no refusal, else the first. */
+    private static JsonNode deciding(JsonNode errors) {
+        for (JsonNode error : errors) {
+            if (!refused(error)) return error;
+        }
+        return errors.path(0);
+    }
+
+    private static String reasonOf(JsonNode error) {
+        String type = error.path("type").asText("");
+        return TYPE.matcher(type).matches() ? "GraphQL " + type : "GraphQL error";
+    }
+
+    /** The deciding error's type: its HTTP status is 200, which explains nothing. */
     @Override
     public String reason() {
         return reason;
@@ -51,10 +63,13 @@ final class GitHubGraphQlException extends GitHubApiException {
 
     private static boolean allRefusals(JsonNode errors) {
         for (JsonNode error : errors) {
-            boolean refused = REFUSALS.contains(error.path("type").asText(""))
-                    || UNKNOWN_FIELD.equals(error.path("extensions").path("code").asText(""));
-            if (!refused) return false;
+            if (!refused(error)) return false;
         }
         return true;
+    }
+
+    private static boolean refused(JsonNode error) {
+        return REFUSALS.contains(error.path("type").asText(""))
+                || UNKNOWN_FIELD.equals(error.path("extensions").path("code").asText(""));
     }
 }

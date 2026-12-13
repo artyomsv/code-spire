@@ -49,6 +49,12 @@ public class GitHubApiException extends RuntimeException implements ScmApiExcept
         return status == 429 || rateLimited;
     }
 
+    /** A rate limit can be a 403 here, which on its own reads as a missing permission. */
+    @Override
+    public String reason() {
+        return isRateLimited() ? "rate limited, HTTP " + status : ScmApiException.super.reason();
+    }
+
     /**
      * GitHub answers 406 when it will not generate a diff because the PR is too large. Only the
      * diff endpoints negotiate a non-JSON media type here, so a 406 from this client is always

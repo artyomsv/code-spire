@@ -62,9 +62,9 @@ finished green; a red build gets no review until a new commit (operator decision
 
 ## Webhook setup
 
-The Reviewer webhook gains two events: **Check suites** and **Statuses**. The dashboard's webhook instructions list
-them; an existing webhook without them still works through the fallback polling. Both are delivered to repository
-webhooks (`check_suite` only for `completed`, which is the one needed).
+The Reviewer webhook gains three events: **Check suites**, **Check runs** (since 2026-12-13) and **Statuses**. The dashboard's webhook instructions list
+them; an existing webhook without them still works through the fallback polling. All are delivered to repository
+webhooks (`check_suite` only for `completed`, which is the one needed; only a completed `check_run` is used).
 
 ## Non-goals
 

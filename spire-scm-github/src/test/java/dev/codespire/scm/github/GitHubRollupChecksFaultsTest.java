@@ -58,8 +58,12 @@ class GitHubRollupChecksFaultsTest {
     }
 
     private void secondPage(String json) {
+        pageAfter("TEST-cursor", json);
+    }
+
+    private void pageAfter(String cursor, String json) {
         api.stubFor(post(urlEqualTo("/graphql")).atPriority(1)
-                .withRequestBody(matchingJsonPath("$.variables.after", equalTo("TEST-cursor"))).willReturn(okJson(json)));
+                .withRequestBody(matchingJsonPath("$.variables.after", equalTo(cursor))).willReturn(okJson(json)));
     }
 
     @Test
@@ -69,6 +73,26 @@ class GitHubRollupChecksFaultsTest {
         CheckSummary checks = read().checks();
         assertEquals(Checks.PENDING, checks.state());
         assertEquals(2, checks.total());
+    }
+
+    /** Each page is asked for with the cursor of the one before it, so the last page's red check is seen. */
+    @Test
+    void everyPageIsReadWithTheCursorBeforeIt() {
+        answer(RollupJson.firstPage("main", GREEN_BUILD));
+        secondPage(RollupJson.firstPage("main", RollupJson.run("lint", "SUCCESS").json())
+                .replace("TEST-cursor", "TEST-cursor-2"));
+        pageAfter("TEST-cursor-2", RollupJson.lastPage("main", RollupJson.run("deploy", "FAILURE").json()));
+        CheckSummary checks = read().checks();
+        assertEquals(3, checks.total());
+        assertEquals("deploy", checks.failed().getFirst().name());
+        api.verify(3, postRequestedFor(urlEqualTo("/graphql")));
+    }
+
+    @Test
+    void anEmptySecondPageFailsTheRead() {
+        answer(RollupJson.firstPage("main", GREEN_BUILD));
+        secondPage(RollupJson.lastPage("main"));
+        assertThrows(IllegalStateException.class, this::read);
     }
 
     /** The first page said more follows: a page with no checks is a fault, not the end of the list. */
@@ -143,6 +167,22 @@ class GitHubRollupChecksFaultsTest {
         assertThrows(GitHubApiException.class, this::read);
     }
 
+    /** GitHub sends its secondary rate limit as a 403, which must not read as a missing permission. */
+    @Test
+    void aRateLimitedReadSaysSo() {
+        api.stubFor(post(urlEqualTo("/graphql")).willReturn(status(403).withHeader("Retry-After", "60")));
+        GitHubApiException limited = assertThrows(GitHubApiException.class, this::read);
+        assertEquals("rate limited, HTTP 403", limited.reason());
+    }
+
+    /** The error that makes the read repeat is the one to show, not a refusal beside it. */
+    @Test
+    void aFaultBesideARefusalIsTheReasonGiven() {
+        answer("{\"errors\":[{\"type\":\"FORBIDDEN\"},{\"type\":\"RESOURCE_LIMITS_EXCEEDED\"}]}");
+        GitHubApiException fault = assertThrows(GitHubApiException.class, this::read);
+        assertEquals("GraphQL RESOURCE_LIMITS_EXCEEDED", fault.reason());
+    }
+
     /** The pull request and one passing run, as the REST API answers them. */
     private void restHead() {
         String base = "/repos/TEST-owner/TEST-repo";
@@ -161,6 +201,6 @@ class GitHubRollupChecksFaultsTest {
     void aFaultFailsTheReadToBeReadAgain(String errors) {
         answer("{\"errors\":[" + errors + "]}");
         GitHubApiException fault = assertThrows(GitHubApiException.class, this::read);
-        assertTrue(fault.reason().matches("GraphQL (error|FORBIDDEN|RATE_LIMITED|RESOURCE_LIMITS_EXCEEDED)"), fault.reason());
+        assertTrue(fault.reason().matches("GraphQL (error|RATE_LIMITED|RESOURCE_LIMITS_EXCEEDED)"), fault.reason());
     }
 }

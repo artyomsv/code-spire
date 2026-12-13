@@ -19,7 +19,7 @@ class ChecksUnreadableAdviceTest {
 
     @Test
     void aFaultDoesNotSendTheOperatorToChangeAToken() {
-        for (String fault : List.of("HTTP 502", "GraphQL RESOURCE_LIMITS_EXCEEDED", "IllegalStateException")) {
+        for (String fault : List.of("HTTP 502", "rate limited, HTTP 403", "GraphQL RESOURCE_LIMITS_EXCEEDED", "IllegalStateException")) {
             assertFalse(ChecksUnreadableAttentionRows.adviceFor(fault).contains("Checks: read"), fault);
         }
     }

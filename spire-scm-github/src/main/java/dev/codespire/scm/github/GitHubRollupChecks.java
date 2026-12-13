@@ -83,6 +83,8 @@ final class GitHubRollupChecks {
             }
             JsonNode rollup = repository.path("object").path("statusCheckRollup");
             if (page == 1 && rollup.isNull()) return landState(pull, reduced()); // GitHub's answer for no checks at all
+            // The page before said more follows, so an empty one is a gap and not the end of the list.
+            if (page > 1 && rollup.path("contexts").path("nodes").isEmpty()) throw unreadable("nodes on a later page");
             JsonNode pageInfo = keepPage(rollup.path("contexts"));
             if (!pageInfo.path("hasNextPage").asBoolean()) return landState(pull, reduced());
             after = text(pageInfo, "endCursor");
