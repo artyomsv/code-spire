@@ -3603,5 +3603,5 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   model behind both prices, an alias included, keeps one icon. At 900 px and below, where the Model column is hidden,
   each icon stands beside its price. The row's accessible name and its keyboard-focus line say what each total is and
   name each payer's latest model. Not checked in a browser (docs/UNVERIFIED.md, "Seat costs on the dashboard").
-  Upgrading: no migration and no roll order; beside an older orchestrator the row shows both prices and, in the wide
-  list, the newest model's icon alone.
+  Upgrading: V140 adds two indexes on `llm_charge`, and charge writes wait while they build. No roll order; beside an
+  older orchestrator the row shows both prices and, in the wide list, the newest model's icon alone.

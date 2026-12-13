@@ -74,11 +74,11 @@ export function reviewSeatPart(r: ReviewSummary): CostDisplay | null {
   return seatCost(r.seatCost.listCostMillicents, r.seatCost.unlistedSeatCalls);
 }
 
-/** A payer's total in words. A partial one is only about what could be priced, and rounded, so it is no lower bound. */
+/** A payer's total in words. A partial one is named a subtotal: the calls it leaves out can cost any amount. */
 function totalInWords(cost: CostDisplay): string {
   if (cost.text === UNKNOWN_COST) return 'an unknown amount';
   if (!cost.text.endsWith('*')) return `a total of ${cost.text}`;
-  return `a total of about ${cost.text.slice(0, -1)} (some calls have no price)`;
+  return `a subtotal of about ${cost.text.slice(0, -1)} for priced calls (other calls have no price)`;
 }
 
 /**

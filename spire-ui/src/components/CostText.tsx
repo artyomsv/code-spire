@@ -22,7 +22,10 @@ interface CostPairProps {
   marks?: { cost: ReactNode; seat: ReactNode };
 }
 
-/** Spent money with a seat's API price in blue under it, so the column is as wide as one price. */
+/**
+ * Spent money with a seat's API price in blue under it, so two prices take the width of one. Where `marks` show, each
+ * line is wider by its icon.
+ */
 export function CostPair({ cost, seat, marks }: CostPairProps) {
   return (
     <span className="cost-pair">

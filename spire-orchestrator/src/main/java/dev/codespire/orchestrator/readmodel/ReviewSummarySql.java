@@ -21,7 +21,7 @@ final class ReviewSummarySql {
     /** One charge, not an array of them all; the id settles two charges priced at the same instant. */
     private static final String NEWEST = " ORDER BY c.priced_at DESC, c.id DESC LIMIT 1)";
 
-    /** A payer with no call is not looked up: with no row to stop at, LIMIT 1 would read the review's whole history. */
+    /** Each payer's lookup has its own index (V140), and a payer with no call is not looked up at all. */
     static final String SELECT = "SELECT rs.*,"
             + " (SELECT c.model " + LIVE_CHARGES + NEWEST + " AS model,"
             + " CASE WHEN seat.api_calls > 0 THEN"

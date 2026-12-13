@@ -93,7 +93,7 @@ describe('a review paid by an API key and by a seat', () => {
       seatCost: { seatCalls: 1, apiCalls: 2, listCostMillicents: 0, unlistedSeatCalls: 1, unpricedApiCalls: 1 },
     }));
 
-    expect(row).toHaveAccessibleName(/API key spent a total of about \$0\.250 \(some calls have no price\), .*Subscription seat used an unknown amount/);
+    expect(row).toHaveAccessibleName(/API key spent a subtotal of about \$0\.250 for priced calls \(other calls have no price\), .*Subscription seat used an unknown amount/);
   });
 });
 

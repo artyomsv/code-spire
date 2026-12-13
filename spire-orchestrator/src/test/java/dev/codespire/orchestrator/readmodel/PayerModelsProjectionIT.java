@@ -115,12 +115,15 @@ class PayerModelsProjectionIT {
         assertEquals(new PayerModels(null, new ModelBadge(unknown, unknown, "")), row().payerModels());
     }
 
+    /** Each payer keeps a live charge, so its lookup runs and must pass over the newer purged one. */
     @Test
-    void aPurgedChargeNamesNoModel() {
+    void aPurgedChargeNeverNamesTheModel() {
         charge("TEST-cat-a", API, Priced.at(EPOCH));
         charge("TEST-cat-o", SEAT, Priced.at(EPOCH));
-        execute("UPDATE llm_charge SET archived_at = now() WHERE subject_id = ?", reviewId);
+        charge("TEST-cat-retired", API, Priced.at("1970-01-02T00:00:00Z"));
+        charge("TEST-cat-retired", SEAT, Priced.at("1970-01-02T00:00:00Z"));
+        execute("UPDATE llm_charge SET archived_at = now() WHERE subject_id = ? AND model = ?", reviewId, "TEST-cat-retired");
 
-        assertEquals(new PayerModels(null, null), row().payerModels());
+        assertEquals(new PayerModels(CLAUDE, CODEX), row().payerModels());
     }
 }
