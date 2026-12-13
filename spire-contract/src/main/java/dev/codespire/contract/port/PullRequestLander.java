@@ -76,6 +76,15 @@ public interface PullRequestLander {
         throw new UnsupportedOperationException("land unavailable");
     }
 
+    /**
+     * The head's checks over the checks {@code baseBranch} requires before a merge, or null when it requires none, or
+     * when the forge has no such rule: then every check counts. Only the review wait reads it; the land path sees every
+     * check.
+     */
+    default CheckSummary requiredChecks(RepoRef repo, String baseBranch, String head) {
+        return null;
+    }
+
     default AllowedMethods allowedMethods(RepoRef repo) {
         throw new UnsupportedOperationException("land unavailable");
     }

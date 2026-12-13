@@ -406,9 +406,8 @@ public class ProviderClients {
         return new dev.codespire.contract.port.PullRequestLander() {
             @Override public boolean available() { return lander.available(); }
 
-            @Override public LandState read(dev.codespire.contract.scm.RepoRef repo, long pullRequest) {
-                return lander.read(repo, pullRequest);
-            }
+            @Override public LandState read(dev.codespire.contract.scm.RepoRef repo, long pullRequest) { return lander.read(repo, pullRequest); }
+            @Override public CheckSummary requiredChecks(dev.codespire.contract.scm.RepoRef repo, String base, String head) { return lander.requiredChecks(repo, base, head); }
         };
     }
 

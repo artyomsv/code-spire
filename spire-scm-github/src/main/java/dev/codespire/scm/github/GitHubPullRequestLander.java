@@ -10,7 +10,6 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.EnumSet;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -37,12 +36,13 @@ import java.util.regex.Pattern;
  */
 public final class GitHubPullRequestLander implements PullRequestLander {
     /** Mirrors the approval source: a full last page at the cap cannot prove the history complete. */
-    static final int CHECK_RUN_PAGES = 10;
-    private static final int PAGE_SIZE = 100;
+    static final int CHECK_RUN_PAGES = GitHubHeadChecks.CHECK_RUN_PAGES;
     private static final Pattern SHA = Pattern.compile("[0-9a-f]{40}");
     private static final ObjectMapper MESSAGES = new ObjectMapper();
 
     private final GitHubClient client;
+    /** The last head read: {@link #requiredChecks} counts the same runs {@link #read} reduced, with no second read. */
+    private GitHubHeadChecks.Read lastRead;
 
     public GitHubPullRequestLander(GitHubClient client) {
         this.client = client;
@@ -71,6 +71,19 @@ public final class GitHubPullRequestLander implements PullRequestLander {
                 pull.path("base").path("sha").asText(""),
                 mergeable.isBoolean() ? Boolean.valueOf(mergeable.asBoolean()) : null,
                 text(pull.path("mergeable_state")), checks(repo, headSha));
+    }
+
+    /**
+     * The head's checks over the base branch's required checks only, or null when it requires none (the review waits
+     * for required checks, docs/superpowers/plans/2026-12-13-review-waits-for-required-checks.md).
+     */
+    @Override
+    public CheckSummary requiredChecks(RepoRef repo, String baseBranch, String head) {
+        Set<RequiredChecks.Required> required = RequiredChecks.read(client, repoPath(repo), encodeBranch(baseBranch));
+        if (required.isEmpty()) return null;
+        GitHubHeadChecks.Read read = lastRead != null && lastRead.head().equals(head) ? lastRead
+                : GitHubHeadChecks.read(client, repo, head);
+        return RequiredChecks.summary(required, read, run -> annotations(repo, run));
     }
 
     @Override
@@ -136,72 +149,10 @@ public final class GitHubPullRequestLander implements PullRequestLander {
     }
 
     private CheckSummary checks(RepoRef repo, String headSha) {
-        if (!SHA.matcher(headSha).matches()) throw new IllegalStateException("Pull request head carried no sha");
-        String commit = repoPath(repo) + "/commits/" + headSha;
-        JsonNode combined = client.getIdentityJson(commit + "/status?per_page=" + PAGE_SIZE);
-        JsonNode statuses = combined.path("statuses");
-        if (!statuses.isArray()) throw new IllegalStateException("Commit statuses could not be read for " + headSha);
-        boolean complete = combined.path("total_count").asInt(0) <= statuses.size();
-        List<JsonNode> runs = new ArrayList<>();
-        boolean pagesComplete = false;
-        for (int page = 1; page <= CHECK_RUN_PAGES; page++) {
-            // The latest attempt of each check only: a job that failed and passed on a re-run counts once, as passed.
-            // GitHub's default is the same today; naming it keeps a changed default from reading an old failure.
-            JsonNode rows = client.getIdentityJson(commit + "/check-runs?filter=latest&per_page=" + PAGE_SIZE
-                    + "&page=" + page).path("check_runs");
-            if (!rows.isArray()) throw new IllegalStateException("Check runs could not be read for " + headSha);
-            rows.forEach(runs::add);
-            if (rows.size() < PAGE_SIZE) {
-                pagesComplete = true;
-                break;
-            }
-        }
-        Map<Long, Long> workflows = SupersededCancellations.anyCancelled(runs) ? workflowsOf(repo, headSha) : Map.of();
-        CheckSummary reduced = GitHubCheckReduction.reduce(statuses, SupersededCancellations.drop(runs, workflows),
+        lastRead = GitHubHeadChecks.read(client, repo, headSha);
+        CheckSummary reduced = GitHubCheckReduction.reduce(lastRead.statuses(), lastRead.runs(),
                 run -> annotations(repo, run));
-        return complete && pagesComplete ? reduced : incomplete(reduced);
-    }
-
-    /**
-     * The workflow of each Actions check suite on the head: {@code GET /actions/runs?head_sha=}, one page. A lasting
-     * refusal (no {@code actions: read}) knows no workflow, so no Actions run is dropped and a cancelled one stays red,
-     * as before; a suite past the first page is the same. Any other failure fails the read.
-     */
-    private Map<Long, Long> workflowsOf(RepoRef repo, String headSha) {
-        JsonNode rows;
-        try {
-            String path = repoPath(repo) + "/actions/runs?head_sha=" + headSha + "&per_page=" + PAGE_SIZE;
-            rows = client.getIdentityJson(path).path("workflow_runs");
-        } catch (GitHubApiException failure) {
-            // Only a lasting refusal reads as no workflow; a fault or a rate limit fails the whole read, which the
-            // caller retries, rather than turning a green head red for one bad answer.
-            if (lastingRefusal(failure)) return Map.of();
-            throw failure;
-        }
-        Map<Long, Long> workflows = new HashMap<>();
-        for (JsonNode row : rows) {
-            if (row.path("check_suite_id").isIntegralNumber() && row.path("workflow_id").isIntegralNumber()) {
-                workflows.put(row.path("check_suite_id").asLong(), row.path("workflow_id").asLong());
-            }
-        }
-        return workflows;
-    }
-
-    /** No {@code actions: read} (403 that is not a rate limit) or no Actions on the repository (404). */
-    private static boolean lastingRefusal(GitHubApiException failure) {
-        return failure.status() == 404 || (failure.status() == 403 && !failure.isRateLimited());
-    }
-
-    /** History that could not be read in full is never PASSED, nor FAILED: no fix can complete it. */
-    private static CheckSummary incomplete(CheckSummary reduced) {
-        List<FailedCheck> failed = new ArrayList<>();
-        failed.add(new FailedCheck("check history", "history_incomplete", "Check history incomplete",
-                "More checks are reported than one read returns; the checks were not all read.", List.of()));
-        for (FailedCheck check : reduced.failed()) {
-            if (failed.size() == GitHubCheckReduction.MAX_FAILED) break;
-            failed.add(check);
-        }
-        return new CheckSummary(Checks.NOT_CODE, reduced.done(), reduced.total(), failed);
+        return lastRead.complete() ? reduced : GitHubCheckReduction.incomplete(reduced);
     }
 
     private List<String> annotations(RepoRef repo, JsonNode run) {

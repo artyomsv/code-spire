@@ -29,6 +29,17 @@ class GitHubCheckEventsTest {
                  "repository":{"full_name":"TEST-owner/TEST-repo"}}""".formatted(SHA)));
     }
 
+    /** A required job beside a slower one of the same workflow: its own completion wakes the wait (2026-12-13). */
+    @Test
+    void aCompletedCheckRunWakesItsHead() {
+        assertEquals(List.of(new ChecksChanged(REPO, SHA)), translate("check_run", """
+                {"action":"completed","check_run":{"head_sha":"%s","name":"build","conclusion":"success"},
+                 "repository":{"full_name":"TEST-owner/TEST-repo"}}""".formatted(SHA)));
+        assertTrue(translate("check_run", """
+                {"action":"created","check_run":{"head_sha":"%s"},
+                 "repository":{"full_name":"TEST-owner/TEST-repo"}}""".formatted(SHA)).isEmpty());
+    }
+
     @Test
     void aRequestedOrRerequestedCheckSuiteWakesNothing() {
         assertTrue(translate("check_suite", """

@@ -2,6 +2,8 @@ package dev.codespire.orchestrator.review.checks;
 
 import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.contract.port.PullRequestLander;
+import dev.codespire.contract.port.PullRequestLander.CheckSummary;
+import dev.codespire.contract.port.PullRequestLander.LandState;
 import dev.codespire.contract.scm.ScmApiException;
 import dev.codespire.orchestrator.provider.ProviderClients;
 import dev.codespire.orchestrator.provider.ReviewProviderResolver;
@@ -39,7 +41,12 @@ public class ChecksReader {
         if (reader.isEmpty()) return ChecksVerdict.unreadable("no check read for this forge");
         ReviewIds.Parsed review = ReviewIds.parse(wait.reviewId());
         try {
-            return ChecksVerdict.of(reader.orElseThrow().read(review.repo(), review.prId()), wait.head());
+            PullRequestLander lander = reader.orElseThrow();
+            LandState pullRequest = lander.read(review.repo(), review.prId());
+            // Only a read of the waiting head is counted, so a moved head costs no rules read.
+            CheckSummary required = wait.head().equals(pullRequest.headSha())
+                    ? lander.requiredChecks(review.repo(), pullRequest.baseBranch(), wait.head()) : null;
+            return ChecksVerdict.of(pullRequest, required, wait.head());
         } catch (RuntimeException unreadable) {
             // The reason only, never the exception: a forge error carries up to 500 characters of its authenticated
             // response, which may name the account (an access proxy's error page), and this read repeats every sweep.

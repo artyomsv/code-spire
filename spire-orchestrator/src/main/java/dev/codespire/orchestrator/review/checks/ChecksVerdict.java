@@ -58,14 +58,22 @@ public record ChecksVerdict(Kind kind, List<String> failed, String reason, boole
         return new ChecksVerdict(Kind.UNREADABLE, List.of(), reason);
     }
 
-    /** The verdict on {@code head} from a read of its pull request. */
+    /** The verdict on {@code head} from a read of its pull request, over every check. */
     public static ChecksVerdict of(LandState pullRequest, String head) {
-        ChecksVerdict verdict = ofChecks(pullRequest, head);
+        return of(pullRequest, null, head);
+    }
+
+    /**
+     * The verdict on {@code head} over the checks its target branch requires, when it requires any ({@code required}
+     * non-null), else over every check: a check nobody requires, a stuck one included, never holds the review (the
+     * review waits for required checks, 2026-12-13).
+     */
+    public static ChecksVerdict of(LandState pullRequest, CheckSummary required, String head) {
+        ChecksVerdict verdict = ofChecks(pullRequest, required == null ? pullRequest.checks() : required, head);
         return OPEN.equalsIgnoreCase(pullRequest.state()) && !pullRequest.merged() ? verdict : verdict.closed();
     }
 
-    private static ChecksVerdict ofChecks(LandState pullRequest, String head) {
-        CheckSummary checks = pullRequest.checks();
+    private static ChecksVerdict ofChecks(LandState pullRequest, CheckSummary checks, String head) {
         if (!head.equals(pullRequest.headSha()) || checks == null) return PENDING;
         if (checks.total() == 0) return new ChecksVerdict(Kind.NO_CHECKS, List.of());
         if (checks.done() < checks.total() || incomplete(checks)) return PENDING;

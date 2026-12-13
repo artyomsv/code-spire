@@ -124,7 +124,7 @@ public class GitHubIngress implements ScmIngress {
             case "pull_request" -> pullRequest(payload);
             case "issue_comment" -> issueComment(payload);
             case "pull_request_review_comment" -> reviewCommentReply(payload);
-            case "check_suite", "status" -> GitHubCheckEvents.translate(event, payload, repo(payload));
+            case "check_suite", "check_run", "status" -> GitHubCheckEvents.translate(event, payload, repo(payload));
             default -> List.of(); // ping and everything else are no-ops
         };
     }

@@ -69,7 +69,13 @@ webhooks (`check_suite` only for `completed`, which is the one needed).
 ## Non-goals
 
 - GitLab and Bitbucket (GitHub first; the setting is hidden for them).
-- Required versus optional checks: every check counts.
+- Required versus optional checks: every check counts. **Amended 2026-12-13:** On GitHub, when the target branch requires checks (a ruleset's
+  required status checks, or classic branch protection where the reviewer's token can see it), the wait counts only
+  those; with none required every check counts. A required check nothing reported yet is pending (GitHub's
+  "Expected"), so `NO_CHECKS` cannot happen then; a red check nobody requires no longer skips a review or sets
+  `review: ci-failed`; a head skipped under the old rule is revived on its next read when its required checks pass.
+  The land path still sees every check (amended 2026-12-13, after GitHub's own Semgrep code-scanning run stayed
+  `queued` for hours and held reviews to the timeout).
 - `workflow_run` events: `check_suite` already covers Actions and other check providers.
 
 ## Where
