@@ -70,7 +70,8 @@ class PayerModelsProjectionIT {
     }
 
     private ReviewSummary row() {
-        return projection.summaryOf(reviewId).orElseThrow();
+        return projection.summaryOf(reviewId)
+                .orElseThrow(() -> new AssertionError("no list row for " + reviewId));
     }
 
     /** The newest charge of each payer is written first, so the order of the rows cannot answer for the time. */
@@ -96,6 +97,7 @@ class PayerModelsProjectionIT {
         charge("TEST-cat-retired", SEAT, new Priced(EPOCH, "4"));
 
         assertEquals(new PayerModels(CLAUDE, CODEX), row().payerModels());
+        assertEquals("TEST-cat-a", row().model(), "the highest row id of both payers");
     }
 
     /** An alias and its model are one model, which is what lets the row show one icon. */

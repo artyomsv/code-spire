@@ -21,7 +21,10 @@ final class ReviewSummarySql {
     /** One charge, not an array of them all; the id settles two charges priced at the same instant. */
     private static final String NEWEST = " ORDER BY c.priced_at DESC, c.id DESC LIMIT 1)";
 
-    /** Each payer's lookup has its own index (V140), and a payer with no call is not looked up at all. */
+    /**
+     * A payer with no call is not looked up. The two lookups have no index of their own on purpose: the totals below
+     * already read every live charge of the review, so an index would save little and cost every charge write.
+     */
     static final String SELECT = "SELECT rs.*,"
             + " (SELECT c.model " + LIVE_CHARGES + NEWEST + " AS model,"
             + " CASE WHEN seat.api_calls > 0 THEN"
