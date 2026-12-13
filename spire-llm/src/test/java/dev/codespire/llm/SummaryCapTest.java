@@ -47,6 +47,8 @@ class SummaryCapTest {
     void aLongFirstLineThatEscapesOverTheCapIsCutInside() {
         String capped = SummaryCap.capped("a<".repeat(9_500) + "\n" + "b".repeat(3_000));
         assertTrue(SummaryCap.escapedBytes(capped) <= SummaryCap.CAP_BYTES, "escaped " + SummaryCap.escapedBytes(capped));
+        assertTrue(capped.startsWith("a<a<"), "part of the first line is kept, not emptied");
+        assertTrue(capped.contains("this summary was cut to its size cap"), "and the cut is named");
     }
 
     @Test

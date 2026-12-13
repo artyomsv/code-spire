@@ -1,6 +1,12 @@
 package dev.codespire.contract.port;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -94,51 +100,55 @@ public final class ForgeBodyLimit {
         if (!midLine || lineStart == 0) {
             return prefix;
         }
-        return prefix.substring(0, lineStart) + escapedOutsideSpans(prefix.substring(lineStart));
-    }
-
-    /** {@code line} with each {@code <} outside a complete code span written as {@code &lt;}. */
-    private static String escapedOutsideSpans(String line) {
-        StringBuilder out = new StringBuilder(line.length());
-        int at = 0;
-        while (at < line.length()) {
-            if (line.charAt(at) != '`') {
-                out.append(line.charAt(at) == '<' ? "&lt;" : String.valueOf(line.charAt(at)));
-                at++;
-                continue;
-            }
-            int run = runAt(line, at);
-            int close = closingRun(line, at + run, run);
-            int end = close < 0 ? at + run : close + run; // an unclosed opener is plain text: what follows is escaped
-            out.append(line, at, end);
-            at = end;
+        // A span may open on an earlier line of the paragraph, so its code is found from the paragraph's start.
+        int from = Math.max(prefix.lastIndexOf("\n\n", lineStart - 1) + 2, prefix.indexOf('\n') + 1);
+        boolean[] inSpan = spans(prefix, from);
+        StringBuilder out = new StringBuilder(prefix.length() + SLACK).append(prefix, 0, lineStart);
+        for (int at = lineStart; at < prefix.length(); at++) {
+            char c = prefix.charAt(at);
+            out.append(c == '<' && !inSpan[at - from] ? "&lt;" : String.valueOf(c));
         }
         return out.toString();
     }
 
-    /** Where the next backtick run of exactly {@code run} starts at or after {@code from}, or -1 (CommonMark spans). */
-    private static int closingRun(String line, int from, int run) {
-        int at = from;
-        while (at < line.length()) {
-            if (line.charAt(at) != '`') {
-                at++;
+    /**
+     * Which characters of {@code text} from {@code from} on sit in a complete code span (CommonMark: a backtick run is
+     * closed by the next run of the same length; an opener with no close is plain text). One pass collects the runs
+     * and each length's queue is consumed once, so a line of many runs stays linear (review of PR
+     * artyomsv/code-spire#542).
+     */
+    private static boolean[] spans(String text, int from) {
+        List<int[]> runs = new ArrayList<>(); // {start, length}
+        Map<Integer, ArrayDeque<Integer>> byLength = new HashMap<>();
+        for (int at = from; at < text.length(); at++) {
+            int end = at;
+            while (end < text.length() && text.charAt(end) == '`') {
+                end++;
+            }
+            if (end > at) {
+                byLength.computeIfAbsent(end - at, length -> new ArrayDeque<>()).add(runs.size());
+                runs.add(new int[] {at, end - at});
+                at = end - 1;
+            }
+        }
+        boolean[] inSpan = new boolean[text.length() - from];
+        int next = 0;
+        while (next < runs.size()) {
+            int[] open = runs.get(next);
+            ArrayDeque<Integer> same = byLength.get(open[1]);
+            while (!same.isEmpty() && same.peekFirst() <= next) {
+                same.pollFirst();
+            }
+            Integer close = same.pollFirst();
+            if (close == null) {
+                next++;
                 continue;
             }
-            int length = runAt(line, at);
-            if (length == run) {
-                return at;
-            }
-            at += length;
+            int[] end = runs.get(close);
+            Arrays.fill(inSpan, open[0] - from, end[0] + end[1] - from, true);
+            next = close + 1;
         }
-        return -1;
-    }
-
-    private static int runAt(String line, int at) {
-        int end = at;
-        while (end < line.length() && line.charAt(end) == '`') {
-            end++;
-        }
-        return end - at;
+        return inSpan;
     }
 
     /** The UTF-8 length of {@code text}. */

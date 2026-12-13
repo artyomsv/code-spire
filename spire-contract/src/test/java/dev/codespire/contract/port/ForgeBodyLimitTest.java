@@ -130,6 +130,27 @@ class ForgeBodyLimitTest {
     }
 
     @Test
+    void aSpanOpenedOnAnEarlierLineOfTheParagraphKeepsItsCode() {
+        String body = FIRST + "\n\n`List\n<T>` then `<i> " + "z".repeat(30_000) + "`";
+        String clipped = ForgeBodyLimit.clip(body, 10_000);
+        assertTrue(clipped.contains("\n<T>` then"), "the closed span keeps its code: " + clipped.substring(0, 140));
+        assertTrue(clipped.contains("`&lt;i> "), "the open span's text is escaped");
+    }
+
+    @Test
+    void aLineOfManyBacktickRunsIsScannedInLinearTime() {
+        StringBuilder runs = new StringBuilder();
+        for (int length = 1; length <= 1_000; length++) {
+            runs.append("`".repeat(length)).append(' ');
+        }
+        String body = FIRST + "\n" + runs + "<b>".repeat(200_000);
+        long started = System.nanoTime();
+        String clipped = ForgeBodyLimit.clip(body, 400_000);
+        assertTrue(System.nanoTime() - started < 3_000_000_000L, "linear in the line");
+        assertTrue(ForgeBodyLimit.bytes(clipped) <= 400_000);
+    }
+
+    @Test
     void theNoteAloneIsCutToTheLimitToo() {
         assertTrue(ForgeBodyLimit.bytes(ForgeBodyLimit.clip("x".repeat(100), 64)) <= 64);
         assertEquals("", ForgeBodyLimit.clip("x".repeat(100), 0));

@@ -29,6 +29,7 @@ import java.util.Map;
 public class MergeWorker {
 
     private static final Logger LOG = Logger.getLogger(MergeWorker.class);
+    static final String RECONCILE_UNREADABLE = "the lead's stored reconcile could not be read";
 
     @Inject
     CommentIdempotencyStore idempotency;
@@ -52,12 +53,18 @@ public class MergeWorker {
 
     public void merge(MergeFindings command) {
         Map<String, String> stored = idempotency.postedFor(command.reviewId(), command.commit());
+        ReconcileCall.ReconcileOutcome reconcile;
+        try {
+            // A harness review has no reconcile call of its own: its lead run judged the prior findings. Read alone, so
+            // an unreadable reconcile never reads as none (review of PR artyomsv/code-spire#542).
+            reconcile = command.harness() ? null
+                    : reconcileOf(idempotency.payload(command.reviewId(), command.commit(), ReconcileCall.RECONCILE_KEY));
+        } catch (IllegalStateException unreadable) { // logged where it failed; sending the command again cannot help
+            nothingFinished(command);
+            return;
+        }
         Read read = read(command, stored);
-        ReviewResult merged = ReviewClipping.withReconcile(FindingMerge.merge(read.answers(), read.failed()),
-                // A harness review has no reconcile call of its own: its lead run judged the prior findings. Read alone:
-                // an unreadable reconcile fails the merge rather than reading as none (review of artyomsv/code-spire#542).
-                command.harness() ? null : reconcileOf(
-                        idempotency.payload(command.reviewId(), command.commit(), ReconcileCall.RECONCILE_KEY)));
+        ReviewResult merged = ReviewClipping.withReconcile(FindingMerge.merge(read.answers(), read.failed()), reconcile);
         ReviewResult proven = UnprovenFindings.dropped(merged);
         ReviewResult placed = command.verdicts().isEmpty() ? proven
                 : ReconcileSteps.dropAnchorCollisions(proven, command.verdicts());
@@ -70,6 +77,20 @@ public class MergeWorker {
                 bounded.findings().size());
         results.emit(new FindingsMerged(command.reviewId(), command.prId(), command.commit(), command.run(), bounded,
                 command.verdicts(), read.answered()));
+    }
+
+    /**
+     * The merge's terminal outcome when the lead's reconcile cannot be read: every agent counts as not finished, so the
+     * orchestrator fails the review instead of the fan-out sending the same command again after each lease (review of
+     * PR artyomsv/code-spire#542).
+     */
+    private void nothingFinished(MergeFindings command) {
+        List<FailedAgent> failed = new ArrayList<>(command.failed());
+        for (String entry : command.answered()) {
+            failed.add(new FailedAgent(entry == null || entry.isEmpty() ? FailedAgent.COMBINED : entry, RECONCILE_UNREADABLE));
+        }
+        results.emit(new FindingsMerged(command.reviewId(), command.prId(), command.commit(), command.run(),
+                FindingMerge.merge(List.of(), failed), command.verdicts(), List.of()));
     }
 
     /** Each answered entry's stored answer; one that is missing or cannot be read joins the failed agents. */
