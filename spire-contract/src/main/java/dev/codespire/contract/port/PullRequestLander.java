@@ -76,12 +76,16 @@ public interface PullRequestLander {
         throw new UnsupportedOperationException("land unavailable");
     }
 
+    /** The pull request without reading its checks ({@code checks} may be null); a forge that cannot split reads all. */
+    default LandState readState(RepoRef repo, long pullRequest) {
+        return read(repo, pullRequest);
+    }
+
     /**
-     * The head's checks over the checks {@code baseBranch} requires before a merge, or null when it requires none, or
-     * when the forge has no such rule: then every check counts. Only the review wait reads it; the land path sees every
-     * check.
+     * The head's checks the forge marks required for {@code pullRequest}, or null when it marks none, or has no such
+     * notion: then every check counts. Only the review wait reads it; the land path sees every check.
      */
-    default CheckSummary requiredChecks(RepoRef repo, String baseBranch, String head) {
+    default CheckSummary requiredChecks(RepoRef repo, long pullRequest, String head) {
         return null;
     }
 

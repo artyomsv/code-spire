@@ -787,13 +787,13 @@ label failure, and the posted review is still reported. A worker that dies betwe
 record cannot be written, labels again on redelivery. The port capability is `CommentSink.setVerdictLabel(repo, prId, VerdictLabel)`; GitLab and
 Bitbucket keep the default, "unsupported".
 
-**Amended 2026-12-13 — the review waits for required checks.** On GitHub, when the target branch requires checks (a ruleset's
-required status checks, or classic branch protection where the reviewer's token can see it), the wait counts only
-those; with none required every check counts. A required check nothing reported yet is pending (GitHub's
-"Expected"), so `NO_CHECKS` cannot happen then; a red check nobody requires no longer skips a review or sets
-`review: ci-failed`; a head skipped under the old rule is revived on its next read when its required checks pass.
-The land path still sees every check (amended 2026-12-13, after GitHub's own Semgrep code-scanning run stayed
-`queued` for hours and held reviews to the timeout). The wait wakes on
+**Amended 2026-12-13 — the review waits for required checks.** On GitHub, when GitHub marks any of the head's checks required for the
+pull request (`isRequired` in its status rollup, which applies rulesets, app pins, required workflows and classic
+protection itself), the wait counts only those; when it marks none, every check counts. A red check nobody requires
+no longer skips a review or sets `review: ci-failed`; a head skipped under the old rule is revived on its next read
+when its required checks pass. A required check that has reported nothing is not in the rollup and is not waited for,
+as before. The land path still sees every check (amended 2026-12-13, after GitHub's own Semgrep code-scanning run
+stayed `queued` for hours and held reviews to the timeout). The wait wakes on
 `check_run` completed too: a suite completes only when all its runs do, so a required job beside a slower one of the
 same workflow would otherwise wake nothing until the 5-minute sweep.
 

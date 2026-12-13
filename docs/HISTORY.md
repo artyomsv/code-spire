@@ -3595,20 +3595,21 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   rows every 6 hours, only those a day old. Upgrading: no migration. Roll every review worker together: a worker older
   than this one cannot open a sealed row, so a rollback fails the redelivery of a round sealed after the upgrade.
 
-- **The review waits for the checks its branch requires (2026-12-13, Part of artyomsv/code-spire#391).** On
+- **The review waits for the checks GitHub marks required (2026-12-13, Part of artyomsv/code-spire#391).** On
   artyomsv/code-spire#542 GitHub's own "Semgrep OSS" code-scanning run stayed `queued` for hours; a review waiting for
-  CI held to the 60-minute timeout, which never approves, although nobody required that check. The GitHub lander now
-  reads the base branch's required checks (`RequiredChecks`: every page of `GET /rules/branches/{b}`, rules of type
-  `required_status_checks`, and `GET /branches/{b}`'s classic `protection.required_status_checks` unless its
-  enforcement is off; a 404 or a lasting 403 is none from that source, a rate limit or a fault fails the read) and
-  reports a summary over only those through the new `PullRequestLander.requiredChecks` (null when none are required,
-  the default on GitLab and Bitbucket). A run matches by name and, when the requirement names an app, by app id (0,
-  -1 or none is any app); a status by its context; a requirement nothing reported is pending; a head not read to the
-  end keeps `history_incomplete`. Only `ChecksReader` asks for it, reusing the runs `read` already fetched, and
-  `ChecksVerdict` counts it when present, every check otherwise; the land path is unchanged. The head read moved to
-  `GitHubHeadChecks`. The wait also wakes on `check_run` completed. Behaviour changes: with checks required, a red
-  check nobody requires no longer skips a review or sets `review: ci-failed`, and a skipped head is revived when its
-  required checks pass. Upgrading: no migration and no new permission; add **Check runs** to each GitHub Reviewer
-  webhook (without it a required job beside a slower one wakes the wait only at the 5-minute sweep). A required
-  workflow that a path filter skips reports nothing, so GitHub shows it as Expected and the review waits to the
-  timeout, as the merge does.
+  CI held to the 60-minute timeout, which never approves, although nobody required that check. The review wait now asks
+  GitHub first: `GitHubRequiredChecks` reads the head commit's status rollup by GraphQL, page by page, with
+  `isRequired(pullRequestNumber:)` on each check run and status, and reduces the required ones with the whole
+  summary's rules (a required status GitHub shows as EXPECTED is pending). When any are required, `ChecksReader`
+  reads the pull request without its checks (`PullRequestLander.readState`) and counts only those, so an optional
+  check's annotations or workflow read never holds the wait; when none are, it reads every check as before. A refused
+  GraphQL read counts every check; a rate limit or a fault fails the read. The reviewer's read-only wrapper is now
+  `ReadOnlyLander`, which forwards every read the wait makes. The head's REST check read moved to `GitHubHeadChecks`.
+  The wait also wakes on `check_run` completed. A first design copied GitHub's rules from the rulesets and branch
+  protection APIs; its review (artyomsv/code-spire#544) found app pins, two apps for one name, required workflows,
+  merge-commit evaluation and unreadable protection it got wrong, so GitHub's own answer replaced it. Behaviour changes:
+  with checks required, a red check nobody requires no longer skips a review or sets `review: ci-failed`, and a
+  skipped head is revived when its required checks pass. Upgrading: no migration and no new permission; add **Check
+  runs** to each GitHub Reviewer webhook (without it a required job beside a slower one wakes the wait only at the
+  5-minute sweep). A required check that has reported nothing (a workflow a path filter skipped) is not waited for, as
+  before.

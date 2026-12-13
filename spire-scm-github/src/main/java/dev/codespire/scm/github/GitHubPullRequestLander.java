@@ -41,8 +41,6 @@ public final class GitHubPullRequestLander implements PullRequestLander {
     private static final ObjectMapper MESSAGES = new ObjectMapper();
 
     private final GitHubClient client;
-    /** The last head read: {@link #requiredChecks} counts the same runs {@link #read} reduced, with no second read. */
-    private GitHubHeadChecks.Read lastRead;
 
     public GitHubPullRequestLander(GitHubClient client) {
         this.client = client;
@@ -55,6 +53,15 @@ public final class GitHubPullRequestLander implements PullRequestLander {
 
     @Override
     public LandState read(RepoRef repo, long pullRequest) {
+        LandState state = readState(repo, pullRequest);
+        return new LandState(state.state(), state.merged(), state.mergeCommitSha(), state.mergedBy(), state.headSha(),
+                state.headBranch(), state.baseBranch(), state.baseSha(), state.mergeable(), state.mergeableState(),
+                checks(repo, state.headSha()));
+    }
+
+    /** The pull request with no check read: the review wait counts its required checks on their own. */
+    @Override
+    public LandState readState(RepoRef repo, long pullRequest) {
         requirePullRequest(pullRequest);
         JsonNode pull = client.getIdentityJson(repoPath(repo) + "/pulls/" + pullRequest);
         if (pull.path("number").asLong() != pullRequest) {
@@ -70,20 +77,24 @@ public final class GitHubPullRequestLander implements PullRequestLander {
                 headSha, pull.path("head").path("ref").asText(""), pull.path("base").path("ref").asText(""),
                 pull.path("base").path("sha").asText(""),
                 mergeable.isBoolean() ? Boolean.valueOf(mergeable.asBoolean()) : null,
-                text(pull.path("mergeable_state")), checks(repo, headSha));
+                text(pull.path("mergeable_state")), null);
     }
 
     /**
-     * The head's checks over the base branch's required checks only, or null when it requires none (the review waits
-     * for required checks, docs/superpowers/plans/2026-12-13-review-waits-for-required-checks.md).
+     * The head's checks GitHub marks required for the pull request, or null when it marks none (the review waits for
+     * required checks, docs/superpowers/plans/2026-12-13-review-waits-for-required-checks.md). A lasting refusal of the
+     * GraphQL read is null too, so the wait counts every check as before; a rate limit or a fault fails the read.
      */
     @Override
-    public CheckSummary requiredChecks(RepoRef repo, String baseBranch, String head) {
-        Set<RequiredChecks.Required> required = RequiredChecks.read(client, repoPath(repo), encodeBranch(baseBranch));
-        if (required.isEmpty()) return null;
-        GitHubHeadChecks.Read read = lastRead != null && lastRead.head().equals(head) ? lastRead
-                : GitHubHeadChecks.read(client, repo, head);
-        return RequiredChecks.summary(required, read, run -> annotations(repo, run));
+    public CheckSummary requiredChecks(RepoRef repo, long pullRequest, String head) {
+        requirePullRequest(pullRequest);
+        requireSha(head);
+        try {
+            return GitHubRequiredChecks.summary(client, repo, pullRequest, head);
+        } catch (GitHubApiException refused) {
+            if (refused.isRateLimited() || refused.status() >= 500 || refused.status() == 0) throw refused;
+            return null;
+        }
     }
 
     @Override
@@ -149,10 +160,9 @@ public final class GitHubPullRequestLander implements PullRequestLander {
     }
 
     private CheckSummary checks(RepoRef repo, String headSha) {
-        lastRead = GitHubHeadChecks.read(client, repo, headSha);
-        CheckSummary reduced = GitHubCheckReduction.reduce(lastRead.statuses(), lastRead.runs(),
-                run -> annotations(repo, run));
-        return lastRead.complete() ? reduced : GitHubCheckReduction.incomplete(reduced);
+        GitHubHeadChecks.Read read = GitHubHeadChecks.read(client, repo, headSha);
+        CheckSummary reduced = GitHubCheckReduction.reduce(read.statuses(), read.runs(), run -> annotations(repo, run));
+        return read.complete() ? reduced : GitHubCheckReduction.incomplete(reduced);
     }
 
     private List<String> annotations(RepoRef repo, JsonNode run) {

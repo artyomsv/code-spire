@@ -49,12 +49,25 @@ check counts", line 72, is amended), ADR-047 (amended 2026-11-24).
 ## Review Focus
 
 1. A branch that requires a check the head never reports (wrong name): the review waits to the 60-minute timeout, as
-   GitHub blocks the merge too. Expected, logged with the missing names.
+   GitHub blocks the merge too. The wait is logged as pending until it times out.
 2. Required checks all green, an optional one red: the review starts and may approve (the land fix still sees the red
    one). The review body says nothing new; the land path is unchanged.
 3. A rulesets read refused or missing (older GitHub Enterprise without rulesets): today's behaviour.
 4. Two required checks with the same name from two apps: matched by app id.
 5. A matrix job (`build (ubuntu)`, `build (windows)`) required by its full name: exact name match, as GitHub does.
+
+## Redesign after the code review of PR artyomsv/code-spire#544 (2026-12-13, the operator's choice)
+
+The review found the rules copy wrong in several ways GitHub handles itself: a requirement pinned to an app, two apps
+requiring one name, required workflows, a status evaluated on the test merge commit, an unreadable protection read as
+none, and branch names with a slash. **Replaced:** the wait asks GitHub which of the head's checks are required, with
+GraphQL `statusCheckRollup.contexts { isRequired(pullRequestNumber:) }`, page by page, and counts those when any are
+required (`GitHubRequiredChecks`); `RequiredChecks` and its rules and protection reads are gone. The port method is
+`requiredChecks(repo, pullRequest, head)`. When it answers, the wait reads the pull request without its checks
+(`readState`), so no annotation or workflow read of an optional check can hold it. A refused GraphQL read counts every
+check; a rate limit or a fault fails the read. The reviewer wrapper is `ReadOnlyLander`, tested through
+`ChecksReader`. Known gap kept: a required check that has reported nothing is not in the rollup and is not waited
+for, as before. The rulings below on the rules reads (3, 4) no longer apply; 2, 5, 6 and 8 stand.
 
 ## Rulings after the plan review (2026-12-13)
 
