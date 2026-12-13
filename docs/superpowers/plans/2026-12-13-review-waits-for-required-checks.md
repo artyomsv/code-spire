@@ -63,11 +63,18 @@ requiring one name, required workflows, a status evaluated on the test merge com
 none, and branch names with a slash. **Replaced:** the wait asks GitHub which of the head's checks are required, with
 GraphQL `statusCheckRollup.contexts { isRequired(pullRequestNumber:) }`, page by page, and counts those when any are
 required (`GitHubRequiredChecks`); `RequiredChecks` and its rules and protection reads are gone. The port method is
-`requiredChecks(repo, pullRequest, head)`. When it answers, the wait reads the pull request without its checks
-(`readState`), so no annotation or workflow read of an optional check can hold it. A refused GraphQL read counts every
-check; a rate limit or a fault fails the read. The reviewer wrapper is `ReadOnlyLander`, tested through
-`ChecksReader`. Known gap kept: a required check that has reported nothing is not in the rollup and is not waited
-for, as before. The rulings below on the rules reads (3, 4) no longer apply; 2, 5, 6 and 8 stand.
+`readRequired(repo, pullRequest, head)`: the pull request's state, its target branch and its required checks from one
+query, so a verdict never joins one branch's requirements with a pull request moved to another, and no annotation or
+workflow read of an optional check can hold the wait. A cancelled run that a newer one replaced is dropped, as on the
+REST read (the rollup keeps both: stukans/monorepo#1912). A page that is missing or cannot be read, and a target branch
+that changes between pages, fail the read. Only a refusal (no permission, or a server that does not know the field)
+counts every check; GitHub answers GraphQL faults with HTTP 200 too, so the error types decide. The reviewer wrapper is
+`ReadOnlyLander`, tested through `ChecksReader`.
+
+The rulings below on the rules reads (1, 3, 4, 7) no longer apply; 2 and 8 stand. Of 5, a red check nobody requires no
+longer skips a review, and a skipped head is revived when its required checks pass. Its first part and all of 6 are
+obsolete: the rollup cannot identify a requirement nothing has reported on. When it marks no check required, the wait
+uses the full check summary and can start after the grace period if the head has no checks.
 
 ## Rulings after the plan review (2026-12-13)
 

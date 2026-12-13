@@ -12,7 +12,8 @@ import java.util.regex.Pattern;
 /**
  * One read of a head commit's checks: its commit statuses and every page of its check runs, without a cancelled run
  * that a newer run of the same check replaced ({@link SupersededCancellations}, which reads the head's workflow runs
- * only when a run was cancelled). Shared by the whole summary and the required one, so both count the same runs.
+ * only when a run was cancelled). The land path and a wait with no required check count these; a wait with required
+ * checks counts {@link GitHubRequiredChecks} instead.
  */
 final class GitHubHeadChecks {
 
@@ -59,7 +60,7 @@ final class GitHubHeadChecks {
      * refusal (no {@code actions: read}) knows no workflow, so no Actions run is dropped and a cancelled one stays red,
      * as before; a suite past the first page is the same. Any other failure fails the read.
      */
-    private static Map<Long, Long> workflowsOf(GitHubClient client, RepoRef repo, String headSha) {
+    static Map<Long, Long> workflowsOf(GitHubClient client, RepoRef repo, String headSha) {
         JsonNode rows;
         try {
             String path = repoPath(repo) + "/actions/runs?head_sha=" + headSha + "&per_page=" + PAGE_SIZE;

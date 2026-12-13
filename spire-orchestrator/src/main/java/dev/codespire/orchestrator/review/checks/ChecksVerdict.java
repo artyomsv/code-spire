@@ -10,7 +10,8 @@ import java.util.List;
 /**
  * What one read of a waiting head's checks says (review waits for CI). The read is the land path's
  * ({@code GitHubCheckReduction}): commit statuses plus check runs, every run counted except a cancelled run that a
- * newer run of the same check replaced (for Actions, the same workflow and job name).
+ * newer run of the same check replaced (for Actions, the same workflow and job name). When the forge marks checks
+ * required for the pull request, the read holds only those ({@code PullRequestLander.readRequired}).
  *
  * <ul>
  *   <li>{@link Kind#PENDING}: a check has not finished, or the pull request's head is no longer the waited one (the new
@@ -58,25 +59,19 @@ public record ChecksVerdict(Kind kind, List<String> failed, String reason, boole
         return new ChecksVerdict(Kind.UNREADABLE, List.of(), reason);
     }
 
-    /** The verdict on {@code head} from a read of its pull request, over every check. */
+    /** The verdict on {@code head} from a read of its pull request. */
     public static ChecksVerdict of(LandState pullRequest, String head) {
-        return of(pullRequest, null, head);
-    }
-
-    /**
-     * The verdict on {@code head} over the checks its target branch requires, when it requires any ({@code required}
-     * non-null), else over every check: a check nobody requires, a stuck one included, never holds the review (the
-     * review waits for required checks, 2026-12-13).
-     */
-    public static ChecksVerdict of(LandState pullRequest, CheckSummary required, String head) {
-        ChecksVerdict verdict = ofChecks(pullRequest, required == null ? pullRequest.checks() : required, head);
+        ChecksVerdict verdict = ofChecks(pullRequest, head);
         return OPEN.equalsIgnoreCase(pullRequest.state()) && !pullRequest.merged() ? verdict : verdict.closed();
     }
 
-    private static ChecksVerdict ofChecks(LandState pullRequest, CheckSummary checks, String head) {
+    private static ChecksVerdict ofChecks(LandState pullRequest, String head) {
+        CheckSummary checks = pullRequest.checks();
         if (!head.equals(pullRequest.headSha()) || checks == null) return PENDING;
+        // Before the zero count: a list cut short that held nothing to count yet is not a head without checks.
+        if (incomplete(checks)) return PENDING;
         if (checks.total() == 0) return new ChecksVerdict(Kind.NO_CHECKS, List.of());
-        if (checks.done() < checks.total() || incomplete(checks)) return PENDING;
+        if (checks.done() < checks.total()) return PENDING;
         if (checks.state() == Checks.PASSED) return new ChecksVerdict(Kind.GREEN, List.of());
         return new ChecksVerdict(Kind.RED, checks.failed().stream().map(FailedCheck::name).toList());
     }

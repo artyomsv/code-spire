@@ -1,5 +1,6 @@
 package dev.codespire.scm.github;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
@@ -13,27 +14,29 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.anyUrl;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
+import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.status;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
-import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The head's checks GitHub marks required for the pull request ({@code isRequired} in the status rollup), against a
- * WireMock GraphQL endpoint (the review waits for required checks, 2026-12-13).
+ * The pull request with the checks GitHub marks required for it, against a WireMock GraphQL endpoint (the review waits
+ * for required checks, 2026-12-13). What a rollup says wrong is in {@link GitHubRequiredChecksFaultsTest}.
  */
 class GitHubRequiredChecksTest {
 
     private final RepoRef repo = new RepoRef("TEST-owner", "TEST-repo");
-    private final String head = "b".repeat(40);
     private WireMockServer api;
     private GitHubPullRequestLander lander;
 
@@ -50,103 +53,109 @@ class GitHubRequiredChecksTest {
         api.stop();
     }
 
-    private static String run(String name, String status, String conclusion, boolean required) {
-        return "{\"__typename\":\"CheckRun\",\"name\":\"" + name + "\",\"status\":\"" + status + "\",\"conclusion\":"
-                + (conclusion == null ? "null" : "\"" + conclusion + "\"") + ",\"isRequired\":" + required + "}";
-    }
-
-    private static String status(String context, String state, boolean required) {
-        return "{\"__typename\":\"StatusContext\",\"context\":\"" + context + "\",\"state\":\"" + state
-                + "\",\"isRequired\":" + required + "}";
-    }
-
-    private static String page(boolean hasNext, String cursor, String... nodes) {
-        return "{\"data\":{\"repository\":{\"object\":{\"statusCheckRollup\":{\"contexts\":{\"pageInfo\":"
-                + "{\"hasNextPage\":" + hasNext + ",\"endCursor\":\"" + cursor + "\"},\"nodes\":["
-                + String.join(",", nodes) + "]}}}}}}";
-    }
-
     private void rollup(String... nodes) {
-        api.stubFor(post(urlEqualTo("/graphql")).willReturn(okJson(page(false, "end", nodes))));
+        api.stubFor(post(urlEqualTo("/graphql")).willReturn(okJson(RollupJson.lastPage("main", nodes))));
     }
 
     private CheckSummary required() {
-        return lander.requiredChecks(repo, 42, head);
+        return lander.readRequired(repo, 42, RollupJson.HEAD).checks();
     }
 
     @Test
     void aRequiredGreenCheckPassesWhileANotRequiredOneIsStuckQueued() {
-        rollup(run("build", "COMPLETED", "SUCCESS", true), run("Semgrep OSS", "QUEUED", null, false));
+        rollup(RollupJson.run("build", "SUCCESS").json(), RollupJson.run("Semgrep OSS", null).optional().json());
         assertEquals(new CheckSummary(Checks.PASSED, 1, 1, List.of()), required());
-        api.verify(1, com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor(urlEqualTo("/graphql"))
+        api.verify(1, postRequestedFor(urlEqualTo("/graphql"))
                 .withRequestBody(matchingJsonPath("$.variables.number", equalTo("42")))
-                .withRequestBody(matchingJsonPath("$.variables.oid", equalTo(head))));
+                .withRequestBody(matchingJsonPath("$.variables.oid", equalTo(RollupJson.HEAD))));
+        api.verify(0, getRequestedFor(anyUrl())); // no annotation, workflow or pull request read can fail the wait
+    }
+
+    /** One answer carries the state, the target branch and the checks, so they always belong together. */
+    @Test
+    void thePullRequestStateComesWithItsRequiredChecks() {
+        rollup(RollupJson.run("build", "SUCCESS").json());
+        LandState state = lander.readRequired(repo, 42, RollupJson.HEAD);
+        assertEquals("open", state.state());
+        assertEquals(RollupJson.HEAD, state.headSha());
+        assertEquals("main", state.baseBranch());
+    }
+
+    /** Both kinds of check must ask GitHub: a stub answers isRequired whether or not the query selects it. */
+    @Test
+    void theQueryAsksWhetherEachKindOfCheckIsRequired() throws Exception {
+        rollup(RollupJson.run("build", "SUCCESS").json());
+        required();
+        JsonNode sent = new ObjectMapper().readTree(
+                api.findAll(postRequestedFor(urlEqualTo("/graphql"))).getFirst().getBodyAsString());
+        String query = sent.path("query").asText().replaceAll("\\s+", " ");
+        String asked = "isRequired(pullRequestNumber: $number)";
+        String runs = query.substring(query.indexOf("... on CheckRun"), query.indexOf("... on StatusContext"));
+        String statuses = query.substring(query.indexOf("... on StatusContext"));
+        assertTrue(runs.contains(asked), runs);
+        assertTrue(statuses.contains(asked), statuses);
     }
 
     @Test
     void nothingMarkedRequiredIsNullSoEveryCheckCounts() {
-        rollup(run("build", "COMPLETED", "SUCCESS", false));
-        assertNull(required());
+        rollup(RollupJson.run("build", "SUCCESS").optional().json());
+        assertNull(lander.readRequired(repo, 42, RollupJson.HEAD));
+    }
+
+    @Test
+    void aHeadWithNoChecksAtAllIsNull() {
+        api.stubFor(post(urlEqualTo("/graphql")).willReturn(okJson(RollupJson.noRollup("main"))));
+        assertNull(lander.readRequired(repo, 42, RollupJson.HEAD));
     }
 
     @Test
     void aRequiredCheckStillRunningIsPending() {
-        rollup(run("build", "IN_PROGRESS", null, true), run("lint", "COMPLETED", "FAILURE", false));
-        CheckSummary required = required();
-        assertEquals(Checks.PENDING, required.state());
-        assertEquals(0, required.done());
-        assertEquals(1, required.total());
+        rollup(RollupJson.run("build", null).json(), RollupJson.run("lint", "FAILURE").optional().json());
+        assertEquals(new CheckSummary(Checks.PENDING, 0, 1, List.of()), required());
     }
 
     @Test
     void anExpectedRequiredStatusIsPending() {
-        rollup(status("ci/legacy", "EXPECTED", true));
+        rollup(RollupJson.status("ci/legacy", "EXPECTED"));
         assertEquals(Checks.PENDING, required().state());
     }
 
     @Test
     void aRequiredFailureIsFailed() {
-        rollup(run("build", "COMPLETED", "FAILURE", true), status("ci/legacy", "SUCCESS", true));
+        rollup(RollupJson.run("build", "FAILURE").json(), RollupJson.status("ci/legacy", "SUCCESS"));
         CheckSummary required = required();
         assertEquals(Checks.FAILED, required.state());
         assertEquals("build", required.failed().getFirst().name());
     }
 
+    /** The rollup lists a cancelled run beside the newer run that replaced it (stukans/monorepo#1912). */
     @Test
-    void theRollupIsReadPageByPage() {
-        api.stubFor(post(urlEqualTo("/graphql")).atPriority(2)
-                .willReturn(okJson(page(true, "TEST-cursor", run("build", "COMPLETED", "SUCCESS", true)))));
-        api.stubFor(post(urlEqualTo("/graphql")).atPriority(1)
-                .withRequestBody(matchingJsonPath("$.variables.after", equalTo("TEST-cursor")))
-                .willReturn(okJson(page(false, "end", run("deploy", "QUEUED", null, true)))));
-        CheckSummary required = required();
-        assertEquals(Checks.PENDING, required.state());
-        assertEquals(2, required.total());
+    void aCancelledRequiredRunANewerOneReplacedIsNotCounted() {
+        rollup(RollupJson.run("build", "CANCELLED").ids(1, 10).json(), RollupJson.run("build", "SUCCESS").ids(2, 20).json());
+        workflows(7, 7);
+        assertEquals(new CheckSummary(Checks.PASSED, 1, 1, List.of()), required());
+    }
+
+    /** Two workflows may each have a required {@code build}: one never replaces the other. */
+    @Test
+    void aCancelledRequiredRunOfAnotherWorkflowStillCounts() {
+        rollup(RollupJson.run("build", "CANCELLED").ids(1, 10).json(), RollupJson.run("build", "SUCCESS").ids(2, 20).json());
+        workflows(7, 8);
+        assertEquals(Checks.NOT_CODE, required().state());
+    }
+
+    /** The workflow of suite 10 and of suite 20. */
+    private void workflows(long first, long second) {
+        api.stubFor(get(urlPathEqualTo("/repos/TEST-owner/TEST-repo/actions/runs")).willReturn(okJson(
+                "{\"workflow_runs\":[{\"check_suite_id\":10,\"workflow_id\":" + first + "},"
+                        + "{\"check_suite_id\":20,\"workflow_id\":" + second + "}]}")));
     }
 
     @Test
-    void aRefusedGraphQlReadCountsEveryCheckAsBefore() {
-        api.stubFor(post(urlEqualTo("/graphql")).willReturn(okJson(
-                "{\"errors\":[{\"type\":\"FORBIDDEN\",\"message\":\"TEST resource not accessible\"}]}")));
-        assertNull(required());
-    }
-
-    @Test
-    void aRateLimitedGraphQlReadFailsToBeReadAgain() {
-        api.stubFor(post(urlEqualTo("/graphql")).willReturn(okJson(
-                "{\"errors\":[{\"type\":\"RATE_LIMITED\",\"message\":\"TEST slow down\"}]}")));
+    void aTokenWithoutGraphQlAccessCountsEveryCheckAsBefore() {
+        api.stubFor(post(urlEqualTo("/graphql")).willReturn(status(403)));
+        assertNull(lander.readRequired(repo, 42, RollupJson.HEAD));
+        api.stubFor(post(urlEqualTo("/graphql")).willReturn(status(502)));
         assertThrows(GitHubApiException.class, this::required);
-    }
-
-    @Test
-    void theStateReadMakesNoCheckRead() {
-        api.stubFor(get(urlEqualTo("/repos/TEST-owner/TEST-repo/pulls/42")).willReturn(okJson("{\"number\":42,"
-                + "\"state\":\"open\",\"merged\":false,\"head\":{\"sha\":\"" + head + "\",\"ref\":\"TEST-branch\"},"
-                + "\"base\":{\"sha\":\"" + "c".repeat(40) + "\",\"ref\":\"main\"}}")));
-        LandState state = lander.readState(repo, 42);
-        assertEquals(head, state.headSha());
-        assertNull(state.checks());
-        api.verify(0, getRequestedFor(urlPathMatching(".*/(status|check-runs).*")));
-        assertTrue(api.findAll(getRequestedFor(urlPathMatching(".*/annotations"))).isEmpty());
     }
 }

@@ -258,12 +258,7 @@ public class GitHubClient {
             JsonNode response = parse(send("POST", path, target, JSON_MEDIA, body));
             JsonNode errors = response.path("errors");
             if (!errors.isEmpty()) {
-                boolean rateLimited = false;
-                for (JsonNode error : errors) {
-                    rateLimited |= "RATE_LIMITED".equals(error.path("type").asText(""));
-                }
-                throw new GitHubApiException(200, "POST", path, "GraphQL errors: " + errors,
-                        rateLimited, null);
+                throw new GitHubGraphQlException(path, errors);
             }
             return response.path("data");
         } catch (JsonProcessingException e) {

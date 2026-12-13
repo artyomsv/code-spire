@@ -2,7 +2,7 @@ package dev.codespire.orchestrator.review.checks;
 
 import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.contract.port.PullRequestLander;
-import dev.codespire.contract.port.PullRequestLander.CheckSummary;
+import dev.codespire.contract.port.PullRequestLander.LandState;
 import dev.codespire.contract.scm.ScmApiException;
 import dev.codespire.orchestrator.provider.ProviderClients;
 import dev.codespire.orchestrator.provider.ReviewProviderResolver;
@@ -43,11 +43,8 @@ public class ChecksReader {
             PullRequestLander lander = reader.orElseThrow();
             // The checks the forge marks required first: when there are any, nothing else about the checks is read,
             // so a failing read of an optional check (its annotations, its workflow) never holds the wait.
-            CheckSummary required = lander.requiredChecks(review.repo(), review.prId(), wait.head());
-            if (required != null) {
-                return ChecksVerdict.of(lander.readState(review.repo(), review.prId()), required, wait.head());
-            }
-            return ChecksVerdict.of(lander.read(review.repo(), review.prId()), wait.head());
+            LandState required = lander.readRequired(review.repo(), review.prId(), wait.head());
+            return ChecksVerdict.of(required != null ? required : lander.read(review.repo(), review.prId()), wait.head());
         } catch (RuntimeException unreadable) {
             // The reason only, never the exception: a forge error carries up to 500 characters of its authenticated
             // response, which may name the account (an access proxy's error page), and this read repeats every sweep.

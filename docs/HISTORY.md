@@ -3600,10 +3600,14 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   CI held to the 60-minute timeout, which never approves, although nobody required that check. The review wait now asks
   GitHub first: `GitHubRequiredChecks` reads the head commit's status rollup by GraphQL, page by page, with
   `isRequired(pullRequestNumber:)` on each check run and status, and reduces the required ones with the whole
-  summary's rules (a required status GitHub shows as EXPECTED is pending). When any are required, `ChecksReader`
-  reads the pull request without its checks (`PullRequestLander.readState`) and counts only those, so an optional
-  check's annotations or workflow read never holds the wait; when none are, it reads every check as before. A refused
-  GraphQL read counts every check; a rate limit or a fault fails the read. The reviewer's read-only wrapper is now
+  summary's rules (a required status GitHub shows as EXPECTED is pending). A cancelled run that a newer one
+  replaced is dropped, as on the REST read. The pull request's state and target branch come from the same query
+  (`PullRequestLander.readRequired`), so the verdict never mixes two reads. When any check is required, `ChecksReader`
+  counts only those and reads nothing else, so an optional check's annotations or workflow read never holds the wait;
+  when none are, it reads every check as before. A read GitHub refuses (no permission, or an older server without the
+  field) counts every check; any other GraphQL error, a missing page or a target branch changed between pages fails the
+  read, which the sweep repeats. A list cut short is now held even when nothing in it counted yet; it used to read as a
+  head without checks. The reviewer's read-only wrapper is now
   `ReadOnlyLander`, which forwards every read the wait makes. The head's REST check read moved to `GitHubHeadChecks`.
   The wait also wakes on `check_run` completed. A first design copied GitHub's rules from the rulesets and branch
   protection APIs; its review (artyomsv/code-spire#544) found app pins, two apps for one name, required workflows,
