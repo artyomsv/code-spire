@@ -16,24 +16,29 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * A merge whose lead reconcile cannot be read ends the review as nothing finished, rather than throwing and being sent
- * again after every lease (review of PR artyomsv/code-spire#542).
+ * A merge whose lead reconcile cannot be opened ends the review as nothing finished; a database fault while reading it
+ * is retried instead (review of PR artyomsv/code-spire#542).
  */
 class MergeWorkerReconcileTest {
 
     private static final RepoRef REPO = new RepoRef("TEST-WS", "TEST-REPO");
     private static final String REVIEW_ID = "review::TEST-WS/TEST-REPO#7";
     private static final String COMMIT = "0123456789abcdef0123456789abcdef01234567";
+    private static final MergeFindings MERGE = new MergeFindings(REVIEW_ID, REPO, 7L, COMMIT, 1, List.of("security"),
+            List.of(), null, List.of(), "TEST-scm");
 
-    @Test
-    void anUnreadableReconcileReportsNothingFinished() {
+    private final List<IntegrationEvent> emitted = new ArrayList<>();
+
+    /** A merge worker whose store holds one agent answer and fails the reconcile read with {@code fault}. */
+    private MergeWorker workerFailingWith(IllegalStateException fault) {
         InMemoryIdempotency idempotency = new InMemoryIdempotency() {
             @Override
             public String payload(String reviewId, String commit, String anchorKey) {
-                throw new IllegalStateException("TEST the stored payload could not be opened");
+                throw fault;
             }
         };
         ObjectMapper mapper = new ObjectMapper();
@@ -44,7 +49,6 @@ class MergeWorkerReconcileTest {
         idempotency.markPosted(REVIEW_ID, COMMIT, key, agentReviews.write(
                 new ReviewResult(List.of(), "TEST clean", ModelUsage.of("m", 1, 1)),
                 AgentReviewWorker.aad(REVIEW_ID, COMMIT, key)));
-        List<IntegrationEvent> emitted = new ArrayList<>();
         MergeWorker worker = new MergeWorker();
         worker.idempotency = idempotency;
         worker.agentReviews = agentReviews;
@@ -55,12 +59,23 @@ class MergeWorkerReconcileTest {
                 emitted.add(event);
             }
         };
+        return worker;
+    }
 
-        worker.merge(new MergeFindings(REVIEW_ID, REPO, 7L, COMMIT, 1, List.of("security"), List.of(), null, List.of(),
-                "TEST-scm"));
+    @Test
+    void anUnreadableReconcileReportsNothingFinished() {
+        workerFailingWith(new UnreadablePayloadException("TEST could not be opened")).merge(MERGE);
 
         FindingsMerged merged = assertInstanceOf(FindingsMerged.class, emitted.getLast());
         assertTrue(merged.answered().isEmpty(), "nothing finished: the orchestrator fails the review");
         assertEquals(List.of(new FailedAgent("security", MergeWorker.RECONCILE_UNREADABLE)), merged.result().failedAgents());
+    }
+
+    @Test
+    void aDatabaseFaultIsRetriedNotFailed() {
+        MergeWorker worker = workerFailingWith(new IllegalStateException("TEST comment_idempotency payload read failed"));
+
+        assertThrows(IllegalStateException.class, () -> worker.merge(MERGE));
+        assertTrue(emitted.isEmpty(), "nothing emitted: the fan-out sends the merge again");
     }
 }

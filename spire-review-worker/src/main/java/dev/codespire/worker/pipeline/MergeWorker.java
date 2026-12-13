@@ -59,7 +59,7 @@ public class MergeWorker {
             // an unreadable reconcile never reads as none (review of PR artyomsv/code-spire#542).
             reconcile = command.harness() ? null
                     : reconcileOf(idempotency.payload(command.reviewId(), command.commit(), ReconcileCall.RECONCILE_KEY));
-        } catch (IllegalStateException unreadable) { // logged where it failed; sending the command again cannot help
+        } catch (UnreadablePayloadException unreadable) { // logged where it failed; a database fault is retried instead
             nothingFinished(command);
             return;
         }

@@ -139,14 +139,15 @@ class ForgeBodyLimitTest {
 
     @Test
     void aLineOfManyBacktickRunsIsScannedInLinearTime() {
-        StringBuilder runs = new StringBuilder();
-        for (int length = 1; length <= 1_000; length++) {
+        StringBuilder runs = new StringBuilder(); // 600 unmatched runs of distinct lengths, about 180,000 characters
+        for (int length = 1; length <= 600; length++) {
             runs.append("`".repeat(length)).append(' ');
         }
-        String body = FIRST + "\n" + runs + "<b>".repeat(200_000);
+        String body = FIRST + "\n" + runs + "TEST-MARK " + "plain ".repeat(100_000);
         long started = System.nanoTime();
         String clipped = ForgeBodyLimit.clip(body, 400_000);
         assertTrue(System.nanoTime() - started < 3_000_000_000L, "linear in the line");
+        assertTrue(clipped.contains("TEST-MARK plain"), "the runs and part of the plain suffix are inside the cut");
         assertTrue(ForgeBodyLimit.bytes(clipped) <= 400_000);
     }
 

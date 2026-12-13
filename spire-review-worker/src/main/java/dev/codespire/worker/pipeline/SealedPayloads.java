@@ -70,7 +70,7 @@ final class SealedPayloads {
         } catch (RuntimeException unreadable) {
             LOG.errorf(unreadable, "The stored payload %s of %s on %s could not be opened", slot.anchorKey(),
                     slot.reviewId(), slot.commit());
-            throw new IllegalStateException("The stored payload " + slot.anchorKey() + " of " + slot.reviewId()
+            throw new UnreadablePayloadException("The stored payload " + slot.anchorKey() + " of " + slot.reviewId()
                     + " on " + slot.commit() + " could not be opened: check that spire.encryption.keyset is the one "
                     + "that wrote it, or Re-run the review to start the round again");
         }
@@ -80,7 +80,7 @@ final class SealedPayloads {
     String openedOrNull(CommentIdempotencyStore.Slot slot, String stored) {
         try {
             return opened(slot, stored);
-        } catch (IllegalStateException unopenable) { // a reader of this payload reads it through payload(), which fails
+        } catch (UnreadablePayloadException unopenable) { // its reader reads it through payload(), which fails
             return null;
         }
     }

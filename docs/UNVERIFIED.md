@@ -495,7 +495,11 @@ Design: docs/superpowers/specs/2026-11-26-review-input-limit-design.md.
   forge's limit can still cut a body whose lists alone are over it. Unit and WireMock tests prove the cut, the first line kept, the fence handling and the
   three adapters. Not proven: any live clip on any forge; whether GitHub counts characters or bytes; Bitbucket Cloud's
   real limit. Factory pull request bodies (`GitHubPullRequestSink`) and tracker comments (specification and plan
-  drafts) are not cut. The sealed cache is proven by unit and test-database tests (the payload keys, a plain row from
+  drafts) are not cut. Known gap (declined in the review of PR artyomsv/code-spire#542): on a line cut in the middle,
+  code spans are found by pairing backtick runs from the paragraph's start (two newlines, line 1 excluded), not by a
+  Markdown parser, so a backslash-escaped backtick or a blank line holding only spaces can mispair a span and show one
+  span's `<` as `&lt;`, or leave one `<` unescaped; it needs a body over the forge's limit, and the forge sanitises
+  any HTML it renders. The sealed cache is proven by unit and test-database tests (the payload keys, a plain row from
   before reading as it is, the backfill sealing only day-old payload rows), and live on the local dev stack
   (2026-12-12): two minutes after the worker started, the sweep sealed the 221 day-old plain payload rows of earlier
   reviews and left the 2 newer ones and the 2 `generated` markers of the first workers as they were; a push to

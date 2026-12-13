@@ -118,18 +118,10 @@ public final class ForgeBodyLimit {
      * artyomsv/code-spire#542).
      */
     private static boolean[] spans(String text, int from) {
-        List<int[]> runs = new ArrayList<>(); // {start, length}
+        List<int[]> runs = backtickRuns(text, from);
         Map<Integer, ArrayDeque<Integer>> byLength = new HashMap<>();
-        for (int at = from; at < text.length(); at++) {
-            int end = at;
-            while (end < text.length() && text.charAt(end) == '`') {
-                end++;
-            }
-            if (end > at) {
-                byLength.computeIfAbsent(end - at, length -> new ArrayDeque<>()).add(runs.size());
-                runs.add(new int[] {at, end - at});
-                at = end - 1;
-            }
+        for (int index = 0; index < runs.size(); index++) {
+            byLength.computeIfAbsent(runs.get(index)[1], length -> new ArrayDeque<>()).add(index);
         }
         boolean[] inSpan = new boolean[text.length() - from];
         int next = 0;
@@ -149,6 +141,23 @@ public final class ForgeBodyLimit {
             next = close + 1;
         }
         return inSpan;
+    }
+
+    /** Every backtick run of {@code text} from {@code from} on, in order, as {start, length}. */
+    private static List<int[]> backtickRuns(String text, int from) {
+        List<int[]> runs = new ArrayList<>();
+        int at = from;
+        while (at < text.length()) {
+            int end = at;
+            while (end < text.length() && text.charAt(end) == '`') {
+                end++;
+            }
+            if (end > at) {
+                runs.add(new int[] {at, end - at});
+            }
+            at = Math.max(end, at + 1);
+        }
+        return runs;
     }
 
     /** The UTF-8 length of {@code text}. */
