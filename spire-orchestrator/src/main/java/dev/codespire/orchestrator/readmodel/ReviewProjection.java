@@ -1761,8 +1761,7 @@ public class ReviewProjection {
         VendorBadges badges = new VendorBadges(catalog);
         List<ReviewSummary> out = new ArrayList<>();
         for (UntypedSummary row : rows) {
-            String type = badges.typeOf(row.ledger().model());
-            out.add(row.row().toSummary(row.ledger().withLlmType(type), openCounts(row.row())));
+            out.add(row.row().toSummary(row.ledger().typedBy(badges), openCounts(row.row())));
         }
         return out;
     }
@@ -1794,7 +1793,7 @@ public class ReviewProjection {
                        seat.*
                   FROM review_status rs
                  CROSS JOIN LATERAL (SELECT
-                """ + SeatCost.COLUMNS + """
+                """ + SeatCost.COLUMNS + ", " + PayerModels.COLUMNS + """
                                        FROM llm_charge c
                                       WHERE c.subject_kind = 'REVIEW' AND c.subject_id = rs.review_id
                                         AND c.archived_at IS NULL) seat
@@ -2236,9 +2235,10 @@ public class ReviewProjection {
      *                      spend" apart from "some calls have no known price yet"
      */
     private record LedgerSummary(String model, String llmType, long totalCostMillicents, int unpricedCalls,
-                                 SeatCost seatCost) {
-        LedgerSummary withLlmType(String type) {
-            return new LedgerSummary(model, type, totalCostMillicents, unpricedCalls, seatCost);
+                                 SeatCost seatCost, PayerModels payerModels) {
+        LedgerSummary typedBy(VendorBadges badges) {
+            return new LedgerSummary(model, badges.typeOf(model), totalCostMillicents, unpricedCalls, seatCost,
+                    payerModels.typedBy(badges::typeOf));
         }
     }
 
@@ -2256,7 +2256,7 @@ public class ReviewProjection {
                     ledger.model() == null ? "" : ledger.model(),
                     ledger.llmType() == null ? "" : ledger.llmType(), updatedAt, answering, prState,
                     ledger.unpricedCalls(), archivedAt, degraded, verdictSlug(postedVerdict), reviewUrl(this),
-                    ledger.seatCost());
+                    ledger.seatCost(), ledger.payerModels());
         }
     }
 
@@ -2288,7 +2288,8 @@ public class ReviewProjection {
 
     private UntypedSummary untypedSummary(ResultSet rs) throws SQLException {
         LedgerSummary ledger = new LedgerSummary(rs.getString("model"), null,
-                rs.getLong("total_cost_millicents"), rs.getInt("unpriced_calls"), SeatCost.read(rs));
+                rs.getLong("total_cost_millicents"), rs.getInt("unpriced_calls"), SeatCost.read(rs),
+                PayerModels.read(rs));
         return new UntypedSummary(readRow(rs), ledger);
     }
 

@@ -51,15 +51,27 @@ export function apiCost(millicents: number, unpriced: number): CostDisplay {
   return { text: `${formatCost(millicents)}*`, title: `${reason} — this total is partial`, tone };
 }
 
-/** A review's Cost cell. `model` is blank exactly when no charge has landed yet. */
+/**
+ * A review's cost: its real spend, or its API price when only a seat paid. `model` is blank exactly when no charge has
+ * landed yet.
+ */
 export function reviewCost(r: ReviewSummary): CostDisplay {
   if (!r.model) return { text: UNKNOWN_COST, title: 'No charges recorded yet', tone: 'plain' };
   const seat = r.seatCost;
   if (!seat || seat.seatCalls === 0) return apiCost(r.costMillicents, r.unpricedCalls);
-  const listed = seatCost(seat.listCostMillicents, seat.unlistedSeatCalls);
-  if (seat.apiCalls === 0) return listed;
-  const real = apiCost(r.costMillicents, seat.unpricedApiCalls);
-  return { ...real, title: `${real.title}. Seat calls: ${listed.title}` };
+  if (seat.apiCalls === 0) return seatCost(seat.listCostMillicents, seat.unlistedSeatCalls);
+  return apiCost(r.costMillicents, seat.unpricedApiCalls);
+}
+
+/** True when an API key and a seat both paid for calls of this review. */
+export function isPaidBothWays(r: ReviewSummary): boolean {
+  return !!r.seatCost && r.seatCost.seatCalls > 0 && r.seatCost.apiCalls > 0;
+}
+
+/** The seat's part of a review paid both ways, shown under `reviewCost`; null for a review with one payer. */
+export function reviewSeatPart(r: ReviewSummary): CostDisplay | null {
+  if (!r.seatCost || !isPaidBothWays(r)) return null;
+  return seatCost(r.seatCost.listCostMillicents, r.seatCost.unlistedSeatCalls);
 }
 
 /** A run's total. `listCost` is present exactly when a seat paid; its null figure means no API price is known. */

@@ -1,6 +1,7 @@
-import type { ReviewStatus } from '../api';
+import type { ReviewStatus, ReviewSummary } from '../api';
 import type { SeverityCounts } from '../severityCounts';
-import { STAGES, stageLabel } from '../render';
+import { isPaidBothWays } from '../costDisplay';
+import { llmIcon, STAGES, stageLabel } from '../render';
 import Tooltip from './Tooltip';
 import { presentSeverities, severityBadges, severityWords, type SeverityCount } from './findingSeverities';
 
@@ -140,4 +141,15 @@ export function findCell(row: FindingsRow) {
       )}
     </Tooltip>
   );
+}
+
+/**
+ * The model's icon; for a review paid both ways, the API key's model over the seat's, in the order of its two prices.
+ * One model behind both prices is one icon.
+ */
+export function modelIcons(r: ReviewSummary) {
+  const api = r.payerModels?.api;
+  const seat = r.payerModels?.seat;
+  if (!isPaidBothWays(r) || !api || !seat || api.model === seat.model) return llmIcon(r.model, r.llmType);
+  return <>{llmIcon(api.model, api.llmType)}{llmIcon(seat.model, seat.llmType)}</>;
 }

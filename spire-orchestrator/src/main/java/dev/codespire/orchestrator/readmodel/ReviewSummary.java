@@ -55,5 +55,7 @@ public record ReviewSummary(
         String reviewUrl,
         /** Seat-paid work and its API list price, never part of {@code costMillicents}. List only: the detail page
          *  works it out from its charge lines. */
-        SeatCost seatCost) {
+        SeatCost seatCost,
+        /** The newest model each payer paid for, so a review paid both ways shows both. List only, like {@code seatCost}. */
+        PayerModels payerModels) {
 }

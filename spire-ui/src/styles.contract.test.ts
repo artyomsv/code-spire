@@ -130,7 +130,7 @@ describe('stylesheet contract', () => {
 describe('dashboard stylesheet contract', () => {
   it('stacks the seat price under the spend and keeps an author name on one line', () => {
     const css = readFileSync(join(SRC, 'index.css'), 'utf8');
-    expect(css).toMatch(/\.db-money\s*\{[^}]*flex-direction:\s*column/);
+    expect(css).toMatch(/\.cost-pair\s*\{[^}]*flex-direction:\s*column/);
     expect(css).toMatch(/\.db-author-name\s*\{[^}]*text-overflow:\s*ellipsis[^}]*white-space:\s*nowrap/);
     expect(css).toMatch(/\.db-author-cell\s*\{[^}]*max-width:\s*0/);
   });

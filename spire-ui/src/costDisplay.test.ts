@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ReviewSummary, SeatCost } from './api';
-import { apiTone, reviewCost, runCost } from './costDisplay';
+import { apiTone, reviewCost, reviewSeatPart, runCost } from './costDisplay';
 
 /** Self-labelling fixture (TEST-* throughout): a row can never be mistaken for a real review. */
 const summary = (over: Partial<ReviewSummary> = {}): ReviewSummary => ({
@@ -104,11 +104,22 @@ describe('reviewCost', () => {
     expect(cost.title).toMatch(/Included in subscription/);
   });
 
-  it('shows real spend for a review paid both ways and keeps the seat part in the tooltip', () => {
-    const cost = reviewCost(summary({ costMillicents: 600_000, seatCost: seat({ apiCalls: 1, listCostMillicents: 69_000 }) }));
-    expect(cost.text).toBe('$6.000');
-    expect(cost.tone).toBe('yellow');
-    expect(cost.title).toContain('API price: $0.690');
+  it('shows real spend for a review paid both ways, and the seat part beside it', () => {
+    const both = summary({ costMillicents: 600_000, seatCost: seat({ apiCalls: 1, listCostMillicents: 69_000 }) });
+    expect(reviewCost(both)).toEqual({ text: '$6.000', title: 'Review cost', tone: 'yellow' });
+    expect(reviewSeatPart(both)).toEqual({
+      text: '$0.690',
+      title: 'Included in subscription. API price: $0.690',
+      tone: 'seat',
+    });
+  });
+
+  it.each<[string, SeatCost | undefined]>([
+    ['only a seat paid', seat({ listCostMillicents: 69_000 })],
+    ['only an API key paid', seat({ seatCalls: 0, apiCalls: 1 })],
+    ['an older server sent no seat figures', undefined],
+  ])('has no second price when %s', (_, seatCost) => {
+    expect(reviewSeatPart(summary({ costMillicents: 600_000, seatCost }))).toBeNull();
   });
 
   it('does not call real spend partial because a seat call reported nothing', () => {

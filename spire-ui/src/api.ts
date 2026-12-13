@@ -249,6 +249,8 @@ export interface ReviewSummary {
   unpricedCalls: number;
   // Seat-paid calls and their API price, never part of `costMillicents`. Absent from an older server.
   seatCost?: SeatCost | null;
+  // The newest model each payer paid for; `model` is the newest of all. Absent from an older server.
+  payerModels?: PayerModels | null;
   // ISO-8601 when this review was archived, null while it is live. A third dimension beside `status`
   // and `prState`, not a value of either: an archived review still reports that it completed or
   // failed, which is the statistic the row is retained for.
@@ -370,6 +372,17 @@ export interface SeatCost {
   unpricedApiCalls: number;
 }
 
+export interface ModelBadge {
+  model: string;
+  llmType: string; // as ReviewSummary.llmType
+}
+
+/** The newest model of each payer, null for one that paid for nothing. */
+export interface PayerModels {
+  api: ModelBadge | null;
+  seat: ModelBadge | null;
+}
+
 export interface ReviewEvent {
   ts: string; // absolute ISO-8601 instant (UTC) — rendered in the viewer's locale
   at: string; // friendly delta from review start, e.g. "+2m 3s", "+23h 57m"
@@ -387,7 +400,7 @@ export interface ReviewEvent {
 // The detail endpoint's Java record omits the list-only ReviewSummary components named below. Omit<> makes reading one
 // off a detail payload a compile error, not a silent `undefined` (how `unpricedCalls` once shipped).
 export interface ReviewDetail
-  extends Omit<ReviewSummary, 'model' | 'llmType' | 'costMillicents' | 'carriedOverFindings' | 'openBySeverity' | 'seatCost'> {
+  extends Omit<ReviewSummary, 'model' | 'llmType' | 'costMillicents' | 'carriedOverFindings' | 'openBySeverity' | 'seatCost' | 'payerModels'> {
   // findings/blockerCount (from ReviewSummary) stay this RUN's raw counts: the findings card's "+ N more" needs them.
   // openFindings/openBlockers are the reconciled open counts (new + still open, deduped) the list row and header show.
   openFindings: number;

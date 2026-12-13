@@ -3576,3 +3576,10 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   Upgrading: V139 adds one table. **The restart is on by default and each one can be paid for: up to 3 more runs for each
   failed commit.** Clear "Failed reviews, when the cause can go away" in Settings → General to keep today's behaviour.
   Reviews that failed before the upgrade are not restarted. Roll every orchestrator together.
+
+- **A review paid both ways shows both prices and both models (2026-12-13).** On spired.dev, stukans/monorepo#1943 ran
+  on Claude Code with an API key and on a Codex seat. Its list row showed the API spend alone, beside the icon of the
+  newest model, which was the seat's: a Claude bill under an OpenAI logo, with the seat's API price only in the tooltip.
+  The row now shows the seat's price in blue under the spend (`CostPair`, shared with the dashboard) and stacks the
+  newest model of each payer in the same order (`payerModels` on the list row). A row with one payer, or one model
+  behind both prices, keeps one icon. Upgrading: no migration and no roll order.
