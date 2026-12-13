@@ -28,7 +28,7 @@ class ReviewBaseTest {
     private static final String T1 = "ba5e000000000000000000000000000000000001";
     private static final String T0 = "ba5e000000000000000000000000000000000000";
 
-    private final ReviewWorkerTest.InMemoryIdempotency store = new ReviewWorkerTest.InMemoryIdempotency();
+    private final InMemoryIdempotency store = new InMemoryIdempotency();
     private String targetHead = T1;
     private Optional<Boolean> ancestry = Optional.of(true);
 

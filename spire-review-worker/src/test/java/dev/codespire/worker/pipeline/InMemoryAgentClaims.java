@@ -7,12 +7,12 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * {@link ReviewWorkerTest.InMemoryIdempotency} with the agent lane's leased claims, by the store's rules (review of PR
+ * {@link InMemoryIdempotency} with the agent lane's leased claims, by the store's rules (review of PR
  * #502): a claim records the attempt that owns it; it is won when free or by the attempt right after a kept failure; its
  * own attempt's lapsed claim is settled as an unknown outcome, never won; an older attempt never takes it over. Every
  * method the lane reaches is overridden, because the real store opens a database.
  */
-class InMemoryAgentClaims extends ReviewWorkerTest.InMemoryIdempotency {
+class InMemoryAgentClaims extends InMemoryIdempotency {
 
     /** The attempt that owns each claim. */
     final Map<String, Integer> attempts = new HashMap<>();

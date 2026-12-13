@@ -236,8 +236,7 @@ public class HarnessReviewWorker {
      * the full-diff semantics, and the agent's verdicts stand.
      */
     List<FindingVerdict> verdicts(FinishHarnessReview command) {
-        String persisted = idempotency.postedFor(command.reviewId(), command.commit())
-                .get(prepareKey(command.round()));
+        String persisted = idempotency.payload(command.reviewId(), command.commit(), prepareKey(command.round()));
         if (persisted == null) {
             LOG.warnf("No prepared numbering for %s round %d: the answer's verdicts are not read",
                     command.reviewId(), command.round());

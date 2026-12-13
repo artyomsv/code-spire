@@ -484,9 +484,28 @@ Design: docs/superpowers/specs/2026-11-26-review-input-limit-design.md.
   follow the sentence, and its effect on recall and noise in the review-eval replay. Known gap: the list is written in
   the worker, before the orchestrator's learned-preference filter, so a dropped finding that an approved preference
   would hide is still listed (as text; it opens no thread and does not block). The worker's idempotency cache
-  (`comment_idempotency.posted_ref`, `ReviewWorker.writeResult`) keeps the bounded result in plain text, list included;
-  it already kept every posted finding and the summary that way before this change (not covered by Tink). Evidence: a review-eval replay against
+  (`comment_idempotency.posted_ref`) seals the stored result since artyomsv/code-spire#529 (see "Comment bodies are
+  cut to the forge's limit" below for what is not proven of that). Evidence: a review-eval replay against
   the last control, and the next re-review with a dropped finding, reading the posted summary.
+- **Comment bodies are cut to the forge's limit, and the cache is sealed** (artyomsv/code-spire#529, 2026-12-12).
+  Every body each adapter sends is cut to the forge's limit in UTF-8 bytes (`ForgeBodyLimit`): GitHub 65,000 (65,536
+  by every error report; no document names the unit), GitLab 999,000 (documented 1,000,000 characters), Bitbucket Cloud
+  32,000 (none documented; Bitbucket Server's 32 KB). The model's own summary is cut to 20,000 bytes (counted as escaped) where the
+  answer is parsed (`SummaryCap`), before any note is added, which leaves room for the finding lists after it; a
+  forge's limit can still cut a body whose lists alone are over it. Unit and WireMock tests prove the cut, the first line kept, the fence handling and the
+  three adapters. Not proven: any live clip on any forge; whether GitHub counts characters or bytes; Bitbucket Cloud's
+  real limit. Factory pull request bodies (`GitHubPullRequestSink`) and tracker comments (specification and plan
+  drafts) are not cut. Known gap (declined in the review of PR artyomsv/code-spire#542): on a line cut in the middle,
+  code spans are found by pairing backtick runs from the paragraph's start (two newlines, line 1 excluded), not by a
+  Markdown parser, so a backslash-escaped backtick or a blank line holding only spaces can mispair a span and show one
+  span's `<` as `&lt;`, or leave one `<` unescaped; it needs a body over the forge's limit, and the forge sanitises
+  any HTML it renders. The sealed cache is proven by unit and test-database tests (the payload keys, a plain row from
+  before reading as it is, the backfill sealing only day-old payload rows), and live on the local dev stack
+  (2026-12-12): two minutes after the worker started, the sweep sealed the 221 day-old plain payload rows of earlier
+  reviews and left the 2 newer ones and the 2 `generated` markers of the first workers as they were; a push to
+  artyomsv/spire-test#119 then posted its review (Request changes, run marker line intact) with its reconcile, result
+  and verify rows sealed and its refs and label in the clear. Not proven: a backfill on a production table; a worker
+  older than this one cannot open a sealed row, so a rollback fails such a round's redelivery.
 - **The prompt preview does not size the diff.** Settings → Prompts' preview (`PromptSampleRenderer`) still clips at
   the palette's fixed budget, so it shows a clip a real review on a large window no longer makes.
 - **Live proof (2026-11-26, dev stack, `spire-test`):** #112, setting empty: the whole diff was sent, no "Partial

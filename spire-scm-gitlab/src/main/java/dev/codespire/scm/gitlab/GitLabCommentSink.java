@@ -81,7 +81,7 @@ public class GitLabCommentSink implements CommentSink, ThreadSource {
     @Override
     public CommentRef postSummary(RepoRef repo, long prId, String bodyMd) {
         String path = GitLabDiffSource.mrPath(repo, prId) + "/notes";
-        JsonNode created = client.postJson(path, Map.of("body", bodyMd));
+        JsonNode created = client.postJson(path, Map.of("body", GitLabBodyLimit.fit(repo, prId, bodyMd)));
         String id = requireId(created.path("id"), path);
         return new CommentRef(id, new ThreadRef(id), CommentKind.SUMMARY);
     }
@@ -107,7 +107,7 @@ public class GitLabCommentSink implements CommentSink, ThreadSource {
         }
 
         String path = GitLabDiffSource.mrPath(repo, prId) + "/discussions";
-        JsonNode created = client.postJson(path, Map.of("body", bodyMd, "position", position));
+        JsonNode created = client.postJson(path, Map.of("body", GitLabBodyLimit.fit(repo, prId, bodyMd), "position", position));
         String discussionId = requireId(created.path("id"), path);
         String noteId = firstNoteId(created, discussionId);
         return new CommentRef(noteId, new ThreadRef(discussionId), CommentKind.INLINE);
@@ -144,7 +144,8 @@ public class GitLabCommentSink implements CommentSink, ThreadSource {
     }
 
     @Override
-    public CommentRef replyInThread(RepoRef repo, long prId, ThreadRef thread, String bodyMd) {
+    public CommentRef replyInThread(RepoRef repo, long prId, ThreadRef thread, String reply) {
+        String bodyMd = GitLabBodyLimit.fit(repo, prId, reply); // once: the fallback below posts the same body
         String discussionPath = GitLabDiffSource.mrPath(repo, prId) + "/discussions/" + thread.value() + "/notes";
         try {
             JsonNode created = client.postJson(discussionPath, Map.of("body", bodyMd));
@@ -153,8 +154,7 @@ public class GitLabCommentSink implements CommentSink, ThreadSource {
             if (!notADiscussion.isNotFound()) {
                 throw notADiscussion;
             }
-            // The ref is a plain note id (a summary conversation), not a discussion_id — reply is a new MR note.
-            String notesPath = GitLabDiffSource.mrPath(repo, prId) + "/notes";
+            String notesPath = GitLabDiffSource.mrPath(repo, prId) + "/notes"; // a plain note id: a new MR note
             JsonNode created = client.postJson(notesPath, Map.of("body", bodyMd));
             return new CommentRef(requireId(created.path("id"), notesPath), thread, CommentKind.REPLY);
         }
@@ -201,7 +201,7 @@ public class GitLabCommentSink implements CommentSink, ThreadSource {
         // so the note to rewrite is the ref itself — no discussion lookup needed.
         String commentId = thread.value();
         String path = GitLabDiffSource.mrPath(repo, prId) + "/notes/" + commentId;
-        client.putJson(path, Map.of("body", bodyMd));
+        client.putJson(path, Map.of("body", GitLabBodyLimit.fit(repo, prId, bodyMd)));
         return new CommentRef(commentId, new ThreadRef(commentId), CommentKind.SUMMARY);
     }
 

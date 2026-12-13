@@ -51,7 +51,7 @@ abstract class ReviewWorkerInputLimitFixture {
     ReviewWorker worker;
     List<IntegrationEvent> emitted;
     ReviewWorkerTest.RecordingSink sink;
-    ReviewWorkerTest.InMemoryIdempotency idempotency;
+    InMemoryIdempotency idempotency;
     List<Prompt> llmCalls;
     String diffText;
     String compareDiff;
@@ -74,7 +74,7 @@ abstract class ReviewWorkerInputLimitFixture {
     void setUp() {
         emitted = new ArrayList<>();
         sink = new ReviewWorkerTest.RecordingSink();
-        idempotency = new ReviewWorkerTest.InMemoryIdempotency();
+        idempotency = new InMemoryIdempotency();
         llmCalls = new ArrayList<>();
         diffText = SMALL_DIFF;
         compareDiff = "diff --git a/inc b/inc";

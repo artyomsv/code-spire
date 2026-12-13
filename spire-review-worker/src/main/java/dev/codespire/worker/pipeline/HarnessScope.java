@@ -120,7 +120,8 @@ final class HarnessScope {
      */
     ReviewResult bound(FinishHarnessReview command, ReviewResult parsed) {
         Map<String, String> kept = idempotency.postedFor(command.reviewId(), command.commit());
-        List<DecidedFinding> declined = DeclinedMatch.read(kept.get(declinedKey(command.round())));
+        List<DecidedFinding> declined = DeclinedMatch.read(
+                idempotency.payload(command.reviewId(), command.commit(), declinedKey(command.round())));
         String priorHead = kept.get(scopeKey(command.round()));
         if (priorHead == null) {
             LOG.debugf("No remembered prior head for %s round %d: new findings are not bounded",
