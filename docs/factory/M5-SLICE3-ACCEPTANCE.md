@@ -49,7 +49,8 @@ watchdog's sweep: here 4 to 9 minutes after the end. They hold no credential. Th
 - **AC-14** was to use an agent image tag that does not exist. The orchestrator reads the image from the registry before
   it launches, so such a tag may never reach the cluster. Removing the node's copy and its way to the registry tests the
   same kubelet states (`ErrImagePull`, `ImagePullBackOff`) behind a launch that was accepted.
-- **AC-13,** a refused key, did not run: no refused key was at hand. `CREDENTIAL_REJECTED` on Kubernetes stays unproven.
+- **AC-13,** a refused key, did not run: no refused key was at hand. It ran in
+  [slice 4](M5-SLICE4-ACCEPTANCE.md).
 
 ## What this proof does not cover
 
