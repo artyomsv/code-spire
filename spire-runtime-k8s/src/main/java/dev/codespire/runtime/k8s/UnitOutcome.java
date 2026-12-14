@@ -4,12 +4,15 @@ import dev.codespire.runtime.Finalization;
 import io.fabric8.kubernetes.api.model.ContainerStateTerminated;
 import io.fabric8.kubernetes.api.model.ContainerStatus;
 import io.fabric8.kubernetes.api.model.Pod;
+import java.util.Optional;
 
 /**
  * How an ended unit pod maps to a {@link Finalization}, as on the Docker arm: the exit code is the agent's.
  *
  * <ul>
  *   <li>The pod passed its deadline: overran.</li>
+ *   <li>The cluster took the pod away ({@link PodDisruption}) before the agent handed off: vanished, with the
+ *       cluster's reason. The kill's exit code says nothing about the agent.</li>
  *   <li>The agent exited non-zero: salvaged with its code, whether or not it wrote DONE. A publisher stopped before
  *       DONE is said in the detail, and so is a cause such as {@code OOMKilled}.</li>
  *   <li>The agent exited 0 but never wrote DONE (the publisher exited 75): faulted, since nothing was handed off.</li>
@@ -54,6 +57,11 @@ final class UnitOutcome {
         boolean noDone = publisher != null
                 && Integer.valueOf(PUBLISHER_TERM_BEFORE_DONE).equals(publisher.getExitCode());
         ContainerStateTerminated agent = terminatedOf(unitPod, UnitPod.AGENT);
+        boolean handedOff = agent != null && Integer.valueOf(0).equals(agent.getExitCode()) && !noDone;
+        Optional<String> disruption = PodDisruption.reasonOf(unitPod);
+        if (!handedOff && disruption.isPresent()) {
+            return Finalization.vanished("the cluster took the unit pod away (" + disruption.orElseThrow() + ")" + note);
+        }
         if (agent == null || agent.getExitCode() == null) {
             return Finalization.faulted("the unit pod ended in phase " + phaseOf(unitPod)
                     + " with no exit of its agent" + (noDone ? NO_DONE_NOTE : "") + note);

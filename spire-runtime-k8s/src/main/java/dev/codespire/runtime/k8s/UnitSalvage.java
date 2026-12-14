@@ -9,8 +9,8 @@ import java.time.Duration;
 /**
  * Waits for a unit pod to end and reads how it ended. The worker calls salvage as soon as the agent runs, so the
  * wait is the pod's own deadline ({@code activeDeadlineSeconds}: the wall clock plus the init timeout, the start
- * timeout and the seal deadline, set by this arm) plus the drain window for its grace. A failed read is retried until that deadline: one blip of the API server must not
- * end a paid review that is still running. Deletes nothing.
+ * timeout and the seal deadline, set by this arm) plus the drain window for its grace. A failed read is retried until
+ * that deadline: one blip of the API server must not end a paid review that is still running. Deletes nothing.
  */
 final class UnitSalvage {
 
@@ -40,12 +40,14 @@ final class UnitSalvage {
         long started = System.nanoTime();
         Duration limit = waitFor(null);
         KubernetesClientException lastError = null;
+        String disruption = null;
         while (true) {
             try {
                 Pod pod = client.pods().inNamespace(config.namespace()).withName(name).get();
                 if (pod == null) {
-                    return Finalization.vanished("no unit pod of run " + runId + " remains");
+                    return gone(runId, disruption);
                 }
+                disruption = PodDisruption.reasonOf(pod).orElse(null);
                 if (UnitOutcome.hasEnded(pod)) {
                     return UnitOutcome.of(pod, proxyPodOf(runId));
                 }
@@ -62,6 +64,12 @@ final class UnitSalvage {
                         + " to end; it is left running for inspection");
             }
         }
+    }
+
+    /** An evicted pod is deleted soon after, so what the last read said is the only word on why. */
+    private static Finalization gone(String runId, String disruptionOrNull) {
+        return Finalization.vanished("no unit pod of run " + runId + " remains"
+                + (disruptionOrNull == null ? "" : "; its last known state was " + disruptionOrNull));
     }
 
     /** Names the API server's answer by code and reason only: its raw message carries the server's URL and path. */

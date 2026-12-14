@@ -193,6 +193,11 @@ class KubernetesRunRuntimeIT extends RunRuntimeContract {
             Finalization finalization = runtime.salvage(handle);
 
             assertEquals(Finalization.Outcome.OVERRAN, finalization.outcome(), finalization.detail());
+            // M5-AC-37: what explains the overrun stays until destroy.
+            String unitPod = UnitNames.unitPod(handle.runId());
+            assertNotNull(client().pods().inNamespace(namespace).withName(unitPod).get(), "the pod went");
+            assertNotNull(client().pods().inNamespace(namespace).withName(unitPod).inContainer(UnitPod.PUBLISHER)
+                    .getLog(), "the publisher's log went");
         } finally {
             runtime.destroy(handle);
         }

@@ -34,6 +34,9 @@ public record Finalization(int exitCode, Outcome outcome, String detail) {
          * Nothing of the unit is left to observe or keep: no container and no volume, only a remnant such as its
          * network, from a teardown interrupted after the rest went. Not an observed exit, so not {@link #SALVAGED};
          * but nothing to preserve either, so the remnant may be removed.
+         *
+         * <p>Also a sandbox its platform took away while the agent worked (an evicted pod, a lost node): its objects
+         * may still be listed, but the kill is not the agent's exit, and nothing in them is worth keeping.
          */
         VANISHED
     }
