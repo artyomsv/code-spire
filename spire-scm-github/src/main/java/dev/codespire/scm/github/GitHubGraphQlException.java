@@ -23,8 +23,9 @@ final class GitHubGraphQlException extends GitHubApiException {
     private final boolean refusal;
     private final String reason;
 
-    GitHubGraphQlException(String path, JsonNode errors) {
-        super(200, "POST", path, "GraphQL errors: " + errors, anyRateLimited(errors), null);
+    /** {@code snippet} is the errors cut to the length every other failed call keeps. */
+    GitHubGraphQlException(String path, JsonNode errors, String snippet) {
+        super(200, "POST", path, "GraphQL errors: " + snippet, anyRateLimited(errors), null);
         this.refusal = allRefusals(errors);
         this.reason = reasonOf(deciding(errors));
     }

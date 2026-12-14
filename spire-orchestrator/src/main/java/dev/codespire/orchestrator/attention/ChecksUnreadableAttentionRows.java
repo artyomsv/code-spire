@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.attention;
 
 import dev.codespire.contract.attention.AttentionView;
+import dev.codespire.orchestrator.review.checks.ChecksReader;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -27,6 +28,9 @@ final class ChecksUnreadableAttentionRows {
 
     /** What to do about {@code failure}: a fault passes by itself, and a token that works is left alone. */
     static String adviceFor(String failure) {
+        if (ChecksReader.NO_READER.equals(failure)) {
+            return "Select an enabled Reviewer account under Settings → Repositories.";
+        }
         return REFUSED.contains(failure)
                 ? "Give the reviewer account Checks: read and Commit statuses: read."
                 : "This looks like a fault at the forge, not a missing permission. The checks are read again every 5 minutes.";

@@ -20,6 +20,8 @@ import java.util.Optional;
 @ApplicationScoped
 public class ChecksReader {
 
+    /** A wait began, so the forge had a check read then: the reviewer account is gone or switched off since. */
+    public static final String NO_READER = "no usable reviewer account";
     private static final Logger LOG = Logger.getLogger(ChecksReader.class);
 
     @Inject
@@ -36,7 +38,7 @@ public class ChecksReader {
     /** One read of the wait's head; {@link ChecksVerdict#unreadable} when the forge or the account cannot answer. */
     public ChecksVerdict read(ChecksWait wait) {
         Optional<PullRequestLander> reader = reader(wait.reviewId()).filter(PullRequestLander::available);
-        if (reader.isEmpty()) return ChecksVerdict.unreadable("no check read for this forge");
+        if (reader.isEmpty()) return ChecksVerdict.unreadable(NO_READER);
         ReviewIds.Parsed review = ReviewIds.parse(wait.reviewId());
         try {
             return ChecksVerdict.of(reader.orElseThrow().readForReview(review.repo(), review.prId(), wait.head()),

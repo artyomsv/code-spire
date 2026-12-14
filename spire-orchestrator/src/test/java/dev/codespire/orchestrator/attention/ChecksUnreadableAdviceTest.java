@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.attention;
 
+import dev.codespire.orchestrator.review.checks.ChecksReader;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -15,6 +16,12 @@ class ChecksUnreadableAdviceTest {
         for (String refusal : List.of("HTTP 401", "HTTP 403", "HTTP 404")) {
             assertTrue(ChecksUnreadableAttentionRows.adviceFor(refusal).contains("Checks: read"), refusal);
         }
+    }
+
+    /** The forge is fine: the wait ends only when somebody picks an account. */
+    @Test
+    void aMissingAccountAsksForOne() {
+        assertTrue(ChecksUnreadableAttentionRows.adviceFor(ChecksReader.NO_READER).contains("enabled Reviewer account"));
     }
 
     @Test

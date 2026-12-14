@@ -38,6 +38,7 @@ final class GitHubRollupChecks {
                   ... on Commit {
                     statusCheckRollup {
                       contexts(first: 100, after: $after) {
+                        totalCount
                         pageInfo { hasNextPage endCursor }
                         nodes {
                           __typename
@@ -83,24 +84,40 @@ final class GitHubRollupChecks {
             }
             JsonNode rollup = repository.path("object").path("statusCheckRollup");
             if (page == 1 && rollup.isNull()) return landState(pull, reduced()); // GitHub's answer for no checks at all
-            // The page before said more follows, so an empty one is a gap and not the end of the list.
-            if (page > 1 && rollup.path("contexts").path("nodes").isEmpty()) throw unreadable("nodes on a later page");
-            JsonNode pageInfo = keepPage(rollup.path("contexts"));
-            if (!pageInfo.path("hasNextPage").asBoolean()) return landState(pull, reduced());
-            after = text(pageInfo, "endCursor");
+            JsonNode contexts = rollup.path("contexts");
+            keepPage(contexts);
+            if (!contexts.path("pageInfo").path("hasNextPage").asBoolean()) {
+                requireAll(contexts);
+                return landState(pull, reduced());
+            }
+            after = nextCursor(contexts, after);
         }
         return landState(pull, GitHubCheckReduction.incomplete(reduced()));
     }
 
-    /** Keeps one page's checks and returns its page mark. */
-    private JsonNode keepPage(JsonNode contexts) {
+    /** GitHub's own total says whether every check was read: one lost on any page could be the red one. */
+    private void requireAll(JsonNode contexts) {
+        if (!contexts.path("totalCount").isInt()) throw unreadable("totalCount");
+        if (contexts.path("totalCount").asInt() != nodes.size()) {
+            throw new IllegalStateException("GitHub's status rollup names " + contexts.path("totalCount").asInt()
+                    + " checks and sent " + nodes.size());
+        }
+    }
+
+    /** Where the next page starts; a cursor that does not move would ask for the same page again. */
+    private static String nextCursor(JsonNode contexts, String after) {
+        String next = text(contexts.path("pageInfo"), "endCursor");
+        if (next.isBlank() || next.equals(after)) throw unreadable("endCursor");
+        return next;
+    }
+
+    private void keepPage(JsonNode contexts) {
         if (!contexts.path("nodes").isArray()) throw unreadable("nodes");
         for (JsonNode node : contexts.path("nodes")) {
             if (!node.path("isRequired").isBoolean()) throw unreadable("isRequired");
             nodes.add(node);
         }
         if (!contexts.path("pageInfo").path("hasNextPage").isBoolean()) throw unreadable("hasNextPage");
-        return contexts.path("pageInfo");
     }
 
     private Map<String, Object> variables(String after) {

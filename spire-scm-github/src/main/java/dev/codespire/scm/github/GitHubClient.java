@@ -258,7 +258,7 @@ public class GitHubClient {
             JsonNode response = parse(send("POST", path, target, JSON_MEDIA, body));
             JsonNode errors = response.path("errors");
             if (!errors.isEmpty()) {
-                throw new GitHubGraphQlException(path, errors);
+                throw new GitHubGraphQlException(path, errors, bodySnippet(errors.toString()));
             }
             return response.path("data");
         } catch (JsonProcessingException e) {

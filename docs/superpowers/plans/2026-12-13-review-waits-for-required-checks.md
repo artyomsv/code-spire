@@ -64,7 +64,7 @@ none, and branch names with a slash. **Replaced:** the wait asks GitHub, in one 
 (`GitHubRollupChecks`, the port method `readForReview(repo, pullRequest, head)`), for the pull request's state, its target
 branch and the head's status rollup, page by page, with `isRequired(pullRequestNumber:)` on each check. It counts the
 required checks when there are any and every check of the same answer otherwise, so a retarget can never join two reads,
-and no annotation read can hold the wait. The rollup lists the same runs as the REST read (compared on five commits on
+and the query reads no annotations (the REST read after a refusal still does). The rollup lists the same runs as the REST read (compared on five commits on
 2026-12-14, one with a re-run job), replaced cancelled runs included, so those are dropped here too; a run whose id or
 app GitHub did not name replaces nothing. Anything missing from an answer fails the read: a gap is never "no checks" or
 "not required". Only a refusal (no permission, or a server that does not know the field) falls back to every check by

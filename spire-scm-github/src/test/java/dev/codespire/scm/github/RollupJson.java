@@ -51,8 +51,13 @@ final class RollupJson {
         return answer(base, "null");
     }
 
+    /** The last of several pages, with the number of checks on all of them. */
+    static String total(int checks, String page) {
+        return page.replaceFirst("\"totalCount\":\\d+", "\"totalCount\":" + checks);
+    }
+
     private static String page(String base, String pageInfo, String... nodes) {
-        return answer(base, "{\"contexts\":{\"pageInfo\":" + pageInfo + ",\"nodes\":[" + String.join(",", nodes) + "]}}");
+        return answer(base, "{\"contexts\":{\"totalCount\":" + nodes.length + ",\"pageInfo\":" + pageInfo + ",\"nodes\":[" + String.join(",", nodes) + "]}}");
     }
 
     private static String answer(String base, String rollup) {

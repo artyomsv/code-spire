@@ -69,7 +69,7 @@ class GitHubRollupChecksFaultsTest {
     @Test
     void theSecondPageCounts() {
         answer(RollupJson.firstPage("main", GREEN_BUILD));
-        secondPage(RollupJson.lastPage("main", RollupJson.run("deploy", null).json()));
+        secondPage(RollupJson.total(2, RollupJson.lastPage("main", RollupJson.run("deploy", null).json())));
         CheckSummary checks = read().checks();
         assertEquals(Checks.PENDING, checks.state());
         assertEquals(2, checks.total());
@@ -81,18 +81,38 @@ class GitHubRollupChecksFaultsTest {
         answer(RollupJson.firstPage("main", GREEN_BUILD));
         secondPage(RollupJson.firstPage("main", RollupJson.run("lint", "SUCCESS").json())
                 .replace("TEST-cursor", "TEST-cursor-2"));
-        pageAfter("TEST-cursor-2", RollupJson.lastPage("main", RollupJson.run("deploy", "FAILURE").json()));
+        pageAfter("TEST-cursor-2",
+                RollupJson.total(3, RollupJson.lastPage("main", RollupJson.run("deploy", "FAILURE").json())));
         CheckSummary checks = read().checks();
         assertEquals(3, checks.total());
         assertEquals("deploy", checks.failed().getFirst().name());
         api.verify(3, postRequestedFor(urlEqualTo("/graphql")));
     }
 
+    /** The lost check could be the red one, so the read fails whichever page lost it. */
     @Test
-    void anEmptySecondPageFailsTheRead() {
+    void aCheckLostOnAnyPageFailsTheRead() {
         answer(RollupJson.firstPage("main", GREEN_BUILD));
-        secondPage(RollupJson.lastPage("main"));
+        secondPage(RollupJson.total(2, RollupJson.lastPage("main")));
         assertThrows(IllegalStateException.class, this::read);
+        answer(RollupJson.firstPage("main"));
+        secondPage(RollupJson.total(2, RollupJson.lastPage("main", GREEN_BUILD)));
+        assertThrows(IllegalStateException.class, this::read);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"null", "\"\"", "\" \""})
+    void aPageThatDoesNotSayWhereTheNextStartsFailsTheRead(String cursor) {
+        answer(RollupJson.firstPage("main", GREEN_BUILD).replace("\"TEST-cursor\"", cursor));
+        assertThrows(IllegalStateException.class, this::read);
+        api.verify(1, postRequestedFor(urlEqualTo("/graphql")));
+    }
+
+    @Test
+    void aCursorThatDoesNotMoveFailsTheRead() {
+        answer(RollupJson.firstPage("main", GREEN_BUILD));
+        assertThrows(IllegalStateException.class, this::read);
+        api.verify(2, postRequestedFor(urlEqualTo("/graphql")));
     }
 
     /** The first page said more follows: a page with no checks is a fault, not the end of the list. */
@@ -112,7 +132,7 @@ class GitHubRollupChecksFaultsTest {
 
     /** GitHub leaves a field null when it cannot give it: guessing one could start a review on red checks. */
     @ParameterizedTest
-    @ValueSource(strings = {"\"hasNextPage\":false", "\"isRequired\":true", "\"conclusion\":\"FAILURE\"",
+    @ValueSource(strings = {"\"totalCount\":2", "\"hasNextPage\":false", "\"isRequired\":true", "\"conclusion\":\"FAILURE\"",
             "\"status\":\"COMPLETED\"", "\"state\":\"OPEN\"", "\"merged\":false", "\"baseRefName\":\"main\""})
     void aFieldLeftOutFailsTheRead(String field) {
         String whole = RollupJson.lastPage("main", GREEN_BUILD, RollupJson.run("deploy", "FAILURE").json());
@@ -138,7 +158,11 @@ class GitHubRollupChecksFaultsTest {
     /** Ten pages and more to come: what is required is not known yet. */
     @Test
     void aRollupPastTheCapIsIncomplete() {
-        answer(RollupJson.firstPage("main", RollupJson.run("lint", "SUCCESS").optional().json()));
+        String page = RollupJson.firstPage("main", RollupJson.run("lint", "SUCCESS").optional().json());
+        answer(page.replace("TEST-cursor", "TEST-cursor-1"));
+        for (int next = 1; next < GitHubRollupChecks.PAGES; next++) {
+            pageAfter("TEST-cursor-" + next, page.replace("TEST-cursor", "TEST-cursor-" + (next + 1)));
+        }
         CheckSummary checks = read().checks();
         assertEquals("history_incomplete", checks.failed().getFirst().conclusion());
         api.verify(GitHubRollupChecks.PAGES, postRequestedFor(urlEqualTo("/graphql")));
