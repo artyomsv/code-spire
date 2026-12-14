@@ -83,7 +83,7 @@ final class SupersededCancellations {
     /** A cancelled workflow run's job, whose newer run the newest workflow run has still to start. */
     private static boolean awaitsItsReplacement(JsonNode run, Map<Long, WorkflowRun> workflowOfSuite) {
         WorkflowRun own = workflowOf(run, workflowOfSuite);
-        if (own == null || !own.isCancelled()) return false;
+        if (own == null) return false;
         String conclusion = run.path("conclusion").asText("");
         if (!CANCELLED.equals(conclusion) && !FAILURE.equals(conclusion)) return false;
         return workflowOfSuite.values().stream().filter(other -> other.workflow() == own.workflow())

@@ -72,7 +72,7 @@ public class ReviewRunShutdown {
         for (String runId : stopped) {
             guarded(runId, "its end could not be recorded", () -> report(runId));
         }
-        awaitOwnReports();
+        if (POLL.isZero()) awaitOwnReports();
     }
 
     /** The process must not end under a finished review. One that takes too long is left to the next worker's watchdog. */
