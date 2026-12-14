@@ -1,0 +1,75 @@
+package dev.codespire.harness.codex;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.codespire.harness.FailureCause;
+import dev.codespire.harness.RunEvent;
+import dev.codespire.harness.RunEventSummary;
+import dev.codespire.harness.TerminalOutcome;
+
+/** What Codex's exit code and its events say about how a run ended. */
+final class CodexOutcomes {
+
+    /** The state {@link CodexAdapter#parse} gives Codex's documented failure envelope. */
+    static final String ERROR_STATE = "error";
+
+    /** How much of an error is worth reading in one line of a failure. */
+    private static final int MAX_ERROR_CHARS = 400;
+
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    private CodexOutcomes() {
+    }
+
+    static TerminalOutcome of(int exitCode, RunEventSummary seen) {
+        if (exitCode == 0) {
+            return TerminalOutcome.success("codex exec completed");
+        }
+        if (exitCode == CodexLogin.LOGIN_FAILED) {
+            // Distinct from every other failure and from "the model said nothing": the harness
+            // never started, so nothing about the model or the work item is implicated. The first
+            // live dispatch spent its diagnosis on the model because this case had no name.
+            return TerminalOutcome.failure(FailureCause.HARNESS_EXIT_NONZERO,
+                    "codex login failed with the run's credential (a key or a sign-in file), so the harness never ran");
+        }
+        if (!seen.sawAnyOutput()) {
+            // Distinct and nameable: the model spent its whole budget and said nothing. Reported as
+            // a generic non-zero exit it reads as an infrastructure fault, and the operator looks
+            // in the wrong place.
+            return TerminalOutcome.failure(FailureCause.NO_MODEL_RESPONSE,
+                    "exit " + exitCode + ", no output" + lastError(seen));
+        }
+        return TerminalOutcome.failure(FailureCause.HARNESS_EXIT_NONZERO, "exit " + exitCode);
+    }
+
+    /**
+     * The last error Codex reported, as {@code "; codex reported: …"}, or nothing. A vendor that refuses the request says
+     * why here and nowhere else: without it a key the vendor bars from Codex read only "exit 1, no output".
+     */
+    private static String lastError(RunEventSummary seen) {
+        String last = "";
+        for (RunEvent event : seen.events()) {
+            if (event instanceof RunEvent.StateChange change && change.state().equals(ERROR_STATE)) {
+                last = change.detail();
+            }
+        }
+        String readable = readable(last).replaceAll("\\s+", " ").strip();
+        if (readable.isEmpty()) {
+            return "";
+        }
+        return "; codex reported: " + (readable.length() <= MAX_ERROR_CHARS ? readable
+                : readable.substring(0, MAX_ERROR_CHARS) + "…");
+    }
+
+    /** The vendor's own error body is JSON inside the message: its code and its sentence, or the text as it came. */
+    private static String readable(String message) {
+        try {
+            JsonNode error = JSON.readTree(message).path("error");
+            String sentence = error.path("message").asText("");
+            return sentence.isEmpty() ? message : error.path("code").asText("no code") + ": " + sentence;
+        } catch (JsonProcessingException plainText) {
+            return message;
+        }
+    }
+}

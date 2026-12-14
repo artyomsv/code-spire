@@ -339,6 +339,8 @@ tasks.register("testKubernetes") {
     description = "Runs the tests that drive a real Kubernetes cluster (kind with a policy-enforcing CNI). " +
             "Needs a kubeconfig and the test images loaded; CI's kubernetes job provides both."
     dependsOn(kubernetesTestModules.map { ":$it:test" })
+    // The run worker is a service module; only its tests tagged kind need the cluster.
+    dependsOn(":spire-run-worker:kindTest")
 }
 
 tasks.register("testE2e") {

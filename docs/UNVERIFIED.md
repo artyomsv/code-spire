@@ -165,7 +165,7 @@ with Calico. First reviews of `spire-test` ran as two-pod units: #115 on a Codex
 (API key) and #118 (seat), each with planted defects, posted `CHANGES_REQUESTED` with every planted defect as an inline
 finding; a close of #116 during its review removed both pods in 11 s. Slice 1 ran nothing on the homelab cluster, on
 DOKS or on `spired.dev`; slice 2's live proof (2026-12-01, below) installed the chart on the homelab and reviewed one
-pull request on `spired.dev`. DOKS is still untouched.
+pull request on `spired.dev`. On DOKS only the self-check has run (slice 4).
 
 **What CI read.** In CI run 46210267972 (commit `cf6ce337`, every job green: "fast tests", "dashboard", "kubernetes arm", "kubernetes arm, no policy", "service tests + packaging") the job "kubernetes arm" ran the
 `spire-runtime-k8s` tests on a kind cluster (v0.33.0, node image v1.37.0) with Calico v3.31.0: 157 tests passed. They
@@ -182,11 +182,11 @@ One earlier run failed a job on a Maven Central 429 while resolving `io.fabric8:
 
 **What no test establishes.**
 
-- **Any cluster but kind.** kind's Calico and flannel are the only network plugins measured in CI. The homelab (k3s,
+- **Any cluster but kind.** kind's Calico and flannel are the network plugins slice 1 measured in CI (slice 4 added Cilium). The homelab (k3s,
   kube-router) and DOKS (Cilium) were measured by the spike only (2026-11-28), not by this code; Whether kind shows the
   one-second open window was not read, so the seal's reason to exist rests on the spike, not on CI. Every
   other cluster, and arm64, is unproven.
-- **More than a few small reviews.** The live check cloned a small public repository through the fetch proxy (JGit)
+- **More than a few small reviews** (slice 1's state; slice 4 ran a fork, Claude Code, re-reviews and replies). The live check cloned a small public repository through the fetch proxy (JGit)
   and called the vendor through the model proxy on a Codex seat (`chatgpt.com` only) and on an API key
   (`api.openai.com` only; an earlier key was refused by the vendor with 401), on one local kind cluster. No fork's pull ref, no large repository within the fetch limits
   (`SPIRE_RUN_K8S_INIT_TIMEOUT`, 300 s), no Claude Code run, no re-review or reply (slice 4), and no seat sign-in
@@ -209,7 +209,7 @@ One earlier run failed a job on a Maven Central 429 while resolving `io.fabric8:
 - **`egressOf` and `modelProxyOf` return nothing yet** (closed in CI by slice 2: they read the proxy pod's logs; the
   exception, a cancelled unit, is below). Seen live in slice 1: a key the vendor refused (401) ended the run
   `MODEL_UNAVAILABLE`, "exit 1, no output", and the key was not marked. With slice 2 the same 401 is
-  `CREDENTIAL_REJECTED` against a stub in CI; no live run has shown it on Kubernetes.
+  `CREDENTIAL_REJECTED`, and slice 4 showed it live (2026-12-14, docs/factory/M5-SLICE4-ACCEPTANCE.md).
 - **Salvage after a long API outage.** Reads are retried, but a transient error right after the agent started, with no
   successful read, can fault a healthy run early; a permanent 401 or 403 is retried until the limit (reviewed, deferred).
 - **Seal and policy timing under load.** Five rounds with a 500 ms timeout were chosen from one second on one cluster;
@@ -236,7 +236,7 @@ refuses a pod that can open its own node's kubelet; the arm reports a unit's egr
 rejected key fails the run `CREDENTIAL_REJECTED`; the harness names its model calls on its route; the chart bounds the
 run namespace with a quota and gives the run worker a startup time that covers the self-check. **Proven in CI, and
 live on the homelab for the self-check and one API-key review** (2026-12-01, docs/factory/M5-SLICE2-ACCEPTANCE.md).
-A refused key has not been run live.
+A refused key was run live in slice 4.
 
 **What was measured on real clusters** (2026-11-30, a throwaway pod, ten tries 0.5 s apart, `nc -w 2` to its own node's
 kubelet port): with `default-deny`, homelab k3s with kube-router reached on try 0 (the known open first second)
@@ -266,8 +266,8 @@ mutation-checked in CI; the failing tests are in the PR description. The kind CI
 
 **What no test establishes.**
 
-- **Any network plugin but Calico and flannel in CI, kube-router live.** On kube-router the self-check and one review
-  ran live (above). Cilium (DOKS) was measured by the node-canary probe only: no install, self-check or run there.
+- **Any network plugin but Calico, Cilium and flannel in CI, kube-router live.** On kube-router the self-check and one review
+  ran live (above). On DOKS (Cilium) the self-check passed and refused live with slice 4; no review ran there.
 - **The self-check on a cluster with a policy on the app namespace.** The open and stranger probes reach the worker's
   canary; a policy on the worker's namespace that does not admit the run namespace on the canary port makes it fail
   `canary_unreachable`. Kind has no such policy.
@@ -287,22 +287,17 @@ mutation-checked in CI; the failing tests are in the PR description. The kind CI
   after JVM boot on the scratch install and the worker started in 17 s on `spired.dev`, on an idle cluster; a slow
   cluster that needs most of the budget has not been seen. Raising a timeout through `extraEnv` without raising
   `startupSeconds` makes Kubernetes kill a worker that was about to pass.
-- **A refused key on Kubernetes.** `CREDENTIAL_REJECTED` and the pool member's mark are proven against a stub in CI
-  only; the live check was deferred by the operator to the next pull request.
-- **The model proxy's log on a live unit** (M5-AC-7) was not captured: the unit's pods were removed before the read.
-  The paths are proven in CI (`ProxyRecordsIT`) only.
 - **The seal's arguments in a live unit pod.** On `spired.dev` the run worker's environment was read live
   (`SPIRE_RUN_K8S_SEAL_NODE_CANARY=kubelet`, `SPIRE_RUN_K8S_SELF_CHECK` not set), and the unit passed its seals with it
   in effect, but the seal's arguments in the pod were not read. The nodes of the self-check's probe pods were not read.
 - **A new head did not cancel the previous round's run.** Seen live on PR #464: round 1's run answered after round 2
   had opened as `waiting_for_checks`, and its answer was dropped. Fixed by #466 (the published envelope carries its
-  stored sequence; no supersede had cancelled anything before it, see the review-run plumbing entry); a live cancel by
-  a push is not yet observed. Still open: the review detail showed round 1's run line under the newest head.
+  stored sequence; no supersede had cancelled anything before it, see the review-run plumbing entry); live cancels by
+  a push were seen on 2026-12-14 (slices 3 and 4). Still open: the review detail showed round 1's run line under the newest head.
 - **The self-check is one point in time.** A cluster whose policy plugin fails later is caught only by the per-unit
   seal.
 
-**What would settle it.** On `spired.dev`: a key the vendor refuses, reading `CREDENTIAL_REJECTED` and the mark; the
-model proxy's log and the seal's arguments read during a run. Then the same install on DOKS.
+**What would settle it.** On `spired.dev`: the seal's arguments read during a run. Then the same install on DOKS.
 
 ---
 
@@ -336,6 +331,27 @@ fakes only (FinishedReviewAtStopTest): its own result is the only one, the stop 
 left for the next worker. Not proven: a real worker stopped in that moment, which lasts a few seconds. A wait of more than 20 s (the
 broker away) ends with no report; the unit and its lease are then reported by the next worker, unless the unit was already
 removed before the stop began, and then nothing names that run.
+
+---
+
+## Harness reviews on Kubernetes, slice 4: the whole lane (M5, PR artyomsv/code-spire#550, 2026-12-14)
+
+**The claim.** Re-reviews, replies, forks and Claude Code run on Kubernetes, and so does a harness the arm has never seen;
+a refused key is named and marked. **Live-proven 2026-12-14** on a local kind cluster (docs/factory/M5-SLICE4-ACCEPTANCE.md); the
+unknown harness and Cilium are proven in CI.
+
+**What is still open.**
+- **A whole review on DOKS.** The self-check passed there, and refused `default_deny_missing`; no unit has run.
+- **The reply prompt's new line.** One of two live Claude Code replies gave its answer in the last message and wrote no
+  file: `ARTIFACT_MISSING`, charged and not posted. The prompt now says that only the file is posted. No live run has
+  used it, and a reply that still writes no file is lost as before.
+- **The error text of a failed Codex run** (`CodexOutcomes`) was measured on one vendor refusal and is tested with that
+  shape; no live run has shown the new text. A run that fails after the model spoke still says only its exit code.
+- **A refused Codex key or seat on Kubernetes.** The live refusal was an Anthropic key on Claude Code.
+- **A refused key takes minutes.** Claude Code tried 11 times, 3 min 44 s, before it ended.
+- **GitLab and Bitbucket forks, arm64, log rotation in a long run, two run workers.**
+
+**What would settle it.** A review on DOKS; ten replies on Claude Code, counting the lost ones.
 
 ---
 

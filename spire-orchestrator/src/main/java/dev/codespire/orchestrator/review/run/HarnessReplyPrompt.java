@@ -24,7 +24,8 @@ public final class HarnessReplyPrompt {
             1. Read the anchored code and the code it calls before you answer. If the thread is anchored on an earlier \
             commit, the code may have changed since: answer about the code as it is now, and say so.
             2. Never build, test or install anything. Never edit, commit or push.
-            Write your reply as the whole content of the file named by $SPIRE_ARTIFACT.
+            Write your reply as the whole content of the file named by $SPIRE_ARTIFACT. Only that file is posted: a \
+            reply you only say in your last message is lost.
             """;
 
     /** The locked contract speaks of a response; this maps it onto the run. */

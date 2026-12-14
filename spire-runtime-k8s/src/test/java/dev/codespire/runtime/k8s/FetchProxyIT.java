@@ -141,6 +141,10 @@ class FetchProxyIT {
                 .addNewEgress()
                 .addNewTo().withNewIpBlock().withCidr("0.0.0.0/0").endIpBlock().endTo()
                 .addNewPort().withProtocol("TCP").withPort(new IntOrString(80)).endPort()
+                .endEgress()
+                // The cluster's DNS is a pod, which some plugins (Cilium) never match by ipBlock.
+                .addNewEgress()
+                .addNewTo().withNewNamespaceSelector().endNamespaceSelector().endTo()
                 .addNewPort().withProtocol("UDP").withPort(new IntOrString(53)).endPort()
                 .addNewPort().withProtocol("TCP").withPort(new IntOrString(53)).endPort()
                 .endEgress()
