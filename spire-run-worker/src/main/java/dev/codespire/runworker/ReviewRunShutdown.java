@@ -54,7 +54,7 @@ public class ReviewRunShutdown {
         List<String> stopped = new ArrayList<>();
         for (String runId : registry.unanswered()) {
             // A cancelled run's unit is stopped already, and its own thread says CANCELLED, which nothing restarts.
-            if (registry.answerIfOpen(runId)) {
+            if (!registry.wasCancelled(runId) && registry.answerIfOpen(runId)) {
                 stopped.add(runId);
             }
         }

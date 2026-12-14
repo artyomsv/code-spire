@@ -88,6 +88,7 @@ final class UnitSalvage {
         if (UnitOutcome.hasEnded(pod)) {
             return UnitOutcome.of(pod, proxyPodOf(runId));
         }
+        stop.run();
         return Finalization.vanished(STOPPED_WITH_NO_WORKER);
     }
 

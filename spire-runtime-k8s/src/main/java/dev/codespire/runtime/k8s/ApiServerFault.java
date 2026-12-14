@@ -39,7 +39,7 @@ final class ApiServerFault {
         if (reason == null || !REASON.matcher(reason).matches()) {
             return "the API server answered " + code;
         }
-        return "the API server answered " + code + " (" + reason + (isQuota(fault) ? fault.getStatus().getMessage() : "") + ")";
+        return "the API server answered " + code + " (" + reason + (isQuota(fault) ? QUOTA_EXCEEDED : "") + ")";
     }
 
     /** Read from the Status message, of which nothing is carried: it names the quota and the namespace's use. */
