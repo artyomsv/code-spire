@@ -182,7 +182,7 @@ One earlier run failed a job on a Maven Central 429 while resolving `io.fabric8:
 
 **What no test establishes.**
 
-- **Any cluster but kind.** kind's Calico and flannel are the only network plugins measured in CI. The homelab (k3s,
+- **Any cluster but kind.** kind's Calico and flannel are the network plugins slice 1 measured in CI (slice 4 added Cilium). The homelab (k3s,
   kube-router) and DOKS (Cilium) were measured by the spike only (2026-11-28), not by this code; Whether kind shows the
   one-second open window was not read, so the seal's reason to exist rests on the spike, not on CI. Every
   other cluster, and arm64, is unproven.
@@ -266,7 +266,7 @@ mutation-checked in CI; the failing tests are in the PR description. The kind CI
 
 **What no test establishes.**
 
-- **Any network plugin but Calico and flannel in CI, kube-router live.** On kube-router the self-check and one review
+- **Any network plugin but Calico, Cilium and flannel in CI, kube-router live.** On kube-router the self-check and one review
   ran live (above). On DOKS (Cilium) the self-check passed and refused live with slice 4; no review ran there.
 - **The self-check on a cluster with a policy on the app namespace.** The open and stranger probes reach the worker's
   canary; a policy on the worker's namespace that does not admit the run namespace on the canary port makes it fail
