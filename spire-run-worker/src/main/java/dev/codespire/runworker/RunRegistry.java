@@ -130,7 +130,7 @@ public class RunRegistry {
      */
     boolean keepsUnit(String runId) {
         AtomicReference<Answer> answer = reviews.get(runId);
-        return answer != null && (answer.get() == Answer.STOP);
+        return answer != null && (stopping || answer.get() == Answer.STOP);
     }
 
     /** Whether a review's own thread took its answer and has not finished with it. */
