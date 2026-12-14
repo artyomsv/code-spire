@@ -10,6 +10,7 @@ import dev.codespire.contract.event.RunFailureCause;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.runtime.RunHandle;
 import jakarta.enterprise.inject.Vetoed;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -50,6 +51,7 @@ class ReviewRunShutdownTest {
         bean.results = reporter;
         bean.leases = leases;
         bean.claims = claims;
+        bean.ownReportWait = Duration.ZERO;
         return bean;
     }
 

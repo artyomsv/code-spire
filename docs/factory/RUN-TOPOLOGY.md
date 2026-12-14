@@ -682,7 +682,8 @@ delete was refused. A pod with the `DisruptionTarget` condition, or a pod reason
 `SANDBOX_LOST`, unless the agent had handed off or the pod was evicted for filling its own volume (then the agent's exit
 stays the outcome, and the detail names the volume). The watchdog reads an abandoned unit once and stops an agent that still
 runs (`salvageAbandoned`). A run worker that stops cancels its open review units and reports each one `WORKER_FAILED`
-(`worker_stopped`); the next worker's watchdog removes what is left and reports nothing.
+(`worker_stopped`); the next worker's watchdog removes what is left and reports nothing. A review whose agent has already
+ended keeps its own result: the stop waits up to 20 s for that report, and its unit is left for the next worker.
 
 The unit was first live-proven on a local kind cluster with the run worker on the host (2026-11-29,
 docs/factory/M5-SLICE1-ACCEPTANCE.md). Slice 2's node canary was measured by a probe pod on the homelab and on DOKS

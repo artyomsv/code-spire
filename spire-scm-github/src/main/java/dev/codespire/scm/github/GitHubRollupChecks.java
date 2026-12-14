@@ -34,6 +34,7 @@ final class GitHubRollupChecks {
     private static final CheckSummary NONE_COUNTED = new CheckSummary(Checks.PASSED, 0, 0, List.of());
     private static final String EXPECTED = "EXPECTED";
     private static final String COMPLETED = "COMPLETED";
+    private static final String CANCELLED = "CANCELLED";
     private static final String QUERY = """
             query($owner: String!, $name: String!, $oid: GitObjectID!, $number: Int!, $after: String) {
               repository(owner: $owner, name: $name) {
@@ -147,9 +148,14 @@ final class GitHubRollupChecks {
             if ("StatusContext".equals(text(node, "__typename"))) statuses.add(status(node));
             else runs.add(run(node));
         }
-        Map<Long, Long> workflows = SupersededCancellations.anyCancelled(runs)
+        // Asked of every check, not only the required ones: the required one may be the sum of cancelled optional jobs.
+        Map<Long, SupersededCancellations.WorkflowRun> workflows = nodes.stream().anyMatch(GitHubRollupChecks::cancelled)
                 ? GitHubHeadChecks.workflowsOf(client, target.repo(), target.head()) : Map.of();
         return GitHubCheckReduction.reduce(statuses, SupersededCancellations.drop(runs, workflows));
+    }
+
+    private static boolean cancelled(JsonNode node) {
+        return CANCELLED.equals(node.path("conclusion").asText(""));
     }
 
     private static boolean required(JsonNode node) {

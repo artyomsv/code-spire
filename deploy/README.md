@@ -403,6 +403,7 @@ another target is a policy that does not hold; do not use `none` for it. Also un
 | `WORKER_FAILED` with `worker_stopped` | the run worker stopped during the review (a deploy, a drain or a restart) | nothing; automatic restart runs the review again |
 
 A deploy of the run worker ends its open reviews. The pod gets 60 s for it (`terminationGracePeriodSeconds`).
+A review that is already finished is not lost: the worker reports it first.
 
 **Signing a Codex seat in on Kubernetes.** A harness review can be paid with a Codex seat (Settings → Harness credentials
 → sign in). Nothing new is installed: the run worker you deployed does it, with the same ServiceAccount and the same

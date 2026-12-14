@@ -240,6 +240,7 @@ public class RunLauncher {
         } catch (RuntimeException e) {
             return salvageFailed(live, readers, e);
         }
+        live.watchers().observer().agentEnded();
         awaitReaders(live.command(), readers);
         // After salvage, when the proxy has seen everything the agent asked for, and before destroy removes it.
         SidecarRecords sidecars = SidecarRecords.read(runtime, live.handle(), failures.scrubFor(live.command()));

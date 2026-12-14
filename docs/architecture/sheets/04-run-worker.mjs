@@ -81,7 +81,7 @@ export default {
       'It follows two log streams at the same time. The agent log becomes the transcript. The publisher log becomes the outcome.',
       'It reports `RunStarted`, then one final result. Then it destroys the unit.',
       'A watchdog finds units that no live worker owns. It saves what it can and removes them.',
-      'When it stops, it cancels its open review units and reports each run as `worker_stopped`. It leaves builds alone.',
+      'When it stops, it cancels its open review units and reports each run as `worker_stopped`. A review whose agent has ended still reports its own result. It leaves builds alone.',
     ] },
     { h: 'What it does not do', items: [
       'It runs no git and has no working copy. An architecture test (`RunWorkerRunsNoGitTest`) checks this.',
@@ -100,7 +100,7 @@ export default {
       ['4. Start the unit', '`DockerRunRuntime` or `KubernetesRunRuntime`', 'Docker: volumes, init container, networks, proxies, publisher, agent. Kubernetes: the anchor, the policies, the Secrets, pod P, pod U (sheet 16). Emits `RunStarted`.'],
       ['5. Follow', 'two virtual threads', 'Agent log through the adapter to `cs.run-events`. Publisher log to `PublisherOutcome`.'],
       ['6. Collect', '`SidecarRecords`', 'Salvages the unit. Reads the egress proxy log and the model proxy log (on Kubernetes, the logs of pod P).'],
-      ['7. Release', '`UnitRelease`', 'Destroys the unit. If the salvage failed, it keeps the unit for a later try. If the stopping worker answered for the run, it leaves the unit to the watchdog.'],
+      ['7. Release', '`UnitRelease`', 'Destroys the unit. If the salvage failed, it keeps the unit for a later try. If the worker stops, it leaves a review unit to the watchdog.'],
       ['8. Report', '`LaneResults`', 'Writes the final result to `cs.run-results` and waits for the ack.'],
     ] },
     { h: 'Data it owns', p: [

@@ -103,6 +103,27 @@ class RunLauncherObservationTest {
         assertEquals(List.of("observed", "decided", "RunFinished"), order);
     }
 
+    /** A worker that stops during the teardown must already know that this run has its own result. */
+    @Test
+    void theAgentsEndIsToldBeforeTheUnitIsRemoved() {
+        List<String> order = new ArrayList<>();
+        RunObserver observer = new NoOpRunObserver() {
+            @Override
+            public void agentEnded() {
+                order.add("ended");
+            }
+
+            @Override
+            public void unitReleased() {
+                order.add("released");
+            }
+        };
+
+        launcher.launch(command(), observer);
+
+        assertEquals(List.of("ended", "released"), order);
+    }
+
     @Test
     void aFailedSalvageStillPublishesTheObservationOnce() {
         runtime.report = limited(aLimitLine());

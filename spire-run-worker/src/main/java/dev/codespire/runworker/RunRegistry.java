@@ -7,7 +7,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
 /**
@@ -32,8 +32,11 @@ public class RunRegistry {
 
     private final Map<String, LiveRun> live = new ConcurrentHashMap<>();
 
-    /** The review runs that began here, and whether each one's terminal result was taken by somebody. */
-    private final Map<String, AtomicBoolean> reviews = new ConcurrentHashMap<>();
+    /** Who says a review run's one terminal result. */
+    private enum Answer { OPEN, OWN_THREAD, STOP }
+
+    /** The review runs that began here, and who took each one's terminal result. */
+    private final Map<String, AtomicReference<Answer>> reviews = new ConcurrentHashMap<>();
 
     private volatile boolean stopping;
 
@@ -99,33 +102,51 @@ public class RunRegistry {
      * comes second sees the other, so no run starts that the stop did not see.
      */
     void begin(String runId) {
-        reviews.put(runId, new AtomicBoolean());
+        reviews.put(runId, new AtomicReference<>(Answer.OPEN));
         if (stopping) {
             throw new IllegalStateException("the run worker is stopping, so no unit is created");
         }
     }
 
-    /** The run's own thread takes its one answer. A run that never began, such as a build, may always answer. */
+    /**
+     * The run's own thread takes its one answer, as soon as its agent has ended, and keeps it: asking again is the same
+     * answer. False once the stop took it. A run that never began, such as a build, may always answer.
+     */
     boolean answer(String runId) {
-        AtomicBoolean answered = reviews.get(runId);
-        return answered == null || answered.compareAndSet(false, true);
+        AtomicReference<Answer> answer = reviews.get(runId);
+        return answer == null || answer.compareAndSet(Answer.OPEN, Answer.OWN_THREAD)
+                || answer.get() == Answer.OWN_THREAD;
     }
 
-    /** Whether somebody took the run's answer. While the run's own thread still works, that can only be the stop. */
-    boolean isAnswered(String runId) {
-        AtomicBoolean answered = reviews.get(runId);
-        return answered != null && answered.get();
+    /** Whether the stopping worker answers for this run. */
+    boolean stopAnswers(String runId) {
+        AtomicReference<Answer> answer = reviews.get(runId);
+        return answer != null && answer.get() == Answer.STOP;
+    }
+
+    /**
+     * Whether a review's unit stays for the next worker: the stop answers for the run, or the worker stops and the
+     * run's own result is not out yet. A unit removed before its result is out leaves nothing that names the run.
+     */
+    boolean keepsUnit(String runId) {
+        AtomicReference<Answer> answer = reviews.get(runId);
+        return answer != null && (stopping || answer.get() == Answer.STOP);
+    }
+
+    /** Whether a review's own thread took its answer and has not finished with it. */
+    boolean isReporting() {
+        return reviews.values().stream().anyMatch(answer -> answer.get() == Answer.OWN_THREAD);
     }
 
     /** The stopping worker takes it instead: false for a run that answered, and for one that is over. */
     boolean answerIfOpen(String runId) {
-        AtomicBoolean answered = reviews.get(runId);
-        return answered != null && answered.compareAndSet(false, true);
+        AtomicReference<Answer> answer = reviews.get(runId);
+        return answer != null && answer.compareAndSet(Answer.OPEN, Answer.STOP);
     }
 
     /** The review runs that began here and have not answered. */
     Set<String> unanswered() {
-        return reviews.entrySet().stream().filter(run -> !run.getValue().get()).map(Map.Entry::getKey)
+        return reviews.entrySet().stream().filter(run -> run.getValue().get() == Answer.OPEN).map(Map.Entry::getKey)
                 .collect(Collectors.toUnmodifiableSet());
     }
 

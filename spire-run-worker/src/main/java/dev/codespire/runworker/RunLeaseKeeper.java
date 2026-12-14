@@ -124,20 +124,30 @@ final class RunLeaseKeeper implements RunObserver {
     /** After the stop has answered, a new unit would be a paid agent that nobody reads. */
     @Override
     public void beforeUnit() {
-        if (lane.registry().isAnswered(runId)) {
+        if (lane.registry().stopAnswers(runId)) {
             throw new IllegalStateException("the run worker is stopping, so no unit is created");
         }
     }
 
-    /** The stop's report may fail, and then this unit and its ageing lease are all that names the run. */
+    /** Taken before the teardown: a worker that stops during it would throw a paid, finished review away. */
+    @Override
+    public void agentEnded() {
+        lane.registry().answer(runId);
+    }
+
+    /** The last report may fail, and then this unit and its ageing lease are all that names the run. */
     @Override
     public boolean unitIsKept() {
-        return lane.registry().isAnswered(runId);
+        return lane.registry().keepsUnit(runId);
     }
 
     @Override
     public void unitReleased() {
         unitGone = true;
+    }
+
+    String runId() {
+        return runId;
     }
 
     /** Whether {@code create} returned a unit: false for a run that failed before its sandbox existed. */

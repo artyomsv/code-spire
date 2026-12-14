@@ -50,17 +50,18 @@ final class GitHubHeadChecks {
                 break;
             }
         }
-        Map<Long, Long> workflows = SupersededCancellations.anyCancelled(runs)
+        Map<Long, SupersededCancellations.WorkflowRun> workflows = SupersededCancellations.anyCancelled(runs)
                 ? workflowsOf(client, repo, headSha) : Map.of();
         return new Read(headSha, statuses, SupersededCancellations.drop(runs, workflows), complete && pagesComplete);
     }
 
     /**
-     * The workflow of each Actions check suite on the head: {@code GET /actions/runs?head_sha=}, one page. A lasting
+     * The workflow run of each Actions check suite on the head: {@code GET /actions/runs?head_sha=}, one page. A lasting
      * refusal (no {@code actions: read}) knows no workflow, so no Actions run is dropped and a cancelled one stays red,
      * as before; a suite past the first page is the same. Any other failure fails the read.
      */
-    static Map<Long, Long> workflowsOf(GitHubClient client, RepoRef repo, String headSha) {
+    static Map<Long, SupersededCancellations.WorkflowRun> workflowsOf(GitHubClient client, RepoRef repo,
+                                                                      String headSha) {
         JsonNode rows;
         try {
             String path = repoPath(repo) + "/actions/runs?head_sha=" + headSha + "&per_page=" + PAGE_SIZE;
@@ -72,10 +73,12 @@ final class GitHubHeadChecks {
             throw failure;
         }
         if (!rows.isArray()) throw new IllegalStateException("Workflow runs could not be read for " + headSha);
-        Map<Long, Long> workflows = new HashMap<>();
+        Map<Long, SupersededCancellations.WorkflowRun> workflows = new HashMap<>();
         for (JsonNode row : rows) {
             if (row.path("check_suite_id").isIntegralNumber() && row.path("workflow_id").isIntegralNumber()) {
-                workflows.put(row.path("check_suite_id").asLong(), row.path("workflow_id").asLong());
+                workflows.put(row.path("check_suite_id").asLong(), new SupersededCancellations.WorkflowRun(
+                        row.path("id").asLong(), row.path("workflow_id").asLong(), row.path("status").asText(""),
+                        row.path("conclusion").asText("")));
             }
         }
         return workflows;

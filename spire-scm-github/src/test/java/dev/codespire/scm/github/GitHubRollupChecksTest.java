@@ -146,6 +146,18 @@ class GitHubRollupChecksTest {
         assertEquals(Checks.NOT_CODE, counted().state());
     }
 
+    /** Only the sum of the jobs is required, so the cancelled jobs themselves are not (artyomsv/code-spire#546). */
+    @Test
+    void aRequiredSumOfCancelledJobsIsPendingUntilItsNewerRunExists() {
+        rollup(RollupJson.run("sum", "FAILURE").ids(2, 10).json(),
+                RollupJson.run("test", "CANCELLED").ids(1, 10).optional().json());
+        api.stubFor(get(urlPathEqualTo("/repos/TEST-owner/TEST-repo/actions/runs")).willReturn(okJson(
+                "{\"workflow_runs\":[{\"id\":1,\"check_suite_id\":10,\"workflow_id\":7,\"status\":\"completed\","
+                        + "\"conclusion\":\"cancelled\"},{\"id\":2,\"check_suite_id\":20,\"workflow_id\":7,"
+                        + "\"status\":\"in_progress\",\"conclusion\":null}]}")));
+        assertEquals(new CheckSummary(Checks.PENDING, 0, 1, List.of()), counted());
+    }
+
     /** The workflow of suite 10 and of suite 20. */
     private void workflows(long first, long second) {
         api.stubFor(get(urlPathEqualTo("/repos/TEST-owner/TEST-repo/actions/runs")).willReturn(okJson(

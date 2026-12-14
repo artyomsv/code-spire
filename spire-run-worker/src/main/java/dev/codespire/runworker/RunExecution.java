@@ -114,36 +114,43 @@ final class RunExecution {
         // Read BEFORE the registry forgets the run, and applied before the result is published: a cancellation not
         // reflected here is a run an operator stopped being reported as one that broke.
         boolean answeredHere = lane.registry().answer(execute.runId());
+        boolean published = false;
         try {
             if (answeredHere) {
-                publish(execute, result, keeper);
+                published = publish(execute, result, keeper);
             } else {
                 LOG.info("the stopping worker answered for this run already; its own result is dropped");
             }
         } finally {
-            // In a finally because a leaked registry entry never expires, and isExecuting() is the watchdog's one
-            // absolute exemption, so a throw between the emit and the forget would make a credential-bearing sandbox
-            // permanently unreclaimable by the mechanism that exists to reclaim it.
-            lane.registry().forget(execute.runId());
-            // A preserved unit may still log; the watchdog forgets it when it reaps the unit.
-            if (settles(answeredHere, keeper) && keeper.settle()) LiveSecrets.forget(execute.runId());
+            close(keeper, answeredHere ? published || !keeper.unitIsKept() : !keeper.unitExisted());
         }
     }
 
     /**
-     * The stop that answered owns the lease of a unit that exists: it preserves it once its report is out, and otherwise
-     * leaves it to age, so the watchdog reports the run. A lease touched here would end that run in silence.
+     * Ends the run here. The registry forgets it last, because a stopping worker waits for that
+     * ({@link ReviewRunShutdown}), and in a finally, because a leaked entry never expires: it is the watchdog's one
+     * absolute exemption, so it would make a credential-bearing sandbox unreclaimable for ever.
+     *
+     * @param settles false leaves the lease of a kept unit to age, so the next worker's watchdog reports the run: the
+     *                stop answered for it and owns the lease, or the worker stops and the run's own result was refused.
+     *                A lease touched here would end that run in silence
      */
-    private static boolean settles(boolean answeredHere, RunLeaseKeeper keeper) {
-        return answeredHere || !keeper.unitExisted();
+    private void close(RunLeaseKeeper keeper, boolean settles) {
+        try {
+            // A preserved unit may still log; the watchdog forgets it when it reaps the unit.
+            if (settles && keeper.settle()) LiveSecrets.forget(keeper.runId());
+        } finally {
+            lane.registry().forget(keeper.runId());
+        }
     }
 
-    /** Says the run's result. Only for the run's one answer: see {@link RunRegistry#answer}. */
-    private void publish(RunCommand.ExecuteRun execute, RunResult result, RunLeaseKeeper keeper) {
+    /** Says the run's result. Only for the run's one answer: see {@link RunRegistry#answer}. @return whether it is out */
+    private boolean publish(RunCommand.ExecuteRun execute, RunResult result, RunLeaseKeeper keeper) {
         boolean published = results.emit(asCancellationIfCancelled(execute, result));
         if (published && !keeper.unitExisted()) {
             closeReport(execute.runId());
         }
+        return published;
     }
 
     /**

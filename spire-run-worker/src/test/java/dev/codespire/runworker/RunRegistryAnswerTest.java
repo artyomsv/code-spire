@@ -21,7 +21,7 @@ class RunRegistryAnswerTest {
 
         assertTrue(registry.answer(RUN));
         assertFalse(registry.answerIfOpen(RUN));
-        assertFalse(registry.answer(RUN));
+        assertTrue(registry.answer(RUN), "the thread that took the answer still holds it");
         assertEquals(Set.of(), registry.unanswered());
     }
 

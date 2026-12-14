@@ -242,12 +242,12 @@ public class OrphanWatchdog {
     private void reap(RunHandle unit, boolean alreadyReported) {
         Finalization finalization = salvage(unit);
         if (finalization.vanished()) {
-            // Nothing of the unit is left but a remnant (its network): no process to observe, no volume holding work.
-            // Removing it loses nothing, and leaving it leaks a network and its subnet on every sweep. No exit is
-            // reported, because none was observed.
+            // Nothing of the unit is left to keep: only a remnant (its network), or an agent the runtime just stopped
+            // (its detail says which). Removing it loses nothing, and leaving it leaks a network and its subnet on every
+            // sweep. No exit is reported, because none was observed.
             if (!alreadyReported) {
-                report(unit, "its sandbox outlived the control plane and nothing of it remained but a remnant ("
-                        + finalization.detail() + "); the remnant was removed");
+                report(unit, "its sandbox outlived the control plane and held no result ("
+                        + finalization.detail() + "); it was removed");
             }
             if (destroy(unit)) {
                 leases.release(unit.runId());
