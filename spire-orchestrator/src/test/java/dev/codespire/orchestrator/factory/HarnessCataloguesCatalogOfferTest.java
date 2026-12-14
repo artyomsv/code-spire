@@ -148,6 +148,13 @@ class HarnessCataloguesCatalogOfferTest {
         assertEquals("effort_not_offered", configured().admit(CLAUDE, "TEST-cat-a", "max").refusal());
     }
 
+    /** The catalog entry also states {@code testlevel}, which the adapter refuses: it is neither offered nor admitted. */
+    @Test
+    void aCatalogLevelTheAdapterDoesNotTakeIsNotOffered() {
+        assertEquals(List.of("low", "high"), configured().get(CLAUDE).orElseThrow().offered().getFirst().efforts());
+        assertEquals("effort_not_offered", configured().admit(CLAUDE, "TEST-cat-a", "testlevel").refusal());
+    }
+
     /** A manual model replaces the entry's prices, not what the vendor's model accepts; its alias counts as its name. */
     @Test
     void aManualModelKeepsTheLevelsOfTheCatalogEntryItShadows() {

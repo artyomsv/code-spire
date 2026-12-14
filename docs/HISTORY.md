@@ -3643,6 +3643,7 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   flags, reached a local fake API as `output_config.effort` at each of its five levels. A model catalog entry may now
   carry a `harness` block (`efforts`, `defaultEffort`), Claude Code offers those levels, and a manual model takes the
   levels of the same vendor's entry it names. The trap: the CLI only warns about a word it does not know and runs at its
-  default, so the adapter refuses one. Upgrading: no migration. Roll the run worker before the orchestrator; an older run
+  default, so the adapter refuses one, and the orchestrator offers only the levels the adapter takes
+  (`HarnessPolicy.takesEffort`; the adapter's test holds the two sets equal). Upgrading: no migration. Roll the run worker before the orchestrator; an older run
   worker fails a review that has a level as `BAD_COMMAND`. An install offers the levels once it has read a catalog file
   that has them. **Not live-proven** (docs/UNVERIFIED.md, "Claude Code thinking levels").

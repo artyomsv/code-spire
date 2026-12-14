@@ -18,8 +18,9 @@ public final class CatalogValidator {
     private static final Set<String> REASONING_EFFORTS = Set.of("low", "medium", "high");
     private static final Set<String> NEVER_NOT_BILLED = Set.of("INPUT", "OUTPUT");
     /**
-     * A level's shape, the same rule every later hop applies to it. Not a closed set: an install that is not upgraded
-     * must keep reading a file that names a level a vendor added since.
+     * A level's shape only. Not a closed set: an install that is not upgraded must keep reading a file that names a
+     * level a vendor added since. Such a level is not offered until the harness's adapter takes it
+     * ({@code HarnessPolicy.takesEffort}).
      */
     private static final Pattern EFFORT_SHAPE = Pattern.compile("[a-z]{1,16}");
     private static final String HTTPS = "https://";

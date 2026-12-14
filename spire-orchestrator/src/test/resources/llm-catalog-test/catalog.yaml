@@ -25,7 +25,7 @@ models:
       temperature: true
       reasoningEffort: null
     harness:
-      efforts: [low, high]
+      efforts: [low, high, testlevel]
       defaultEffort: low
     pricing:
       input: 1

@@ -68,6 +68,7 @@ CI (`./gradlew :spire-llm-catalog:checkCatalog`) refuses a change that breaks an
 - `input` and `output` are present. Every rate is a positive whole number of millicents, at most
   1,000,000,000. A `notBilled` type carries no rate.
 - `harness.efforts` lists distinct lower-case words of at most 16 letters, and `harness.defaultEffort` is one of them.
+  A level the harness's adapter does not take yet is valid here, but it is not offered.
 - `sourceUrl` is HTTPS and `observedAt` is not in the future.
 - **A model is never removed.** It leaves by `lifecycle.status: RETIRED`. A retired model stays
   priced, so a run that started before is still charged, but no new run uses it.

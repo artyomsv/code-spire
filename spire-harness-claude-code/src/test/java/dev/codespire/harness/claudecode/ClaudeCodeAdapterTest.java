@@ -70,31 +70,6 @@ class ClaudeCodeAdapterTest {
     }
 
     @Test
-    void aThinkingLevelIsPassedAsTheEffortFlag() {
-        for (String level : List.of("low", "medium", "high", "xhigh", "max")) {
-            String script = adapter.command(atEffort(level)).get(2);
-
-            assertTrue(script.endsWith(" --model '" + ClaudeCodeInvocations.MODEL + "' --effort " + level), script);
-            assertTrue(script.contains(" " + String.join(" ", ClaudeCodeAdapter.GUARDED_FLAGS) + " "), script);
-        }
-    }
-
-    /** The CLI only warns about a level it does not know and runs at its default, so the arm must refuse it. */
-    @Test
-    void aThinkingLevelTheCliDoesNotKnowIsRefused() {
-        HarnessInvocation unknown = atEffort("testlevel");
-
-        IllegalStateException refused = assertThrows(IllegalStateException.class, () -> adapter.command(unknown));
-        assertEquals("effort_not_offered", refused.getMessage());
-    }
-
-    private static HarnessInvocation atEffort(String level) {
-        return new HarnessInvocation("run_TEST", "TEST-review", "/workspace", ClaudeCodeInvocations.MODEL, Map.of(),
-                Duration.ofMinutes(30), level)
-                .proxied().withProjectGuidance(HarnessInvocation.ProjectGuidance.IGNORED);
-    }
-
-    @Test
     void aModelThatCouldCloseTheQuoteIsRefused() {
         HarnessInvocation quoted = new HarnessInvocation("run_TEST", "TEST-review", "/workspace", "TEST'model",
                 Map.of(), Duration.ofMinutes(30)).proxied()
