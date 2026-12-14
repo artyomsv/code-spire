@@ -4,8 +4,8 @@
 #   ui       - exactly the three commands spire-ui already has. No linter is added here: the project
 #              has no eslint baseline, and bundling one into CI onboarding would turn "add CI" into
 #              "clean up every lint violation".
-#   kubernetes, kubernetes-open - the Kubernetes arm against a real kind cluster, with and without a
-#              policy-enforcing CNI.
+#   kubernetes, kubernetes-cilium, kubernetes-open - the Kubernetes arm against a real kind cluster, with two
+#              policy-enforcing CNIs and with none.
 #   services - the service tier (tests that boot Postgres + Kafka Dev Services containers or drive
 #              Docker), plus `assemble`, split over five runners; the `services` job gates on all of them.
 #
@@ -232,6 +232,58 @@ jobs:
           kubectl get nodes,pods -A -o wide || true
           kubectl -n kube-system describe pods -l k8s-app=kube-dns || true
           kubectl -n kube-system logs -l k8s-app=calico-node --tail=50 --all-containers || true
+
+  # The same tests on Cilium, the network plugin of a managed cluster this arm must run on (DOKS). It treats the
+  # node's and the API server's addresses in its own way, so a policy proven on Calico is not proven here.
+  kubernetes-cilium:
+    name: kubernetes arm, cilium
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Build the test images
+        run: |
+          ./gradlew :spire-publisher:installDist :spire-model-proxy:installDist --no-daemon --console=plain
+          docker build -t spire-publisher:TEST spire-publisher
+          docker build -t spire-model-proxy:TEST spire-model-proxy
+          docker build -t spire-egress-proxy:TEST deploy/egress
+          docker build -t spire-test-unit:TEST spire-runtime-k8s/src/test/docker/unit
+          docker build -t spire-test-model-stub:TEST spire-runtime-k8s/src/test/docker/model-stub
+          docker build -t spire-test-stubborn-egress:TEST spire-runtime-k8s/src/test/docker/stubborn-egress
+      # wait: 0s because a cluster with no CNI has no Ready node until the CNI is applied below.
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          cluster_name: spire-test
+          config: .github/kind/policy.yaml
+          wait: 0s
+          # Pinned so a new kind release or node image cannot change the cluster under the tests: kind v0.33.0 and
+          # its published node image for Kubernetes v1.37.0 (digest from the v0.33.0 release notes).
+          version: v0.33.0
+          node_image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+      - name: Install Cilium (policy-enforcing CNI)
+        # Cilium 1.20.5, pinned by chart version. One operator, because the cluster has one node.
+        run: |
+          helm install cilium cilium --repo https://helm.cilium.io --version 1.20.5 --namespace kube-system \
+            --set operator.replicas=1 --set ipam.mode=kubernetes
+          kubectl -n kube-system rollout status daemonset/cilium --timeout=300s
+          kubectl wait --for=condition=Ready nodes --all --timeout=300s
+          kubectl -n kube-system rollout status deployment/coredns --timeout=300s
+      - name: Load the images into the cluster
+        run: |
+          kind load docker-image --name spire-test \
+            spire-publisher:TEST spire-model-proxy:TEST spire-egress-proxy:TEST spire-test-unit:TEST spire-test-stubborn-egress:TEST spire-test-model-stub:TEST
+      - run: ./gradlew :spire-runtime-k8s:test --no-daemon --console=plain
+      - name: Cluster diagnostics
+        if: failure()
+        run: |
+          kubectl get nodes,pods -A -o wide || true
+          kubectl -n kube-system describe pods -l k8s-app=kube-dns || true
+          kubectl -n kube-system logs -l k8s-app=cilium --tail=50 --all-containers || true
 
   # The same arm against a cluster that enforces nothing (flannel): proves the tests that need an open
   # cluster see one.

@@ -4,6 +4,8 @@
 // Its tests run against a real cluster (kind) in the kubernetesTestModules tier.
 plugins {
     java
+    // KindCluster and KindRuntime: the run worker's own kind test (NewHarnessOnKindIT) places its units with them.
+    `java-test-fixtures`
 }
 
 java {
@@ -34,6 +36,10 @@ dependencies {
     // A warning's context goes into the MDC as fields (observability-and-logging.md). A facade, not a framework: the
     // fabric8 client logs through it already, and in the run worker it is bound to the JSON log.
     implementation("org.slf4j:slf4j-api")
+
+    testFixturesImplementation(project(":spire-runtime"))
+    testFixturesImplementation(platform("$quarkusPlatformGroupId:$quarkusPlatformArtifactId:$quarkusPlatformVersion"))
+    testFixturesImplementation("io.fabric8:kubernetes-client")
 
     // RunRuntimeContract: the rules every arm must obey. Test scope only.
     testImplementation(testFixtures(project(":spire-runtime")))

@@ -10,9 +10,7 @@ import dev.codespire.runtime.RunUnitSpec;
 import dev.codespire.runtime.UnitInputs;
 import io.fabric8.kubernetes.api.model.ContainerStatus;
 import io.fabric8.kubernetes.api.model.Pod;
-import io.fabric8.kubernetes.api.model.Service;
 
-import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -29,9 +27,9 @@ import java.util.concurrent.TimeUnit;
  */
 final class ClusterUnits {
 
-    static final String PUBLISHER_IMAGE = "spire-publisher:TEST";
+    static final String PUBLISHER_IMAGE = KindRuntime.PUBLISHER_IMAGE;
 
-    static final String EGRESS_IMAGE = "spire-egress-proxy:TEST";
+    static final String EGRESS_IMAGE = KindRuntime.EGRESS_IMAGE;
 
     /** The egress image with a fetch proxy that accepts the close and keeps answering anyway. */
     static final String STUBBORN_EGRESS_IMAGE = "spire-test-stubborn-egress:TEST";
@@ -52,10 +50,8 @@ final class ClusterUnits {
         return "TEST-run-" + UUID.randomUUID();
     }
 
-    /** The cluster's API service address, the unit pod's second canary. */
     static String apiAddress() {
-        Service api = KindCluster.client().services().inNamespace("default").withName("kubernetes").get();
-        return api.getSpec().getClusterIP() + ":" + api.getSpec().getPorts().getFirst().getPort();
+        return KindRuntime.apiAddress();
     }
 
     static KubernetesRuntimeConfig config(String namespace) {
@@ -64,16 +60,11 @@ final class ClusterUnits {
 
     /** The cluster's config with another egress proxy image; the canaries are the worker's and the API's. */
     static KubernetesRuntimeConfig config(String namespace, String egressImage) {
-        return new KubernetesRuntimeConfig(namespace, PUBLISHER_IMAGE, egressImage,
-                List.of(KindCluster.canaryTarget()), apiAddress(),
-                KindCluster.dnsAddress(), "kube-system", Map.of("k8s-app", "kube-dns"), List.of(), List.of(), 5,
-                Duration.ofMillis(500), Duration.ofSeconds(60), Duration.ofSeconds(180), Duration.ofSeconds(120),
-                "50m", "64Mi", KubernetesRuntimeConfig.NodeCanary.KUBELET);
+        return KindRuntime.config(namespace, egressImage);
     }
 
     static KubernetesRunRuntime runtime(KubernetesRuntimeConfig config) {
-        return new KubernetesRunRuntime(KindCluster.client(), config,
-                new RegistryImageReader(HttpClient.newHttpClient(), null));
+        return KindRuntime.runtime(config);
     }
 
     /** What a test unit runs: the agent's and the fetch's shell scripts, its input files and its wall clock. */
@@ -165,8 +156,6 @@ final class ClusterUnits {
     }
 
     static void deleteNamespace(String namespace) {
-        if (namespace != null) {
-            KindCluster.client().namespaces().withName(namespace).delete();
-        }
+        KindRuntime.deleteNamespace(namespace);
     }
 }
