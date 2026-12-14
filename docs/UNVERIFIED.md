@@ -165,7 +165,7 @@ with Calico. First reviews of `spire-test` ran as two-pod units: #115 on a Codex
 (API key) and #118 (seat), each with planted defects, posted `CHANGES_REQUESTED` with every planted defect as an inline
 finding; a close of #116 during its review removed both pods in 11 s. Slice 1 ran nothing on the homelab cluster, on
 DOKS or on `spired.dev`; slice 2's live proof (2026-12-01, below) installed the chart on the homelab and reviewed one
-pull request on `spired.dev`. DOKS is still untouched.
+pull request on `spired.dev`. On DOKS only the self-check has run (slice 4).
 
 **What CI read.** In CI run 46210267972 (commit `cf6ce337`, every job green: "fast tests", "dashboard", "kubernetes arm", "kubernetes arm, no policy", "service tests + packaging") the job "kubernetes arm" ran the
 `spire-runtime-k8s` tests on a kind cluster (v0.33.0, node image v1.37.0) with Calico v3.31.0: 157 tests passed. They
