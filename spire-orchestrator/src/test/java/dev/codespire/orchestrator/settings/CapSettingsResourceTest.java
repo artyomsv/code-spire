@@ -114,6 +114,76 @@ class CapSettingsResourceTest {
                 .body(containsString("spendCapMillicents"));
     }
 
+    /** GitHub serves 3,000 files for one pull request; a higher limit would promise a review it cannot give. */
+    @Test
+    void aFileLimitAboveWhatGitHubServesIsRejectedAndTheCeilingItselfIsAccepted() {
+        given().contentType("application/json")
+                .body("""
+                        {"maxChangedFiles":3001,"maxDiffBytes":null,
+                         "spendCapMillicents":null,"callCap":null,"windowMinutes":null}
+                        """)
+                .when().put("/api/settings/caps")
+                .then().statusCode(400)
+                .body(containsString("maxChangedFiles"))
+                .body(containsString("3000"));
+
+        given().contentType("application/json")
+                .body("""
+                        {"maxChangedFiles":3000,"maxDiffBytes":null,
+                         "spendCapMillicents":null,"callCap":null,"windowMinutes":null}
+                        """)
+                .when().put("/api/settings/caps")
+                .then().statusCode(200)
+                .body("maxChangedFiles", equalTo(3000));
+    }
+
+    /** A limit saved above the ceiling before the ceiling existed must not block a Save of another cap. */
+    @Test
+    void aFileLimitAboveTheCeilingStoredEarlierIsAcceptedUnchangedAndRejectedWhenRaised() {
+        settings.set(CapPolicy.KEY_MAX_CHANGED_FILES, "5000");
+
+        given().contentType("application/json")
+                .body("""
+                        {"maxChangedFiles":5000,"maxDiffBytes":null,
+                         "spendCapMillicents":null,"callCap":7,"windowMinutes":null}
+                        """)
+                .when().put("/api/settings/caps")
+                .then().statusCode(200)
+                .body("maxChangedFiles", equalTo(5000))
+                .body("callCap", equalTo(7));
+
+        given().contentType("application/json")
+                .body("""
+                        {"maxChangedFiles":5001,"maxDiffBytes":null,
+                         "spendCapMillicents":null,"callCap":7,"windowMinutes":null}
+                        """)
+                .when().put("/api/settings/caps")
+                .then().statusCode(400)
+                .body(containsString("3000"));
+    }
+
+    /** A null no longer means unlimited for this one field, so the message must not say it does. */
+    @Test
+    void aZeroFileLimitIsRejectedNamingItsDefaultNotUnlimited() {
+        given().contentType("application/json")
+                .body("""
+                        {"maxChangedFiles":0,"maxDiffBytes":null,
+                         "spendCapMillicents":null,"callCap":null,"windowMinutes":null}
+                        """)
+                .when().put("/api/settings/caps")
+                .then().statusCode(400)
+                .body(containsString("the default of 500 files"));
+
+        given().contentType("application/json")
+                .body("""
+                        {"maxChangedFiles":null,"maxDiffBytes":0,
+                         "spendCapMillicents":null,"callCap":null,"windowMinutes":null}
+                        """)
+                .when().put("/api/settings/caps")
+                .then().statusCode(400)
+                .body(containsString("null for unlimited"));
+    }
+
     @Test
     void aNonPositiveWindowIsRejectedNamingTheField() {
         given().contentType("application/json")

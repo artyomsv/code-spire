@@ -85,9 +85,22 @@ public class GitHubDiffSource implements DiffSource, IdentitySource {
                 pr.path("html_url").asText(""));
     }
 
+    /**
+     * The one-call diff first, so a pull request GitHub can diff reads as it always did. GitHub refuses that call
+     * above 300 files or 20,000 lines; the file list, read in pages, then stands in for it
+     * ({@link GitHubPullRequestFiles}).
+     */
     @Override
     public Diff fetchDiff(RepoRef repo, long prId, String commit) {
-        String diffText = client.getDiff(prPath(repo, prId));
+        String diffText;
+        try {
+            diffText = client.getDiff(prPath(repo, prId));
+        } catch (GitHubApiException e) {
+            if (!e.isDiffTooLarge()) {
+                throw e;
+            }
+            return new GitHubPullRequestFiles(client).read(repo, prId, commit);
+        }
         List<FilePatch> files = UnifiedDiffParser.parse(diffText);
         return new Diff(commit, files, false);
     }
@@ -98,7 +111,11 @@ public class GitHubDiffSource implements DiffSource, IdentitySource {
         return new GitHubPullRequestComments(client).read(repo, prId);
     }
 
-    /** The reconciliation lens (prior head -> new head), same diff media type as the PR diff. */
+    /**
+     * The reconciliation lens (prior head -> new head), same diff media type as the PR diff. It has the same size
+     * refusal and no paged form with patches for every file, so a refused compare throws: both callers
+     * ({@code ReconcileSteps.compareOrNull}, {@code InterHeadDiff.fetch}) then work from the whole pull request diff.
+     */
     @Override
     public String fetchCompareDiff(RepoRef repo, String base, String head) {
         return client.getDiff("/repos/" + repo.full() + "/compare/" + base + "..." + head);

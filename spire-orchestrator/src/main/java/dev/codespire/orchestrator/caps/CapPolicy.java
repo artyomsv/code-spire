@@ -13,10 +13,16 @@ import java.util.OptionalLong;
  * The configured spend limits, read fresh from {@code app_setting} on every call (the pattern
  * {@code ReviewPolicy} already uses) so a Settings change takes effect without a restart.
  *
- * <p><b>Unset means unlimited, and unset is the default.</b> A deployment that configures nothing
- * must behave exactly as it does today. Shipping a non-null default would silently change a running
- * deployment's behaviour on upgrade -- the mistake V30 made by leaving legacy models rateless, still
- * the most operator-visible consequence of ADR-023.
+ * <p><b>Unset means unlimited, and unset is the default</b>, for every limit but the changed-files one.
+ * A deployment that configures nothing must behave exactly as it does today. Shipping a non-null default
+ * would silently change a running deployment's behaviour on upgrade -- the mistake V30 made by leaving
+ * legacy models rateless, still the most operator-visible consequence of ADR-023.
+ *
+ * <p><b>The changed-files limit is the exception: unset is {@value #DEFAULT_MAX_CHANGED_FILES}</b>
+ * (operator decision, 2026-12-14). A GitHub pull request over 300 files is read as a paged file list, up
+ * to 30 calls, and a review of thousands of files is rarely one anybody meant to ask for; a bound that
+ * exists only when someone remembered to set it is no bound. The upgrade does change a deployment that
+ * relied on the old "no limit", on every forge, and docs/HISTORY.md says so under Upgrading.
  *
  * <p>An unparseable stored value is also treated as unset -- fail open. A corrupt setting must not
  * refuse every review; the operator can see the field is wrong in Settings, whereas a deployment that
@@ -33,6 +39,16 @@ public class CapPolicy {
     public static final String KEY_SPEND_CAP = "caps.spend-millicents";
     public static final String KEY_CALLS = "caps.calls";
     public static final String KEY_WINDOW_MINUTES = "caps.window-minutes";
+
+    /** The changed-files limit of a deployment that stored none. */
+    public static final int DEFAULT_MAX_CHANGED_FILES = 500;
+
+    /**
+     * The most the changed-files limit may be set to: GitHub serves no more files than this for one pull
+     * request, so a higher limit would promise a review the paged read cannot give. A value stored before
+     * this bound existed is still read as stored; it only refuses less.
+     */
+    public static final int MAX_CHANGED_FILES_CEILING = 3000;
 
     /** A day: long enough to see a spend pattern, short enough that a raised cap takes effect same-day. */
     static final long DEFAULT_WINDOW_MINUTES = 1440L;
@@ -52,7 +68,16 @@ public class CapPolicy {
     @Inject
     AppSettingRepository settings;
 
+    /** Always present: the stored limit, or {@link #DEFAULT_MAX_CHANGED_FILES} when none is stored or readable. */
     public OptionalInt maxChangedFiles() {
+        return OptionalInt.of(readInt(KEY_MAX_CHANGED_FILES).orElse(DEFAULT_MAX_CHANGED_FILES));
+    }
+
+    /**
+     * The limit as stored, empty when none is: what Settings shows, so a blank field keeps meaning "the
+     * default" and saving the screen untouched never turns the default into a stored value.
+     */
+    public OptionalInt storedMaxChangedFiles() {
         return toOptionalInt(readInt(KEY_MAX_CHANGED_FILES));
     }
 

@@ -3648,10 +3648,28 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   worker fails a review that has a level as `BAD_COMMAND`. An install offers the levels once it has read a catalog file
   that has them. Live-proven the same day at `high` by a re-review of artyomsv/spire-test#94; what is left is in
   docs/UNVERIFIED.md, "Claude Code thinking levels".
-- **M5 slice 3: lifecycle under load** (2026-12-14, PR artyomsv/code-spire#546, ADR-052 amended; tested in CI, not
-  live-proven). A missing image fails a Kubernetes run after about two minutes instead of the whole start timeout. An
+- **M5 slice 3: lifecycle under load** (2026-12-14, PR artyomsv/code-spire#546, ADR-052 amended; live-proven
+  the same day on a local kind cluster with the worker from the chart, docs/factory/M5-SLICE3-ACCEPTANCE.md). A missing image fails a Kubernetes run after about two minutes instead of the whole start timeout. An
   evicted pod is `SANDBOX_LOST`, not the agent's exit, so automatic restart runs the review again. A failed start leaves
   nothing and has one result; before, the watchdog could add a second one that may be charged. The watchdog ends an
   abandoned agent at once instead of waiting for its deadline. A run worker that stops ends its open reviews and reports
   them `worker_stopped`. Upgrading: roll the run worker with the new chart (the pod now gets 60 s to stop); the
   orchestrator does not change and no migration is added.
+- **Big GitHub diffs and a default file limit (2026-12-14, branch `fix/big-pr-diff`).** The review of a pull request
+  with 305 changed files (a rename) failed at the first step: GitHub refuses the one-call diff above 300 files, and
+  every review, API or harness, starts with that call. `GitHubDiffSource.fetchDiff` now keeps the one call and, on that
+  refusal (HTTP 406, also sent for a diff over 20,000 lines), reads `GET /pulls/{n}/files` in pages of 100. Paths and
+  the kind of change come from each entry's fields; only its `patch` goes through the diff parser. GitHub leaves the
+  patch out both for a file too large to show and for a file with no changed line, and the entry's `changes` count
+  tells them apart: lines changed and no patch is `tooLarge` and the diff is `truncated` (such a review never
+  approves), a pure rename or a binary file is neither. The list ends without a word at 3,000 files, so a pull request
+  whose own `changed_files` is higher fails as too large before any page is read. The compare call of a re-review has
+  the same refusal and no paged form; it still throws, and both callers already fall back to the whole diff.
+  "Max changed files" was unlimited when blank; it is now 500 when blank, and takes at most 3,000. The screen still
+  shows a blank field for the default. **Upgrading: no migration. A deployment that left "Max changed files" blank
+  refused nothing by file count; it now refuses a pull request over 500 files, on GitHub, GitLab and Bitbucket alike.
+  Set the field (Settings → General) before the upgrade to keep reviewing larger ones.** A limit above 3,000 stored
+  earlier is kept as stored, and a Save that leaves it unchanged is accepted; only a new value is held to 3,000.
+  The pages are separate calls, so a push between two of them can repeat one file and lose another: the distinct
+  paths read are counted against the pull request's `changed_files`, and a difference makes the diff `truncated`.
+  **Not live-proven** (docs/UNVERIFIED.md, "Big GitHub diffs").
