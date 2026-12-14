@@ -22,7 +22,6 @@ class ClusterEnforcesPolicyIT {
     void aDeniedPodCannotReachTheCanaryAndAnAllowedPodCan() {
         String canary = KindCluster.canaryTarget();
         String namespace = KindCluster.newNamespace("test-policy");
-        String canaryIp = canary.substring(0, canary.lastIndexOf(':'));
 
         int denied = KindCluster.runToCompletion(namespace,
                 new KindCluster.ProbePod("test-denied", "test-denied", KindCluster.tryDropOrReach(canary)),
@@ -37,7 +36,12 @@ class ClusterEnforcesPolicyIT {
                 .withNewPodSelector().addToMatchLabels("app", "test-allowed").endPodSelector()
                 .withPolicyTypes("Egress")
                 .addNewEgress()
-                .addNewTo().withNewIpBlock().withCidr(canaryIp + "/32").endIpBlock().endTo()
+                // By labels, as the arm's own policies name a pod: some plugins (Cilium) never match a pod by ipBlock.
+                .addNewTo()
+                .withNewNamespaceSelector()
+                .addToMatchLabels("kubernetes.io/metadata.name", KindCluster.CANARY_NAMESPACE).endNamespaceSelector()
+                .withNewPodSelector().withMatchLabels(KindCluster.CANARY_LABELS).endPodSelector()
+                .endTo()
                 .addNewPort().withProtocol("TCP").withPort(new IntOrString(KindCluster.CANARY_PORT)).endPort()
                 .endEgress()
                 .endSpec()

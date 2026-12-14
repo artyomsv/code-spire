@@ -345,6 +345,8 @@ A cluster must have:
   self-hosted forge on a private address needs `runWorker.runs.egress.extraCidrs`; the run worker refuses to start
   on `/0`, a block holding a whole private range or a supernet of one, a link-local or loopback block, an IPv6 block
   or a malformed one.
+  These CIDRs are for addresses outside the cluster: Cilium, for one, never matches a pod of the same cluster by
+  CIDR, so a forge that runs inside the cluster is not reachable this way there.
 
 - **A network plugin that governs a pod's traffic to its own node's kubelet** (port 10250), or the node canary
   switched off. Each pod's seal tries its own node's kubelet and passes only when the connect is blocked. Measured
