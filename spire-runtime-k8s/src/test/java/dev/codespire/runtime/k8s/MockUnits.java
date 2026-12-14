@@ -190,6 +190,11 @@ final class MockUnits {
                 .withNewState().withNewRunning().endRunning().endState().build();
     }
 
+    static ContainerStatus waiting(String name, String reason) {
+        return new ContainerStatusBuilder().withName(name)
+                .withNewState().withNewWaiting().withReason(reason).endWaiting().endState().build();
+    }
+
     static ContainerStatus ended(String name, int exit) {
         return ended(name, exit, null);
     }

@@ -46,12 +46,14 @@ final class UnitStart {
     String awaitProxies(String runId) {
         String name = UnitNames.proxyPod(runId);
         Duration limit = config.unitStartTimeout();
+        ImagePullWait images = new ImagePullWait(limit);
         long deadline = System.nanoTime() + limit.toNanos();
         while (true) {
             Pod pod = present(name);
             failIfSealFailed(pod, ProxyPod.SEAL);
             failIfAnyInitFailed(pod, "an init container of the proxy pod failed");
             failIfUncreatable(pod);
+            failIfImageMissing(pod, images);
             if (hasEnded(pod)) {
                 throw failure(pod, "the proxy pod ended before its proxies started");
             }
@@ -70,6 +72,7 @@ final class UnitStart {
     void awaitAgent(String runId) {
         String name = UnitNames.unitPod(runId);
         Duration limit = config.unitStartTimeout().plus(config.sealDeadline()).plus(config.initTimeout());
+        ImagePullWait images = new ImagePullWait(config.unitStartTimeout());
         long deadline = System.nanoTime() + limit.toNanos();
         while (true) {
             Pod pod = present(name);
@@ -82,6 +85,7 @@ final class UnitStart {
             }
             failIfAnyInitFailed(pod, "an init container of the unit pod failed");
             failIfUncreatable(pod);
+            failIfImageMissing(pod, images);
             if (hasEnded(pod)) {
                 throw failure(pod, "the unit pod ended before its agent started");
             }
@@ -151,6 +155,13 @@ final class UnitStart {
             throw UnitNotStartedException.runtime(UnitStartFailure.detail("a container of "
                     + pod.getMetadata().getName() + " cannot be created: " + uncreatable, pod, List.of()));
         });
+    }
+
+    /** Before the wait's own end, which for the agent is long after an image that will never come is known. */
+    private void failIfImageMissing(Pod pod, ImagePullWait images) {
+        if (images.isOver(pod, System.nanoTime())) {
+            throw failure(pod, "the image of a container of " + pod.getMetadata().getName() + " could not be pulled");
+        }
     }
 
     /** The detail of a start that failed for no named cause: the pod's state and the failed container's tail. */
