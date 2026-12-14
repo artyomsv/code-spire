@@ -677,7 +677,7 @@ object exists: `kubernetes_reviews_only`, `kubernetes_requires_credential_proxy`
 the worker's own. There is no per-unit pid limit; the Docker arm's 512 has no equal here.
 
 **How a unit ends when something breaks (slice 3).** An image problem fails the start after 120 s, or after the start
-timeout when that is shorter, as `IMAGE_UNAVAILABLE`. A failed start deletes the whole unit; the anchor stays only when a
+timeout when that is shorter, as `IMAGE_UNAVAILABLE`; an invalid image name fails it at once. A failed start deletes the whole unit; the anchor stays only when a
 delete was refused. A pod with the `DisruptionTarget` condition, or a pod reason other than its deadline, is
 `SANDBOX_LOST`, unless the agent had handed off or the pod was evicted for filling its own volume (then the agent's exit
 stays the outcome, and the detail names the volume). The watchdog reads an abandoned unit once and stops an agent that still
