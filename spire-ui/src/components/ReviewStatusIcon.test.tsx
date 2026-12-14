@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import type { ReviewStatus } from '../api';
+import type { CheckCounts, ReviewStatus } from '../api';
 import { statusCell } from '../render';
 import { listStatusCell } from './ReviewStatusIcon';
 
@@ -56,6 +56,36 @@ describe('the reviews list status icon', () => {
 
     expect(screen.getByRole('img', { name: 'Passed' })).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'Responding to a reply…' })).toBeInTheDocument();
+  });
+});
+
+describe('the check numbers beside the status icon', () => {
+  const counted = (status: ReviewStatus, checks: CheckCounts | null) =>
+    render(<>{listStatusCell({ status, findings: 0, blockerCount: 0, checks })}</>).container;
+
+  it.each([
+    { done: 0, failed: 0, total: 9, text: '0/9', words: 'Waiting for checks: 0 of 9 passed' },
+    { done: 4, failed: 0, total: 9, text: '4/9', words: 'Waiting for checks: 4 of 9 passed' },
+    { done: 5, failed: 1, total: 9, text: '4/9', words: 'Waiting for checks: 4 of 9 passed, 1 failed' },
+  ])('shows $text passed while waiting', ({ text, words, ...checks }) => {
+    expect(counted('waiting_for_checks', checks)).toHaveTextContent(new RegExp(`^${text}$`));
+    expect(screen.getByRole('img', { name: words })).toBeInTheDocument();
+  });
+
+  it.each([
+    { failed: 2, total: 9, text: '2', words: 'Skipped: 2 of 9 checks failed' },
+    { failed: 20, total: 50, text: '20+', words: 'Skipped: 20+ of 50 checks failed' },
+  ])('shows $text failed when skipped', ({ text, words, failed, total }) => {
+    expect(counted('skipped', { done: total, failed, total }).textContent).toBe(text);
+    expect(screen.getByRole('img', { name: words })).toBeInTheDocument();
+  });
+
+  /** The server names 20 failed checks at most, so past that the passed ones cannot be worked out. */
+  it('shows no number it does not know', () => {
+    expect(counted('waiting_for_checks', null).textContent).toBe('');
+    expect(counted('waiting_for_checks', { done: 30, failed: 20, total: 50 }).textContent).toBe('');
+    expect(counted('skipped', null).textContent).toBe('');
+    expect(counted('reviewing', { done: 9, failed: 0, total: 9 }).textContent).toBe('');
   });
 });
 

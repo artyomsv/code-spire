@@ -25,6 +25,9 @@ public interface PullRequestLander {
     /** NOT_CODE outranks FAILED outranks PENDING outranks PASSED; an empty set of checks is PASSED. */
     enum Checks { PASSED, PENDING, FAILED, NOT_CODE }
 
+    /** The most failed checks a {@link CheckSummary} names; a summary with this many may have more. */
+    int MAX_FAILED_CHECKS = 20;
+
     /** One failed or not-code check. {@code annotations} are read for failed check runs only. */
     record FailedCheck(String name, String conclusion, String title, String summary, List<String> annotations) {
         public FailedCheck {
@@ -32,7 +35,7 @@ public interface PullRequestLander {
         }
     }
 
-    /** {@code failed} is capped in count and size; {@code done} counts entries that are not pending. */
+    /** {@code failed} is capped in count ({@link #MAX_FAILED_CHECKS}) and size; {@code done} counts entries that are not pending. */
     record CheckSummary(Checks state, int done, int total, List<FailedCheck> failed) {
         public CheckSummary {
             failed = List.copyOf(failed);

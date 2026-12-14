@@ -5,6 +5,7 @@ import dev.codespire.contract.port.PullRequestLander.Checks;
 import dev.codespire.contract.port.PullRequestLander.FailedCheck;
 import dev.codespire.contract.port.PullRequestLander.LandState;
 import dev.codespire.orchestrator.review.checks.ChecksWaitDecision.Action;
+import dev.codespire.orchestrator.readmodel.CheckCounts;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
@@ -12,6 +13,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 /** The pure rule of "Start review: after checks finish": the verdict a read gives, and what each verdict does. */
 class ChecksWaitDecisionTest {
@@ -79,6 +81,21 @@ class ChecksWaitDecisionTest {
         LandState incomplete = pullRequest(HEAD, new CheckSummary(Checks.NOT_CODE, 5, 5,
                 List.of(new FailedCheck("check history", ChecksVerdict.HISTORY_INCOMPLETE, "", "", List.of()))));
         assertEquals(ChecksVerdict.Kind.PENDING, ChecksVerdict.of(incomplete, HEAD).kind());
+    }
+
+    /** Counts only what one complete read of this head says; anything else is unknown, never zero. */
+    @Test
+    void aVerdictCountsItsChecksOnlyWhenItKnowsThem() {
+        List<FailedCheck> oneFailed = List.of(new FailedCheck("TEST-build", "failure", "", "", List.of()));
+        CheckSummary pending = new CheckSummary(Checks.FAILED, 4, 9, oneFailed);
+        assertEquals(new CheckCounts(4, 1, 9), ChecksVerdict.of(pullRequest(HEAD, pending), HEAD).counts());
+        CheckSummary red = new CheckSummary(Checks.FAILED, 9, 9, oneFailed);
+        assertEquals(new CheckCounts(9, 1, 9), ChecksVerdict.of(pullRequest(HEAD, red), HEAD).counts());
+        assertNull(ChecksVerdict.of(pullRequest("b".repeat(40), pending), HEAD).counts(), "another head");
+        assertNull(ChecksVerdict.of(pullRequest(HEAD, checks(Checks.PASSED, 0, 0)), HEAD).counts(), "no checks");
+        CheckSummary cutShort = new CheckSummary(Checks.NOT_CODE, 4, 9,
+                List.of(new FailedCheck("check history", ChecksVerdict.HISTORY_INCOMPLETE, "", "", List.of())));
+        assertNull(ChecksVerdict.of(pullRequest(HEAD, cutShort), HEAD).counts(), "a list cut short");
     }
 
     /** Every check of a head, done or not, with none named as failed. */

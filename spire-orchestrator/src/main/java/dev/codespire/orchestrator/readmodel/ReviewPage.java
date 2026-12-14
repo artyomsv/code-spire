@@ -8,21 +8,22 @@ import java.util.Map;
  *
  * @param total  the reviews the chip and the search select
  * @param counts reviews per chip id, and {@code all}, whatever the chip and the search
- * @param tiles  the summary tiles over the same scope as {@code counts}
+ * @param repositories the repositories the list can be narrowed to, whatever the one chosen now
  */
 public record ReviewPage(List<ReviewSummary> items, long total, int offset, int limit, Map<String, Long> counts,
-                         Tiles tiles) {
+                         List<Repository> repositories) {
 
     public ReviewPage {
         items = List.copyOf(items);
         counts = Map.copyOf(counts);
+        repositories = List.copyOf(repositories);
     }
 
     /**
-     * @param inFlight       reviews running now (status {@code reviewing})
-     * @param completedToday completed reviews last changed since the start of the viewer's day
-     * @param needsAttention reviews under the Needs attention chip
+     * A repository with a review in the list's scope.
+     *
+     * @param key what a request names it by ({@code ?repo=}): {@code provider:workspace/slug}
      */
-    public record Tiles(long inFlight, long completedToday, long needsAttention) {
+    public record Repository(String key, String providerType, String workspace, String slug) {
     }
 }

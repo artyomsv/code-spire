@@ -265,8 +265,8 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   a new head waits as `waiting_for_checks`; a `check_suite` or `status` webhook wakes it and a 5-minute sweep is the
   fallback. Green starts it, no checks start it after a 60 s grace read, red skips it (`skipped`, no review, no charge,
   with Verdict labels on `review: ci-failed`; a new commit or a Re-run reviews it again), and checks pending after 60 minutes start a review that never
-  approves. A failed check read raises `REVIEW_CHECKS_UNREADABLE`. When GitHub marks checks required for the pull request, only those count, and `check_run` wakes the wait too (2026-12-13, live-proven 2026-12-14 on `spire-test` #120). Each run's header is written once per round
-  (`review_status.run_round`). The `review: ci-failed` label (branch `feat/ci-failed-label`, built, not live-proven) is
+  approves. A failed check read raises `REVIEW_CHECKS_UNREADABLE`. When GitHub marks checks required for the pull request, only those count, and `check_run` wakes the wait too (2026-12-13; the main path live-proven 2026-12-14 on `spire-test` #120). The Reviews list shows the wait's progress (`4/9` passed) or a skip's failed count, from the counts V140 stores (`ChecksProgress`; built, not live-proven). Each run's header is written once per round
+  (`review_status.run_round`). The `review: ci-failed` label (applied live on `spire-test` #120, 2026-12-14) is
   written only while the head is the skipped commit, once per run. Roll the orchestrator before the gateway (docs/HISTORY.md); interleavings are proven against fakes and two-connection
   database tests only (docs/UNVERIFIED.md).
 
@@ -323,7 +323,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   shows the steps on screen. Upgrade: roll the orchestrator before the run worker; a run worker deploy ends an open sign-in.
 
 - **Server pages** (V125; built, not live-proven). Reviews, Runs and Work items read pages of 50 from the server
-  (`PageParams`, `ListPage`); reviews filter, search and count by chip on the server (`ReviewChip`). Filter, search
+  (`PageParams`, `ListPage`); reviews filter, search and count by chip on the server (`ReviewChip`), for one repository or all (`?repo=`). Filter, search
   and page live in the URL (`useListParams`, `Pager`). The reviews and runs sockets send no snapshot; every frame
   or open re-reads the cached pages (docs/UNVERIFIED.md, "Server pages").
 

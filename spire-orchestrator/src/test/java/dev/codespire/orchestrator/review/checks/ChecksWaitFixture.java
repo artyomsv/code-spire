@@ -120,6 +120,7 @@ abstract class ChecksWaitFixture extends ChecksWaitFakes {
                 readFailures.add(failure);
             }
         };
+        resolver.progress = recordingProgress();
         resolver.revival = revival();
         resolver.rechecks = rechecks;
         resolver.settings = restartSettings();

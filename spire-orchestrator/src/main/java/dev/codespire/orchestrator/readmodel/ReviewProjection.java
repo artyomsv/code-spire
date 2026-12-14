@@ -1724,8 +1724,8 @@ public class ReviewProjection {
     }
 
     /**
-     * One page of the reviews list, with counts and tiles over every review in scope. Archived reviews are in scope
-     * only when the query asks for them: the default view is live work, and an archived review is retired.
+     * One page of the reviews list, with counts over every review in scope. Archived reviews are in scope only when
+     * the query asks for them: the default view is live work, and an archived review is retired.
      */
     public ReviewPage listPage(ReviewListQuery query) {
         return new ReviewListPages(dataSource).read(query, this::summariesOf);
@@ -1761,13 +1761,13 @@ public class ReviewProjection {
         VendorBadges badges = new VendorBadges(catalog);
         List<ReviewSummary> out = new ArrayList<>();
         for (UntypedSummary row : rows) {
-            out.add(row.row().toSummary(row.ledger().typedBy(badges), openCounts(row.row())));
+            out.add(row.row().toSummary(row.ledger().typedBy(badges), openCounts(row.row()), row.checks()));
         }
         return out;
     }
 
     /** A list row read before its vendor badge is resolved. */
-    private record UntypedSummary(ReviewRow row, LedgerSummary ledger) {
+    private record UntypedSummary(ReviewRow row, LedgerSummary ledger, CheckCounts checks) {
     }
 
     /**
@@ -2216,14 +2216,14 @@ public class ReviewProjection {
                              String note, String errorDetail, int attempt, Instant createdAt,
                              Instant updatedAt, String prState, Instant archivedAt,
                              boolean degraded, String postedVerdict, String postedReviewRef, String postedReviewUrl) {
-        ReviewSummary toSummary(LedgerSummary ledger, OpenFindingCounts openCounts) {
+        ReviewSummary toSummary(LedgerSummary ledger, OpenFindingCounts openCounts, CheckCounts checks) {
             return new ReviewSummary(id, workspace, slug, slug, pr, title, author, authorId, branch, base, sha,
                     htmlUrl, providerType, status, stage, openCounts.open(), openCounts.openBlockers(),
                     openCounts.carriedOver(), openCounts.bySeverity(), ledger.totalCostMillicents(),
                     ledger.model() == null ? "" : ledger.model(),
                     ledger.llmType() == null ? "" : ledger.llmType(), updatedAt, answering, prState,
                     ledger.unpricedCalls(), archivedAt, degraded, verdictSlug(postedVerdict), reviewUrl(this),
-                    ledger.seatCost(), ledger.payerModels());
+                    ledger.seatCost(), ledger.payerModels(), checks);
         }
     }
 
@@ -2257,7 +2257,7 @@ public class ReviewProjection {
         LedgerSummary ledger = new LedgerSummary(rs.getString("model"), null,
                 rs.getLong("total_cost_millicents"), rs.getInt("unpriced_calls"), SeatCost.read(rs),
                 PayerModels.read(rs));
-        return new UntypedSummary(readRow(rs), ledger);
+        return new UntypedSummary(readRow(rs), ledger, CheckCounts.read(rs));
     }
 
     /** Count of blocker-severity (critical) findings on a row — drives the detail page's

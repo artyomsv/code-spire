@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
-import { fetchReviewPage, reviewKeys, type ReviewPageParams, type ReviewSummary } from '../api';
+import { fetchReviewPage, reviewKeys, type ReviewPageParams, type ReviewRepository, type ReviewSummary } from '../api';
 import { isLeavingForAuth } from '../auth';
 import { PAGE_SIZE, useDebounced, useListParams } from '../hooks/useListParams';
 import { ago, archivedBadge, CopyableValue, providerLabel, shortSha } from '../render';
@@ -14,14 +14,8 @@ import Pager from './Pager';
 import ReviewsFilters, { CHIP_IDS } from './ReviewsFilters';
 
 const NO_ROWS: ReviewSummary[] = [];
+const NO_REPOSITORIES: ReviewRepository[] = [];
 const NO_COUNTS = { all: 0, reviewing: 0, completed: 0, failed: 0, closed: 0 };
-
-/** The viewer's local midnight of the day `now` falls in, as an instant: where the Completed · today tile starts. */
-function startOfDay(now: number): string {
-  const day = new Date(now);
-  day.setHours(0, 0, 0, 0);
-  return day.toISOString();
-}
 
 /** The search box's text, sent once typing pauses; a URL change (Back, a shared link) puts its search in the box. */
 function useSearchText(q: string, setQuery: (q: string) => void) {
@@ -35,8 +29,8 @@ function useSearchText(q: string, setQuery: (q: string) => void) {
 }
 
 /**
- * The reviews list: one page at a time from the server, which filters, searches, counts and sums the tiles. The
- * chip, the search, the page and Show archived live in the URL. A change notice re-reads the page
+ * The reviews list: one page at a time from the server, which filters, searches and counts. The repository, the chip,
+ * the search, the page and Show archived live in the URL. A change notice re-reads the page
  * (`useReviewChanges`, mounted in `App`).
  */
 export default function ReviewsList() {
@@ -44,8 +38,8 @@ export default function ReviewsList() {
   const list = useListParams({ filters: CHIP_IDS, fallback: 'all' });
   const [text, setText] = useSearchText(list.q, list.setQuery);
 
-  // Tick `now` each second so relative times keep ticking, and so "today" moves on at midnight.
-  const [now, setNow] = useState(() => Date.now());
+  // Render each second so relative times keep ticking.
+  const [, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const t = setInterval(() => setNow(Date.now()), 1000);
@@ -58,7 +52,7 @@ export default function ReviewsList() {
     filter: list.filter,
     q: list.q,
     includeArchived: list.archived,
-    todayFrom: startOfDay(now),
+    repo: list.repo,
   };
   // Keyed on everything it answers, so a read for another page can never land here; the old rows stay on screen
   // while the next page is read.
@@ -70,7 +64,6 @@ export default function ReviewsList() {
   useEffect(() => { if (settledTotal !== undefined) list.clampTo(settledTotal); }, [settledTotal]);
 
   const rows = page?.items ?? NO_ROWS;
-  const summary = page?.tiles;
   // A failure while the window leaves for a login or a logout is that departure, not something to report.
   const error = read.error && !isLeavingForAuth() ? read.error.message : null;
   const loading = page === undefined && error === null;
@@ -79,30 +72,12 @@ export default function ReviewsList() {
 
   return (
     <section className="content" id="view-list">
-      <div className="summary">
-        <div className="stat s-live">
-          <div className="k">In flight</div>
-          <div className="v tnum" id="s-live">
-            {summary?.inFlight ?? '—'}
-          </div>
-        </div>
-        <div className="stat s-good">
-          <div className="k">Completed · today</div>
-          <div className="v tnum">{summary?.completedToday ?? '—'}</div>
-        </div>
-        <div className="stat s-crit">
-          <div className="k">Needs attention</div>
-          <div className="v tnum">{summary?.needsAttention ?? '—'}</div>
-        </div>
-        <div className="stat s-neutral">
-          <div className="k">Median review</div>
-          <div className="v tnum">—</div>
-        </div>
-      </div>
-
       <ReviewsFilters
         query={text}
         onQueryChange={setText}
+        repositories={page?.repositories ?? NO_REPOSITORIES}
+        repo={list.repo}
+        onRepoChange={list.setRepo}
         filter={list.filter}
         onFilterChange={list.setFilter}
         counts={page?.counts ?? NO_COUNTS}

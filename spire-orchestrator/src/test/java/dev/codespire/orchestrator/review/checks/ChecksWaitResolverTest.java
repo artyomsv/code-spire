@@ -4,6 +4,7 @@ import dev.codespire.contract.command.ActionCommand;
 import dev.codespire.contract.command.RecordCommand;
 import dev.codespire.contract.event.IntegrationEvent.ChecksChanged;
 import dev.codespire.contract.lifecycle.ReviewState;
+import dev.codespire.orchestrator.readmodel.CheckCounts;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -55,6 +56,27 @@ class ChecksWaitResolverTest extends ChecksWaitFixture {
         verdict = ChecksVerdict.PENDING;
         wake(HEAD);
         assertEquals(java.util.Arrays.asList("HTTP 403", null), readFailures);
+    }
+
+    /** The list's badge: each read of a waiting head stores its counts, and a read that failed leaves the last ones. */
+    @Test
+    void aWaitStoresHowFarItsChecksAre() {
+        waiting();
+        verdict = ChecksVerdict.PENDING.withCounts(new CheckCounts(4, 1, 9));
+        wake(HEAD);
+        verdict = ChecksVerdict.unreadable("HTTP 502");
+        wake(HEAD);
+        verdict = ChecksVerdict.PENDING;
+        wake(HEAD);
+        assertEquals(List.of("waiting:4/1/9", "waiting:unknown"), counted);
+    }
+
+    @Test
+    void aSkipStoresTheCountsOfTheReadThatSkippedIt() {
+        waiting();
+        verdict = red("TEST-build", "TEST-lint").withCounts(new CheckCounts(9, 2, 9));
+        wake(HEAD);
+        assertEquals(List.of("skipped:9/2/9"), counted);
     }
 
     @Test

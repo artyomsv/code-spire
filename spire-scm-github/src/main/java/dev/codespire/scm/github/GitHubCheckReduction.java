@@ -1,6 +1,7 @@
 package dev.codespire.scm.github;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import dev.codespire.contract.port.PullRequestLander;
 import dev.codespire.contract.port.PullRequestLander.CheckSummary;
 import dev.codespire.contract.port.PullRequestLander.Checks;
 import dev.codespire.contract.port.PullRequestLander.FailedCheck;
@@ -17,7 +18,7 @@ import java.util.function.Function;
  * NOT_CODE, so a conclusion GitHub adds later can never pass a merge.
  */
 final class GitHubCheckReduction {
-    static final int MAX_FAILED = 20;
+    static final int MAX_FAILED = PullRequestLander.MAX_FAILED_CHECKS;
     static final int MAX_TEXT = 2000;
     static final int MAX_ANNOTATIONS = 5;
     static final int MAX_ANNOTATION = 300;

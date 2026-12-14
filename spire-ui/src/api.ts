@@ -217,6 +217,13 @@ export const BLOCK_APPROVAL_AT_LABEL: Record<BlockApprovalAt, string> = {
   MINOR: 'Minor and above',
 };
 
+/** How many of a head's checks finished (`done`, the failed ones included) and failed, out of `total`. */
+export interface CheckCounts {
+  done: number;
+  failed: number;
+  total: number;
+}
+
 export interface ReviewSummary {
   id: string; // full reviewId, e.g. "review::acme/web#412" (display/metadata only)
   workspace: string; // e.g. "acme"
@@ -254,6 +261,8 @@ export interface ReviewSummary {
   seatCost?: SeatCost | null;
   // The newest model each payer paid for; `model` is the newest of all. Absent from an older server.
   payerModels?: PayerModels | null;
+  // Only while the review waits for its checks or was skipped on them; null when unknown. Absent from an older server.
+  checks?: CheckCounts | null;
   // ISO-8601 when this review was archived, null while it is live. A third dimension beside `status`
   // and `prState`, not a value of either: an archived review still reports that it completed or
   // failed, which is the statistic the row is retained for.
@@ -382,7 +391,7 @@ export interface ReviewEvent {
 // The detail endpoint's Java record omits the list-only ReviewSummary components named below. Omit<> makes reading one
 // off a detail payload a compile error, not a silent `undefined` (how `unpricedCalls` once shipped).
 export interface ReviewDetail
-  extends Omit<ReviewSummary, 'model' | 'llmType' | 'costMillicents' | 'carriedOverFindings' | 'openBySeverity' | 'seatCost' | 'payerModels'> {
+  extends Omit<ReviewSummary, 'model' | 'llmType' | 'costMillicents' | 'carriedOverFindings' | 'openBySeverity' | 'seatCost' | 'payerModels' | 'checks'> {
   // findings/blockerCount (from ReviewSummary) stay this RUN's raw counts: the findings card's "+ N more" needs them.
   // openFindings/openBlockers are the reconciled open counts (new + still open, deduped) the list row and header show.
   openFindings: number;
@@ -407,14 +416,15 @@ export interface ReviewDetail
 /** The reviews list's chips. The server decides which chip a status falls under (`ReviewChip`). */
 export type ChipFilter = 'all' | 'reviewing' | 'completed' | 'failed' | 'closed';
 
-/** The figures above the reviews list, over every review the archive choice selects, whatever the chip or search. */
-export interface ReviewTiles {
-  inFlight: number;
-  completedToday: number;
-  needsAttention: number;
+/** A repository the reviews list can be narrowed to. `key` is opaque: the server made it and reads it back. */
+export interface ReviewRepository {
+  key: string;
+  providerType: string;
+  workspace: string;
+  slug: string;
 }
 
-/** One page of the reviews list, with the chip counts and the tiles over the whole list. */
+/** One page of the reviews list, with the chip counts over the archive choice and the repository. */
 export interface ReviewPage {
   items: ReviewSummary[];
   /** Rows the chip and the search select, on every page together. */
@@ -422,7 +432,8 @@ export interface ReviewPage {
   offset: number;
   limit: number;
   counts: Record<ChipFilter, number>;
-  tiles: ReviewTiles;
+  /** Every repository the list holds, whatever the one chosen. Absent from an older server. */
+  repositories?: ReviewRepository[];
 }
 
 export interface ReviewPageParams {
@@ -432,8 +443,8 @@ export interface ReviewPageParams {
   /** The search, trimmed; empty means none. */
   q: string;
   includeArchived: boolean;
-  /** Where "today" starts for the Completed · today tile: the viewer's local midnight. */
-  todayFrom: string;
+  /** The key of the one repository to show; empty means all. */
+  repo: string;
 }
 
 /** Every reviews-list read. `sample` is the prompt preview's, which no change notice re-reads. */
@@ -452,7 +463,7 @@ export async function fetchReviewPage(params: ReviewPageParams): Promise<ReviewP
   const query = new URLSearchParams({ offset: String(params.offset), limit: String(params.limit), filter: params.filter });
   if (params.q) query.set('q', params.q);
   if (params.includeArchived) query.set('includeArchived', 'true');
-  query.set('todayFrom', params.todayFrom);
+  if (params.repo) query.set('repo', params.repo);
   const res = await apiFetch(`/api/reviews?${query}`);
   if (!res.ok) throw new Error(`Failed to load reviews (${res.status})`);
   return res.json();

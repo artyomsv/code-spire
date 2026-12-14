@@ -10,7 +10,7 @@ const NO_SAMPLE = '';
 const NO_REVIEWS: ReviewSummary[] = [];
 /** The newest live reviews to pick a sample from. One read: a change notice never re-reads the sample. */
 const readSamples = async () =>
-  (await fetchReviewPage({ offset: 0, limit: 50, filter: 'all', q: '', includeArchived: false, todayFrom: new Date().toISOString() })).items;
+  (await fetchReviewPage({ offset: 0, limit: 50, filter: 'all', q: '', includeArchived: false, repo: '' })).items;
 
 interface PromptSamplePickerProps {
   kind: string;

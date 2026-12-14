@@ -51,6 +51,18 @@ it('starts a new search at page 1 and keeps the search trimmed', () => {
   expect(result.current.list.q).toBe('TEST-repo');
 });
 
+it('starts another repository at page 1 and leaves "all" out of the URL', () => {
+  const { result } = listAt('/?page=3&filter=failed');
+
+  act(() => result.current.list.setRepo('github:TEST-WS/TEST-repo'));
+  expect(result.current.list.repo).toBe('github:TEST-WS/TEST-repo');
+  expect(result.current.list.offset).toBe(0);
+  expect(result.current.list.filter).toBe('failed');
+
+  act(() => result.current.list.setRepo(''));
+  expect(result.current.location.search).toBe('?filter=failed');
+});
+
 it('leaves the default filter and the first page out of the URL', () => {
   const { result } = listAt('/?filter=failed&page=2');
 

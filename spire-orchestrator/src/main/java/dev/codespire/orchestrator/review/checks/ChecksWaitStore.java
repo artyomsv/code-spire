@@ -70,7 +70,7 @@ public class ChecksWaitStore {
                 ON CONFLICT (review_id) DO UPDATE SET repository_id = EXCLUDED.repository_id,
                        head_commit = EXCLUDED.head_commit, round = EXCLUDED.round, untrusted = EXCLUDED.untrusted,
                        state = EXCLUDED.state, waiting_since = EXCLUDED.waiting_since, next_read_at = EXCLUDED.next_read_at,
-                       failed_checks = NULL
+                       failed_checks = NULL, checks_done = NULL, checks_failed = NULL, checks_total = NULL
                  WHERE review_checks_wait.round < EXCLUDED.round
                 """, statement -> {
             statement.setString(1, wait.reviewId());

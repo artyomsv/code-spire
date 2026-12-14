@@ -118,7 +118,7 @@ class ReviewArchivalTest {
     /** The live list, searched for the review's own commit, which no other review has. */
     private long liveRowsOf(long pr) {
         return projection.listPage(new ReviewListQuery(new dev.codespire.orchestrator.web.PageParams(0, 50), null,
-                "TESTSHA" + pr, false, java.time.Instant.EPOCH)).total();
+                "TESTSHA" + pr, false, null)).total();
     }
 
     /**

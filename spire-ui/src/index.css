@@ -271,21 +271,6 @@
 
   .content { padding: 22px 26px 40px; }
 
-  /* ---------- summary strip ---------- */
-  .summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 20px; }
-  .stat {
-    background: var(--panel); border: 1px solid var(--border); border-radius: 11px;
-    padding: 14px 16px; box-shadow: var(--shadow-sm); position: relative; overflow: hidden;
-  }
-  .stat::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--accent, var(--muted)); }
-  .stat .k { font-family: var(--font-mono); font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-3); }
-  .stat .v { font-size: 26px; font-weight: 680; letter-spacing: -0.02em; margin-top: 4px; }
-  .stat .v small { font-size: 13px; font-weight: 500; color: var(--text-3); margin-left: 4px; }
-  .stat.s-live { --accent: var(--iris); }
-  .stat.s-good { --accent: var(--good); }
-  .stat.s-crit { --accent: var(--crit); }
-  .stat.s-neutral { --accent: var(--border-strong); }
-
   /* ---------- filter bar ---------- */
   .filters { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
   .search {
@@ -297,6 +282,8 @@
     border: none; background: none; outline: none; color: var(--text);
     font-family: var(--font-mono); font-size: 12.5px; width: 100%;
   }
+  /* The repository menu sits in the bar, as tall as the search box beside it. */
+  .select.filter-repo { width: 220px; padding: 7px 11px; font-size: 12.5px; background: var(--panel); }
   .chips { display: flex; gap: 6px; flex-wrap: wrap; }
   .chip {
     /* chips are <button>s (keyboard-accessible) — inherit the page font */
@@ -499,6 +486,9 @@
   .responding-icon { color: var(--iris); animation: pulse 1.8s ease-in-out infinite; }
   /* The list's status icon (ReviewStatusIcon.tsx); its word is the tooltip and the accessible name. Reviewing spins
      slowly; the global reduced-motion rule stops it. */
+  .status-icon { gap: 4px; }
+  /* The checks behind a waiting or skipped status, beside its icon; the icon's tooltip says them in words. */
+  .check-count { font-family: var(--font-mono); font-size: 10.5px; font-weight: 600; color: var(--text-2); }
   .status-icon.st-icon-good { color: var(--good); }
   .status-icon.st-icon-crit { color: var(--crit); }
   .status-icon.st-icon-blue { color: var(--blue); }
@@ -859,7 +849,6 @@
     .rail { position: static; height: auto; flex-direction: row; align-items: center; flex-wrap: wrap; }
     .rail .nav { flex-direction: row; flex-wrap: wrap; min-width: 0; }
     .rail .nav .label, .rail .spacer, .rail .foot, .rail-mode { display: none; }
-    .summary { grid-template-columns: repeat(2, 1fr); }
     .grid2 { grid-template-columns: 1fr; }
     .thead .h-mini, .row .cell-mini,
     .thead .h-title, .row .title-cell,

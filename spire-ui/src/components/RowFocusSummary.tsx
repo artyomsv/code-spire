@@ -1,6 +1,7 @@
 import type { ReviewSummary } from '../api';
 import { payerWords } from '../costDisplay';
-import { outcomeOf, providerLabel } from '../render';
+import { providerLabel } from '../render';
+import { statusWords } from './checkCounts';
 import { prStateLabel, providerName, RESPONDING_LABEL } from './ReviewIcons';
 import { findingsSummary, pipelineSummary } from './ReviewRowCells';
 
@@ -10,7 +11,7 @@ import { findingsSummary, pipelineSummary } from './ReviewRowCells';
  * ways adds what its two prices are (`payerWords`); only their tooltips count the calls that have no price.
  */
 export function rowSummaryParts(r: ReviewSummary): string[] {
-  const parts = [outcomeOf(r.status, r.findings, r.blockerCount, r.degraded).label];
+  const parts = [statusWords(r)];
   if (r.answering) parts.push(RESPONDING_LABEL);
   parts.push(prStateLabel(r.prState));
   const forge = providerName(providerLabel(r));

@@ -2,8 +2,9 @@ import {
   Ban, CircleCheck, CircleDashed, CircleMinus, CircleX, Clock, Eye, Lightbulb, LoaderCircle, SkipForward,
   TriangleAlert, type LucideIcon,
 } from 'lucide-react';
-import type { ReviewStatus } from '../api';
+import type { ReviewStatus, ReviewSummary } from '../api';
 import { outcomeOf, type OutcomeKey } from '../render';
+import { checkBadge, statusWords } from './checkCounts';
 import { IconMark, RespondingIcon } from './ReviewIcons';
 
 interface OutcomeIcon {
@@ -38,18 +39,22 @@ interface StatusRow {
   blockerCount: number;
   answering?: boolean;
   degraded?: boolean;
+  checks?: ReviewSummary['checks'];
 }
 
 /**
  * The reviews list's status: one coloured icon whose tooltip and accessible name are the full word the review header
- * shows as a badge ("Skipped: checks failed", not a shortened one). Not a tab stop: the row is (ReviewIcons).
+ * shows as a badge ("Skipped: checks failed", not a shortened one). A review that waits for checks, or was skipped on
+ * them, has their count beside the icon, and the same words say it in full. Not a tab stop: the row is (ReviewIcons).
  */
-export function ReviewStatusIcon({ status, findings, blockerCount, degraded }: StatusRow) {
-  const { key, label } = outcomeOf(status, findings, blockerCount, degraded);
+export function ReviewStatusIcon(r: StatusRow) {
+  const { key } = outcomeOf(r.status, r.findings, r.blockerCount, r.degraded);
+  const badge = checkBadge(r);
   const { Icon, tone } = OUTCOME_ICONS[key];
   return (
-    <IconMark label={label} className={`status-icon st-icon-${tone}`}>
+    <IconMark label={statusWords(r)} className={`status-icon st-icon-${tone}`}>
       <Icon size={16} aria-hidden="true" />
+      {badge && <span className="check-count tnum" aria-hidden="true">{badge.text}</span>}
     </IconMark>
   );
 }
