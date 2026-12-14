@@ -20,7 +20,7 @@ final class RollupJson {
         }
 
         String json() {
-            return "{\"__typename\":\"CheckRun\",\"databaseId\":" + id + ",\"name\":\"" + name + "\",\"status\":\""
+            return "{\"__typename\":\"CheckRun\",\"id\":\"TEST-" + name + "-" + id + "\",\"databaseId\":" + id + ",\"name\":\"" + name + "\",\"status\":\""
                     + (conclusion == null ? "QUEUED" : "COMPLETED") + "\",\"conclusion\":"
                     + (conclusion == null ? "null" : "\"" + conclusion + "\"") + ",\"isRequired\":" + required
                     + ",\"checkSuite\":{\"databaseId\":" + suite
@@ -34,7 +34,7 @@ final class RollupJson {
 
     /** A required commit status. */
     static String status(String context, String state) {
-        return "{\"__typename\":\"StatusContext\",\"context\":\"" + context + "\",\"state\":\"" + state
+        return "{\"__typename\":\"StatusContext\",\"id\":\"TEST-status-" + context + "\",\"context\":\"" + context + "\",\"state\":\"" + state
                 + "\",\"isRequired\":true}";
     }
 

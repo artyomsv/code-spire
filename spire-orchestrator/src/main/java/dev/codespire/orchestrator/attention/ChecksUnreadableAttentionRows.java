@@ -20,8 +20,10 @@ final class ChecksUnreadableAttentionRows {
 
     static final String CODE = "REVIEW_CHECKS_UNREADABLE";
 
+    /** The forge's answer to a token it does not accept at all. */
+    private static final String NOT_ACCEPTED = "HTTP 401";
     /** The forge's answers to a token that may not read the checks. */
-    private static final Set<String> REFUSED = Set.of("HTTP 401", "HTTP 403", "HTTP 404");
+    private static final Set<String> REFUSED = Set.of("HTTP 403", "HTTP 404");
 
     private ChecksUnreadableAttentionRows() {
     }
@@ -30,6 +32,9 @@ final class ChecksUnreadableAttentionRows {
     static String adviceFor(String failure) {
         if (ChecksReader.NO_READER.equals(failure)) {
             return "Select an enabled Reviewer account under Settings → Repositories.";
+        }
+        if (NOT_ACCEPTED.equals(failure)) {
+            return "The forge did not accept the reviewer account's token. Replace it under Settings → Accounts.";
         }
         return REFUSED.contains(failure)
                 ? "Give the reviewer account Checks: read and Commit statuses: read."

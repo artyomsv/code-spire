@@ -5,14 +5,17 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.codespire.contract.port.PullRequestLander.CheckSummary;
+import dev.codespire.contract.port.PullRequestLander.Checks;
 import dev.codespire.contract.port.PullRequestLander.LandState;
 import dev.codespire.contract.scm.RepoRef;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * The pull request with the checks a review waits for, from the head's status rollup: the ones GitHub itself marks
@@ -28,6 +31,7 @@ import java.util.Map;
 final class GitHubRollupChecks {
 
     static final int PAGES = 10;
+    private static final CheckSummary NONE_COUNTED = new CheckSummary(Checks.PASSED, 0, 0, List.of());
     private static final String EXPECTED = "EXPECTED";
     private static final String COMPLETED = "COMPLETED";
     private static final String QUERY = """
@@ -43,10 +47,10 @@ final class GitHubRollupChecks {
                         nodes {
                           __typename
                           ... on CheckRun {
-                            databaseId name status conclusion isRequired(pullRequestNumber: $number)
+                            id databaseId name status conclusion isRequired(pullRequestNumber: $number)
                             checkSuite { databaseId app { databaseId slug } }
                           }
-                          ... on StatusContext { context state isRequired(pullRequestNumber: $number) }
+                          ... on StatusContext { id context state isRequired(pullRequestNumber: $number) }
                         }
                       }
                     }
@@ -62,6 +66,7 @@ final class GitHubRollupChecks {
     private final GitHubClient client;
     private final Target target;
     private final List<JsonNode> nodes = new ArrayList<>();
+    private final Set<String> ids = new HashSet<>();
 
     private GitHubRollupChecks(GitHubClient client, Target target) {
         this.client = client;
@@ -92,7 +97,7 @@ final class GitHubRollupChecks {
             }
             after = nextCursor(contexts, after);
         }
-        return landState(pull, GitHubCheckReduction.incomplete(reduced()));
+        return landState(pull, GitHubCheckReduction.incomplete(NONE_COUNTED)); // what was read decides nothing
     }
 
     /** GitHub's own total says whether every check was read: one lost on any page could be the red one. */
@@ -111,10 +116,12 @@ final class GitHubRollupChecks {
         return next;
     }
 
+    /** Keeps one page's checks. GitHub's pages are offsets, so a check that arrives in between can repeat another. */
     private void keepPage(JsonNode contexts) {
         if (!contexts.path("nodes").isArray()) throw unreadable("nodes");
         for (JsonNode node : contexts.path("nodes")) {
             if (!node.path("isRequired").isBoolean()) throw unreadable("isRequired");
+            if (!ids.add(text(node, "id"))) throw new IllegalStateException("GitHub's status rollup sent one check twice");
             nodes.add(node);
         }
         if (!contexts.path("pageInfo").path("hasNextPage").isBoolean()) throw unreadable("hasNextPage");

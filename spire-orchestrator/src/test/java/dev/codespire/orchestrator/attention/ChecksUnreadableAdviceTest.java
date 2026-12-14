@@ -13,9 +13,15 @@ class ChecksUnreadableAdviceTest {
 
     @Test
     void aRefusedReadAsksForThePermissions() {
-        for (String refusal : List.of("HTTP 401", "HTTP 403", "HTTP 404")) {
+        for (String refusal : List.of("HTTP 403", "HTTP 404")) {
             assertTrue(ChecksUnreadableAttentionRows.adviceFor(refusal).contains("Checks: read"), refusal);
         }
+    }
+
+    /** More permissions do not help a token that is expired or revoked. */
+    @Test
+    void aTokenTheForgeDoesNotAcceptIsReplaced() {
+        assertTrue(ChecksUnreadableAttentionRows.adviceFor("HTTP 401").contains("Replace it under Settings → Accounts"));
     }
 
     /** The forge is fine: the wait ends only when somebody picks an account. */

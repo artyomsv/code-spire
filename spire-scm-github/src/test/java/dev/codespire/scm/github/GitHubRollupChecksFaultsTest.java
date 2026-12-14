@@ -25,6 +25,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.status;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -108,9 +109,18 @@ class GitHubRollupChecksFaultsTest {
         api.verify(1, postRequestedFor(urlEqualTo("/graphql")));
     }
 
+    /** The count alone is right here: the repeated green check stands in for one that was never sent. */
+    @Test
+    void aCheckSentTwiceFailsTheRead() {
+        answer(RollupJson.firstPage("main", GREEN_BUILD));
+        secondPage(RollupJson.total(2, RollupJson.lastPage("main", GREEN_BUILD)));
+        assertThrows(IllegalStateException.class, this::read);
+    }
+
     @Test
     void aCursorThatDoesNotMoveFailsTheRead() {
         answer(RollupJson.firstPage("main", GREEN_BUILD));
+        secondPage(RollupJson.firstPage("main", RollupJson.run("lint", "SUCCESS").json()));
         assertThrows(IllegalStateException.class, this::read);
         api.verify(2, postRequestedFor(urlEqualTo("/graphql")));
     }
@@ -126,13 +136,13 @@ class GitHubRollupChecksFaultsTest {
     @Test
     void aTargetBranchChangedBetweenPagesFailsTheRead() {
         answer(RollupJson.firstPage("main", GREEN_BUILD));
-        secondPage(RollupJson.lastPage("release", GREEN_BUILD));
+        secondPage(RollupJson.total(2, RollupJson.lastPage("release", RollupJson.run("deploy", "SUCCESS").json())));
         assertThrows(IllegalStateException.class, this::read);
     }
 
     /** GitHub leaves a field null when it cannot give it: guessing one could start a review on red checks. */
     @ParameterizedTest
-    @ValueSource(strings = {"\"totalCount\":2", "\"hasNextPage\":false", "\"isRequired\":true", "\"conclusion\":\"FAILURE\"",
+    @ValueSource(strings = {"\"id\":\"TEST-deploy-1\"", "\"totalCount\":2", "\"hasNextPage\":false", "\"isRequired\":true", "\"conclusion\":\"FAILURE\"",
             "\"status\":\"COMPLETED\"", "\"state\":\"OPEN\"", "\"merged\":false", "\"baseRefName\":\"main\""})
     void aFieldLeftOutFailsTheRead(String field) {
         String whole = RollupJson.lastPage("main", GREEN_BUILD, RollupJson.run("deploy", "FAILURE").json());
@@ -155,13 +165,18 @@ class GitHubRollupChecksFaultsTest {
         assertThrows(IllegalStateException.class, this::read);
     }
 
-    /** Ten pages and more to come: what is required is not known yet. */
+    /** A page with a check of its own that says page {@code number + 1} follows. */
+    private static String fullPage(int number) {
+        return RollupJson.firstPage("main", RollupJson.run("lint-" + number, "CANCELLED").optional().json())
+                .replace("TEST-cursor", "TEST-cursor-" + number);
+    }
+
+    /** Ten pages and more to come: what is required is not known yet, so the cancelled runs' workflows are not read. */
     @Test
     void aRollupPastTheCapIsIncomplete() {
-        String page = RollupJson.firstPage("main", RollupJson.run("lint", "SUCCESS").optional().json());
-        answer(page.replace("TEST-cursor", "TEST-cursor-1"));
-        for (int next = 1; next < GitHubRollupChecks.PAGES; next++) {
-            pageAfter("TEST-cursor-" + next, page.replace("TEST-cursor", "TEST-cursor-" + (next + 1)));
+        answer(fullPage(1));
+        for (int page = 2; page <= GitHubRollupChecks.PAGES; page++) {
+            pageAfter("TEST-cursor-" + (page - 1), fullPage(page));
         }
         CheckSummary checks = read().checks();
         assertEquals("history_incomplete", checks.failed().getFirst().conclusion());
@@ -197,6 +212,23 @@ class GitHubRollupChecksFaultsTest {
         api.stubFor(post(urlEqualTo("/graphql")).willReturn(status(403).withHeader("Retry-After", "60")));
         GitHubApiException limited = assertThrows(GitHubApiException.class, this::read);
         assertEquals("rate limited, HTTP 403", limited.reason());
+    }
+
+    /** The message is logged by its callers, so only the type of the error is in it. */
+    @Test
+    void theAnswersOwnTextStaysOutOfTheException() {
+        answer("{\"errors\":[{\"type\":\"NOT_FOUND\",\"message\":\"TEST-secret in the answer\"}]}");
+        GitHubApiException fault = assertThrows(GitHubApiException.class, this::read);
+        assertTrue(fault.getMessage().contains("GraphQL NOT_FOUND"), fault.getMessage());
+        assertFalse(fault.getMessage().contains("TEST-secret"), fault.getMessage());
+    }
+
+    /** GitHub's errors are a list; a refusal in any other shape is an answer nobody can rely on. */
+    @Test
+    void aRefusalThatIsNotInAListIsNotARefusal() {
+        restHead();
+        answer("{\"errors\":{\"first\":{\"type\":\"FORBIDDEN\"}}}");
+        assertThrows(GitHubApiException.class, this::read);
     }
 
     /** The error that makes the read repeat is the one to show, not a refusal beside it. */
