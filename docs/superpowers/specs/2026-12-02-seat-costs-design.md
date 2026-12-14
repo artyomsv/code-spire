@@ -43,6 +43,9 @@ key. A review run's page shows no tokens at all, and `— (unpriced)` breaks the
 - **Reviews.** The list and detail payloads gain the seat call count, the API call count and the seat list cost. Only
   seat calls: blue list price. Any API call: the real cost in its colour, and the seat part in the tooltip. Rates
   stay unsent (they are admin-only).
+  **Amended 2026-12-13:** a review paid both ways shows the seat's price in blue under the real cost. The wide list
+  stacks the icons of both models when the server names two different ones, and shows one icon otherwise. The compact
+  layout hides the Model column and puts each icon beside its price, when the server names both models.
 - **Run.** A review run's charge is found by its call reference, `CallRefs.of(reviewId, callSlot, kind)`. This is a
   read only: no second charge is written, so nothing counts twice. The card keeps "Charged under its review".
 - **UI.** One `CostText` component owns the colours and tooltips. The reviews list, Model usage, the runs list and the

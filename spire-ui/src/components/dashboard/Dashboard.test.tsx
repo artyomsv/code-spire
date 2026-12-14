@@ -133,16 +133,16 @@ it('keeps the token bar inside its own cell and puts the seat price under the sp
   // A td with display:flex drops out of the table's columns; the bar sits in a div inside a plain cell.
   expect(repository.Tokens.querySelector('.db-token-cell')).not.toBeNull();
   expect(repository.Tokens).not.toHaveClass('db-token-cell');
-  expect(repository.Cost.querySelector('.db-money')?.firstElementChild).toHaveTextContent('$0.010');
-  expect(repository.Cost.querySelector('.db-money-seat')).toHaveTextContent('$0.020');
+  expect(repository.Cost.querySelector('.cost-pair')?.firstElementChild).toHaveTextContent('$0.010');
+  expect(repository.Cost.querySelector('.cost-pair-seat')).toHaveTextContent('$0.020');
   first.unmount();
 
   serveDashboard(view({ scope: REPO, pullRequests: [{ ...mixed, reviewId: 'TEST-review', prId: 1, title: 'TEST-title',
     status: 'completed', verdict: null, rounds: 1, tokens: 1, lastAt: '1970-01-01T00:00:00Z' }] }));
   show('/?repo=github:TEST-WS/TEST-REPO');
   const pullRequest = await getFirstRowCellsByHeader('Pull requests in TEST-WS/TEST-REPO');
-  expect(pullRequest.Cost.querySelector('.db-money')?.firstElementChild).toHaveTextContent('$0.010');
-  expect(pullRequest.Cost.querySelector('.db-money-seat')).toHaveTextContent('$0.020');
+  expect(pullRequest.Cost.querySelector('.cost-pair')?.firstElementChild).toHaveTextContent('$0.010');
+  expect(pullRequest.Cost.querySelector('.cost-pair-seat')).toHaveTextContent('$0.020');
 });
 
 it('keeps a long author name on one line and opens the full name and the short heading on focus', async () => {

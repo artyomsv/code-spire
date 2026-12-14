@@ -1,8 +1,11 @@
+import type { PayerModels, SeatCost } from './reviewPayers';
 import { apiFetch } from './auth';
 import { workReason } from './components/work-items/workReasons';
 import type { Preparation, WorkBuild, WorkExecution } from './components/work-items/workPreparationApi';
 import type { SeverityCounts } from './severityCounts';
 import type { ReviewRestart } from './reviewRestart';
+
+export type { ModelBadge, PayerModels, SeatCost } from './reviewPayers';
 
 export type WorkWorkflowStatus = 'not_eligible' | 'awaiting_input' | 'capability_unavailable' | 'active' | 'waiting_approval' | 'stopped' | 'suspended' | 'retired' | 'completed' | 'failed';
 export interface WorkItemSummary {
@@ -249,6 +252,8 @@ export interface ReviewSummary {
   unpricedCalls: number;
   // Seat-paid calls and their API price, never part of `costMillicents`. Absent from an older server.
   seatCost?: SeatCost | null;
+  // The newest model each payer paid for; `model` is the newest of all. Absent from an older server.
+  payerModels?: PayerModels | null;
   // ISO-8601 when this review was archived, null while it is live. A third dimension beside `status`
   // and `prState`, not a value of either: an archived review still reports that it completed or
   // failed, which is the statistic the row is retained for.
@@ -360,16 +365,6 @@ export interface ChargeLineView {
   listCostMillicents?: number | null;
 }
 
-/** What a review's seat-paid calls would have cost on an API key. `unlistedSeatCalls` are missing from that sum. */
-export interface SeatCost {
-  seatCalls: number;
-  apiCalls: number;
-  listCostMillicents: number;
-  unlistedSeatCalls: number;
-  // The unpriced calls that are real spend; `unpricedCalls` counts a seat call that reported nothing too.
-  unpricedApiCalls: number;
-}
-
 export interface ReviewEvent {
   ts: string; // absolute ISO-8601 instant (UTC) — rendered in the viewer's locale
   at: string; // friendly delta from review start, e.g. "+2m 3s", "+23h 57m"
@@ -387,7 +382,7 @@ export interface ReviewEvent {
 // The detail endpoint's Java record omits the list-only ReviewSummary components named below. Omit<> makes reading one
 // off a detail payload a compile error, not a silent `undefined` (how `unpricedCalls` once shipped).
 export interface ReviewDetail
-  extends Omit<ReviewSummary, 'model' | 'llmType' | 'costMillicents' | 'carriedOverFindings' | 'openBySeverity' | 'seatCost'> {
+  extends Omit<ReviewSummary, 'model' | 'llmType' | 'costMillicents' | 'carriedOverFindings' | 'openBySeverity' | 'seatCost' | 'payerModels'> {
   // findings/blockerCount (from ReviewSummary) stay this RUN's raw counts: the findings card's "+ N more" needs them.
   // openFindings/openBlockers are the reconciled open counts (new + still open, deduped) the list row and header show.
   openFindings: number;

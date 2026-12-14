@@ -1,11 +1,13 @@
 import type { ReviewSummary } from '../api';
+import { payerWords } from '../costDisplay';
 import { outcomeOf, providerLabel } from '../render';
 import { prStateLabel, providerName, RESPONDING_LABEL } from './ReviewIcons';
 import { findingsSummary, pipelineSummary } from './ReviewRowCells';
 
 /**
  * The words a list row's marks dropped, in row order: the status, a reply in progress, the pull request's state, the
- * forge, the pipeline's state and the findings breakdown. The same words the marks give on hover.
+ * forge, the pipeline's state and the findings breakdown, in the same words the marks give on hover. A review paid both
+ * ways adds what its two prices are (`payerWords`); only their tooltips count the calls that have no price.
  */
 export function rowSummaryParts(r: ReviewSummary): string[] {
   const parts = [outcomeOf(r.status, r.findings, r.blockerCount, r.degraded).label];
@@ -16,7 +18,7 @@ export function rowSummaryParts(r: ReviewSummary): string[] {
   parts.push(`Pipeline: ${pipelineSummary(r.status, r.stage)}`);
   const findings = findingsSummary(r);
   if (findings) parts.push(findings);
-  return parts;
+  return [...parts, ...payerWords(r)];
 }
 
 interface Props {
