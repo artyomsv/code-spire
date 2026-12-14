@@ -56,6 +56,12 @@ class CreateOrderTest {
                 + client.pods().inNamespace(NAMESPACE).list().getItems().size();
     }
 
+    /** Keeps what a failed create would remove, so a test can read it. */
+    private void refuseDeleteOf(String kind, String name) {
+        server.expect().delete().withPath("/api/v1/namespaces/" + NAMESPACE + "/" + kind + "/" + name)
+                .andReturn(403, new StatusBuilder().withCode(403).withReason("Forbidden").build()).always();
+    }
+
     @Test
     void theAnchorExistsBeforeAnySecret() {
         // The crud mock answers every request itself, so the first Secret create is made to fail the way a real API
@@ -64,6 +70,7 @@ class CreateOrderTest {
         String firstSecret = UnitNames.secretNames(runId).getFirst();
         client.secrets().inNamespace(NAMESPACE).resource(new SecretBuilder()
                 .withNewMetadata().withName(firstSecret).withNamespace(NAMESPACE).endMetadata().build()).create();
+        refuseDeleteOf("secrets", firstSecret);
 
         UnitNotStartedException failed = assertThrows(UnitNotStartedException.class,
                 () -> runtime(SHORT_START).create(TestUnits.proxiedReview(runId)));
@@ -114,7 +121,7 @@ class CreateOrderTest {
     }
 
     @Test
-    void aFailedCreateDeletesEverySecretButKeepsTheAnchor() {
+    void aFailedCreateDeletesEverySecretAndTheAnchor() {
         // A Secret left behind by a unit that never started holds a credential nobody will use.
         String runId = "TEST-run-secrets-go";
 
@@ -123,8 +130,8 @@ class CreateOrderTest {
         for (String name : UnitNames.secretNames(runId)) {
             assertNull(client.secrets().inNamespace(NAMESPACE).withName(name).get(), name + " outlived the create");
         }
-        assertNotNull(client.configMaps().inNamespace(NAMESPACE).withName(UnitNames.anchor(runId)).get(),
-                "the anchor keeps the unit discoverable");
+        assertNull(client.configMaps().inNamespace(NAMESPACE).withName(UnitNames.anchor(runId)).get(),
+                "an anchor with nothing left to find is reported as a second result");
     }
 
     @Test
@@ -159,8 +166,9 @@ class CreateOrderTest {
     }
 
     @Test
-    void aProxyPodThatNeverStartsFailsWithinTheStartTimeoutAndLeavesTheUnitDiscoverable() {
+    void aProxyPodThatNeverStartsFailsWithinTheStartTimeoutAndAnUndeletedAnchorNamesTheRun() {
         String runId = "TEST-run-never-starts";
+        refuseDeleteOf("configmaps", UnitNames.anchor(runId));
         long started = System.nanoTime();
 
         UnitNotStartedException notStarted = assertThrows(UnitNotStartedException.class,

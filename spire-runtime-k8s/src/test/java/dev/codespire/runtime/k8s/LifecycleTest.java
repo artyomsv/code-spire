@@ -134,7 +134,7 @@ class LifecycleTest {
         assertInstanceOf(IllegalStateException.class, failureOf(creating));
 
         assertEquals(List.of(), units.podsOf(runId), "a pod of a failed create was left running");
-        assertNotNull(units.anchorOf(runId), "the anchor stays for destroy");
+        assertNull(units.anchorOf(runId), "a failed create leaves nothing");
     }
 
     @Test
