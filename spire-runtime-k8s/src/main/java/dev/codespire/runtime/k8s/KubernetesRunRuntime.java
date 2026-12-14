@@ -239,6 +239,12 @@ public final class KubernetesRunRuntime implements RunRuntime {
         return unitSalvage.salvage(handle.runId());
     }
 
+    /** See {@link UnitSalvage#salvageAbandoned}: never waits. */
+    @Override
+    public Finalization salvageAbandoned(RunHandle handle) {
+        return unitSalvage.salvageAbandoned(handle.runId(), () -> cancel(handle));
+    }
+
     @Override
     public void destroy(RunHandle handle) {
         attachments.closeAll(handle.runId());

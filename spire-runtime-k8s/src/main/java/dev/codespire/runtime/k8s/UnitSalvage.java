@@ -16,6 +16,8 @@ final class UnitSalvage {
 
     static final Duration POLL = Duration.ofSeconds(2);
 
+    static final String STOPPED_WITH_NO_WORKER = "the agent was still running with no worker and was stopped";
+
     private final KubernetesClient client;
 
     private final KubernetesRuntimeConfig config;
@@ -64,6 +66,30 @@ final class UnitSalvage {
                         + " to end; it is left running for inspection");
             }
         }
+    }
+
+    /**
+     * One read, for a unit whose worker is gone: {@code stop} ends an agent that still runs, with its pods, so nothing
+     * of it is left to observe. A pod that cannot be read is left as it is, since it may belong to a live worker's unit
+     * whose state nobody knows.
+     */
+    Finalization salvageAbandoned(String runId, Runnable stop) {
+        String name = UnitNames.unitPod(runId);
+        Pod pod;
+        try {
+            pod = client.pods().inNamespace(config.namespace()).withName(name).get();
+        } catch (KubernetesClientException unreadable) {
+            return Finalization.faulted("the unit pod " + name + " could not be read: "
+                    + ApiServerFault.describe(unreadable));
+        }
+        if (pod == null) {
+            return gone(runId, null);
+        }
+        if (UnitOutcome.hasEnded(pod)) {
+            return UnitOutcome.of(pod, proxyPodOf(runId));
+        }
+        stop.run();
+        return Finalization.vanished(STOPPED_WITH_NO_WORKER);
     }
 
     /** An evicted pod is deleted soon after, so what the last read said is the only word on why. */

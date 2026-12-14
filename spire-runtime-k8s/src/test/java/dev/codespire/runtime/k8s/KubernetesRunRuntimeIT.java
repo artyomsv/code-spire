@@ -130,6 +130,22 @@ class KubernetesRunRuntimeIT extends RunRuntimeContract {
         }
     }
 
+    /** M5-AC-12: the sweep that finds a running unit with no worker also ends it. */
+    @Test
+    void anAbandonedRunningUnitIsGoneWithinThirtySeconds() {
+        RunHandle handle = runtime.create(quietUnit(ClusterUnits.runId()));
+        long started = System.nanoTime();
+
+        Finalization finalization = runtime.salvageAbandoned(handle);
+        runtime.destroy(handle);
+
+        Duration took = Duration.ofNanos(System.nanoTime() - started);
+        assertEquals(Finalization.vanished(UnitSalvage.STOPPED_WITH_NO_WORKER), finalization);
+        assertTrue(took.compareTo(Duration.ofSeconds(30)) < 0, "it took " + took);
+        assertEquals(0, podsLeft(handle.runId()));
+        assertNull(client().configMaps().inNamespace(namespace).withName(UnitNames.anchor(handle.runId())).get());
+    }
+
     @Test
     void theFetchSecretIsGoneOnceTheAgentRuns() {
         String runId = ClusterUnits.runId();
