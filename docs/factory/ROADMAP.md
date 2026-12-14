@@ -513,7 +513,8 @@ docs/superpowers/specs/2026-11-28-m5-kubernetes-review-runtime-design.md. Decisi
    unproven.
 2. **Hardening, then `spired.dev`.** The startup self-check with canary pods, the node canary, the model and egress
    records, the ResourceQuota, the first deploy.
-3. **Lifecycle under load.** Supersede, the deadline, image failure, the watchdog after a restart, concurrency.
+3. **Lifecycle under load.** Supersede, the deadline, image failure, the watchdog after a restart, concurrency. Written on
+   PR artyomsv/code-spire#546 and tested in CI; not live-proven.
 4. **The whole lane.** `RECONCILE`, `FOLLOWUP`, fork pull requests, Claude Code, a second cluster.
 5. **A Kubernetes sign-in runtime,** so a Codex seat pays for a review.
 

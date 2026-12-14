@@ -289,6 +289,25 @@ model proxy's log and the seal's arguments read during a run. Then the same inst
 
 ---
 
+## Harness reviews on Kubernetes, slice 3: lifecycle (M5, ADR-052 amended 2026-12-14, PR artyomsv/code-spire#546)
+
+**The claim.** A missing image fails a run within about two minutes; a disrupted pod is `SANDBOX_LOST`; a failed start
+leaves no object and has one result; the watchdog ends an abandoned agent in the sweep that finds it; a run worker that
+stops ends its open reviews and reports them. **Proven by tests only. Nothing here has run live.**
+
+**What no test establishes.**
+- **That the broker takes a result during shutdown.** The tests call the observer with a fake reporter. If the messaging
+  channel closes first, the report fails, the lease ages, and the watchdog reports the run later.
+- **A real eviction, drain or preemption, and a lost node.** The tests write the pod states by hand.
+- **That 60 s is enough** for many reviews at once with a slow broker.
+- **A worker that is killed, not stopped.** It says nothing; the stale lease and the watchdog are the only path.
+- **The Docker arm still waits** for an abandoned agent's wall clock in the watchdog's one sweep thread.
+
+**What would settle it.** On a cluster with the worker deployed by the chart: roll the worker during a review, remove the
+unit pod through the eviction API, name an image that does not exist, and kill the worker with no grace.
+
+---
+
 ## Seat sign-in on Kubernetes, slice 5 (M5, ADR-052 amended 2026-12-01, PR #467, PR #468)
 
 **The claim.** An operator signs a Codex seat in from the dashboard on a Kubernetes run worker: one pod runs the vendor's

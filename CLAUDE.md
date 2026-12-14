@@ -322,6 +322,13 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   (V123), ends a silent sign-in `worker_lost` after 90 s and a stopped worker's `worker_stopped`, names an owned start failure, and
   shows the steps on screen. Upgrade: roll the orchestrator before the run worker; a run worker deploy ends an open sign-in.
 
+- **M5 slice 3: lifecycle under load** (PR artyomsv/code-spire#546, ADR-052 amended 2026-12-14; tested in CI, not live-proven). An image
+  problem fails a Kubernetes run after 120 s (`ImagePullWait`); a disrupted pod is `SANDBOX_LOST` unless the agent had handed off
+  (`PodDisruption`); a failed start deletes the whole unit, keeps the anchor only when a delete was refused, and takes the watchdog's
+  `reap` claim once its result is published; `RunRuntime.salvageAbandoned` stops an abandoned agent at once (Docker still waits); a
+  stopping worker cancels its open review runs and reports them `worker_stopped` (`ReviewRunShutdown`), one answer per run through
+  `RunRegistry`. Builds are left alone. Upgrade: roll the run worker with the chart (docs/UNVERIFIED.md, "slice 3: lifecycle").
+
 - **Server pages** (V125; built, not live-proven). Reviews, Runs and Work items read pages of 50 from the server
   (`PageParams`, `ListPage`); reviews filter, search and count by chip on the server (`ReviewChip`), for one repository or all (`?repo=`). Filter, search
   and page live in the URL (`useListParams`, `Pager`). The reviews and runs sockets send no snapshot; every frame

@@ -3638,3 +3638,10 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   shows `—` in them until it reloads. Upgrading: V140 adds three nullable columns. Live-proven
   on 2026-12-14 on spire-test #121: the badge moved from 1/5 to 4/5 with no reload, a red run showed "2", and the
   repository menu narrowed the list and its chip counts (docs/UNVERIFIED.md, "Check numbers and the repository filter").
+- **M5 slice 3: lifecycle under load** (2026-12-14, PR artyomsv/code-spire#546, ADR-052 amended; tested in CI, not
+  live-proven). A missing image fails a Kubernetes run after about two minutes instead of the whole start timeout. An
+  evicted pod is `SANDBOX_LOST`, not the agent's exit, so automatic restart runs the review again. A failed start leaves
+  nothing and has one result; before, the watchdog could add a second one that may be charged. The watchdog ends an
+  abandoned agent at once instead of waiting for its deadline. A run worker that stops ends its open reviews and reports
+  them `worker_stopped`. Upgrading: roll the run worker with the new chart (the pod now gets 60 s to stop); the
+  orchestrator does not change and no migration is added.

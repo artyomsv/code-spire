@@ -676,6 +676,13 @@ object exists: `kubernetes_reviews_only`, `kubernetes_requires_credential_proxy`
 `latest` or an empty tag, unless a digest pins it). The run namespace is never
 the worker's own. There is no per-unit pid limit; the Docker arm's 512 has no equal here.
 
+**How a unit ends when something breaks (slice 3).** An image problem fails the start after 120 s, or after the start
+timeout when that is shorter, as `IMAGE_UNAVAILABLE`. A failed start deletes the whole unit; the anchor stays only when a
+delete was refused. A pod with the `DisruptionTarget` condition, or a pod reason other than its deadline, is
+`SANDBOX_LOST`, unless the agent had handed off. The watchdog reads an abandoned unit once and stops an agent that still
+runs (`salvageAbandoned`). A run worker that stops cancels its open review units and reports each one `WORKER_FAILED`
+(`worker_stopped`); the next worker's watchdog removes what is left and reports nothing.
+
 The unit is live-proven on a local kind cluster only, with the run worker on the host (2026-11-29,
 docs/factory/M5-SLICE1-ACCEPTANCE.md); slice 2's node canary was measured by a probe pod on the homelab and on DOKS
 (2026-11-30), but the self-check and the chart's deployment have run only in CI. The homelab, DOKS, `spired.dev`
