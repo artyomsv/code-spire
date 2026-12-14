@@ -265,7 +265,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   a new head waits as `waiting_for_checks`; a `check_suite` or `status` webhook wakes it and a 5-minute sweep is the
   fallback. Green starts it, no checks start it after a 60 s grace read, red skips it (`skipped`, no review, no charge,
   with Verdict labels on `review: ci-failed`; a new commit or a Re-run reviews it again), and checks pending after 60 minutes start a review that never
-  approves. A failed check read raises `REVIEW_CHECKS_UNREADABLE`. When GitHub marks checks required for the pull request, only those count, and `check_run` wakes the wait too (2026-12-13, built, not live-proven). Each run's header is written once per round
+  approves. A failed check read raises `REVIEW_CHECKS_UNREADABLE`. When GitHub marks checks required for the pull request, only those count, and `check_run` wakes the wait too (2026-12-13, live-proven 2026-12-14 on `spire-test` #120). Each run's header is written once per round
   (`review_status.run_round`). The `review: ci-failed` label (branch `feat/ci-failed-label`, built, not live-proven) is
   written only while the head is the skipped commit, once per run. Roll the orchestrator before the gateway (docs/HISTORY.md); interleavings are proven against fakes and two-connection
   database tests only (docs/UNVERIFIED.md).

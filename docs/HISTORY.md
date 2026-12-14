@@ -3625,4 +3625,4 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   skipped head is revived when its required checks pass. Upgrading: no migration and no new permission; add **Check
   runs** to each GitHub Reviewer webhook (without it a required job beside a slower one wakes the wait only at the
   5-minute sweep). A required check that has reported nothing (a workflow a path filter skipped) is not waited for, as
-  before.
+  before. Live-proven on 2026-12-14 on spire-test #120 (docs/UNVERIFIED.md has the three cases and what is left).
