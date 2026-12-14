@@ -132,7 +132,8 @@ live-proven. A review that cannot run ends early, once, and with its real cause.
   so the time runs from the first of them. An invalid image name fails at once. A pull that succeeds late is no failure.
 - **A disrupted pod is a lost sandbox.** An eviction, a drain or a preemption used to read as the agent's own exit. It is
   now `SANDBOX_LOST`, which automatic restart runs again. An agent that had already handed off keeps its result, and the
-  pod's own deadline stays `AGENT_TIMEOUT`.
+  pod's own deadline stays `AGENT_TIMEOUT`. A pod evicted for filling its own volume is no disruption: a new pod would
+  fill it again, so the agent's exit stays the outcome and the detail names the volume.
 - **A failed start leaves nothing.** The arm deletes the whole unit. When a delete is refused the anchor stays, so the
   watchdog can find the rest. The run's own failure is the one thrown.
 - **A failed start is one result.** Once the failure is published, the worker takes the run's one reclamation claim.

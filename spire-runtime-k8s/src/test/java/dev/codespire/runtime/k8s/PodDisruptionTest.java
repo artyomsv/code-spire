@@ -56,8 +56,10 @@ class PodDisruptionTest {
                 .withMessage("Usage of EmptyDir volume \"TEST-workspace\" exceeds the limit \"1Gi\". ")
                 .withContainerStatuses(MockUnits.ended(UnitPod.AGENT, 137)));
 
-        assertEquals(Finalization.salvaged(137, "agent exited 137" + UnitOutcome.VOLUME_FULL_NOTE),
-                UnitOutcome.of(evicted, null));
+        Finalization finalization = UnitOutcome.of(evicted, null);
+
+        assertEquals(Finalization.salvaged(137, "agent exited 137" + UnitOutcome.VOLUME_FULL_NOTE), finalization);
+        assertEquals(UnitOutcome.VOLUME_FULL_NOTE, finalization.beyondTheExit(), "the run's failure detail leaves it out");
     }
 
     @Test

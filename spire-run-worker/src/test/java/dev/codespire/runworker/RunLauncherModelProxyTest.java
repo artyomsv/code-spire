@@ -154,6 +154,14 @@ class RunLauncherModelProxyTest {
         assertEquals(1, runtime.reads);
     }
 
+    /** "exit 137" alone sends an operator to the agent, when its volume was full. */
+    @Test
+    void whatTheRuntimeSawBesideTheExitIsInTheDetail() {
+        runtime.finalization = Finalization.salvaged(137, "agent exited 137; TEST-volume-full");
+
+        assertEquals("exit 137; TEST-volume-full", failed().detail());
+    }
+
     /**
      * A 401 on a route the harness did not name (a seat's account check) is not a refused credential: marking the pool
      * member on it would retire a healthy credential. The run keeps the adapter's own cause and detail.

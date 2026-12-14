@@ -23,6 +23,9 @@ public record Finalization(int exitCode, Outcome outcome, String detail) {
     /** The exit code of a run whose outcome was never observed. Never a real process status. */
     public static final int NOT_OBSERVED = -1;
 
+    /** An arm starts each thing it adds to "agent exited N" with this, so {@link #beyondTheExit} can find it. */
+    public static final String NOTE = "; ";
+
     public enum Outcome {
         /** The agent exited and the runtime read its status. */
         SALVAGED,
@@ -58,6 +61,15 @@ public record Finalization(int exitCode, Outcome outcome, String detail) {
             throw new IllegalArgumentException(
                     "a salvaged run observed an exit code, so it cannot report NOT_OBSERVED");
         }
+    }
+
+    /**
+     * What the runtime knows about a salvaged agent's end and its exit code cannot say, such as a full volume. Empty for
+     * most runs. The harness words a failed agent's detail from the code alone, so the worker puts this beside it.
+     */
+    public String beyondTheExit() {
+        int note = salvaged() ? detail.indexOf(NOTE) : -1;
+        return note < 0 ? "" : detail.substring(note);
     }
 
     /** Whether an exit status was observed. False for both an overrun and a fault. */
