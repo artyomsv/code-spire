@@ -253,6 +253,7 @@ class GitHubPagedDiffTest {
         server.verify(0, getRequestedFor(urlPathEqualTo(FILES)));
     }
 
+    /** The ceiling itself is read: only a count above it is refused before any page. */
     @Test
     void exactlyTheFilesGitHubServesAreRead() {
         refuseTheOneCallDiff();
@@ -260,6 +261,42 @@ class GitHubPagedDiffTest {
         page(1, modifiedFiles(0, 1));
 
         assertEquals(1, diffSource.fetchDiff(REPO, 42, "TEST-head").files().size());
+    }
+
+    /**
+     * A push between two pages shifts the later ones: one file comes twice and one never comes. The count read is
+     * then right and the set is not, so only distinct paths against the pull request's own count can tell.
+     */
+    @Test
+    void aFileReadTwiceInPlaceOfAnotherTruncates() {
+        refuseTheOneCallDiff();
+        pullRequestChanges(3);
+        ArrayNode files = modifiedFiles(0, 2);
+        files.add(file("src/File1.java", "modified", 2, PATCH));
+        page(1, files);
+
+        Diff diff = diffSource.fetchDiff(REPO, 42, "TEST-head");
+
+        assertEquals(3, diff.files().size());
+        assertTrue(diff.truncated());
+    }
+
+    @Test
+    void fewerFilesThanThePullRequestCountsTruncates() {
+        refuseTheOneCallDiff();
+        pullRequestChanges(3);
+        page(1, modifiedFiles(0, 2));
+
+        assertTrue(diffSource.fetchDiff(REPO, 42, "TEST-head").truncated());
+    }
+
+    @Test
+    void moreFilesThanThePullRequestCountsTruncates() {
+        refuseTheOneCallDiff();
+        pullRequestChanges(2);
+        page(1, modifiedFiles(0, 3));
+
+        assertTrue(diffSource.fetchDiff(REPO, 42, "TEST-head").truncated());
     }
 
     private static void refuseTheOneCallDiff() {

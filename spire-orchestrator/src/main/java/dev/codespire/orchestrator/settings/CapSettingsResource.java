@@ -17,7 +17,8 @@ import java.util.OptionalLong;
 
 /**
  * Read and set the fleet spend limits (spire-ui Settings -> General, Limits section) backed by
- * {@link CapPolicy}. Every field is optional: {@code null} means unlimited (the four caps) or "use
+ * {@link CapPolicy}. Every field is optional: {@code null} means unlimited (three caps), the
+ * default of {@value CapPolicy#DEFAULT_MAX_CHANGED_FILES} files ({@code maxChangedFiles}) or "use
  * the default window" (the window), and a {@code null} on write clears a previously stored limit back
  * to that state -- never {@code 0}, which is precisely how ADR-023's "unknown became zero" bug
  * entered and here would turn "no cap" into "cap of zero", refusing every review.
@@ -48,7 +49,8 @@ public class CapSettingsResource {
     public CapSettingsView set(CapSettingsView body) {
         if (body == null) {
             throw badRequest("maxChangedFiles, maxDiffBytes, spendCapMillicents, callCap and "
-                    + "windowMinutes are required (send null for any that should be unlimited)");
+                    + "windowMinutes are required (send null for a default: " + CapPolicy.DEFAULT_MAX_CHANGED_FILES
+                    + " files for maxChangedFiles, unlimited for the other caps)");
         }
         requirePositiveOrNull(body.maxChangedFiles(), "maxChangedFiles");
         requireFilesAForgeServes(body.maxChangedFiles());
@@ -83,7 +85,7 @@ public class CapSettingsResource {
 
     private static void requirePositiveOrNull(Number value, String field) {
         if (value != null && value.longValue() <= 0) {
-            throw badRequest(field + " must be positive, or omitted/null for unlimited");
+            throw badRequest(field + " must be positive, or omitted/null for " + nullMeaning(field));
         }
     }
 
@@ -102,9 +104,21 @@ public class CapSettingsResource {
         }
     }
 
-    /** A limit above the ceiling would promise a review the paged GitHub read cannot give. */
-    private static void requireFilesAForgeServes(Integer maxChangedFiles) {
-        if (maxChangedFiles != null && maxChangedFiles > CapPolicy.MAX_CHANGED_FILES_CEILING) {
+    /** What a null clears the field back to: the file limit has a default, the other caps have none. */
+    private static String nullMeaning(String field) {
+        return "maxChangedFiles".equals(field)
+                ? "the default of " + CapPolicy.DEFAULT_MAX_CHANGED_FILES + " files" : "unlimited";
+    }
+
+    /**
+     * A limit above the ceiling would promise a review the paged GitHub read cannot give. The limit already
+     * stored is let through unchanged: one saved above the ceiling before the ceiling existed must not block a
+     * Save that changes another cap (review of artyomsv/code-spire#548).
+     */
+    private void requireFilesAForgeServes(Integer maxChangedFiles) {
+        boolean isUnchanged = maxChangedFiles != null && policy.storedMaxChangedFiles().isPresent()
+                && policy.storedMaxChangedFiles().getAsInt() == maxChangedFiles;
+        if (!isUnchanged && maxChangedFiles != null && maxChangedFiles > CapPolicy.MAX_CHANGED_FILES_CEILING) {
             throw badRequest("maxChangedFiles must be at most " + CapPolicy.MAX_CHANGED_FILES_CEILING
                     + ", the most files a forge serves for one pull request, or omitted/null for the default of "
                     + CapPolicy.DEFAULT_MAX_CHANGED_FILES);

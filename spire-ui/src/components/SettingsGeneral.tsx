@@ -97,7 +97,7 @@ export default function SettingsGeneral() {
   async function save() {
     if (!form || !loaded || busy) return;
     setSaved(false);
-    const fieldError = validateGeneral(form);
+    const fieldError = validateGeneral(form, loaded);
     if (fieldError) {
       setError(fieldError);
       return;

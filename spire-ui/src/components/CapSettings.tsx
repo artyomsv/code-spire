@@ -38,7 +38,7 @@ export function initialCapFields(current: CapSettingsShape): CapFieldValues {
  * mean "refuse every review", the opposite of what a blank field means. Same rule for a negative or
  * fractional value — none of these five limits has a fractional unit.
  */
-export function validateCapFields(v: CapFieldValues): string | null {
+export function validateCapFields(v: CapFieldValues, loaded?: CapFieldValues): string | null {
   for (const key of Object.keys(v) as (keyof CapFieldValues)[]) {
     const raw = v[key].trim();
     if (raw === '') continue;
@@ -47,7 +47,10 @@ export function validateCapFields(v: CapFieldValues): string | null {
       return `${FIELD_LABEL[key]} must be a positive whole number, or left blank for ${blankMeaning(key)}.`;
     }
   }
-  if (Number(v.maxChangedFiles.trim()) > MAX_CHANGED_FILES_CEILING) {
+  // A limit stored above the ceiling before the ceiling existed stays as loaded: it must not block a Save
+  // that changes another setting. Only a value the operator typed is held to the ceiling.
+  const isAsLoaded = loaded !== undefined && v.maxChangedFiles.trim() === loaded.maxChangedFiles.trim();
+  if (!isAsLoaded && Number(v.maxChangedFiles.trim()) > MAX_CHANGED_FILES_CEILING) {
     return `${FIELD_LABEL.maxChangedFiles} must be at most 3,000, the most files GitHub serves for one pull request.`;
   }
   return null;

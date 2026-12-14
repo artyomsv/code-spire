@@ -138,6 +138,28 @@ describe('SettingsGeneral — Limits', () => {
     await waitFor(() => expect(putCaps).toHaveBeenCalledWith(expect.objectContaining({ maxChangedFiles: 3000 })));
   });
 
+  it('saves another limit beside a file limit stored above 3,000, and rejects raising it', async () => {
+    vi.spyOn(api, 'getCapSettings').mockResolvedValue({
+      maxChangedFiles: 5000, maxDiffBytes: null, spendCapMillicents: null, callCap: null, windowMinutes: 1440,
+    });
+    const putCaps = vi.spyOn(api, 'setCapSettings').mockResolvedValue({
+      maxChangedFiles: 5000, maxDiffBytes: null, spendCapMillicents: null, callCap: 7, windowMinutes: 1440,
+    });
+    render(<SettingsGeneral />, { wrapper: queryWrapper() });
+    await screen.findByText('Limits');
+
+    fireEvent.change(fieldInput('Max changed files'), { target: { value: '5001' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText(/max changed files must be at most 3,000/i);
+    expect(putCaps).not.toHaveBeenCalled();
+
+    fireEvent.change(fieldInput('Max changed files'), { target: { value: '5000' } });
+    fireEvent.change(fieldInput('Call cap'), { target: { value: '7' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(putCaps).toHaveBeenCalledWith(expect.objectContaining({ maxChangedFiles: 5000, callCap: 7 })));
+  });
+
   it('names the default, not "unlimited", when the file limit is 0', async () => {
     vi.spyOn(api, 'getCapSettings').mockResolvedValue({
       maxChangedFiles: null, maxDiffBytes: null, spendCapMillicents: null, callCap: null, windowMinutes: 1440,

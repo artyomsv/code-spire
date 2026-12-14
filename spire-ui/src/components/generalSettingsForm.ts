@@ -45,9 +45,9 @@ export interface GeneralForm {
  * The first field error, or null. Checked before anything is sent: a typed 0 is rejected outright, not just skipped,
  * and rejecting it means the OTHER groups are not saved either on the same click — one Save for the whole page.
  */
-export function validateGeneral(form: GeneralForm): string | null {
+export function validateGeneral(form: GeneralForm, loaded?: GeneralForm): string | null {
   return validateDiffLimit(form.diffLimit) ?? validateMaxAgents(form.maxAgents) ?? validateRoundLimit(form.roundLimit)
-    ?? validateRestart(form.restart) ?? validateCapFields(form.caps);
+    ?? validateRestart(form.restart) ?? validateCapFields(form.caps, loaded?.caps);
 }
 
 /** The form fields for a stored limit: its text, and whether the stored row is invalid. */

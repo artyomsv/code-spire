@@ -287,6 +287,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   pull request diff above 300 files or 20,000 lines (HTTP 406). `GitHubDiffSource.fetchDiff` then reads the file list
   in pages of 100 (`GitHubPullRequestFiles`, at most 3,000 files; more is the terminal "too large" failure). A file
   with changed lines and no patch is `tooLarge` and makes the diff `truncated`; a pure rename or a binary file is not.
+  Distinct paths read that differ from the pull request's `changed_files` (a push between pages) truncate it too.
   A refused compare still throws and the re-review works from the whole diff. "Max changed files"
   (`caps.max-changed-files`) now defaults to 500 on every forge and takes at most 3,000; the other caps stay
   unlimited when unset (docs/UNVERIFIED.md, "Big GitHub diffs"; Upgrading in docs/HISTORY.md).

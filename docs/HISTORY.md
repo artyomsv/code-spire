@@ -3662,5 +3662,7 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   shows a blank field for the default. **Upgrading: no migration. A deployment that left "Max changed files" blank
   refused nothing by file count; it now refuses a pull request over 500 files, on GitHub, GitLab and Bitbucket alike.
   Set the field (Settings → General) before the upgrade to keep reviewing larger ones.** A limit above 3,000 stored
-  earlier is kept as stored. **Not live-proven** (docs/UNVERIFIED.md, "Big GitHub diffs").
-||||||| 51b6f388
+  earlier is kept as stored, and a Save that leaves it unchanged is accepted; only a new value is held to 3,000.
+  The pages are separate calls, so a push between two of them can repeat one file and lose another: the distinct
+  paths read are counted against the pull request's `changed_files`, and a difference makes the diff `truncated`.
+  **Not live-proven** (docs/UNVERIFIED.md, "Big GitHub diffs").
