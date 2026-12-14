@@ -2028,7 +2028,8 @@ admission that would schedule it.
 
 > **Withdrawn 2026-12-14.** The link had one reader, the My activity page, and that page and Analytics were removed:
 > the dashboard answers the questions people ask. The sign-in, its OAuth applications, the People tab and the
-> `OperatorOAuth` port went with it. The tables stay, unused (docs/DATA-MODEL.md). If a later feature needs to know
+> `OperatorOAuth` port went with it. The tables stay, unused, and V141 deletes the OAuth client
+> secrets (docs/DATA-MODEL.md). If a later feature needs to know
 > which SCM account an operator owns, the reasoning below still holds: prove it, never infer it from a username.
 
 **Context.** ADR-027 shipped per-author analytics with `operator_identity` (V37) as an

@@ -286,10 +286,15 @@ thread. This is a threat class distinct from the OWASP-web items above.
   turns rung 2 off entirely (code context degrades to rung 1, which stores nothing), and
   `spire.symbol-index.retention-days` bounds how long a row survives without being re-observed.
 
-- **`operator_identity` and `scm_oauth_app` are unused since 2026-12-14, and their rows remain.** The first maps named
-  people to SCM accounts, the second holds Tink-encrypted OAuth client secrets. Their only reader, the per-author
-  analytics, was removed (ADR-028), and no endpoint serves either table. An operator who wants the data gone deletes
-  the rows and removes the OAuth application on the platform. `email` is still never logged or persisted (NFR-9).
+- **`operator_identity` is unused since 2026-12-14, and its rows remain.** It maps named people to SCM accounts and holds
+  no credential. Its readers were the per-author analytics (`/api/analytics`), the People tab
+  (`/api/operator-identities`) and the operator SCM sign-in, all removed (ADR-028). An operator who wants the links
+  gone deletes the rows.
+- **The sign-in's OAuth client secrets are deleted on upgrade (V141).** `scm_oauth_app` held them, Tink-encrypted, and
+  only the sign-in read them (`/api/scm-oauth-apps`, `/api/operator-connect`). Nothing can read or remove them now, so
+  the migration empties the table. Two things are left to the operator: a database backup from before the upgrade still
+  holds the secrets, and the OAuth application itself must be removed on the forge.
+- `email` is still never logged or persisted (NFR-9).
 
 ## Cost / abuse controls
 

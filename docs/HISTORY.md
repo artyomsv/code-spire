@@ -3690,5 +3690,6 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   `/api/operator-identities`, `/api/operator-connect`, `/api/scm-oauth-apps` and the `OperatorOAuth` port (ADR-028
   withdrawn, ADR-027 amended). The finding projection and learned memory are unchanged. Not on any page now: the
   median rounds to fix and the by-category table. Old addresses redirect to the dashboard or to Accounts.
-  Upgrading: no migration, and no data is deleted. `operator_identity`, `scm_oauth_app` (encrypted client secrets) and
-  `oauth_connect_state` stay, unused; remove an OAuth application you registered on the platform yourself.
+  **Upgrading: V141 deletes the rows of `scm_oauth_app` (encrypted client secrets) and `oauth_connect_state`; there is no
+  way back without a backup.** Nothing could read or remove a secret after the upgrade. `operator_identity` keeps its
+  rows, unused. Remove an OAuth application you registered on the platform yourself.

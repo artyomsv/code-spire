@@ -472,9 +472,10 @@ delete-then-insert per `(review_id, round)` instead.
 integration events (short retention, ADR-014) and in one overwritten `review_status` column, so
 there was no history to recover — the same honest shape as the symbol index.
 
-**Unused since 2026-12-14:** nothing reads or writes `operator_identity`, `scm_oauth_app` (V40, holds Tink-encrypted client
-secrets) or `oauth_connect_state` (V40) since the My activity page and the operator sign-in were removed (ADR-028). The
-tables and their rows are kept; dropping them is safe.
+**Unused since 2026-12-14:** nothing reads or writes `operator_identity`, `scm_oauth_app` (V40) or
+`oauth_connect_state` (V40) since the My activity page and the operator sign-in were removed (ADR-028). **V141** deletes
+every row of the two OAuth tables, because the first held client secrets; `operator_identity` keeps its rows. All three
+tables stay; dropping them is safe.
 
 `operator_identity` (which SCM account an operator is, P4 / FR-11, **V37**): `oidc_subject` TEXT,
 `provider_type` TEXT, `author_id` TEXT, `created_at` — PK `(oidc_subject, provider_type)`. Keyed
