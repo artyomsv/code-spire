@@ -149,7 +149,7 @@ final class GitHubRollupChecks {
             else runs.add(run(node));
         }
         // Asked of every check, not only the required ones: the required one may be the sum of cancelled optional jobs.
-        Map<Long, SupersededCancellations.WorkflowRun> workflows = SupersededCancellations.anyCancelled(runs)
+        Map<Long, SupersededCancellations.WorkflowRun> workflows = nodes.stream().anyMatch(GitHubRollupChecks::cancelled)
                 ? GitHubHeadChecks.workflowsOf(client, target.repo(), target.head()) : Map.of();
         return GitHubCheckReduction.reduce(statuses, SupersededCancellations.drop(runs, workflows));
     }
