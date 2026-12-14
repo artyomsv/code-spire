@@ -67,7 +67,8 @@ final class RunOutcomes {
             // Its usage rides along regardless: an agent that ran and then failed spent exactly
             // as much as one that ran and succeeded, and this failure is the only record of it
             // the orchestrator will ever see.
-            return agentFailure(launch, new Blame(terminal.cause().orElseThrow().name(), terminal.detail()), observed)
+            return agentFailure(launch, new Blame(terminal.cause().orElseThrow().name(),
+                    terminal.detail() + finalization.beyondTheExit()), observed)
                     .withUsage(usageOf(launch.adapter(), summary));
         }
         return new RunResult.RunFinished(launch.command().runId(), outcome.pushedRef().orElse(null),

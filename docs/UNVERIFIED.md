@@ -89,11 +89,11 @@ Seat limit detection is proven against fakes only. No real vendor answer was rea
   the test wrote. **Evidence:** a real 429 on a seat, with the `spire-limit` line, the run's cause
   `CREDENTIAL_RATE_LIMITED` and the seat's `rate_limited_until` read from the database.
 - **The claim:** the header names `x-codex-primary-used-percent`, `-window-minutes`, `-reset-after-seconds`,
-  `-reset-at`, the `secondary` set and `x-codex-credits-*` are what the vendor sends. **Why nothing catches it:** they
-  are recalled from the codex-cli source and were not measured. **Evidence:** the `spire-limit` pairs of one real
-  review on a seat (spec section 8, step 1).
+  `-reset-at`, the `secondary` set and `x-codex-credits-*` are what the vendor sends. **Measured 2026-12-14** on one
+  seat review (artyomsv/spire-test#122): every 200 of the model call carried them, the `secondary` set at 0. A 429 was
+  not seen, so its headers are still an assumption.
 - **Unknown:** whether a seat limit is a 429 at all; whether it carries `retry-after`; whether Codex then exits with a
-  failure (the rule needs the agent to fail); whether a 200 carries `x-codex-*` (the usage bars need it); whether the
+  failure (the rule needs the agent to fail); whether the
   reset time is only in the body, which the proxy does not read.
 - **The claim:** a seat 429 followed by exit 0 and no answer is treated as rate-limited (the read-only result fails
   `CREDENTIAL_RATE_LIMITED`, a 401 first as `CREDENTIAL_REJECTED`, instead of `ARTIFACT_MISSING`). Proven against
@@ -303,6 +303,33 @@ mutation-checked in CI; the failing tests are in the PR description. The kind CI
 
 **What would settle it.** On `spired.dev`: a key the vendor refuses, reading `CREDENTIAL_REJECTED` and the mark; the
 model proxy's log and the seal's arguments read during a run. Then the same install on DOKS.
+
+---
+
+## Harness reviews on Kubernetes, slice 3: lifecycle (M5, ADR-052 amended 2026-12-14, PR artyomsv/code-spire#546)
+
+**The claim.** A missing image fails a run within about two minutes; a disrupted pod is `SANDBOX_LOST`; a failed start
+leaves no object and has one result; the watchdog ends an abandoned agent in the sweep that finds it; a run worker that
+stops ends its open reviews and reports them. **Live-proven 2026-12-14** on a local kind cluster with the worker from the
+chart, for first reviews on a seat (docs/factory/M5-SLICE3-ACCEPTANCE.md): a clean stop, a hard kill, an eviction through the
+API, a missing image, a push during a review and three reviews at once.
+
+**What is still open.**
+- **The broker during shutdown.** It took one result one second after the stop. If the messaging channel closes first,
+  the report fails, the unit and its lease stay, and the watchdog reports the run later.
+- **A review still being created when the worker stops, with the broker away, is lost.** Its unit is removed and its report
+  is not taken, so nothing names the run. The same holds for any result the broker refuses.
+- **Docker gives a container 10 s to stop.** The Compose files set no `stop_grace_period`, so a stop there may end before
+  the report; the watchdog then reports the run.
+- **A second run worker.** A worker that cannot write its heartbeat for 600 s would have its running reviews stopped by the
+  other one's sweep.
+- **A drain, a preemption, a lost node and a unit that fills its own volume.** The tests write the pod states by hand.
+- **An abandoned agent that still runs at the sweep.** Live, the agent had finished before the lease went stale.
+- **That 60 s is enough** for many reviews at once with a slow broker. One open review took 22 s.
+- **The Docker arm still waits** for an abandoned agent's wall clock in the watchdog's one sweep thread.
+
+**What would settle it.** Stop a worker with two open reviews while the broker is away; drain a node under a review; run
+the same checks on DOKS.
 
 ---
 

@@ -38,6 +38,11 @@ final class RunExecution {
     /** @param launch starts the run's unit for this lane, reporting the unit to the observer it is given */
     CompletionStage<Void> execute(Message<RunCommand> message, RunCommand.ExecuteRun execute,
                                   Function<RunObserver, RunResult> launch) {
+        if (lane.registry().isStopping()) {
+            // Neither claimed nor acked, so the broker gives the record to the next worker.
+            LOG.info("the worker is stopping; this run is left for the next one");
+            return DONE;
+        }
         if (!lane.claims().claim(execute.runId(), RunDispatcher.EXECUTE_SLOT)) {
             // A redelivery. Not an error, and NOT a reason to re-run the agent: the first delivery
             // either finished or is finishing, and a second unit would spend money twice.
@@ -108,15 +113,51 @@ final class RunExecution {
         RunResult result = launched(execute, launch, keeper);
         // Read BEFORE the registry forgets the run, and applied before the result is published: a cancellation not
         // reflected here is a run an operator stopped being reported as one that broke.
+        boolean answeredHere = lane.registry().answer(execute.runId());
         try {
-            results.emit(asCancellationIfCancelled(execute, result));
+            if (answeredHere) {
+                publish(execute, result, keeper);
+            } else {
+                LOG.info("the stopping worker answered for this run already; its own result is dropped");
+            }
         } finally {
             // In a finally because a leaked registry entry never expires, and isExecuting() is the watchdog's one
             // absolute exemption, so a throw between the emit and the forget would make a credential-bearing sandbox
             // permanently unreclaimable by the mechanism that exists to reclaim it.
             lane.registry().forget(execute.runId());
             // A preserved unit may still log; the watchdog forgets it when it reaps the unit.
-            if (keeper.settle()) LiveSecrets.forget(execute.runId());
+            if (settles(answeredHere, keeper) && keeper.settle()) LiveSecrets.forget(execute.runId());
+        }
+    }
+
+    /**
+     * The stop that answered owns the lease of a unit that exists: it preserves it once its report is out, and otherwise
+     * leaves it to age, so the watchdog reports the run. A lease touched here would end that run in silence.
+     */
+    private static boolean settles(boolean answeredHere, RunLeaseKeeper keeper) {
+        return answeredHere || !keeper.unitExisted();
+    }
+
+    /** Says the run's result. Only for the run's one answer: see {@link RunRegistry#answer}. */
+    private void publish(RunCommand.ExecuteRun execute, RunResult result, RunLeaseKeeper keeper) {
+        boolean published = results.emit(asCancellationIfCancelled(execute, result));
+        if (published && !keeper.unitExisted()) {
+            closeReport(execute.runId());
+        }
+    }
+
+    /**
+     * A start that failed has no lease, so anything of its unit that could not be deleted is an orphan to the watchdog,
+     * which reports an orphan as SANDBOX_LOST: a second result, and a charge, for a run that never ran. Its result is
+     * out, so its one reclamation report is taken here. Not before the publish: an unpublished failure is the
+     * watchdog's to report. An unwritable claim costs only that second report.
+     */
+    private void closeReport(String runId) {
+        try {
+            lane.claims().claim(runId, OrphanWatchdog.REAP_SLOT);
+        } catch (RuntimeException e) {
+            LOG.warnf(e, "run %s: the failed start could not be marked as reported; a leftover of its unit may be reported"
+                    + " again", runId);
         }
     }
 

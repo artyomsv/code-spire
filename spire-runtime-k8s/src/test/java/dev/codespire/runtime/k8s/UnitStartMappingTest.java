@@ -139,7 +139,7 @@ class UnitStartMappingTest {
     }
 
     @Test
-    void anAgentThatDoesNotStartInTimeLeavesNoPodButKeepsTheAnchor() {
+    void anAgentThatDoesNotStartInTimeLeavesNothing() {
         String runId = "TEST-run-agent-late";
         CompletableFuture<RunHandle> creating = createInBackground(runId);
         markProxiesStarted(runId);
@@ -151,7 +151,23 @@ class UnitStartMappingTest {
         assertEquals(List.of(), unitPods(runId), "a pod that could still start its agent was left behind");
         List<ConfigMap> anchors = client.configMaps().inNamespace(NAMESPACE)
                 .withLabel(UnitNames.UNIT_LABEL, UnitNames.digest(runId)).list().getItems();
-        assertEquals(1, anchors.size(), "the anchor keeps the unit discoverable");
+        assertEquals(List.of(), anchors, "the anchor was left, which the watchdog would report as a second result");
+    }
+
+    @Test
+    void anAgentImageThatCannotBePulledFailsBeforeTheAgentsWaitEnds() {
+        String runId = "TEST-run-no-image";
+        CompletableFuture<RunHandle> creating = createInBackground(runId);
+        markProxiesStarted(runId);
+        setStatus(UnitNames.unitPod(runId), "Pending", List.of(ended(UnitPod.SEAL, 0), ended(UnitPod.FETCH, 0),
+                ended(UnitPod.FETCH_CLOSED, 0), started(UnitPod.PUBLISHER)),
+                List.of(MockUnits.waiting(UnitPod.AGENT, "ImagePullBackOff")));
+
+        UnitNotStartedException failed = notStarted(creating);
+
+        assertTrue(failed.imageProblem(), failed.detail());
+        assertTrue(failed.detail().startsWith("the image of a container of " + UnitNames.unitPod(runId)
+                + " could not be pulled"), failed.detail());
     }
 
     @Test

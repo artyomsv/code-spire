@@ -66,6 +66,9 @@ tasks.test {
     systemProperty("junit.jupiter.execution.parallel.mode.classes.default", "same_thread")
     systemProperty("junit.jupiter.execution.parallel.config.strategy", "fixed")
     systemProperty("junit.jupiter.execution.parallel.config.fixed.parallelism", "4")
+    // The parallelism alone is no limit: for each test that blocks, the pool adds a thread, up to 256 more. Every test
+    // here blocks on a pod, so they all started at once and the one node had no CPU left for their pods.
+    systemProperty("junit.jupiter.execution.parallel.config.fixed.max-pool-size", "4")
     testLogging {
         events("passed", "failed", "skipped")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL

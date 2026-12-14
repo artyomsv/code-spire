@@ -263,8 +263,9 @@ Since M5 slice 1 the chart can deploy the run worker with a Kubernetes runtime, 
 Docker run worker. There is no Docker socket anywhere in the chart. Topology and reasons:
 docs/factory/RUN-TOPOLOGY.md §6B.3 and ADR-052.
 
-**Not live-proven.** CI proves the unit on kind. The chart has not been installed for the run worker on a real
-cluster (`docs/UNVERIFIED.md`, "Harness reviews on Kubernetes, slice 1").
+**Live-proven for first reviews** in a homelab namespace, on `spired.dev` (docs/factory/M5-SLICE2-ACCEPTANCE.md) and on a
+local kind cluster (docs/factory/M5-SLICE3-ACCEPTANCE.md). What is still open is in `docs/UNVERIFIED.md`, the three
+"Harness reviews on Kubernetes" entries.
 
 What the chart renders when enabled:
 
@@ -391,6 +392,17 @@ choose `none` for it. For the first case only, set
 depends on the run worker's listener again. Read docs/SECURITY.md, "The node canary", first. A seal failure naming
 another target is a policy that does not hold; do not use `none` for it. Also unsupported: NodeLocal DNS cache
 (a link-local DNS address) and an IPv6-only node address; both fail every run (docs/SECURITY.md).
+
+**When a review run ends early.** The run's page shows the cause and the detail:
+
+| You see | What happened | What to do |
+|---|---|---|
+| `IMAGE_UNAVAILABLE`, after about two minutes | a node could not pull an image of the unit | check the image name, the tag and the registry's access |
+| `SANDBOX_LOST` with a reason such as `Evicted` | the cluster removed the pod (a drain, pressure on the node, a preemption) | nothing; automatic restart runs the review again. If it repeats, check the node's memory and disk. A unit that filled its own volume is not in this row: the detail says so, and no restart follows |
+| `quota_exceeded` in the detail | the run namespace is full | raise `runWorker.runs.quota`, or lower `reviewConcurrency` |
+| `WORKER_FAILED` with `worker_stopped` | the run worker stopped during the review (a deploy, a drain or a restart) | nothing; automatic restart runs the review again |
+
+A deploy of the run worker ends its open reviews. The pod gets 60 s for it (`terminationGracePeriodSeconds`).
 
 **Signing a Codex seat in on Kubernetes.** A harness review can be paid with a Codex seat (Settings → Harness credentials
 → sign in). Nothing new is installed: the run worker you deployed does it, with the same ServiceAccount and the same

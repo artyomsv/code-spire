@@ -676,11 +676,19 @@ object exists: `kubernetes_reviews_only`, `kubernetes_requires_credential_proxy`
 `latest` or an empty tag, unless a digest pins it). The run namespace is never
 the worker's own. There is no per-unit pid limit; the Docker arm's 512 has no equal here.
 
-The unit is live-proven on a local kind cluster only, with the run worker on the host (2026-11-29,
-docs/factory/M5-SLICE1-ACCEPTANCE.md); slice 2's node canary was measured by a probe pod on the homelab and on DOKS
-(2026-11-30), but the self-check and the chart's deployment have run only in CI. The homelab, DOKS, `spired.dev`
-and the chart's deployment are unproven
-(docs/UNVERIFIED.md). Design:
+**How a unit ends when something breaks (slice 3).** An image problem fails the start after 120 s, or after the start
+timeout when that is shorter, as `IMAGE_UNAVAILABLE`; an invalid image name fails it at once. A failed start deletes the whole unit; the anchor stays only when a
+delete was refused. A pod with the `DisruptionTarget` condition, or a pod reason other than its deadline, is
+`SANDBOX_LOST`, unless the agent had handed off or the pod was evicted for filling its own volume (then the agent's exit
+stays the outcome, and the detail names the volume). The watchdog reads an abandoned unit once and stops an agent that still
+runs (`salvageAbandoned`). A run worker that stops cancels its open review units and reports each one `WORKER_FAILED`
+(`worker_stopped`); the next worker's watchdog removes what is left and reports nothing.
+
+The unit was first live-proven on a local kind cluster with the run worker on the host (2026-11-29,
+docs/factory/M5-SLICE1-ACCEPTANCE.md). Slice 2's node canary was measured by a probe pod on the homelab and on DOKS
+(2026-11-30). The chart's deployment and its self-check ran in a homelab namespace and on `spired.dev` (2026-12-01,
+docs/factory/M5-SLICE2-ACCEPTANCE.md), and the endings above on a local kind cluster (2026-12-14,
+docs/factory/M5-SLICE3-ACCEPTANCE.md). DOKS is unproven (docs/UNVERIFIED.md). Design:
 docs/superpowers/specs/2026-11-28-m5-kubernetes-review-runtime-design.md.
 
 ### 6B.4 The sign-in pod (M5 slice 5, ADR-052)

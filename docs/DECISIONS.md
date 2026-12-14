@@ -125,6 +125,28 @@ the list above, so a Codex seat can pay for a review on Kubernetes.
 - **Why not copy or exec.** Kubernetes has no copy out of a stopped container and this design refuses `pods/exec`.
   Printing the file would leave a token in the node's log, so it leaves as ciphertext.
 
+**Amended 2026-12-14 (slice 3, PR artyomsv/code-spire#546, lifecycle under load).** Tested in CI and
+live-proven the same day on a local kind cluster (docs/factory/M5-SLICE3-ACCEPTANCE.md). A review that cannot run ends early, once, and with its real cause.
+- **A missing image fails early.** A container that waits on an image problem for 120 s, or for the unit start timeout
+  when that is shorter, fails the run `IMAGE_UNAVAILABLE`. The kubelet alternates between two reasons for one problem,
+  so the time runs from the first of them. An invalid image name fails at once. A pull that succeeds late is no failure.
+- **A disrupted pod is a lost sandbox.** An eviction, a drain or a preemption used to read as the agent's own exit. It is
+  now `SANDBOX_LOST`, which automatic restart runs again. An agent that had already handed off keeps its result, and the
+  pod's own deadline stays `AGENT_TIMEOUT`. A pod evicted for filling its own volume is no disruption: a new pod would
+  fill it again, so the agent's exit stays the outcome and the detail names the volume.
+- **A failed start leaves nothing.** The arm deletes the whole unit. When a delete is refused the anchor stays, so the
+  watchdog can find the rest. The run's own failure is the one thrown.
+- **A failed start is one result.** Once the failure is published, the worker takes the run's one reclamation claim.
+  Before, the watchdog reported the leftover anchor as `SANDBOX_LOST`, a second result that may be charged. An
+  unpublished failure is still the watchdog's to report.
+- **The watchdog does not wait for an abandoned agent.** `RunRuntime.salvageAbandoned` stops a running agent and answers
+  at once on Kubernetes. The default waits, so the Docker arm is unchanged.
+- **A stopping worker answers for its reviews.** On `ShutdownEvent` it cancels each open review unit, then reports each
+  run `WORKER_FAILED` with `worker_stopped`. It does not wait for a review to end: one may run for half an hour. The
+  registry gives each run one answer, so a run that ends in the same moment has one result. Builds are left alone,
+  because their checkpoint may be held. The chart gives the pod 60 s.
+- **A full namespace is named.** A 403 from the quota reads `quota_exceeded`; the server's own text is not carried.
+
 ---
 
 ## ADR-051 — Chat models and their prices come from a public catalog file

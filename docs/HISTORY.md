@@ -3648,6 +3648,13 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   worker fails a review that has a level as `BAD_COMMAND`. An install offers the levels once it has read a catalog file
   that has them. Live-proven the same day at `high` by a re-review of artyomsv/spire-test#94; what is left is in
   docs/UNVERIFIED.md, "Claude Code thinking levels".
+- **M5 slice 3: lifecycle under load** (2026-12-14, PR artyomsv/code-spire#546, ADR-052 amended; live-proven
+  the same day on a local kind cluster with the worker from the chart, docs/factory/M5-SLICE3-ACCEPTANCE.md). A missing image fails a Kubernetes run after about two minutes instead of the whole start timeout. An
+  evicted pod is `SANDBOX_LOST`, not the agent's exit, so automatic restart runs the review again. A failed start leaves
+  nothing and has one result; before, the watchdog could add a second one that may be charged. The watchdog ends an
+  abandoned agent at once instead of waiting for its deadline. A run worker that stops ends its open reviews and reports
+  them `worker_stopped`. Upgrading: roll the run worker with the new chart (the pod now gets 60 s to stop); the
+  orchestrator does not change and no migration is added.
 - **Big GitHub diffs and a default file limit (2026-12-14, branch `fix/big-pr-diff`).** The review of a pull request
   with 305 changed files (a rename) failed at the first step: GitHub refuses the one-call diff above 300 files, and
   every review, API or harness, starts with that call. `GitHubDiffSource.fetchDiff` now keeps the one call and, on that

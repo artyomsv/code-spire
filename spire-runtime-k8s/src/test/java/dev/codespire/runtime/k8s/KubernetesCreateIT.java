@@ -1,5 +1,6 @@
 package dev.codespire.runtime.k8s;
 
+import dev.codespire.runtime.ContainerSpec;
 import dev.codespire.runtime.UnitNotStartedException;
 import dev.codespire.runtime.LogChannel;
 import dev.codespire.runtime.RunHandle;
@@ -17,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -59,6 +61,22 @@ class KubernetesCreateIT {
 
         assertEquals(new RunHandle(runId, UnitNames.anchor(runId)), handle);
         assertTrue(ClusterUnits.attach(runtime, handle, LogChannel.AGENT).contains("TEST-agent-line"));
+    }
+
+    /** M5-FR-21: well before the agent's own wait, which adds the seal and the fetch to the start timeout. */
+    @Test
+    void aMissingAgentImageIsAnImageProblemWithinTheStartTimeout() {
+        KubernetesRunRuntime runtime = runtimeIn("test-image");
+        RunUnitSpec base = ClusterUnits.unit(ClusterUnits.runId(), "echo TEST-never-runs");
+        RunUnitSpec spec = base.withAgent(new ContainerSpec("registry.invalid/test-missing:TEST", base.agent().argv(),
+                base.agent().environment(), base.agent().mounts(), base.agent().entrypoint()));
+        long started = System.nanoTime();
+
+        UnitNotStartedException failed = assertThrows(UnitNotStartedException.class, () -> runtime.create(spec));
+
+        Duration took = Duration.ofNanos(System.nanoTime() - started);
+        assertTrue(failed.imageProblem(), failed.detail());
+        assertTrue(took.compareTo(runtime.config().unitStartTimeout()) < 0, "it took " + took);
     }
 
     @Test

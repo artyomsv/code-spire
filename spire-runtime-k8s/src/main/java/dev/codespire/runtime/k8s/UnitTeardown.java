@@ -42,12 +42,25 @@ final class UnitTeardown {
 
     /**
      * After a failed create: the pods, the proxy pod first since it holds the model credential, then every Secret by
-     * name, so no credential outlives a unit that never started. The anchor and the policies stay, so the unit is
-     * still discoverable. Each failure is kept on {@code failure}, by its code and reason only, and none stops the
-     * rest.
+     * name, so no credential outlives a unit that never started. When all of those deletes were accepted the rest of
+     * the unit goes too. When one was refused the anchor and the policies stay, so the unit is still discoverable
+     * and the watchdog tries again. Each fault is kept on {@code failure}, by its code and reason only.
      */
-    void stopPods(String runId, RuntimeException failure) {
-        deleteEvery(runId, fault -> failure.addSuppressed(new RuntimeCallFailedException("could not delete " + fault)));
+    void removeAfterFailedCreate(String runId, RuntimeException failure) {
+        List<String> faults = new ArrayList<>();
+        deleteEvery(runId, faults::add);
+        if (faults.isEmpty()) {
+            try {
+                destroy(runId);
+            } catch (KubernetesClientException refused) {
+                faults.add("the rest of the unit: " + ApiServerFault.describe(refused));
+            } catch (IllegalStateException late) {
+                faults.add("the rest of the unit: " + late.getMessage());
+            }
+        }
+        for (String fault : faults) {
+            failure.addSuppressed(new RuntimeCallFailedException("could not delete " + fault));
+        }
     }
 
     /**

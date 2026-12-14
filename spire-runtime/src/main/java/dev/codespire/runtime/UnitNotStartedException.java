@@ -1,8 +1,8 @@
 package dev.codespire.runtime;
 
 /**
- * The unit's objects exist but its agent never started. The unit stays behind, discoverable, so the orphan watchdog
- * can remove it and an operator can read why. The detail is the run's failure detail.
+ * The unit's agent never started. The arm removes what it had created; when it could not, the unit stays discoverable,
+ * so the orphan watchdog can. The detail is the run's failure detail, and the only place an operator can read why.
  */
 public final class UnitNotStartedException extends RuntimeException {
 

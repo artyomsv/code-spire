@@ -280,7 +280,7 @@ public class OrphanWatchdog {
     private Finalization salvage(RunHandle unit) {
         try {
             // Salvage BEFORE destroy, the same rule the launcher keeps.
-            return runtime.salvage(unit);
+            return runtime.salvageAbandoned(unit);
         } catch (RuntimeException e) {
             LOG.errorf(e, "its salvage threw during reclamation; the sandbox is kept");
             return Finalization.faulted(e.getClass().getSimpleName() + ": " + e.getMessage());

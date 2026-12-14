@@ -23,6 +23,9 @@ public record Finalization(int exitCode, Outcome outcome, String detail) {
     /** The exit code of a run whose outcome was never observed. Never a real process status. */
     public static final int NOT_OBSERVED = -1;
 
+    /** An arm starts each thing it adds to "agent exited N" with this, so {@link #beyondTheExit} can find it. */
+    public static final String NOTE = "; ";
+
     public enum Outcome {
         /** The agent exited and the runtime read its status. */
         SALVAGED,
@@ -34,6 +37,9 @@ public record Finalization(int exitCode, Outcome outcome, String detail) {
          * Nothing of the unit is left to observe or keep: no container and no volume, only a remnant such as its
          * network, from a teardown interrupted after the rest went. Not an observed exit, so not {@link #SALVAGED};
          * but nothing to preserve either, so the remnant may be removed.
+         *
+         * <p>Also a sandbox its platform took away while the agent worked (an evicted pod, a lost node): its objects
+         * may still be listed, but the kill is not the agent's exit, and nothing in them is worth keeping.
          */
         VANISHED
     }
@@ -55,6 +61,15 @@ public record Finalization(int exitCode, Outcome outcome, String detail) {
             throw new IllegalArgumentException(
                     "a salvaged run observed an exit code, so it cannot report NOT_OBSERVED");
         }
+    }
+
+    /**
+     * What the runtime knows about a salvaged agent's end and its exit code cannot say, such as a full volume. Empty for
+     * most runs. The harness words a failed agent's detail from the code alone, so the worker puts this beside it.
+     */
+    public String beyondTheExit() {
+        int note = salvaged() ? detail.indexOf(NOTE) : -1;
+        return note < 0 ? "" : detail.substring(note);
     }
 
     /** Whether an exit status was observed. False for both an overrun and a fault. */

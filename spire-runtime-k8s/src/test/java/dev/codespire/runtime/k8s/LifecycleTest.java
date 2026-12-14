@@ -25,7 +25,6 @@ import static dev.codespire.runtime.k8s.MockUnits.handle;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 /**
@@ -134,7 +133,7 @@ class LifecycleTest {
         assertInstanceOf(IllegalStateException.class, failureOf(creating));
 
         assertEquals(List.of(), units.podsOf(runId), "a pod of a failed create was left running");
-        assertNotNull(units.anchorOf(runId), "the anchor stays for destroy");
+        assertNull(units.anchorOf(runId), "a failed create leaves nothing");
     }
 
     @Test

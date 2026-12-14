@@ -91,6 +91,15 @@ public interface RunRuntime {
     }
 
     /**
+     * {@link #salvage} for a unit nobody watches any more. The orphan watchdog calls it for one unit after another, so
+     * an arm that can stop a running agent here does, and answers at once: no result of that agent can be read, and
+     * waiting for its wall clock would let it spend meanwhile. The default waits, as {@link #salvage} does.
+     */
+    default Finalization salvageAbandoned(RunHandle handle) {
+        return salvage(handle);
+    }
+
+    /**
      * Every run unit this runtime currently holds, alive or exited, identified by its run id.
      *
      * <p><b>Named for what it returns, not for a judgement it cannot make.</b> It was

@@ -93,7 +93,7 @@ public class RunLauncher {
      * {@code RunReviewArtifact}, or {@code ARTIFACT_MISSING} when the agent handed over nothing.
      */
     public RunResult launchReview(RunCommand.ExecuteReviewRun review, RunObserver observer) {
-        return launch(review.execution(), review, observer, unit -> {});
+        return launch(review.execution(), review, observer, unit -> observer.beforeUnit());
     }
 
     /**
@@ -102,7 +102,7 @@ public class RunLauncher {
      * credential.
      */
     public RunResult launchUntrustedReview(RunCommand.ExecuteUntrustedReviewRun review, RunObserver observer) {
-        return launch(review.execution(), review, observer, unit -> {});
+        return launch(review.execution(), review, observer, unit -> observer.beforeUnit());
     }
 
     /**
