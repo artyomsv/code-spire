@@ -113,12 +113,13 @@ the other; (5) on the first real 429 record its status, pairs and Codex's exit h
 
 ## Check numbers and the repository filter on the Reviews list (2026-12-14, V140)
 
-- **The claim:** the badge moves as each check finishes. **Why nothing catches it:** tests store counts from made-up
-  reads; none sees GitHub send `check_run` for each job to an open list. Without **Check runs** on the webhook the badge
-  moves only when a suite ends, a status is final or the 5-minute sweep reads. **Evidence:** a push to a repository that
-  waits for checks, with the list open: `0/N` to `N/N`, then a red one that shows its failed count.
-- **The claim:** the first number comes with the first finished check or the 60 s grace read. Until then a waiting row
-  has no badge. **Evidence:** the same push.
+- **Proven live on 2026-12-14** on spire-test #121 (GitHub, dev stack): with the list open and no reload, the badge moved
+  from `1/5` to `4/5` as jobs ended, a red run showed "2", and the repository menu narrowed the list and the chip counts.
+  No number shows until the first job ends (about a minute there), and the last job starts the review, so neither
+  `0/N` nor `N/N` is normally seen.
+- **The claim:** a webhook without **Check runs** moves the badge only when a suite ends, a status is final or the
+  5-minute sweep reads. **Why nothing catches it:** no test runs a webhook without the event. **Evidence:** the same push
+  with the event off.
 
 ## Seat costs on the dashboard (2026-12-02, ADR-023 amended)
 

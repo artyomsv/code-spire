@@ -3635,5 +3635,6 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   skipped the run, so a waiting run's write matches only a row still waiting.
   The list can show one repository (`?repo=github:acme/web`); the chip counts follow it. The four tiles above the list
   are gone with `ReviewPage.tiles` and `todayFrom`, which only they used; an open dashboard from before the upgrade
-  shows `—` in them until it reloads. Upgrading: V140 adds three nullable columns. **Not live-proven**
-  (docs/UNVERIFIED.md, "Check numbers and the repository filter").
+  shows `—` in them until it reloads. Upgrading: V140 adds three nullable columns. Live-proven
+  on 2026-12-14 on spire-test #121: the badge moved from 1/5 to 4/5 with no reload, a red run showed "2", and the
+  repository menu narrowed the list and its chip counts (docs/UNVERIFIED.md, "Check numbers and the repository filter").
