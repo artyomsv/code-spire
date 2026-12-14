@@ -45,6 +45,11 @@ optional, redaction-eligible, and must never be logged or persisted (SECURITY.md
 | format | **raw unified text** (302 redirect) + `diffstat` JSON | unified text (diff media type) **or** `/files` `patch` per file | unified text per file (`/diffs`) + `/versions` for SHAs | **structured JSON** (per-line `source`/`destination`) |
 | change types | `modified/added/removed/renamed` (rename may **split** into add+remove) | `added/removed/modified/renamed/copied/changed` | `new_file/deleted_file/renamed_file` | segment types `ADDED/REMOVED/CONTEXT` |
 
+GitHub uses both forms (2026-12-14): the diff media type first, and `/files` (100 per page, at most 3,000 files) when
+GitHub refuses that call with 406, which it does above 300 files or 20,000 lines. `/files` leaves `patch` out for a
+file too large to show and for one with no changed line; `changes > 0` with no patch marks the first. The compare
+call has the same refusal and its file list stops at 300, so it has no paged fallback.
+
 Neutral: parse everything into `FilePatch{oldPath, newPath, change, hunks}` where each `Hunk` holds
 `DiffLine{type, oldLine, newLine, content}` — **carrying both line numbers is what makes inline anchoring
 work on every provider.** Unified-text providers are parsed with our own unified-diff hunk logic; DC's

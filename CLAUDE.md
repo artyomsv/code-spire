@@ -281,6 +281,14 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   timed-out large call is not retried; a review whose diff was cut never approves or labels approved; a cut context, code context or prior-findings list only adds a note, and those budgets grow with the window up to 5x (context cut, 2026-11-27). Long-context price tiers
   are not charged (docs/UNVERIFIED.md).
 
+- **Big GitHub diffs** (branch `fix/big-pr-diff`, 2026-12-14; built, not live-proven). GitHub refuses the one-call
+  pull request diff above 300 files or 20,000 lines (HTTP 406). `GitHubDiffSource.fetchDiff` then reads the file list
+  in pages of 100 (`GitHubPullRequestFiles`, at most 3,000 files; more is the terminal "too large" failure). A file
+  with changed lines and no patch is `tooLarge` and makes the diff `truncated`; a pure rename or a binary file is not.
+  A refused compare still throws and the re-review works from the whole diff. "Max changed files"
+  (`caps.max-changed-files`) now defaults to 500 on every forge and takes at most 3,000; the other caps stay
+  unlimited when unset (docs/UNVERIFIED.md, "Big GitHub diffs"; Upgrading in docs/HISTORY.md).
+
 - **M5 slices 1 and 2: harness reviews on Kubernetes** (slice 1: PR #461, branch `feat/m5-k8s-review-runtime`, ADR-052; built and
   proven in CI on kind with and without an enforcing network plugin; live-proven 2026-11-29 on a local kind cluster with the
   run worker on the host, in docs/factory/M5-SLICE1-ACCEPTANCE.md: a review on an API key, one on a seat, and a close during a
