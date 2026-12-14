@@ -267,7 +267,7 @@ mutation-checked in CI; the failing tests are in the PR description. The kind CI
 **What no test establishes.**
 
 - **Any network plugin but Calico and flannel in CI, kube-router live.** On kube-router the self-check and one review
-  ran live (above). Cilium (DOKS) was measured by the node-canary probe only: no install, self-check or run there.
+  ran live (above). On DOKS (Cilium) the self-check passed and refused live with slice 4; no review ran there.
 - **The self-check on a cluster with a policy on the app namespace.** The open and stranger probes reach the worker's
   canary; a policy on the worker's namespace that does not admit the run namespace on the canary port makes it fail
   `canary_unreachable`. Kind has no such policy.
@@ -341,7 +341,7 @@ a refused key is named and marked. **Live-proven 2026-12-14** on a local kind cl
 unknown harness and Cilium are proven in CI.
 
 **What is still open.**
-- **A whole review on DOKS.**
+- **A whole review on DOKS.** The self-check passed there, and refused `default_deny_missing`; no unit has run.
 - **The reply prompt's new line.** One of two live Claude Code replies gave its answer in the last message and wrote no
   file: `ARTIFACT_MISSING`, charged and not posted. The prompt now says that only the file is posted. No live run has
   used it, and a reply that still writes no file is lost as before.

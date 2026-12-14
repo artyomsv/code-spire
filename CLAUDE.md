@@ -343,7 +343,8 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   cluster in docs/factory/M5-SLICE4-ACCEPTANCE.md). Re-reviews, replies, a fork, Claude Code and a refused key
   (`CREDENTIAL_REJECTED` and its mark) ran there with no change in the Kubernetes arm; `NewHarnessOnKindIT` runs a harness the
   arm has never seen, and CI runs the cluster tests on Cilium too. A failed Codex run now names the error Codex reported
-  (`CodexOutcomes`), and the reply prompt says that only the answer file is posted (docs/UNVERIFIED.md, "slice 4").
+  (`CodexOutcomes`), and the reply prompt says that only the answer file is posted. On DOKS only the self-check ran, and passed
+  (docs/UNVERIFIED.md, "slice 4").
 
 - **Server pages** (V125; built, not live-proven). Reviews, Runs and Work items read pages of 50 from the server
   (`PageParams`, `ListPage`); reviews filter, search and count by chip on the server (`ReviewChip`), for one repository or all (`?repo=`). Filter, search
@@ -421,7 +422,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   anchor, the crash window between a post and its mark, and a non-collaborator reviewer. A legacy
   summary comment stays stale beside the new review. The dismissal and the re-run are live.
 - **The Kubernetes arm has run on kind and on the homelab (k3s, kube-router) only.** One API-key review on `spired.dev`; not on DOKS
-  (measured by a probe pod only), not with a seat, not with log rotation on a long run, not on arm64. A new head not cancelling the previous round's run (seen on PR #464) is fixed by #466
+  (the self-check only), not with a seat, not with log rotation on a long run, not on arm64. A new head not cancelling the previous round's run (seen on PR #464) is fixed by #466
   (the published envelope carries its stored sequence); live cancels by a push were seen on 2026-12-14; the review detail still
   shows an older round's run line under the newest head (docs/UNVERIFIED.md, the M5 slice 1 and slice 2 entries).
 - **The test counts above are from 2026-09-16.** Later PRs were checked per module; the full

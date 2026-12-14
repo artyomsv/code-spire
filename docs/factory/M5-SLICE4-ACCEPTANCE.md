@@ -42,6 +42,21 @@ later. That is the design.
 - **The guards.** One commit took out the model call paths, the Codex error text and the reply prompt's file rule: each turned
   its own tests red (run 49396945812), `NewHarnessOnKindIT` on Calico and on Cilium among them, and was reverted.
 
+## The self-check on DOKS (AC-24, the live half)
+
+On 2026-12-14 the run worker started on a DOKS cluster (Kubernetes 1.37.2, Cilium, three nodes), in two new namespaces
+that were deleted after. Only its own part of the chart was installed (its Deployment, Role, run namespace with
+`default-deny` and quota), beside a throwaway Postgres without a disk, on the images `sha-53a0228`. There was no broker, no
+identity provider, no key and no repository: the self-check runs before the worker needs them.
+
+| Check | Result |
+|---|---|
+| Start | the self-check passed at 21:44:14, 17 s after the first log line read; no probe pod was left |
+| `default-deny` deleted, worker restarted | refused `default_deny_missing` at 21:44:33; the process stopped |
+| Clean up | both namespaces deleted; the list of namespaces, cluster roles, bindings, CRDs and volumes was as before |
+
+No review ran on DOKS.
+
 ## What the proof found
 
 - **OpenAI refuses this account's API key for Codex.** The answer is a 400 with the code
@@ -54,5 +69,6 @@ later. That is the design.
 
 ## What this proof does not cover
 
+- A review on DOKS.
 - A first review on an API key on this cluster (slices 1 and 2 ran one), and a first review on Claude Code.
 - GitLab and Bitbucket forks, arm64, log rotation in a long run, two run workers, a seat signed in inside a cluster.

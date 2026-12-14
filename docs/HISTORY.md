@@ -3687,7 +3687,8 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
 - **M5 slice 4: the whole review lane on Kubernetes (2026-12-14, PR artyomsv/code-spire#550).** Re-reviews, replies, a fork,
   Claude Code and a refused key ran live on a local kind cluster (docs/factory/M5-SLICE4-ACCEPTANCE.md). The Kubernetes
   arm needed no change: it never knew the kind of a run or the name of a harness, and a test now holds that with a harness
-  that exists only in the run worker's test sources. CI runs the cluster tests on Cilium too. The live runs found two
+  that exists only in the run worker's test sources. CI runs the cluster tests on Cilium too, and the worker's self-check
+  passed on DOKS. The live runs found two
   defects outside the arm. A vendor that refuses a request says why in Codex's error line, and the run dropped it
   ("exit 1, no output"); the failure now names it. A Claude Code reply said its answer and wrote no file, so it was
   lost; the reply prompt now says that only the file is posted. Trap: Cilium never matches a pod of the same cluster by

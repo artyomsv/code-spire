@@ -265,7 +265,7 @@ docs/factory/RUN-TOPOLOGY.md §6B.3 and ADR-052.
 
 **Live-proven for first reviews** in a homelab namespace and on `spired.dev` (docs/factory/M5-SLICE2-ACCEPTANCE.md), and for
 first reviews, re-reviews, replies and a fork on a local kind cluster (docs/factory/M5-SLICE3-ACCEPTANCE.md and
-M5-SLICE4-ACCEPTANCE.md). What is still open is in `docs/UNVERIFIED.md`, the "Harness reviews on Kubernetes" entries.
+M5-SLICE4-ACCEPTANCE.md). On DOKS only the startup self-check has run. What is still open is in `docs/UNVERIFIED.md`, the "Harness reviews on Kubernetes" entries.
 
 What the chart renders when enabled:
 
