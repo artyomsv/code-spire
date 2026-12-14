@@ -39,6 +39,8 @@ later. That is the design.
 - **AC-24, another network plugin, the CI half.** The job "kubernetes arm, cilium" runs the same tests on kind with
   Cilium 1.20.5. Its first run failed two tests, both by the tests' own policies: they allowed a pod by `ipBlock`, which
   Cilium never matches for a pod of the same cluster. The arm's policies name pods by label and passed unchanged.
+- **The guards.** One commit took out the model call paths, the Codex error text and the reply prompt's file rule: each turned
+  its own tests red (run 49396945812), `NewHarnessOnKindIT` on Calico and on Cilium among them, and was reverted.
 
 ## What the proof found
 
