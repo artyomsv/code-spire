@@ -59,7 +59,7 @@ final class UnitRelease {
      * result is not.
      */
     void destroy(RunHandle handle, RunObserver observer) {
-        if (false && observer.unitIsKept()) {
+        if (observer.unitIsKept()) {
             LOG.infof("run %s: its unit is left for the watchdog, because the worker is stopping", runId);
             return;
         }

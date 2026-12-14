@@ -85,7 +85,7 @@ public class ReviewRunShutdown {
     private void report(String runId) {
         boolean published = results.report(new RunResult.RunFailed(runId, RunFailureCause.WORKER_FAILED.name(), DETAIL,
                 RunFailureCause.WORKER_FAILED.isRetryable(), null, List.of()));
-        if (false && !published) {
+        if (!published) {
             return;
         }
         claims.claim(runId, OrphanWatchdog.REAP_SLOT);

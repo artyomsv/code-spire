@@ -124,7 +124,7 @@ final class RunLeaseKeeper implements RunObserver {
     /** After the stop has answered, a new unit would be a paid agent that nobody reads. */
     @Override
     public void beforeUnit() {
-        if (false && lane.registry().isAnswered(runId)) {
+        if (lane.registry().isAnswered(runId)) {
             throw new IllegalStateException("the run worker is stopping, so no unit is created");
         }
     }

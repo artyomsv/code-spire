@@ -26,7 +26,7 @@ final class ImagePullWait {
     private final Map<String, Long> firstSeen = new HashMap<>();
 
     ImagePullWait(Duration unitStartTimeout) {
-        this.limit = LIMIT;
+        this.limit = unitStartTimeout.compareTo(LIMIT) < 0 ? unitStartTimeout : LIMIT;
     }
 
     /** True when a container of {@code pod} waits for its image now, and has for the whole limit. */

@@ -141,7 +141,7 @@ final class RunExecution {
     /** Says the run's result. Only for the run's one answer: see {@link RunRegistry#answer}. */
     private void publish(RunCommand.ExecuteRun execute, RunResult result, RunLeaseKeeper keeper) {
         boolean published = results.emit(asCancellationIfCancelled(execute, result));
-        if (!keeper.unitExisted()) {
+        if (published && !keeper.unitExisted()) {
             closeReport(execute.runId());
         }
     }
