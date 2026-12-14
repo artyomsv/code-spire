@@ -34,6 +34,9 @@ Times are UTC. "Ended" is the run row's end.
 | AC-14, missing image | the agent image removed from the node and `ghcr.io` made unreachable for the node only (artyomsv/spire-test#131) | `IMAGE_UNAVAILABLE` 2 min 45 s after the launch, the unit gone at once, one result, no charge |
 | AC-16, after ten reviews | the namespace listed, and each unit's Secret names asked for | no pod and no Secret of any unit; see "The anchor" below |
 
+Automatic restart also ran the killed (17:09:17), the evicted (17:09:18) and the missing-image review (17:15:45, with the
+image back) again, each about 15 minutes after its failure; all three posted a review.
+
 Every run had exactly one final result on `cs.run-results`. Finished reviews were charged once, at cost 0 on the seat.
 A run that was stopped, killed or evicted after its agent started has one charge with no price, because its usage is
 unknown.
