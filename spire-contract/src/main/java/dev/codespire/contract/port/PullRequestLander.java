@@ -76,6 +76,15 @@ public interface PullRequestLander {
         throw new UnsupportedOperationException("land unavailable");
     }
 
+    /**
+     * The pull request with the checks of {@code head} a review waits for: the ones the forge marks required for the
+     * pull request, or every check when it marks none or has no such notion. The merge fields may be null. Only the
+     * review wait reads it; the land path sees every check.
+     */
+    default LandState readForReview(RepoRef repo, long pullRequest, String head) {
+        return read(repo, pullRequest);
+    }
+
     default AllowedMethods allowedMethods(RepoRef repo) {
         throw new UnsupportedOperationException("land unavailable");
     }

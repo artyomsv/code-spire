@@ -11,6 +11,11 @@ public interface ScmApiException {
     /** The HTTP status of the failed call. */
     int status();
 
+    /** What failed, in a few words safe to show an operator: never a part of the forge's response. */
+    default String reason() {
+        return "HTTP " + status();
+    }
+
     default boolean isNotFound() {
         return status() == 404;
     }

@@ -10,7 +10,8 @@ import java.util.List;
 /**
  * What one read of a waiting head's checks says (review waits for CI). The read is the land path's
  * ({@code GitHubCheckReduction}): commit statuses plus check runs, every run counted except a cancelled run that a
- * newer run of the same check replaced (for Actions, the same workflow and job name).
+ * newer run of the same check replaced (for Actions, the same workflow and job name). When the forge marks checks
+ * required for the pull request, the read holds only those ({@code PullRequestLander.readForReview}).
  *
  * <ul>
  *   <li>{@link Kind#PENDING}: a check has not finished, or the pull request's head is no longer the waited one (the new
@@ -67,8 +68,10 @@ public record ChecksVerdict(Kind kind, List<String> failed, String reason, boole
     private static ChecksVerdict ofChecks(LandState pullRequest, String head) {
         CheckSummary checks = pullRequest.checks();
         if (!head.equals(pullRequest.headSha()) || checks == null) return PENDING;
+        // Before the zero count: a list cut short that held nothing to count yet is not a head without checks.
+        if (incomplete(checks)) return PENDING;
         if (checks.total() == 0) return new ChecksVerdict(Kind.NO_CHECKS, List.of());
-        if (checks.done() < checks.total() || incomplete(checks)) return PENDING;
+        if (checks.done() < checks.total()) return PENDING;
         if (checks.state() == Checks.PASSED) return new ChecksVerdict(Kind.GREEN, List.of());
         return new ChecksVerdict(Kind.RED, checks.failed().stream().map(FailedCheck::name).toList());
     }

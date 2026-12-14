@@ -9,9 +9,10 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 /**
- * The two GitHub webhooks that say a commit's checks changed (review waits for CI,
- * docs/superpowers/specs/2026-11-24-review-waits-for-ci-design.md): {@code check_suite} with action
- * {@code completed}, and {@code status} in a final state. Each becomes a {@link ChecksChanged} with the repository and
+ * The GitHub webhooks that say a commit's checks changed (review waits for CI,
+ * docs/superpowers/specs/2026-11-24-review-waits-for-ci-design.md): {@code check_suite} and {@code check_run} with
+ * action {@code completed}, and {@code status} in a final state. A suite completes only when all its runs do, so a
+ * required job beside a slow one of the same workflow wakes the wait by its own {@code check_run} (2026-12-13). Each becomes a {@link ChecksChanged} with the repository and
  * the head commit only; nothing else in the payload is trusted, because the event only wakes a waiting review and the
  * orchestrator's own read of the commit decides.
  *
@@ -21,6 +22,7 @@ import java.util.regex.Pattern;
 final class GitHubCheckEvents {
 
     static final String CHECK_SUITE = "check_suite";
+    static final String CHECK_RUN = "check_run";
     static final String STATUS = "status";
     private static final String COMPLETED = "completed";
     private static final String PENDING = "pending";
@@ -32,8 +34,8 @@ final class GitHubCheckEvents {
     /** The wake-up {@code event} carries, or none. {@code repo} is already read and checked by the ingress. */
     static List<IntegrationEvent> translate(String event, JsonNode payload, RepoRef repo) {
         String head = switch (event) {
-            case CHECK_SUITE -> COMPLETED.equals(payload.path("action").asText(""))
-                    ? payload.path("check_suite").path("head_sha").asText("") : "";
+            case CHECK_SUITE, CHECK_RUN -> COMPLETED.equals(payload.path("action").asText(""))
+                    ? payload.path(event).path("head_sha").asText("") : "";
             case STATUS -> PENDING.equals(payload.path("state").asText(PENDING)) ? "" : payload.path("sha").asText("");
             default -> "";
         };

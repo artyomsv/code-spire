@@ -62,14 +62,20 @@ finished green; a red build gets no review until a new commit (operator decision
 
 ## Webhook setup
 
-The Reviewer webhook gains two events: **Check suites** and **Statuses**. The dashboard's webhook instructions list
-them; an existing webhook without them still works through the fallback polling. Both are delivered to repository
-webhooks (`check_suite` only for `completed`, which is the one needed).
+The Reviewer webhook gains three events: **Check suites**, **Check runs** (since 2026-12-13) and **Statuses**. The dashboard's webhook instructions list
+them; an existing webhook without them still works through the fallback polling. All are delivered to repository
+webhooks (`check_suite` only for `completed`, which is the one needed; only a completed `check_run` is used).
 
 ## Non-goals
 
 - GitLab and Bitbucket (GitHub first; the setting is hidden for them).
-- Required versus optional checks: every check counts.
+- Required versus optional checks: every check counts. **Amended 2026-12-13:** On GitHub, when GitHub marks any of the head's checks required for the
+  pull request (`isRequired` in its status rollup, which applies rulesets, app pins, required workflows and classic
+  protection itself), the wait counts only those; when it marks none, every check counts. A red check nobody
+  requires then no longer skips a review or sets `review: ci-failed`; when GitHub marks none required, a red one still does; a head skipped under the old rule is revived on its next read
+  when its required checks pass. A required check that has reported nothing is not in the rollup and is not waited for,
+  as before. The land path still sees every check (amended 2026-12-13, after GitHub's own Semgrep code-scanning run
+  stayed `queued` for hours and held reviews to the timeout).
 - `workflow_run` events: `check_suite` already covers Actions and other check providers.
 
 ## Where

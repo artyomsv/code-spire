@@ -20,6 +20,8 @@ import java.util.Optional;
 @ApplicationScoped
 public class ChecksReader {
 
+    /** A wait began, so the forge had a check read then: the reviewer account is gone or switched off since. */
+    public static final String NO_READER = "no usable reviewer account";
     private static final Logger LOG = Logger.getLogger(ChecksReader.class);
 
     @Inject
@@ -36,10 +38,11 @@ public class ChecksReader {
     /** One read of the wait's head; {@link ChecksVerdict#unreadable} when the forge or the account cannot answer. */
     public ChecksVerdict read(ChecksWait wait) {
         Optional<PullRequestLander> reader = reader(wait.reviewId()).filter(PullRequestLander::available);
-        if (reader.isEmpty()) return ChecksVerdict.unreadable("no check read for this forge");
+        if (reader.isEmpty()) return ChecksVerdict.unreadable(NO_READER);
         ReviewIds.Parsed review = ReviewIds.parse(wait.reviewId());
         try {
-            return ChecksVerdict.of(reader.orElseThrow().read(review.repo(), review.prId()), wait.head());
+            return ChecksVerdict.of(reader.orElseThrow().readForReview(review.repo(), review.prId(), wait.head()),
+                    wait.head());
         } catch (RuntimeException unreadable) {
             // The reason only, never the exception: a forge error carries up to 500 characters of its authenticated
             // response, which may name the account (an access proxy's error page), and this read repeats every sweep.
@@ -50,10 +53,10 @@ public class ChecksReader {
         }
     }
 
-    /** The forge's HTTP status when one is in the cause chain, else the failure's type. */
+    /** The forge's own reason when one is in the cause chain (an HTTP status, as a rule), else the failure's type. */
     static String reasonOf(Throwable failure) {
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof ScmApiException api) return "HTTP " + api.status();
+            if (cause instanceof ScmApiException api) return api.reason();
         }
         return failure.getClass().getSimpleName();
     }

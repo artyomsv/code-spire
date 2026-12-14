@@ -78,6 +78,18 @@ final class GitHubCheckReduction {
         return Checks.NOT_CODE;
     }
 
+    /** History that could not be read in full is never PASSED, nor FAILED: no fix can complete it. */
+    static CheckSummary incomplete(CheckSummary reduced) {
+        List<FailedCheck> failed = new ArrayList<>();
+        failed.add(new FailedCheck("check history", "history_incomplete", "Check history incomplete",
+                "More checks are reported than one read returns; the checks were not all read.", List.of()));
+        for (FailedCheck check : reduced.failed()) {
+            if (failed.size() == MAX_FAILED) break;
+            failed.add(check);
+        }
+        return new CheckSummary(Checks.NOT_CODE, reduced.done(), reduced.total(), failed);
+    }
+
     /** NOT_CODE > FAILED > PENDING > PASSED: the enum is declared in that ascending order. */
     static Checks worse(Checks current, Checks entry) {
         return entry.ordinal() > current.ordinal() ? entry : current;

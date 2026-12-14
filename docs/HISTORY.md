@@ -3605,3 +3605,24 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   name each payer's latest model. Not checked in a browser (docs/UNVERIFIED.md, "Seat costs on the dashboard").
   Upgrading: no migration and no roll order; beside an older orchestrator the row shows both prices and, in the wide
   list, the newest model's icon alone.
+
+- **The review waits for the checks GitHub marks required (2026-12-13, Part of artyomsv/code-spire#391).** On
+  artyomsv/code-spire#542 GitHub's own "Semgrep OSS" code-scanning run stayed `queued` for hours; a review waiting for
+  CI held to the 60-minute timeout, which never approves, although nobody required that check. The review wait now asks
+  GitHub in one GraphQL query (`GitHubRollupChecks`, `PullRequestLander.readForReview`) for the pull request and the
+  head's status rollup, with `isRequired(pullRequestNumber:)` on each check: it counts the required ones when there are
+  any, and every check of the same answer otherwise. The rollup lists the same runs as the REST read did (compared on
+  five commits), so a cancelled run that a newer one replaced is dropped as before; a run whose id or app GitHub did not
+  name replaces nothing. Anything missing from an answer fails the read, which the sweep repeats; only a query GitHub
+  refuses (no permission, or an older server without the field) falls back to every check by the REST read, which moved
+  to `GitHubHeadChecks`. `REVIEW_CHECKS_UNREADABLE` asks for token permissions only when the forge refused, and names a
+  GraphQL fault by its type. A list cut short is held even when nothing in it counted yet; it used to read as a head
+  without checks. The reviewer's read-only wrapper is now `ReadOnlyLander`.
+  The wait also wakes on `check_run` completed. A first design copied GitHub's rules from the rulesets and branch
+  protection APIs; its review (artyomsv/code-spire#544) found app pins, two apps for one name, required workflows,
+  merge-commit evaluation and unreadable protection it got wrong, so GitHub's own answer replaced it. Behaviour changes:
+  with checks required, a red check nobody requires no longer skips a review or sets `review: ci-failed`, and a
+  skipped head is revived when its required checks pass. Upgrading: no migration and no new permission; add **Check
+  runs** to each GitHub Reviewer webhook (without it a required job beside a slower one wakes the wait only at the
+  5-minute sweep). A required check that has reported nothing (a workflow a path filter skipped) is not waited for, as
+  before. Live-proven on 2026-12-14 on spire-test #120 (docs/UNVERIFIED.md has the three cases and what is left).

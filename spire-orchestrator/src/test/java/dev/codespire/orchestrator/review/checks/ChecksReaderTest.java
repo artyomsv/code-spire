@@ -1,0 +1,98 @@
+package dev.codespire.orchestrator.review.checks;
+
+import dev.codespire.contract.port.PullRequestLander;
+import dev.codespire.contract.port.PullRequestLander.CheckSummary;
+import dev.codespire.contract.port.PullRequestLander.Checks;
+import dev.codespire.contract.port.PullRequestLander.FailedCheck;
+import dev.codespire.contract.port.PullRequestLander.LandState;
+import dev.codespire.contract.scm.RepoRef;
+import dev.codespire.contract.scm.ScmApiException;
+import dev.codespire.orchestrator.provider.ProviderClients;
+import dev.codespire.orchestrator.provider.ProviderRole;
+import dev.codespire.orchestrator.provider.ReadOnlyLander;
+import dev.codespire.orchestrator.provider.ReviewProviderResolver;
+import dev.codespire.orchestrator.provider.ScmProvider;
+import org.junit.jupiter.api.Test;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static dev.codespire.orchestrator.review.checks.ChecksWaitDecisionTest.HEAD;
+import static dev.codespire.orchestrator.review.checks.ChecksWaitDecisionTest.pullRequest;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+/**
+ * The wait reads through the reviewer's real read-only wrapper: the checks the forge says a review waits for, not the
+ * land path's every check (review of PR artyomsv/code-spire#544).
+ */
+class ChecksReaderTest {
+
+    private static final ChecksWait WAIT = new ChecksWait("review::TEST-owner/TEST-repo#42", UUID.randomUUID(), HEAD, 1,
+            false, Instant.EPOCH, ChecksWait.Stage.WAITING, null);
+    private static final CheckSummary GREEN = new CheckSummary(Checks.PASSED, 1, 1, List.of());
+    /** Every check, an optional one red: the opposite verdict, so a test sees which read was counted. */
+    private static final CheckSummary OPTIONAL_RED = new CheckSummary(Checks.FAILED, 2, 2,
+            List.of(new FailedCheck("TEST-lint", "failure", "", "", List.of())));
+
+    private static ChecksVerdict read(PullRequestLander forge) {
+        ScmProvider provider = new ScmProvider(UUID.randomUUID(), "reviewer", "github", "https://example.invalid",
+                "bearer", null, "TEST-secret", "TEST-bot", true, List.of(), null, null, ProviderRole.REVIEWER);
+        ChecksReader reader = new ChecksReader();
+        reader.providers = new ReviewProviderResolver() {
+            @Override public Optional<ScmProvider> resolveForReview(String reviewId) { return Optional.of(provider); }
+        };
+        reader.clients = new ProviderClients() {
+            @Override public PullRequestLander pullRequestReader(ScmProvider ignored) { return new ReadOnlyLander(forge); }
+        };
+        return reader.read(WAIT);
+    }
+
+    /** A forge that tells the checks a review waits for apart from every check. */
+    private record Forge(CheckSummary forReview) implements PullRequestLander {
+        @Override public boolean available() { return true; }
+
+        @Override public LandState read(RepoRef repo, long number) { return pullRequest(HEAD, OPTIONAL_RED); }
+
+        @Override public LandState readForReview(RepoRef repo, long number, String head) { return pullRequest(head, forReview); }
+    }
+
+    @Test
+    void theChecksForTheReviewAreCountedNotEveryCheck() {
+        assertEquals(ChecksVerdict.Kind.GREEN, read(new Forge(GREEN)).kind());
+    }
+
+    @Test
+    void aForgeWithNoSuchNotionCountsEveryCheck() {
+        assertEquals(ChecksVerdict.Kind.RED, read(new PullRequestLander() {
+            @Override public boolean available() { return true; }
+
+            @Override public LandState read(RepoRef repo, long number) { return pullRequest(HEAD, OPTIONAL_RED); }
+        }).kind());
+    }
+
+    /** A list cut short that held nothing to count is not a head without checks: the grace read must not start it. */
+    @Test
+    void anIncompleteListWithNothingToCountYetIsPending() {
+        assertEquals(ChecksVerdict.Kind.PENDING, read(new Forge(new CheckSummary(Checks.NOT_CODE, 0, 0,
+                List.of(new FailedCheck("check history", ChecksVerdict.HISTORY_INCOMPLETE, "", "", List.of()))))).kind());
+    }
+
+    private static final class ForgeFault extends RuntimeException implements ScmApiException {
+        @Override public int status() { return 200; }
+
+        @Override public String reason() { return "TEST-FAULT"; }
+    }
+
+    @Test
+    void anUnreadableHeadGivesTheForgesOwnReason() {
+        ChecksVerdict verdict = read(new PullRequestLander() {
+            @Override public boolean available() { return true; }
+
+            @Override public LandState readForReview(RepoRef repo, long number, String head) { throw new ForgeFault(); }
+        });
+        assertEquals(ChecksVerdict.Kind.UNREADABLE, verdict.kind());
+        assertEquals("TEST-FAULT", verdict.reason());
+    }
+}

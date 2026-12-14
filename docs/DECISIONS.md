@@ -787,6 +787,16 @@ label failure, and the posted review is still reported. A worker that dies betwe
 record cannot be written, labels again on redelivery. The port capability is `CommentSink.setVerdictLabel(repo, prId, VerdictLabel)`; GitLab and
 Bitbucket keep the default, "unsupported".
 
+**Amended 2026-12-13 — the review waits for required checks.** On GitHub, when GitHub marks any of the head's checks required for the
+pull request (`isRequired` in its status rollup, which applies rulesets, app pins, required workflows and classic
+protection itself), the wait counts only those; when it marks none, every check counts. A red check nobody
+requires then no longer skips a review or sets `review: ci-failed`; when GitHub marks none required, a red one still does; a head skipped under the old rule is revived on its next read
+when its required checks pass. A required check that has reported nothing is not in the rollup and is not waited for,
+as before. The land path still sees every check (amended 2026-12-13, after GitHub's own Semgrep code-scanning run
+stayed `queued` for hours and held reviews to the timeout). The wait wakes on
+`check_run` completed too: a suite completes only when all its runs do, so a required job beside a slower one of the
+same workflow would otherwise wake nothing until the 5-minute sweep.
+
 **Amended 2026-11-24 — Review waits for CI (V121;
 [the CI-wait design](superpowers/specs/2026-11-24-review-waits-for-ci-design.md)).** A review a repository started on
 the 60-minute check timeout ("Start review: after checks finish", checks still pending) is posted as a Comment

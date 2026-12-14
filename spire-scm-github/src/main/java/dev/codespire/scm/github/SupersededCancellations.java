@@ -16,7 +16,8 @@ import java.util.Map;
  * named after its job alone, so two workflows with a {@code build} job are two checks: the workflow comes from the
  * suite's workflow run ({@code GET /actions/runs?head_sha=}). An Actions run whose workflow is not known is never
  * dropped and never replaces another. Only a cancelled run is dropped, and only when a newer run (a higher id: an id
- * grows with its creation) of the same check exists; any other older run, a failure included, still counts.
+ * grows with its creation) of the same check exists; any other older run, a failure included, still counts. A run
+ * whose id or app GitHub did not name belongs to no known check, so it replaces nothing and nothing replaces it.
  */
 final class SupersededCancellations {
     private static final String CANCELLED = "cancelled";
@@ -45,11 +46,13 @@ final class SupersededCancellations {
         return check != null && run.path("id").asLong() < newestIds.get(check);
     }
 
-    /** The check a run belongs to, or null for an Actions run whose workflow is not known. */
+    /** The check a run belongs to, or null when the run, its app or an Actions run's workflow is not known. */
     private static String checkOf(JsonNode run, Map<Long, Long> workflowOfSuite) {
         String name = run.path("name").asText("");
-        JsonNode app = run.path("app");
-        if (!ACTIONS_APP.equals(app.path("slug").asText(""))) return "app/" + app.path("id").asText("") + "/" + name;
+        String app = run.path("app").path("slug").asText("");
+        long appId = run.path("app").path("id").asLong();
+        if (run.path("id").asLong() <= 0 || appId <= 0 || app.isEmpty()) return null;
+        if (!ACTIONS_APP.equals(app)) return "app/" + appId + "/" + name;
         Long workflow = workflowOfSuite.get(run.path("check_suite").path("id").asLong());
         return workflow == null ? null : "workflow/" + workflow + "/" + name;
     }
