@@ -100,7 +100,7 @@ export default {
       ['4. Start the unit', '`DockerRunRuntime` or `KubernetesRunRuntime`', 'Docker: volumes, init container, networks, proxies, publisher, agent. Kubernetes: the anchor, the policies, the Secrets, pod P, pod U (sheet 16). Emits `RunStarted`.'],
       ['5. Follow', 'two virtual threads', 'Agent log through the adapter to `cs.run-events`. Publisher log to `PublisherOutcome`.'],
       ['6. Collect', '`SidecarRecords`', 'Salvages the unit. Reads the egress proxy log and the model proxy log (on Kubernetes, the logs of pod P).'],
-      ['7. Release', '`UnitRelease`', 'Destroys the unit. If the salvage failed, it keeps the unit for a later try. If the worker stops, it leaves a review unit to the watchdog.'],
+      ['7. Release', '`UnitRelease`', 'Destroys the unit. If the salvage failed, it keeps the unit for a later try. If the worker stops, it only stops a review unit, and the next worker removes it.'],
       ['8. Report', '`LaneResults`', 'Writes the final result to `cs.run-results` and waits for the ack.'],
     ] },
     { h: 'Data it owns', p: [

@@ -3676,7 +3676,7 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
 - **Two lifecycle fixes and a false ci-failed label (2026-12-14, branch `fix/lifecycle-follow-ups`).** A run worker that
   stopped in the seconds between the end of a review's agent and its report threw the finished, paid review away, reported
   `worker_stopped` and had it run again. A review now takes its own answer as soon as its agent has ended; the stop waits
-  up to 20 s for that report, and the unit is left for the next worker to remove. A report the broker refuses leaves the
+  up to 20 s for that report, and the unit is stopped and left for the next worker to remove. A report the broker refuses leaves the
   lease to age, so the next worker's watchdog reports the run. The watchdog's text for an agent it had just stopped said
   that only a remnant was left; it now says that the sandbox held no result and was removed, with the runtime's reason.
   On GitHub, a job that sums up the others (`if: always()`) fails when its workflow run is cancelled, and that failure

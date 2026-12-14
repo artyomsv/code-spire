@@ -332,8 +332,8 @@ API, a missing image, a push during a review and three reviews at once.
 the same checks on DOKS.
 
 **A review that is finished when its worker stops** (branch `fix/lifecycle-follow-ups`, 2026-12-14) is proven against
-fakes only (FinishedReviewAtStopTest): its own result is the only one, the stop waits for it, and its unit is left for the
-next worker. Not proven: a real worker stopped in that moment, which lasts a few seconds. A wait of more than 20 s (the
+fakes only (FinishedReviewAtStopTest): its own result is the only one, the stop waits for it, and its unit is stopped and
+left for the next worker. Not proven: a real worker stopped in that moment, which lasts a few seconds. A wait of more than 20 s (the
 broker away) ends with no report; the unit and its lease are then reported by the next worker, unless the unit was already
 removed before the stop began, and then nothing names that run.
 

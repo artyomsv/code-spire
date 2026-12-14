@@ -88,7 +88,22 @@ class FinishedReviewAtStopTest {
         reviewWith(() -> shutdown.stop(null));
 
         assertEquals(List.of(), reportedByTheStop);
-        assertEquals(List.of(), runtime.cancelled);
+        assertEquals("RunReviewArtifact", results.sent.getLast().getClass().getSimpleName());
+    }
+
+    @Test
+    void itsKeptUnitIsStoppedBecauseItHoldsACredential() {
+        reviewWith(() -> shutdown.stop(null));
+
+        assertEquals(List.of(UNIT), runtime.cancelled);
+    }
+
+    @Test
+    void aKeptUnitThatCannotBeStoppedDoesNotCostTheResult() {
+        runtime.cancelFails = new IllegalStateException("TEST-refused");
+
+        reviewWith(() -> shutdown.stop(null));
+
         assertEquals("RunReviewArtifact", results.sent.getLast().getClass().getSimpleName());
     }
 
