@@ -139,6 +139,7 @@ final class RunExecution {
         try {
             // A preserved unit may still log; the watchdog forgets it when it reaps the unit.
             if (settles && keeper.settle()) LiveSecrets.forget(keeper.runId());
+            keeper.stopKeptUnit();
         } finally {
             lane.registry().forget(keeper.runId());
         }

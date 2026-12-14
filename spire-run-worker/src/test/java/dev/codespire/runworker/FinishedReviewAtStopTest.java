@@ -27,7 +27,16 @@ class FinishedReviewAtStopTest {
 
     private final RunRegistry registry = new RunRegistry();
 
-    private final WatchdogFixture.ListingRuntime runtime = new WatchdogFixture.ListingRuntime();
+    /** What the broker had when the unit was stopped. */
+    private final List<RunResult> sentBeforeTheCancel = new ArrayList<>();
+
+    private final WatchdogFixture.ListingRuntime runtime = new WatchdogFixture.ListingRuntime() {
+        @Override
+        public void cancel(RunHandle handle) {
+            sentBeforeTheCancel.addAll(results.sent);
+            super.cancel(handle);
+        }
+    };
 
     private final RunDispatcherTest.FakeLeases leases = new RunDispatcherTest.FakeLeases(new ArrayList<>());
 
@@ -96,6 +105,8 @@ class FinishedReviewAtStopTest {
         reviewWith(() -> shutdown.stop(null));
 
         assertEquals(List.of(UNIT), runtime.cancelled);
+        assertEquals("RunReviewArtifact", sentBeforeTheCancel.getLast().getClass().getSimpleName(),
+                "a slow cluster must not hold the result back");
     }
 
     @Test
@@ -131,6 +142,7 @@ class FinishedReviewAtStopTest {
         reviewWith(() -> { });
 
         assertEquals(List.of(UNIT), runtime.destroyed);
+        assertEquals(List.of(), runtime.cancelled);
         assertTrue(leases.released);
     }
 

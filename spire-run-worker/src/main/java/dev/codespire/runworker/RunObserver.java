@@ -51,7 +51,7 @@ public interface RunObserver {
 
     /**
      * Whether somebody else has ended this run and keeps its sandbox as the evidence of it, or the worker stops
-     * and the run's result is not out yet. The launcher then only stops it: see {@link ReviewRunShutdown}.
+     * and the run's result is not out yet. The launcher then destroys nothing: see {@link ReviewRunShutdown}.
      */
     default boolean unitIsKept() {
         return false;

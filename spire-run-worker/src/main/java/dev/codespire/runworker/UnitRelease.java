@@ -60,8 +60,7 @@ final class UnitRelease {
      */
     void destroy(RunHandle handle, RunObserver observer) {
         if (observer.unitIsKept()) {
-            LOG.infof("run %s: its unit is stopped and left for the watchdog, because the worker is stopping", runId);
-            stopKept(handle);
+            LOG.infof("run %s: its unit is left for the watchdog, because the worker is stopping", runId);
             return;
         }
         try {
@@ -75,15 +74,6 @@ final class UnitRelease {
             LOG.warnf("run %s: the unit could not be destroyed (%s); it is labelled for cleanup"
                     + " and keeps its lease, because it is still there",
                     runId, e.getClass().getSimpleName());
-        }
-    }
-
-    /** Kept is not left running: the unit still holds a credential, and the next worker may start much later. */
-    private void stopKept(RunHandle handle) {
-        try {
-            runtime.cancel(handle);
-        } catch (RuntimeException e) {
-            LOG.warnf("run %s: the kept unit could not be stopped (%s)", runId, e.getClass().getSimpleName());
         }
     }
 

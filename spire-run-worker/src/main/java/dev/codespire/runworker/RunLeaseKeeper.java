@@ -141,6 +141,23 @@ final class RunLeaseKeeper implements RunObserver {
         return lane.registry().keepsUnit(runId);
     }
 
+    /**
+     * Kept is not left running: the unit still holds a credential, and the next worker may start much later. Only after
+     * the run's result is out, because the stop waits for that result for a limited time and this call may be slow.
+     */
+    void stopKeptUnit() {
+        if (unitGone || !unitIsKept()) {
+            return;
+        }
+        lane.registry().find(runId).ifPresent(unit -> {
+            try {
+                lane.runtime().cancel(unit);
+            } catch (RuntimeException e) {
+                LOG.warnf("run %s: the kept unit could not be stopped (%s)", runId, e.getClass().getSimpleName());
+            }
+        });
+    }
+
     @Override
     public void unitReleased() {
         unitGone = true;
