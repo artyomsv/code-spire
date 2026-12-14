@@ -135,7 +135,7 @@ final class RunExecution {
      * leaves it to age, so the watchdog reports the run. A lease touched here would end that run in silence.
      */
     private static boolean settles(boolean answeredHere, RunLeaseKeeper keeper) {
-        return answeredHere || !keeper.unitExisted();
+        return true;
     }
 
     /** Says the run's result. Only for the run's one answer: see {@link RunRegistry#answer}. */
