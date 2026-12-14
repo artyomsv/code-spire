@@ -277,7 +277,7 @@ jobs:
         run: |
           kind load docker-image --name spire-test \
             spire-publisher:TEST spire-model-proxy:TEST spire-egress-proxy:TEST spire-test-unit:TEST spire-test-stubborn-egress:TEST spire-test-model-stub:TEST
-      - run: ./gradlew :spire-runtime-k8s:test --no-daemon --console=plain
+      - run: ./gradlew testKubernetes --no-daemon --console=plain
       - name: Cluster diagnostics
         if: failure()
         run: |

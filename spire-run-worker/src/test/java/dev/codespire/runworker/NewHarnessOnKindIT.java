@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.List;
 import java.util.Map;
@@ -115,15 +116,18 @@ class NewHarnessOnKindIT {
     /** The test images are loaded into the node and are in no registry, so the launcher's image question is answered here. */
     private static RunRuntime holdingItsImages(RunRuntime arm) {
         return (RunRuntime) Proxy.newProxyInstance(NewHarnessOnKindIT.class.getClassLoader(),
-                new Class<?>[] {RunRuntime.class}, (proxy, method, arguments) -> {
-                    if (method.getName().equals("describeImage")) {
-                        return new ImageDescription((String) arguments[0], Map.of());
-                    }
-                    try {
-                        return method.invoke(arm, arguments);
-                    } catch (InvocationTargetException e) {
-                        throw e.getCause();
-                    }
-                });
+                new Class<?>[] {RunRuntime.class}, (proxy, method, arguments) -> answer(arm, method, arguments));
+    }
+
+    /** Answers the image question itself and passes every other call to the arm, with the arm's own exception. */
+    private static Object answer(RunRuntime arm, Method method, Object[] arguments) throws Throwable {
+        if (method.getName().equals("describeImage")) {
+            return new ImageDescription((String) arguments[0], Map.of());
+        }
+        try {
+            return method.invoke(arm, arguments);
+        } catch (InvocationTargetException e) {
+            throw e.getCause();
+        }
     }
 }
