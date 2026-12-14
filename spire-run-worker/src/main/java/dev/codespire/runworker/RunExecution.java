@@ -109,7 +109,10 @@ final class RunExecution {
         // Read BEFORE the registry forgets the run, and applied before the result is published: a cancellation not
         // reflected here is a run an operator stopped being reported as one that broke.
         try {
-            results.emit(asCancellationIfCancelled(execute, result));
+            boolean published = results.emit(asCancellationIfCancelled(execute, result));
+            if (published && !keeper.unitExisted()) {
+                closeReport(execute.runId());
+            }
         } finally {
             // In a finally because a leaked registry entry never expires, and isExecuting() is the watchdog's one
             // absolute exemption, so a throw between the emit and the forget would make a credential-bearing sandbox
@@ -117,6 +120,22 @@ final class RunExecution {
             lane.registry().forget(execute.runId());
             // A preserved unit may still log; the watchdog forgets it when it reaps the unit.
             if (keeper.settle()) LiveSecrets.forget(execute.runId());
+        }
+    }
+
+    /**
+     * A start that failed has no lease, so anything of its unit that could not be deleted is an orphan to the watchdog,
+     * which reports an orphan as SANDBOX_LOST: a second result, and a charge, for a run that never ran. Its result is
+     * out, so its one reclamation report is taken here. Not before the publish: an unpublished failure is the
+     * watchdog's to report. An unwritable claim costs only that second report.
+     */
+    private void closeReport(String runId) {
+        try {
+            lane.claims().claim(runId, OrphanWatchdog.REAP_SLOT);
+        } catch (RuntimeException e) {
+            FieldedLog.warn(LOG, "the failed start could not be marked as reported; a leftover of its unit may be"
+                    + " reported again",
+                    Map.of(RunDispatcher.RUN_ID_MDC, runId, FieldedLog.EXCEPTION_CLASS, e.getClass().getSimpleName()));
         }
     }
 

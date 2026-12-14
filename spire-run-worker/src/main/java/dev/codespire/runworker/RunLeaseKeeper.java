@@ -126,6 +126,11 @@ final class RunLeaseKeeper implements RunObserver {
         unitGone = true;
     }
 
+    /** Whether {@code create} returned a unit: false for a run that failed before its sandbox existed. */
+    boolean unitExisted() {
+        return unitExists;
+    }
+
     /**
      * Release the lease if the sandbox is gone, stamp it preserved if one is still there.
      *

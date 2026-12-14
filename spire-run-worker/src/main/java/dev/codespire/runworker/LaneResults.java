@@ -31,14 +31,16 @@ final class LaneResults {
         this.ackSeconds = ackSeconds;
     }
 
-    void emit(RunResult result) {
+    /** @return true when the broker took the result, in full or compacted */
+    boolean emit(RunResult result) {
         if (publish(result)) {
-            return;
+            return true;
         }
         if (result instanceof RunResult.RunFinished finished && publish(compact(finished))) {
-            return;
+            return true;
         }
         LOG.errorf("run %s is complete but unreported: the broker refused its result twice", result.runId());
+        return false;
     }
 
     /**

@@ -139,7 +139,7 @@ class UnitStartMappingTest {
     }
 
     @Test
-    void anAgentThatDoesNotStartInTimeLeavesNoPodButKeepsTheAnchor() {
+    void anAgentThatDoesNotStartInTimeLeavesNothing() {
         String runId = "TEST-run-agent-late";
         CompletableFuture<RunHandle> creating = createInBackground(runId);
         markProxiesStarted(runId);
@@ -151,7 +151,7 @@ class UnitStartMappingTest {
         assertEquals(List.of(), unitPods(runId), "a pod that could still start its agent was left behind");
         List<ConfigMap> anchors = client.configMaps().inNamespace(NAMESPACE)
                 .withLabel(UnitNames.UNIT_LABEL, UnitNames.digest(runId)).list().getItems();
-        assertEquals(1, anchors.size(), "the anchor keeps the unit discoverable");
+        assertEquals(List.of(), anchors, "the anchor was left, which the watchdog would report as a second result");
     }
 
     @Test

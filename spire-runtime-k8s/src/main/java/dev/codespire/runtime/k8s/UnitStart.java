@@ -12,8 +12,8 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Waits for a unit's two pods to start, and names why one did not. Every wait is bounded. A failure leaves the
- * unit's objects in place: the anchor keeps it discoverable, and its pods keep the logs that explain it.
+ * Waits for a unit's two pods to start, and names why one did not. Every wait is bounded. A failure
+ * deletes nothing here: what explains it is read into its detail first, and {@code create} then removes the unit.
  */
 final class UnitStart {
 
