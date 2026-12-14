@@ -75,10 +75,15 @@ public class ChecksWaitOutcomes {
         claimThenDispatch(wait.at(Stage.STARTING_UNFINISHED));
     }
 
-    /** A check failed: no review runs and nothing is charged. */
-    public void skip(ChecksWait wait, List<String> failed) {
+    /**
+     * A check failed: no review runs and nothing is charged. True only for the read that skipped the run, so a slower
+     * reader whose claim came second stores nothing of its own.
+     */
+    public boolean skip(ChecksWait wait, List<String> failed) {
         ChecksWait claimed = wait.skipping(failed.isEmpty() ? NO_NAMES : String.join(", ", failed));
-        if (waits.claim(claimed)) finishSkip(claimed);
+        if (!waits.claim(claimed)) return false;
+        finishSkip(claimed);
+        return true;
     }
 
     /**

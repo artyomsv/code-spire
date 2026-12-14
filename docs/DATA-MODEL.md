@@ -141,7 +141,8 @@ posted review's, or a skipped run's `review: ci-failed` (written for that run's 
 the failure's kind and HTTP status, never a forge response body. V121 adds `start_review` (text, not null, default `IMMEDIATELY`, checked to `IMMEDIATELY` or
 `AFTER_CHECKS`; review waits for CI): with `AFTER_CHECKS` a review of a new head waits in `review_checks_wait`
 (one row per review: repository, head, the run's round, fork flag, stage, the wait's start, the sweep's next read,
-a skip's failed checks and why the last read of the checks failed; FK to `review_status` with ON DELETE CASCADE) until its checks finish. The stages are
+a skip's failed checks, why the last read of the checks failed, and since V140 the check counts of the last read
+that gave them, `checks_done`, `checks_failed` and `checks_total`, null when unknown and cleared by a later round; FK to `review_status` with ON DELETE CASCADE) until its checks finish. The stages are
 `admitted`, `waiting`, the claimed `starting`, `starting_unfinished` and `skipping` (the recoverable intent of an outcome the sweep
 finishes after a crash), and the terminal `started`, `skipped` and `timed_out` (the last also the hold that keeps the
 review started on the 60-minute timeout from approving). The row is the review's latest admitted run of a repository that

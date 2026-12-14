@@ -11,10 +11,13 @@ export interface ListParams<F extends string> {
   /** The first row of the page, counted from 0. */
   offset: number;
   archived: boolean;
+  /** The one repository shown (`?repo=`), or empty for all. */
+  repo: string;
   setFilter: (filter: F) => void;
   setQuery: (q: string) => void;
   setOffset: (offset: number) => void;
   setArchived: (on: boolean) => void;
+  setRepo: (repo: string) => void;
   /** Moves a page that is past the end of `total` rows back onto the list. */
   clampTo: (total: number) => void;
 }
@@ -28,7 +31,7 @@ interface ListParamsOptions<F extends string> {
 
 /**
  * A list's filter, search and page, kept in the URL so Back and a shared link land on the same rows. The page is
- * 1-based in the URL and an offset here; a default value is left out of the URL. A new filter, search or archive choice
+ * 1-based in the URL and an offset here; a default value is left out of the URL. A new filter, search, repository or archive choice
  * starts at page 1. A page change is a history entry; a search keystroke and a clamp replace the current one.
  */
 export function useListParams<F extends string>({ filters, fallback, resetKeys = [] }: ListParamsOptions<F>): ListParams<F> {
@@ -54,10 +57,12 @@ export function useListParams<F extends string>({ filters, fallback, resetKeys =
     q: (params.get('q') ?? '').trim(),
     offset,
     archived: params.get('archived') === '1',
+    repo: params.get('repo') ?? '',
     setFilter: (f) => change((next) => put(next, 'filter', f === fallback ? null : f), false, true),
     setQuery: (q) => change((next) => put(next, 'q', q.trim() || null), true, true),
     setOffset: (o) => change((next) => put(next, 'page', o > 0 ? String(Math.floor(o / PAGE_SIZE) + 1) : null), false, false),
     setArchived: (on) => change((next) => put(next, 'archived', on ? '1' : null), false, true),
+    setRepo: (repo) => change((next) => put(next, 'repo', repo || null), false, true),
     clampTo: (total) => {
       if (offset === 0 || offset < total) return;
       const last = total === 0 ? 0 : Math.floor((total - 1) / PAGE_SIZE) * PAGE_SIZE;

@@ -6,6 +6,7 @@ import dev.codespire.orchestrator.TestRepositoryProjection;
 import dev.codespire.orchestrator.factory.FixTargets;
 import dev.codespire.orchestrator.pipeline.PullRequestAuthors;
 import dev.codespire.orchestrator.policy.ReviewPolicy;
+import dev.codespire.orchestrator.readmodel.CheckCounts;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.settings.AutomaticRestart;
 import dev.codespire.orchestrator.settings.AutomaticRestartSettings;
@@ -25,6 +26,8 @@ abstract class ChecksWaitFakes {
     final List<String> notes = new ArrayList<>();
     /** Each read's failure as recorded on the wait, null for a read that answered. */
     final List<String> readFailures = new ArrayList<>();
+    /** The check counts stored, as {@code waiting:done/failed/total} or {@code skipped:...}; null counts as is. */
+    final List<String> counted = new ArrayList<>();
     /** The pull request's state on the review row, which a revival reads. */
     String prState = "OPEN";
     /** The Automatic restart settings; empty when they cannot be read. */
@@ -110,6 +113,25 @@ abstract class ChecksWaitFakes {
                         "a".repeat(40), prState, true));
             }
         };
+    }
+
+    /** The real one opens a database. */
+    ChecksProgress recordingProgress() {
+        return new ChecksProgress() {
+            @Override
+            public void waiting(ChecksWait.Run run, CheckCounts counts) {
+                counted.add("waiting:" + said(counts));
+            }
+
+            @Override
+            public void skipped(ChecksWait.Run run, CheckCounts counts) {
+                counted.add("skipped:" + said(counts));
+            }
+        };
+    }
+
+    private static String said(CheckCounts counts) {
+        return counts == null ? "unknown" : counts.done() + "/" + counts.failed() + "/" + counts.total();
     }
 
     AutomaticRestartSettings restartSettings() {

@@ -39,10 +39,6 @@ import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneOffset;
-import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Map;
 
@@ -81,7 +77,6 @@ public class ReviewsResource {
     public static class ReviewListParams {
 
         static final String FILTER_REFUSAL = "Use the filter all, reviewing, completed, failed or closed";
-        static final String DAY_REFUSAL = "Give todayFrom as an ISO-8601 instant, such as 2026-12-02T00:00:00Z";
 
         @QueryParam("offset")
         String offset;
@@ -100,12 +95,12 @@ public class ReviewsResource {
         @DefaultValue("false")
         boolean includeArchived;
 
-        /** The start of the viewer's day, for the "completed today" tile; the start of the UTC day when absent. */
-        @QueryParam("todayFrom")
-        String todayFrom;
+        /** One repository's key, as the page's {@code repositories} give it; every repository when absent. */
+        @QueryParam("repo")
+        String repository;
 
         ReviewListQuery query() {
-            return new ReviewListQuery(PageParams.parse(offset, limit), chip(), search, includeArchived, dayStart());
+            return new ReviewListQuery(PageParams.parse(offset, limit), chip(), search, includeArchived, repository);
         }
 
         private ReviewChip chip() {
@@ -113,17 +108,6 @@ public class ReviewsResource {
                 return null;
             }
             return ReviewChip.byId(filter).orElseThrow(() -> refused(FILTER_REFUSAL));
-        }
-
-        private Instant dayStart() {
-            if (todayFrom == null || todayFrom.isBlank()) {
-                return LocalDate.now(ZoneOffset.UTC).atStartOfDay(ZoneOffset.UTC).toInstant();
-            }
-            try {
-                return Instant.parse(todayFrom);
-            } catch (DateTimeParseException notAnInstant) {
-                throw refused(DAY_REFUSAL);
-            }
         }
 
         private static BadRequestException refused(String sentence) {

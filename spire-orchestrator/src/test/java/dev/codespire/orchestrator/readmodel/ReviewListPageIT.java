@@ -9,7 +9,6 @@ import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -22,12 +21,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * One page of the reviews list. The module shares one database, so every test marks its own reviews with a unique
- * {@code CANARY-} title and searches for it; counts and tiles, which cover every review, are compared as deltas.
+ * {@code CANARY-} title and searches for it; counts, which cover every review, are compared as deltas.
  */
 @QuarkusTest
 class ReviewListPageIT {
-
-    private static final Instant LONG_AGO = Instant.parse("1970-01-01T00:00:00Z");
 
     @Inject
     ReviewProjection projection;
@@ -126,23 +123,34 @@ class ReviewListPageIT {
         assertEquals(before.get("all") + 2, withArchived.counts().get("all"));
     }
 
+    /** The repository is a scope: the rows, the total and the chip counts follow it; the menu still lists the others. */
     @Test
-    void tilesCoverTheScopeWhateverTheChipAndSearch() throws Exception {
+    void aRepositoryNarrowsTheRowsAndTheCountsButNotTheMenu() throws Exception {
         String marker = marker();
-        Instant todayFrom = Instant.now().minus(1, ChronoUnit.HOURS);
-        ReviewPage.Tiles before = projection.listPage(
-                new ReviewListQuery(new PageParams(0, 1), null, null, false, todayFrom)).tiles();
-        seed(marker, "completed");
-        sql("UPDATE review_status SET updated_at = ? WHERE review_id = ?", todayFrom.minus(1, ChronoUnit.HOURS),
-                seed(marker, "completed"));
-        seed(marker, "reviewing");
-        seed(marker, "failed");
+        String slug = "CANARY-" + UUID.randomUUID();
+        String mine = seed(marker, "completed");
+        sql("UPDATE review_status SET slug = ? WHERE review_id = ?", slug, mine);
+        String other = seed(marker, "failed");
+        String otherForge = seed(marker, "completed");
+        sql("UPDATE review_status SET slug = ?, provider_type = 'gitlab' WHERE review_id = ?", slug, otherForge);
 
-        ReviewPage.Tiles after = projection.listPage(
-                new ReviewListQuery(new PageParams(0, 1), ReviewChip.CLOSED, "CANARY-none", false, todayFrom)).tiles();
-        assertEquals(before.completedToday() + 1, after.completedToday());
-        assertEquals(before.inFlight() + 1, after.inFlight());
-        assertEquals(before.needsAttention() + 1, after.needsAttention());
+        String key = "github:" + ReviewFixtures.WS + "/" + slug;
+        ReviewPage answer = inRepository(key, marker, false);
+        assertEquals(List.of(mine), idsOf(answer));
+        assertEquals(1, answer.total());
+        assertEquals(1L, answer.counts().get("all"));
+        assertEquals(1L, answer.counts().get("completed"));
+        assertEquals(0L, answer.counts().get("failed"));
+        List<String> keys = answer.repositories().stream().map(ReviewPage.Repository::key).toList();
+        assertTrue(keys.containsAll(List.of(key, "gitlab:" + ReviewFixtures.WS + "/" + slug,
+                "github:" + ReviewFixtures.WS + "/" + ReviewFixtures.REPO)), keys.toString());
+        assertTrue(idsOf(inRepository(null, marker, false)).contains(other), "no repository: every one");
+        assertEquals(0, inRepository("github:CANARY-none/CANARY-none", marker, false).total());
+
+        sql("UPDATE review_status SET archived_at = now() WHERE review_id = ?", mine);
+        assertTrue(inRepository(null, marker, false).repositories().stream().noneMatch(r -> r.key().equals(key)),
+                "a repository with archived reviews only is not in the live menu");
+        assertEquals(List.of(mine), idsOf(inRepository(key, marker, true)));
     }
 
     @Test
@@ -156,12 +164,16 @@ class ReviewListPageIT {
 
     /** A page of live reviews only, as the list asks by default. */
     private ReviewPage live(PageParams page, ReviewChip chip, String search) {
-        return projection.listPage(new ReviewListQuery(page, chip, search, false, LONG_AGO));
+        return projection.listPage(new ReviewListQuery(page, chip, search, false, null));
     }
 
     /** A page that includes archived reviews, as Show archived asks. */
     private ReviewPage withArchived(PageParams page, ReviewChip chip, String search) {
-        return projection.listPage(new ReviewListQuery(page, chip, search, true, LONG_AGO));
+        return projection.listPage(new ReviewListQuery(page, chip, search, true, null));
+    }
+
+    private ReviewPage inRepository(String key, String search, boolean includeArchived) {
+        return projection.listPage(new ReviewListQuery(new PageParams(0, 50), null, search, includeArchived, key));
     }
 
     private static String marker() {

@@ -3626,3 +3626,14 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   runs** to each GitHub Reviewer webhook (without it a required job beside a slower one wakes the wait only at the
   5-minute sweep). A required check that has reported nothing (a workflow a path filter skipped) is not waited for, as
   before. Live-proven on 2026-12-14 on spire-test #120 (docs/UNVERIFIED.md has the three cases and what is left).
+- **Check numbers and a repository filter on the Reviews list (2026-12-14, branch `feat/status-progress`, Part of
+  artyomsv/code-spire#391).** A review that waits for checks shows `passed/total` beside its status icon, and one
+  skipped on them shows how many failed. The numbers are the ones the wait counts (the required checks when GitHub marks
+  any). Each read of the checks stores them on `review_checks_wait` (V140) and tells the open lists, without moving
+  `updated_at`; the page never reads the forge. Unknown shows nothing: a skip from before V140, a list cut short, or
+  20 or more failed checks while others still run. The trap: a slow reader holds older counts than the read that
+  skipped the run, so a waiting run's write matches only a row still waiting.
+  The list can show one repository (`?repo=github:acme/web`); the chip counts follow it. The four tiles above the list
+  are gone with `ReviewPage.tiles` and `todayFrom`, which only they used; an open dashboard from before the upgrade
+  shows `—` in them until it reloads. Upgrading: V140 adds three nullable columns. **Not live-proven**
+  (docs/UNVERIFIED.md, "Check numbers and the repository filter").

@@ -13,7 +13,6 @@ import static io.restassured.RestAssured.when;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.greaterThanOrEqualTo;
 import static org.hamcrest.Matchers.hasItem;
-import static org.hamcrest.Matchers.notNullValue;
 
 /** GET /api/reviews answers one page, and refuses a request it cannot answer with a sentence. */
 @QuarkusTest
@@ -24,11 +23,11 @@ class ReviewsListResourceTest {
     ReviewProjection projection;
 
     @Test
-    void answersAPageWithItsCountsAndTiles() {
+    void answersAPageWithItsCountsAndRepositories() {
         long pr = ReviewFixtures.newPr();
         ReviewFixtures.seedFailedReview(projection, pr);
 
-        when().get("/api/reviews?filter=failed&q=TESTSHA" + pr + "&limit=10&todayFrom=2026-12-02T00:00:00Z")
+        when().get("/api/reviews?filter=failed&q=TESTSHA" + pr + "&limit=10&repo=github:TEST-WS/TEST-REPO")
                 .then().statusCode(200)
                 .body("items.id", hasItem(ReviewFixtures.reviewIdFor(pr)))
                 .body("total", equalTo(1))
@@ -36,13 +35,11 @@ class ReviewsListResourceTest {
                 .body("limit", equalTo(10))
                 .body("counts.all", greaterThanOrEqualTo(1))
                 .body("counts.failed", greaterThanOrEqualTo(1))
-                .body("tiles.needsAttention", greaterThanOrEqualTo(1))
-                .body("tiles.inFlight", notNullValue())
-                .body("tiles.completedToday", notNullValue());
+                .body("repositories.key", hasItem("github:TEST-WS/TEST-REPO"));
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"filter=TEST-nope", "todayFrom=yesterday", "limit=201", "offset=-1", "limit=abc"})
+    @ValueSource(strings = {"filter=TEST-nope", "limit=201", "offset=-1", "limit=abc"})
     void refusesWhatItCannotAnswer(String query) {
         when().get("/api/reviews?" + query).then().statusCode(400);
     }

@@ -1,36 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router';
-import * as api from '../api';
-import type { ReviewPage, ReviewSummary } from '../api';
-import { renderWithQuery } from '../test/queryWrapper';
-import { reviewPage } from '../test/reviewPage';
+import { renderList, rowFor, where } from '../test/renderReviewsList';
 import { reviewSummary as summary } from '../test/reviewSummary';
-import ReviewsList from './ReviewsList';
-
-/** The URL's query, shown so a test can read what the list wrote there. */
-function Where() {
-  return <output data-testid="where">{useLocation().search}</output>;
-}
-
-const where = () => screen.getByTestId('where').textContent;
-
-/** The list at `url`, once the server's answer of `reviews` (and `over`) is on screen. */
-async function renderList(reviews: ReviewSummary[], url = '/', over: Partial<ReviewPage> = {}) {
-  const read = vi.spyOn(api, 'fetchReviewPage').mockResolvedValue(reviewPage(reviews, over));
-  renderWithQuery(
-    <MemoryRouter initialEntries={[url]}>
-      <ReviewsList />
-      <Where />
-    </MemoryRouter>,
-  );
-  await waitFor(() => expect(screen.queryByText('Loading…')).not.toBeInTheDocument());
-  return read;
-}
-
-const rowFor = (pr: number) => document.querySelector(`[data-id="review::TEST-WS/TEST-REPO#${pr}"]`) as HTMLElement;
 
 describe('ReviewsList — archived rows', () => {
   /**
@@ -70,28 +43,16 @@ describe('ReviewsList — the Show archived control', () => {
 });
 
 describe('ReviewsList — pages from the server', () => {
-  it("shows the server's rows, chip counts and tiles", async () => {
+  it("shows the server's rows and chip counts", async () => {
     await renderList([summary()], '/', {
       total: 9,
       counts: { all: 9, reviewing: 2, completed: 3, failed: 1, closed: 3 },
-      tiles: { inFlight: 2, completedToday: 1, needsAttention: 4 },
     });
 
     expect(rowFor(1)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Completed 3' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Needs attention 1' })).toBeInTheDocument();
-    expect(screen.getByText('In flight').nextElementSibling).toHaveTextContent('2');
-    expect(screen.getByText('Completed · today').nextElementSibling).toHaveTextContent('1');
-    expect(screen.getByText('Needs attention', { selector: '.k' }).nextElementSibling).toHaveTextContent('4');
     expect(screen.getByText('1–1 of 9')).toBeInTheDocument();
-  });
-
-  it("counts today from the viewer's local midnight", async () => {
-    const read = await renderList([]);
-    const midnight = new Date();
-    midnight.setHours(0, 0, 0, 0);
-
-    expect(read).toHaveBeenCalledWith(expect.objectContaining({ todayFrom: midnight.toISOString(), offset: 0, limit: 50 }));
   });
 
   it('asks for the first page of a chip it is moved to', async () => {

@@ -7,8 +7,6 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -17,7 +15,7 @@ import java.util.function.Function;
 
 /**
  * Cuts the reviews list into pages: which reviews are on a page, how many the chip and the search select, and the
- * counts and tiles over every review in scope.
+ * counts over every review in scope.
  *
  * <p>The page of ids is read first and only those reviews are summed from the ledger, so a page costs its own rows,
  * not the table's. The id page, the total and the counts are separate statements: a review that changes between them
@@ -32,6 +30,8 @@ final class ReviewListPages {
             "rs.title", "rs.source_branch");
     private static final String SEARCH = "(" + String.join(" OR ",
             SEARCHED.stream().map(field -> field + " ILIKE ? ESCAPE '\\'").toList()) + ")";
+    /** What a request names a repository by; a review recorded before its forge type was known has an empty one. */
+    private static final String REPOSITORY_KEY = "(rs.provider_type || ':' || rs.workspace || '/' || rs.slug)";
     private static final String ORDER = " ORDER BY rs.updated_at DESC, rs.review_id DESC";
 
     private final DataSource dataSource;
@@ -44,16 +44,18 @@ final class ReviewListPages {
         Filter filter = Filter.of(query);
         List<String> ids;
         long total;
-        Figures figures;
+        Map<String, Long> counts;
+        List<ReviewPage.Repository> repositories;
         try (Connection c = dataSource.getConnection()) {
             ids = pageIds(c, filter, query);
             total = total(c, filter);
-            figures = figures(c, query);
+            counts = counts(c, Filter.scope(query));
+            repositories = repositories(c, Filter.archiveChoice(query));
         } catch (SQLException e) {
             throw new IllegalStateException("Failed to read a page of reviews", e);
         }
         return new ReviewPage(summaries.apply(ids), total, query.page().offset(), query.page().limit(),
-                figures.counts(), figures.tiles());
+                counts, repositories);
     }
 
     private static List<String> pageIds(Connection c, Filter filter, ReviewListQuery query) throws SQLException {
@@ -82,52 +84,69 @@ final class ReviewListPages {
         }
     }
 
-    /** Counts per chip and the tiles, over the scope alone: neither the chip nor the search narrows them. */
-    private static Figures figures(Connection c, ReviewListQuery query) throws SQLException {
-        String sql = "SELECT x.chip, count(*), count(*) FILTER (WHERE x.status = 'reviewing'),"
-                + " count(*) FILTER (WHERE x.chip = 'completed' AND x.updated_at >= ?)"
-                + " FROM (SELECT " + ReviewChip.SQL + " AS chip, rs.status, rs.updated_at FROM review_status rs"
-                + (query.includeArchived() ? "" : " WHERE " + LIVE) + ") x GROUP BY x.chip";
+    /** Counts per chip over the scope alone: neither the chip nor the search narrows them. */
+    private static Map<String, Long> counts(Connection c, Filter scope) throws SQLException {
+        String sql = "SELECT " + ReviewChip.SQL + " AS chip, count(*) FROM review_status rs" + scope.where()
+                + " GROUP BY chip";
         Map<String, Long> counts = new HashMap<>();
+        for (ReviewChip chip : ReviewChip.values()) {
+            counts.put(chip.id(), 0L);
+        }
         long all = 0;
-        long inFlight = 0;
-        long completedToday = 0;
         try (PreparedStatement ps = c.prepareStatement(sql)) {
-            ps.setObject(1, OffsetDateTime.ofInstant(query.todayFrom(), ZoneOffset.UTC));
+            scope.bind(ps);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     counts.put(rs.getString(1), rs.getLong(2));
                     all += rs.getLong(2);
-                    inFlight += rs.getLong(3);
-                    completedToday += rs.getLong(4);
                 }
             }
         }
-        return Figures.of(counts, all, inFlight, completedToday);
+        counts.put(ReviewChip.ALL, all);
+        return counts;
     }
 
-    private record Figures(Map<String, Long> counts, ReviewPage.Tiles tiles) {
-
-        static Figures of(Map<String, Long> found, long all, long inFlight, long completedToday) {
-            Map<String, Long> counts = new HashMap<>();
-            counts.put(ReviewChip.ALL, all);
-            for (ReviewChip chip : ReviewChip.values()) {
-                counts.put(chip.id(), found.getOrDefault(chip.id(), 0L));
+    /** Every repository with a review in the archive choice, the chosen one's neighbours included, by name. */
+    private static List<ReviewPage.Repository> repositories(Connection c, Filter archiveChoice) throws SQLException {
+        String sql = "SELECT DISTINCT " + REPOSITORY_KEY + " AS key, rs.provider_type, rs.workspace, rs.slug"
+                + " FROM review_status rs" + archiveChoice.where()
+                + " ORDER BY rs.workspace, rs.slug, rs.provider_type";
+        List<ReviewPage.Repository> found = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            archiveChoice.bind(ps);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    found.add(new ReviewPage.Repository(rs.getString(1), rs.getString(2), rs.getString(3),
+                            rs.getString(4)));
+                }
             }
-            long needsAttention = counts.get(ReviewChip.NEEDS_ATTENTION.id());
-            return new Figures(counts, new ReviewPage.Tiles(inFlight, completedToday, needsAttention));
         }
+        return found;
     }
 
     /** The WHERE clause of a page and its total, and the values it binds, in order. */
     private record Filter(List<String> conditions, List<String> values) {
 
-        static Filter of(ReviewListQuery query) {
-            List<String> conditions = new ArrayList<>();
+        static Filter archiveChoice(ReviewListQuery query) {
+            return new Filter(query.includeArchived() ? List.of() : List.of(LIVE), List.of());
+        }
+
+        /** What the list is about: the archive choice and the repository. */
+        static Filter scope(ReviewListQuery query) {
+            List<String> conditions = new ArrayList<>(archiveChoice(query).conditions());
             List<String> values = new ArrayList<>();
-            if (!query.includeArchived()) {
-                conditions.add(LIVE);
+            if (query.repository() != null) {
+                conditions.add(REPOSITORY_KEY + " = ?");
+                values.add(query.repository());
             }
+            return new Filter(conditions, values);
+        }
+
+        /** The scope, narrowed by the chip and the search. */
+        static Filter of(ReviewListQuery query) {
+            Filter scope = scope(query);
+            List<String> conditions = new ArrayList<>(scope.conditions());
+            List<String> values = new ArrayList<>(scope.values());
             if (query.chip() != null) {
                 conditions.add(CHIP);
                 values.add(query.chip().id());

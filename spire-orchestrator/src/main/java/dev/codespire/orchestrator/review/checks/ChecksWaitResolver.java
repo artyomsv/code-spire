@@ -50,6 +50,10 @@ public class ChecksWaitResolver {
     @Inject
     ChecksReadFailures readFailures;
 
+    /** How far the checks are, for the Reviews list. */
+    @Inject
+    ChecksProgress progress;
+
     /** Reviews a skipped head again when its checks turn green. */
     @Inject
     SkippedRunRevival revival;
@@ -93,11 +97,19 @@ public class ChecksWaitResolver {
         ChecksVerdict verdict = reader.read(wait);
         readFailures.record(wait.run(), verdict.kind() == ChecksVerdict.Kind.UNREADABLE ? verdict.reason() : null);
         switch (ChecksWaitDecision.decide(wait, verdict, Instant.now())) {
-            case KEEP_WAITING -> LOG.debugf("review %s: checks on %s are %s", wait.reviewId(), wait.head(), verdict.kind());
+            case KEEP_WAITING -> keepWaiting(wait, verdict);
             case START -> outcomes.start(wait);
             case START_UNFINISHED -> outcomes.startUnfinished(wait);
-            case SKIP -> outcomes.skip(wait, verdict.failed());
+            case SKIP -> {
+                if (outcomes.skip(wait, verdict.failed())) progress.skipped(wait.run(), verdict.counts());
+            }
         }
+    }
+
+    /** A read that failed says nothing about the checks, so the last counts stay. */
+    private void keepWaiting(ChecksWait wait, ChecksVerdict verdict) {
+        LOG.debugf("review %s: checks on %s are %s", wait.reviewId(), wait.head(), verdict.kind());
+        if (verdict.kind() != ChecksVerdict.Kind.UNREADABLE) progress.waiting(wait.run(), verdict.counts());
     }
 
     /**

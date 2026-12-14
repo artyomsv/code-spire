@@ -1,4 +1,5 @@
 import type { ChipFilter } from '../api';
+import RepositoryFilter, { type RepositoryChoice } from './RepositoryFilter';
 
 export type { ChipFilter };
 
@@ -16,6 +17,7 @@ export const CHIP_IDS: readonly ChipFilter[] = CHIPS.map((c) => c.f);
 interface Props {
   query: string;
   onQueryChange: (query: string) => void;
+  repository: RepositoryChoice;
   filter: ChipFilter;
   onFilterChange: (filter: ChipFilter) => void;
   counts: Record<ChipFilter, number>;
@@ -26,6 +28,8 @@ interface Props {
 /**
  * The reviews table's filter bar.
  *
+ * <p>The repository is a scope, not a chip: the chip counts follow it.
+ *
  * <p>Show archived is deliberately NOT another chip. A chip picks among the reviews the list holds, and its count
  * says how many; this one changes which reviews the list holds at all, so the chip counts change with it. Which chip
  * a status falls under is the server's rule (`ReviewChip`); the bar only shows its counts.
@@ -33,6 +37,7 @@ interface Props {
 export default function ReviewsFilters({
   query,
   onQueryChange,
+  repository,
   filter,
   onFilterChange,
   counts,
@@ -53,6 +58,7 @@ export default function ReviewsFilters({
           onChange={(e) => onQueryChange(e.target.value)}
         />
       </div>
+      <RepositoryFilter {...repository} />
       <div className="chips" id="chips">
         {CHIPS.map((c) => (
           <button

@@ -1,6 +1,6 @@
 import type { ReviewPage, ReviewSummary } from '../api';
 
-/** A reviews-list answer holding `items`: counts and tiles default to zero, so a test names only what it checks. */
+/** A reviews-list answer holding `items`: counts default to zero, so a test names only what it checks. */
 export function reviewPage(items: ReviewSummary[], over: Partial<ReviewPage> = {}): ReviewPage {
   return {
     items,
@@ -8,7 +8,7 @@ export function reviewPage(items: ReviewSummary[], over: Partial<ReviewPage> = {
     offset: 0,
     limit: 50,
     counts: { all: items.length, reviewing: 0, completed: 0, failed: 0, closed: 0 },
-    tiles: { inFlight: 0, completedToday: 0, needsAttention: 0 },
+    repositories: [],
     ...over,
   };
 }

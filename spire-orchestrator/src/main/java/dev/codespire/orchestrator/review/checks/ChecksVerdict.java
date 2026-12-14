@@ -4,6 +4,7 @@ import dev.codespire.contract.port.PullRequestLander.CheckSummary;
 import dev.codespire.contract.port.PullRequestLander.Checks;
 import dev.codespire.contract.port.PullRequestLander.FailedCheck;
 import dev.codespire.contract.port.PullRequestLander.LandState;
+import dev.codespire.orchestrator.readmodel.CheckCounts;
 
 import java.util.List;
 
@@ -26,8 +27,12 @@ import java.util.List;
  *
  * <p>{@code pullRequestOpen} is the forge's own answer from the same read: a skipped head is revived only on a green
  * read of an open pull request, so a close whose webhook was lost never starts a review.
+ *
+ * <p>{@code counts} says how far the checks are, for the Reviews list; null when this read cannot tell (no checks, a
+ * list cut short, another head, or no answer).
  */
-public record ChecksVerdict(Kind kind, List<String> failed, String reason, boolean pullRequestOpen) {
+public record ChecksVerdict(Kind kind, List<String> failed, String reason, boolean pullRequestOpen,
+                            CheckCounts counts) {
 
     public enum Kind { PENDING, NO_CHECKS, GREEN, RED, UNREADABLE }
 
@@ -42,16 +47,21 @@ public record ChecksVerdict(Kind kind, List<String> failed, String reason, boole
     }
 
     public ChecksVerdict(Kind kind, List<String> failed) {
-        this(kind, failed, null, true);
+        this(kind, failed, null, true, null);
     }
 
     public ChecksVerdict(Kind kind, List<String> failed, String reason) {
-        this(kind, failed, reason, true);
+        this(kind, failed, reason, true, null);
     }
 
     /** The same verdict read from a pull request that is closed or merged. */
     public ChecksVerdict closed() {
-        return new ChecksVerdict(kind, failed, reason, false);
+        return new ChecksVerdict(kind, failed, reason, false, counts);
+    }
+
+    /** The same verdict with how far the checks are. */
+    public ChecksVerdict withCounts(CheckCounts known) {
+        return new ChecksVerdict(kind, failed, reason, pullRequestOpen, known);
     }
 
     /** A read that failed, and why (an HTTP status when the forge gave one). */
@@ -71,9 +81,10 @@ public record ChecksVerdict(Kind kind, List<String> failed, String reason, boole
         // Before the zero count: a list cut short that held nothing to count yet is not a head without checks.
         if (incomplete(checks)) return PENDING;
         if (checks.total() == 0) return new ChecksVerdict(Kind.NO_CHECKS, List.of());
-        if (checks.done() < checks.total()) return PENDING;
+        CheckCounts counts = new CheckCounts(checks.done(), checks.failed().size(), checks.total());
+        if (checks.done() < checks.total()) return PENDING.withCounts(counts);
         if (checks.state() == Checks.PASSED) return new ChecksVerdict(Kind.GREEN, List.of());
-        return new ChecksVerdict(Kind.RED, checks.failed().stream().map(FailedCheck::name).toList());
+        return new ChecksVerdict(Kind.RED, checks.failed().stream().map(FailedCheck::name).toList()).withCounts(counts);
     }
 
     /** More checks than one read returns: nothing is known to have failed, so the wait goes on to its timeout. */

@@ -57,5 +57,8 @@ public record ReviewSummary(
          *  works it out from its charge lines. */
         SeatCost seatCost,
         /** The newest model each payer paid for, so a review paid both ways shows both. List only, like {@code seatCost}. */
-        PayerModels payerModels) {
+        PayerModels payerModels,
+        /** How far the head's checks are while the review waits for them, or what they were when it was skipped; null
+         *  when unknown and for every other status. List only, like {@code seatCost}. */
+        CheckCounts checks) {
 }
