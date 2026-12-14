@@ -23,8 +23,14 @@ import java.sql.Types;
 public class ChecksProgress {
 
     private static final Logger LOG = Logger.getLogger(ChecksProgress.class);
-    private static final String WAITING = "('waiting')";
-    private static final String SKIPPED = "('skipping', 'skipped')";
+    private static final String[] WAITING = {"waiting"};
+    private static final String[] SKIPPED = {"skipping", "skipped"};
+    private static final String STORE = """
+            UPDATE review_checks_wait w SET checks_done = n.done, checks_failed = n.failed, checks_total = n.total
+              FROM (SELECT CAST(? AS int) AS done, CAST(? AS int) AS failed, CAST(? AS int) AS total) n
+             WHERE w.review_id = ? AND w.round = ? AND w.state = ANY(?)
+               AND (w.checks_done, w.checks_failed, w.checks_total) IS DISTINCT FROM (n.done, n.failed, n.total)
+            """;
 
     @Inject
     DataSource dataSource;
@@ -42,18 +48,15 @@ public class ChecksProgress {
         record(run, counts, SKIPPED);
     }
 
-    private void record(ChecksWait.Run run, CheckCounts counts, String states) {
-        try (Connection connection = dataSource.getConnection(); PreparedStatement statement = connection.prepareStatement(
-                "UPDATE review_checks_wait w SET checks_done = n.done, checks_failed = n.failed, checks_total = n.total"
-                        + " FROM (SELECT CAST(? AS int) AS done, CAST(? AS int) AS failed, CAST(? AS int) AS total) n"
-                        + " WHERE w.review_id = ? AND w.round = ? AND w.state IN " + states
-                        + " AND (w.checks_done, w.checks_failed, w.checks_total)"
-                        + " IS DISTINCT FROM (n.done, n.failed, n.total)")) {
+    private void record(ChecksWait.Run run, CheckCounts counts, String[] states) {
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement statement = connection.prepareStatement(STORE)) {
             setCount(statement, 1, counts == null ? null : counts.done());
             setCount(statement, 2, counts == null ? null : counts.failed());
             setCount(statement, 3, counts == null ? null : counts.total());
             statement.setString(4, run.reviewId());
             statement.setInt(5, run.round());
+            statement.setArray(6, connection.createArrayOf("text", states));
             if (statement.executeUpdate() == 1) notices.changed(run.reviewId());
         } catch (SQLException failure) {
             LOG.warnf(failure, "review %s: its check counts could not be stored; the list may show old ones",

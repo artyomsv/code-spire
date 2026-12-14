@@ -68,7 +68,7 @@ describe('the check numbers beside the status icon', () => {
     { done: 4, failed: 0, total: 9, text: '4/9', words: 'Waiting for checks: 4 of 9 passed' },
     { done: 5, failed: 1, total: 9, text: '4/9', words: 'Waiting for checks: 4 of 9 passed, 1 failed' },
   ])('shows $text passed while waiting', ({ text, words, ...checks }) => {
-    expect(counted('waiting_for_checks', checks)).toHaveTextContent(new RegExp(`^${text}$`));
+    expect(counted('waiting_for_checks', checks).textContent).toBe(text);
     expect(screen.getByRole('img', { name: words })).toBeInTheDocument();
   });
 
