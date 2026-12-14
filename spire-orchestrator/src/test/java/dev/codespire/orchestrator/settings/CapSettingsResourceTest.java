@@ -114,6 +114,29 @@ class CapSettingsResourceTest {
                 .body(containsString("spendCapMillicents"));
     }
 
+    /** GitHub serves 3,000 files for one pull request; a higher limit would promise a review it cannot give. */
+    @Test
+    void aFileLimitAboveWhatGitHubServesIsRejectedAndTheCeilingItselfIsAccepted() {
+        given().contentType("application/json")
+                .body("""
+                        {"maxChangedFiles":3001,"maxDiffBytes":null,
+                         "spendCapMillicents":null,"callCap":null,"windowMinutes":null}
+                        """)
+                .when().put("/api/settings/caps")
+                .then().statusCode(400)
+                .body(containsString("maxChangedFiles"))
+                .body(containsString("3000"));
+
+        given().contentType("application/json")
+                .body("""
+                        {"maxChangedFiles":3000,"maxDiffBytes":null,
+                         "spendCapMillicents":null,"callCap":null,"windowMinutes":null}
+                        """)
+                .when().put("/api/settings/caps")
+                .then().statusCode(200)
+                .body("maxChangedFiles", equalTo(3000));
+    }
+
     @Test
     void aNonPositiveWindowIsRejectedNamingTheField() {
         given().contentType("application/json")

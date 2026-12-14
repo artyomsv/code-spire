@@ -17,6 +17,10 @@ const FIELD_LABEL: Record<keyof CapSettingsShape, string> = {
   windowMinutes: 'Window (minutes)',
 };
 
+/** The file limit of a deployment that stored none, and the most it may be set to (GitHub serves no more). */
+const DEFAULT_MAX_CHANGED_FILES = 500;
+const MAX_CHANGED_FILES_CEILING = 3000;
+
 /** Blank when unset, so a never-configured limit round-trips as blank rather than as "0". */
 export function initialCapFields(current: CapSettingsShape): CapFieldValues {
   return {
@@ -29,7 +33,7 @@ export function initialCapFields(current: CapSettingsShape): CapFieldValues {
 }
 
 /**
- * A blank field is always valid — unlimited. A stored `0` is indistinguishable from "unset" once it
+ * A blank field is always valid — unlimited, or the default of 500 for the file limit. A stored `0` is indistinguishable from "unset" once it
  * reaches the wire, so it is refused here rather than silently sent as the cap it is not: `0` would
  * mean "refuse every review", the opposite of what a blank field means. Same rule for a negative or
  * fractional value — none of these five limits has a fractional unit.
@@ -40,10 +44,17 @@ export function validateCapFields(v: CapFieldValues): string | null {
     if (raw === '') continue;
     const parsed = Number(raw);
     if (!Number.isInteger(parsed) || parsed <= 0) {
-      return `${FIELD_LABEL[key]} must be a positive whole number, or left blank for unlimited.`;
+      return `${FIELD_LABEL[key]} must be a positive whole number, or left blank for ${blankMeaning(key)}.`;
     }
   }
+  if (Number(v.maxChangedFiles.trim()) > MAX_CHANGED_FILES_CEILING) {
+    return `${FIELD_LABEL.maxChangedFiles} must be at most 3,000, the most files GitHub serves for one pull request.`;
+  }
   return null;
+}
+
+function blankMeaning(key: keyof CapFieldValues): string {
+  return key === 'maxChangedFiles' ? `the default of ${DEFAULT_MAX_CHANGED_FILES}` : 'unlimited';
 }
 
 /** Only call once {@link validateCapFields} has returned `null` for `v`. */
@@ -75,7 +86,7 @@ interface Props {
 /**
  * The fleet-wide spend limits: refuse a diff too large to be worth reviewing, and refuse to spend
  * further once a review or a follow-up would exceed the money or call budget for the window. Every
- * field is optional and blank means unlimited — see {@link validateCapFields} for why a typed `0` is
+ * field is optional and blank means unlimited (the file limit: its default, 500) — see {@link validateCapFields} for why a typed `0` is
  * rejected rather than treated the same way.
  *
  * Controlled: {@link SettingsGeneral} owns the state and the single Save.
@@ -90,13 +101,14 @@ export default function CapSettings({ value, disabled, onChange }: Props) {
       <SettingField
         scope="limits"
         label={FIELD_LABEL.maxChangedFiles}
-        hint="Refuse a diff that touches more files than this. Blank means no limit."
+        hint="Refuse a diff that touches more files than this. Blank means the default, 500. At most 3,000."
       >
         <input
           type="number"
           min={1}
+          max={MAX_CHANGED_FILES_CEILING}
           step={1}
-          placeholder="unlimited"
+          placeholder={String(DEFAULT_MAX_CHANGED_FILES)}
           value={value.maxChangedFiles}
           disabled={disabled}
           onChange={(e) => update('maxChangedFiles', e.target.value)}

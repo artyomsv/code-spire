@@ -51,6 +51,7 @@ public class CapSettingsResource {
                     + "windowMinutes are required (send null for any that should be unlimited)");
         }
         requirePositiveOrNull(body.maxChangedFiles(), "maxChangedFiles");
+        requireFilesGitHubServes(body.maxChangedFiles());
         requirePositiveOrNull(body.maxDiffBytes(), "maxDiffBytes");
         requirePositiveOrNull(body.spendCapMillicents(), "spendCapMillicents");
         requirePositiveOrNull(body.callCap(), "callCap");
@@ -67,7 +68,7 @@ public class CapSettingsResource {
 
     private CapSettingsView current() {
         return new CapSettingsView(
-                nullableInt(policy.maxChangedFiles()),
+                nullableInt(policy.storedMaxChangedFiles()),
                 nullableLong(policy.maxDiffBytes()),
                 nullableLong(policy.spendCapMillicents()),
                 nullableInt(policy.callCap()),
@@ -98,6 +99,15 @@ public class CapSettingsResource {
         if (value != null && value.longValue() > max) {
             throw badRequest(field + " must be at most " + max + " (a year), or omitted/null for the "
                     + "default window");
+        }
+    }
+
+    /** A limit above the ceiling would promise a review the paged GitHub read cannot give. */
+    private static void requireFilesGitHubServes(Integer maxChangedFiles) {
+        if (maxChangedFiles != null && maxChangedFiles > CapPolicy.MAX_CHANGED_FILES_CEILING) {
+            throw badRequest("maxChangedFiles must be at most " + CapPolicy.MAX_CHANGED_FILES_CEILING
+                    + ", the most files GitHub serves for one pull request, or omitted/null for the default of "
+                    + CapPolicy.DEFAULT_MAX_CHANGED_FILES);
         }
     }
 

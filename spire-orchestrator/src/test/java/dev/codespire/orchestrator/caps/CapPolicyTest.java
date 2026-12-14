@@ -44,16 +44,38 @@ class CapPolicyTest {
 
     @Test
     void everyLimitIsUnsetByDefault() {
-        assertTrue(policy.maxChangedFiles().isEmpty(), "an unset cap must be unlimited");
         assertTrue(policy.maxDiffBytes().isEmpty(), "an unset cap must be unlimited");
         assertTrue(policy.spendCapMillicents().isEmpty());
         assertTrue(policy.callCap().isEmpty());
     }
 
+    /** The one limit with a default: a paged GitHub read needs a bound that exists without anyone setting it. */
+    @Test
+    void anUnsetFileLimitIsFiveHundred() {
+        assertEquals(500, policy.maxChangedFiles().orElseThrow());
+        assertTrue(policy.storedMaxChangedFiles().isEmpty(), "Settings must still show a blank field");
+    }
+
     @Test
     void aStoredLimitIsRead() {
-        settings.set(CapPolicy.KEY_MAX_CHANGED_FILES, "500");
-        assertEquals(500, policy.maxChangedFiles().orElseThrow());
+        settings.set(CapPolicy.KEY_MAX_CHANGED_FILES, "750");
+        assertEquals(750, policy.maxChangedFiles().orElseThrow());
+    }
+
+    /** Zero would refuse every diff, so it reads as the default, as text and a negative do. */
+    @Test
+    void aZeroNegativeOrUnparseableFileLimitIsTheDefault() {
+        for (String stored : new String[] {"0", "-3", "many"}) {
+            settings.set(CapPolicy.KEY_MAX_CHANGED_FILES, stored);
+            assertEquals(500, policy.maxChangedFiles().orElseThrow(), "stored as " + stored);
+        }
+    }
+
+    /** A limit stored before the 3,000 bound existed only refuses less, so it is kept, not clamped. */
+    @Test
+    void aStoredFileLimitAboveTheCeilingIsKept() {
+        settings.set(CapPolicy.KEY_MAX_CHANGED_FILES, "5000");
+        assertEquals(5000, policy.maxChangedFiles().orElseThrow());
     }
 
     @Test
@@ -95,7 +117,7 @@ class CapPolicyTest {
 
         assertTrue(policy.spendCapMillicents().isEmpty(), "a zero spend cap would refuse every review");
         assertTrue(policy.callCap().isEmpty(), "and a zero call cap would too");
-        assertTrue(policy.maxChangedFiles().isEmpty(), "a zero file limit would refuse every diff");
+        assertEquals(500, policy.maxChangedFiles().orElseThrow(), "a zero file limit would refuse every diff");
         assertTrue(policy.maxDiffBytes().isEmpty(), "and a zero byte limit would too");
     }
 
