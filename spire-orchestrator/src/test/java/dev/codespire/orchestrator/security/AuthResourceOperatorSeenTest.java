@@ -19,8 +19,8 @@ import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * The session probe writes the operator directory through the real bean and the real table, and the
- * admin picker reads the row back. The claim handling is in {@link AuthResourceRecordsOperatorTest};
+ * The session probe writes the operator directory through the real bean and the real table.
+ * The claim handling is in {@link AuthResourceRecordsOperatorTest};
  * {@code @TestSecurity} yields no JWT, so the subject and the login are both the principal name here.
  */
 @QuarkusTest
@@ -47,16 +47,6 @@ class AuthResourceOperatorSeenTest {
         given().when().get("/api/me").then().statusCode(200).body("subject", is(OPERATOR));
 
         assertEquals(List.of(List.of(OPERATOR, OPERATOR, OPERATOR)), seenRows());
-    }
-
-    @Test
-    @TestSecurity(user = "TEST-SUBJECT-SEEN-ADMIN", roles = {"spire-viewer", "spire-admin"})
-    void theAdminPickerListsAnOperatorOnceTheyHaveSignedIn() {
-        given().when().get("/api/me").then().statusCode(200);
-
-        given().when().get("/api/operator-identities/operators")
-                .then().statusCode(200)
-                .body("find { it.subject == 'TEST-SUBJECT-SEEN-ADMIN' }.username", is("TEST-SUBJECT-SEEN-ADMIN"));
     }
 
     private List<List<String>> seenRows() {

@@ -4,11 +4,11 @@
  * The topbar heading, longest matching prefix first.
  *
  * <p>This replaced a nested ternary whose final branch was `'Reviews'`, so a path it did not know
- * fell into a branch naming a REAL screen: the header said <b>Reviews</b> while Analytics, My
- * activity, Memory or Operators was on screen. That is the ADR-025 `refused` shape once more — an
+ * fell into a branch naming a REAL screen: the header said <b>Reviews</b> while Memory or
+ * another screen was shown. That is the ADR-025 `refused` shape once more — an
  * unhandled case defaulting into the reassuring answer rather than an honest one.
  *
- * <p>Order is significant: `/analytics/me` must precede `/analytics`.
+ * <p>Order is significant: `/runs/` must precede `/runs`.
  */
 const TITLES: ReadonlyArray<readonly [string, string]> = [
   ['/work-items/', 'Work item detail'],
@@ -19,11 +19,10 @@ const TITLES: ReadonlyArray<readonly [string, string]> = [
   ['/runs/', 'Run detail'],
   ['/runs', 'Runs'],
   ['/r/', 'Review detail'],
-  ['/analytics/me', 'My activity'],
-  ['/analytics', 'Analytics'],
   ['/reviews', 'Reviews'],
-  // The old Usage address redirects to the dashboard; its first render says where it goes.
+  // The old Usage and Analytics addresses redirect to the dashboard; their first render says where they go.
   ['/usage', 'Dashboard'],
+  ['/analytics', 'Dashboard'],
   ['/settings/accounts', 'Accounts'],
   ['/settings/memory', 'Memory'],
   ['/settings/general', 'General'],

@@ -5,9 +5,8 @@ export interface Me {
   user: string;
   roles: string[];
   /**
-   * The caller's own OIDC subject. Needed because operator_identity is keyed on it and
-   * nothing else lists operators, so without this an admin would be asked to type a value
-   * nobody can see. Optional so an older backend that does not send it still parses.
+   * The caller's own OIDC subject, shown in the session menu as the operator id. Optional so an
+   * older backend that does not send it still parses.
    */
   subject?: string;
   /**

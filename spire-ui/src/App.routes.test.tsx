@@ -7,7 +7,7 @@ import { jsonResponse, LocationProbe, SilentSocket } from './test/appHarness';
 import { RETURN_ROUTE_KEY } from './auth';
 import { runPage, runView } from './test/liveRuns';
 import { reviewPage } from './test/reviewPage';
-import { emptyCatalog, emptyDashboard, emptyLens, emptyMemory, emptyUsage } from './test/routePayloads';
+import { emptyCatalog, emptyDashboard, emptyMemory, emptyUsage } from './test/routePayloads';
 import type { WorkItemDetail } from './api';
 
 /**
@@ -103,10 +103,9 @@ function payloadFor(url: string): unknown {
   if (/\/description$/.test(url)) return { description: null };
   if (/\/api\/reviews\/[^/]+\/[^/]+\/\d+$/.test(url)) return detail;
   if (/\/api\/reviews\?/.test(url)) return reviewPage([]);
-  // The analytics lenses and the memory view are OBJECTS, and the fallback below is a list. A
+  // The memory view is an OBJECT, and the fallback below is a list. A
   // screen handed the wrong shape throws while rendering, React unmounts the whole tree, and the
   // route then looks like one that never mounted -- so an absent fixture reads as a routing fault.
-  if (/\/api\/analytics\/(overview|me)$/.test(url)) return emptyLens;
   if (/\/api\/memory\/preferences$/.test(url)) return emptyMemory;
   if (/\/api\/usage$/.test(url)) return emptyUsage;
   if (url.startsWith('/api/dashboard?')) return emptyDashboard;
@@ -149,10 +148,7 @@ const ROUTES: ReadonlyArray<{ path: string; title: string; nav: string }> = [
   { path: `/runs/${runView().runId}`, title: 'Run detail', nav: 'Runs' },
   { path: '/', title: 'Dashboard', nav: 'Dashboard' },
   { path: '/reviews', title: 'Reviews', nav: 'Reviews' },
-  { path: '/analytics', title: 'Analytics', nav: 'Analytics' },
-  { path: '/analytics/me', title: 'My activity', nav: 'My activity' },
   { path: '/settings/accounts', title: 'Accounts', nav: 'Accounts' },
-  { path: '/settings/accounts/people', title: 'Accounts', nav: 'Accounts' },
   { path: '/settings/memory', title: 'Memory', nav: 'Memory' },
   { path: '/settings/general', title: 'General', nav: 'General' },
   { path: '/settings/context', title: 'Context', nav: 'Context' },
@@ -272,7 +268,8 @@ describe('App — routing shell', () => {
 describe('App — old settings routes redirect', () => {
   it.each([
     ['/settings/providers?edit=TEST-id-1', '/settings/accounts?edit=TEST-id-1', 'Accounts'],
-    ['/settings/operators', '/settings/accounts/people', 'Accounts'],
+    ['/settings/operators', '/settings/accounts', 'Accounts'],
+    ['/settings/accounts/people', '/settings/accounts', 'Accounts'],
     ['/settings/webhooks?edit=TEST-id-2', '/settings/webhooks?edit=TEST-id-2', 'Webhooks'],
     // Work policy became Profiles; Work sources moved into each repository's Factory tab.
     ['/settings/work-policy', '/settings/profiles', 'Profiles'],
@@ -295,15 +292,13 @@ describe('App — rail highlighting', () => {
    * Exactly one rail entry is highlighted at a time.
    *
    * <p>Reviews used to be styled by NEGATION -- active whenever the path was not a settings route.
-   * That was right while the rail had two sections and silently wrong the moment Analytics arrived:
-   * on /analytics both entries lit up, so the nav stopped telling an operator where they were.
+   * That was right while the rail had two sections and silently wrong the moment a third entry arrived:
+   * both entries lit up, so the nav stopped telling an operator where they were.
    */
   it.each([
     ['/', 'Dashboard'],
     ['/reviews', 'Reviews'],
     ['/r/TEST-WS/TEST-REPO/1', 'Reviews'],
-    ['/analytics', 'Analytics'],
-    ['/analytics/me', 'My activity'],
   ])('highlights only %s in the rail', async (path, expected) => {
     render(
       <MemoryRouter initialEntries={[path]}>

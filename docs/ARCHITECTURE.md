@@ -67,7 +67,6 @@ WebSockets:
   generated → posted → completed), for the dashboard.
 - `ReviewThreadView` — the conversation state per inline thread, so follow-up replies have context.
 - `RulesView` / `RepositoryProfileView` — the rules + (later) learned memory to apply to a repo.
-- `MetricsView` (later) — per-author / per-repo analytics, projected from the same events.
 
 ### Saga — the automations (the glue that makes it flow)
 

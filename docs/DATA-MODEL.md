@@ -444,7 +444,7 @@ before them does not, and is filed here without a count or a change of `last_com
 brings it back and in whatever order. A receipt therefore means "seen", not "counted". **V113** created a per-thread
 greatest-answer-id cutoff, which the greatest surviving id could not establish; **V114** drops it.
 
-`review_finding` (the review output — the durable corpus analytics and learned memory read, P4 /
+`review_finding` (the review output — the durable corpus the dashboard and learned memory read, P4 /
 ADR-027, **V36**): `id` BIGSERIAL PK, `review_id` TEXT, `round` INT, `commit_sha` TEXT, `path` TEXT,
 `start_line` INT, `end_line` INT, `severity` TEXT, `category` TEXT (nullable), `origin` TEXT
 (`review` | `conversation`), `message` TEXT (**Tink-encrypted**, AAD = `review_id` — may quote
@@ -471,6 +471,10 @@ delete-then-insert per `(review_id, round)` instead.
 **No backfill.** Rows accrue from the day V36 shipped. Findings had only ever lived inline on Kafka
 integration events (short retention, ADR-014) and in one overwritten `review_status` column, so
 there was no history to recover — the same honest shape as the symbol index.
+
+**Unused since 2026-12-14:** nothing reads or writes `operator_identity`, `scm_oauth_app` (V40, holds Tink-encrypted client
+secrets) or `oauth_connect_state` (V40) since the My activity page and the operator sign-in were removed (ADR-028). The
+tables and their rows are kept; dropping them is safe.
 
 `operator_identity` (which SCM account an operator is, P4 / FR-11, **V37**): `oidc_subject` TEXT,
 `provider_type` TEXT, `author_id` TEXT, `created_at` — PK `(oidc_subject, provider_type)`. Keyed

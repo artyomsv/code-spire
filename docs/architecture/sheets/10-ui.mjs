@@ -13,7 +13,7 @@ export default {
     g('ngx', 740, 96, 220, 560, 'nginx in the image', { subject: true }),
   ],
   nodes: [
-    n('screens', 'part', 60, 130, 540, 64, 'Screens', ['reviews, work items, runs, analytics, usage, settings']),
+    n('screens', 'part', 60, 130, 540, 64, 'Screens', ['dashboard, reviews, work items, runs, settings']),
     n('cache', 'part', 60, 240, 540, 60, 'React Query cache', ['one copy of each server answer']),
     n('sock', 'part', 60, 350, 170, 70, 'useLiveSocket', ['the only socket client']),
     n('live', 'part', 245, 350, 170, 70, 'liveCache.ts', ['puts frames in the cache']),
@@ -48,7 +48,7 @@ export default {
   ],
   sections: [
     { h: 'What it is responsible for', items: [
-      'It shows reviews, work items, approvals, agent runs and analytics, live.',
+      'It shows the dashboard, reviews, work items, approvals and agent runs, live.',
       'It gives an admin the settings screens: accounts, repositories, LLM providers and models (from the catalog), harness credentials, webhooks, prompts, dead letters.',
       'The Usage page (`/usage`) shows spend caps, spending, and the usage and rest time of each seat. Seat costs show their API price in blue, never in a total.',
       'Its nginx is the single entry of the packaged system. It also receives the forge webhooks and passes them to the gateway.',

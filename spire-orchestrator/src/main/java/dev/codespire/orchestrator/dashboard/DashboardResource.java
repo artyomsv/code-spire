@@ -39,7 +39,7 @@ import java.util.UUID;
 /**
  * The dashboard: what the reviewer and the factory used in one period, for the whole deployment or one repository.
  *
- * <p>Viewer-readable, like analytics and usage: it reports on reviews a viewer can already see, and it names a pool
+ * <p>Viewer-readable, like usage: it reports on reviews a viewer can already see, and it names a pool
  * member only by its label (never its key or account). The caps and each seat's limits stay on {@code /api/usage},
  * which the dashboard reads beside this one, because they are the deployment's whatever repository is picked. Every
  * figure of one response comes from one snapshot ({@link DashboardSnapshot}).

@@ -21,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  *
  * <p>What it has to get right is that {@code sub} wins over the principal name. They differ: for a
  * JWT the name is {@code preferred_username}, and usernames get reassigned in an identity provider —
- * so a deleted-and-recreated account would inherit the previous person's analytics.
+ * so a deleted-and-recreated account would inherit the previous person's record.
  */
 class OidcSubjectsTest {
 

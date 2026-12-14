@@ -12,7 +12,7 @@ import java.util.List;
  * The dashboard's finding reads: findings raised in a window, by severity and by file.
  *
  * <p>Only {@code review_finding}'s clear columns are read (severity, path, verdict, created_at); no message is
- * decrypted. Archived reviews are skipped, as on the analytics page: these answer "what the reviewer found on reviews
+ * decrypted. Archived reviews are skipped: these answer "what the reviewer found on reviews
  * you can still open".
  *
  * <p>Each finding is in exactly one disposition. Hidden by a learned preference ({@code suppressed_by} set) comes

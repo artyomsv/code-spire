@@ -9,7 +9,6 @@ import {
 import { invalidateLive } from '../liveCache';
 import { useEachRead } from '../hooks/useEachRead';
 import AccountsTable, { type Conn } from './AccountsTable';
-import AccountsTabs from './AccountsTabs';
 import ProviderFormModal, { DeleteConfirmModal } from './ProviderFormModal';
 import Tooltip from './Tooltip';
 import { useEditDeepLink } from '../hooks/useEditDeepLink';
@@ -85,8 +84,6 @@ export default function SettingsProviders() {
 
   return (
     <section className="content">
-      <AccountsTabs active="machine" />
-
       <div className="card">
         <div className="prov-head">
           <h2 className="prov-title">Accounts</h2>

@@ -1777,7 +1777,7 @@
     outline-offset: 2px;
   }
 
-/* ---- P4: analytics, learned memory and operator identities ----
+/* ---- P4: learned memory, and small pieces other screens share ----
    Deliberately few new classes. The first version of these screens invented a whole parallel
    vocabulary (`tiles`, `pref-card`, `form-row`, `table`) that this stylesheet had never heard of, so
    every one of them rendered with browser defaults — and no test caught it, because the UI tests
@@ -1786,27 +1786,8 @@
 @layer components {
   .an-title-icon { color: var(--text-3); flex: none; }
 
-  /* The headline row. A stat with no measurement renders an em dash, never a zero. */
-  .an-stats {
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-    gap: 1px; background: var(--border); border-bottom: 1px solid var(--border);
-  }
-  .an-stat { background: var(--panel); padding: 15px 18px 14px; }
-  .an-stat-value {
-    font-size: 21px; font-weight: 620; letter-spacing: -0.01em; color: var(--text);
-    font-variant-numeric: tabular-nums; line-height: 1.15;
-  }
-  .an-stat-label {
-    margin-top: 4px; font-family: var(--font-mono); font-size: 10.5px; text-transform: uppercase;
-    letter-spacing: 0.07em; color: var(--text-3);
-  }
-
   .an-error { color: var(--crit); display: flex; align-items: center; gap: 7px; }
   .an-empty-title { margin: 0; font-size: 13.5px; font-weight: 600; color: var(--text); }
-  .an-subject { margin: 4px 0 0; font-size: 12.5px; color: var(--text-3); }
-  .an-repo { font-weight: 550; }
-
-  .an-identities { display: flex; flex-wrap: wrap; gap: 6px; padding: 13px 18px 0; }
 
   .mem-evidence { font-weight: 550; font-variant-numeric: tabular-nums; }
   .mem-active { color: var(--warn); }
@@ -1857,66 +1838,6 @@
   .signin-expiry { display: flex; align-items: center; gap: 7px; margin: 0; font-size: 12px; color: var(--text-2); }
   .signin-expiry svg { flex: none; color: var(--text-3); }
   .signin-copy-failed, .signin-copy-failed svg { color: var(--warn); }
-}
-
-/* ---- proving an SCM account by signing in (FR-11) ---- */
-@layer components {
-  /* One platform's sign-in application: a summary row that opens into its form. */
-  .oauth-app { border-top: 1px solid var(--line); padding: 12px 18px; }
-  .oauth-app-head { display: flex; align-items: center; gap: 9px; }
-
-  /* The three facts asked before the form: one per platform, whose account, not the bot. */
-  .oauth-facts {
-    margin: 0;
-    padding: 0 18px 4px 34px;
-    font-size: 12.5px;
-    line-height: 1.6;
-    color: var(--text-2);
-  }
-  .oauth-facts li { margin-bottom: 3px; }
-  .oauth-facts strong { color: var(--text); font-weight: 550; }
-
-  /* Whose account owns the application — above the steps, since it is asked before them. */
-  .oauth-owner {
-    border-left: 2px solid color-mix(in srgb, var(--iris) 45%, transparent);
-    padding: 2px 0 2px 11px;
-    margin-bottom: 12px;
-  }
-  .oauth-owner-where { font-size: 12.5px; font-weight: 550; color: var(--text); line-height: 1.45; }
-  /* The two cases side by side, so neither reads as the exception. */
-  .oauth-owner-cases {
-    margin: 6px 0 5px;
-    display: grid;
-    grid-template-columns: max-content 1fr;
-    gap: 2px 10px;
-    font-size: 11.5px;
-    line-height: 1.5;
-  }
-  .oauth-owner-cases dt { color: var(--text-3); white-space: nowrap; }
-  .oauth-owner-cases dd { margin: 0; color: var(--text-2); }
-
-  /* The expanded panel: the address to copy, the portal checklist, then the fields. */
-  .oauth-app-open { padding-top: 12px; display: flex; flex-direction: column; gap: 14px; }
-  .oauth-app-open .field { margin: 0; }
-
-  /* Same shape as .op-form -- these are the same kind of thing and should not look different. */
-  .oauth-app-form {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
-    align-items: flex-end;
-    padding: 13px 0 2px;
-  }
-  .oauth-app-form .field { flex: 1 1 240px; margin: 0; }
-  .oauth-app-form .btn { flex: none; }
-  .connect-options { display: flex; flex-wrap: wrap; gap: 9px; padding: 13px 18px 4px; }
-
-  /* The one green note on these screens: a sign-in that worked. Everything else uses .an-error. */
-  .connect-ok {
-    color: var(--good);
-    border-left: 2px solid color-mix(in srgb, var(--good) 55%, transparent);
-    padding-left: 12px;
-  }
 }
 
 /* ---- the session menu: who is signed in, and how to stop being them ---- */
