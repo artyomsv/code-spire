@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.llm.catalog;
 
 import dev.codespire.llmcatalog.CatalogDocument;
 import dev.codespire.llmcatalog.CatalogException;
+import dev.codespire.llmcatalog.CatalogHarnessEfforts;
 import dev.codespire.llmcatalog.CatalogModel;
 import dev.codespire.llmcatalog.CatalogParser;
 import dev.codespire.llmcatalog.CatalogValidator;
@@ -118,6 +119,17 @@ public class LlmModelCatalog {
         }
         models.sort(BY_TYPE_THEN_NAME);
         return List.copyOf(models);
+    }
+
+    /**
+     * The thinking levels a harness may run this model at, or empty when the catalog states none. A manual model gets
+     * the levels of the same vendor's catalog entry it names: it has no levels of its own, and shadowing an entry to
+     * change a price says nothing about what the vendor's model accepts.
+     */
+    public Optional<CatalogHarnessEfforts> harnessEfforts(ResolvedModel model) {
+        return snapshot().byName(model.name())
+                .filter(entry -> entry.provider().equals(model.type()))
+                .map(CatalogModel::harness);
     }
 
     /** A catalog entry as the answer the resolver gives when nothing shadows it. */

@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * The rules a catalog file must meet before anyone prices with it. CI and the app run the same
@@ -16,6 +17,11 @@ public final class CatalogValidator {
 
     private static final Set<String> REASONING_EFFORTS = Set.of("low", "medium", "high");
     private static final Set<String> NEVER_NOT_BILLED = Set.of("INPUT", "OUTPUT");
+    /**
+     * A level's shape, the same rule every later hop applies to it. Not a closed set: an install that is not upgraded
+     * must keep reading a file that names a level a vendor added since.
+     */
+    private static final Pattern EFFORT_SHAPE = Pattern.compile("[a-z]{1,16}");
     private static final String HTTPS = "https://";
 
     private CatalogValidator() {
@@ -75,6 +81,24 @@ public final class CatalogValidator {
             problems.add(label(model) + ": lifecycle.status is required");
         }
         apiProblems(model, problems);
+        harnessProblems(model, problems);
+    }
+
+    /** {@code harness} may be absent: the model then offers no thinking level. */
+    private static void harnessProblems(CatalogModel model, List<String> problems) {
+        CatalogHarnessEfforts harness = model.harness();
+        if (harness == null) {
+            return;
+        }
+        List<String> efforts = harness.efforts();
+        boolean wellFormed = efforts.stream().allMatch(effort -> EFFORT_SHAPE.matcher(effort).matches());
+        if (efforts.isEmpty() || !wellFormed || Set.copyOf(efforts).size() != efforts.size()) {
+            problems.add(label(model) + ": harness.efforts must list distinct short lower-case words");
+            return;
+        }
+        if (harness.defaultEffort() == null || !efforts.contains(harness.defaultEffort())) {
+            problems.add(label(model) + ": harness.defaultEffort must be one of harness.efforts");
+        }
     }
 
     /** {@code api} may be absent (no vendor page stated it; the review path's default dialect applies). */

@@ -81,6 +81,22 @@ puts the output cap on `max_tokens` (MAX_TOKENS) or `max_completion_tokens` (MAX
 Mismatches found, not fixed here: the review worker cannot send Anthropic's `output_config.effort`, and the
 catalog's `reasoningEffort` accepts only low, medium and high although both vendors document more levels.
 
+## Harness thinking levels
+
+Read and measured 2026-12-14. `harness.efforts` is what Claude Code may run the model at; `harness.defaultEffort` is
+what it sends when no level is chosen.
+
+| Model(s) | Field | Value | Stated on the page | Page |
+|---|---|---|---|---|
+| claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5, claude-fable-5-2 | efforts | low, medium, high, xhigh, max | each model "supports all five effort levels" | https://platform.claude.com/docs/en/build-with-claude/effort |
+| claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5 | defaultEffort | medium | measured, see below | none |
+| claude-fable-5-2 | defaultEffort | high | measured, see below | none |
+
+The defaults are the CLI's, not the API's: the pinned Claude Code 2.1.319, run with the adapter's flags against a local
+fake API, sent `output_config.effort` `medium` for the first three models and `high` for Claude Fable 5.2 when given no
+`--effort`. The effort page gives `high` as the API's default for Claude Sonnet 5.5. A CLI upgrade may change a default:
+measure it again then.
+
 ## Every price
 
 | Model | Field | As quoted | Millicents / 1M | Page |

@@ -79,7 +79,8 @@ class HarnessCataloguesCatalogOfferTest {
 
         assertEquals(HarnessImageResult.Status.OK, catalogue.status());
         assertEquals(List.of("TEST-cat-a"), slugs(catalogue));
-        assertEquals(List.of(), catalogue.offered().getFirst().efforts());
+        assertEquals(List.of("low", "high"), catalogue.offered().getFirst().efforts());
+        assertEquals("low", catalogue.offered().getFirst().defaultEffort());
         assertEquals(CLAUDE_IMAGE, catalogue.image());
         assertNull(catalogue.pinnedImage());
     }
@@ -142,8 +143,34 @@ class HarnessCataloguesCatalogOfferTest {
     }
 
     @Test
-    void claudeCodeWithAnEffortIsNotOffered() {
-        assertEquals("effort_not_offered", configured().admit(CLAUDE, "TEST-cat-a", "high").refusal());
+    void claudeCodeRunsAModelAtTheLevelsItsCatalogEntryStates() {
+        assertNull(configured().admit(CLAUDE, "TEST-cat-a", "high").refusal());
+        assertEquals("effort_not_offered", configured().admit(CLAUDE, "TEST-cat-a", "max").refusal());
+    }
+
+    /** A manual model replaces the entry's prices, not what the vendor's model accepts; its alias counts as its name. */
+    @Test
+    void aManualModelKeepsTheLevelsOfTheCatalogEntryItShadows() {
+        for (String name : List.of("TEST-cat-a", "TEST-cat-a-dated")) {
+            HarnessCatalogues shadowed = catalogues(CLAUDE_IMAGE, new CatalogTestDoubles.FakeManualModels()
+                    .with(CatalogTestDoubles.manual(name, "anthropic", true)));
+
+            assertEquals(List.of(name), slugs(shadowed.get(CLAUDE).orElseThrow()));
+            assertNull(shadowed.admit(CLAUDE, name, "high").refusal(), name);
+        }
+    }
+
+    /** One the catalog does not know, and one that only borrows the name of another vendor's entry. */
+    @Test
+    void aManualModelWithNoEntryOfItsVendorOffersNoLevels() {
+        HarnessCatalogues manual = catalogues(CLAUDE_IMAGE, new CatalogTestDoubles.FakeManualModels()
+                .with(CatalogTestDoubles.manual("TEST-manual-anthropic", "anthropic", true))
+                .with(CatalogTestDoubles.manual("TEST-cat-o", "anthropic", true)));
+
+        assertNull(manual.admit(CLAUDE, "TEST-manual-anthropic", null).refusal());
+        assertEquals("effort_not_offered", manual.admit(CLAUDE, "TEST-manual-anthropic", "high").refusal());
+        assertNull(manual.admit(CLAUDE, "TEST-cat-o", null).refusal());
+        assertEquals("effort_not_offered", manual.admit(CLAUDE, "TEST-cat-o", "high").refusal());
     }
 
     /** Codex's image lists four models: one fully priced, one missing REASONING, one RETIRED, one nobody knows. */

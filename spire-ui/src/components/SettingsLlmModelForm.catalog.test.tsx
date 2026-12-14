@@ -78,6 +78,12 @@ describe('SettingsLlmModelForm — a catalog model', () => {
     expect(detail(dialog, 'Prices from')).toHaveTextContent('read 1970-01-01');
   });
 
+  it('names the thinking levels a harness may run the model at, and the default', () => {
+    const dialog = open(catalogModel({ harness: { efforts: ['low', 'high'], defaultEffort: 'low' } }));
+
+    expect(detail(dialog, 'Harness thinking levels')).toHaveTextContent('low, high · default low');
+  });
+
   it('the editable form keeps its example placeholders and blank fields', () => {
     renderWithQuery(<SettingsLlmModelForm initial={null} onClose={vi.fn()} onSaved={vi.fn()} />);
     const dialog = screen.getByRole('dialog', { name: 'Add model' });
@@ -95,6 +101,7 @@ describe('SettingsLlmModelForm — a catalog model', () => {
     expect(detail(dialog, 'Capabilities')).toHaveTextContent('—');
     expect(detail(dialog, 'Lifecycle')).toHaveTextContent('—');
     expect(detail(dialog, 'Cache write (1 hour)')).toHaveTextContent('not listed');
+    expect(detail(dialog, 'Harness thinking levels')).toHaveTextContent('none stated');
     expect(within(dialog).getByRole('combobox', { name: /output token limit/i })).toHaveTextContent('max_tokens');
   });
 });

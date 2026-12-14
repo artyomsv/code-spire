@@ -27,7 +27,7 @@ class ReplayCredentialTest {
 
     private static CatalogModel entry(CatalogApiDialect api) {
         return new CatalogModel("TEST-model", "openai", "TEST model", List.of(), null, 1_000_000L, null, null, api,
-                null);
+                null, null);
     }
 
     private static CatalogApiDialect dialect(String reasoningEffort) {

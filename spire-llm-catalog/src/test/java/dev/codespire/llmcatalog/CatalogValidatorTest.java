@@ -12,6 +12,7 @@ import static dev.codespire.llmcatalog.CatalogFixtures.model;
 import static dev.codespire.llmcatalog.CatalogFixtures.pricing;
 import static dev.codespire.llmcatalog.CatalogFixtures.withAliases;
 import static dev.codespire.llmcatalog.CatalogFixtures.withDisplayName;
+import static dev.codespire.llmcatalog.CatalogFixtures.withHarness;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -123,13 +124,33 @@ class CatalogValidatorTest {
     void anAbsentApiIsAllowedButAnApiWithoutItsOutputParamIsNot() {
         CatalogModel base = model("TEST-a");
         CatalogModel noApi = new CatalogModel(base.modelId(), base.provider(), base.displayName(), base.aliases(),
-                base.lifecycle(), base.contextWindow(), base.maxOutputTokens(), base.capabilities(), null, base.pricing());
+                base.lifecycle(), base.contextWindow(), base.maxOutputTokens(), base.capabilities(), null, base.pricing(), base.harness());
         CatalogModel noParam = new CatalogModel(base.modelId(), base.provider(), base.displayName(), base.aliases(),
                 base.lifecycle(), base.contextWindow(), base.maxOutputTokens(), base.capabilities(),
-                new CatalogApiDialect(null, true, null), base.pricing());
+                new CatalogApiDialect(null, true, null), base.pricing(), base.harness());
 
         assertEquals(List.of(), problemsOf(noApi));
         assertOneProblemNaming(problemsOf(noParam), "TEST-a", "outputTokenParam");
+    }
+
+    /** A level nobody knows yet is allowed, so an install that is not upgraded keeps reading the file. */
+    @Test
+    void harnessEffortsAreDistinctShortLowerCaseWords() {
+        CatalogModel base = model("TEST-a");
+
+        assertEquals(List.of(), problemsOf(withHarness(base, List.of("low", "testlevel"), "low")));
+        for (List<String> refused : List.of(List.<String>of(), List.of("low", "low"), List.of("low", "HIGH"),
+                List.of("low", "a b"), List.of("low", ""))) {
+            assertOneProblemNaming(problemsOf(withHarness(base, refused, "low")), "TEST-a", "harness.efforts");
+        }
+    }
+
+    @Test
+    void theDefaultHarnessEffortIsOneOfTheLevels() {
+        CatalogModel base = model("TEST-a");
+
+        assertOneProblemNaming(problemsOf(withHarness(base, List.of("low"), "high")), "TEST-a", "defaultEffort");
+        assertOneProblemNaming(problemsOf(withHarness(base, List.of("low"), null)), "TEST-a", "defaultEffort");
     }
 
     @Test
@@ -137,10 +158,10 @@ class CatalogValidatorTest {
         CatalogModel base = model("TEST-a");
         CatalogModel xhigh = new CatalogModel(base.modelId(), base.provider(), base.displayName(), base.aliases(),
                 base.lifecycle(), base.contextWindow(), base.maxOutputTokens(), base.capabilities(),
-                new CatalogApiDialect(CatalogApiDialect.OutputTokenParam.MAX_TOKENS, false, "xhigh"), base.pricing());
+                new CatalogApiDialect(CatalogApiDialect.OutputTokenParam.MAX_TOKENS, false, "xhigh"), base.pricing(), base.harness());
         CatalogModel high = new CatalogModel(base.modelId(), base.provider(), base.displayName(), base.aliases(),
                 base.lifecycle(), base.contextWindow(), base.maxOutputTokens(), base.capabilities(),
-                new CatalogApiDialect(CatalogApiDialect.OutputTokenParam.MAX_TOKENS, false, "high"), base.pricing());
+                new CatalogApiDialect(CatalogApiDialect.OutputTokenParam.MAX_TOKENS, false, "high"), base.pricing(), base.harness());
 
         assertOneProblemNaming(problemsOf(xhigh), "TEST-a", "reasoningEffort");
         assertEquals(List.of(), problemsOf(high));

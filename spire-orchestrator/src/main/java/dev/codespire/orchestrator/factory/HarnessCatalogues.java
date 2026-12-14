@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.contract.command.HarnessImageCommand;
 import dev.codespire.contract.event.HarnessImageResult;
 import dev.codespire.contract.llm.HarnessPolicy;
+import dev.codespire.llmcatalog.CatalogHarnessEfforts;
 import dev.codespire.orchestrator.llm.LlmModelPricer;
 import dev.codespire.orchestrator.llm.catalog.LlmModelCatalog;
 import dev.codespire.orchestrator.llm.catalog.ResolvedModel;
@@ -45,6 +46,9 @@ import java.util.UUID;
 public class HarnessCatalogues {
 
     private static final Logger LOG = Logger.getLogger(HarnessCatalogues.class);
+
+    /** A model the catalog states no thinking levels for. */
+    private static final CatalogHarnessEfforts NO_LEVELS = new CatalogHarnessEfforts(List.of(), null);
 
     @Inject DataSource dataSource;
     @Inject ObjectMapper mapper;
@@ -250,8 +254,9 @@ public class HarnessCatalogues {
 
     /**
      * A harness whose CLI cannot list its models offers every enabled model of the vendor whose key pays it
-     * (manual models first, then the catalog), in the resolver's order, with no thinking levels. The image
-     * and its pin still come from what the run worker last read, when it has read anything.
+     * (manual models first, then the catalog), in the resolver's order, at the thinking levels the catalog
+     * states for each. The image and its pin still come from what the run worker last read, when it has read
+     * anything.
      */
     private Catalogue catalogOffer(String harness, Pin pin) {
         List<ResolvedModel> known;
@@ -266,11 +271,17 @@ public class HarnessCatalogues {
         List<HarnessImageResult.Model> offer = new ArrayList<>();
         for (ResolvedModel model : known) {
             if (model.enabled() && model.type().equals(vendor)) {
-                offer.add(new HarnessImageResult.Model(model.name(), model.label(), null, List.of(), true, offer.size()));
+                offer.add(offered(model, offer.size()));
             }
         }
         return new Catalogue(harness, pin.image(), HarnessImageResult.Status.OK, List.copyOf(offer), pin.observedAt(),
                 pin.pinnedImage());
+    }
+
+    private HarnessImageResult.Model offered(ResolvedModel model, int priority) {
+        CatalogHarnessEfforts levels = models.harnessEfforts(model).orElse(NO_LEVELS);
+        return new HarnessImageResult.Model(model.name(), model.label(), levels.defaultEffort(), levels.efforts(), true,
+                priority);
     }
 
     /** What the run worker last read from this harness's configured image, or empty. */

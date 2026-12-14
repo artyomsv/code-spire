@@ -49,7 +49,14 @@ public final class ClaudeCodeAdapter implements HarnessAdapter {
 
     static final String REVIEWS_ONLY = "harness_reviews_only";
 
-    /** The catalogue offers this arm no thinking level, so a level is refused as the orchestrator refuses it. */
+    /**
+     * The levels the CLI's {@code --effort} takes. Measured on 2026-12-14 against a local fake API, with every flag
+     * above: each one reached the request as {@code output_config.effort}. Given any other word the CLI prints a
+     * warning and runs at its default, so this arm refuses it rather than run a review at a level nobody chose.
+     */
+    static final Set<String> EFFORTS = Set.of("low", "medium", "high", "xhigh", "max");
+
+    /** The reason the orchestrator refuses an unknown level with; here it is the second lock. */
     static final String EFFORT_NOT_OFFERED = "effort_not_offered";
 
     @Override
@@ -77,13 +84,21 @@ public final class ClaudeCodeAdapter implements HarnessAdapter {
     @Override
     public List<String> command(HarnessInvocation invocation) {
         refuseUnlessReviewShaped(invocation);
-        if (invocation.reasoningEffort() != null) {
-            throw new IllegalStateException(EFFORT_NOT_OFFERED);
-        }
         String script = "cd " + quoted(invocation.workspacePath(), "workspace path")
                 + " && exec claude " + String.join(" ", RUN_FLAGS) + " " + String.join(" ", GUARDED_FLAGS)
-                + " --model " + quoted(invocation.model(), "model");
+                + " --model " + quoted(invocation.model(), "model") + effort(invocation.reasoningEffort());
         return List.of("sh", "-c", script);
+    }
+
+    /** No flag when no level was chosen, so the CLI's own default for the model applies. */
+    private static String effort(String level) {
+        if (level == null) {
+            return "";
+        }
+        if (!EFFORTS.contains(level)) {
+            throw new IllegalStateException(EFFORT_NOT_OFFERED);
+        }
+        return " --effort " + level;
     }
 
     @Override

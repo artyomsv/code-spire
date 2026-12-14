@@ -36,6 +36,10 @@ models:
       outputTokenParam: MAX_TOKENS        # MAX_TOKENS | MAX_COMPLETION_TOKENS
       temperature: true
       reasoningEffort: null               # null | low | medium | high
+    harness:                    # the thinking levels a harness may run it at. Optional: without it the model
+                                # offers none. Read only for a harness whose image lists no models (Claude Code)
+      efforts: [low, high]      # lowest first; distinct lower-case words, each one the harness's CLI takes
+      defaultEffort: low        # what the harness uses when no level is chosen; one of efforts
     pricing:                    # millicents per 1M tokens ($1.00 = 100000)
       input: …                  # required
       output: …                 # required
@@ -63,6 +67,7 @@ CI (`./gradlew :spire-llm-catalog:checkCatalog`) refuses a change that breaks an
 - Every model's `provider` is listed; `modelId` and every alias are unique across the file.
 - `input` and `output` are present. Every rate is a positive whole number of millicents, at most
   1,000,000,000. A `notBilled` type carries no rate.
+- `harness.efforts` lists distinct lower-case words of at most 16 letters, and `harness.defaultEffort` is one of them.
 - `sourceUrl` is HTTPS and `observedAt` is not in the future.
 - **A model is never removed.** It leaves by `lifecycle.status: RETIRED`. A retired model stays
   priced, so a run that started before is still charged, but no new run uses it.
