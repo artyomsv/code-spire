@@ -67,7 +67,8 @@ class GitHubPagedDiffTest {
         pullRequestChanges(305);
         page(1, modifiedFiles(0, 100));
         page(2, modifiedFiles(100, 100));
-        page(3, modifiedFiles(200, 5));
+        page(3, modifiedFiles(200, 100));
+        page(4, modifiedFiles(300, 5));
 
         Diff diff = diffSource.fetchDiff(REPO, 42, "TEST-head");
 
@@ -76,8 +77,8 @@ class GitHubPagedDiffTest {
         assertEquals("src/File304.java", diff.files().getLast().newPath());
         assertEquals("TEST-head", diff.headCommit());
         assertFalse(diff.truncated());
-        // A short page is the last one: no fourth read.
-        server.verify(3, getRequestedFor(urlPathEqualTo(FILES)));
+        // A short page is the last one: no fifth read.
+        server.verify(4, getRequestedFor(urlPathEqualTo(FILES)));
     }
 
     @Test

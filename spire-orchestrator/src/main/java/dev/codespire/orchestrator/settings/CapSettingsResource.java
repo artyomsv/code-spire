@@ -51,7 +51,7 @@ public class CapSettingsResource {
                     + "windowMinutes are required (send null for any that should be unlimited)");
         }
         requirePositiveOrNull(body.maxChangedFiles(), "maxChangedFiles");
-        requireFilesGitHubServes(body.maxChangedFiles());
+        requireFilesAForgeServes(body.maxChangedFiles());
         requirePositiveOrNull(body.maxDiffBytes(), "maxDiffBytes");
         requirePositiveOrNull(body.spendCapMillicents(), "spendCapMillicents");
         requirePositiveOrNull(body.callCap(), "callCap");
@@ -103,10 +103,10 @@ public class CapSettingsResource {
     }
 
     /** A limit above the ceiling would promise a review the paged GitHub read cannot give. */
-    private static void requireFilesGitHubServes(Integer maxChangedFiles) {
+    private static void requireFilesAForgeServes(Integer maxChangedFiles) {
         if (maxChangedFiles != null && maxChangedFiles > CapPolicy.MAX_CHANGED_FILES_CEILING) {
             throw badRequest("maxChangedFiles must be at most " + CapPolicy.MAX_CHANGED_FILES_CEILING
-                    + ", the most files GitHub serves for one pull request, or omitted/null for the default of "
+                    + ", the most files a forge serves for one pull request, or omitted/null for the default of "
                     + CapPolicy.DEFAULT_MAX_CHANGED_FILES);
         }
     }
