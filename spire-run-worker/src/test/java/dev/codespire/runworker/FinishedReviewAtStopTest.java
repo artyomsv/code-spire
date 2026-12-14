@@ -63,7 +63,8 @@ class FinishedReviewAtStopTest {
             observer.unitCreated(UNIT.providerRunId(), RunNotes.IGNORING);
             observer.agentEnded();
             beforeTheTeardown.run();
-            new UnitRelease(runtime, review.runId()).destroy(UNIT, observer);
+            // Qualified: the launcher has a field of the same name, which nothing sets here.
+            new UnitRelease(FinishedReviewAtStopTest.this.runtime, review.runId()).destroy(UNIT, observer);
             return new RunReviewArtifact(review.runId(), review.review(), "TEST-findings", false, null, 1, List.of());
         }
     }
