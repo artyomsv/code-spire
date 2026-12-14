@@ -125,8 +125,8 @@ the list above, so a Codex seat can pay for a review on Kubernetes.
 - **Why not copy or exec.** Kubernetes has no copy out of a stopped container and this design refuses `pods/exec`.
   Printing the file would leave a token in the node's log, so it leaves as ciphertext.
 
-**Amended 2026-12-14 (slice 3, PR artyomsv/code-spire#546, lifecycle under load).** Written and tested in CI; not
-live-proven. A review that cannot run ends early, once, and with its real cause.
+**Amended 2026-12-14 (slice 3, PR artyomsv/code-spire#546, lifecycle under load).** Tested in CI and
+live-proven the same day on a local kind cluster (docs/factory/M5-SLICE3-ACCEPTANCE.md). A review that cannot run ends early, once, and with its real cause.
 - **A missing image fails early.** A container that waits on an image problem for 120 s, or for the unit start timeout
   when that is shorter, fails the run `IMAGE_UNAVAILABLE`. The kubelet alternates between two reasons for one problem,
   so the time runs from the first of them. An invalid image name fails at once. A pull that succeeds late is no failure.

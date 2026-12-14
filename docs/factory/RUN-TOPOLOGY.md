@@ -684,11 +684,11 @@ stays the outcome, and the detail names the volume). The watchdog reads an aband
 runs (`salvageAbandoned`). A run worker that stops cancels its open review units and reports each one `WORKER_FAILED`
 (`worker_stopped`); the next worker's watchdog removes what is left and reports nothing.
 
-The unit is live-proven on a local kind cluster only, with the run worker on the host (2026-11-29,
-docs/factory/M5-SLICE1-ACCEPTANCE.md); slice 2's node canary was measured by a probe pod on the homelab and on DOKS
-(2026-11-30), but the self-check and the chart's deployment have run only in CI. The homelab, DOKS, `spired.dev`
-and the chart's deployment are unproven
-(docs/UNVERIFIED.md). Design:
+The unit was first live-proven on a local kind cluster with the run worker on the host (2026-11-29,
+docs/factory/M5-SLICE1-ACCEPTANCE.md). Slice 2's node canary was measured by a probe pod on the homelab and on DOKS
+(2026-11-30). The chart's deployment and its self-check ran in a homelab namespace and on `spired.dev` (2026-12-01,
+docs/factory/M5-SLICE2-ACCEPTANCE.md), and the endings above on a local kind cluster (2026-12-14,
+docs/factory/M5-SLICE3-ACCEPTANCE.md). DOKS is unproven (docs/UNVERIFIED.md). Design:
 docs/superpowers/specs/2026-11-28-m5-kubernetes-review-runtime-design.md.
 
 ### 6B.4 The sign-in pod (M5 slice 5, ADR-052)

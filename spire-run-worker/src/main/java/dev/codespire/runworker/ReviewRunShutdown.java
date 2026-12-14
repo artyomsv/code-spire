@@ -22,8 +22,9 @@ import org.jboss.logging.Logger;
  * their checkpoint may be held.
  *
  * <p>A run answers once ({@link RunRegistry#answerIfOpen}): one that finishes in the same moment reports its own
- * result or this one, never both. Every step is guarded. A report the broker did not take leaves the lease to age and
- * the unit in place, so the watchdog reports the run. The run's own thread then touches neither.
+ * result or this one, never both. Every step is guarded. A report the broker did not take leaves a started unit and its
+ * lease in place, and the run's own thread touches neither, so the watchdog reports the run. A unit that was still being
+ * created is not kept: its failed start removes it and its lease, so with the broker away nothing names that run.
  */
 @ApplicationScoped
 public class ReviewRunShutdown {
