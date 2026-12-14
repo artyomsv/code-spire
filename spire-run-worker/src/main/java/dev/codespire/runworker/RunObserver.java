@@ -44,9 +44,14 @@ public interface RunObserver {
         // any run may start
     }
 
+    /** The agent has ended and what it left was read: from here the run has its own result, and nobody else's. */
+    default void agentEnded() {
+        // nothing
+    }
+
     /**
-     * Whether somebody else has ended this run and keeps its sandbox as the evidence of it. The launcher then destroys
-     * nothing: see {@link ReviewRunShutdown}.
+     * Whether somebody else has ended this run and keeps its sandbox as the evidence of it, or the worker stops
+     * and the run's result is not out yet. The launcher then destroys nothing: see {@link ReviewRunShutdown}.
      */
     default boolean unitIsKept() {
         return false;

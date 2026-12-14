@@ -15,14 +15,9 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.jboss.logging.Logger;
 
-import java.time.Duration;
-import java.util.List;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -35,9 +30,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class RunLauncher {
 
     private static final Logger LOG = Logger.getLogger(RunLauncher.class);
-
-    /** How long a failed salvage waits for the log readers to deliver what they already hold. */
-    private static final Duration READER_GRACE = Duration.ofSeconds(5);
 
     private final ExecutorService streams = Executors.newThreadPerTaskExecutor(
             Thread.ofVirtual().name("run-stream-", 0).factory());
@@ -221,10 +213,6 @@ public class RunLauncher {
         }
     }
 
-    /** A live unit's two log readers, and what they fill: the agent's events and the publisher's report. */
-    private record Readers(Future<?> agent, Future<?> publisher, RunEventFold seen, PublisherOutcome outcome) {
-    }
-
     /**
      * Both streams are read CONCURRENTLY: the publisher reports pushes while the agent is still
      * working (continuous checkpointing, RUN-TOPOLOGY §5), so reading them in sequence would hold
@@ -233,14 +221,15 @@ public class RunLauncher {
      * are cancelled, what the publisher had reported is kept, and the unit is preserved by label.
      */
     private RunResult observe(Live live) {
-        Readers readers = read(live);
+        LogReaders readers = read(live);
         Finalization finalization;
         try {
             finalization = runtime.salvage(live.handle());
         } catch (RuntimeException e) {
             return salvageFailed(live, readers, e);
         }
-        awaitReaders(live.command(), readers);
+        live.watchers().observer().agentEnded();
+        readers.await(live.command().runId());
         // After salvage, when the proxy has seen everything the agent asked for, and before destroy removes it.
         SidecarRecords sidecars = SidecarRecords.read(runtime, live.handle(), failures.scrubFor(live.command()));
         sidecars.publishObservation(live.command().runId(), live.watchers().observer());
@@ -264,7 +253,7 @@ public class RunLauncher {
      * effect", so the readers it "cancelled" kept blocking on the follow stream for the life of
      * the process.
      */
-    private Readers read(Live live) {
+    private LogReaders read(Live live) {
         RunEventFold seen = new RunEventFold();
         // A review's answer may be as large as the review cap its unit hands the publisher; every other unit keeps 32 KiB.
         PublisherOutcome outcome = ReviewWrappers.reviewOf(live.launch().wrapper()) != null
@@ -280,7 +269,7 @@ public class RunLauncher {
                         new UnitRelease(runtime, live.command().runId()).stopAgent(live.handle());
                     }
                 }));
-        return new Readers(agentStream, publisherStream, seen, outcome);
+        return new LogReaders(agentStream, publisherStream, seen, outcome);
     }
 
     private Future<?> readAgent(Live live, RunEventFold seen) {
@@ -295,11 +284,11 @@ public class RunLauncher {
                 })));
     }
 
-    private RunResult salvageFailed(Live live, Readers readers, RuntimeException e) {
+    private RunResult salvageFailed(Live live, LogReaders readers, RuntimeException e) {
         // The readers get a moment to deliver what the publisher already wrote — the pushed
         // ref is the one fact worth carrying out of here — and are then interrupted, because a
         // follow stream on a container that is still running would otherwise never end.
-        awaitBriefly(readers.agent(), readers.publisher());
+        readers.awaitBriefly();
         LOG.errorf(e, "run %s: salvage failed; the unit is preserved for inspection", live.command().runId());
         SidecarRecords sidecars = SidecarRecords.read(runtime, live.handle(), failures.scrubFor(live.command()));
         sidecars.publishObservation(live.command().runId(), live.watchers().observer());
@@ -312,22 +301,6 @@ public class RunLauncher {
                 Finalization.faulted(e.getClass().getSimpleName() + ": " + e.getMessage()),
                 sidecars.egress(), sidecars.modelProxy());
         return EgressResults.attach(new RunOutcomes(failures).unobserved(live.launch(), observed), sidecars.egress());
-    }
-
-    /**
-     * A reader fault after a good salvage is a logging fault, not a run fault: the exit code and
-     * whatever was read still decide the result, and the unit is still destroyed.
-     */
-    private static void awaitReaders(RunCommand.ExecuteRun command, Readers readers) {
-        for (Future<?> reader : List.of(readers.agent(), readers.publisher())) {
-            try {
-                reader.get();
-            } catch (ExecutionException e) {
-                LOG.errorf(e.getCause(), "run %s: a log reader failed; interpreting what was read", command.runId());
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-        }
     }
 
     /** The result of a salvaged or unobserved unit: interpreted, then shaped for a held build or a read-only unit. */
@@ -345,20 +318,5 @@ public class RunLauncher {
     /** Delegated so the dispatcher's failures get the same scrub and the same retry answer. */
     private RunResult.RunFailed failure(RunCommand.ExecuteRun command, String cause, String detail) {
         return failures.of(command, cause, detail);
-    }
-
-    private static void awaitBriefly(Future<?> agentStream, Future<?> publisherStream) {
-        long deadline = System.nanoTime() + READER_GRACE.toNanos();
-        for (Future<?> reader : List.of(agentStream, publisherStream)) {
-            try {
-                reader.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            } catch (ExecutionException | TimeoutException e) {
-                // A reader that failed or is still following: interrupted below either way.
-            }
-        }
-        agentStream.cancel(true);
-        publisherStream.cancel(true);
     }
 }

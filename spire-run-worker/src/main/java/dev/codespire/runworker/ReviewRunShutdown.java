@@ -8,9 +8,11 @@ import io.quarkus.runtime.ShutdownEvent;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.TimeUnit;
 import org.jboss.logging.Logger;
 
 /**
@@ -21,8 +23,8 @@ import org.jboss.logging.Logger;
  * half an hour, longer than a cluster lets a pod stay. Automatic restart runs it again. Build runs are left alone:
  * their checkpoint may be held.
  *
- * <p>A run answers once ({@link RunRegistry#answerIfOpen}): one that finishes in the same moment reports its own
- * result or this one, never both. Every step is guarded. A report the broker did not take leaves a started unit and its
+ * <p>A run answers once ({@link RunRegistry#answerIfOpen}). One whose agent has ended keeps its own result, which is
+ * paid for: the stop waits for that report ({@link #ownReportWait}) instead of replacing it. Every step is guarded. A report the broker did not take leaves a started unit and its
  * lease in place, and the run's own thread touches neither, so the watchdog reports the run. A unit that was still being
  * created is not kept: its failed start removes it and its lease, so with the broker away nothing names that run.
  */
@@ -32,7 +34,12 @@ public class ReviewRunShutdown {
     static final String DETAIL =
             "worker_stopped: the run worker stopped while this review ran (a deploy, a drain or a restart)";
 
+    private static final Duration POLL = Duration.ofMillis(100);
+
     private static final Logger LOG = Logger.getLogger(ReviewRunShutdown.class);
+
+    /** How long the stop waits for runs that report their own result. Part of the chart's 60 s grace period. */
+    Duration ownReportWait = Duration.ofSeconds(20);
 
     @Inject
     RunRegistry registry;
@@ -64,6 +71,23 @@ public class ReviewRunShutdown {
         }
         for (String runId : stopped) {
             guarded(runId, "its end could not be recorded", () -> report(runId));
+        }
+        awaitOwnReports();
+    }
+
+    /** The process must not end under a finished review. One that takes too long is left to the next worker's watchdog. */
+    private void awaitOwnReports() {
+        long deadline = System.nanoTime() + ownReportWait.toNanos();
+        while (registry.isReporting() && System.nanoTime() < deadline) {
+            try {
+                TimeUnit.NANOSECONDS.sleep(POLL.toNanos());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+        if (registry.isReporting()) {
+            LOG.warnf("a finished review run did not report within %s of the stop", ownReportWait);
         }
     }
 

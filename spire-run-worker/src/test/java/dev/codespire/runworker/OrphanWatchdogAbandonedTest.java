@@ -1,7 +1,6 @@
 package dev.codespire.runworker;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.event.RunFailureCause;
 import dev.codespire.contract.event.RunResult;
@@ -50,7 +49,8 @@ class OrphanWatchdogAbandonedTest {
         assertEquals(1, watchdog.reported.size());
         RunResult.RunFailed failed = (RunResult.RunFailed) watchdog.reported.getFirst();
         assertEquals(RunFailureCause.SANDBOX_LOST.name(), failed.cause());
-        assertTrue(failed.detail().contains(STOPPED), failed.detail());
+        assertEquals("its sandbox outlived the control plane and held no result (" + STOPPED + "); it was removed",
+                failed.detail());
         assertEquals(List.of(), runtime.units);
         assertEquals(List.of("TEST-run-a"), watchdog.leases.released);
     }

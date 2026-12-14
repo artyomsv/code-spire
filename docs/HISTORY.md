@@ -3673,3 +3673,14 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   The pages are separate calls, so a push between two of them can repeat one file and lose another: the distinct
   paths read are counted against the pull request's `changed_files`, and a difference makes the diff `truncated`.
   **Not live-proven** (docs/UNVERIFIED.md, "Big GitHub diffs").
+- **Two lifecycle fixes and a false ci-failed label (2026-12-14, branch `fix/lifecycle-follow-ups`).** A run worker that
+  stopped in the seconds between the end of a review's agent and its report threw the finished, paid review away, reported
+  `worker_stopped` and had it run again. A review now takes its own answer as soon as its agent has ended; the stop waits
+  up to 20 s for that report, and the unit is stopped and left for the next worker to remove. A report the broker refuses leaves the
+  lease to age, so the next worker's watchdog reports the run. The watchdog's text for an agent it had just stopped said
+  that only a remnant was left; it now says that the sandbox held no result and was removed, with the runtime's reason.
+  On GitHub, a job that sums up the others (`if: always()`) fails when its workflow run is cancelled, and that failure
+  was counted beside the newer run: artyomsv/code-spire#546 was labelled `review: ci-failed` with green checks. A failure
+  inside a cancelled workflow run is now read as a cancelled run, and as a check that still runs while the newer workflow
+  run has not started that job. The review wait and the land gate both read it so. Upgrading: no migration; roll the run
+  worker and the orchestrator in any order. **Not live-proven** (docs/UNVERIFIED.md).
