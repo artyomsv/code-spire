@@ -397,7 +397,7 @@ another target is a policy that does not hold; do not use `none` for it. Also un
 | You see | What happened | What to do |
 |---|---|---|
 | `IMAGE_UNAVAILABLE`, after about two minutes | a node could not pull an image of the unit | check the image name, the tag and the registry's access |
-| `SANDBOX_LOST` with a reason such as `Evicted` | the cluster removed the pod (a drain, pressure on the node, a preemption) | nothing; automatic restart runs the review again. If it repeats, check the node's memory and disk |
+| `SANDBOX_LOST` with a reason such as `Evicted` | the cluster removed the pod (a drain, pressure on the node, a preemption) | nothing; automatic restart runs the review again. If it repeats, check the node's memory and disk. A unit that filled its own volume is not in this row: the detail says so, and no restart follows |
 | `quota_exceeded` in the detail | the run namespace is full | raise `runWorker.runs.quota`, or lower `reviewConcurrency` |
 | `WORKER_FAILED` with `worker_stopped` | the run worker stopped during the review (a deploy, a drain or a restart) | nothing; automatic restart runs the review again |
 

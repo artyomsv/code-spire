@@ -156,9 +156,8 @@ final class RunExecution {
         try {
             lane.claims().claim(runId, OrphanWatchdog.REAP_SLOT);
         } catch (RuntimeException e) {
-            FieldedLog.warn(LOG, "the failed start could not be marked as reported; a leftover of its unit may be"
-                    + " reported again",
-                    Map.of(RunDispatcher.RUN_ID_MDC, runId, FieldedLog.EXCEPTION_CLASS, e.getClass().getSimpleName()));
+            LOG.warnf(e, "run %s: the failed start could not be marked as reported; a leftover of its unit may be reported"
+                    + " again", runId);
         }
     }
 

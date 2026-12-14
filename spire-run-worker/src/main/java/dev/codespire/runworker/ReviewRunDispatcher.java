@@ -17,6 +17,7 @@ import org.jboss.logging.Logger;
 import org.jboss.logging.MDC;
 
 import java.util.concurrent.CompletionStage;
+import java.util.function.Supplier;
 
 /**
  * Consumes {@code cs.review-runs}, the run-worker's review lane (harness reviews, step 4): claim, ack, launch read-only,
@@ -88,10 +89,7 @@ public class ReviewRunDispatcher {
         if (command instanceof RunCommand.ExecuteUntrustedReviewRun fork) {
             // A fork's review (step 8) takes the same claim, lease and result path; only its unit is built differently.
             return new RunExecution(lane()).execute(message, fork.execution(),
-                    keeper -> {
-                        registry.begin(fork.runId());
-                        return launcher.launchUntrustedReview(fork, keeper);
-                    });
+                    keeper -> begun(fork.runId(), () -> launcher.launchUntrustedReview(fork, keeper)));
         }
         if (!(command instanceof RunCommand.ExecuteReviewRun review)) {
             LOG.warnf("run %s: a %s arrived on cs.review-runs, where only review runs are run; it was NOT run",
@@ -99,10 +97,14 @@ public class ReviewRunDispatcher {
             RunExecution.ack(message);
             return RunExecution.DONE;
         }
-        return new RunExecution(lane()).execute(message, review.execution(), keeper -> {
-            registry.begin(review.runId());
-            return launcher.launchReview(review, keeper);
-        });
+        return new RunExecution(lane()).execute(message, review.execution(),
+                keeper -> begun(review.runId(), () -> launcher.launchReview(review, keeper)));
+    }
+
+    /** Every review run begins in the registry before its launch, so a stopping worker can answer for it. */
+    private RunResult begun(String runId, Supplier<RunResult> launch) {
+        registry.begin(runId);
+        return launch.get();
     }
 
     private RunLane lane() {

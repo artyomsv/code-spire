@@ -2,6 +2,7 @@ package dev.codespire.runtime.k8s;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import dev.codespire.runtime.Finalization;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.PodBuilder;
 import io.fabric8.kubernetes.api.model.PodStatusBuilder;
@@ -34,6 +35,29 @@ class PodDisruptionTest {
     void thePodsOwnReasonIsUsedWithoutACondition() {
         assertEquals(Optional.of("Evicted"),
                 PodDisruption.reasonOf(podWith(new PodStatusBuilder().withReason("Evicted"))));
+    }
+
+    /** A new pod would fill it again, so a restart would only pay for the same end. */
+    @Test
+    void aPodThatFilledItsOwnVolumeIsNoDisruption() {
+        String message = "Usage of EmptyDir volume \"TEST-workspace\" exceeds the limit \"1Gi\". ";
+        Pod byStatus = podWith(new PodStatusBuilder().withReason("Evicted").withMessage(message));
+        Pod byCondition = podWith(new PodStatusBuilder().withReason("Evicted").addNewCondition()
+                .withType("DisruptionTarget").withStatus("True").withReason("TerminationByKubelet").withMessage(message)
+                .endCondition());
+
+        assertEquals(Optional.empty(), PodDisruption.reasonOf(byStatus));
+        assertEquals(Optional.empty(), PodDisruption.reasonOf(byCondition));
+    }
+
+    @Test
+    void aFullVolumeIsNamedBesideTheAgentsExit() {
+        Pod evicted = podWith(new PodStatusBuilder().withReason("Evicted")
+                .withMessage("Usage of EmptyDir volume \"TEST-workspace\" exceeds the limit \"1Gi\". ")
+                .withContainerStatuses(MockUnits.ended(UnitPod.AGENT, 137)));
+
+        assertEquals(Finalization.salvaged(137, "agent exited 137" + UnitOutcome.VOLUME_FULL_NOTE),
+                UnitOutcome.of(evicted, null));
     }
 
     @Test

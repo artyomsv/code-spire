@@ -180,9 +180,7 @@ class RunDispatcherTest {
             if (onLaunch != null) {
                 onLaunch.run();
             }
-            if (releasesTheUnit) {
-                observer.unitReleased();
-            }
+            observer.unitReleased();
             return reviewResult != null ? reviewResult : new dev.codespire.contract.event.RunReviewArtifact(
                     review.runId(), review.review(), "TEST-findings", false, null, 1, List.of());
         }

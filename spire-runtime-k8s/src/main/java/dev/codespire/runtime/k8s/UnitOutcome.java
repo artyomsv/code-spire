@@ -31,6 +31,8 @@ final class UnitOutcome {
 
     static final String NO_DONE_NOTE = "; the publisher was stopped before DONE";
 
+    static final String VOLUME_FULL_NOTE = "; the unit wrote past the size limit of its own volume and was evicted";
+
     /** The kubelet's reason for any non-zero exit; it says nothing the code does not. */
     private static final String GENERIC_REASON = "Error";
 
@@ -48,7 +50,7 @@ final class UnitOutcome {
 
     /** @param proxyPod the unit's proxy pod, or null when it is gone */
     static Finalization of(Pod unitPod, Pod proxyPod) {
-        String note = proxyNote(proxyPod);
+        String note = proxyNote(proxyPod) + (PodDisruption.overfilledItsVolume(unitPod) ? VOLUME_FULL_NOTE : "");
         if (DEADLINE_EXCEEDED.equals(unitPod.getStatus().getReason())) {
             return Finalization.overran("the unit pod passed its deadline of "
                     + unitPod.getSpec().getActiveDeadlineSeconds() + " s and was stopped" + note);

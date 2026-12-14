@@ -10,7 +10,6 @@ import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import org.jboss.logging.Logger;
 
@@ -54,7 +53,7 @@ public class ReviewRunShutdown {
         List<String> stopped = new ArrayList<>();
         for (String runId : registry.unanswered()) {
             // A cancelled run's unit is stopped already, and its own thread says CANCELLED, which nothing restarts.
-            if (!registry.wasCancelled(runId) && registry.answerIfOpen(runId)) {
+            if (!wasCancelled(runId) && registry.answerIfOpen(runId)) {
                 stopped.add(runId);
             }
         }
@@ -64,6 +63,20 @@ public class ReviewRunShutdown {
         }
         for (String runId : stopped) {
             guarded(runId, "its end could not be recorded", () -> report(runId));
+        }
+    }
+
+    /** A cancel that arrived while the unit was still being created is only in its claim, as {@link RunExecution} reads it. */
+    private boolean wasCancelled(String runId) {
+        if (registry.wasCancelled(runId)) {
+            return true;
+        }
+        try {
+            return claims.taken(runId, RunDispatcher.CANCEL_SLOT);
+        } catch (RuntimeException e) {
+            LOG.warnf(e, "run %s: its cancel claim could not be read while the worker stops; it is taken as not cancelled",
+                    runId);
+            return false;
         }
     }
 
@@ -96,8 +109,7 @@ public class ReviewRunShutdown {
         try {
             step.run();
         } catch (RuntimeException e) {
-            FieldedLog.warn(LOG, "the worker stops and a review run was not ended cleanly: " + failure,
-                    Map.of(RunDispatcher.RUN_ID_MDC, runId, FieldedLog.EXCEPTION_CLASS, e.getClass().getSimpleName()));
+            LOG.warnf(e, "run %s: the worker stops and this review run was not ended cleanly: %s", runId, failure);
         }
     }
 }

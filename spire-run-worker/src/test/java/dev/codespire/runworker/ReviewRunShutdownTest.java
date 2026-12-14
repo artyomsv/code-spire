@@ -9,6 +9,7 @@ import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunFailureCause;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.runtime.RunHandle;
+import jakarta.enterprise.inject.Vetoed;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -135,6 +136,18 @@ class ReviewRunShutdownTest {
         assertTrue(registry.answer(RUN_A));
     }
 
+    /** Only its claim says so: the cancel found no registered unit. */
+    @Test
+    void aRunCancelledWhileItsUnitIsCreatedIsLeftToSayItWasCancelled() {
+        registry.begin(RUN_A);
+        claims.claim(RUN_A, RunDispatcher.CANCEL_SLOT);
+
+        shutdown.stop(null);
+
+        assertEquals(List.of(), reported);
+        assertTrue(registry.answer(RUN_A));
+    }
+
     @Test
     void oneUnitThatCannotBeStoppedDoesNotHoldTheOthers() {
         running(RUN_A);
@@ -160,7 +173,30 @@ class ReviewRunShutdownTest {
         return new RunLeaseKeeper(lane, new LaneResults(results, 1), ReviewRunDispatcherTest.REVIEW.execution());
     }
 
+    /** A review whose worker stops while it runs, and whose unit the launcher then leaves in place. */
+    @Vetoed
+    private static final class StoppedWhileRunning extends RunLauncher {
+
+        private final Runnable stop;
+
+        StoppedWhileRunning(Runnable stop) {
+            this.stop = stop;
+        }
+
+        @Override
+        public RunResult launchReview(RunCommand.ExecuteReviewRun review, RunObserver observer) {
+            observer.unitCreated("TEST-unit", RunNotes.IGNORING);
+            stop.run();
+            return new RunResult.RunFailed(review.runId(), RunFailureCause.SANDBOX_LOST.name(), "TEST-unit-gone", true,
+                    null, List.of());
+        }
+    }
+
     private RunDispatcherTest.Delivery deliverReview() {
+        return deliverReviewTo(launcher);
+    }
+
+    private RunDispatcherTest.Delivery deliverReviewTo(RunLauncher launcher) {
         ReviewRunDispatcher lane = new ReviewRunDispatcher();
         lane.claims = claims;
         lane.runtime = runtime;
@@ -189,10 +225,8 @@ class ReviewRunShutdownTest {
     @Test
     void aStopTheBrokerDidNotHearOfIsReportedOnceByTheWatchdog() {
         reporter.publishes = false;
-        launcher.releasesTheUnit = false;
-        launcher.onLaunch = () -> shutdown.stop(null);
 
-        deliverReview();
+        deliverReviewTo(new StoppedWhileRunning(() -> shutdown.stop(null)));
 
         assertFalse(leases.preserved, "the watchdog would remove the unit in silence");
         assertFalse(leases.released);
