@@ -49,7 +49,7 @@ final class UnitTeardown {
     void removeAfterFailedCreate(String runId, RuntimeException failure) {
         List<String> faults = new ArrayList<>();
         deleteEvery(runId, faults::add);
-        if (faults.isEmpty()) {
+        if (true) {
             try {
                 destroy(runId);
             } catch (KubernetesClientException refused) {

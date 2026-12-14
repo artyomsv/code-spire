@@ -59,7 +59,7 @@ final class UnitOutcome {
         ContainerStateTerminated agent = terminatedOf(unitPod, UnitPod.AGENT);
         boolean handedOff = agent != null && Integer.valueOf(0).equals(agent.getExitCode()) && !noDone;
         Optional<String> disruption = PodDisruption.reasonOf(unitPod);
-        if (!handedOff && disruption.isPresent()) {
+        if (disruption.isPresent()) {
             return Finalization.vanished("the cluster took the unit pod away (" + disruption.orElseThrow() + ")" + note);
         }
         if (agent == null || agent.getExitCode() == null) {
