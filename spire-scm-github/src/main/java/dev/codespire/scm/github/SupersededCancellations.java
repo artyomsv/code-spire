@@ -88,7 +88,7 @@ final class SupersededCancellations {
         if (!CANCELLED.equals(conclusion) && !FAILURE.equals(conclusion)) return false;
         return workflowOfSuite.values().stream().filter(other -> other.workflow() == own.workflow())
                 .max(Comparator.comparingLong(WorkflowRun::id))
-                .filter(newest -> newest.id() > own.id() && newest.isRunning()).isPresent();
+                .filter(newest -> newest.id() > own.id()).isPresent();
     }
 
     private static JsonNode stillRunning(JsonNode run) {
