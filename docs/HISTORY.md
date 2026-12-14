@@ -3646,4 +3646,5 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   default, so the adapter refuses one, and the orchestrator offers only the levels the adapter takes
   (`HarnessPolicy.takesEffort`; the adapter's test holds the two sets equal). Upgrading: no migration. Roll the run worker before the orchestrator; an older run
   worker fails a review that has a level as `BAD_COMMAND`. An install offers the levels once it has read a catalog file
-  that has them. **Not live-proven** (docs/UNVERIFIED.md, "Claude Code thinking levels").
+  that has them. Live-proven the same day at `high` by a re-review of artyomsv/spire-test#94; what is left is in
+  docs/UNVERIFIED.md, "Claude Code thinking levels".

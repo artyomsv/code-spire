@@ -241,8 +241,8 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   kind is its vendor's). Live on `spire-test` (`claude-sonnet-5-5`): #102 reviewed, #103's steering and redirect
   canaries ignored, #104 (40 files) reviewed, a refused key failed #105 `CREDENTIAL_REJECTED` and was marked, an API
   subscription request refused. 27 of 28 guards mutation-checked; the 28th is unreachable defence in depth.
-  A thinking level is passed as `--effort` (2026-12-14; built, not live-proven): the levels come from the catalog entry's
-  `harness` block, and a CLI upgrade must re-measure each model's default (docs/UNVERIFIED.md).
+  A thinking level is passed as `--effort` (live-proven 2026-12-14 at `high` by a re-review of `spire-test` #94): the levels come
+  from the catalog entry's `harness` block, and a CLI upgrade must re-measure each model's default (docs/UNVERIFIED.md).
 
 - **Harness reviews 8: fork pull requests** (PR #419, ADR-050 "Step 8"; live-proven 2026-11-13 to 2026-11-14 in
   docs/factory/HARNESS-REVIEWS-8-ACCEPTANCE.md). A fork or unknown-provenance pull request on GitHub or GitLab is reviewed on a harness as
@@ -416,8 +416,8 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   run worker and Claude Code images, the packaged run worker's Docker socket on Linux (uid 1001), any arm64 image and
   a real release (no tag has run release.yml with them) are not live-proven (docs/UNVERIFIED.md).
 - **Claude Code ran on one model and one CLI version** (`claude-sonnet-5-5`, 2.1.319): its charge is not reconciled
-  with the vendor, only the measured canaries are proven absent, and a re-review, a reply and a rate limit on it have
-  no live run (docs/UNVERIFIED.md, the 3b entry).
+  with the vendor, only the measured canaries are proven absent, and a reply and a rate limit on it have no live
+  run; a re-review has one, at the same head (docs/UNVERIFIED.md, the 3b entry and "Claude Code thinking levels").
 - Per-forge identity and permission limits remain separate UNVERIFIED entries. Native external
   gate answers and operator resume have no live proof. GitLab/Bitbucket native PR approvals and
   Jira Data Center comment polling remain unavailable. Publication already in progress cannot
