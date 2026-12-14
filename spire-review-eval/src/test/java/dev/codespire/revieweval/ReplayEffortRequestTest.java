@@ -78,7 +78,7 @@ class ReplayEffortRequestTest {
         EvalOptions options = EvalOptions.from(env);
         CatalogModel entry = new CatalogModel("TEST-model", "openai", "TEST model", List.of(), null, 1_000_000L, null,
                 null, new CatalogApiDialect(CatalogApiDialect.OutputTokenParam.MAX_COMPLETION_TOKENS, true, "low"),
-                null);
+                null, null);
 
         WorkerLlmProvider.LlmClient client = ReplayLlmClients.clientFor(ReplayCredential.of(options, entry,
                 "TEST-key"));

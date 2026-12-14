@@ -161,9 +161,10 @@ The schema had no context window, no capabilities and no 1-hour cache-write pric
   model shadows the whole catalog entry it names, by id or alias, even when switched off. A fault reading the
   manual tables is UNKNOWN / `CatalogueUnavailable`, never the catalog's answer. `RETIRED` disables a model for
   new runs and keeps it priced. "Use catalog" deletes a shadowing manual model even while a provider names it.
-- **Claude Code's offer is the resolver's** enabled `anthropic` models (`HarnessPolicy.offersFromCatalog`), with
-  no thinking levels; another vendor's name is refused `model_not_run_by_harness`. Its image carries no model
-  label. Codex still reads its image label.
+- **Claude Code's offer is the resolver's** enabled `anthropic` models (`HarnessPolicy.offersFromCatalog`), at the
+  thinking levels of the entry's optional `harness` block (amended 2026-12-14; until then it offered none). A manual
+  model takes the levels of the same vendor's entry it names, because it has none of its own. Another
+  vendor's name is refused `model_not_run_by_harness`. Its image carries no model label. Codex still reads its image label.
 - **Not in the catalog:** free-form request parameters and the `NONE` output parameter (manual models keep both),
   so a remote file cannot add keys to a vendor request or lift the output cap.
 
@@ -481,6 +482,9 @@ PR #404; live proof 2026-11-12 in docs/factory/HARNESS-REVIEWS-3B-ACCEPTANCE.md)
   still reviewed. Without them a positive control loaded `CLAUDE.md`, rules, skills, agents, commands, hooks, an
   `apiKeyHelper` and an MCP server from the branch, and a `settings.local.json` `env` entry sent the agent past the
   model proxy.
+- **A thinking level is passed as `--effort`** (amended 2026-12-14; until then every level was refused, because nobody had
+  measured that the pinned CLI takes one). Claude Code 2.1.319 sent each level it was given as `output_config.effort`.
+  The CLI only warns about a word it does not know and runs at its default, so the adapter refuses one.
 - **The key is chosen by its kind.** `harness_credential.type` now picks the key: a Claude Code run is funded only
   by an `anthropic` key, a Codex run only by an `openai` one (`HarnessPolicy.keyKind`), at all three dispatch paths,
   and pool health and attention are read per kind. Before 3b any `API_KEY` row could fund any harness.

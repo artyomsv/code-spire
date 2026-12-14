@@ -38,6 +38,14 @@ public final class HarnessPolicy {
      */
     private static final Set<String> CATALOG_OFFERED = Set.of("claude_code");
 
+    /**
+     * The thinking levels a harness's adapter passes to its CLI, for a harness whose levels come from the catalog. The
+     * catalog may name a level a vendor added since; one the adapter refuses must not be offered, or it is refused only
+     * after the save and the dispatch. The adapter's own test holds the two sets equal.
+     */
+    private static final Map<String, Set<String>> EFFORTS = Map.of(
+            "claude_code", Set.of("low", "medium", "high", "xhigh", "max"));
+
     /** The refusal every door gives a subscription for a harness that may not use one. */
     public static final String SUBSCRIPTION_NOT_ALLOWED = "subscription_not_allowed";
 
@@ -59,6 +67,17 @@ public final class HarnessPolicy {
     /** Whether this harness's model offer comes from the model catalog. False for an unlisted name. */
     public static boolean offersFromCatalog(String harness) {
         return harness != null && CATALOG_OFFERED.contains(normalised(harness));
+    }
+
+    /** Whether this harness's adapter takes the thinking level. True for a harness this class does not constrain. */
+    public static boolean takesEffort(String harness, String effort) {
+        Set<String> taken = effortsOf(harness);
+        return taken.isEmpty() || taken.contains(effort);
+    }
+
+    /** The levels this class holds the harness to, or empty when it does not constrain it. */
+    public static Set<String> effortsOf(String harness) {
+        return harness == null ? Set.of() : EFFORTS.getOrDefault(normalised(harness), Set.of());
     }
 
     /** Whether this harness may run a build. True for an unlisted name. */
