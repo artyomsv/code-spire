@@ -4,13 +4,12 @@ import { useNavigate } from 'react-router';
 import { fetchReviewPage, reviewKeys, type ReviewPageParams, type ReviewSummary } from '../api';
 import { isLeavingForAuth } from '../auth';
 import { PAGE_SIZE, useDebounced, useListParams } from '../hooks/useListParams';
-import { ago, archivedBadge, CopyableValue, llmIcon, providerLabel, shortSha } from '../render';
+import { ago, archivedBadge, CopyableValue, providerLabel, shortSha } from '../render';
 import { PrStateIcon, ProviderIcon } from './ReviewIcons';
+import { costCell, modelIcons } from './ReviewPayerCells';
 import { findCell, miniPipeline } from './ReviewRowCells';
 import { listStatusCell } from './ReviewStatusIcon';
 import RowFocusSummary from './RowFocusSummary';
-import { reviewCost } from '../costDisplay';
-import CostText from './CostText';
 import Pager from './Pager';
 import ReviewsFilters, { CHIP_IDS } from './ReviewsFilters';
 
@@ -179,9 +178,9 @@ export default function ReviewsList() {
                   </div>
                   <div className="cell-mini">{miniPipeline(r.status, r.stage)}</div>
                   <div className="cell-r">{findCell(r)}</div>
-                  <div className="model-cell">{llmIcon(r.model, r.llmType)}</div>
+                  <div className="model-cell">{modelIcons(r)}</div>
                   <div className="cell-r">
-                    <span className="mono"><CostText cost={reviewCost(r)} /></span>
+                    <span className="mono">{costCell(r)}</span>
                   </div>
                   <div className="cell-r">
                     <span className="time">{ago(r.updatedAt)}</span>

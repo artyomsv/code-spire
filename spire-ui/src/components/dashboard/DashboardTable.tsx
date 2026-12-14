@@ -3,7 +3,7 @@ import { apiCost, seatCost } from '../../costDisplay';
 import type { DashboardScope, Money as MoneyUse, PullRequestUse, RepositoryUse } from '../../dashboardApi';
 import { repositoryNamer, scopeParam } from '../../dashboardApi';
 import { compactTokens, largest } from '../../dashboardFormat';
-import CostText from '../CostText';
+import { CostPair } from '../CostText';
 
 const VERDICT: Record<string, { label: string; tone: string }> = {
   APPROVE: { label: 'Approve', tone: 'chip ok' },
@@ -11,17 +11,14 @@ const VERDICT: Record<string, { label: string; tone: string }> = {
   COMMENT: { label: 'Comment', tone: 'chip' },
 };
 
-/**
- * Spent money, with a seat's API price in blue under it, so the column is as wide as one price; an unpriced call makes
- * either unknown or partial.
- */
+/** Spent money over a seat's API price; an unpriced call makes either unknown or partial. */
 function Money({ use }: { use: MoneyUse }) {
   const hasSeat = use.listMillicents > 0 || use.unlisted > 0;
   return (
-    <span className="db-money">
-      <CostText cost={apiCost(use.apiMillicents, use.unpriced)} />
-      {hasSeat && <span className="db-money-seat"><CostText cost={seatCost(use.listMillicents, use.unlisted)} /></span>}
-    </span>
+    <CostPair
+      cost={apiCost(use.apiMillicents, use.unpriced)}
+      seat={hasSeat ? seatCost(use.listMillicents, use.unlisted) : null}
+    />
   );
 }
 

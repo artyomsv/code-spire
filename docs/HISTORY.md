@@ -3595,6 +3595,17 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   rows every 6 hours, only those a day old. Upgrading: no migration. Roll every review worker together: a worker older
   than this one cannot open a sealed row, so a rollback fails the redelivery of a round sealed after the upgrade.
 
+- **A review paid both ways shows both prices and both models (2026-12-13).** On spired.dev, stukans/monorepo#1943 ran
+  on Claude Code with an API key and on a Codex seat. Its list row showed the API spend alone, beside the icon of the
+  newest model, which was the seat's: a Claude bill under an OpenAI logo, with the seat's API price only in the tooltip.
+  The row now shows the seat's price in blue under the spend (`CostPair`, shared with the dashboard). When the server
+  names both payers' models (`payerModels`) and they differ, the wide list stacks their two icons in the same order; one
+  model behind both prices, an alias included, keeps one icon. At 900 px and below, where the Model column is hidden,
+  each icon stands beside its price. The row's accessible name and its keyboard-focus line say what each total is and
+  name each payer's latest model. Not checked in a browser (docs/UNVERIFIED.md, "Seat costs on the dashboard").
+  Upgrading: no migration and no roll order; beside an older orchestrator the row shows both prices and, in the wide
+  list, the newest model's icon alone.
+
 - **The review waits for the checks GitHub marks required (2026-12-13, Part of artyomsv/code-spire#391).** On
   artyomsv/code-spire#542 GitHub's own "Semgrep OSS" code-scanning run stayed `queued` for hours; a review waiting for
   CI held to the 60-minute timeout, which never approves, although nobody required that check. The review wait now asks

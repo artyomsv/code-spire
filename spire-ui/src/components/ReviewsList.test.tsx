@@ -7,41 +7,8 @@ import * as api from '../api';
 import type { ReviewPage, ReviewSummary } from '../api';
 import { renderWithQuery } from '../test/queryWrapper';
 import { reviewPage } from '../test/reviewPage';
+import { reviewSummary as summary } from '../test/reviewSummary';
 import ReviewsList from './ReviewsList';
-
-/**
- * Self-labelling fixture (TEST-* throughout): a review row can never be mistaken for a real one if
- * it leaks into a screenshot or a log.
- */
-const summary = (over: Partial<ReviewSummary> = {}): ReviewSummary => ({
-  id: 'review::TEST-WS/TEST-REPO#1',
-  workspace: 'TEST-WS',
-  slug: 'TEST-REPO',
-  repo: 'TEST-REPO',
-  pr: 1,
-  title: 'TEST review',
-  author: 'TEST-USER',
-  authorId: 'TEST-1',
-  branch: 'TEST-BRANCH',
-  base: 'TEST-BASE',
-  sha: 'TESTSHA00000',
-  htmlUrl: 'https://example.invalid/pr/1',
-  providerType: 'github',
-  prState: 'OPEN',
-  status: 'completed',
-  stage: 6,
-  findings: 0,
-  blockerCount: 0,
-  carriedOverFindings: 0,
-  costMillicents: 0,
-  model: '',
-  llmType: '',
-  updatedAt: '2026-08-09T00:00:00Z',
-  unpricedCalls: 0,
-  archivedAt: null,
-  degraded: false,
-  ...over,
-});
 
 /** The URL's query, shown so a test can read what the list wrote there. */
 function Where() {

@@ -51,15 +51,48 @@ export function apiCost(millicents: number, unpriced: number): CostDisplay {
   return { text: `${formatCost(millicents)}*`, title: `${reason} — this total is partial`, tone };
 }
 
-/** A review's Cost cell. `model` is blank exactly when no charge has landed yet. */
+/**
+ * A review's cost: its real spend, or its API price when only a seat paid. `model` is blank exactly when no charge has
+ * landed yet.
+ */
 export function reviewCost(r: ReviewSummary): CostDisplay {
   if (!r.model) return { text: UNKNOWN_COST, title: 'No charges recorded yet', tone: 'plain' };
   const seat = r.seatCost;
   if (!seat || seat.seatCalls === 0) return apiCost(r.costMillicents, r.unpricedCalls);
-  const listed = seatCost(seat.listCostMillicents, seat.unlistedSeatCalls);
-  if (seat.apiCalls === 0) return listed;
-  const real = apiCost(r.costMillicents, seat.unpricedApiCalls);
-  return { ...real, title: `${real.title}. Seat calls: ${listed.title}` };
+  if (seat.apiCalls === 0) return seatCost(seat.listCostMillicents, seat.unlistedSeatCalls);
+  return apiCost(r.costMillicents, seat.unpricedApiCalls);
+}
+
+/** True when an API key and a seat both paid for calls of this review. */
+export function isPaidBothWays(r: ReviewSummary): boolean {
+  return !!r.seatCost && r.seatCost.seatCalls > 0 && r.seatCost.apiCalls > 0;
+}
+
+/** The seat's part of a review paid both ways, shown under `reviewCost`; null for a review with one payer. */
+export function reviewSeatPart(r: ReviewSummary): CostDisplay | null {
+  if (!r.seatCost || !isPaidBothWays(r)) return null;
+  return seatCost(r.seatCost.listCostMillicents, r.seatCost.unlistedSeatCalls);
+}
+
+/** A payer's total in words. A partial one is named a subtotal: the calls it leaves out can cost any amount. */
+function totalInWords(cost: CostDisplay): string {
+  if (cost.text === UNKNOWN_COST) return 'an unknown amount';
+  if (!cost.text.endsWith('*')) return `a total of ${cost.text}`;
+  return `a subtotal of about ${cost.text.slice(0, -1)} for priced calls (other calls have no price)`;
+}
+
+/**
+ * What the two prices of a review paid both ways mean, one sentence per payer; empty for a review with one payer. A
+ * total can span several models, so the model is named as the latest one and never as what the money was spent on.
+ */
+export function payerWords(r: ReviewSummary): string[] {
+  const seat = reviewSeatPart(r);
+  if (!seat) return [];
+  const latest = (model?: string) => (model ? `, latest model ${model}` : '');
+  return [
+    `API key spent ${totalInWords(reviewCost(r))}${latest(r.payerModels?.api?.model)}`,
+    `Subscription seat used ${totalInWords(seat)} at API price, not spent${latest(r.payerModels?.seat?.model)}`,
+  ];
 }
 
 /** A run's total. `listCost` is present exactly when a seat paid; its null figure means no API price is known. */
