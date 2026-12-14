@@ -297,7 +297,13 @@ stops ends its open reviews and reports them. **Proven by tests only. Nothing he
 
 **What no test establishes.**
 - **That the broker takes a result during shutdown.** The tests call the observer with a fake reporter. If the messaging
-  channel closes first, the report fails, the lease ages, and the watchdog reports the run later.
+  channel closes first, the report fails, the unit and its lease stay, and the watchdog reports the run later.
+- **A review still being created when the worker stops, with the broker away, is lost.** Its unit is removed and its report
+  is not taken, so nothing names the run. The same holds for any result the broker refuses.
+- **Docker gives a container 10 s to stop.** The Compose files set no `stop_grace_period`, so a stop there may end before
+  the report; the watchdog then reports the run.
+- **A second run worker.** A worker that cannot write its heartbeat for 600 s would have its running reviews stopped by the
+  other one's sweep.
 - **A real eviction, drain or preemption, and a lost node.** The tests write the pod states by hand.
 - **That 60 s is enough** for many reviews at once with a slow broker.
 - **A worker that is killed, not stopped.** It says nothing; the stale lease and the watchdog are the only path.

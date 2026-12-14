@@ -132,8 +132,8 @@ public final class KubernetesRunRuntime implements RunRuntime {
     /**
      * Whatever failed, a pod left behind may still start a paid agent, or hold the model credential, with nobody
      * attached to stop it, and a Secret left behind holds a credential. So nothing stays (M5-AC-14), unless a
-     * delete was refused: then the anchor does, and the unit is discoverable. An interrupted create still deletes: fabric8's blocking calls fail at once on an interrupted
-     * thread, so the flag is cleared for the deletes and set again after them.
+     * delete was refused: then the anchor does, and the unit is discoverable. An interrupted create still deletes:
+     * fabric8's blocking calls fail at once on an interrupted thread, so the flag is cleared for the deletes and set again after them.
      */
     private void removeAfterFailedCreate(String runId, RuntimeException failed) {
         boolean interrupted = Thread.interrupted();

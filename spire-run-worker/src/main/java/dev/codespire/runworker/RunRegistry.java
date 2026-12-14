@@ -111,6 +111,12 @@ public class RunRegistry {
         return answered == null || answered.compareAndSet(false, true);
     }
 
+    /** Whether somebody took the run's answer. While the run's own thread still works, that can only be the stop. */
+    boolean isAnswered(String runId) {
+        AtomicBoolean answered = reviews.get(runId);
+        return answered != null && answered.get();
+    }
+
     /** The stopping worker takes it instead: false for a run that answered, and for one that is over. */
     boolean answerIfOpen(String runId) {
         AtomicBoolean answered = reviews.get(runId);

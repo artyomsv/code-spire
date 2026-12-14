@@ -39,6 +39,19 @@ public interface RunObserver {
      */
     void unitCreated(String unitId, RunNotes notes);
 
+    /** Asked right before the sandbox is created. An implementation throws when this run may no longer start one. */
+    default void beforeUnit() {
+        // any run may start
+    }
+
+    /**
+     * Whether somebody else has ended this run and keeps its sandbox as the evidence of it. The launcher then destroys
+     * nothing: see {@link ReviewRunShutdown}.
+     */
+    default boolean unitIsKept() {
+        return false;
+    }
+
     /** The sandbox is gone: a teardown ran and returned. Never called when one was skipped or threw. */
     void unitReleased();
 

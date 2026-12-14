@@ -23,8 +23,8 @@ import org.jboss.logging.Logger;
  * their checkpoint may be held.
  *
  * <p>A run answers once ({@link RunRegistry#answerIfOpen}): one that finishes in the same moment reports its own
- * result or this one, never both. Every step is guarded. A report the broker did not take leaves the lease to age, so
- * the watchdog reports the run.
+ * result or this one, never both. Every step is guarded. A report the broker did not take leaves the lease to age and
+ * the unit in place, so the watchdog reports the run. The run's own thread then touches neither.
  */
 @ApplicationScoped
 public class ReviewRunShutdown {
@@ -53,7 +53,8 @@ public class ReviewRunShutdown {
         registry.stop();
         List<String> stopped = new ArrayList<>();
         for (String runId : registry.unanswered()) {
-            if (registry.answerIfOpen(runId)) {
+            // A cancelled run's unit is stopped already, and its own thread says CANCELLED, which nothing restarts.
+            if (!registry.wasCancelled(runId) && registry.answerIfOpen(runId)) {
                 stopped.add(runId);
             }
         }

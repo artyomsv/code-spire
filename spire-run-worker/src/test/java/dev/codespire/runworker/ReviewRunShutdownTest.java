@@ -2,6 +2,7 @@ package dev.codespire.runworker;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.command.RunCommand;
@@ -20,6 +21,8 @@ class ReviewRunShutdownTest {
     private static final String RUN_A = "TEST-run-a";
 
     private static final String RUN_B = "TEST-run-b";
+
+    private static final String REVIEW_RUN = ReviewRunDispatcherTest.REVIEW.runId();
 
     private static final String REAPED = "/" + OrphanWatchdog.REAP_SLOT;
 
@@ -122,6 +125,17 @@ class ReviewRunShutdownTest {
     }
 
     @Test
+    void aCancelledRunIsLeftToSayItWasCancelled() {
+        running(RUN_A);
+        registry.cancel(RUN_A);
+
+        shutdown.stop(null);
+
+        assertEquals(List.of(), reported, "WORKER_FAILED would restart a review that was stopped on purpose");
+        assertTrue(registry.answer(RUN_A));
+    }
+
+    @Test
     void oneUnitThatCannotBeStoppedDoesNotHoldTheOthers() {
         running(RUN_A);
         running(RUN_B);
@@ -138,6 +152,13 @@ class ReviewRunShutdownTest {
     private final RunDispatcherTest.FakeLauncher launcher = new RunDispatcherTest.FakeLauncher(order);
 
     private final RunDispatcherTest.FakeEmitter results = new RunDispatcherTest.FakeEmitter();
+
+    /** What the launcher of a begun review asks, as the lane builds it. */
+    private RunObserver observerOfTheReview() {
+        registry.begin(REVIEW_RUN);
+        RunLane lane = new RunLane(claims, runtime, leases, registry, RunLauncherTest.failuresWith(null), results, null, 1);
+        return new RunLeaseKeeper(lane, new LaneResults(results, 1), ReviewRunDispatcherTest.REVIEW.execution());
+    }
 
     private RunDispatcherTest.Delivery deliverReview() {
         ReviewRunDispatcher lane = new ReviewRunDispatcher();
@@ -163,6 +184,45 @@ class ReviewRunShutdownTest {
 
         assertEquals(1, reported.size());
         assertEquals(List.of("RunStarted"), results.sent.stream().map(r -> r.getClass().getSimpleName()).toList());
+    }
+
+    @Test
+    void aStopTheBrokerDidNotHearOfIsReportedOnceByTheWatchdog() {
+        reporter.publishes = false;
+        launcher.releasesTheUnit = false;
+        launcher.onLaunch = () -> shutdown.stop(null);
+
+        deliverReview();
+
+        assertFalse(leases.preserved, "the watchdog would remove the unit in silence");
+        assertFalse(leases.released);
+        runtime.units.add(unitOf(REVIEW_RUN));
+        WatchdogFixture nextWorker = new WatchdogFixture(runtime, claims);
+        nextWorker.leases.abandoned(REVIEW_RUN);
+        nextWorker.sweep();
+        nextWorker.sweep();
+        assertEquals(1, nextWorker.reported.size());
+    }
+
+    @Test
+    void theRunsOwnThreadKeepsAUnitThatTheStopAnsweredFor() {
+        RunObserver observer = observerOfTheReview();
+        UnitRelease release = new UnitRelease(runtime, REVIEW_RUN);
+
+        shutdown.stop(null);
+        release.destroy(unitOf(REVIEW_RUN), observer);
+
+        assertEquals(List.of(), runtime.destroyed, "nothing is left to name a run whose report was lost");
+    }
+
+    @Test
+    void noUnitStartsAfterTheStopAnswered() {
+        RunObserver observer = observerOfTheReview();
+        observer.beforeUnit();
+
+        shutdown.stop(null);
+
+        assertThrows(IllegalStateException.class, observer::beforeUnit);
     }
 
     @Test

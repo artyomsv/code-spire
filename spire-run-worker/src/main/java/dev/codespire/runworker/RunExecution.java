@@ -113,24 +113,33 @@ final class RunExecution {
         RunResult result = launched(execute, launch, keeper);
         // Read BEFORE the registry forgets the run, and applied before the result is published: a cancellation not
         // reflected here is a run an operator stopped being reported as one that broke.
+        boolean answeredHere = lane.registry().answer(execute.runId());
         try {
-            publish(execute, result, keeper);
+            if (answeredHere) {
+                publish(execute, result, keeper);
+            } else {
+                LOG.info("the stopping worker answered for this run already; its own result is dropped");
+            }
         } finally {
             // In a finally because a leaked registry entry never expires, and isExecuting() is the watchdog's one
             // absolute exemption, so a throw between the emit and the forget would make a credential-bearing sandbox
             // permanently unreclaimable by the mechanism that exists to reclaim it.
             lane.registry().forget(execute.runId());
             // A preserved unit may still log; the watchdog forgets it when it reaps the unit.
-            if (keeper.settle()) LiveSecrets.forget(execute.runId());
+            if (settles(answeredHere, keeper) && keeper.settle()) LiveSecrets.forget(execute.runId());
         }
     }
 
-    /** Says the run's result, unless the stopping worker already answered for it ({@link ReviewRunShutdown}). */
+    /**
+     * The stop that answered owns the lease of a unit that exists: it preserves it once its report is out, and otherwise
+     * leaves it to age, so the watchdog reports the run. A lease touched here would end that run in silence.
+     */
+    private static boolean settles(boolean answeredHere, RunLeaseKeeper keeper) {
+        return answeredHere || !keeper.unitExisted();
+    }
+
+    /** Says the run's result. Only for the run's one answer: see {@link RunRegistry#answer}. */
     private void publish(RunCommand.ExecuteRun execute, RunResult result, RunLeaseKeeper keeper) {
-        if (!lane.registry().answer(execute.runId())) {
-            LOG.info("the stopping worker answered for this run already; its own result is dropped");
-            return;
-        }
         boolean published = results.emit(asCancellationIfCancelled(execute, result));
         if (published && !keeper.unitExisted()) {
             closeReport(execute.runId());
