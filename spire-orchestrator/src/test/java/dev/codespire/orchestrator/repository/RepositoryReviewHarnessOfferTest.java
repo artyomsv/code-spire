@@ -50,6 +50,17 @@ class RepositoryReviewHarnessOfferTest extends RepositoryReviewWithFixture {
     }
 
     @Test
+    void claudeCodeSavesALevelItsModelOffersAndRefusesAnother() {
+        RepositoryInput offered = repositoryReviewingOn(new ReviewHarness(CLAUDE, "TEST-cat-a", "high", "API_KEY"));
+        RepositoryInput notOffered = repositoryReviewingOn(new ReviewHarness(CLAUDE, "TEST-cat-a", "max", "API_KEY"));
+
+        given().contentType("application/json").body(notOffered).post("/api/repositories")
+                .then().statusCode(400).body(containsString("effort_not_offered"));
+        given().contentType("application/json").body(offered).post("/api/repositories")
+                .then().statusCode(201).body("reviewHarness.effort", equalTo("high"));
+    }
+
+    @Test
     void aNewHarnessChoiceOfALevelTheModelDoesNotOfferIs400() {
         RepositoryInput levelNotOffered = repositoryReviewingOn(new ReviewHarness(CODEX, "TEST-other-model", "high", "API_KEY"));
 

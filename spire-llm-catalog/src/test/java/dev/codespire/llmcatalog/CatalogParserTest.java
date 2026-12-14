@@ -28,6 +28,9 @@ class CatalogParserTest {
                   outputTokenParam: MAX_TOKENS
                   temperature: true
                   reasoningEffort: null
+                harness:
+                  efforts: [low, high]
+                  defaultEffort: low
                 pricing:
                   input: 1
                   output: 2
@@ -47,6 +50,8 @@ class CatalogParserTest {
         assertEquals("TEST-a", strict.models().getFirst().modelId());
         assertEquals(java.util.List.of("TEST-a", "TEST-a-dated"), strict.models().getFirst().names());
         assertEquals(2L, strict.models().getFirst().pricing().output());
+        assertEquals(new CatalogHarnessEfforts(java.util.List.of("low", "high"), "low"),
+                strict.models().getFirst().harness());
     }
 
     /** A price is a whole number of millicents; 1.9 must be refused, never bound as 1. */

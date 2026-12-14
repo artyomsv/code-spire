@@ -24,19 +24,26 @@ final class CatalogFixtures {
         return new CatalogModel(modelId, provider, "TEST " + modelId, List.of(),
                 new CatalogLifecycle(CatalogLifecycle.Status.ACTIVE, null, null, null), 1L, 1L,
                 new CatalogCapabilities(true, true, false, true),
-                new CatalogApiDialect(CatalogApiDialect.OutputTokenParam.MAX_TOKENS, true, null), pricing);
+                new CatalogApiDialect(CatalogApiDialect.OutputTokenParam.MAX_TOKENS, true, null), pricing, null);
     }
 
     /** The model with these aliases, every other component carried over. */
     static CatalogModel withAliases(CatalogModel m, String... aliases) {
         return new CatalogModel(m.modelId(), m.provider(), m.displayName(), List.of(aliases), m.lifecycle(),
-                m.contextWindow(), m.maxOutputTokens(), m.capabilities(), m.api(), m.pricing());
+                m.contextWindow(), m.maxOutputTokens(), m.capabilities(), m.api(), m.pricing(), m.harness());
     }
 
     /** The model with this display name, every other component carried over. */
     static CatalogModel withDisplayName(CatalogModel m, String displayName) {
         return new CatalogModel(m.modelId(), m.provider(), displayName, m.aliases(), m.lifecycle(),
-                m.contextWindow(), m.maxOutputTokens(), m.capabilities(), m.api(), m.pricing());
+                m.contextWindow(), m.maxOutputTokens(), m.capabilities(), m.api(), m.pricing(), m.harness());
+    }
+
+    /** The model with these thinking levels, every other component carried over. */
+    static CatalogModel withHarness(CatalogModel m, List<String> efforts, String defaultEffort) {
+        return new CatalogModel(m.modelId(), m.provider(), m.displayName(), m.aliases(), m.lifecycle(),
+                m.contextWindow(), m.maxOutputTokens(), m.capabilities(), m.api(), m.pricing(),
+                new CatalogHarnessEfforts(efforts, defaultEffort));
     }
 
     static CatalogModel model(String modelId) {

@@ -5,11 +5,11 @@ import java.util.List;
 
 /**
  * One chat model. {@code modelId} is the name a harness or the review path reports; every alias is
- * another name the same model is reported under.
+ * another name the same model is reported under. {@code harness} is null for a model with no thinking levels to offer.
  */
 public record CatalogModel(String modelId, String provider, String displayName, List<String> aliases,
         CatalogLifecycle lifecycle, Long contextWindow, Long maxOutputTokens, CatalogCapabilities capabilities,
-        CatalogApiDialect api, CatalogPricing pricing) {
+        CatalogApiDialect api, CatalogPricing pricing, CatalogHarnessEfforts harness) {
 
     public CatalogModel {
         aliases = aliases == null ? List.of() : List.copyOf(aliases);

@@ -27,14 +27,14 @@ class MeteredCallsTest {
 
     private static ModelPrice price() {
         return ModelPrice.of(new CatalogModel("TEST-model", "openai", "TEST model", List.of(), null, null, null, null,
-                null, new CatalogPricing(1_000_000L, 2_000_000L, null, null, null, null, List.of(), null, null)));
+                null, new CatalogPricing(1_000_000L, 2_000_000L, null, null, null, null, List.of(), null, null), null));
     }
 
     /** Test rates on the one model the price review records with a 100,000-token tier the catalog does not hold. */
     private static ModelPrice tieredPrice() {
         return ModelPrice.of(new CatalogModel("claude-haiku-5-5", "anthropic", "TEST model", List.of(), null, null,
                 null, null, null, new CatalogPricing(1_000_000L, 2_000_000L, null, null, null, null, List.of(), null,
-                null)));
+                null), null));
     }
 
     @Test

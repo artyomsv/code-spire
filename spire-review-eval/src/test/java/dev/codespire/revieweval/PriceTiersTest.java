@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 class PriceTiersTest {
 
     private static CatalogModel entry(String modelId, String provider) {
-        return new CatalogModel(modelId, provider, "TEST model", List.of(), null, 1_000_000L, null, null, null, null);
+        return new CatalogModel(modelId, provider, "TEST model", List.of(), null, 1_000_000L, null, null, null, null, null);
     }
 
     @Test

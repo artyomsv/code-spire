@@ -26,7 +26,7 @@ class ModelPriceTest {
 
     private static CatalogModel model(CatalogPricing pricing) {
         return new CatalogModel("TEST-model", "openai", "TEST model", List.of("TEST-alias"), null, 100_000L, 10_000L,
-                null, null, pricing);
+                null, null, pricing, null);
     }
 
     private static CatalogPricing pricing(Long output, List<String> notBilled) {

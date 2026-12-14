@@ -1239,6 +1239,8 @@ export interface CatalogModelView {
   maxOutputTokens: number | null;
   capabilities: { tools: boolean; structuredOutput: boolean; imageInput: boolean; promptCache: boolean } | null;
   api: { outputTokenParam: 'MAX_TOKENS' | 'MAX_COMPLETION_TOKENS'; temperature: boolean; reasoningEffort: string | null } | null;
+  /** The thinking levels a harness may run it at; null when none are stated, absent from an older server. */
+  harness?: { efforts: string[]; defaultEffort: string | null } | null;
   pricing: {
     input: number | null;
     output: number | null;

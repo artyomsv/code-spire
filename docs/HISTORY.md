@@ -3635,9 +3635,19 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   skipped the run, so a waiting run's write matches only a row still waiting.
   The list can show one repository (`?repo=github:acme/web`); the chip counts follow it. The four tiles above the list
   are gone with `ReviewPage.tiles` and `todayFrom`, which only they used; an open dashboard from before the upgrade
-  shows `—` in them until it reloads. Upgrading: V140 adds three nullable columns. Live-proven
-  on 2026-12-14 on spire-test #121: the badge moved from 1/5 to 4/5 with no reload, a red run showed "2", and the
-  repository menu narrowed the list and its chip counts (docs/UNVERIFIED.md, "Check numbers and the repository filter").
+  shows `—` in them until it reloads. Upgrading: V140 adds three nullable columns. Live-proven the same day on spire-test #121
+  (docs/UNVERIFIED.md, "Check numbers and the repository filter").
+- **Thinking levels for Claude Code reviews (2026-12-14, branch `fix/claude-harness-reasoning`, Part of
+  artyomsv/code-spire#391).** Review with showed a thinking level for Codex and none for Claude Code. It was refused on
+  purpose: nothing measured showed that the pinned CLI (2.1.319) takes one. It does: `--effort`, with the adapter's
+  flags, reached a local fake API as `output_config.effort` at each of its five levels. A model catalog entry may now
+  carry a `harness` block (`efforts`, `defaultEffort`), Claude Code offers those levels, and a manual model takes the
+  levels of the same vendor's entry it names. The trap: the CLI only warns about a word it does not know and runs at its
+  default, so the adapter refuses one, and the orchestrator offers only the levels the adapter takes
+  (`HarnessPolicy.takesEffort`; the adapter's test holds the two sets equal). Upgrading: no migration. Roll the run worker before the orchestrator; an older run
+  worker fails a review that has a level as `BAD_COMMAND`. An install offers the levels once it has read a catalog file
+  that has them. Live-proven the same day at `high` by a re-review of artyomsv/spire-test#94; what is left is in
+  docs/UNVERIFIED.md, "Claude Code thinking levels".
 - **M5 slice 3: lifecycle under load** (2026-12-14, PR artyomsv/code-spire#546, ADR-052 amended; tested in CI, not
   live-proven). A missing image fails a Kubernetes run after about two minutes instead of the whole start timeout. An
   evicted pod is `SANDBOX_LOST`, not the agent's exit, so automatic restart runs the review again. A failed start leaves

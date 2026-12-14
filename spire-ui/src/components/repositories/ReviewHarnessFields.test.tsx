@@ -105,6 +105,17 @@ it('switching harness keeps a model the new harness offers too', async () => {
   expect(latest.model).toBe('TEST-shared-model');
 });
 
+it('offers the thinking levels of a Claude Code model', async () => {
+  const levels = { status: 'OK' as const, offered: [{ slug: 'TEST-claude-model', displayName: 'TEST-claude-model', defaultEffort: 'low', efforts: ['low', 'high'], visible: true, priority: 0 }] };
+  vi.spyOn(build, 'buildOptions').mockResolvedValue({ ...OPTIONS, models: { claude_code: levels } });
+  vi.spyOn(api, 'fetchLlmModels').mockResolvedValue([]);
+  render(<Host initial={{ harness: 'claude_code', model: 'TEST-claude-model', effort: null, payWith: 'API_KEY' }} />, { wrapper: queryWrapper() });
+  const level = await screen.findByRole('combobox', { name: 'Thinking level' });
+  expect(within(level).getAllByRole('option').map(option => option.textContent)).toEqual(['Model default (low)', 'low', 'high']);
+  fireEvent.change(level, { target: { value: 'high' } });
+  expect(latest.effort).toBe('high');
+});
+
 // An older server sends no list: that is not a refusal, so a stored seat is kept, though not offered anew.
 it('keeps a stored subscription when the server sends no subscription list', async () => {
   const older = { harnesses: OPTIONS.harnesses, buildHarnesses: OPTIONS.buildHarnesses, reportedTypes: OPTIONS.reportedTypes };

@@ -69,17 +69,6 @@ class ClaudeCodeAdapterTest {
         }
     }
 
-    /** Defence only: the catalogue lists no thinking level for Claude Code, so HarnessCatalogues.admit refuses first. */
-    @Test
-    void aReasoningEffortIsRefused() {
-        HarnessInvocation withEffort = new HarnessInvocation("run_TEST", "TEST-review", "/workspace",
-                ClaudeCodeInvocations.MODEL, Map.of(), Duration.ofMinutes(30), "high")
-                .proxied().withProjectGuidance(HarnessInvocation.ProjectGuidance.IGNORED);
-
-        IllegalStateException refused = assertThrows(IllegalStateException.class, () -> adapter.command(withEffort));
-        assertEquals("effort_not_offered", refused.getMessage());
-    }
-
     @Test
     void aModelThatCouldCloseTheQuoteIsRefused() {
         HarnessInvocation quoted = new HarnessInvocation("run_TEST", "TEST-review", "/workspace", "TEST'model",

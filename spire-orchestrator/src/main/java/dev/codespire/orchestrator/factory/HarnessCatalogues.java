@@ -241,36 +241,12 @@ public class HarnessCatalogues {
         if (configured == null) return Optional.empty();
         Pin pin = stored.map(known -> new Pin(known.image(), known.observedAt(), known.pinnedImage()))
                 .orElseGet(() -> new Pin(configured, Instant.EPOCH, null));
-        return Optional.of(catalogOffer(harness, pin));
+        return Optional.of(new Catalogue(harness, pin.image(), HarnessImageResult.Status.OK,
+                CatalogModelOffer.of(harness, models), pin.observedAt(), pin.pinnedImage()));
     }
 
     /** The image, when it was read and its pin: what the run worker last read, else the configured image. */
     private record Pin(String image, Instant observedAt, String pinnedImage) {
-    }
-
-    /**
-     * A harness whose CLI cannot list its models offers every enabled model of the vendor whose key pays it
-     * (manual models first, then the catalog), in the resolver's order, with no thinking levels. The image
-     * and its pin still come from what the run worker last read, when it has read anything.
-     */
-    private Catalogue catalogOffer(String harness, Pin pin) {
-        List<ResolvedModel> known;
-        try {
-            known = models.effective();
-        } catch (LlmModelCatalog.CatalogueReadFailed unreadable) {
-            // The same failure a lost harness_catalogue read is: callers already refuse on it.
-            throw new IllegalStateException("The model catalogue for " + harness + " could not be read", unreadable);
-        }
-        // A harness with no key kind pays with no vendor's key, so it is offered nothing.
-        String vendor = HarnessPolicy.keyKind(harness).orElse(null);
-        List<HarnessImageResult.Model> offer = new ArrayList<>();
-        for (ResolvedModel model : known) {
-            if (model.enabled() && model.type().equals(vendor)) {
-                offer.add(new HarnessImageResult.Model(model.name(), model.label(), null, List.of(), true, offer.size()));
-            }
-        }
-        return new Catalogue(harness, pin.image(), HarnessImageResult.Status.OK, List.copyOf(offer), pin.observedAt(),
-                pin.pinnedImage());
     }
 
     /** What the run worker last read from this harness's configured image, or empty. */
