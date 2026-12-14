@@ -6,7 +6,8 @@
 # - one rate per type: OpenAI's long-context tier (>272K input) and Claude Haiku 5.5's (>100K) are
 #   not modelled, so such calls are priced at the short-context rates below;
 # - OpenAI's shortest cache write is 30 minutes; it is recorded as cacheWrite. Its 12-hour price has no field;
-# - `api`: sources in ai-catalog/PRICES-REVIEW.md, "Request settings". reasoningEffort is null: the vendor's default applies.
+# - `api`: sources in ai-catalog/PRICES-REVIEW.md, "Request settings". reasoningEffort is null: the vendor's default applies;
+# - `harness`: the thinking levels Claude Code offers for a model. Sources in PRICES-REVIEW.md, "Harness thinking levels".
 providers:
   - code: openai
     displayName: OpenAI
@@ -38,6 +39,9 @@ models:
       outputTokenParam: MAX_TOKENS
       temperature: false
       reasoningEffort: null
+    harness:
+      efforts: [low, medium, high, xhigh, max]
+      defaultEffort: high
     pricing:
       input: 800000
       output: 4000000
@@ -68,6 +72,9 @@ models:
       outputTokenParam: MAX_TOKENS
       temperature: false
       reasoningEffort: null
+    harness:
+      efforts: [low, medium, high, xhigh, max]
+      defaultEffort: medium
     pricing:
       input: 400000
       output: 2000000
@@ -98,6 +105,9 @@ models:
       outputTokenParam: MAX_TOKENS
       temperature: false
       reasoningEffort: null
+    harness:
+      efforts: [low, medium, high, xhigh, max]
+      defaultEffort: medium
     pricing:
       input: 200000
       output: 1000000
@@ -128,6 +138,9 @@ models:
       outputTokenParam: MAX_TOKENS
       temperature: false
       reasoningEffort: null
+    harness:
+      efforts: [low, medium, high, xhigh, max]
+      defaultEffort: medium
     pricing:
       input: 10000
       output: 50000

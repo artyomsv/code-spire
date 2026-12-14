@@ -23,6 +23,12 @@ function capabilities(model: CatalogModelView): string {
   return on.length > 0 ? on.join(', ') : 'none stated';
 }
 
+function thinkingLevels(model: CatalogModelView): string {
+  const harness = model.harness;
+  if (!harness || harness.efforts.length === 0) return 'none stated';
+  return harness.efforts.join(', ') + (harness.defaultEffort ? ` · default ${harness.defaultEffort}` : '');
+}
+
 function lifecycle(model: CatalogModelView): string {
   const stage = model.lifecycle;
   if (!stage) return '—';
@@ -65,6 +71,7 @@ export default function CatalogModelDetails({ model }: CatalogModelDetailsProps)
         <dt>Context window</dt><dd>{tokens(model.contextWindow)}</dd>
         <dt>Max output tokens</dt><dd>{tokens(model.maxOutputTokens)}</dd>
         <dt>Capabilities</dt><dd>{capabilities(model)}</dd>
+        <dt>Harness thinking levels</dt><dd>{thinkingLevels(model)}</dd>
         <dt>Cache write (1 hour)</dt><dd className="mono">{cacheWrite1h(model)}</dd>
         <dt>Prices from</dt><PricesFrom model={model} />
       </dl>

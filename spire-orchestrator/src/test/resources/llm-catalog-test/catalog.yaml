@@ -24,6 +24,9 @@ models:
       outputTokenParam: MAX_TOKENS
       temperature: true
       reasoningEffort: null
+    harness:
+      efforts: [low, high, testlevel]
+      defaultEffort: low
     pricing:
       input: 1
       output: 2
@@ -43,6 +46,9 @@ models:
       outputTokenParam: MAX_COMPLETION_TOKENS
       temperature: false
       reasoningEffort: low
+    harness:
+      efforts: [low, high]
+      defaultEffort: low
     pricing:
       input: 1
       output: 2

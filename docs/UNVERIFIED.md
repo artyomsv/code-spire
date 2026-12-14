@@ -33,6 +33,24 @@ evidence would settle it**.
 
 ---
 
+## Claude Code thinking levels (2026-12-14)
+
+**Proven live on 2026-12-14** on the dev stack on Docker, the orchestrator, the dashboard and the run worker built from
+`ef978afb`. The screen offered the levels for `claude-sonnet-5-5` and named `medium` as the default; `high` was saved.
+A Re-run of artyomsv/spire-test#94 was one `RECONCILE` run on an API key: the agent container's command ended with
+`--model 'claude-sonnet-5-5' --effort high`, Anthropic accepted it, the egress record held only `api.anthropic.com:443`,
+the open finding stayed open and the review posted Request changes. It was charged once, 3,444 millicents. It is also the
+first live re-review on Claude Code, at a head reviewed before by Codex. Left:
+
+- **The claim:** Anthropic accepts every offered level on every offered model, and a higher level reviews deeper. **Why
+  nothing catches it:** one level on one model ran live; the others were measured against a local fake API, which shows
+  only that the level is sent. **Evidence:** one live review at `max` on each offered model.
+- **The claim:** `harness.defaultEffort` in the model catalog is what Claude Code uses when no level is chosen. **Why
+  nothing catches it:** it was measured once, on CLI 2.1.319; no test compares the two. **Evidence:** the measurement
+  repeated on each CLI upgrade (ai-catalog/PRICES-REVIEW.md, "Harness thinking levels").
+- **The claim:** a review at `xhigh` or `max` ends inside its wall clock. **Why nothing catches it:** the clock grows
+  with the diff, not with the level. **Evidence:** a large pull request reviewed at `max`.
+
 ## The dashboard (2026-12-10)
 
 Built, not live-proven. The Usage page became the dashboard at `/`; Reviews moved to `/reviews` and `/usage` redirects.
@@ -113,12 +131,12 @@ the other; (5) on the first real 429 record its status, pairs and Codex's exit h
 
 ## Check numbers and the repository filter on the Reviews list (2026-12-14, V140)
 
-- **The claim:** the badge moves as each check finishes. **Why nothing catches it:** tests store counts from made-up
-  reads; none sees GitHub send `check_run` for each job to an open list. Without **Check runs** on the webhook the badge
-  moves only when a suite ends, a status is final or the 5-minute sweep reads. **Evidence:** a push to a repository that
-  waits for checks, with the list open: `0/N` to `N/N`, then a red one that shows its failed count.
-- **The claim:** the first number comes with the first finished check or the 60 s grace read. Until then a waiting row
-  has no badge. **Evidence:** the same push.
+Live-proven 2026-12-14 on `spire-test` #121 (GitHub, dev stack): the badge went from `1/5` to `4/5` on `check_run` with
+no reload, a red run showed its failed count, and the repository menu narrowed the list and the chip counts. No number
+shows until the first check ends, and the last one starts the review, so neither `0/N` nor `N/N` normally shows.
+
+- **Still open:** without **Check runs** on the webhook the badge moves only when a suite ends, a status is final or the
+  5-minute sweep reads. **Evidence:** the same push on a webhook without that event.
 
 ## Seat costs on the dashboard (2026-12-02, ADR-023 amended)
 

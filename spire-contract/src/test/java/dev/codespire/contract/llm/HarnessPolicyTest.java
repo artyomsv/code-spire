@@ -65,6 +65,14 @@ class HarnessPolicyTest {
     }
 
     @Test
+    void claudeCodeTakesOnlyTheLevelsItsAdapterPasses() {
+        assertTrue(HarnessPolicy.takesEffort(" Claude_Code ", "max"));
+        assertFalse(HarnessPolicy.takesEffort("claude_code", "testlevel"));
+        assertTrue(HarnessPolicy.takesEffort("codex", "testlevel"), "codex's levels come from its image");
+        assertTrue(HarnessPolicy.takesEffort(null, "testlevel"));
+    }
+
+    @Test
     void claudeCodeReportsNoReasoningBucket() {
         assertEquals(Set.of(TokenType.INPUT, TokenType.CACHED_INPUT, TokenType.CACHE_WRITE, TokenType.OUTPUT),
                 HarnessTokenReport.reportedBy("claude_code"));

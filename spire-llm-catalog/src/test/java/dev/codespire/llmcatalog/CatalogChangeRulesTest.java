@@ -18,7 +18,7 @@ class CatalogChangeRulesTest {
     private static CatalogModel retired(CatalogModel model) {
         return new CatalogModel(model.modelId(), model.provider(), model.displayName(), model.aliases(),
                 new CatalogLifecycle(CatalogLifecycle.Status.RETIRED, null, null, null), model.contextWindow(),
-                model.maxOutputTokens(), model.capabilities(), model.api(), model.pricing());
+                model.maxOutputTokens(), model.capabilities(), model.api(), model.pricing(), model.harness());
     }
 
     private static CatalogModel priced(String modelId, long output, LocalDate observedAt) {
