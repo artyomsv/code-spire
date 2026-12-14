@@ -38,7 +38,7 @@ final class CodexOutcomes {
             // a generic non-zero exit it reads as an infrastructure fault, and the operator looks
             // in the wrong place.
             return TerminalOutcome.failure(FailureCause.NO_MODEL_RESPONSE,
-                    "exit " + exitCode + ", no output");
+                    "exit " + exitCode + ", no output" + lastError(seen));
         }
         return TerminalOutcome.failure(FailureCause.HARNESS_EXIT_NONZERO, "exit " + exitCode);
     }

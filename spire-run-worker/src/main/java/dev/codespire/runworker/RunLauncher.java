@@ -113,7 +113,7 @@ public class RunLauncher {
                 throw new IllegalArgumentException("The runtime cannot retain publication");
             }
             BuiltUnit built = builder.built(command, wrapper, adapter);
-            launch = new Launch(command, wrapper, adapter, observer, java.util.Set.of());
+            launch = new Launch(command, wrapper, adapter, observer, built.modelCallPaths());
             unit = built.unit();
         } catch (RuntimeException e) {
             // Nothing was created, so nothing needs salvaging. Not retryable: the same command
