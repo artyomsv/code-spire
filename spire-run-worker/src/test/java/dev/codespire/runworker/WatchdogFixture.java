@@ -85,9 +85,12 @@ final class WatchdogFixture {
     }
 
     @Vetoed
-    private static final class Reporter extends RunResultReporter {
+    static final class Reporter extends RunResultReporter {
 
         private final List<RunResult> reported;
+
+        /** False: the broker does not take the result. */
+        boolean publishes = true;
 
         Reporter(List<RunResult> reported) {
             this.reported = reported;
@@ -95,7 +98,7 @@ final class WatchdogFixture {
 
         @Override
         public boolean report(RunResult result) {
-            return reported.add(result);
+            return publishes && reported.add(result);
         }
     }
 }

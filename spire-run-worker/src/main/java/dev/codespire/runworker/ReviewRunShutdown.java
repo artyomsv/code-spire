@@ -1,0 +1,102 @@
+package dev.codespire.runworker;
+
+import dev.codespire.contract.event.RunFailureCause;
+import dev.codespire.contract.event.RunResult;
+import dev.codespire.runtime.RunHandle;
+import dev.codespire.runtime.RunRuntime;
+import io.quarkus.runtime.ShutdownEvent;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.event.Observes;
+import jakarta.inject.Inject;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.jboss.logging.Logger;
+
+/**
+ * Ends this worker's open review runs when it stops (a deploy, a drain, a restart) and says so at once.
+ *
+ * <p>Nobody reads a unit whose worker is gone, so its agent would spend on an answer that is lost, and the review would
+ * wait until the watchdog of the next worker finds the stale lease. A review is not waited for either: it may run for
+ * half an hour, longer than a cluster lets a pod stay. Automatic restart runs it again. Build runs are left alone:
+ * their checkpoint may be held.
+ *
+ * <p>A run answers once ({@link RunRegistry#answerIfOpen}): one that finishes in the same moment reports its own
+ * result or this one, never both. Every step is guarded. A report the broker did not take leaves the lease to age, so
+ * the watchdog reports the run.
+ */
+@ApplicationScoped
+public class ReviewRunShutdown {
+
+    static final String DETAIL =
+            "worker_stopped: the run worker stopped while this review ran (a deploy, a drain or a restart)";
+
+    private static final Logger LOG = Logger.getLogger(ReviewRunShutdown.class);
+
+    @Inject
+    RunRegistry registry;
+
+    @Inject
+    RunRuntime runtime;
+
+    @Inject
+    RunResultReporter results;
+
+    @Inject
+    WorkspaceLeases leases;
+
+    @Inject
+    RunClaimStore claims;
+
+    void stop(@Observes ShutdownEvent event) {
+        registry.stop();
+        List<String> stopped = new ArrayList<>();
+        for (String runId : registry.unanswered()) {
+            if (registry.answerIfOpen(runId)) {
+                stopped.add(runId);
+            }
+        }
+        // Every agent first: a report may wait for the broker, and the cluster may end this process meanwhile.
+        for (String runId : stopped) {
+            guarded(runId, "its unit could not be stopped", () -> cancel(runId));
+        }
+        for (String runId : stopped) {
+            guarded(runId, "its end could not be recorded", () -> report(runId));
+        }
+    }
+
+    /** The registered unit, or the one a {@code create} still builds, which only the runtime's listing can name. */
+    private void cancel(String runId) {
+        Optional<RunHandle> registered = registry.find(runId);
+        if (registered.isPresent()) {
+            runtime.cancel(registered.orElseThrow());
+            return;
+        }
+        for (RunHandle unit : runtime.discoverUnits()) {
+            if (unit.runId().equals(runId)) {
+                runtime.cancel(unit);
+            }
+        }
+    }
+
+    /** Only once the result is out: the preserved lease and the claim tell the watchdog to remove, not to report. */
+    private void report(String runId) {
+        boolean published = results.report(new RunResult.RunFailed(runId, RunFailureCause.WORKER_FAILED.name(), DETAIL,
+                RunFailureCause.WORKER_FAILED.isRetryable(), null, List.of()));
+        if (!published) {
+            return;
+        }
+        claims.claim(runId, OrphanWatchdog.REAP_SLOT);
+        leases.preserve(runId);
+    }
+
+    private static void guarded(String runId, String failure, Runnable step) {
+        try {
+            step.run();
+        } catch (RuntimeException e) {
+            FieldedLog.warn(LOG, "the worker stops and a review run was not ended cleanly: " + failure,
+                    Map.of(RunDispatcher.RUN_ID_MDC, runId, FieldedLog.EXCEPTION_CLASS, e.getClass().getSimpleName()));
+        }
+    }
+}

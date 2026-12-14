@@ -5,7 +5,10 @@ import jakarta.enterprise.context.ApplicationScoped;
 
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Collectors;
 
 /**
  * The runs this replica is executing right now, so a cancel can reach one.
@@ -28,6 +31,11 @@ import java.util.concurrent.ConcurrentHashMap;
 public class RunRegistry {
 
     private final Map<String, LiveRun> live = new ConcurrentHashMap<>();
+
+    /** The review runs that began here, and whether each one's terminal result was taken by somebody. */
+    private final Map<String, AtomicBoolean> reviews = new ConcurrentHashMap<>();
+
+    private volatile boolean stopping;
 
     /** Record a run's sandbox, its harness and its transcript, from the moment the unit exists. */
     public void register(String runId, String harness, RunHandle handle, RunNotes notes) {
@@ -81,6 +89,47 @@ public class RunRegistry {
     /** Drop a finished run. Called on every terminal path, so the map holds only live work. */
     public void forget(String runId) {
         live.remove(runId);
+        reviews.remove(runId);
+    }
+
+    /**
+     * A review run starts here, before its unit exists, so a stopping worker can answer for it.
+     *
+     * <p>Recorded before the flag is read, as {@link #stop} sets the flag before {@link #unanswered} is read: whichever
+     * comes second sees the other, so no run starts that the stop did not see.
+     */
+    void begin(String runId) {
+        reviews.put(runId, new AtomicBoolean());
+        if (stopping) {
+            throw new IllegalStateException("the run worker is stopping, so no unit is created");
+        }
+    }
+
+    /** The run's own thread takes its one answer. A run that never began, such as a build, may always answer. */
+    boolean answer(String runId) {
+        AtomicBoolean answered = reviews.get(runId);
+        return answered == null || answered.compareAndSet(false, true);
+    }
+
+    /** The stopping worker takes it instead: false for a run that answered, and for one that is over. */
+    boolean answerIfOpen(String runId) {
+        AtomicBoolean answered = reviews.get(runId);
+        return answered != null && answered.compareAndSet(false, true);
+    }
+
+    /** The review runs that began here and have not answered. */
+    Set<String> unanswered() {
+        return reviews.entrySet().stream().filter(run -> !run.getValue().get()).map(Map.Entry::getKey)
+                .collect(Collectors.toUnmodifiableSet());
+    }
+
+    /** The process is stopping: no further run is taken. */
+    void stop() {
+        stopping = true;
+    }
+
+    boolean isStopping() {
+        return stopping;
     }
 
     /**

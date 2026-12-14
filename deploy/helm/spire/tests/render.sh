@@ -685,6 +685,12 @@ check_run_worker_pod() {   # check_run_worker_pod <rendered with the run worker 
         pass "the chart leaves SPIRE_RUN_K8S_SELF_CHECK unset (enforce)"
     fi
 
+    if printf '%s\n' "$dep" | matches -x '      terminationGracePeriodSeconds: 60'; then
+        pass "the run worker has 60 s to end its review runs when it stops"
+    else
+        fail "the run worker's terminationGracePeriodSeconds is not 60"
+    fi
+
     got="$(env_value "$out" spire-run-worker SPIRE_RUN_K8S_SELF_CHECK_WORKER_LABELS | tr ',' '\n' | sed '/^$/d' | LC_ALL=C sort)"
     want="$(pod_labels "$out" spire-run-worker)"
     if [ -n "$want" ] && [ "$got" = "$want" ]; then
@@ -1100,6 +1106,8 @@ self_test() {
         's/value: {{ include "spire\.runWorker\.podLabelList" \. | quote }}/value: "app.kubernetes.io\/name=spire"/' || broken=1
     breaks "pod labels that differ from the worker labels" check_run_worker_pod 'differs from the run worker pod' "$rw" \
         's/{{- include "spire\.runWorker\.podLabels" \. | nindent 8 }}/app.kubernetes.io\/name: spire/' || broken=1
+    breaks "a run worker with the default grace period" check_run_worker_pod 'terminationGracePeriodSeconds is not 60' "$rw" \
+        '/terminationGracePeriodSeconds: 60/d' || broken=1
     breaks "a startup probe shorter than startupSeconds" check_run_worker_pod 'less than the self-check needs' "$rw" \
         's/failureThreshold: {{ div .*/failureThreshold: 5/' || broken=1
     breaks "a startupSeconds below what the self-check needs" check_run_worker_pod 'less than the self-check needs' values.yaml \

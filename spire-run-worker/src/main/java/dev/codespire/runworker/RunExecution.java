@@ -38,6 +38,11 @@ final class RunExecution {
     /** @param launch starts the run's unit for this lane, reporting the unit to the observer it is given */
     CompletionStage<Void> execute(Message<RunCommand> message, RunCommand.ExecuteRun execute,
                                   Function<RunObserver, RunResult> launch) {
+        if (lane.registry().isStopping()) {
+            // Neither claimed nor acked, so the broker gives the record to the next worker.
+            LOG.info("the worker is stopping; this run is left for the next one");
+            return DONE;
+        }
         if (!lane.claims().claim(execute.runId(), RunDispatcher.EXECUTE_SLOT)) {
             // A redelivery. Not an error, and NOT a reason to re-run the agent: the first delivery
             // either finished or is finishing, and a second unit would spend money twice.
@@ -109,10 +114,7 @@ final class RunExecution {
         // Read BEFORE the registry forgets the run, and applied before the result is published: a cancellation not
         // reflected here is a run an operator stopped being reported as one that broke.
         try {
-            boolean published = results.emit(asCancellationIfCancelled(execute, result));
-            if (published && !keeper.unitExisted()) {
-                closeReport(execute.runId());
-            }
+            publish(execute, result, keeper);
         } finally {
             // In a finally because a leaked registry entry never expires, and isExecuting() is the watchdog's one
             // absolute exemption, so a throw between the emit and the forget would make a credential-bearing sandbox
@@ -120,6 +122,18 @@ final class RunExecution {
             lane.registry().forget(execute.runId());
             // A preserved unit may still log; the watchdog forgets it when it reaps the unit.
             if (keeper.settle()) LiveSecrets.forget(execute.runId());
+        }
+    }
+
+    /** Says the run's result, unless the stopping worker already answered for it ({@link ReviewRunShutdown}). */
+    private void publish(RunCommand.ExecuteRun execute, RunResult result, RunLeaseKeeper keeper) {
+        if (!lane.registry().answer(execute.runId())) {
+            LOG.info("the stopping worker answered for this run already; its own result is dropped");
+            return;
+        }
+        boolean published = results.emit(asCancellationIfCancelled(execute, result));
+        if (published && !keeper.unitExisted()) {
+            closeReport(execute.runId());
         }
     }
 

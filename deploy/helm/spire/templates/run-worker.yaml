@@ -146,6 +146,9 @@ spec:
     spec:
       serviceAccountName: spire-run-worker
       automountServiceAccountToken: true
+      # On a stop the worker ends its open review runs: it deletes their pods and reports each one, and a report
+      # may wait 30 s for the broker. The default of 30 s would cut that short.
+      terminationGracePeriodSeconds: 60
       containers:
         - name: run-worker
           image: {{ include "spire.image" (dict "root" . "name" "spire-run-worker") }}
