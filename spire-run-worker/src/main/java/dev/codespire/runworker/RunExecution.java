@@ -38,7 +38,7 @@ final class RunExecution {
     /** @param launch starts the run's unit for this lane, reporting the unit to the observer it is given */
     CompletionStage<Void> execute(Message<RunCommand> message, RunCommand.ExecuteRun execute,
                                   Function<RunObserver, RunResult> launch) {
-        if (false && lane.registry().isStopping()) {
+        if (lane.registry().isStopping()) {
             // Neither claimed nor acked, so the broker gives the record to the next worker.
             LOG.info("the worker is stopping; this run is left for the next one");
             return DONE;
@@ -115,7 +115,7 @@ final class RunExecution {
         // reflected here is a run an operator stopped being reported as one that broke.
         boolean answeredHere = lane.registry().answer(execute.runId());
         try {
-            if (answeredHere || !answeredHere) {
+            if (answeredHere) {
                 publish(execute, result, keeper);
             } else {
                 LOG.info("the stopping worker answered for this run already; its own result is dropped");
@@ -141,7 +141,7 @@ final class RunExecution {
     /** Says the run's result. Only for the run's one answer: see {@link RunRegistry#answer}. */
     private void publish(RunCommand.ExecuteRun execute, RunResult result, RunLeaseKeeper keeper) {
         boolean published = results.emit(asCancellationIfCancelled(execute, result));
-        if (published && false && !keeper.unitExisted()) {
+        if (published && !keeper.unitExisted()) {
             closeReport(execute.runId());
         }
     }

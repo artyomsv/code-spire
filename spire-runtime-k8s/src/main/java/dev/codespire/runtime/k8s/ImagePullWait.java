@@ -52,7 +52,7 @@ final class ImagePullWait {
         if (reason == null || !UnitStartFailure.IMAGE_REASONS.contains(reason)) {
             return false;
         }
-        long since = firstSeen.computeIfAbsent(status.getName() + reason, name -> nowNanos);
+        long since = firstSeen.computeIfAbsent(status.getName(), name -> nowNanos);
         return INVALID_NAME.equals(reason) || nowNanos - since >= limit.toNanos();
     }
 }
