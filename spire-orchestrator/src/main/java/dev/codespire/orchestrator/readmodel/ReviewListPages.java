@@ -50,7 +50,7 @@ final class ReviewListPages {
             ids = pageIds(c, filter, query);
             total = total(c, filter);
             counts = counts(c, Filter.scope(query));
-            repositories = repositories(c, query.includeArchived());
+            repositories = repositories(c, Filter.archiveChoice(query));
         } catch (SQLException e) {
             throw new IllegalStateException("Failed to read a page of reviews", e);
         }
@@ -107,14 +107,18 @@ final class ReviewListPages {
     }
 
     /** Every repository with a review in the archive choice, the chosen one's neighbours included, by name. */
-    private static List<ReviewPage.Repository> repositories(Connection c, boolean includeArchived) throws SQLException {
+    private static List<ReviewPage.Repository> repositories(Connection c, Filter archiveChoice) throws SQLException {
         String sql = "SELECT DISTINCT " + REPOSITORY_KEY + " AS key, rs.provider_type, rs.workspace, rs.slug"
-                + " FROM review_status rs" + (includeArchived ? "" : " WHERE " + LIVE)
+                + " FROM review_status rs" + archiveChoice.where()
                 + " ORDER BY rs.workspace, rs.slug, rs.provider_type";
         List<ReviewPage.Repository> found = new ArrayList<>();
-        try (PreparedStatement ps = c.prepareStatement(sql); ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) {
-                found.add(new ReviewPage.Repository(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4)));
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            archiveChoice.bind(ps);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    found.add(new ReviewPage.Repository(rs.getString(1), rs.getString(2), rs.getString(3),
+                            rs.getString(4)));
+                }
             }
         }
         return found;
@@ -123,13 +127,14 @@ final class ReviewListPages {
     /** The WHERE clause of a page and its total, and the values it binds, in order. */
     private record Filter(List<String> conditions, List<String> values) {
 
+        static Filter archiveChoice(ReviewListQuery query) {
+            return new Filter(query.includeArchived() ? List.of() : List.of(LIVE), List.of());
+        }
+
         /** What the list is about: the archive choice and the repository. */
         static Filter scope(ReviewListQuery query) {
-            List<String> conditions = new ArrayList<>();
+            List<String> conditions = new ArrayList<>(archiveChoice(query).conditions());
             List<String> values = new ArrayList<>();
-            if (!query.includeArchived()) {
-                conditions.add(LIVE);
-            }
             if (query.repository() != null) {
                 conditions.add(REPOSITORY_KEY + " = ?");
                 values.add(query.repository());

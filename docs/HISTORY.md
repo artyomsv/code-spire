@@ -3631,7 +3631,7 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   skipped on them shows how many failed. The numbers are the ones the wait counts (the required checks when GitHub marks
   any). Each read of the checks stores them on `review_checks_wait` (V140) and tells the open lists, without moving
   `updated_at`; the page never reads the forge. Unknown shows nothing: a skip from before V140, a list cut short, or
-  more than 20 failed checks while others still run. The trap: a slow reader holds older counts than the read that
+  20 or more failed checks while others still run. The trap: a slow reader holds older counts than the read that
   skipped the run, so a waiting run's write matches only a row still waiting.
   The list can show one repository (`?repo=github:acme/web`); the chip counts follow it. The four tiles above the list
   are gone with `ReviewPage.tiles` and `todayFrom`, which only they used; an open dashboard from before the upgrade

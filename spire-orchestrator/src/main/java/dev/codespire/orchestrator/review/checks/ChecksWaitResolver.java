@@ -101,8 +101,7 @@ public class ChecksWaitResolver {
             case START -> outcomes.start(wait);
             case START_UNFINISHED -> outcomes.startUnfinished(wait);
             case SKIP -> {
-                outcomes.skip(wait, verdict.failed());
-                progress.skipped(wait.run(), verdict.counts());
+                if (outcomes.skip(wait, verdict.failed())) progress.skipped(wait.run(), verdict.counts());
             }
         }
     }

@@ -1,3 +1,4 @@
+import type { CheckCounts, ReviewRepository } from './reviewListTypes';
 import type { PayerModels, SeatCost } from './reviewPayers';
 import { apiFetch } from './auth';
 import { workReason } from './components/work-items/workReasons';
@@ -217,13 +218,6 @@ export const BLOCK_APPROVAL_AT_LABEL: Record<BlockApprovalAt, string> = {
   MINOR: 'Minor and above',
 };
 
-/** How many of a head's checks finished (`done`, the failed ones included) and failed, out of `total`. */
-export interface CheckCounts {
-  done: number;
-  failed: number;
-  total: number;
-}
-
 export interface ReviewSummary {
   id: string; // full reviewId, e.g. "review::acme/web#412" (display/metadata only)
   workspace: string; // e.g. "acme"
@@ -415,14 +409,6 @@ export interface ReviewDetail
 
 /** The reviews list's chips. The server decides which chip a status falls under (`ReviewChip`). */
 export type ChipFilter = 'all' | 'reviewing' | 'completed' | 'failed' | 'closed';
-
-/** A repository the reviews list can be narrowed to. `key` is opaque: the server made it and reads it back. */
-export interface ReviewRepository {
-  key: string;
-  providerType: string;
-  workspace: string;
-  slug: string;
-}
 
 /** One page of the reviews list, with the chip counts over the archive choice and the repository. */
 export interface ReviewPage {

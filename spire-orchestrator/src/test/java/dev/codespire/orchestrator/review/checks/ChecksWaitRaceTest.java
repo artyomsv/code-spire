@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.review.checks;
 import dev.codespire.contract.event.IntegrationEvent.ChecksChanged;
 import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.orchestrator.review.checks.ChecksWait.Stage;
+import dev.codespire.orchestrator.readmodel.CheckCounts;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -42,6 +43,19 @@ class ChecksWaitRaceTest extends ChecksWaitFixture {
         assertEquals(1, notes.size());
         assertTrue(emitted.isEmpty(), emitted.toString());
         assertEquals(Stage.SKIPPED, waits.rowOf(REVIEW_ID).stage());
+    }
+
+    /** Two red readers with different counts: the list keeps the numbers of the read that skipped the run. */
+    @Test
+    void aRedReaderThatLostTheSkipStoresNoCounts() {
+        ChecksWait wait = waiting(0);
+        duringRead = () -> {
+            verdict = red("TEST-build").withCounts(new CheckCounts(9, 1, 9));
+            resolver().resolve(wait);
+            verdict = red("TEST-build", "TEST-lint").withCounts(new CheckCounts(9, 2, 9));
+        };
+        resolver().resolve(wait);
+        assertEquals(List.of("skipped:9/1/9"), counted);
     }
 
     /** The timeout start wins; the red reader that read first never cancels the started run. */

@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
-import { fetchReviewPage, reviewKeys, type ReviewPageParams, type ReviewRepository, type ReviewSummary } from '../api';
+import { fetchReviewPage, reviewKeys, type ReviewPageParams, type ReviewSummary } from '../api';
 import { isLeavingForAuth } from '../auth';
 import { PAGE_SIZE, useDebounced, useListParams } from '../hooks/useListParams';
+import type { ReviewRepository } from '../reviewListTypes';
 import { ago, archivedBadge, CopyableValue, providerLabel, shortSha } from '../render';
 import { PrStateIcon, ProviderIcon } from './ReviewIcons';
 import { costCell, modelIcons } from './ReviewPayerCells';
@@ -75,9 +76,7 @@ export default function ReviewsList() {
       <ReviewsFilters
         query={text}
         onQueryChange={setText}
-        repositories={page?.repositories ?? NO_REPOSITORIES}
-        repo={list.repo}
-        onRepoChange={list.setRepo}
+        repository={{ listed: page?.repositories ?? NO_REPOSITORIES, chosen: list.repo, onChoose: list.setRepo }}
         filter={list.filter}
         onFilterChange={list.setFilter}
         counts={page?.counts ?? NO_COUNTS}

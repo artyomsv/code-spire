@@ -1,5 +1,5 @@
-import type { ChipFilter, ReviewRepository } from '../api';
-import Select, { type SelectOption } from './Select';
+import type { ChipFilter } from '../api';
+import RepositoryFilter, { type RepositoryChoice } from './RepositoryFilter';
 
 export type { ChipFilter };
 
@@ -14,30 +14,10 @@ const CHIPS: { f: ChipFilter; label: string }[] = [
 /** The chips' ids, in order: the filters the reviews list's URL may name. */
 export const CHIP_IDS: readonly ChipFilter[] = CHIPS.map((c) => c.f);
 
-/**
- * "All repositories", then each one as `workspace/slug`, with its forge when two share that name. A chosen repository
- * the list no longer holds (its reviews are archived, or the address was typed) stays listed, so the menu always shows
- * what narrows the list.
- */
-function repositoryOptions(repositories: ReviewRepository[], chosen: string): SelectOption[] {
-  const nameOf = (r: ReviewRepository) => `${r.workspace}/${r.slug}`;
-  const options = repositories.map((r) => {
-    const shared = repositories.some((other) => other.key !== r.key && nameOf(other) === nameOf(r));
-    return { value: r.key, label: shared ? `${nameOf(r)} · ${r.providerType || 'unknown forge'}` : nameOf(r) };
-  });
-  if (chosen && !repositories.some((r) => r.key === chosen)) {
-    options.push({ value: chosen, label: chosen.slice(chosen.indexOf(':') + 1) });
-  }
-  return [{ value: '', label: 'All repositories' }, ...options];
-}
-
 interface Props {
   query: string;
   onQueryChange: (query: string) => void;
-  repositories: ReviewRepository[];
-  /** The chosen repository's key, or empty for all. */
-  repo: string;
-  onRepoChange: (repo: string) => void;
+  repository: RepositoryChoice;
   filter: ChipFilter;
   onFilterChange: (filter: ChipFilter) => void;
   counts: Record<ChipFilter, number>;
@@ -57,9 +37,7 @@ interface Props {
 export default function ReviewsFilters({
   query,
   onQueryChange,
-  repositories,
-  repo,
-  onRepoChange,
+  repository,
   filter,
   onFilterChange,
   counts,
@@ -80,8 +58,7 @@ export default function ReviewsFilters({
           onChange={(e) => onQueryChange(e.target.value)}
         />
       </div>
-      <Select className="filter-repo" ariaLabel="Repository" value={repo} onChange={onRepoChange}
-        options={repositoryOptions(repositories, repo)} />
+      <RepositoryFilter {...repository} />
       <div className="chips" id="chips">
         {CHIPS.map((c) => (
           <button

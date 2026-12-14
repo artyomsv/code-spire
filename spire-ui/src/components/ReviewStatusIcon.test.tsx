@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import type { CheckCounts, ReviewStatus } from '../api';
+import type { ReviewStatus } from '../api';
+import type { CheckCounts } from '../reviewListTypes';
 import { statusCell } from '../render';
 import { listStatusCell } from './ReviewStatusIcon';
 

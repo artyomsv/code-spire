@@ -1,36 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router';
-import * as api from '../api';
-import type { ReviewPage, ReviewSummary } from '../api';
-import { renderWithQuery } from '../test/queryWrapper';
-import { reviewPage } from '../test/reviewPage';
+import { renderList, rowFor, where } from '../test/renderReviewsList';
 import { reviewSummary as summary } from '../test/reviewSummary';
-import ReviewsList from './ReviewsList';
-
-/** The URL's query, shown so a test can read what the list wrote there. */
-function Where() {
-  return <output data-testid="where">{useLocation().search}</output>;
-}
-
-const where = () => screen.getByTestId('where').textContent;
-
-/** The list at `url`, once the server's answer of `reviews` (and `over`) is on screen. */
-async function renderList(reviews: ReviewSummary[], url = '/', over: Partial<ReviewPage> = {}) {
-  const read = vi.spyOn(api, 'fetchReviewPage').mockResolvedValue(reviewPage(reviews, over));
-  renderWithQuery(
-    <MemoryRouter initialEntries={[url]}>
-      <ReviewsList />
-      <Where />
-    </MemoryRouter>,
-  );
-  await waitFor(() => expect(screen.queryByText('Loading…')).not.toBeInTheDocument());
-  return read;
-}
-
-const rowFor = (pr: number) => document.querySelector(`[data-id="review::TEST-WS/TEST-REPO#${pr}"]`) as HTMLElement;
 
 describe('ReviewsList — archived rows', () => {
   /**
@@ -119,53 +92,6 @@ describe('ReviewsList — pages from the server', () => {
   });
 });
 
-describe('ReviewsList — one repository', () => {
-  const web = { key: 'github:TEST-WS/TEST-web', providerType: 'github', workspace: 'TEST-WS', slug: 'TEST-web' };
-  const api2 = { key: 'github:TEST-WS/TEST-api', providerType: 'github', workspace: 'TEST-WS', slug: 'TEST-api' };
-  const menu = () => screen.getByRole('combobox', { name: 'Repository' });
-  const choices = () => {
-    fireEvent.click(menu());
-    return screen.getAllByRole('option').map((o) => o.textContent);
-  };
-
-  it('asks the server for the chosen repository, from page 1, and keeps it in the URL', async () => {
-    const read = await renderList([summary()], '/?page=2&filter=completed', { repositories: [api2, web] });
-
-    expect(menu()).toHaveTextContent('All repositories');
-    expect(choices()).toEqual(['All repositories', 'TEST-WS/TEST-api', 'TEST-WS/TEST-web']);
-    fireEvent.click(screen.getByRole('option', { name: 'TEST-WS/TEST-web' }));
-
-    expect(new URLSearchParams(where() ?? '').get('repo')).toBe(web.key);
-    expect(new URLSearchParams(where() ?? '').get('page')).toBeNull();
-    await waitFor(() => expect(read).toHaveBeenLastCalledWith(
-      expect.objectContaining({ repo: web.key, filter: 'completed', offset: 0 })));
-    expect(menu()).toHaveTextContent('TEST-WS/TEST-web');
-
-    fireEvent.click(menu());
-    fireEvent.click(screen.getByRole('option', { name: 'All repositories' }));
-    expect(where()).toBe('?filter=completed');
-  });
-
-  it('names the forge when two repositories share a name', async () => {
-    await renderList([], '/', { repositories: [web, { ...web, key: 'gitlab:TEST-WS/TEST-web', providerType: 'gitlab' }] });
-
-    expect(choices()).toEqual(['All repositories', 'TEST-WS/TEST-web · github', 'TEST-WS/TEST-web · gitlab']);
-  });
-
-  it('still shows a chosen repository the list no longer holds', async () => {
-    await renderList([], '/?repo=github:TEST-WS/TEST-gone', { repositories: [web] });
-
-    expect(menu()).toHaveTextContent('TEST-WS/TEST-gone');
-  });
-
-  it('draws a page from a server that names no repositories', async () => {
-    await renderList([summary()], '/', { repositories: undefined });
-
-    expect(rowFor(1)).toBeInTheDocument();
-    expect(choices()).toEqual(['All repositories']);
-  });
-});
-
 /**
  * A row is the list's one keyboard stop; its marks are not tab stops. So the row's own accessible name must carry the
  * words its icons and strips dropped (status, pull request state, responding, the findings split), for a keyboard or
@@ -213,14 +139,6 @@ describe('ReviewsList — the row shows its marks\' words on keyboard focus', ()
     expect(rowFor(1).querySelector('.row-focus-summary')?.textContent).toBe(
       'Skipped: checks failed · Pull request open · Pipeline: skipped — checks failed',
     );
-  });
-
-  it('says how far the checks are in the row name and the focus line', async () => {
-    await renderList([summary({ status: 'waiting_for_checks', checks: { done: 5, failed: 1, total: 9 } })]);
-
-    const words = 'Waiting for checks: 4 of 9 passed, 1 failed';
-    expect(rowFor(1)).toHaveAccessibleName(new RegExp(words));
-    expect(rowFor(1).querySelector('.row-focus-summary')).toHaveTextContent(words);
   });
 
   /**

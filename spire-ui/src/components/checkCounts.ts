@@ -4,7 +4,10 @@ import { outcomeOf } from '../render';
 /** The server names at most this many failed checks (`PullRequestLander.MAX_FAILED_CHECKS`): at it, "or more". */
 const FAILED_CAP = 20;
 
-type CheckedReview = { status: ReviewStatus; checks?: ReviewSummary['checks'] };
+interface CheckedReview {
+  status: ReviewStatus;
+  checks?: ReviewSummary['checks'];
+}
 
 interface CheckBadge {
   /** What the list shows beside the status icon: "4/9" passed while waiting, "2" failed when skipped. */
