@@ -35,6 +35,10 @@ import java.util.regex.Pattern;
  *       remote that is present invites a harness to try, and its failure output would carry the
  *       URL. Nothing the agent needs points at the forge.</li>
  * </ul>
+ *
+ * <p>A review run names a {@link CloneRequest#shallowDepth() depth} and clones shallow ({@link ShallowReviewClone}).
+ * A build names no depth: it pushes, and a land fix merges, from a clone that must hold the history. A fork clones
+ * whole ({@link CloneRequest#shallow()}).
  */
 public final class WorkspaceClone {
 
@@ -62,7 +66,7 @@ public final class WorkspaceClone {
      * and then stalls would hold the init container until the run's own deadline; with this the attempt fails, and the
      * retry loop above gets its turn.
      */
-    private static final int FETCH_TIMEOUT_SECONDS = 120;
+    static final int FETCH_TIMEOUT_SECONDS = 120;
 
     private WorkspaceClone() {
     }
@@ -88,7 +92,39 @@ public final class WorkspaceClone {
      */
     public record CloneRequest(String remoteUri, String baseCommit, String branch, Path workspace,
                                GitCredential credential, String authorName, String authorEmail,
-                               String baseBranch, String fetchRef) {
+                               String baseBranch, String fetchRef, int shallowDepth) {
+
+        /**
+         * @param shallowDepth how many commits deep the first fetch reaches (a review run); 0 clones the whole history
+         *                     of every branch, and so does a request that keeps no base branch, having no merge base
+         *                     to make whole, or that fetches a fork's pull ref ({@link #shallow()})
+         */
+        public CloneRequest {
+            if (shallowDepth < 0) throw new IllegalArgumentException("shallowDepth is negative: " + shallowDepth);
+        }
+
+        /** The whole history: every request before the shallow review clone. */
+        public CloneRequest(String remoteUri, String baseCommit, String branch, Path workspace,
+                            GitCredential credential, String authorName, String authorEmail,
+                            String baseBranch, String fetchRef) {
+            this(remoteUri, baseCommit, branch, workspace, credential, authorName, authorEmail, baseBranch, fetchRef,
+                    0);
+        }
+
+        /** The same request at another depth; every component is named once, here. */
+        public CloneRequest withShallowDepth(int depth) {
+            return new CloneRequest(remoteUri, baseCommit, branch, workspace, credential, authorName, authorEmail,
+                    baseBranch, fetchRef, depth);
+        }
+
+        /**
+         * A fork's head comes from its pull ref, fetched with JGit's object check, and that check also walks the
+         * history for completeness, which a shallow fetch cannot give ("peer did not supply a complete object graph").
+         * The check guards a stranger's objects, so a fork keeps the whole clone and the check.
+         */
+        boolean shallow() {
+            return shallowDepth > 0 && baseBranch != null && fetchRef == null;
+        }
     }
 
     /**
@@ -174,6 +210,10 @@ public final class WorkspaceClone {
             throw new IllegalArgumentException("fetch ref is not a pull request head ref: " + fetchRef);
         }
         GitCredential credential = Objects.requireNonNull(request.credential(), "credential");
+        if (request.shallow()) {
+            ShallowReviewClone.populate(request);
+            return;
+        }
         try (Git git = Git.cloneRepository()
                 .setURI(request.remoteUri())
                 .setDirectory(request.workspace().toFile())
@@ -187,7 +227,7 @@ public final class WorkspaceClone {
     }
 
     /** Checks the base out on the new branch, sets the committer identity and drops the remote. */
-    private static void checkoutAndConfigure(Git git, CloneRequest request) throws GitAPIException, IOException {
+    static void checkoutAndConfigure(Git git, CloneRequest request) throws GitAPIException, IOException {
         // resolve() turns ANY full 40-hex string into an ObjectId without looking it up, so the
         // existence check has to be explicit; only an abbreviation is looked up on the way.
         ObjectId base = git.getRepository().resolve(request.baseCommit());

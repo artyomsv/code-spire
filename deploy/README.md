@@ -364,6 +364,7 @@ A cluster must have:
 | not a chart value | `SPIRE_RUN_K8S_SELF_CHECK` | `enforce` | `skip` turns the start-up check off, for a worker outside the cluster. The chart never sets it, and the render fails if `runWorker.extraEnv` names it (an `extraEnvFrom` Secret or ConfigMap cannot be read at render time; keep it out of those). Any other value refuses startup. |
 | (the chart's pod labels) | `SPIRE_RUN_K8S_SELF_CHECK_WORKER_LABELS` | the chart's labels | how the self-check's probe policy finds the run worker pod |
 | `runWorker.extraEnv` | `SPIRE_RUN_K8S_UNIT_START_TIMEOUT`, `SPIRE_RUN_K8S_SEAL_DEADLINE` | 300 s, 60 s | raising either needs a matching `startupSeconds`; `tests/render.sh` checks the rendered probe against the values set here (not against `extraEnvFrom`) |
+| `runWorker.extraEnv` | `SPIRE_RUN_REVIEW_CLONE_DEPTH` | 100 | how deep a review run first clones the pull request and its target branch; init deepens it until the merge base is whole (docs/factory/RUN-TOPOLOGY.md §6B). `0` clones every branch whole, as builds do |
 
 **The run worker refuses to start: reasons and fixes.** Before it takes a run, the run worker checks the cluster. A
 refusal is one line in its log and the pod's last log, `The cluster self-check refused this cluster (<reason>:

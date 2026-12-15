@@ -400,7 +400,14 @@ instances to receive any. Nothing creates the topic with a partition count today
 broker default.
 
 The unit is the read-only topology of §4.4: init clones the pull request with the REVIEWER account's token, the
-agent never holds it, and the publisher runs `spire-publish-none` with no write credential. Since step 5 the
+agent never holds it, and the publisher runs `spire-publish-none` with no write credential. Init clones shallow
+(`SPIRE_CLONE_DEPTH`, from the run worker's `SPIRE_RUN_REVIEW_CLONE_DEPTH`, default 100; 0 clones everything): only
+the head and the target branch, deepened x4 until the merge base and every commit above it on both sides are whole,
+and past 1600 every branch whole (`ShallowReviewClone`). A full clone of a large repository took 56 to 59 s of a 75 s
+start (homelab, 2026-12-15). History below the merge base is absent, so an agent's own `git log` or `git blame`
+stops there; a prior head that is not above the merge base reads as missing and the prompt falls back to the whole
+pull request. Builds, land fixes and forks always clone everything (a fork's pull ref is fetched with JGit's object check, which a
+shallow fetch fails). Since step 5 the
 execution's `protectedBranch` is the pull request's target branch, and init receives it as `SPIRE_FETCH_BRANCH`, as a
 land fix's init does: it keeps that branch as `refs/spire-base/<target>`, so the agent, which has no remote, can diff
 the change against it and read the repository's rules from it rather than from the change. The agent and the publisher
@@ -626,7 +633,9 @@ closed.
 
 **Placement.** Both pods carry a preferred node affinity (weight 100) away from nodes labelled as control plane. It
 is only a preference: on a one-node cluster a required term would leave every pod unschedulable. U keeps its
-required affinity to P's node.
+required affinity to P's node. P also prefers (weight 100) a node with no other unit's proxy pod, so units spread over
+the nodes. Without it the scheduler put all 44 units of one evening on one of five homelab workers (the one with the
+most free requests that also held the unit images), where eight clones at once slowed each start by half (2026-12-15).
 
 **The self-check.** Before the run worker takes a run it checks the cluster once (`KubernetesStartupCheck`,
 `ClusterSelfCheck`), after its seal listener is up and before the messaging channels start; the HTTP port opens

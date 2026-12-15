@@ -75,6 +75,7 @@ export default {
     { h: 'Why it is built this way', items: [
       'A NetworkPolicy selects pods, not containers. One pod could not keep the agent away from the egress proxy, as the Docker unit does.',
       'Pod U runs on the node of pod P (a required pod affinity). The hop from the agent to the model proxy is plain HTTP and carries the code and the prompts.',
+      'Pod P prefers a node with no pod P of another unit (a preferred pod anti-affinity), so units spread over the nodes. Without it the scheduler put every unit on one node. Preferred only, so a one-node cluster still places every unit.',
       'Two policies for each unit pair U with its own P. The agent of one unit cannot reach the model proxy of another and spend its credential.',
       'The fetch proxy closes for good. A pod with `restartPolicy: Never` does not start an exited container again.',
     ] },
