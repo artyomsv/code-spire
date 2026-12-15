@@ -148,9 +148,7 @@ public class ResultSaga {
     @Inject
     VerifyPendingStore verifyPending;
 
-    /** Each post until it is on the forge, so a retry of the post sends it again (V142); null in a test saga: none. */
-    @Inject
-    PostPendingStore postPending;
+    @Inject PostPendingStore postPending; // each post until it is on the forge (V142); null in a test saga: none held
 
     /**
      * How long a verify call may take before the review is posted unverified (7c). Above the worker's LLM timeout
@@ -405,7 +403,7 @@ public class ResultSaga {
                 if (!EarlierRunPosts.isEarlier(projection, e)) { // a re-run's late post completes no round (slice 4)
                     lifecycle.handle(e.reviewId(), new RecordCommand.RecordCommentsPosted(
                             e.commit(), e.summaryThreadRef(), e.inline().size()));
-                    releaseHeldPost(e.reviewId()); // after the completion: a failure above keeps it for a redelivery
+                    PostPendingStore.release(postPending, e.reviewId()); // after it: a failure above keeps it held
                 }
                 // Scope A: every inline finding's comment id is a thread we own — a reply there engages the bot.
                 // Record its (path, line) too so the review detail can nest that finding's conversation.
@@ -677,7 +675,8 @@ public class ResultSaga {
         settings.recordRoundLimit(e.reviewId(), e.commit()); // before the post, so the land gate sees the hold first
         // The worker marks this run's review with its token, so a re-run on the same head posts beside the earlier one.
         String runToken = projection.runTokenOf(e.reviewId()).orElse(null);
-        return emitWithCredential(e.reviewId(), "PostComments", cred -> held(new ActionCommand.PostComments(
+        return emitWithCredential(e.reviewId(), "PostComments", cred -> PostPendingStore.holding(postPending,
+                new ActionCommand.PostComments(
                 e.reviewId(), ReviewIds.parse(e.reviewId()).repo(), e.prId(), e.commit(),
                 settings.posted(e, filtered.result()), cred, e.verdicts(), priorSummaryRef, filtered.suppressedCount())
                 .withVerdict(decision.assessment(), decision.verdict(), decision.mayApprove())
@@ -685,20 +684,6 @@ public class ResultSaga {
                 .withVerdictLabels(settings.verdictLabels(e, decision))
                 // The approval says what it rests on: the pull request's declined findings (slice 3, spec §7).
                 .withDeclined(projection.priorRunFor(e.reviewId()).map(PriorRun::decided).orElse(List.of()))));
-    }
-
-    /** Held before it is sent, so a post failure's retry sends this post again (V142); the store drops the credential. */
-    private ActionCommand.PostComments held(ActionCommand.PostComments post) {
-        if (postPending != null) {
-            postPending.hold(post);
-        }
-        return post;
-    }
-
-    private void releaseHeldPost(String reviewId) {
-        if (postPending != null) {
-            postPending.done(reviewId);
-        }
     }
 
     /** Records declined findings (round-aware re-review, slice 3). */
@@ -806,14 +791,15 @@ public class ResultSaga {
                 // sleeping here would stall every other review on it. The due time is persisted and a
                 // sweeper dispatches it (ReviewRetryScheduler) — which also survives a restart.
                 java.time.Duration delay = reviewPolicy.retryDelay(next);
+                String wait = ReviewRetryScheduler.humanDelay(delay);
                 LOG.warnf("Review %s hit a retryable failure at %s — auto-retry %d/%d in %ds (error: %s)",
                         e.reviewId(), e.phase(), next, budget, delay.toSeconds(), e.error());
                 projection.scheduleRetry(e.reviewId(), next,
-                        "Transient failure at " + e.phase() + " — retrying in " + humanDelay(delay)
+                        "Transient failure at " + e.phase() + " — retrying in " + wait
                                 + " (attempt " + next + "/" + budget + ").",
                         java.time.Instant.now().plus(delay));
                 timeline.record("result", "retry:" + e.phase(), e.reviewId(),
-                        "retryable failure — auto-retry " + next + "/" + budget + " in " + humanDelay(delay));
+                        "retryable failure — auto-retry " + next + "/" + budget + " in " + wait);
                 // The retry is scheduled above — this review's own lifecycle handling is done. Recording
                 // the credential fact runs last, so a persistence failure here cannot swallow the retry.
                 if (e.credentialRejected()) {
@@ -826,7 +812,7 @@ public class ResultSaga {
         // Terminal: budget exhausted, provider gone, or a permanent failure. Drop any retry that was
         // already scheduled, so a run that ends here is not resurrected by the sweeper.
         projection.clearScheduledRetry(e.reviewId());
-        releaseHeldPost(e.reviewId()); // no retry will send it, and it quotes the source
+        PostPendingStore.release(postPending, e.reviewId()); // no retry will send it, and it quotes the source
         String note = terminalFailures.settle(e, outlook, new TerminalFailures.Attempts(attempt, budget));
         LOG.errorf("Review %s failed terminally at %s (attempt %d/%d, retryable=%s, error: %s) — %s",
                 e.reviewId(), e.phase(), attempt, budget, e.retryable(), e.error(), note);
@@ -860,6 +846,7 @@ public class ResultSaga {
      */
     private void refuse(String reviewId, String commit, String phase, int stage, CapRefusal refusal) {
         projection.clearScheduledRetry(reviewId);
+        PostPendingStore.release(postPending, reviewId); // an earlier run's held post: the review ends here
         timeline.record("result", "refused:" + phase, reviewId, refusal.detail());
         projection.updateStatus(reviewId, "refused", stage);
         projection.setNote(reviewId, refusal.note());
@@ -896,6 +883,7 @@ public class ResultSaga {
     /** {@link #refuse}'s terminal shape for a harness refusal, plus the reason the attention feed shows. */
     private void refuseHarness(String reviewId, String commit, HarnessReviewStart.Refused refused) {
         projection.clearScheduledRetry(reviewId);
+        PostPendingStore.release(postPending, reviewId);
         timeline.record("result", "refused:" + HARNESS_PHASE, reviewId, refused.reason());
         projection.updateStatus(reviewId, "refused", ReviewProjection.STAGE_REVIEW);
         projection.setNote(reviewId, refused.note());
@@ -951,16 +939,6 @@ public class ResultSaga {
                         "Authentication rejected (HTTP 401)"),
                 () -> LOG.warnf("Credential rejected for review %s but its provider could not be "
                         + "resolved — not recording", reviewId));
-    }
-
-    /** "8s" / "2m 30s" — the note is read by an operator wondering why nothing is happening yet. */
-    static String humanDelay(java.time.Duration delay) {
-        long seconds = Math.max(0, delay.toSeconds());
-        if (seconds < 60) {
-            return seconds + "s";
-        }
-        long remainder = seconds % 60;
-        return remainder == 0 ? (seconds / 60) + "m" : (seconds / 60) + "m " + remainder + "s";
     }
 
     /**

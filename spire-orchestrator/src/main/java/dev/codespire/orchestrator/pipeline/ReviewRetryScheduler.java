@@ -83,20 +83,31 @@ public class ReviewRetryScheduler {
                         commit.isEmpty() ? "no current commit on the review" : "no provider credential");
                 return;
             }
-            Optional<ActionCommand.PostComments> post = projection.runTokenOf(reviewId)
-                    .flatMap(token -> posts.heldFor(reviewId, commit.get(), token));
-            if (post.isPresent()) {
-                LOG.infof("Dispatching due retry for %s at commit %s: its post again", reviewId, commit.get());
-                commands.emit(post.get().withScmCredential(credential.get()));
-                return;
-            }
-            LOG.infof("Dispatching due retry for %s at commit %s", reviewId, commit.get());
-            commands.emit(new ActionCommand.FetchDiff(
-                    reviewId, parsed.repo(), parsed.prId(), commit.get(), credential.get(),
-                    targets.isUntrustedReview(reviewId)));
+            String head = commit.orElseThrow(() -> new IllegalStateException("No current commit on " + reviewId));
+            String packed = credential.orElseThrow(
+                    () -> new IllegalStateException("No provider credential for " + reviewId));
+            // A run that reached its post sends that post again; any other starts from the diff.
+            ActionCommand retry = projection.runTokenOf(reviewId)
+                    .flatMap(token -> posts.heldFor(reviewId, head, token))
+                    .<ActionCommand>map(held -> held.withScmCredential(packed))
+                    .orElseGet(() -> new ActionCommand.FetchDiff(reviewId, parsed.repo(), parsed.prId(), head, packed,
+                            targets.isUntrustedReview(reviewId)));
+            LOG.infof("Dispatching due retry for %s at commit %s as %s", reviewId, head,
+                    retry.getClass().getSimpleName());
+            commands.emit(retry);
         } catch (RuntimeException e) {
             LOG.warnf(e, "Could not dispatch the due retry for %s — re-scheduling for the next sweep", reviewId);
             projection.rescheduleRetry(reviewId, Instant.now().plusSeconds(5));
         }
+    }
+
+    /** "8s" / "2m 30s", for the retry's note: read by an operator wondering why nothing is happening yet. */
+    static String humanDelay(java.time.Duration delay) {
+        long seconds = Math.max(0, delay.toSeconds());
+        if (seconds < 60) {
+            return seconds + "s";
+        }
+        long remainder = seconds % 60;
+        return remainder == 0 ? (seconds / 60) + "m" : (seconds / 60) + "m " + remainder + "s";
     }
 }

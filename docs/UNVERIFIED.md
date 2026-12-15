@@ -607,7 +607,7 @@ Design: docs/superpowers/specs/2026-11-26-review-input-limit-design.md.
 - **Post retry: a failed post is posted again, not reviewed again** (V142, 2026-12-15). After stukans/monorepo PR 2036
   sat in "Reviewing" because a harness re-review's retry waited for a run that had already answered, the saga holds each
   `PostComments` (`review_post_pending`) and a due retry sends it again. Unit tests prove the saga holds what it sends,
-  releases it on `CommentsPosted` and on a terminal failure, keeps it for a scheduled retry, and that the sweep sends the
+  releases it on `CommentsPosted`, a terminal failure and a cap or harness refusal, keeps it for a scheduled retry, and that the sweep sends the
   held post with the credential of now; database tests prove the store's round trip, its run and commit match and its
   encryption. Not proven: a live post failure retried this way on a forge (GitHub's native review found by its run
   token, the label and the reconciled threads not posted twice), and the API path, which now takes the same retry.

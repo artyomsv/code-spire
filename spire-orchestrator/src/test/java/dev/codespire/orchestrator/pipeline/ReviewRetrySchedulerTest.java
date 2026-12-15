@@ -39,7 +39,7 @@ class ReviewRetrySchedulerTest {
 
         scheduler(Optional.of(held)).dispatchDueRetries();
 
-        var sent = assertInstanceOf(ActionCommand.PostComments.class, emitted.getFirst());
+        ActionCommand.PostComments sent = assertInstanceOf(ActionCommand.PostComments.class, emitted.getFirst());
         assertEquals(1, emitted.size(), "the post alone: no FetchDiff starts the review again");
         assertEquals(held.withScmCredential("TEST-packed"), sent);
         assertEquals(List.of(REVIEW_ID + "|" + COMMIT + "|" + RUN_TOKEN), asked,
@@ -50,7 +50,7 @@ class ReviewRetrySchedulerTest {
     void withNoHeldPostTheRetryStartsFromTheDiff() {
         scheduler(Optional.empty()).dispatchDueRetries();
 
-        var fetch = assertInstanceOf(ActionCommand.FetchDiff.class, emitted.getFirst());
+        ActionCommand.FetchDiff fetch = assertInstanceOf(ActionCommand.FetchDiff.class, emitted.getFirst());
         assertEquals(1, emitted.size());
         assertEquals(COMMIT, fetch.commit());
     }

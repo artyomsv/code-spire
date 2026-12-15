@@ -3769,7 +3769,7 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   GitHub failed with a retryable error, and the retry started again from the diff. A harness round's run id is fixed by
   its commit, round and kind, so the new launch found the finished run, took it as already queued, and waited for an
   answer that had already come. The saga now holds each `PostComments` it sends (`review_post_pending`, encrypted,
-  no credential) until `CommentsPosted` or a terminal failure; a due retry of a run that reached its post sends that
+  no credential) until `CommentsPosted`, a terminal failure or a refusal; a due retry of a run that reached its post sends that
   post again with a fresh credential. The API path's post failures take the same path and no longer re-run the review.
   Upgrading: V142 adds one table; roll the orchestrator alone. A retry already scheduled before the upgrade has no held
   post and starts from the diff, as before. Proven by unit and database tests only (docs/UNVERIFIED.md, "Post retry").

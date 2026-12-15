@@ -40,6 +40,24 @@ public class PostPendingStore {
     @Inject
     ObjectMapper mapper;
 
+    /**
+     * {@code post}, held first in {@code store}; a saga built by a unit test has no store, and holds nothing. The saga
+     * sends what this returns, so the held post and the sent one are the same.
+     */
+    static PostComments holding(PostPendingStore store, PostComments post) {
+        if (store != null) {
+            store.hold(post);
+        }
+        return post;
+    }
+
+    /** {@link #done} through {@code store}, which a saga built by a unit test does not have. */
+    static void release(PostPendingStore store, String reviewId) {
+        if (store != null) {
+            store.done(reviewId);
+        }
+    }
+
     /** Holds {@code post} as the review's post, replacing an earlier one; a post with no run token is not held. */
     public void hold(PostComments post) {
         if (post.runToken() == null) {

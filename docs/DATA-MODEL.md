@@ -244,8 +244,8 @@ starts nothing.
 
 V142 adds `review_post_pending`, one row per review: the last `PostComments` the saga sent and the forge has not yet
 confirmed. `post` is the command's JSON with no forge credential, Tink-encrypted with AAD = `review_id` (its findings
-quote the source); `commit_sha` and `run_token` tie it to the run that sent it. `CommentsPosted` of that run, or a
-terminal failure, deletes it; a later post replaces it. A due retry finds it by the review's current commit and run token
+quote the source); `commit_sha` and `run_token` tie it to the run that sent it. `CommentsPosted` of that run, a
+terminal failure or a refusal (a cap or the harness) deletes it; a later post replaces it. A due retry finds it by the review's current commit and run token
 and sends the post again instead of a `FetchDiff`; no row, or one that cannot be read, starts from the diff as before.
 
 ## Separate review agents (orchestrator V130, review agents increment 2b)
