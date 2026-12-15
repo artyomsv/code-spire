@@ -5,15 +5,18 @@ sizing, not commitments.
 
 ---
 
-## What comes next (updated 2026-12-15)
+## What comes next (updated 2026-12-15, after the slice 3 leftovers)
 
 The one list of open work, in order. Every item in sections 1 to 5 names its issue; section 6 waits for a reason,
-not for an issue. The
-sections further down are the history of how each phase was built.
+not for an issue. The sections further down are the history of how each phase was built.
 
 **Where we are.** The reviewer (P0 to P4) and the software factory M0 to M4 are delivered. Harness reviews (Codex on a
 seat or a key, Claude Code on a key) are on master and live. M5 slices 1 to 4 are merged and live-proven; slice 5 is
-merged and not live-proven. Factory M6 has not started.
+merged and not live-proven. The review-path fixes and the slice 3 leftovers are merged (section 2). Factory M6 has not
+started.
+
+**Who tests where.** Since 2026-12-15 every live test an agent runs is on the local app: the dev stack and the local
+kind cluster. The steps below that name `spired.dev` or DOKS are the operator's.
 
 ### 1. Finish M5: harness reviews on Kubernetes (artyomsv/code-spire#116, steps in artyomsv/code-spire#554)
 
@@ -22,33 +25,43 @@ runs live on `spired.dev`.
 
 | Step | What | State |
 |---|---|---|
-| 1.1 | A release that holds slices 3 and 4 (artyomsv/code-spire#546, artyomsv/code-spire#549, artyomsv/code-spire#550), deployed on `spired.dev` | waits for the next release |
-| 1.2 | Slice 5 live: sign a Codex seat in from the dashboard on `spired.dev`; the pod log holds no token; then one review on that seat at cost 0 (M5-AC-21, AC-22) | merged with artyomsv/code-spire#467 and artyomsv/code-spire#468, never run live; the operator signs in |
-| 1.3 | The exit test on `spired.dev`: a first review, a re-review, a reply and a fork, on a Codex seat, on Codex with a key, and on Claude Code with a key. Codex on a key needs a key OpenAI accepts for Codex: it refuses the operator's organization while the monthly API credits benefit is on. Until that run passes, the exit criterion is not met | so far on a local kind cluster only |
-| 1.4 | A review on DOKS (the portability rule; not part of the exit criterion) | only the startup self-check has run there |
+| 1.1 | A release that holds slices 3 and 4 and their leftovers (artyomsv/code-spire#546, artyomsv/code-spire#549, artyomsv/code-spire#550, artyomsv/code-spire#561, artyomsv/code-spire#563, artyomsv/code-spire#564, artyomsv/code-spire#565), deployed on `spired.dev` | waits for the next release |
+| 1.2 | Slice 5 live: sign a Codex seat in from the dashboard; the pod log holds no token; then one review on that seat at cost 0 (M5-AC-21, AC-22). First on the local kind cluster, then by the operator on `spired.dev` | merged with artyomsv/code-spire#467 and artyomsv/code-spire#468, never run live; the operator signs in |
+| 1.3 | The exit test on `spired.dev` (the operator's): a first review, a re-review, a reply and a fork, on a Codex seat, on Codex with a key, and on Claude Code with a key. Codex on a key needs a key OpenAI accepts for Codex: it refuses the operator's organization while the monthly API credits benefit is on. Until that run passes, the exit criterion is not met | so far on a local kind cluster only |
+| 1.4 | A review on DOKS (the portability rule; not part of the exit criterion; the operator's) | only the startup self-check has run there |
 
 Checks to make once 1.1 is deployed: press Re-run on stukans/monorepo#1997 (305 files) and check the paged
 diff is not marked as cut (artyomsv/code-spire#548); check the reviewer token on `spired.dev` may read Actions
 (artyomsv/code-spire#537). Both are in artyomsv/code-spire#554.
 
-### 2. Correctness fixes in the review path
+### 2. Correctness fixes in the review path: done
 
-| Item | Issue |
-|---|---|
-| Separate review agents: a slow worker's paid answer is lost after its lease is settled; a failed read makes a live run look stale; a failed store of a paid answer is paid twice | artyomsv/code-spire#503 |
-| Review posting: no clip to the forge's body limit; the idempotency cache stores findings unencrypted; dropped findings skip learned preferences; two size-rule refactors | artyomsv/code-spire#529 |
-| Run worker lifecycle leftovers from M5 slice 3: no margin in the 60 s stop grace with the broker away (and no `stop_grace_period` in Compose); a publisher evicted after the agent ended reads `ARTIFACT_MISSING`; the image wait keeps its first-seen time over a healed pull; a worker with a stale heartbeat loses a working review to its sibling | artyomsv/code-spire#555 |
-| A review stuck in `reviewing` has no Re-run on the dashboard (`techdebt/spire-ui/3-2-…`) | artyomsv/code-spire#555 |
-| One forge read for each finished check run in the "after checks" wait; a 1 s limit that failed once in CI (`FixPermissionServiceTest`) | artyomsv/code-spire#556 |
-| A Claude Code reply that says its answer and writes no file is lost; the reply prompt now says only the file is posted; measure it over ten replies | artyomsv/code-spire#555 |
+Every item is merged. The issues stay open until the operator closes them.
+
+| Item | Merged in | Issue |
+|---|---|---|
+| Separate review agents: a slow worker's lost answer, a stale-looking live run, a failed store of a paid answer paid twice | artyomsv/code-spire#504 | artyomsv/code-spire#503 |
+| Review posting: the forge's body limit, the unencrypted idempotency cache, dropped findings and learned preferences, two size-rule refactors | artyomsv/code-spire#542, artyomsv/code-spire#559, artyomsv/code-spire#560 | artyomsv/code-spire#529 |
+| The run worker's stop: one 45 s budget below a 60 s grace, Compose's `stop_grace_period`; an answer kept when a pod is evicted after the agent ended | artyomsv/code-spire#561 | artyomsv/code-spire#555 |
+| Two run workers: a worker that cannot write its heartbeat for 5 minutes goes down on `/q/health/live` (Kubernetes) or exits (Compose), before a sibling's 10-minute sweep | artyomsv/code-spire#564 | artyomsv/code-spire#555 |
+| A Claude Code reply said and not written: the prompt ends with the file rule, and a reply that never wrote the file posts its final message. Measured live on 2026-12-15 over ten replies: 3 wrote the file, 6 came from the final message, 1 was lost to a read-only `printenv`, which no longer blocks it | artyomsv/code-spire#563, artyomsv/code-spire#565 | artyomsv/code-spire#555 |
+| A stuck `reviewing` review: Stop, then Re-run, existed already | artyomsv/code-spire#470 | artyomsv/code-spire#555 |
+| The slow `FixPermissionServiceTest` limit; one forge read per finished check run stays as it is (operator's choice) | artyomsv/code-spire#559 | artyomsv/code-spire#556 |
+
+Not proven live (docs/UNVERIFIED.md): the stop budget with the broker away, the eviction paths, two run workers at once,
+the heartbeat liveness, a review at Standard or Thorough with separate agents (artyomsv/code-spire#504), the write-only
+answer-file rule (artyomsv/code-spire#565), the learned-preference listing (artyomsv/code-spire#560), and for artyomsv/code-spire#542 a
+comment body clipped to the forge's limit and the cache backfill on a production table (the sealing itself ran live on
+the dev stack on 2026-12-12).
 
 ### 3. Small fixes
 
 | Item | Issue |
 |---|---|
 | The dashboard reloads several times around a sign-in; waits for the console's `[spire auth] recent events` lines from the next time it happens | artyomsv/code-spire#392 |
-| Register repository takes an `http://` forge origin and then lists no accounts | artyomsv/code-spire#556 |
-| `GitHubPullRequestLanderTest.addRun` has 4 parameters (the rule is 3) | artyomsv/code-spire#556 |
+
+Done: the `http://` forge origin (`0a70b3e8`) and `GitHubPullRequestLanderTest.addRun` (artyomsv/code-spire#559), both
+artyomsv/code-spire#556.
 
 ### 4. Factory M6: product modules and telemetry (artyomsv/code-spire#117)
 
@@ -73,11 +86,12 @@ stored data and without apportionment. Not started.
 | Land and published items on GitLab and Bitbucket | a user on those forges |
 | D12, an object-store BlobStore | context or a diff that outgrows a Postgres column |
 | A per-repository admission rate limit | a fleet that needs per-repository limits |
+| Telling a slow, healthy image pull after a registry outage from a stuck one (pod Events and a new Role verb) | a slow pull failing at 120 s, seen live |
 | Claude on a subscription | never: Anthropic's terms; Claude runs on API keys only |
 
 ### Tech debt
 
-60 entries in `techdebt/`, two of them High, both in the Docker run arm (a run unit has no network; the shared workspace
+59 entries in `techdebt/`, two of them High, both in the Docker run arm (a run unit has no network; the shared workspace
 volume has no disk bound). Count them with `ls techdebt/*/2-*.md techdebt/*/3-*.md techdebt/*/4-*.md`. What no test
 establishes is in [UNVERIFIED.md](UNVERIFIED.md).
 
