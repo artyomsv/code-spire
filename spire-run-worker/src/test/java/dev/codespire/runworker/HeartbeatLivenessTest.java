@@ -1,0 +1,107 @@
+package dev.codespire.runworker;
+
+import org.eclipse.microprofile.health.HealthCheckResponse;
+import org.eclipse.microprofile.health.Liveness;
+import org.junit.jupiter.api.Test;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * A worker that has not written its lease heartbeat for longer than the limit is not live (artyomsv/code-spire#555),
+ * counted from its start until the first heartbeat is written.
+ */
+class HeartbeatLivenessTest {
+
+    static final Duration LIMIT = Duration.ofMinutes(5);
+
+    static final Duration JUST_PAST = LIMIT.plusSeconds(1);
+
+    static final long STALE_AFTER_SECONDS = 600;
+
+    static final Duration SHUTDOWN_BUDGET = Duration.ofSeconds(45);
+
+    private final HeartbeatLiveness liveness = started();
+
+    /** A liveness started at the epoch with the default limit, stale horizon and stop budget. */
+    static HeartbeatLiveness started() {
+        HeartbeatLiveness bean = unstarted();
+        bean.check(null);
+        return bean;
+    }
+
+    /** The same, before its startup event: its clock at the epoch. */
+    static HeartbeatLiveness unstarted() {
+        HeartbeatLiveness bean = new HeartbeatLiveness();
+        bean.limit = LIMIT;
+        bean.staleAfterSeconds = STALE_AFTER_SECONDS;
+        bean.shutdownBudget = SHUTDOWN_BUDGET;
+        bean.clock = at(Duration.ZERO);
+        return bean;
+    }
+
+    /** A clock stopped this long after the epoch, where {@link #started} starts. */
+    static Clock at(Duration sinceStart) {
+        return Clock.fixed(Instant.EPOCH.plus(sinceStart), ZoneOffset.UTC);
+    }
+
+    private HealthCheckResponse checkAt(Duration sinceStart) {
+        liveness.clock = at(sinceStart);
+        HeartbeatLivenessCheck check = new HeartbeatLivenessCheck();
+        check.heartbeat = liveness;
+        return check.call();
+    }
+
+    @Test
+    void aWorkerIsLiveUpToTheLimitCountedFromItsStart() {
+        assertEquals(HealthCheckResponse.Status.UP, checkAt(LIMIT).getStatus());
+    }
+
+    @Test
+    void aWorkerThatNeverWroteAHeartbeatIsNotLivePastTheLimit() {
+        // Counted from the start: with no start recorded the age reads zero and a worker whose database never answered
+        // would stay live for ever.
+        assertEquals(HealthCheckResponse.Status.DOWN, checkAt(JUST_PAST).getStatus());
+    }
+
+    @Test
+    void aWrittenHeartbeatStartsTheCountAgain() {
+        liveness.clock = at(LIMIT);
+        liveness.written();
+
+        assertEquals(HealthCheckResponse.Status.UP, checkAt(LIMIT.plus(LIMIT)).getStatus());
+        assertEquals(HealthCheckResponse.Status.DOWN, checkAt(LIMIT.plus(JUST_PAST)).getStatus());
+    }
+
+    @Test
+    void theStartDoesNotHideAHeartbeatWrittenBeforeIt() {
+        HeartbeatLiveness bean = unstarted();
+        bean.written();
+        bean.clock = at(LIMIT);
+
+        bean.check(null);
+
+        assertEquals(LIMIT, bean.age(), "the start counts only while no heartbeat was written");
+    }
+
+    @Test
+    void theDownAnswerNamesTheAgeAndTheLimitAndNothingElse() {
+        HealthCheckResponse response = checkAt(JUST_PAST);
+
+        Map<String, Object> data = response.getData().orElseThrow();
+        assertEquals(Map.of("heartbeatAgeSeconds", JUST_PAST.toSeconds(), "limitSeconds", LIMIT.toSeconds()), data);
+        assertEquals(HeartbeatLivenessCheck.NAME, response.getName());
+    }
+
+    @Test
+    void theCheckIsALivenessCheck() {
+        // A readiness check changes nothing for the run worker: nothing routes to it, so nothing would restart it.
+        assertTrue(HeartbeatLivenessCheck.class.isAnnotationPresent(Liveness.class));
+    }
+}

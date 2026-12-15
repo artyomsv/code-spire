@@ -3750,3 +3750,16 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   input is read cut at 2,000 characters. `REVIEW` and `RECONCILE` never fall back. The harness review prompt has the same
   order (the locked REVIEW contract, then the mapping line) and is unchanged. Upgrading: no migration; roll the run
   worker and the orchestrator in any order. **Not live-proven** (docs/UNVERIFIED.md, "slice 4").
+- **A run worker that cannot write its heartbeat stops being live (2026-12-15, branch
+  `fix/run-worker-heartbeat-liveness`, Part of artyomsv/code-spire#555).** A worker that was up but could not write the
+  database for 600 s had its running units reaped by a sibling's watchdog, and a run could get two results; the chart's
+  probes did not see it, because the datasource check is readiness only and nothing routes to the run worker. The worker
+  now records each heartbeat the database ran (one matching no lease too), and the liveness check `lease-heartbeat` is
+  down once none was written for `SPIRE_RUN_HEARTBEAT_LIVENESS_LIMIT` (default 5 min, counted from start until the first).
+  Kubernetes restarts the pod; under Compose the worker exits itself with code 3 through the normal shutdown
+  (`SPIRE_RUN_HEARTBEAT_SELF_EXIT`, `exit` or `off`; the chart sets `off`) and `restart: unless-stopped` starts it
+  again. The worker refuses to start unless the limit + 60 s + the shutdown budget + 60 s is below the stale horizon.
+  **Upgrading: no migration. A deployment that lowered `SPIRE_RUN_ORPHAN_STALE_AFTER_SECONDS` below 466 s, or raised
+  `SPIRE_RUN_SHUTDOWN_BUDGET` so the sum reaches it, must lower `SPIRE_RUN_HEARTBEAT_LIVENESS_LIMIT` or the worker does
+  not start. A Helm install takes `off` from the chart; a Compose install exits by default.** Proven against fakes only
+  (docs/UNVERIFIED.md, "slice 3: lifecycle").

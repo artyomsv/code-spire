@@ -188,6 +188,16 @@ spire:
     # process is given: the chart's terminationGracePeriodSeconds and Compose's stop_grace_period
     # are both 60 s. Above it, the process is killed in the middle of the reports.
     shutdown-budget: ${SPIRE_RUN_SHUTDOWN_BUDGET:45s}
+    # How long this worker may go without writing its lease heartbeat before it stops being live
+    # (HeartbeatLiveness, artyomsv/code-spire#555). A sibling's watchdog reaps a lease older than
+    # orphan-stale-after-seconds, so a worker that is up but cannot write the database must end first:
+    # the worker refuses to start unless this + 60 s of liveness probes + shutdown-budget + 60 s stop
+    # grace is below the stale horizon (300 + 60 + 45 + 60 = 465 < 600 by default).
+    heartbeat-liveness-limit: ${SPIRE_RUN_HEARTBEAT_LIVENESS_LIMIT:5m}
+    # What the worker does itself past that limit: exit (stop through the normal shutdown with exit
+    # code 3, so Compose's restart policy starts it again) or off (leave it to a liveness probe; the
+    # chart sets off). The liveness check at /q/health/live is down past the limit either way.
+    heartbeat-self-exit: ${SPIRE_RUN_HEARTBEAT_SELF_EXIT:exit}
     # The corporate environment (FR-F14). Every one of these is OPTIONAL and unset means absent;
     # none has a default, because a wrong value here is worse than no value. A CA bundle that is
     # not the operator's replaces the container's trust store, and a proxy nobody asked for makes
@@ -491,6 +501,11 @@ mp:
       # The proxied unit is asserted by the builder's and the launcher's unit tests, and the runtime's Docker tests.
       credential-proxy:
         mode: "OFF"
+      # The scheduler is off here, so no heartbeat is ever written and the liveness check would go down
+      # five minutes after the test application starts, failing any later health assertion. Both raised
+      # so the startup refusal still holds; HeartbeatLivenessTest drives the rule with its own clock.
+      orphan-stale-after-seconds: 86400
+      heartbeat-liveness-limit: 12h
     encryption:
       # Test-only AES-GCM keyset (not a secret) — the same one the orchestrator's and the review
       # worker's test profiles use, so a worker test can open a credential the orchestrator packed.

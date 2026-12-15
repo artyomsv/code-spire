@@ -685,6 +685,13 @@ check_run_worker_pod() {   # check_run_worker_pod <rendered with the run worker 
         pass "the chart leaves SPIRE_RUN_K8S_SELF_CHECK unset (enforce)"
     fi
 
+    got="$(env_value "$out" spire-run-worker SPIRE_RUN_HEARTBEAT_SELF_EXIT)"
+    if [ "$got" = off ]; then
+        pass "SPIRE_RUN_HEARTBEAT_SELF_EXIT is off: the liveness probe restarts a worker that cannot write its heartbeat"
+    else
+        fail "SPIRE_RUN_HEARTBEAT_SELF_EXIT is '$got', expected off; a self-exit would race the liveness probe"
+    fi
+
     if printf '%s\n' "$dep" | matches -x '      terminationGracePeriodSeconds: 60'; then
         pass "the run worker has 60 s to end its review runs when it stops"
     else
