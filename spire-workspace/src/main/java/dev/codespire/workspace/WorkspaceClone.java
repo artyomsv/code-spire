@@ -1,21 +1,32 @@
 package dev.codespire.workspace;
 
+import org.eclipse.jgit.api.FetchCommand;
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.api.ResetCommand;
 import org.eclipse.jgit.api.errors.GitAPIException;
 import org.eclipse.jgit.api.errors.TransportException;
+import org.eclipse.jgit.errors.MissingObjectException;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.StoredConfig;
+import org.eclipse.jgit.revwalk.RevCommit;
+import org.eclipse.jgit.revwalk.RevWalk;
+import org.eclipse.jgit.revwalk.filter.RevFilter;
 import org.eclipse.jgit.transport.RefSpec;
+import org.eclipse.jgit.transport.TagOpt;
+import org.eclipse.jgit.transport.URIish;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
 
 import java.io.IOException;
+import java.net.URISyntaxException;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.LongConsumer;
 import java.util.regex.Pattern;
 
@@ -35,6 +46,12 @@ import java.util.regex.Pattern;
  *       remote that is present invites a harness to try, and its failure output would carry the
  *       URL. Nothing the agent needs points at the forge.</li>
  * </ul>
+ *
+ * <p>A review run names a {@link CloneRequest#shallowDepth() depth}: it fetches only the pull request's head and its
+ * target branch, that many commits deep, and deepens until the merge base of the two and every commit above it on
+ * either side are whole, so the agent's {@code git merge-base} and {@code git diff} read what a full clone would give
+ * them. Past {@value #MAX_SHALLOW_DEPTH} it fetches the whole history of every branch. A build names no depth: it
+ * pushes, and a land fix merges, from a clone that must hold the history.
  */
 public final class WorkspaceClone {
 
@@ -64,6 +81,14 @@ public final class WorkspaceClone {
      */
     private static final int FETCH_TIMEOUT_SECONDS = 120;
 
+    /** Each deepening multiplies the depth by this. */
+    static final int DEEPEN_FACTOR = 4;
+
+    /** The deepest shallow fetch; past it, the whole history of every branch. 100, 400, 1600, then everything. */
+    static final int MAX_SHALLOW_DEPTH = 1600;
+
+    private static final String REMOTE = "origin";
+
     private WorkspaceClone() {
     }
 
@@ -88,26 +113,48 @@ public final class WorkspaceClone {
      */
     public record CloneRequest(String remoteUri, String baseCommit, String branch, Path workspace,
                                GitCredential credential, String authorName, String authorEmail,
-                               String baseBranch, String fetchRef) {
+                               String baseBranch, String fetchRef, int shallowDepth) {
+
+        /**
+         * @param shallowDepth how many commits deep the first fetch reaches (a review run); 0 clones the whole history
+         *                     of every branch, and so does a request that keeps no base branch, having no merge base
+         *                     to make whole
+         */
+        public CloneRequest {
+            if (shallowDepth < 0) throw new IllegalArgumentException("shallowDepth is negative: " + shallowDepth);
+        }
+
+        /** The whole history: every request before the shallow review clone. */
+        public CloneRequest(String remoteUri, String baseCommit, String branch, Path workspace,
+                            GitCredential credential, String authorName, String authorEmail,
+                            String baseBranch, String fetchRef) {
+            this(remoteUri, baseCommit, branch, workspace, credential, authorName, authorEmail, baseBranch, fetchRef,
+                    0);
+        }
+
+        /** The same request at another depth; every component is named once, here. */
+        public CloneRequest withShallowDepth(int depth) {
+            return new CloneRequest(remoteUri, baseCommit, branch, workspace, credential, authorName, authorEmail,
+                    baseBranch, fetchRef, depth);
+        }
+
+        boolean shallow() {
+            return shallowDepth > 0 && baseBranch != null;
+        }
     }
 
     /**
      * A fork's head is on no branch of the base repository, so it is read from the pull request's own ref. The forge
      * may lag behind the webhook, so a head that is not there yet is refetched, 2 s apart, up to 3 tries in all.
      */
-    private static void fetchPullRef(Git git, CloneRequest request, LongConsumer sleeper)
+    private static void fetchPullRef(Git git, CloneRequest request, LongConsumer sleeper, int depth)
             throws GitAPIException, IOException {
-        GitCredential credential = request.credential();
         String lastError = null;
         for (int attempt = 1; attempt <= FETCH_ATTEMPTS; attempt++) {
             try {
-                git.fetch().setRemote("origin")
-                        .setRefSpecs(new RefSpec("+" + request.fetchRef() + ":" + PULL_HEAD_REF))
-                        .setCheckFetchedObjects(true)
-                        .setTimeout(FETCH_TIMEOUT_SECONDS)
-                        .setCredentialsProvider(new UsernamePasswordCredentialsProvider(
-                                credential.username(), credential.secret()))
-                        .call();
+                FetchCommand fetch = fetchOf(git, request, List.of(pullSpec(request))).setCheckFetchedObjects(true);
+                if (depth > 0) fetch.setDepth(depth);
+                fetch.call();
                 lastError = null;
                 ObjectId resolved = git.getRepository().resolve(request.baseCommit());
                 if (resolved != null && git.getRepository().getObjectDatabase().has(resolved)) return;
@@ -174,6 +221,10 @@ public final class WorkspaceClone {
             throw new IllegalArgumentException("fetch ref is not a pull request head ref: " + fetchRef);
         }
         GitCredential credential = Objects.requireNonNull(request.credential(), "credential");
+        if (request.shallow()) {
+            populateShallow(request, sleeper);
+            return;
+        }
         try (Git git = Git.cloneRepository()
                 .setURI(request.remoteUri())
                 .setDirectory(request.workspace().toFile())
@@ -181,8 +232,119 @@ public final class WorkspaceClone {
                 .setCredentialsProvider(new UsernamePasswordCredentialsProvider(
                         credential.username(), credential.secret()))
                 .call()) {
-            if (fetchRef != null) fetchPullRef(git, request, sleeper);
+            if (fetchRef != null) fetchPullRef(git, request, sleeper, 0);
             checkoutAndConfigure(git, request);
+        }
+    }
+
+    /** A review run's clone: an empty repository, the shallow fetches, then the same checkout as a full clone. */
+    private static void populateShallow(CloneRequest request, LongConsumer sleeper)
+            throws GitAPIException, IOException {
+        try (Git git = Git.init().setDirectory(request.workspace().toFile()).call()) {
+            try {
+                git.remoteAdd().setName(REMOTE).setUri(new URIish(request.remoteUri())).call();
+            } catch (URISyntaxException bad) {
+                throw new IllegalArgumentException("the remote URI does not parse: " + bad.getMessage(), bad);
+            }
+            fetchShallow(git, request, sleeper);
+            checkoutAndConfigure(git, request);
+        }
+    }
+
+    /**
+     * The pull request's head and target branch at the request's depth, deeper until {@link #whole} holds, and past
+     * {@value #MAX_SHALLOW_DEPTH} every branch whole. A head branch the forge no longer has (a reply after the branch
+     * was deleted) refuses the first fetch; then every branch is fetched whole, as a full clone would have, and the
+     * base commit may still be on the target.
+     */
+    private static void fetchShallow(Git git, CloneRequest request, LongConsumer sleeper)
+            throws GitAPIException, IOException {
+        List<RefSpec> branches = shallowBranches(request);
+        int depth = request.shallowDepth();
+        try {
+            fetchOf(git, request, branches).setDepth(depth).call();
+        } catch (TransportException refused) {
+            fetchEverything(git, request, sleeper);
+            return;
+        }
+        if (request.fetchRef() != null) fetchPullRef(git, request, sleeper, depth);
+        while (!whole(git.getRepository(), request)) {
+            if (depth >= MAX_SHALLOW_DEPTH) {
+                fetchEverything(git, request, sleeper);
+                return;
+            }
+            depth = Math.min(depth * DEEPEN_FACTOR, MAX_SHALLOW_DEPTH);
+            List<RefSpec> deeper = new ArrayList<>(branches);
+            if (request.fetchRef() != null) deeper.add(pullSpec(request));
+            fetchOf(git, request, deeper).setDepth(depth).call();
+        }
+    }
+
+    /** Every branch, and the pull ref of a fork, with the whole history: what a full clone holds. */
+    private static void fetchEverything(Git git, CloneRequest request, LongConsumer sleeper)
+            throws GitAPIException, IOException {
+        boolean cut = !git.getRepository().getObjectDatabase().getShallowCommits().isEmpty();
+        fetchOf(git, request, List.of(new RefSpec("+" + Constants.R_HEADS + "*:" + Constants.R_REMOTES + REMOTE + "/*")))
+                .setUnshallow(cut).call();
+        if (request.fetchRef() != null) fetchPullRef(git, request, sleeper, 0);
+    }
+
+    /** The target branch, and the head's branch unless the head comes from a pull ref or is the target itself. */
+    private static List<RefSpec> shallowBranches(CloneRequest request) {
+        List<RefSpec> specs = new ArrayList<>();
+        specs.add(branchSpec(request.baseBranch()));
+        if (request.fetchRef() == null && !request.branch().equals(request.baseBranch())) {
+            specs.add(branchSpec(request.branch()));
+        }
+        return specs;
+    }
+
+    private static RefSpec branchSpec(String branch) {
+        return new RefSpec("+" + Constants.R_HEADS + branch + ":" + Constants.R_REMOTES + REMOTE + "/" + branch);
+    }
+
+    private static RefSpec pullSpec(CloneRequest request) {
+        return new RefSpec("+" + request.fetchRef() + ":" + PULL_HEAD_REF);
+    }
+
+    private static FetchCommand fetchOf(Git git, CloneRequest request, List<RefSpec> specs) {
+        GitCredential credential = request.credential();
+        return git.fetch().setRemote(REMOTE).setRefSpecs(specs).setTagOpt(TagOpt.NO_TAGS)
+                .setTimeout(FETCH_TIMEOUT_SECONDS)
+                .setCredentialsProvider(new UsernamePasswordCredentialsProvider(
+                        credential.username(), credential.secret()));
+    }
+
+    /**
+     * Whether the agent's diffs read what a full clone would give: the base commit is here, the target branch has a
+     * merge base with it, and no commit above that merge base, on either side, lost its parents to the depth. A cut
+     * commit there could hide the true merge base and make a wrong one look right, so any cut one means deeper.
+     */
+    static boolean whole(Repository repository, CloneRequest request) throws IOException {
+        ObjectId base = repository.resolve(request.baseCommit());
+        Ref target = repository.exactRef(Constants.R_REMOTES + REMOTE + "/" + request.baseBranch());
+        if (base == null || target == null || !repository.getObjectDatabase().has(base)) return false;
+        Set<ObjectId> cut = repository.getObjectDatabase().getShallowCommits();
+        try {
+            RevCommit mergeBase;
+            try (RevWalk walk = new RevWalk(repository)) {
+                walk.setRevFilter(RevFilter.MERGE_BASE);
+                walk.markStart(walk.parseCommit(base));
+                walk.markStart(walk.parseCommit(target.getObjectId()));
+                mergeBase = walk.next();
+            }
+            if (mergeBase == null) return false;
+            try (RevWalk walk = new RevWalk(repository)) {
+                walk.markStart(walk.parseCommit(base));
+                walk.markStart(walk.parseCommit(target.getObjectId()));
+                walk.markUninteresting(walk.parseCommit(mergeBase));
+                for (RevCommit above : walk) {
+                    if (cut.contains(above)) return false;
+                }
+            }
+            return true;
+        } catch (MissingObjectException beyondTheDepth) {
+            return false;
         }
     }
 

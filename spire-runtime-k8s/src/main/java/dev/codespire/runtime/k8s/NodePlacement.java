@@ -4,11 +4,15 @@ import io.fabric8.kubernetes.api.model.EnvVar;
 import io.fabric8.kubernetes.api.model.EnvVarBuilder;
 import io.fabric8.kubernetes.api.model.NodeAffinity;
 import io.fabric8.kubernetes.api.model.NodeAffinityBuilder;
+import io.fabric8.kubernetes.api.model.PodAntiAffinity;
+import io.fabric8.kubernetes.api.model.PodAntiAffinityBuilder;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Where a unit's pods stand towards their node (M5-FR-46). Each pod's seal probes its own node's kubelet, a target
- * that always listens; and both pods prefer a node that is not the control plane.
+ * that always listens; both pods prefer a node that is not the control plane, and a unit prefers a node that runs no
+ * other unit.
  */
 final class NodePlacement {
 
@@ -43,6 +47,25 @@ final class NodePlacement {
         return config.nodeCanary() == KubernetesRuntimeConfig.NodeCanary.KUBELET
                 ? List.of(nodeCanaryArgument())
                 : List.of();
+    }
+
+    /**
+     * The proxy pod prefers a node with no other unit's proxy pod, and its unit pod follows it there. Without it the
+     * scheduler put every unit on one node: the node with the most free requests that also held the unit images (44 of
+     * 44 units on one of five workers, homelab 2026-12-15), where eight clones at once slowed each other's start by
+     * half. Preferred, never required: a one-node cluster, or a full one, still places every unit.
+     */
+    static PodAntiAffinity apartFromOtherUnits() {
+        return new PodAntiAffinityBuilder()
+                .addNewPreferredDuringSchedulingIgnoredDuringExecution()
+                .withWeight(PREFERENCE_WEIGHT)
+                .withNewPodAffinityTerm()
+                .withNewLabelSelector().withMatchLabels(Map.of(UnitNames.ROLE_LABEL, UnitPolicies.PROXY_ROLE))
+                .endLabelSelector()
+                .withTopologyKey(UnitPod.HOSTNAME_TOPOLOGY)
+                .endPodAffinityTerm()
+                .endPreferredDuringSchedulingIgnoredDuringExecution()
+                .build();
     }
 
     /**

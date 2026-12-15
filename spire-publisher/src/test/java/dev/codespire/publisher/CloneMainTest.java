@@ -16,6 +16,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The init clone of a land fix against a real local origin; {@code git} must be on PATH. */
@@ -75,6 +76,17 @@ class CloneMainTest {
     }
 
     /** {@code run} reports a malformed ref as CLONE_FAILED, before any network call. */
+    /** A build's init names no depth and clones everything; a review's names one; nonsense is refused, never guessed. */
+    @Test void theCloneDepthIsReadFromTheEnvironment() {
+        assertEquals(0, CloneMain.depthOf(Map.of()));
+        assertEquals(0, CloneMain.depthOf(Map.of("SPIRE_CLONE_DEPTH", " ")));
+        assertEquals(100, CloneMain.depthOf(Map.of("SPIRE_CLONE_DEPTH", "100")));
+        assertTrue(assertThrows(IllegalArgumentException.class,
+                () -> CloneMain.depthOf(Map.of("SPIRE_CLONE_DEPTH", "0"))).getMessage().contains("at least 1"));
+        assertTrue(assertThrows(IllegalArgumentException.class,
+                () -> CloneMain.depthOf(Map.of("SPIRE_CLONE_DEPTH", "deep"))).getMessage().contains("not a number"));
+    }
+
     @Test void aBadFetchRefIsCloneFailed() {
         ByteArrayOutputStream captured = new ByteArrayOutputStream();
         Map<String, String> env = Map.of(

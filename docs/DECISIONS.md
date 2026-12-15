@@ -69,7 +69,9 @@ slice's live proof (a scratch install on the homelab, then `spired.dev`) is not 
   once, after the known open first second) and on DOKS (Cilium: dropped); both keep `kubelet`.
 - **Both pods prefer a node that is not the control plane.** A preference, weight 100, never a term that is required:
   a required term left every pod unschedulable on a one-node cluster (mutation-checked). The unit pod keeps its
-  required affinity to its proxy pod. The spec's chart value for it is dropped.
+  required affinity to its proxy pod. The spec's chart value for it is dropped. Amended 2026-12-15: the proxy pod
+  also prefers (weight 100) a node with no other unit's proxy pod, so units spread; all 44 units of one evening had
+  landed on one homelab worker.
 - **The startup self-check.** The run worker checks its cluster once at start, before it takes a run
   (`SPIRE_RUN_K8S_SELF_CHECK`: `enforce`, the default, or `skip` for a worker outside the cluster; the chart never
   sets `skip`). In order: the server is 1.29 or later; one `SelfSubjectAccessReview` per verb of the chart Role passes,

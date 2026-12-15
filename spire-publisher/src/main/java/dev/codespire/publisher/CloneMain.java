@@ -66,9 +66,11 @@ public final class CloneMain {
 
             // A land fix (M4 slice 7a) names its pull request's base, kept under refs/spire-base for a merge; a
             // fork's head is on no branch (harness reviews step 8), so init fetches the pull request's own ref.
+            // A review run names a clone depth (WorkspaceClone's shallow path); a build names none and clones all.
             populate(new WorkspaceClone.CloneRequest(remote, base, branch, workspace,
                     new GitCredential(username, secret), username, username + "@" + IDENTITY_DOMAIN,
-                    optional(env, "SPIRE_FETCH_BRANCH"), optional(env, "SPIRE_FETCH_REF")), checkpointOf(env));
+                    optional(env, "SPIRE_FETCH_BRANCH"), optional(env, "SPIRE_FETCH_REF"))
+                    .withShallowDepth(depthOf(env)), checkpointOf(env));
             return 0;
         } catch (CheckpointMissingException missing) {
             outcome.failed("CHECKPOINT_MISSING", missing.getMessage());
@@ -93,6 +95,20 @@ public final class CloneMain {
      * volume mounted read-only, or null to start from the base.
      */
     record Checkpoint(String head, Path bundles, long maxBytes) {}
+
+    /** {@code SPIRE_CLONE_DEPTH}: 0 when unset (the whole history); refused when it is not a positive number. */
+    static int depthOf(Map<String, String> env) {
+        String depth = optional(env, "SPIRE_CLONE_DEPTH");
+        if (depth == null) return 0;
+        int parsed;
+        try {
+            parsed = Integer.parseInt(depth.strip());
+        } catch (NumberFormatException notANumber) {
+            throw new IllegalArgumentException("SPIRE_CLONE_DEPTH is not a number: " + depth);
+        }
+        if (parsed < 1) throw new IllegalArgumentException("SPIRE_CLONE_DEPTH must be at least 1, got " + parsed);
+        return parsed;
+    }
 
     /** An environment variable, or null when it is unset or blank. */
     private static String optional(Map<String, String> env, String name) {

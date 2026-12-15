@@ -64,6 +64,17 @@ public class RunUnitBuilder {
     long maxWallClockSeconds;
 
     /**
+     * How deep a review run's init first clones (WorkspaceClone): the pull request's head and target branch only, then
+     * deeper until the merge base is whole. 0 clones the whole history of every branch. A build never reads it: it
+     * pushes, and a land fix merges, from a clone that must hold the history.
+     */
+    @ConfigProperty(name = "spire.run.review-clone-depth")
+    int reviewCloneDepth = DEFAULT_REVIEW_CLONE_DEPTH;
+
+    /** A full monorepo clone took 56 to 59 s of a 75 s start on the homelab (2026-12-15); 100 commits cover most PRs. */
+    static final int DEFAULT_REVIEW_CLONE_DEPTH = 100;
+
+    /**
      * Whether a unit's agent reaches the network only through its egress proxy, and whether that proxy refuses. The
      * hosts it may reach come from the harness, never from the command: a repository or a ticket cannot widen them.
      */
@@ -158,19 +169,22 @@ public class RunUnitBuilder {
     }
 
     BuiltUnit builtReview(RunCommand.ExecuteReviewRun review, HarnessAdapter adapter) {
-        return build(review.execution(), adapter, UnitTopology.REVIEW).shaped(unit -> reviewUnit(unit, review));
+        return build(review.execution(), adapter, UnitTopology.REVIEW)
+                .shaped(unit -> reviewUnit(unit, review, reviewCloneDepth));
     }
 
     /**
      * A harness review run's unit (harness reviews, step 4): the read-only topology; the answer's artifact cap for the
      * publisher and for the agent's entrypoint, which would otherwise cut the answer at 32 KiB (step 5); the target
-     * branch under refs/spire-base for the agent's diff, the agent having no remote; {@link ReviewUnitInputs}.
+     * branch under refs/spire-base for the agent's diff, the agent having no remote; the clone depth; {@link
+     * ReviewUnitInputs}.
      */
-    private static RunUnitSpec reviewUnit(RunUnitSpec unit, RunCommand.ExecuteReviewRun review) {
+    private static RunUnitSpec reviewUnit(RunUnitSpec unit, RunCommand.ExecuteReviewRun review, int cloneDepth) {
         String cap = Integer.toString(dev.codespire.contract.event.RunReviewArtifact.MAX_TEXT_BYTES);
         // The dispatch refuses a review with no target branch; a blank one would reach CloneMain, which ignores it.
+        ContainerSpec init = withVariable(unit.init(), FETCH_BRANCH, review.execution().protectedBranch());
         return ForgeFetchHost.added(ReviewUnitInputs.withInputs(unit
-                .withInit(withVariable(unit.init(), FETCH_BRANCH, review.execution().protectedBranch()))
+                .withInit(cloneDepth > 0 ? withVariable(init, CLONE_DEPTH, Integer.toString(cloneDepth)) : init)
                 .withAgent(withVariable(unit.agent(), PublisherEnvironments.ARTIFACT_MAX_BYTES, cap))
                 .withPublisher(PublisherEnvironments.readOnly(unit.publisher(),
                         dev.codespire.contract.event.RunReviewArtifact.MAX_TEXT_BYTES)), review.inputs()),
@@ -196,6 +210,9 @@ public class RunUnitBuilder {
 
     /** The variable init reads a fork's pull ref from, to fetch the head onto the review branch (CloneMain). */
     static final String FETCH_REF = "SPIRE_FETCH_REF";
+
+    /** The variable a review's init reads its first clone depth from (CloneMain); unset clones everything. */
+    static final String CLONE_DEPTH = "SPIRE_CLONE_DEPTH";
 
     /**
      * The detail of a fork review refused because no model proxy would hold its credential. Carries no credential

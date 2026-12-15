@@ -346,6 +346,13 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   (`CodexOutcomes`), and the reply prompt says that only the answer file is posted. On DOKS only the self-check ran, and passed
   (docs/UNVERIFIED.md, "slice 4").
 
+- **Shallow review clones and spread units** (branch `feat/review-clone-depth-and-spread`, 2026-12-15; built, not
+  live-proven). A review run's init fetches only the head and the target branch, 100 commits deep
+  (`SPIRE_RUN_REVIEW_CLONE_DEPTH`, 0 clones everything), and deepens x4 until the merge base and every commit above it
+  are whole, past 1600 everything (`WorkspaceClone`); builds and land fixes still clone everything. On Kubernetes the
+  proxy pod prefers a node with no other unit, so units spread (all 44 of one evening had landed on one homelab
+  worker). Upgrade: the publisher image carries the clone (docs/UNVERIFIED.md, "Shallow review clones").
+
 - **Server pages** (V125; built, not live-proven). Reviews, Runs and Work items read pages of 50 from the server
   (`PageParams`, `ListPage`); reviews filter, search and count by chip on the server (`ReviewChip`), for one repository or all (`?repo=`). Filter, search
   and page live in the URL (`useListParams`, `Pager`). The reviews and runs sockets send no snapshot; every frame

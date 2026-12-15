@@ -6,6 +6,9 @@ import io.fabric8.kubernetes.api.model.Affinity;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.PodAffinityTerm;
 import io.fabric8.kubernetes.api.model.PodAffinityTermBuilder;
+import io.fabric8.kubernetes.api.model.PodAntiAffinity;
+import io.fabric8.kubernetes.api.model.WeightedPodAffinityTerm;
+import io.fabric8.kubernetes.api.model.WeightedPodAffinityTermBuilder;
 import io.fabric8.kubernetes.api.model.PodBuilder;
 import io.fabric8.kubernetes.api.model.PodConditionBuilder;
 import io.fabric8.kubernetes.client.KubernetesClient;
@@ -101,7 +104,29 @@ class UnitPlacementTest {
 
         assertEquals(NodePlacement.awayFromControlPlane(), affinity.getNodeAffinity());
         assertNull(affinity.getPodAffinity());
-        assertNull(affinity.getPodAntiAffinity());
         assertNull(pod.getSpec().getNodeName());
+    }
+
+    /**
+     * Units spread over the nodes: the proxy pod prefers a node with no proxy pod of ANY unit (the selector names the
+     * role only, not this unit's digest), and the unit pod follows its proxy pod. Preferred, so a one-node cluster still
+     * places every unit.
+     */
+    @Test
+    void theProxyPodPrefersANodeWithNoOtherUnitsProxyPod() {
+        Pod pod = PodFixtures.proxyPod();
+        WeightedPodAffinityTerm apart = new WeightedPodAffinityTermBuilder()
+                .withWeight(100)
+                .withNewPodAffinityTerm()
+                .withNewLabelSelector().withMatchLabels(Map.of(UnitNames.ROLE_LABEL, "proxy")).endLabelSelector()
+                .withTopologyKey("kubernetes.io/hostname")
+                .endPodAffinityTerm()
+                .build();
+
+        PodAntiAffinity antiAffinity = pod.getSpec().getAffinity().getPodAntiAffinity();
+
+        assertEquals(List.of(apart), antiAffinity.getPreferredDuringSchedulingIgnoredDuringExecution());
+        assertTrue(antiAffinity.getRequiredDuringSchedulingIgnoredDuringExecution().isEmpty(),
+                "a required term would leave a unit unscheduled on a one-node cluster");
     }
 }
