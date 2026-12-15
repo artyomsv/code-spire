@@ -50,8 +50,9 @@ Every item is merged. The issues stay open until the operator closes them.
 
 Not proven live (docs/UNVERIFIED.md): the stop budget with the broker away, the eviction paths, two run workers at once,
 the heartbeat liveness, a review at Standard or Thorough with separate agents (artyomsv/code-spire#504), the write-only
-answer-file rule (artyomsv/code-spire#565), the learned-preference listing (artyomsv/code-spire#560) and the sealed
-idempotency cache (artyomsv/code-spire#542).
+answer-file rule (artyomsv/code-spire#565), the learned-preference listing (artyomsv/code-spire#560), and for artyomsv/code-spire#542 a
+comment body clipped to the forge's limit and the cache backfill on a production table (the sealing itself ran live on
+the dev stack on 2026-12-12).
 
 ### 3. Small fixes
 
