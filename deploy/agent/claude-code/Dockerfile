@@ -22,8 +22,10 @@ RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Pinned. Every flag the adapter uses is read from this version's --help, and what it loads from a
-# workspace is measured on this version (harness reviews 3b, Task 3).
-RUN npm i -g @anthropic-ai/claude-code@2.1.319 && npm cache clean --force
+# workspace is measured on this version (harness reviews 3b, Task 3, on 2.1.319). Raised to 2.1.345 (npm
+# "stable") on 2026-12-15 after the same canaries were re-run on both versions against a local fake API
+# (docs/UNVERIFIED.md, "Claude Code CLI 2.1.345"). A CLI upgrade must re-run them.
+RUN npm i -g @anthropic-ai/claude-code@2.1.345 && npm cache clean --force
 
 # CI pushes this image to a PUBLIC package (ghcr.io/artyomsv/spire-agent-claude-code). The CLI above is
 # "All rights reserved", under Anthropic's Commercial Terms, which say nothing about redistribution.

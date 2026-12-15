@@ -24,8 +24,13 @@ RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
 # to 0.174.0 on 2026-12-07 for the same reason: 0.156.1 predates gpt-6.1-sol, gpt-6.1-terra, gpt-6.2-sol
 # and gpt-6.2-astra. On 0.174.0 `codex exec --help` and `codex login --help` keep every flag the adapter
 # passes (0.174.0 only adds flags), and every `-c` key it sets is in the binary; the --json event shape
-# and the model proxy's paths are re-proved by the next paid run (UNVERIFIED section B).
-RUN npm i -g @openai/codex@0.174.0 && npm cache clean --force
+# and the model proxy's paths are re-proved by the next paid run (UNVERIFIED section B). Raised to 0.177.4
+# on 2026-12-15: 0.174.0 predates gpt-6.3-astra ("Model metadata for `gpt-6.3-astra` not found"). Checked
+# on 0.177.4 with no paid call: every flag and `-c` key the adapter passes is accepted, a key run's provider
+# posts to /v1/responses with the placeholder, a failed (401) run's --json event types and turn.failed
+# message match 0.174.0's (a real answer's events and usage buckets are not yet seen, UNVERIFIED section B),
+# and project_doc_max_bytes=0 still keeps a branch's AGENTS.md out of the request.
+RUN npm i -g @openai/codex@0.177.4 && npm cache clean --force
 
 # The image is published (ghcr.io/artyomsv/spire-agent-codex), so it carries the licence of everything
 # Code Spire wrote into it (LICENSE: Apache-2.0) and the Codex CLI's notice (codex/NOTICE: Apache-2.0,
