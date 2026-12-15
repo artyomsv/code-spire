@@ -107,26 +107,37 @@ class DroppedFindingsNoteTest {
         assertEquals("", DroppedFindingsNote.lines(List.of()));
     }
 
-    /** The budget counts the drawn lines too, so a list that would push the body over it is not kept. */
+    /** The budget counts the drawn lead and lines too, so a list that would push the body over it is not kept. */
     @Test
-    void fitsCountsTheLinesAgainstTheBodyBudget() {
+    void fitsCountsTheLeadAndLinesAgainstTheBodyBudget() {
         List<Finding> dropped = List.of(finding(1, Severity.MINOR));
-        int room = NewFindingScope.BODY_BUDGET - DroppedFindingsNote.lines(dropped).length();
+        int room = NewFindingScope.BODY_BUDGET - " It is listed here:".length()
+                - DroppedFindingsNote.lines(dropped).length();
 
         assertTrue(DroppedFindingsNote.fits("s".repeat(room), dropped));
         assertFalse(DroppedFindingsNote.fits("s".repeat(room + 1), dropped));
     }
 
-    /** The list is drawn right after the summary; a result stored before it travelled as data draws its summary alone. */
+    /** The list is drawn right after the summary; an older stored result draws its summary alone. */
     @Test
     void summaryAndListDrawsTheListAfterTheSummary() {
         ReviewResult old = new ReviewResult(List.of(), "TEST summary", null);
         ReviewResult listed = old.withListed(List.of(finding(1, Severity.NIT)));
 
         assertEquals("TEST summary", DroppedFindingsNote.summaryAndList(old));
-        assertEquals("TEST summary\n> - `src/TEST-A.java:1` (Nit): TEST message",
+        assertEquals("TEST summary It is listed here:\n> - `src/TEST-A.java:1` (Nit): TEST message",
                 DroppedFindingsNote.summaryAndList(listed));
         assertEquals("", DroppedFindingsNote.summaryAndList(new ReviewResult(List.of(), null, null)));
+    }
+
+    /** The lead is drawn after the filter: none for an emptied list, and it agrees in number with what is left. */
+    @Test
+    void theLeadIsDrawnOnlyOverAListAndAgreesInNumber() {
+        String several = DroppedFindingsNote.drawn(List.of(finding(1, Severity.NIT), finding(2, Severity.NIT)));
+
+        assertEquals("", DroppedFindingsNote.drawn(List.of()));
+        assertTrue(DroppedFindingsNote.drawn(List.of(finding(1, Severity.NIT))).startsWith(" It is listed here:\n> - "));
+        assertTrue(several.startsWith(" They are listed here:\n> - "), several);
     }
 
     private static Finding finding(int line, Severity severity) {

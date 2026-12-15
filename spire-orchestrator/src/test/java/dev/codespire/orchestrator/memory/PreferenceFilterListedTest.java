@@ -33,8 +33,7 @@ class PreferenceFilterListedTest {
         filter.preferences = new LearnedPreferences() {
             @Override
             public List<Preference> approvedFor(String workspace, String slug) {
-                return List.of(new Preference(7L, LearnedPreferences.SCOPE_GLOBAL, "", FindingCategory.NAMING.name(),
-                        "**/test/**", Severity.NIT.name(), LearnedPreferences.APPROVED, 0, 0, 0));
+                return List.of(preference(7L, Severity.NIT), preference(8L, Severity.MAJOR));
             }
         };
     }
@@ -78,8 +77,39 @@ class PreferenceFilterListedTest {
         assertEquals(2, filtered.suppressedCount());
     }
 
+    /**
+     * The round limit's held findings come first in {@code listed} (RoundLimitScope): a held Major a preference hides
+     * no longer holds the review for a person who is not shown it.
+     */
+    @Test
+    void aHiddenHeldMajorLowersLimitHeld() {
+        ReviewResult held = result(List.of(), List.of(major("src/test/TEST-Held.java"))).withLimitHeld(1);
+
+        assertEquals(0, filter.apply(REPO, held).result().limitHeld());
+    }
+
+    /** Only the first {@code limitHeld} entries are held: a hidden finding after them leaves the count alone. */
+    @Test
+    void aHiddenListedFindingAfterTheHeldOnesKeepsLimitHeld() {
+        ReviewResult held = result(List.of(), List.of(major("src/main/TEST-Held.java"), COVERED)).withLimitHeld(1);
+
+        PreferenceFilter.Filtered filtered = filter.apply(REPO, held);
+
+        assertEquals(1, filtered.listedHidden());
+        assertEquals(1, filtered.result().limitHeld());
+    }
+
+    private static LearnedPreferences.Preference preference(long id, Severity severity) {
+        return new LearnedPreferences.Preference(id, LearnedPreferences.SCOPE_GLOBAL, "", FindingCategory.NAMING.name(),
+                "**/test/**", severity.name(), LearnedPreferences.APPROVED, 0, 0, 0);
+    }
+
     private static Finding finding(String path) {
         return new Finding(path, new LineRange(1, 1), Severity.NIT, FindingCategory.NAMING, "TEST message", null);
+    }
+
+    private static Finding major(String path) {
+        return new Finding(path, new LineRange(1, 1), Severity.MAJOR, FindingCategory.NAMING, "TEST message", null);
     }
 
     private static ReviewResult result(List<Finding> posted, List<Finding> listed) {

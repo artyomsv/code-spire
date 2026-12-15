@@ -122,8 +122,11 @@ class NewFindingScopeTest {
                 changed());
 
         assertEquals(List.of(first, second), bounded.listed());
-        assertTrue(bounded.summary().endsWith("can be fixed in this round:"), bounded.summary());
+        assertTrue(bounded.summary().endsWith("They do not block."), bounded.summary());
+        assertFalse(bounded.summary().contains("listed here"), bounded.summary());
         assertFalse(bounded.summary().contains("> - "), bounded.summary());
+        assertTrue(posted(bounded).contains("They do not block. They are listed here:\n> - `src/A.java:12`"),
+                posted(bounded));
     }
 
     /** Only line breaks are flattened: a quoted input keeps its spaces, so the author can reproduce it. */

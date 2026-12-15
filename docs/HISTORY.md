@@ -3709,11 +3709,14 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   artyomsv/code-spire#529).** On a re-review the worker lists the new findings it did not post (out of scope, or held
   by the round limit), and wrote that list into the summary text. The orchestrator's learned-preference filter runs
   after, on findings only, so a listed finding an approved preference covers was still named. The list now travels as
-  data, `ReviewResult.listed` (in order; empty when it does not fit the 60,000-character body budget, where the note is
-  the count alone): the filter removes the covered ones and counts them in the posted "hidden by a learned preference"
-  line, without writing a suppression (a listed finding is never recorded), and the worker draws the list right after
-  the summary's note when it posts. A result whose findings were all listed is filtered too. The round-limit note now
-  says "listed here" only when the list is shown. **Upgrading: no migration. Roll the orchestrator before the review
-  worker:** an older orchestrator drops `listed` when it re-sends the result in `PostComments`, so the note would say
-  "listed here" over no list. A result stored by an older worker keeps its list inside the summary and renders as before.
-  Proven by unit tests only (docs/UNVERIFIED.md, "The dropped-findings list").
+  data, `ReviewResult.listed` (empty when the list, its lead and the summary would pass the 60,000-character body
+  budget). The worker's summary keeps only the counted note ("They do not block." for the scope bound, "...a person
+  decides whether they matter." at the round limit). The filter removes the covered listed findings and counts them in
+  the posted "hidden by a learned preference" line, without writing a suppression (a listed finding is never
+  recorded); a result whose findings were all listed is filtered too. At the round limit the held findings come first
+  in `listed`, so each one the filter hides lowers `limitHeld`: a hidden Major no longer holds the review. The worker
+  draws the lead ("It is listed here:" or "They are listed here:") and the lines right after the note when it posts,
+  and only when the filtered list is not empty. **Upgrading: no migration. Roll the orchestrator before the review
+  worker:** an older orchestrator drops `listed` when it re-sends the result in `PostComments`, so the list would not
+  be shown. A result stored by an older worker keeps its list inside the summary, has no `listed`, and renders exactly
+  as before. Proven by unit tests only (docs/UNVERIFIED.md, "The dropped-findings list").

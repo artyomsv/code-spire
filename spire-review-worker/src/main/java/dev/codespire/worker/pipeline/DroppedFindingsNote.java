@@ -34,9 +34,9 @@ final class DroppedFindingsNote {
         return all.stream().filter(finding -> !kept.contains(finding)).toList();
     }
 
-    /** Whether {@code text} and the lines of {@code dropped} stay within {@link NewFindingScope#BODY_BUDGET} together. */
+    /** Whether {@code text} and the drawn list of {@code dropped}, lead included, stay within the body budget together. */
     static boolean fits(String text, List<Finding> dropped) {
-        return text.length() + lines(dropped).length() <= NewFindingScope.BODY_BUDGET;
+        return text.length() + drawn(dropped).length() <= NewFindingScope.BODY_BUDGET;
     }
 
     /**
@@ -45,7 +45,18 @@ final class DroppedFindingsNote {
      * (artyomsv/code-spire#529). A result stored before that keeps its list inside the summary and has none here.
      */
     static String summaryAndList(ReviewResult review) {
-        return (review.summary() == null ? "" : review.summary()) + lines(review.listed());
+        return (review.summary() == null ? "" : review.summary()) + drawn(review.listed());
+    }
+
+    /**
+     * The lead sentence and the lines, or nothing when no finding is left to list: the lead is drawn here, after the
+     * learned-preference filter, so it never announces a list the filter emptied.
+     */
+    static String drawn(List<Finding> listed) {
+        if (listed.isEmpty()) {
+            return "";
+        }
+        return (listed.size() == 1 ? " It is" : " They are") + " listed here:" + lines(listed);
     }
 
     /**

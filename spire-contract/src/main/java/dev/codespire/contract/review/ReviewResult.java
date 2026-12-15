@@ -28,8 +28,8 @@ import java.util.List;
  * {@code limitHeld} = the new findings at Major and above, on a line changed since the last reviewed head (or anywhere
  * when that change is unknown), that the worker did not post because the pull request reached its round limit
  * (round-aware re-review, slice 4). Above 0 the orchestrator posts a Comment and asks a person to decide.
- * {@code listed} = the new findings a re-review bound did not post and the body lists, in order; rendered at post time,
- * so a learned preference can hide one (artyomsv/code-spire#529). Empty when the list did not fit. Never null.
+ * {@code listed} = new findings a re-review bound did not post, drawn at post time so a learned preference can hide
+ * one; the {@code limitHeld} held ones first, then review order (artyomsv/code-spire#529). Empty over budget. Never null.
  *
  * <p>Every list after {@code degraded} came later: an older result decodes it empty, and an older reader ignores it.
  */

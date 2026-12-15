@@ -567,7 +567,7 @@ Design: docs/superpowers/specs/2026-11-26-review-input-limit-design.md.
   a backtick in a path, and that the contract and the agent contract carry the sentence. Not proven: whether models
   follow the sentence, and its effect on recall and noise in the review-eval replay. The gap where a dropped finding
   that an approved preference would hide was still listed is fixed (artyomsv/code-spire#529, 2026-12-15): the list
-  travels as `ReviewResult.listed`, the orchestrator's learned-preference filter removes the covered ones and counts
+  travels as `ReviewResult.listed`, the orchestrator's learned-preference filter removes the covered ones (a held one lowers `limitHeld`) and counts
   them in the "hidden by a learned preference" line, and the worker draws the list at post time. Proven by unit tests
   only; no live re-review has listed a finding a preference covers. A result stored by an older worker keeps its list in
   the summary text, unfiltered, as before. The worker's idempotency cache

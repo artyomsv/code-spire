@@ -90,14 +90,26 @@ public class PreferenceFilter {
                 suppressed.add(new Suppression(finding, hiding.id()));
             }
         }
-        List<Finding> listed = uncovered(active, result.listed());
-        int listedHidden = result.listed().size() - listed.size();
+        ReviewResult listedFiltered = hideListed(active, result);
+        int listedHidden = result.listed().size() - listedFiltered.listed().size();
         if (suppressed.isEmpty() && listedHidden == 0) {
             return new Filtered(result, List.of());
         }
         LOG.infof("Learned preferences hid %d of %d findings and %d of %d listed", suppressed.size(),
                 result.findings().size(), listedHidden, result.listed().size());
-        return new Filtered(result.withFindings(kept).withListed(listed), suppressed, listedHidden);
+        return new Filtered(listedFiltered.withFindings(kept), suppressed, listedHidden);
+    }
+
+    /**
+     * The result with the covered listed findings removed. The worker puts the {@code limitHeld} findings the round
+     * limit held back first in {@code listed}, in review order (RoundLimitScope, artyomsv/code-spire#529), so each
+     * covered one among them lowers {@code limitHeld}: a Major a preference hides must not hold the review for a person
+     * who is not shown it.
+     */
+    private static ReviewResult hideListed(List<LearnedPreferences.Preference> active, ReviewResult result) {
+        List<Finding> held = result.listed().subList(0, Math.min(result.limitHeld(), result.listed().size()));
+        int heldHidden = held.size() - uncovered(active, held).size();
+        return result.withListed(uncovered(active, result.listed())).withLimitHeld(result.limitHeld() - heldHidden);
     }
 
     /** The findings no active preference covers, in their order. */

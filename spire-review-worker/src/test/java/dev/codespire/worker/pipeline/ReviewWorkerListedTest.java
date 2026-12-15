@@ -19,8 +19,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class ReviewWorkerListedTest extends ReviewWorkerInputLimitFixture {
 
-    private static final String NOTE = "TEST summary\n\n> **Note:** 1 new finding below Major was not posted. It is "
-            + "listed here so it can be fixed in this round:";
+    private static final String NOTE = "TEST summary\n\n> **Note:** 1 new finding below Major was not posted. It does "
+            + "not block.";
+    /** A summary stored by an older worker: its list is inside the text and {@code listed} is empty. */
+    private static final String OLD = "TEST summary\n\n> **Note:** 1 new finding below Major was not posted. It does "
+            + "not block, and it is listed here so it can be fixed in this round:\n> - `src/TEST-A.java:4` (Minor): "
+            + "TEST message";
 
     @Test
     void theListedFindingsFollowTheNoteOnThePostedBody() {
@@ -29,17 +33,17 @@ class ReviewWorkerListedTest extends ReviewWorkerInputLimitFixture {
 
         worker.postComments(new PostComments(REVIEW_ID, REPO, 9, COMMIT, review, null));
 
-        assertTrue(sink.summaryBody.contains(NOTE + "\n> - `src/TEST-A.java:4` (Minor): TEST message\n"),
-                sink.summaryBody);
+        String drawn = NOTE + " It is listed here:\n> - `src/TEST-A.java:4` (Minor): TEST message\n";
+        assertTrue(sink.summaryBody.contains(drawn), sink.summaryBody);
     }
 
-    /** A result with nothing listed posts its summary as before: a stored older result keeps its list in the text. */
+    /** A result stored by an older worker, its list inside the summary, posts exactly as before: no lead is added. */
     @Test
-    void aResultWithNothingListedPostsItsSummaryAlone() {
+    void anOlderResultPostsItsSummaryAsBefore() {
         worker.postComments(new PostComments(REVIEW_ID, REPO, 9, COMMIT,
-                new ReviewResult(List.of(), NOTE, ModelUsage.of("m", 1, 1)), null));
+                new ReviewResult(List.of(), OLD, ModelUsage.of("m", 1, 1)), null));
 
-        assertTrue(sink.summaryBody.contains(NOTE + "\n"), sink.summaryBody);
-        assertFalse(sink.summaryBody.contains("> - "), sink.summaryBody);
+        assertTrue(sink.summaryBody.contains(OLD + "\n"), sink.summaryBody);
+        assertFalse(sink.summaryBody.contains("It is listed here:"), sink.summaryBody);
     }
 }
