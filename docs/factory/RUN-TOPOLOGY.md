@@ -679,11 +679,16 @@ the worker's own. There is no per-unit pid limit; the Docker arm's 512 has no eq
 **How a unit ends when something breaks (slice 3).** An image problem fails the start after 120 s, or after the start
 timeout when that is shorter, as `IMAGE_UNAVAILABLE`; an invalid image name fails it at once. A failed start deletes the whole unit; the anchor stays only when a
 delete was refused. A pod with the `DisruptionTarget` condition, or a pod reason other than its deadline, is
-`SANDBOX_LOST`, unless the agent had handed off or the pod was evicted for filling its own volume (then the agent's exit
-stays the outcome, and the detail names the volume). The watchdog reads an abandoned unit once and stops an agent that still
+`SANDBOX_LOST`, unless the agent had handed off (in a disrupted pod: the publisher exited 0 too) or the pod was evicted for
+filling its own volume (then the agent's exit stays the outcome, and the
+detail names the volume). The watchdog reads an abandoned unit once and stops an agent that still
 runs (`salvageAbandoned`). A run worker that stops cancels its open review units and reports each one `WORKER_FAILED`
-(`worker_stopped`); the next worker's watchdog removes what is left and reports nothing. A review whose agent has already
-ended keeps its own result: the stop waits up to 20 s for that report, and its unit is stopped and left for the next worker.
+(`worker_stopped`), sending every report before it waits for any; the next worker's watchdog removes what is left and
+reports nothing. A review or draft unit that is lost after its answer reached the run worker (live, or by one more read of
+the publisher's log) delivers that answer, as a run whose agent exited 0, unless the agent ended with its own non-zero
+exit (not a kill by signal, 137 or 143): that exit decides, disrupted pod or not. A review whose agent has already
+ended keeps its own result: the stop waits for that report with the time left of its budget (`SPIRE_RUN_SHUTDOWN_BUDGET`,
+default 45 s, below the 60 s stop grace), and its unit is stopped and left for the next worker.
 
 The unit was first live-proven on a local kind cluster with the run worker on the host (2026-11-29,
 docs/factory/M5-SLICE1-ACCEPTANCE.md). Slice 2's node canary was measured by a probe pod on the homelab and on DOKS

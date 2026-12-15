@@ -121,9 +121,8 @@ public final class KubernetesRunRuntime implements RunRuntime {
     }
 
     /**
-     * The run's failure detail is stored and shown on the run row, and the worker logs the exception, so an API server
-     * refusal reaches either by code and reason only ({@link ApiServerFault}). fabric8's own exception, with the
-     * server's URL and the raw Status, is not attached.
+     * A refusal reaches the run row and the worker's log by code and reason only ({@link ApiServerFault}): fabric8's own
+     * exception, with the server's URL and the raw Status, is not attached.
      */
     private static UnitNotStartedException apiFailure(String headline, KubernetesClientException refused) {
         return UnitNotStartedException.runtime(headline + ": " + ApiServerFault.describe(refused));
@@ -195,8 +194,7 @@ public final class KubernetesRunRuntime implements RunRuntime {
         try (LogWatch watch = client.pods().inNamespace(config.namespace())
                 .withName(UnitNames.unitPod(handle.runId())).inContainer(container).watchLog()) {
             InputStream output = watch.getOutput();
-            attachments.follow(handle.runId(), new Attachments.LogStream(output, () -> closeStream(output, watch)),
-                    lines);
+            attachments.follow(handle.runId(), new Attachments.LogStream(output, () -> closeStream(output, watch)), lines);
         } catch (KubernetesClientException refused) {
             throw ApiServerFault.failed("could not follow the " + container + " log of run " + handle.runId(), refused);
         } catch (RuntimeException broken) {
@@ -237,6 +235,11 @@ public final class KubernetesRunRuntime implements RunRuntime {
     @Override
     public Finalization salvage(RunHandle handle) {
         return unitSalvage.salvage(handle.runId());
+    }
+
+    @Override
+    public Optional<String> readLog(RunHandle handle, LogChannel channel) {
+        return new FinishedLog(client, config.namespace()).read(handle.runId(), channel);
     }
 
     /** See {@link UnitSalvage#salvageAbandoned}: never waits. */

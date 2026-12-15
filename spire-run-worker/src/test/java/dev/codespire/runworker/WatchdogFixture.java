@@ -10,6 +10,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 
 /** An {@link OrphanWatchdog} over an arm that holds no publication (Kubernetes), with every store faked. */
 final class WatchdogFixture {
@@ -84,21 +85,41 @@ final class WatchdogFixture {
         }
     }
 
+    /**
+     * A broker. {@link #report} and {@link #await} are the real ones, so a wait is bounded as in production; only the
+     * send is faked, which would reach a real emitter.
+     */
     @Vetoed
     static final class Reporter extends RunResultReporter {
 
         private final List<RunResult> reported;
 
+        private final List<CompletableFuture<Void>> unanswered = new ArrayList<>();
+
         /** False: the broker does not take the result. */
         boolean publishes = true;
+
+        /** How many results the broker holds before it answers all of them; {@link Integer#MAX_VALUE}: it never does. */
+        int acksAfter = 1;
 
         Reporter(List<RunResult> reported) {
             this.reported = reported;
         }
 
+        /** Every sent result, the ones the broker never answers too. */
         @Override
-        public boolean report(RunResult result) {
-            return publishes && reported.add(result);
+        public CompletableFuture<?> send(RunResult result) {
+            if (!publishes) {
+                return CompletableFuture.failedFuture(new IllegalStateException("TEST-broker-refused"));
+            }
+            reported.add(result);
+            CompletableFuture<Void> answer = new CompletableFuture<>();
+            unanswered.add(answer);
+            if (unanswered.size() >= acksAfter) {
+                unanswered.forEach(held -> held.complete(null));
+                unanswered.clear();
+            }
+            return answer;
         }
     }
 }

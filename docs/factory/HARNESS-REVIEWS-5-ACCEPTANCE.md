@@ -91,7 +91,7 @@ attention bell showed "Harness review refused: codex: subscription_unavailable" 
 
 1. **A stuck review cannot be re-run from the dashboard.** The review page hides Re-run while a review is
    `reviewing` (`OFFERS_RERUN` in `ReviewActions.tsx`), so #93 needed a `/review` comment
-   (`techdebt/spire-ui/3-2-a-stuck-reviewing-review-cannot-be-re-run.md`).
+   (the techdebt entry for it is closed: Stop review, PR artyomsv/code-spire#470, then Re-run).
 2. **A forced re-run's review shows `superseded` while its harness run works.** During case 1's re-run the review
    status read `superseded`, with the note "Reviewing on codex…", until the run completed (docs/UNVERIFIED.md, the
    step 5 entry).

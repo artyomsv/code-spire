@@ -3,7 +3,9 @@ package dev.codespire.runworker;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.contract.event.RunReviewArtifact;
 import org.jboss.logging.Logger;
 
 import java.nio.charset.StandardCharsets;
@@ -65,6 +67,12 @@ public final class PublisherOutcome {
     /** An outcome whose artifact may be as large as its unit's cap (harness reviews, step 4). */
     static PublisherOutcome withArtifactCap(int maxBytes) {
         return new PublisherOutcome(maxBytes);
+    }
+
+    /** The outcome of the unit {@code wrapper} names: a review's answer may be as large as the review cap, others 32 KiB. */
+    static PublisherOutcome forUnit(RunCommand wrapper) {
+        return ReviewWrappers.reviewOf(wrapper) != null
+                ? withArtifactCap(RunReviewArtifact.MAX_TEXT_BYTES) : new PublisherOutcome();
     }
 
     private final PublisherPaths paths = new PublisherPaths();

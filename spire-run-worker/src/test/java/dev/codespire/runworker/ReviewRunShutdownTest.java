@@ -51,7 +51,7 @@ class ReviewRunShutdownTest {
         bean.results = reporter;
         bean.leases = leases;
         bean.claims = claims;
-        bean.ownReportWait = Duration.ZERO;
+        bean.budget = Duration.ZERO;
         return bean;
     }
 

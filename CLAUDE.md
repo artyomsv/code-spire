@@ -203,7 +203,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   new path with no duplicate; `chatgpt.com` only. Open: an unreachable prior head, a replayed finish fault, a stale
   round's late message, an API key or a refused seat on a re-review, an over-cap answer are proven
   against fakes only; dead-lettered harness messages keep the context in `dlq_entry.payload` in plain text, a
-  redelivery funds twice, and a stuck `reviewing` review has no dashboard Re-run (docs/UNVERIFIED.md, the step 5 and
+  redelivery funds twice, and a stuck `reviewing` review is left with Stop, then Re-run (docs/UNVERIFIED.md, the step 5 and
   step 6 entries). Step 7 answers a reply on a harness repository with one `FOLLOWUP` run per turn, after every
   conversation policy check: the worker prepares `/inputs/thread.md` and claims `followup:<commentId>`
   (`PrepareHarnessReply` → `HarnessReplyPrepared`), the run is charged once under the API reply's own identity, and

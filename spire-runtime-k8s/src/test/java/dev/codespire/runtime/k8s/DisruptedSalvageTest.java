@@ -22,6 +22,9 @@ class DisruptedSalvageTest {
 
     private static final String EVICTED = "Evicted";
 
+    /** The exit of a container killed with no grace (SIGKILL). */
+    private static final int KILLED = 137;
+
     KubernetesClient client;
 
     private MockUnits units;
@@ -72,6 +75,60 @@ class DisruptedSalvageTest {
         String runId = "TEST-run-evicted-done";
         units.seedUnit(runId);
         units.markUnitEnded(runId, new MockUnits.Ended("Failed", EVICTED, 0, 0));
+
+        assertEquals(Finalization.salvaged(0, "agent exited 0"), salvage(runId));
+    }
+
+    /** The publisher looks for DONE once a second; killed in that second, it printed nothing (artyomsv/code-spire#555). */
+    @Test
+    void aPublisherKilledAfterTheAgentEndedInADisruptedPodIsVanished() {
+        String runId = "TEST-run-evicted-publisher-killed";
+        units.seedUnit(runId);
+        units.markUnitEnded(runId, new MockUnits.Ended("Failed", EVICTED, KILLED, 0));
+
+        assertLost(salvage(runId), EVICTED);
+    }
+
+    /** The entrypoint writes DONE on every exit, so a failed agent's answer is printed too; its own exit decides. */
+    @Test
+    void anAgentThatFailedOnItsOwnInADisruptedPodKeepsItsExit() {
+        String runId = "TEST-run-evicted-agent-failed";
+        units.seedUnit(runId);
+        units.markUnitEnded(runId, new MockUnits.Ended("Failed", EVICTED, KILLED, 1));
+
+        Finalization finalization = salvage(runId);
+
+        assertEquals(Finalization.Outcome.SALVAGED, finalization.outcome(), finalization.detail());
+        assertEquals(1, finalization.exitCode());
+    }
+
+    /** A drain stops the proxy pod, and the agent's model calls fail: the operator must see the eviction too. */
+    @Test
+    void anAgentThatFailedOnItsOwnInADisruptedPodNamesTheDisruption() {
+        String runId = "TEST-run-evicted-agent-failed-named";
+        units.seedUnit(runId);
+        units.markUnitEnded(runId, new MockUnits.Ended("Failed", EVICTED, KILLED, 1));
+
+        Finalization finalization = salvage(runId);
+
+        assertEquals(1, finalization.exitCode());
+        assertTrue(finalization.detail().contains(UnitOutcome.TAKEN_AWAY + EVICTED + ")"), finalization.detail());
+    }
+
+    @Test
+    void anAgentStoppedWithTermInADisruptedPodIsVanished() {
+        String runId = "TEST-run-evicted-agent-termed";
+        units.seedUnit(runId);
+        units.markUnitEnded(runId, new MockUnits.Ended("Failed", EVICTED, KILLED, UnitOutcome.KILLED_BY_SIGTERM));
+
+        assertLost(salvage(runId), EVICTED);
+    }
+
+    @Test
+    void aPublisherKilledAfterTheAgentEndedWithNoDisruptionKeepsTheResult() {
+        String runId = "TEST-run-publisher-killed";
+        units.seedUnit(runId);
+        units.markUnitEnded(runId, new MockUnits.Ended("Failed", null, KILLED, 0));
 
         assertEquals(Finalization.salvaged(0, "agent exited 0"), salvage(runId));
     }
