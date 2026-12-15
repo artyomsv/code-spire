@@ -196,8 +196,12 @@ class WorkspaceCloneShallowTest {
         }
     }
 
+    /**
+     * A fork keeps the whole clone: its pull ref is fetched with JGit object checking, which also requires a complete
+     * history, and a shallow fetch fails it ("peer did not supply a complete object graph").
+     */
     @Test
-    void aForkHeadOnThePullRefIsFetchedShallowToo() throws Exception {
+    void aForkClonesTheWholeHistoryWithItsObjectCheck() throws Exception {
         List<ObjectId> main = chain("X", 20, null);
         ObjectId fork = commit("FORK", main.get(17));
         ref("refs/heads/main", main.get(19));
@@ -210,7 +214,7 @@ class WorkspaceCloneShallowTest {
 
         assertEquals(main.get(17), mergeBaseIn(ws));
         assertTrue(Files.exists(ws.resolve("FORK.md")));
-        assertFalse(holds(ws, main.get(0)));
+        assertTrue(holds(ws, main.get(0)), "the whole history");
     }
 
     @Test

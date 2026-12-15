@@ -406,7 +406,8 @@ the head and the target branch, deepened x4 until the merge base and every commi
 and past 1600 every branch whole (`WorkspaceClone`). A full clone of a large repository took 56 to 59 s of a 75 s
 start (homelab, 2026-12-15). History below the merge base is absent, so an agent's own `git log` or `git blame`
 stops there; a prior head that is not above the merge base reads as missing and the prompt falls back to the whole
-pull request. Builds and land fixes always clone everything. Since step 5 the
+pull request. Builds, land fixes and forks always clone everything (a fork's pull ref is fetched with JGit's object check, which a
+shallow fetch fails). Since step 5 the
 execution's `protectedBranch` is the pull request's target branch, and init receives it as `SPIRE_FETCH_BRANCH`, as a
 land fix's init does: it keeps that branch as `refs/spire-base/<target>`, so the agent, which has no remote, can diff
 the change against it and read the repository's rules from it rather than from the change. The agent and the publisher

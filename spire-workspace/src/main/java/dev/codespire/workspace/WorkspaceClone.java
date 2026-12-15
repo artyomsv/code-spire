@@ -51,7 +51,8 @@ import java.util.regex.Pattern;
  * target branch, that many commits deep, and deepens until the merge base of the two and every commit above it on
  * either side are whole, so the agent's {@code git merge-base} and {@code git diff} read what a full clone would give
  * them. Past {@value #MAX_SHALLOW_DEPTH} it fetches the whole history of every branch. A build names no depth: it
- * pushes, and a land fix merges, from a clone that must hold the history.
+ * pushes, and a land fix merges, from a clone that must hold the history. A fork clones whole ({@link
+ * CloneRequest#shallow()}).
  */
 public final class WorkspaceClone {
 
@@ -118,7 +119,7 @@ public final class WorkspaceClone {
         /**
          * @param shallowDepth how many commits deep the first fetch reaches (a review run); 0 clones the whole history
          *                     of every branch, and so does a request that keeps no base branch, having no merge base
-         *                     to make whole
+         *                     to make whole, or that fetches a fork's pull ref ({@link #shallow()})
          */
         public CloneRequest {
             if (shallowDepth < 0) throw new IllegalArgumentException("shallowDepth is negative: " + shallowDepth);
@@ -138,8 +139,13 @@ public final class WorkspaceClone {
                     baseBranch, fetchRef, depth);
         }
 
+        /**
+         * A fork's head comes from its pull ref, fetched with JGit's object check, and that check also walks the
+         * history for completeness, which a shallow fetch cannot give ("peer did not supply a complete object graph").
+         * The check guards a stranger's objects, so a fork keeps the whole clone and the check.
+         */
         boolean shallow() {
-            return shallowDepth > 0 && baseBranch != null;
+            return shallowDepth > 0 && baseBranch != null && fetchRef == null;
         }
     }
 
@@ -147,14 +153,19 @@ public final class WorkspaceClone {
      * A fork's head is on no branch of the base repository, so it is read from the pull request's own ref. The forge
      * may lag behind the webhook, so a head that is not there yet is refetched, 2 s apart, up to 3 tries in all.
      */
-    private static void fetchPullRef(Git git, CloneRequest request, LongConsumer sleeper, int depth)
+    private static void fetchPullRef(Git git, CloneRequest request, LongConsumer sleeper)
             throws GitAPIException, IOException {
+        GitCredential credential = request.credential();
         String lastError = null;
         for (int attempt = 1; attempt <= FETCH_ATTEMPTS; attempt++) {
             try {
-                FetchCommand fetch = fetchOf(git, request, List.of(pullSpec(request))).setCheckFetchedObjects(true);
-                if (depth > 0) fetch.setDepth(depth);
-                fetch.call();
+                git.fetch().setRemote("origin")
+                        .setRefSpecs(new RefSpec("+" + request.fetchRef() + ":" + PULL_HEAD_REF))
+                        .setCheckFetchedObjects(true)
+                        .setTimeout(FETCH_TIMEOUT_SECONDS)
+                        .setCredentialsProvider(new UsernamePasswordCredentialsProvider(
+                                credential.username(), credential.secret()))
+                        .call();
                 lastError = null;
                 ObjectId resolved = git.getRepository().resolve(request.baseCommit());
                 if (resolved != null && git.getRepository().getObjectDatabase().has(resolved)) return;
@@ -222,7 +233,7 @@ public final class WorkspaceClone {
         }
         GitCredential credential = Objects.requireNonNull(request.credential(), "credential");
         if (request.shallow()) {
-            populateShallow(request, sleeper);
+            populateShallow(request);
             return;
         }
         try (Git git = Git.cloneRepository()
@@ -232,13 +243,13 @@ public final class WorkspaceClone {
                 .setCredentialsProvider(new UsernamePasswordCredentialsProvider(
                         credential.username(), credential.secret()))
                 .call()) {
-            if (fetchRef != null) fetchPullRef(git, request, sleeper, 0);
+            if (fetchRef != null) fetchPullRef(git, request, sleeper);
             checkoutAndConfigure(git, request);
         }
     }
 
     /** A review run's clone: an empty repository, the shallow fetches, then the same checkout as a full clone. */
-    private static void populateShallow(CloneRequest request, LongConsumer sleeper)
+    private static void populateShallow(CloneRequest request)
             throws GitAPIException, IOException {
         try (Git git = Git.init().setDirectory(request.workspace().toFile()).call()) {
             try {
@@ -246,7 +257,7 @@ public final class WorkspaceClone {
             } catch (URISyntaxException bad) {
                 throw new IllegalArgumentException("the remote URI does not parse: " + bad.getMessage(), bad);
             }
-            fetchShallow(git, request, sleeper);
+            fetchShallow(git, request);
             checkoutAndConfigure(git, request);
         }
     }
@@ -257,54 +268,42 @@ public final class WorkspaceClone {
      * was deleted) refuses the first fetch; then every branch is fetched whole, as a full clone would have, and the
      * base commit may still be on the target.
      */
-    private static void fetchShallow(Git git, CloneRequest request, LongConsumer sleeper)
-            throws GitAPIException, IOException {
+    private static void fetchShallow(Git git, CloneRequest request) throws GitAPIException, IOException {
         List<RefSpec> branches = shallowBranches(request);
         int depth = request.shallowDepth();
         try {
             fetchOf(git, request, branches).setDepth(depth).call();
         } catch (TransportException refused) {
-            fetchEverything(git, request, sleeper);
+            fetchEverything(git, request);
             return;
         }
-        if (request.fetchRef() != null) fetchPullRef(git, request, sleeper, depth);
         while (!whole(git.getRepository(), request)) {
             if (depth >= MAX_SHALLOW_DEPTH) {
-                fetchEverything(git, request, sleeper);
+                fetchEverything(git, request);
                 return;
             }
             depth = Math.min(depth * DEEPEN_FACTOR, MAX_SHALLOW_DEPTH);
-            List<RefSpec> deeper = new ArrayList<>(branches);
-            if (request.fetchRef() != null) deeper.add(pullSpec(request));
-            fetchOf(git, request, deeper).setDepth(depth).call();
+            fetchOf(git, request, branches).setDepth(depth).call();
         }
     }
 
-    /** Every branch, and the pull ref of a fork, with the whole history: what a full clone holds. */
-    private static void fetchEverything(Git git, CloneRequest request, LongConsumer sleeper)
-            throws GitAPIException, IOException {
+    /** Every branch with the whole history: what a full clone holds. */
+    private static void fetchEverything(Git git, CloneRequest request) throws GitAPIException, IOException {
         boolean cut = !git.getRepository().getObjectDatabase().getShallowCommits().isEmpty();
         fetchOf(git, request, List.of(new RefSpec("+" + Constants.R_HEADS + "*:" + Constants.R_REMOTES + REMOTE + "/*")))
                 .setUnshallow(cut).call();
-        if (request.fetchRef() != null) fetchPullRef(git, request, sleeper, 0);
     }
 
-    /** The target branch, and the head's branch unless the head comes from a pull ref or is the target itself. */
+    /** The target branch, and the head's branch unless it is the target itself. */
     private static List<RefSpec> shallowBranches(CloneRequest request) {
         List<RefSpec> specs = new ArrayList<>();
         specs.add(branchSpec(request.baseBranch()));
-        if (request.fetchRef() == null && !request.branch().equals(request.baseBranch())) {
-            specs.add(branchSpec(request.branch()));
-        }
+        if (!request.branch().equals(request.baseBranch())) specs.add(branchSpec(request.branch()));
         return specs;
     }
 
     private static RefSpec branchSpec(String branch) {
         return new RefSpec("+" + Constants.R_HEADS + branch + ":" + Constants.R_REMOTES + REMOTE + "/" + branch);
-    }
-
-    private static RefSpec pullSpec(CloneRequest request) {
-        return new RefSpec("+" + request.fetchRef() + ":" + PULL_HEAD_REF);
     }
 
     private static FetchCommand fetchOf(Git git, CloneRequest request, List<RefSpec> specs) {
