@@ -91,8 +91,8 @@ class GitHubPullRequestLanderTest {
         return mapper.createArrayNode();
     }
 
-    private void addRun(ArrayNode rows, long id, String name, String conclusion) {
-        ObjectNode run = rows.addObject().put("id", id).put("name", name).put("status", "completed")
+    private void addRun(ArrayNode rows, long id, String conclusion) {
+        ObjectNode run = rows.addObject().put("id", id).put("name", "TEST-" + id).put("status", "completed")
                 .put("conclusion", conclusion);
         run.putObject("output").put("title", "TEST-title").put("summary", "TEST-summary");
     }
@@ -138,8 +138,8 @@ class GitHubPullRequestLanderTest {
         pull(openPull());
         statuses("[]");
         ArrayNode page = rows();
-        addRun(page, 900501, "TEST-pass", "success");
-        addRun(page, 900502, "TEST-fail", "failure");
+        addRun(page, 900501, "success");
+        addRun(page, 900502, "failure");
         runs(1, page);
         ArrayNode annotations = rows();
         for (int index = 0; index < 7; index++) {
@@ -151,7 +151,7 @@ class GitHubPullRequestLanderTest {
         LandState state = lander.read(repo, 42);
         assertEquals(Checks.FAILED, state.checks().state());
         FailedCheck failed = state.checks().failed().getFirst();
-        assertEquals("TEST-fail", failed.name());
+        assertEquals("TEST-900502", failed.name());
         assertEquals(5, failed.annotations().size());
         assertTrue(failed.annotations().getFirst().contains("TEST-message 0"));
         api.verify(1, getRequestedFor(urlPathMatching(REPO + "/check-runs/900502/annotations.*")));
@@ -163,10 +163,10 @@ class GitHubPullRequestLanderTest {
         pull(openPull());
         statuses("[]");
         ArrayNode first = rows();
-        for (int index = 0; index < 100; index++) addRun(first, 900600 + index, "TEST-ok-" + index, "success");
+        for (int index = 0; index < 100; index++) addRun(first, 900600 + index, "success");
         runs(1, first);
         ArrayNode second = rows();
-        addRun(second, 900800, "TEST-late", "failure");
+        addRun(second, 900800, "failure");
         runs(2, second);
         api.stubFor(get(urlPathMatching(REPO + "/check-runs/900800/annotations.*")).willReturn(okJson("[]")));
         LandState state = lander.read(repo, 42);
@@ -181,7 +181,7 @@ class GitHubPullRequestLanderTest {
         pull(openPull());
         statuses("[]");
         ArrayNode full = rows();
-        for (int index = 0; index < 100; index++) addRun(full, 900600 + index, "TEST-ok-" + index, "success");
+        for (int index = 0; index < 100; index++) addRun(full, 900600 + index, "success");
         api.stubFor(get(urlPathMatching(REPO + "/commits/" + head + "/check-runs"))
                 .willReturn(okJson("{\"total_count\":2000,\"check_runs\":" + full + "}")));
         LandState state = lander.read(repo, 42);
