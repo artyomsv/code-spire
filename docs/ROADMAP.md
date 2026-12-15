@@ -5,6 +5,83 @@ sizing, not commitments.
 
 ---
 
+## What comes next (updated 2026-12-15)
+
+The one list of open work, in order. Every item names its issue; an item with no issue says "no issue yet". The
+sections further down are the history of how each phase was built.
+
+**Where we are.** The reviewer (P0 to P4) and the software factory M0 to M4 are delivered. Harness reviews (Codex on a
+seat or a key, Claude Code on a key) are on master and live. M5 slices 1 to 4 are merged and live-proven; slice 5 is
+merged and not live-proven. Factory M6 has not started.
+
+### 1. Finish M5: harness reviews on Kubernetes (artyomsv/code-spire#116)
+
+Exit criterion ([factory roadmap](factory/ROADMAP.md#m5--the-review-lane-on-kubernetes)): the whole harness review lane
+runs live on `spired.dev`.
+
+| Step | What | State |
+|---|---|---|
+| 1.1 | A release that holds slices 3 and 4 (artyomsv/code-spire#546, artyomsv/code-spire#549, artyomsv/code-spire#550), deployed on `spired.dev` | waits for the next release |
+| 1.2 | Slice 5 live: sign a Codex seat in from the dashboard on `spired.dev`; the pod log holds no token; then one review on that seat at cost 0 (M5-AC-21, AC-22) | merged with artyomsv/code-spire#467 and artyomsv/code-spire#468, never run live; the operator signs in |
+| 1.3 | The exit test on `spired.dev`: a first review, a re-review, a reply and a fork, on a Codex seat and on Claude Code with a key. Codex on a key cannot run: OpenAI bars the operator's organization from Codex on an API key | so far on a local kind cluster only |
+| 1.4 | A review on DOKS (the portability rule; not part of the exit criterion) | only the startup self-check has run there |
+
+Checks to make once 1.1 is deployed, no issue yet: press Re-run on stukans/monorepo#1997 (305 files) and check the paged
+diff is not marked as cut (artyomsv/code-spire#548); check the reviewer token on `spired.dev` may read Actions
+(artyomsv/code-spire#537).
+
+### 2. Correctness fixes in the review path
+
+| Item | Issue |
+|---|---|
+| Separate review agents: a slow worker's paid answer is lost after its lease is settled; a failed read makes a live run look stale; a failed store of a paid answer is paid twice | artyomsv/code-spire#503 |
+| Review posting: no clip to the forge's body limit; the idempotency cache stores findings unencrypted; dropped findings skip learned preferences; two size-rule refactors | artyomsv/code-spire#529 |
+| Run worker lifecycle leftovers from M5 slice 3: no margin in the 60 s stop grace with the broker away (and no `stop_grace_period` in Compose); a publisher evicted after the agent ended reads `ARTIFACT_MISSING`; the image wait keeps its first-seen time over a healed pull; a worker with a stale heartbeat loses a working review to its sibling | no issue yet |
+| A review stuck in `reviewing` has no Re-run on the dashboard (`techdebt/spire-ui/3-2-…`) | no issue yet |
+| One forge read for each finished check run in the "after checks" wait; a 1 s limit that failed once in CI (`FixPermissionServiceTest`) | no issue yet |
+| A Claude Code reply that says its answer and writes no file is lost; the reply prompt now says only the file is posted; measure it over ten replies | no issue yet |
+
+### 3. Small fixes
+
+| Item | Issue |
+|---|---|
+| The dashboard reloads several times around a sign-in; waits for the console's `[spire auth] recent events` lines from the next time it happens | artyomsv/code-spire#392 |
+| Register repository takes an `http://` forge origin and then lists no accounts | no issue yet |
+| `GitHubLanderSupersededRunsTest.addRun` has 4 parameters (the rule is 3) | no issue yet |
+
+### 4. Factory M6: product modules and telemetry (artyomsv/code-spire#117)
+
+Sell the product in parts and account for each part: `Entitlements` checked at one point beside `SpendGate`, with
+`entitlement_missing` shown in the UI; per-capability metering; factory telemetry (cost per merged pull request,
+autonomy rate, issue-to-merge time, where runs die). Exit: a month of operation answers what each capability cost, from
+stored data and without apportionment. Not started.
+
+### 5. Measurements that need time or money
+
+| Item | Issue |
+|---|---|
+| Symbol index (rung 2): does recall grow with traffic, and do cited callers make a review better | artyomsv/code-spire#89 |
+| Round-aware re-review slices 1 to 4: acceptance records after two weeks or 20 second-round pull requests live; tools in `spire-review-eval/scripts/rounds/` | no issue yet |
+
+### 6. Waits for a reason (built when the reason comes)
+
+| Item | Waits for |
+|---|---|
+| Factory builds on Kubernetes (`PublicationRuntime` on a cluster) | a user who needs builds on a cluster |
+| A second build harness (opencode, pi) | a user who asks for it |
+| Land and published items on GitLab and Bitbucket | a user on those forges |
+| D12, an object-store BlobStore | context or a diff that outgrows a Postgres column |
+| A per-repository admission rate limit | a fleet that needs per-repository limits |
+| Claude on a subscription | never: Anthropic's terms; Claude runs on API keys only |
+
+### Tech debt
+
+60 entries in `techdebt/`, two of them High, both in the Docker run arm (a run unit has no network; the shared workspace
+volume has no disk bound). Count them with `ls techdebt/*/2-*.md techdebt/*/3-*.md techdebt/*/4-*.md`. What no test
+establishes is in [UNVERIFIED.md](UNVERIFIED.md).
+
+---
+
 ## The software factory — M0 to M3.5, M4 verify and land, and GitHub reviews delivered (updated 2026-10-26)
 
 The next phase extends Code Spire from a reviewer into an automated software factory: a tracker work
@@ -36,7 +113,8 @@ specification, plan and steps, is accepted** (2026-10-27, PR #287, ADR-049,
 specification and the plan with short read-only harness runs, post them to the ticket, and build the approved
 plan step by step on one chain of held checkpoints, delivered as one pull request. Its live proof on `spire-test`
 met M4's exit criterion: #75 went from no acceptance criteria to three verified steps and one pull request, with
-step 1's recorded decision in step 3's prompt. **M4 is delivered**; M5 is next.
+step 1's recorded decision in step 3's prompt. **M4 is delivered.** M5 (harness reviews on Kubernetes) has slices 1 to 4
+merged; what is left is in "What comes next" above.
 **M0–M2 is a shippable product on its own** — *the reviewer now fixes what it finds* — needing no
 tracker, no plan engine and no gates.
 
