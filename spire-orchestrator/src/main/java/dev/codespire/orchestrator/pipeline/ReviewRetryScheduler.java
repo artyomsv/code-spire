@@ -92,27 +92,39 @@ public class ReviewRetryScheduler {
             String head = commit.orElseThrow(() -> new IllegalStateException("No current commit on " + reviewId));
             String packed = credential.orElseThrow(
                     () -> new IllegalStateException("No provider credential for " + reviewId));
-            Optional<ActionCommand.PostComments> held = projection.runTokenOf(reviewId)
-                    .flatMap(token -> posts.heldFor(reviewId, head, token));
-            if (held.isPresent() && !reviewingOn(reviewId, head)) {
-                // A close, a merge or a stop ended the run: its post must never reach the forge. A FetchDiff retry
-                // was dropped by the saga's current-run guard; a held post goes to the worker, so it is checked here.
-                LOG.infof("Dropping due retry for %s: the review no longer runs on %s, so its post is not sent",
-                        reviewId, head);
-                posts.done(reviewId);
-                return;
-            }
-            // A run that reached its post sends that post again; any other starts from the diff.
-            ActionCommand retry = held.<ActionCommand>map(post -> post.withScmCredential(packed))
-                    .orElseGet(() -> new ActionCommand.FetchDiff(reviewId, parsed.repo(), parsed.prId(), head, packed,
-                            targets.isUntrustedReview(reviewId)));
-            LOG.infof("Dispatching due retry for %s at commit %s as %s", reviewId, head,
-                    retry.getClass().getSimpleName());
-            commands.emit(retry);
+            retryFor(new Due(reviewId, parsed, head, packed)).ifPresent(retry -> {
+                LOG.infof("Dispatching due retry for %s at commit %s as %s", reviewId, head,
+                        retry.getClass().getSimpleName());
+                commands.emit(retry);
+            });
         } catch (RuntimeException e) {
             LOG.warnf(e, "Could not dispatch the due retry for %s — re-scheduling for the next sweep", reviewId);
             projection.rescheduleRetry(reviewId, Instant.now().plusSeconds(5));
         }
+    }
+
+    /** A claimed retry: the review, its current head and the credential packed for it now. */
+    private record Due(String reviewId, ReviewIds.Parsed parsed, String head, String packed) {
+    }
+
+    /**
+     * What a due retry sends: a run that reached its post sends that post again, any other starts from the diff. Empty
+     * when the held post's run has ended (a close, a merge or a stop): its post must never reach the forge, so it is
+     * deleted. A FetchDiff retry was dropped by the saga's current-run guard; a held post goes to the worker, so it is
+     * checked here.
+     */
+    private Optional<ActionCommand> retryFor(Due due) {
+        Optional<ActionCommand.PostComments> held = projection.runTokenOf(due.reviewId())
+                .flatMap(token -> posts.heldFor(due.reviewId(), due.head(), token));
+        if (held.isPresent() && !reviewingOn(due.reviewId(), due.head())) {
+            LOG.infof("Dropping due retry for %s: the review no longer runs on %s, so its post is not sent",
+                    due.reviewId(), due.head());
+            posts.done(due.reviewId());
+            return Optional.empty();
+        }
+        return Optional.of(held.<ActionCommand>map(post -> post.withScmCredential(due.packed()))
+                .orElseGet(() -> new ActionCommand.FetchDiff(due.reviewId(), due.parsed().repo(), due.parsed().prId(),
+                        due.head(), due.packed(), targets.isUntrustedReview(due.reviewId()))));
     }
 
     /** The saga's current-run guard: the review is in progress, on this very commit. */
