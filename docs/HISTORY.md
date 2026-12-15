@@ -3694,3 +3694,12 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   lost; the reply prompt now says that only the file is posted. Trap: Cilium never matches a pod of the same cluster by
   `ipBlock`; name pods by label, also in a test. Upgrading: no migration; roll the run worker and the orchestrator in any
   order.
+- **Analytics, My activity and the operator SCM sign-in removed (2026-12-14, branch `fix/remove-analytics`).** The
+  dashboard made the first two pages redundant. My activity was also the only reader of the link between an operator and
+  their SCM account, so the link went too: the People tab, the sign-in applications, `/api/analytics`,
+  `/api/operator-identities`, `/api/operator-connect`, `/api/scm-oauth-apps` and the `OperatorOAuth` port (ADR-028
+  withdrawn, ADR-027 amended). The finding projection and learned memory are unchanged. Not on any page now: the
+  median rounds to fix and the by-category table. Old addresses redirect to the dashboard or to Accounts.
+  **Upgrading: V141 deletes the rows of `scm_oauth_app` (encrypted client secrets) and `oauth_connect_state`; there is no
+  way back without a backup.** Nothing could read or remove a secret after the upgrade. `operator_identity` keeps its
+  rows, unused. Remove an OAuth application you registered on the platform yourself.

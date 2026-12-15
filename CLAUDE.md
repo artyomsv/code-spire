@@ -61,7 +61,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
 - **The reviewer (P0–P4) is delivered.** Gateway, orchestrator and review worker communicate over
   Kafka, with the React dashboard. Bitbucket Cloud, GitHub and GitLab have measured live reviewer
   parity. Jira, Confluence, GitHub/GitLab Issues, repository rules and rung-2 code knowledge supply
-  context. Repository prompts, /finding, learned memory, analytics and operator SCM sign-in remain.
+  context. Repository prompts, /finding and learned memory remain.
   An LLM provider is a connection (name, type, base URL, key) with no model; the review model is chosen
   where it is used: the default review model (app setting `llm.default-model`) beside the default
   provider, changed with it in one request, or a repository's provider and `review_llm_model` together
@@ -579,17 +579,17 @@ the LLM mock's request journal, and GitLab's own webhook-delivery history.
   would clear a failed read's error). A cached list is shown at once, but Edit, Delete and `?edit=` deep links wait for a read made on this visit
   (`isFetchedAfterMount && isSuccess`), so a save never sends back a stale field. `invalidateLive` returns the re-read,
   so an action can await it; inside a synchronous `act()` discard it (`act(() => { void invalidateLive(...); })`).
-  Settings batch B is done: General, LLM, Memory, People, sign-in applications, Dead-letter and Harness credentials read
+  Settings batch B is done: General, LLM, Memory, Dead-letter and Harness credentials read
   keys declared in `api.ts` (a `Promise.all` query function stays in the component, so tests' `vi.spyOn` on the `api`
-  exports still applies). LLM models share `preparationKeys.llmModels()`. A form filled from a row (General, the
-  sign-in application form) starts from a read made on this visit; the sign-in form mounts only while open. The Codex
+  exports still applies). LLM models share `preparationKeys.llmModels()`. A form filled from a row (General) starts from a
+  read made on this visit. The Codex
   subscription sign-in still asks every 2 s while a sign-in is open: it watches a vendor device flow with no push channel.
   The review and prompt screens are done too: the review page reads one entry per review (`reviewDetailKey`) and
   re-reads it when the live list changes that review's summary (never for the first summary seen for a review); the
   prompt editor opens from a read made on this visit and stays open after a failed re-read, and a save writes the
   prompt and its list row before re-reading the other scopes. `FindingConversation` keeps its own fetch: `render.tsx`
   draws it in static render tests that have no query provider. Tests render through `renderWithQuery`. Step 6 is
-  done (PR #362): Analytics, the sign-in options, the register dialog's repositories, the people policy editor (Save and
+  done (PR #362): the register dialog's repositories, the people policy editor (Save and
   Remove send its revision, so both wait for this visit's read) and the serving-account lookups (one entry per
   repository) read through `useQuery` too. Still one-shot on purpose: `useMe` (the session read the app acts on
   first), `useTicketTitles` (forge reads, three at a time, never stored), the dialog's URL resolution (an answer to

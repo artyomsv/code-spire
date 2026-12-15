@@ -22,7 +22,7 @@ import java.util.List;
  * through its subject (a review's {@code review_status} row, a factory run's {@code factory_run} row); a charge whose
  * subject row is missing still counts for the whole deployment, and only a repository scope leaves it out. Archived
  * reviews are not filtered out, for the reason {@code SpendWindow} gives: spent money is not un-spent by tidying a row
- * away. The finding reads ({@link DashboardFindingQueries}) skip archived reviews, as the analytics page does.
+ * away. The finding reads ({@link DashboardFindingQueries}) skip archived reviews.
  *
  * <p>A seat's charge is told apart by its payment, never by its price: {@code paid_by = 'SUBSCRIPTION'}, or a
  * credential that is a {@code SUBSCRIPTION} pool member (the rule {@code SpendWindow} uses). Its

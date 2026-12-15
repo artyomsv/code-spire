@@ -46,7 +46,7 @@ export default {
       ['`spire-runtime`', '`RunRuntime`: place a run unit, attach to it, salvage it, destroy it.', '`spire-runtime-docker`, `spire-runtime-k8s`.'],
     ] },
     { h: 'Adapters: one for each outside system', wide: true, head: ['Module', 'Talks to', 'Used by'], rows: [
-      ['`spire-scm-bitbucket`, `-github`, `-gitlab`', 'A forge: webhooks in, diff and threads, comments and reviews out, pull requests, permissions, OAuth.', 'gateway (webhooks only), orchestrator, review worker'],
+      ['`spire-scm-bitbucket`, `-github`, `-gitlab`', 'A forge: webhooks in, diff and threads, comments and reviews out, pull requests, permissions.', 'gateway (webhooks only), orchestrator, review worker'],
       ['`spire-context-jira`, `-confluence`, `-github`, `-gitlab`', 'Tickets and pages that a pull request links to.', 'orchestrator (previews), review worker'],
       ['`spire-context-code`', 'The repository itself: the code that the diff touches, through the import graph.', 'review worker only'],
       ['`spire-worksource-github`, `-gitlab`, `-jira`', 'A tracker, as a source of work items for the factory.', 'gateway (ticket webhooks), orchestrator'],

@@ -8,8 +8,8 @@ import { reviewPage } from './test/reviewPage';
 import { emptyDashboard, emptyUsage } from './test/routePayloads';
 
 /**
- * The start page moved: Reviews lived at `/` and Usage at `/usage` until the dashboard took `/`. Both old addresses
- * still land where they meant, and the address bar says where they landed. Kept apart from App.routes.test.tsx, whose
+ * The start page moved: Reviews lived at `/` and Usage at `/usage` until the dashboard took `/`. Both old addresses,
+ * and those of the removed Analytics and My activity pages, still land where they meant, and the address bar says where they landed. Kept apart from App.routes.test.tsx, whose
  * route table covers every screen; this file needs only the two screens a start-page address can open.
  */
 
@@ -42,6 +42,9 @@ describe('App — the start page\'s old addresses', () => {
   // The location is compared whole: `toHaveTextContent('/')` would match any path.
   it.each([
     ['/usage', '/', 'Dashboard'],
+    ['/analytics', '/', 'Dashboard'],
+    ['/analytics/me?connect=connected', '/', 'Dashboard'],
+    ['/analytics/TEST-WS/TEST-REPO', '/', 'Dashboard'],
     ['/?filter=failed&archived=1', '/reviews?filter=failed&archived=1', 'Reviews'],
     ['/?period=7d', '/?period=7d', 'Dashboard'],
   ])('sends %s to %s', async (from, to, title) => {

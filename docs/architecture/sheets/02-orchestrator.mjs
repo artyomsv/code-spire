@@ -42,7 +42,7 @@ export default {
     n('life', 'part', X[2], Y[0], PW, PH, 'Review lifecycle', ['the decider, then the', 'append-only event store']),
     n('work', 'part', X[0], Y[1], PW, PH, 'Work items', ['intake, prepare, gates,', 'verify, deliver, land']),
     n('runs', 'part', X[1], Y[1], PW, PH, 'Run dispatch', ['RunCommandEmitter,', 'RunResultSaga, seat renewal']),
-    n('read', 'part', X[2], Y[1], PW, PH, 'Read models', ['ReviewProjection,', 'FindingProjection, analytics']),
+    n('read', 'part', X[2], Y[1], PW, PH, 'Read models', ['ReviewProjection,', 'FindingProjection, dashboard']),
     n('set', 'part', X[0], Y[2], PW, PH, 'Settings and accounts', ['providers, repositories,', 'prompts, people'], { key: true }),
     n('cost', 'part', X[1], Y[2], PW, PH, 'Cost ledger and caps', ['SpendGate, LlmModelPricer,', 'money in millicents']),
     n('attn', 'part', X[2], Y[2], PW, PH, 'Attention, dead letters', ['AttentionBroadcaster,', 'DlqConsumer, replay']),
@@ -51,12 +51,12 @@ export default {
     n('sched', 'part', X[2], Y[3], PW, PH, 'Timers', ['about 30 jobs,', 'from every 2 s to every 24 h']),
 
     n('ui', 'service', 48, 632, 226, 56, 'spire-ui', ['the dashboard']),
-    n('pg', 'store', X[1] + 190, 690, 200, 96, 'Postgres', ['schema orchestrator:', '140 migrations']),
+    n('pg', 'store', X[1] + 190, 690, 200, 96, 'Postgres', ['schema orchestrator:', '141 migrations']),
     n('forge', 'ext', 1166, 600, 226, 84, 'Forges and trackers', ['pull requests, checks, merge,', 'labels, comments, permissions']),
     n('other', 'ext', 1166, 720, 226, 84, 'Vendors, catalog, identity', ['key checks, seat renewal,', 'model catalog, OIDC']),
 
     lib(0, 'spire-contract', 'decider, events, ports'),
-    lib(1, 'spire-scm-*', 'forge clients, OAuth'),
+    lib(1, 'spire-scm-*', 'forge clients'),
     lib(2, 'spire-worksource-*', 'tracker reads and writes'),
     lib(3, 'spire-context-*', 'context previews'),
     lib(4, 'spire-encryption', 'Tink, at rest'),
@@ -99,7 +99,7 @@ export default {
       ['Automatic restart', '`review/restart`', 'A review that failed for a cause that can go away is put in `review_restart` (V139). `ReviewRestartSweep` claims it when it is due, and `FailedReviewRestart` sends `RestartReview`. The next round starts on the same commit. Settings → General sets the switch, the interval, the window and the maximum.'],
       ['Review agents', '`review/agents`, `pipeline`', 'Reads the review depth of a repository. `AgentReviewEmitter` sends one `GenerateAgentReview` for each separate agent on `cs.agent-reviews`, then `MergeFindings`. `ResultSaga` sends `VerifyFindings` before a post.'],
       ['Run dispatch', '`factory` (71 files)', '`RunCommandEmitter` sends run commands. `RunResultSaga` reads results. It also keeps harness credentials, seats, and the model catalogue of each agent image.'],
-      ['Read models', '`readmodel`, `view`, `analytics`, `memory`', 'Projections built from `cs.events`. The dashboard reads these tables.'],
+      ['Read models', '`readmodel`, `view`, `dashboard`, `memory`', 'Projections built from `cs.events`. The dashboard reads these tables.'],
       ['Settings and accounts', '`provider`, `repository`, `settings`, `prompt`, `context`, `operator`', 'Forge accounts, repositories and their roles, prompts, context providers. Credentials are encrypted with Tink.'],
       ['Cost ledger and caps', '`llm`, `caps`, `usage`', 'Prices each model call, records one charge per call slot, and refuses a review when a cap is reached. `/usage` shows caps, spending and the usage of each seat.'],
       ['Model catalog', '`llm/catalog`', 'Reads the public catalog file (`SPIRE_LLM_CATALOG_URL`) every 6 hours by default, keeps it in `llm_catalog_state`. The URL `none` uses the copy built into the image instead. Manual models in Settings override it by name.'],
@@ -107,7 +107,7 @@ export default {
       ['Dashboard API', '`web`, `ws`, and each package above', 'REST under `/api`. WebSockets: reviews, runs, run transcript, work items, attention, timeline.'],
     ] },
     { h: 'Data it owns', p: [
-      'Postgres schema `orchestrator`, migrations V1 to V140. The main groups are the event store, review read models, settings and registries, the charge ledger, factory runs and harness credentials, work items, and dead letters.',
+      'Postgres schema `orchestrator`, migrations V1 to V141. The main groups are the event store, review read models, settings and registries, the charge ledger, factory runs and harness credentials, work items, and dead letters.',
       'Sensitive fields (findings, context, credentials, work outbox) are encrypted with Tink before they are stored.',
     ] },
     { h: 'Calls to outside systems', items: [

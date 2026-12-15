@@ -92,7 +92,7 @@ public class AuthResource {
     }
 
     /**
-     * Records the caller in the operator directory, so an admin can pick them by name.
+     * Records the caller in the operator directory, so a screen can show their name.
      *
      * <p>On the session probe because every dashboard load asks it, which is exactly "who has been
      * here". The live socket's close handler ({@code useLiveSocket}) asks it too, before every

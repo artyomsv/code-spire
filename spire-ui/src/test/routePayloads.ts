@@ -8,23 +8,6 @@ export const emptyUsage = {
   seats: [],
 };
 
-/** Nothing measured yet: zeroes for counts, null for every rate — the state a new deployment is in. */
-export const emptyLens = {
-  linked: true,
-  identities: [],
-  totals: {
-    findings: 0,
-    judged: 0,
-    dismissed: 0,
-    resolved: 0,
-    dismissalRate: null,
-    medianRoundsToResolve: null,
-    reviews: 0,
-    suppressed: 0,
-  },
-  breakdown: [],
-};
-
 export const emptyMemory = { preferences: [], thresholds: { minEvidence: 10, minDismissedPercent: 70 } };
 
 /** No catalog loaded yet: the state of a new database with remote loading off. */

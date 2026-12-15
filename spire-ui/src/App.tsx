@@ -1,7 +1,7 @@
 import WorkPolicies from './components/work-items/WorkPolicies';
 import { useEffect, useState, type ReactElement } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
-import { BarChart3, Bot, Brain, ClipboardCheck, FileText, GitPullRequest, LayoutDashboard, KeyRound, ListTodo, SlidersHorizontal, UserRound, UsersRound } from 'lucide-react';
+import { Bot, Brain, ClipboardCheck, FileText, GitPullRequest, LayoutDashboard, KeyRound, ListTodo, SlidersHorizontal, UsersRound } from 'lucide-react';
 import Tooltip from './components/Tooltip';
 import AttentionBell from './components/AttentionBell';
 import SessionMenu from './components/SessionMenu';
@@ -26,8 +26,6 @@ import RunDetail from './components/RunDetail';
 import WorkItems from './components/work-items/WorkItems';
 import WorkItemDetail from './components/work-items/WorkItemDetail';
 import HomeRoute from './components/dashboard/HomeRoute';
-import { AnalyticsOverview, AnalyticsRepo, MyAnalytics } from './components/Analytics';
-import { SettingsOperators } from './components/SettingsOperators';
 import { SettingsMemory } from './components/SettingsMemory';
 import { useReviewChanges } from './useReviewChanges';
 import { useMe } from './hooks/useMe';
@@ -57,10 +55,6 @@ export default function App() {
   const onDlq = location.pathname.startsWith('/settings/dlq');
   const onPrompts = location.pathname.startsWith('/settings/prompts');
   const onMemory = location.pathname.startsWith('/settings/memory');
-  // '/analytics/me' is its own screen, so the overview flag must exclude it -- otherwise both nav
-  // entries highlight at once and neither tells the operator where they are.
-  const onMyActivity = location.pathname === '/analytics/me';
-  const onAnalytics = location.pathname.startsWith('/analytics') && !onMyActivity;
   const onRuns = location.pathname.startsWith('/runs');
   // Approvals is the "needs you" view of the work items list, not a page of its own, so the rail
   // lights exactly one of the two entries for the same path.
@@ -69,7 +63,7 @@ export default function App() {
   const onWorkItems = location.pathname.startsWith('/work-items') && !onApprovals;
   // Reviews owns the list and every review detail page -- a POSITIVE test. It used to be styled as
   // "not settings", which was right while the rail had two sections and silently wrong the moment
-  // Analytics arrived: both entries lit up at once.
+  // a third entry arrived: both lit up at once.
   const onReviews = location.pathname.startsWith('/reviews') || location.pathname.startsWith('/r/');
   const onDashboard = location.pathname === '/';
   const title = titleFor(location.pathname);
@@ -173,7 +167,7 @@ export default function App() {
         <nav className="nav">
           <div className="label">Operate</div>
           {/* Highlighted by a POSITIVE test, not by "not settings". The negation was right while
-              the rail had two sections and silently wrong the moment Analytics was added: both
+              the rail had two sections and silently wrong the moment a third entry was added: both
               entries lit up at once, so the nav no longer told an operator where they were. */}
           <a className={onDashboard ? 'active' : ''} href="#/">
             <LayoutDashboard className="ic" size={16} />
@@ -186,12 +180,6 @@ export default function App() {
               <rect x="1.5" y="11.5" width="13" height="2.5" rx="1" stroke="currentColor" strokeWidth="1.4" />
             </svg>
             Reviews
-          </a>
-          {/* Analytics is viewer-readable: it reports on the reviews a viewer can already see,
-              and the per-author lens refuses anyone but its owner server-side. */}
-          <a className={onAnalytics ? 'active' : ''} href="#/analytics">
-            <BarChart3 className="ic" size={16} />
-            Analytics
           </a>
           <a className={onWorkItems ? 'active' : ''} href="#/work-items">
             <ListTodo className="ic" size={16} />
@@ -210,10 +198,6 @@ export default function App() {
           <a className={onRuns ? 'active' : ''} href="#/runs">
             <Bot className="ic" size={16} />
             Runs
-          </a>
-          <a className={onMyActivity ? 'active' : ''} href="#/analytics/me">
-            <UserRound className="ic" size={16} />
-            My activity
           </a>
           {/* Configuration is admin-only in full, reads included — the registries describe every
               repository, inference endpoint and context source this deployment reaches. A viewer
@@ -366,12 +350,9 @@ export default function App() {
           <Route path="/work-items" element={<WorkItems />} />
           <Route path="/work-items/:id" element={<WorkItemDetail />} />
           <Route path="/usage" element={<Navigate to="/" replace />} />
-          <Route path="/analytics" element={<AnalyticsOverview />} />
-          {/* Before the :workspace/:slug route, or "me" would be read as a workspace. */}
-          <Route path="/analytics/me" element={<MyAnalytics subject={me?.subject} />} />
-          <Route path="/analytics/:workspace/:slug" element={<AnalyticsRepo />} />
+          {/* Analytics and My activity were removed on 2026-12-14; old bookmarks land on the dashboard. */}
+          <Route path="/analytics/*" element={<Navigate to="/" replace />} />
           <Route path="/settings/accounts" element={configure(<SettingsProviders />)} />
-          <Route path="/settings/accounts/people" element={configure(<SettingsOperators />)} />
           <Route path="/settings/memory" element={configure(<SettingsMemory />)} />
           <Route path="/settings/general" element={configure(<SettingsGeneral />)} />
           <Route path="/settings/repositories" element={configure(<RepositoryRegistryPage />)} />
@@ -380,7 +361,8 @@ export default function App() {
               rows emitted by a service not yet upgraded; the query rides along because ?edit=<id> is
               what opens the named record. */}
           <Route path="/settings/providers" element={<RedirectKeepingQuery to="/settings/accounts" />} />
-          <Route path="/settings/operators" element={<RedirectKeepingQuery to="/settings/accounts/people" />} />
+          <Route path="/settings/accounts/people" element={<RedirectKeepingQuery to="/settings/accounts" />} />
+          <Route path="/settings/operators" element={<RedirectKeepingQuery to="/settings/accounts" />} />
           <Route path="/settings/webhooks" element={configure(<SettingsWebhookRepos />)} />
           <Route path="/settings/llm" element={configure(<SettingsLlmProviders />)} />
           <Route path="/settings/harness-credentials" element={configure(<SettingsHarnessCredentials />)} />

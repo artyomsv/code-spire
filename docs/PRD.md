@@ -67,7 +67,8 @@ Legend: **[v1]** target for first release; **[later]** a subsequent phase.
 - **FR-9 - Whole-repo context [later].** Retrieve semantically related code from across the repository
   (not just the diff) to inform reviews.
 - **FR-10 - Learned memory [later].** Adapt to a team's recurring preferences over time.
-- **FR-11 - Per-author analytics [later].** Aggregate review activity/quality per author and per repo.
+- **FR-11 - Per-author analytics [withdrawn 2026-12-14].** Shipped in P4 and removed; the dashboard shows authors and
+  repositories instead.
 - **FR-12 - Manual re-review [v1].** A maintainer can trigger a fresh review on demand (e.g. a
   `/review` comment), bypassing the already-reviewed idempotency.
 - **FR-13 - Cost/abuse controls [later].** Per-repo/workspace rate limits, a daily spend cap, and skips

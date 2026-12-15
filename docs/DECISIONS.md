@@ -2026,6 +2026,12 @@ admission that would schedule it.
 
 ## ADR-028 — An operator's SCM account is proved by signing in, never asserted or inferred
 
+> **Withdrawn 2026-12-14.** The link had one reader, the My activity page, and that page and Analytics were removed:
+> the dashboard answers the questions people ask. The sign-in, its OAuth applications, the People tab and the
+> `OperatorOAuth` port went with it. The tables stay, unused, and V141 deletes the OAuth client
+> secrets (docs/DATA-MODEL.md). If a later feature needs to know
+> which SCM account an operator owns, the reasoning below still holds: prove it, never infer it from a username.
+
 **Context.** ADR-027 shipped per-author analytics with `operator_identity` (V37) as an
 admin-managed map from an OIDC subject to an SCM author id, and recorded that it is *"never
 inferred"* because a coincidental username match would show one person another person's performance
@@ -2085,6 +2091,9 @@ fails at the platform with a message that names nothing in this product.
 ---
 
 ## ADR-027 — Findings are retained as a queryable projection, and a learned preference filters visibly
+
+> **Amended 2026-12-14.** The Analytics and My activity pages and `/api/analytics` were removed. The projection and
+> learned memory stay; the dashboard and the Memory screen read the projection now.
 
 **Context.** P4 was scheduled on the assumption that a corpus of accepted and rejected findings
 existed to learn from. Reading the schema against the documents found it did not, in two layers.
