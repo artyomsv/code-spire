@@ -7,14 +7,14 @@ sizing, not commitments.
 
 ## What comes next (updated 2026-12-15)
 
-The one list of open work, in order. Every item names its issue; an item with no issue says "no issue yet". The
+The one list of open work, in order. Every item names its issue. The
 sections further down are the history of how each phase was built.
 
 **Where we are.** The reviewer (P0 to P4) and the software factory M0 to M4 are delivered. Harness reviews (Codex on a
 seat or a key, Claude Code on a key) are on master and live. M5 slices 1 to 4 are merged and live-proven; slice 5 is
 merged and not live-proven. Factory M6 has not started.
 
-### 1. Finish M5: harness reviews on Kubernetes (artyomsv/code-spire#116)
+### 1. Finish M5: harness reviews on Kubernetes (artyomsv/code-spire#116, steps in artyomsv/code-spire#554)
 
 Exit criterion ([factory roadmap](factory/ROADMAP.md#m5--the-review-lane-on-kubernetes)): the whole harness review lane
 runs live on `spired.dev`.
@@ -26,9 +26,9 @@ runs live on `spired.dev`.
 | 1.3 | The exit test on `spired.dev`: a first review, a re-review, a reply and a fork, on a Codex seat and on Claude Code with a key. Codex on a key cannot run: OpenAI bars the operator's organization from Codex on an API key | so far on a local kind cluster only |
 | 1.4 | A review on DOKS (the portability rule; not part of the exit criterion) | only the startup self-check has run there |
 
-Checks to make once 1.1 is deployed, no issue yet: press Re-run on stukans/monorepo#1997 (305 files) and check the paged
+Checks to make once 1.1 is deployed: press Re-run on stukans/monorepo#1997 (305 files) and check the paged
 diff is not marked as cut (artyomsv/code-spire#548); check the reviewer token on `spired.dev` may read Actions
-(artyomsv/code-spire#537).
+(artyomsv/code-spire#537). Both are in artyomsv/code-spire#554.
 
 ### 2. Correctness fixes in the review path
 
@@ -36,18 +36,18 @@ diff is not marked as cut (artyomsv/code-spire#548); check the reviewer token on
 |---|---|
 | Separate review agents: a slow worker's paid answer is lost after its lease is settled; a failed read makes a live run look stale; a failed store of a paid answer is paid twice | artyomsv/code-spire#503 |
 | Review posting: no clip to the forge's body limit; the idempotency cache stores findings unencrypted; dropped findings skip learned preferences; two size-rule refactors | artyomsv/code-spire#529 |
-| Run worker lifecycle leftovers from M5 slice 3: no margin in the 60 s stop grace with the broker away (and no `stop_grace_period` in Compose); a publisher evicted after the agent ended reads `ARTIFACT_MISSING`; the image wait keeps its first-seen time over a healed pull; a worker with a stale heartbeat loses a working review to its sibling | no issue yet |
-| A review stuck in `reviewing` has no Re-run on the dashboard (`techdebt/spire-ui/3-2-…`) | no issue yet |
-| One forge read for each finished check run in the "after checks" wait; a 1 s limit that failed once in CI (`FixPermissionServiceTest`) | no issue yet |
-| A Claude Code reply that says its answer and writes no file is lost; the reply prompt now says only the file is posted; measure it over ten replies | no issue yet |
+| Run worker lifecycle leftovers from M5 slice 3: no margin in the 60 s stop grace with the broker away (and no `stop_grace_period` in Compose); a publisher evicted after the agent ended reads `ARTIFACT_MISSING`; the image wait keeps its first-seen time over a healed pull; a worker with a stale heartbeat loses a working review to its sibling | artyomsv/code-spire#555 |
+| A review stuck in `reviewing` has no Re-run on the dashboard (`techdebt/spire-ui/3-2-…`) | artyomsv/code-spire#555 |
+| One forge read for each finished check run in the "after checks" wait; a 1 s limit that failed once in CI (`FixPermissionServiceTest`) | artyomsv/code-spire#556 |
+| A Claude Code reply that says its answer and writes no file is lost; the reply prompt now says only the file is posted; measure it over ten replies | artyomsv/code-spire#555 |
 
 ### 3. Small fixes
 
 | Item | Issue |
 |---|---|
 | The dashboard reloads several times around a sign-in; waits for the console's `[spire auth] recent events` lines from the next time it happens | artyomsv/code-spire#392 |
-| Register repository takes an `http://` forge origin and then lists no accounts | no issue yet |
-| `GitHubLanderSupersededRunsTest.addRun` has 4 parameters (the rule is 3) | no issue yet |
+| Register repository takes an `http://` forge origin and then lists no accounts | artyomsv/code-spire#556 |
+| `GitHubLanderSupersededRunsTest.addRun` has 4 parameters (the rule is 3) | artyomsv/code-spire#556 |
 
 ### 4. Factory M6: product modules and telemetry (artyomsv/code-spire#117)
 
@@ -61,7 +61,7 @@ stored data and without apportionment. Not started.
 | Item | Issue |
 |---|---|
 | Symbol index (rung 2): does recall grow with traffic, and do cited callers make a review better | artyomsv/code-spire#89 |
-| Round-aware re-review slices 1 to 4: acceptance records after two weeks or 20 second-round pull requests live; tools in `spire-review-eval/scripts/rounds/` | no issue yet |
+| Round-aware re-review slices 1 to 4: acceptance records after two weeks or 20 second-round pull requests live; tools in `spire-review-eval/scripts/rounds/` | artyomsv/code-spire#557 |
 
 ### 6. Waits for a reason (built when the reason comes)
 
