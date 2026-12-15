@@ -509,14 +509,20 @@ docs/superpowers/specs/2026-11-28-m5-kubernetes-review-runtime-design.md. Decisi
    publisher's Kubernetes mode, the chart's run worker (off by default) with a namespaced Role. Codex on an API key,
    a same-repository pull request. Built on PR #461; CI-proven on kind; live-proven on 2026-11-29 on a local kind
    cluster with the run worker on the host (factory/M5-SLICE1-ACCEPTANCE.md), which replaced the planned homelab
-   scratch namespace by the operator's choice. The homelab, DOKS, `spired.dev` and the chart's deployment are
-   unproven.
+   scratch namespace by the operator's choice.
 2. **Hardening, then `spired.dev`.** The startup self-check with canary pods, the node canary, the model and egress
-   records, the ResourceQuota, the first deploy.
-3. **Lifecycle under load.** Supersede, the deadline, image failure, the watchdog after a restart, concurrency. Written on
-   PR artyomsv/code-spire#546 and tested in CI; not live-proven.
-4. **The whole lane.** `RECONCILE`, `FOLLOWUP`, fork pull requests, Claude Code, a second cluster.
-5. **A Kubernetes sign-in runtime,** so a Codex seat pays for a review.
+   records, the ResourceQuota, the first deploy. Merged with artyomsv/code-spire#462; live on the homelab and on
+   `spired.dev` (factory/M5-SLICE2-ACCEPTANCE.md).
+3. **Lifecycle under load.** Supersede, the deadline, image failure, the watchdog after a restart, concurrency. Merged
+   with artyomsv/code-spire#546; live-proven on a local kind cluster (factory/M5-SLICE3-ACCEPTANCE.md).
+4. **The whole lane.** `RECONCILE`, `FOLLOWUP`, fork pull requests, Claude Code, a second cluster. Merged with
+   artyomsv/code-spire#550; live-proven on a local kind cluster, Cilium in CI, and the self-check on DOKS
+   (factory/M5-SLICE4-ACCEPTANCE.md).
+5. **A Kubernetes sign-in runtime,** so a Codex seat pays for a review. Merged with artyomsv/code-spire#467 and
+   artyomsv/code-spire#468; not live-proven.
+
+**What is left** is the live proof on `spired.dev`: slice 5 and the exit criterion below. The list is in
+[the main roadmap](../ROADMAP.md#what-comes-next-updated-2026-12-15).
 
 **Exit criterion.** The harness review lane is live on `spired.dev`: `REVIEW`, `RECONCILE`, `FOLLOWUP` and fork pull
 requests; Codex on a key and on a seat; Claude Code on a key. No harness name in the Kubernetes arm, the chart or a
