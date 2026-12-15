@@ -3764,3 +3764,12 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   `SPIRE_RUN_SHUTDOWN_BUDGET` or `SPIRE_RUN_LEASE_HEARTBEAT` (above 60 s) so the sum reaches it, must lower `SPIRE_RUN_HEARTBEAT_LIVENESS_LIMIT` or the worker does
   not start. A Helm install takes `off` from the chart; a Compose install exits by default.** Proven against fakes only
   (docs/UNVERIFIED.md, "slice 3: lifecycle").
+- **A failed post is retried by posting again (2026-12-15, branch `fix/stuck-review`, V142).** On spired.dev
+  stukans/monorepo PR 2036 sat in "Reviewing" and raised `REVIEW_STUCK`. Its harness re-review answered, the post to
+  GitHub failed with a retryable error, and the retry started again from the diff. A harness round's run id is fixed by
+  its commit, round and kind, so the new launch found the finished run, took it as already queued, and waited for an
+  answer that had already come. The saga now holds each `PostComments` it sends (`review_post_pending`, encrypted,
+  no credential) until `CommentsPosted` or a terminal failure; a due retry of a run that reached its post sends that
+  post again with a fresh credential. The API path's post failures take the same path and no longer re-run the review.
+  Upgrading: V142 adds one table; roll the orchestrator alone. A retry already scheduled before the upgrade has no held
+  post and starts from the diff, as before. Proven by unit and database tests only (docs/UNVERIFIED.md, "Post retry").

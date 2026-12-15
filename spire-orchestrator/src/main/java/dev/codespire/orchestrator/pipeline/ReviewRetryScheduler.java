@@ -18,7 +18,8 @@ import java.util.Optional;
  *
  * <p>{@link ResultSaga} cannot wait for the delay itself — its consumer is {@code @Blocking} and ordered
  * per partition, so sleeping would stall every other review on that partition. It therefore records WHEN
- * the next attempt is due and returns; this sweeper turns a due row back into a {@code FetchDiff}.
+ * the next attempt is due and returns; this sweeper turns a due row back into a {@code FetchDiff}, or, when the run
+ * already sent its post, into that {@code PostComments} again.
  *
  * <p>Because the wait lives in the database rather than on a thread, a retry survives an orchestrator
  * restart, and {@link ReviewProjection#claimDueRetries} clears the due time in the same statement that
@@ -41,6 +42,14 @@ public class ReviewRetryScheduler {
     /** Step 8b: an untrusted pull request's worker also reads its comments for link authors. */
     @Inject
     dev.codespire.orchestrator.factory.FixTargets targets;
+
+    /**
+     * The run's post, held until it is on the forge (V142). A run that reached its post is retried by posting again:
+     * the review was already made and paid for, and a harness review's round never starts a second run, so a retry from
+     * the diff waited for an answer that never came (stukans/monorepo PR 2036).
+     */
+    @Inject
+    PostPendingStore posts;
 
     /**
      * Every 5s: fine-grained enough for a 5s minimum backoff, and the query is a partial-index lookup on
@@ -72,6 +81,13 @@ public class ReviewRetryScheduler {
                 // it alone — the operator can re-run, and inventing a dispatch here would fail anyway.
                 LOG.warnf("Skipping due retry for %s — %s", reviewId,
                         commit.isEmpty() ? "no current commit on the review" : "no provider credential");
+                return;
+            }
+            Optional<ActionCommand.PostComments> post = projection.runTokenOf(reviewId)
+                    .flatMap(token -> posts.heldFor(reviewId, commit.get(), token));
+            if (post.isPresent()) {
+                LOG.infof("Dispatching due retry for %s at commit %s: its post again", reviewId, commit.get());
+                commands.emit(post.get().withScmCredential(credential.get()));
                 return;
             }
             LOG.infof("Dispatching due retry for %s at commit %s", reviewId, commit.get());

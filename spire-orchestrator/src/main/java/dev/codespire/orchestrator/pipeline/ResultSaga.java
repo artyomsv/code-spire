@@ -148,6 +148,10 @@ public class ResultSaga {
     @Inject
     VerifyPendingStore verifyPending;
 
+    /** Each post until it is on the forge, so a retry of the post sends it again (V142); null in a test saga: none. */
+    @Inject
+    PostPendingStore postPending;
+
     /**
      * How long a verify call may take before the review is posted unverified (7c). Above the worker's LLM timeout
      * (600 s) and its command ack age, so only a lost command or answer reaches it.
@@ -401,6 +405,7 @@ public class ResultSaga {
                 if (!EarlierRunPosts.isEarlier(projection, e)) { // a re-run's late post completes no round (slice 4)
                     lifecycle.handle(e.reviewId(), new RecordCommand.RecordCommentsPosted(
                             e.commit(), e.summaryThreadRef(), e.inline().size()));
+                    releaseHeldPost(e.reviewId()); // after the completion: a failure above keeps it for a redelivery
                 }
                 // Scope A: every inline finding's comment id is a thread we own — a reply there engages the bot.
                 // Record its (path, line) too so the review detail can nest that finding's conversation.
@@ -672,14 +677,28 @@ public class ResultSaga {
         settings.recordRoundLimit(e.reviewId(), e.commit()); // before the post, so the land gate sees the hold first
         // The worker marks this run's review with its token, so a re-run on the same head posts beside the earlier one.
         String runToken = projection.runTokenOf(e.reviewId()).orElse(null);
-        return emitWithCredential(e.reviewId(), "PostComments", cred -> new ActionCommand.PostComments(
+        return emitWithCredential(e.reviewId(), "PostComments", cred -> held(new ActionCommand.PostComments(
                 e.reviewId(), ReviewIds.parse(e.reviewId()).repo(), e.prId(), e.commit(),
                 settings.posted(e, filtered.result()), cred, e.verdicts(), priorSummaryRef, filtered.suppressedCount())
                 .withVerdict(decision.assessment(), decision.verdict(), decision.mayApprove())
                 .withRunToken(runToken)
                 .withVerdictLabels(settings.verdictLabels(e, decision))
                 // The approval says what it rests on: the pull request's declined findings (slice 3, spec §7).
-                .withDeclined(projection.priorRunFor(e.reviewId()).map(PriorRun::decided).orElse(List.of())));
+                .withDeclined(projection.priorRunFor(e.reviewId()).map(PriorRun::decided).orElse(List.of()))));
+    }
+
+    /** Held before it is sent, so a post failure's retry sends this post again (V142); the store drops the credential. */
+    private ActionCommand.PostComments held(ActionCommand.PostComments post) {
+        if (postPending != null) {
+            postPending.hold(post);
+        }
+        return post;
+    }
+
+    private void releaseHeldPost(String reviewId) {
+        if (postPending != null) {
+            postPending.done(reviewId);
+        }
     }
 
     /** Records declined findings (round-aware re-review, slice 3). */
@@ -807,6 +826,7 @@ public class ResultSaga {
         // Terminal: budget exhausted, provider gone, or a permanent failure. Drop any retry that was
         // already scheduled, so a run that ends here is not resurrected by the sweeper.
         projection.clearScheduledRetry(e.reviewId());
+        releaseHeldPost(e.reviewId()); // no retry will send it, and it quotes the source
         String note = terminalFailures.settle(e, outlook, new TerminalFailures.Attempts(attempt, budget));
         LOG.errorf("Review %s failed terminally at %s (attempt %d/%d, retryable=%s, error: %s) — %s",
                 e.reviewId(), e.phase(), attempt, budget, e.retryable(), e.error(), note);

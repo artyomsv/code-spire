@@ -289,6 +289,47 @@ class ResultSagaRetryTest {
         // discussion. Keying ownership by the comment made the bot decline its own thread
         // ("threadIsOurs=false") and stay silent — invisible on GitHub/Bitbucket, where they coincide.
         List<String> ownedThreads = new ArrayList<>();
+        ResultSaga saga = sagaForCommentsPosted(ownedThreads);
+
+        saga.on(commentsPosted("TEST-run"));
+
+        assertEquals(List.of("discussion-1"), ownedThreads,
+                "the thread a reply arrives under is what must be owned");
+    }
+
+    /** The post is on the forge: the held copy a retry would send is dropped (V142). */
+    @Test
+    void commentsPosted_releasesTheHeldPost() {
+        ResultSaga saga = sagaForCommentsPosted(new ArrayList<>());
+        RecordingPosts posts = new RecordingPosts();
+        saga.postPending = posts;
+
+        saga.on(commentsPosted("TEST-run"));
+
+        assertEquals(List.of(REVIEW_ID), posts.released);
+    }
+
+    /** An earlier run's late post completes nothing, so it must not drop the current run's held post. */
+    @Test
+    void anEarlierRunsCommentsPosted_keepsTheHeldPost() {
+        ResultSaga saga = sagaForCommentsPosted(new ArrayList<>());
+        RecordingPosts posts = new RecordingPosts();
+        saga.postPending = posts;
+
+        saga.on(commentsPosted("TEST-earlier-run"));
+
+        assertTrue(posts.released.isEmpty(), posts.released.toString());
+    }
+
+    private static dev.codespire.contract.event.IntegrationEvent.CommentsPosted commentsPosted(String runToken) {
+        return new dev.codespire.contract.event.IntegrationEvent.CommentsPosted(
+                REVIEW_ID, 412L, COMMIT, "summary-1",
+                List.of(new dev.codespire.contract.event.IntegrationEvent.CommentsPosted.PostedInline(
+                        "discussion-1", "src/App.java", 9)),
+                List.of()).withRunToken(runToken);
+    }
+
+    private ResultSaga sagaForCommentsPosted(List<String> ownedThreads) {
         ResultSaga saga = new ResultSaga();
         saga.findings = SILENT_FINDINGS;
         saga.preferenceFilter = NO_PREFERENCES;
@@ -327,15 +368,7 @@ class ResultSagaRetryTest {
             }
         };
         saga.labelFailures = SagaRepositoryFakes.silentLabelFailures();
-
-        saga.on(new dev.codespire.contract.event.IntegrationEvent.CommentsPosted(
-                REVIEW_ID, 412L, COMMIT, "summary-1",
-                List.of(new dev.codespire.contract.event.IntegrationEvent.CommentsPosted.PostedInline(
-                        "discussion-1", "src/App.java", 9)),
-                List.of()));
-
-        assertEquals(List.of("discussion-1"), ownedThreads,
-                "the thread a reply arrives under is what must be owned");
+        return saga;
     }
 
     @Test
@@ -346,6 +379,65 @@ class ResultSagaRetryTest {
         saga.on(failure(true));
 
         assertEquals(List.of(REVIEW_ID), clearedSchedules, "a terminal run leaves no pending retry");
+    }
+
+    /** A run that ends here is never retried, so its held post goes: it quotes the source (V142). */
+    @Test
+    void terminalFailure_releasesTheHeldPost() {
+        var saga = sagaWith(1, 3, Optional.of("packed-cred"));
+        RecordingPosts posts = new RecordingPosts();
+        saga.postPending = posts;
+
+        saga.on(failure(false));
+
+        assertEquals(List.of(REVIEW_ID), posts.released);
+    }
+
+    /** A scheduled retry sends the held post again, so the post stays held until then (V142). */
+    @Test
+    void retryableFailureWithBudget_keepsTheHeldPost() {
+        var saga = sagaWith(1, 3, Optional.of("packed-cred"));
+        RecordingPosts posts = new RecordingPosts();
+        saga.postPending = posts;
+
+        saga.on(failure(true));
+
+        assertTrue(posts.released.isEmpty(), posts.released.toString());
+    }
+
+    /** The post the saga sends is the post it holds, so a retry sends the same review (V142). */
+    @Test
+    void reviewGenerated_holdsThePostItSends() {
+        var saga = sagaForReviewGenerated(new PriorRun(COMMIT, "sum-prior-1", List.of()), Optional.of("packed-cred"));
+        RecordingPosts posts = new RecordingPosts();
+        saga.postPending = posts;
+
+        saga.on(new ReviewGenerated(REVIEW_ID, 412L, COMMIT,
+                new ReviewResult(List.of(), "all clean", ModelUsage.of(null, 0, 0))));
+
+        var sent = assertInstanceOf(ActionCommand.PostComments.class, emitted.getLast());
+        assertEquals(List.of(sent), posts.held);
+    }
+
+    /** What the saga holds and releases; nothing reaches a database. */
+    private static final class RecordingPosts extends PostPendingStore {
+        private final List<ActionCommand.PostComments> held = new ArrayList<>();
+        private final List<String> released = new ArrayList<>();
+
+        @Override
+        public void hold(ActionCommand.PostComments post) {
+            held.add(post);
+        }
+
+        @Override
+        public Optional<ActionCommand.PostComments> heldFor(String reviewId, String commit, String runToken) {
+            return Optional.empty();
+        }
+
+        @Override
+        public void done(String reviewId) {
+            released.add(reviewId);
+        }
     }
 
     @Test

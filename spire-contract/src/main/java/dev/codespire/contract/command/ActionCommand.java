@@ -500,6 +500,16 @@ public sealed interface ActionCommand {
             return new PostComments(reviewId, repo, prId, commit, findings, scmCredential, verdicts,
                     priorSummaryRef, suppressedCount, assessment, verdict, reviewerMayApprove, runToken, replacement, declined);
         }
+
+        /**
+         * The same post with another forge credential: the orchestrator keeps a post with none, and a retry of the post
+         * sends it again with the credential packed at that time. Every other component carried through (the wither rule).
+         */
+        public PostComments withScmCredential(String replacement) {
+            return new PostComments(reviewId, repo, prId, commit, findings, replacement, verdicts,
+                    priorSummaryRef, suppressedCount, assessment, verdict, reviewerMayApprove, runToken, verdictLabels,
+                    declined);
+        }
     }
 
     /**
