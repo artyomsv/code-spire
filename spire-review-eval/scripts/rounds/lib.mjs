@@ -105,8 +105,8 @@ export function reviewFacts(body) {
     deltaFrom: (b.match(/Reviewed the changes since `([0-9a-f]{7,40})`/) || [])[1] ?? null,
     verdict: verdict ? verdict[1] : null,
     // NewFindingScope.keepOnly, both variants; RoundLimitScope.withNote starts the same and is told apart by its reason.
-    notPostedOffDelta: num(/> \*\*Note:\*\* (\d+) new findings? (?:below Major )?(?:was|were) not posted: (?!this pull request reached the round limit)/, b),
-    notPostedAtLimit: num(/> \*\*Note:\*\* (\d+) new findings? (?:was|were) not posted: this pull request reached the round limit/, b),
+    notPostedOffDelta: num(/> \*\*Note:\*\* (\d+) new findings? (?:below Major )?(?:was|were) not posted: (?!this pull request reached the round limit|from the round limit)/, b),
+    notPostedAtLimit: num(/> \*\*Note:\*\* (\d+) new findings? (?:was|were) not posted: (?:this pull request reached the round limit|from the round limit)/, b),
     // DeclinedSection.matched.
     matchedDeclined: num(/> \*\*Note:\*\* (\d+) findings? matched a declined finding/, b),
     // NewFindingScope.unbounded.
@@ -141,7 +141,7 @@ export function listedItems(body) {
   for (const line of String(body ?? '').split(/\r?\n/)) {
     const note = line.match(/^> \*\*Note:\*\* (\d+) (?:new )?findings? /);
     if (note) {
-      source = /reached the round limit/.test(line) ? 'atLimit'
+      source = /reached the round limit|from the round limit/.test(line) ? 'atLimit'
         : /matched a declined finding/.test(line) ? 'declinedMatch'
           : /not posted/.test(line) ? 'offDelta' : null;
       if (source) notes[source] = { said: Number(note[1]), listed: 0 };

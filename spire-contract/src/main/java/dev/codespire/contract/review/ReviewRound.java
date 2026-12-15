@@ -19,7 +19,10 @@ public record ReviewRound(int number, int majorBlocksFrom, int roundLimit) {
         DELTA,
         /** From the threshold: as {@link #DELTA}, and only Major and above block. */
         MAJOR_BLOCKS,
-        /** From the round limit: no new finding is posted but a Blocker, and only Major and above block. */
+        /**
+         * From the round limit: a new Blocker is posted anywhere, a new Major only on a changed line, and nothing else;
+         * only Major and above block, at the repository's level.
+         */
         LIMIT
     }
 

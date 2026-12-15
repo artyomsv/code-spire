@@ -33,6 +33,23 @@ evidence would settle it**.
 
 ---
 
+## The round limit posts Blockers and Majors (2026-12-16)
+
+**Built, not live-proven.** From the round limit a new Blocker is posted anywhere and a new Major on a changed line; the
+rest is counted, never listed, and nothing is held (docs/superpowers/specs/2026-12-16-round-limit-blockers-and-majors-design.md). Proven by unit and saga tests only: the scope on every
+diff case (`RoundLimitScopeTest`, `HarnessScopeTest`), the verdict at Major and Blocker level and the older worker's
+`limitHeld` (`ResultSagaRoundLimitTest`), a land not waiting on a hold left in the columns (`WorkReviewIT`).
+Not proven:
+
+- **That the loop is shorter.** The estimate for stukans/monorepo#2034 (rounds 8 to 15: 13 Minors and the 33-line list
+  gone) is from the posted bodies; how many of its 20 Majors were on the delta is not known, so the round it would have
+  been approved in is not known. The `spire-review-eval/scripts/rounds/` replay has not been run on it.
+- **V143 on a real database,** and the one-release `limitHeld` guard against a real older worker's result.
+- **That an author's agent stops** when the body counts and lists nothing. A repository at Blocker approves with a
+  posted Major open; whether an agent still pushes a fix for it is not measured.
+- **Severity drift:** the model is not told about the limit, so it has no reason to raise a Minor to Major; that it
+  does not is not measured.
+
 ## Claude Code thinking levels (2026-12-14)
 
 **Proven live on 2026-12-14** on the dev stack on Docker, the orchestrator, the dashboard and the run worker built from

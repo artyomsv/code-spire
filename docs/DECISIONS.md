@@ -899,6 +899,16 @@ the approved label, marks the pull request (V138) and raises `REVIEW_ROUND_LIMIT
 limit posts the same Comment, so the bot stops and a person decides, by merging or by Re-run as full review. An open
 Blocker still requests changes.
 
+**Amended 2026-12-16 (the round limit posts Blockers and Majors).** The paragraph above is replaced. From the limit the
+reviewer keeps reviewing every push: a new Blocker is posted anywhere, a new Major on a line changed since the last
+reviewed head (every line when that change is unknown), and the other new findings are counted in the body and never
+listed. Posted findings block at the repository's level, as in any round from the threshold: at Blocker (the default) a
+posted Major does not block. Nothing is held: no `round_limit` Comment, no `REVIEW_ROUND_LIMIT` row, no land wait;
+V143 clears the V138 hold columns. For one release a result from an older worker with `limitHeld` above 0 still posts a
+Comment with `round_limit`. Why: on stukans/monorepo#2034 rounds 8 to 15 listed 33 findings under "**Verdict:**
+approve", the author's agent fixed each list and pushed again, and the hold sent no label, so no person was asked
+(docs/superpowers/specs/2026-12-16-round-limit-blockers-and-majors-design.md).
+
 **Amended 2026-12-12 (automatic restart, V139).** How often a skipped head is read again (15 minutes) and for how long
 (24 hours) are now settings, with a switch (Settings → General, "Automatic restart"), shared with the restart of failed
 reviews (ADR-016). Off, or unreadable, neither the sweep nor a check webhook revives a skipped head; a revival already
@@ -3213,7 +3223,7 @@ person resolved is declined in code and left out of the reconcile prompt.
 **Amended 2026-12-12 (round-aware re-review, slice 4).** The round count starts again on Re-run as full review (trigger
 `rerun_full`) and on a change of the pull request's target branch (`retarget`, seen at the next webhook of the pull
 request). The next round is `FULL`: the whole change, no scope bound and always a model call. Open and declined
-findings are kept, and the round limit's hold is lifted.
+findings are kept, and the round limit starts again.
 ---
 
 ## ADR-018 — LLM provider registry: in-app, encrypted, brokered per command

@@ -228,9 +228,9 @@ V138 (round-aware re-review slice 4) adds four `review_status` columns. `round_b
 count of `ReviewCompleted` events when the round count last started again (Re-run as full review, a retarget): the round
 of a review being made is `max(1, completed - round_base + 1)`, a column because the event payload that names the
 trigger is encrypted. `round_target_branch` is the target branch the count belongs to, written by the first admitted run
-and by a reset, never by a header refresh. `round_limit_head` is the head the last `round_limit` Comment was posted on
-(the land gate waits on it) and `round_limit_raised_at` when the round limit first held the pull request since the last
-reset (the `REVIEW_ROUND_LIMIT` attention row); a reset clears both. The round limit itself is the app setting
+and by a reset, never by a header refresh. `round_limit_head` and `round_limit_raised_at` held the round limit's hold
+until 2026-12-16; V143 cleared them, nothing reads or writes them, and a later release drops them (docs/superpowers/specs/2026-12-16-round-limit-blockers-and-majors-design.md). The round
+limit itself is the app setting
 `review.round-limit` (0 or 2 to 20; no row, an invalid row or a failed read is 8).
 
 V139 (automatic restart) adds `review_restart`, one row per review: the restart of its last failed round that may start

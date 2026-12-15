@@ -5,22 +5,25 @@ import dev.codespire.contract.event.IntegrationEvent.ReviewGenerated;
 import dev.codespire.contract.review.ModelUsage;
 import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.review.ReviewVerdict;
+import dev.codespire.orchestrator.repository.BlockApprovalAt;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.OptionalInt;
 
 import static dev.codespire.orchestrator.pipeline.ResultSagaVerdictFixture.COMMIT;
 import static dev.codespire.orchestrator.pipeline.ResultSagaVerdictFixture.REVIEW_ID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The round limit's verdict (round-aware re-review slice 4, spec §6): a round that held back a new Major or above, or
- * any round at the limit once it has held the pull request, posts a Comment with {@code round_limit}; the saga marks
- * the pull request before the post is sent. The repository blocks at Blocker (the fixture's default level), so the
- * round is read for the limit alone.
+ * The round limit's verdict (docs/superpowers/specs/2026-12-16-round-limit-blockers-and-majors-design.md §3, §4): the
+ * worker posts what blocks, so the verdict is the repository's level as in any round from the threshold, and nothing
+ * is held for a person. A result from an older worker that counted listed Majors in {@code limitHeld} still does not
+ * approve, for one release.
  */
 class ResultSagaRoundLimitTest {
 
@@ -41,73 +44,71 @@ class ResultSagaRoundLimitTest {
         return assertInstanceOf(ActionCommand.PostComments.class, fx.emitted.getLast());
     }
 
-    @Test
-    void aHeldBackFindingPostsACommentAndMarksBeforeThePost() {
-        atTheLimit();
-
-        fx.saga().on(generated(1));
-
-        assertEquals(ReviewVerdict.COMMENT, post().verdict());
-        assertEquals(ReviewVerdict.APPROVE, post().assessment());
-        assertTrue(fx.timelineLines.stream().anyMatch(l -> l.startsWith("ReviewVerdictDecided")
-                && l.contains("round_limit")), fx.timelineLines.toString());
-        assertEquals(List.of(REVIEW_ID + ":" + COMMIT + ":false"), fx.roundState.marks);
+    private boolean decidedForTheLimit() {
+        return fx.timelineLines.stream().anyMatch(l -> l.startsWith("ReviewVerdictDecided") && l.contains("round_limit"));
     }
 
+    /** A posted Major open at the limit requests changes where the repository blocks at Major. */
     @Test
-    void nothingHeldBackApproves() {
+    void anOpenMajorAtTheLimitRequestsChangesAtMajorLevel() {
         atTheLimit();
+        fx.level = Optional.of(BlockApprovalAt.MAJOR);
+        fx.majorOnly = true;
+
+        fx.saga().on(generated(0));
+
+        assertEquals(ReviewVerdict.REQUEST_CHANGES, post().verdict());
+        assertFalse(decidedForTheLimit(), fx.timelineLines.toString());
+    }
+
+    /** A repository at Blocker (the default) approves with a posted Major open, as in any earlier round. */
+    @Test
+    void anOpenMajorAtTheLimitApprovesAtBlockerLevel() {
+        atTheLimit();
+        fx.majorOnly = true;
+        fx.labels = Optional.of(true);
 
         fx.saga().on(generated(0));
 
         assertEquals(ReviewVerdict.APPROVE, post().verdict());
-        assertTrue(fx.roundState.marks.isEmpty(), fx.roundState.marks.toString());
+        assertEquals(Boolean.TRUE, post().verdictLabels());
+        assertFalse(decidedForTheLimit(), fx.timelineLines.toString());
     }
 
-    /** Plan review C1: once the limit held the pull request, a later round at the limit holds again until a reset. */
-    @Test
-    void anEarlierHoldHoldsAgainWithNothingNewHeldBack() {
-        atTheLimit();
-        fx.roundState.limitRaised = true;
-
-        fx.saga().on(generated(0));
-
-        assertEquals(ReviewVerdict.COMMENT, post().verdict());
-        assertEquals(List.of(REVIEW_ID + ":" + COMMIT + ":false"), fx.roundState.marks);
-    }
-
-    /** Review Focus 3: an open Blocker still requests changes; the limit does not soften it into a Comment. */
+    /** An open Blocker still requests changes. */
     @Test
     void anOpenBlockerStillRequestsChanges() {
         atTheLimit();
         fx.openBlockers = 1;
 
-        fx.saga().on(generated(1));
+        fx.saga().on(generated(0));
 
         assertEquals(ReviewVerdict.REQUEST_CHANGES, post().verdict());
-        assertTrue(fx.roundState.marks.isEmpty(), fx.roundState.marks.toString());
     }
 
-    /** Plan review I4: a held approval gets no "review: approved" label. */
+    /** One release: an older worker's result with listed Majors posts a Comment and gets no approved label. */
     @Test
-    void aRoundLimitCommentGetsNoApprovedLabel() {
+    void anOlderWorkersHeldResultDoesNotApprove() {
         atTheLimit();
-        fx.labels = java.util.Optional.of(true);
+        fx.labels = Optional.of(true);
 
         fx.saga().on(generated(1));
 
+        assertEquals(ReviewVerdict.COMMENT, post().verdict());
+        assertEquals(ReviewVerdict.APPROVE, post().assessment());
         assertEquals(Boolean.FALSE, post().verdictLabels());
+        assertTrue(decidedForTheLimit(), fx.timelineLines.toString());
     }
 
-    /** Review Focus 5: a Blocker-level repository still writes the limit's line, with no delta and no raised level. */
+    /** The limit's line is written at a Blocker level too, and names what the limit posts. */
     @Test
     void theLimitLineIsWrittenAtABlockerLevel() {
         atTheLimit();
 
-        fx.saga().on(generated(1));
+        fx.saga().on(generated(0));
 
-        assertTrue(post().findings().summary().startsWith("**Round 8, round limit.** Only a new Blocker is opened on "
-                + "this pull request from this round"), post().findings().summary());
+        assertTrue(post().findings().summary().startsWith("**Round 8, round limit.** From this round only a new Blocker, "
+                + "or a new Major on a changed line, is posted."), post().findings().summary());
     }
 
     /**
@@ -134,56 +135,5 @@ class ResultSagaRoundLimitTest {
 
         assertEquals(2, fx.handledCommands.stream()
                 .filter(dev.codespire.contract.command.RecordCommand.RecordCommentsPosted.class::isInstance).count());
-    }
-
-    /** Review of PR artyomsv/code-spire#539: a round below the limit (the setting turned off) releases an earlier hold. */
-    @Test
-    void aRoundBelowTheLimitReleasesAnEarlierHold() {
-        fx.posted = OptionalInt.of(7);
-        fx.roundState.limitRaised = true;
-
-        fx.saga().on(generated(0));
-
-        assertEquals(ReviewVerdict.APPROVE, post().verdict());
-        assertEquals(List.of(REVIEW_ID), fx.roundState.clears);
-    }
-
-    /**
-     * Review of PR artyomsv/code-spire#539: with a limit set, a round that could not be read keeps an earlier hold; a
-     * transient fault is not a person's decision.
-     */
-    @Test
-    void anUnreadableRoundKeepsAnEarlierHold() {
-        fx.roundLimit.limit = 8;
-        fx.roundState.limitRaised = true;
-
-        fx.saga().on(generated(0));
-
-        assertTrue(fx.roundState.clears.isEmpty(), fx.roundState.clears.toString());
-    }
-
-    /** The control: at the limit with an open Blocker nothing is held, and the earlier hold stays. */
-    @Test
-    void anOpenBlockerAtTheLimitKeepsAnEarlierHold() {
-        atTheLimit();
-        fx.roundState.limitRaised = true;
-        fx.openBlockers = 1;
-
-        fx.saga().on(generated(0));
-
-        assertTrue(fx.roundState.clears.isEmpty(), fx.roundState.clears.toString());
-        assertTrue(fx.roundState.marks.isEmpty(), fx.roundState.marks.toString());
-    }
-
-    /** The control: below the limit an earlier hold is not read, and the review approves. */
-    @Test
-    void belowTheLimitNoHoldIsRead() {
-        fx.roundLimit.limit = 8;
-        fx.posted = OptionalInt.of(3);
-        fx.roundState.limitRaised = true;
-
-        fx.saga().on(generated(0));
-
-        assertEquals(ReviewVerdict.APPROVE, post().verdict());
     }
 }

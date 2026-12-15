@@ -90,14 +90,16 @@ There is nothing left for a person to decide that the inline threads do not alre
 - **Orchestrator:** `RoundLimitHold`; `ReviewPostSettings.RoundLimitSources`, `recordRoundLimit` and the
   `limitHold.held()` branch of `verdictLabels`; the `ResultSaga` calls into them; `ReviewRoundState`'s
   `markRoundLimit`, `clearRoundLimit`, `roundLimitRaised` and `roundLimitHead`, and the two columns in
-  `resetRounds` (or Re-run as full review breaks when they are dropped); `PreferenceFilter`'s adjustment of
-  `limitHeld`; `RoundLimitAttentionRows`, the `REVIEW_ROUND_LIMIT` kind and its `AttentionQueries` entry; the land
-  wait `review_round_limit` (`WorkReview:81`) and its `ReviewRounds.limitedBy` use if nothing else needs it.
+  `resetRounds` (or Re-run as full review breaks when they are dropped); `RoundLimitAttentionRows`, the
+  `REVIEW_ROUND_LIMIT` kind and its `AttentionQueries` entry; the land wait `review_round_limit` (`WorkReview:81`).
+  `ReviewRounds.limitedBy` stays: the land gate's level reads the round. `PreferenceFilter`'s adjustment of
+  `limitHeld` stays for the one release below, since an older worker's result still carries it.
 - **Kept for one release:** `ReviewVerdictDecision.holdForRoundLimit`, applied only when a result carries
   `limitHeld > 0`. An old worker's result can still arrive after the orchestrator rolls (in flight, or re-emitted from its
   stored claim, `ReviewWorker:219`), with Majors listed and not posted; it must not approve. The next release removes it.
 - **Contract javadoc:** `ReviewRound.Mode.LIMIT`, `atLimit()`, `ReviewResult` (`limitHeld`, `listed`).
-- **UI:** the `REVIEW_ROUND_LIMIT` attention kind, the `review_round_limit` reason (`workReasons.ts`), the hint in
+- **UI:** the `REVIEW_ROUND_LIMIT` attention kind; the `review_round_limit` reason (`workReasons.ts`) stays, so an
+  item's history from before still reads; the hint in
   `ReviewRoundLimitField.tsx` ("asks a person to decide") and `RerunFullReviewButton.tsx` ("the round limit's hold is
   lifted").
 - **Measurement:** `spire-review-eval/scripts/rounds/lib.mjs` and `measure.mjs` read the old limit note, `limitHeld` and

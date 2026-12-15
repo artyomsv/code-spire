@@ -39,12 +39,12 @@ final class NewFindingScope {
      */
     static ReviewResult bound(ReviewResult result, InterHeadDiff diff, ReviewRound round) {
         // Slice 4. A full round (round 1, or the first after Re-run as full review or a retarget) bounds nothing, even
-        // with a prior head. At the round limit only a Blocker is posted new, in every case of the diff.
+        // with a prior head. At the round limit a new Blocker, or a new Major on the delta, is posted (RoundLimitScope).
         if (round != null && round.mode() == ReviewRound.Mode.FULL) {
             return result;
         }
         if (round != null && round.atLimit()) {
-            return RoundLimitScope.hold(result, diff, round);
+            return RoundLimitScope.bound(result, diff, round);
         }
         boolean late = round != null && round.majorBlocks();
         return switch (diff) {

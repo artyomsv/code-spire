@@ -113,18 +113,23 @@ class HarnessScopeTest {
         assertTrue(DroppedFindingsNote.summaryAndList(result).contains("`src/B.java:9` (Major)"));
     }
 
-    /** Slice 4: the round limit holds a new Major even when no head was remembered (plan review I5). */
+    /**
+     * The round limit applies even when no head was remembered (plan review I5): with no delta known, a new Major is
+     * posted and a Minor is counted (docs/superpowers/specs/2026-12-16-round-limit-blockers-and-majors-design.md).
+     */
     @Test
-    void theRoundLimitHoldsANewFindingWithNoRememberedHead() {
+    void theRoundLimitAppliesWithNoRememberedHead() {
         String major = minor("src/B.java", 9).replace("\"MINOR\"", "\"MAJOR\"");
 
-        fx.worker.finish(finish(ReviewRunBinding.Kind.REVIEW, answer(major, ""))
+        fx.worker.finish(finish(ReviewRunBinding.Kind.REVIEW, answer(major + "," + minor("src/A.java", 3), ""))
                 .withReviewRound(new ReviewRound(8, 3, 8)));
 
         ReviewResult result = fx.last(HarnessReviewGenerated.class).result();
-        assertEquals(0, result.findings().size());
-        assertEquals(1, result.limitHeld());
-        assertTrue(result.summary().contains("reached the round limit (round 8)"), result.summary());
+        assertEquals(1, result.findings().size());
+        assertEquals("src/B.java", result.findings().getFirst().path());
+        assertEquals(0, result.limitHeld());
+        assertTrue(result.summary().contains("1 new finding was not posted: from the round limit (round 8)"),
+                result.summary());
     }
 
     @Test

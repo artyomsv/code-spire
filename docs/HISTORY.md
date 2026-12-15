@@ -3790,3 +3790,14 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   fork clone everything, as before. The proxy pod now prefers a node with no other unit's proxy pod (weight 100), so the
   units spread. Upgrading: no migration; roll the run worker with the new publisher image. **Not live-proven**
   (docs/UNVERIFIED.md, "Shallow review clones and spread units").
+- **The round limit posts Blockers and Majors (2026-12-16).** stukans/monorepo#2034 (81 files, concurrency code) took
+  15 rounds and was merged by hand. From round 8 the limit posted only Blockers and listed every other new finding under
+  "**Verdict:** approve" in a Comment; the author's agent fixed each list and pushed again, and the hold sent no label,
+  so no person was asked. Now, from the limit, a new Blocker is posted anywhere, a new Major on a changed line, and the
+  rest is counted and never listed (`RoundLimitScope`); posted findings block at the repository's level. The hold
+  (`RoundLimitHold`, `RoundLimitAttentionRows`, the `review_round_limit` land wait, `ReviewRoundState`'s four hold
+  methods) is gone; V143 clears its columns. A Fable review of the design found that keeping the findings in
+  `ReviewResult.listed` would still have printed the list, and that at the default level a posted Major does not block.
+  Upgrading: V143 clears two columns; **roll the review worker before the orchestrator**. For one release the
+  orchestrator still turns an older worker's `limitHeld` above 0 into a Comment. **Not live-proven**
+  (docs/UNVERIFIED.md, "The round limit posts Blockers and Majors").
