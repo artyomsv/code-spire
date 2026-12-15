@@ -49,6 +49,12 @@ first live re-review on Claude Code, at a head reviewed before by Codex. Left:
   nothing catches it:** it was measured on CLI 2.1.319 and again on 2.1.345 (Fable 5.2 moved from `high` to `medium`); no
   test compares the two. **Evidence:** the measurement
   repeated on each CLI upgrade (ai-catalog/PRICES-REVIEW.md, "Harness thinking levels").
+- **The claim:** the screen's "Model default" for Claude Fable 5.2 is what its run uses. **Why nothing catches it:** every
+  install reads the catalog from master, but the Claude Code image is pinned on its own, and the adapter sends no
+  `--effort` when no level is chosen. Since 2026-12-15 the catalog says `medium` (Claude Code 2.1.345); an install
+  still on the 2.1.319 image shows `medium` while its CLI sends `high`. The other three Claude models default to
+  `medium` on both versions. **Evidence:** none needed once every install runs 2.1.345 or later; until then, choose
+  a level for Fable explicitly.
 - **The claim:** a review at `xhigh` or `max` ends inside its wall clock. **Why nothing catches it:** the clock grows
   with the diff, not with the level. **Evidence:** a large pull request reviewed at `max`.
 
@@ -656,6 +662,11 @@ Built and tested in CI only; no live deployment has read the catalog yet.
   - **OpenAI function calling on Chat Completions.** The reasoning guide says Chat Completions has no function
     calling with GPT-6 Astra or GPT-6.1 Sol, and the 6.1 pages say "Tool calling requires the Responses API".
     The catalog's `tools: true` follows each model page's feature list; it is shown on screen and drives nothing.
+- **Gemini 4 cache writes are billed from 2027-01-12, and the catalog says they are not.** The pricing page
+  (https://aistudio.google.com/docs/pricing, read 2026-12-15): "Starting January 12, 2027, cache writes on all Gemini 4
+  models cost 1.25x your service tier's base input rate." The catalog has no start date for a rate, so
+  gemini-4-carbon, -neon and -hydrogen keep `notBilled: [CACHE_WRITE]` until a catalog change sets `cacheWrite` from
+  the page on or after that day. Without it, every Gemini 4 cache write from that day is charged at 0.
 
 ## LLM provider without a model (ADR-018 amended, branch feat/ai-catalog, 2026-11-20)
 

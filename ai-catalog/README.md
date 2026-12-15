@@ -82,6 +82,12 @@ CI (`./gradlew :spire-llm-catalog:checkCatalog`) refuses a change that breaks an
 - **`cacheWrite1h` is recorded, not charged.** The ledger has one cache-write type, charged at `cacheWrite`.
 - **`api` is optional.** When it is null the review path's default applies (`max_tokens`, `temperature` sent).
   Each value written comes from the vendor's API reference, listed with the prices it was reviewed with.
+- **No rate has a start date.** A price the vendor announces for a later day goes in on that day. Open: Gemini 4
+  cache writes are billed from 2027-01-12 (1.25x input), and until a change sets `cacheWrite` for gemini-4-carbon,
+  -neon and -hydrogen they are charged at 0 (docs/UNVERIFIED.md).
+- **`harness` follows the newest agent image.** Every install reads this file, but each pins its own agent image.
+  An install on an older Claude Code image may run a model at another default than `harness.defaultEffort`:
+  Claude Fable 5.2 is `medium` here (Claude Code 2.1.345) and `high` on 2.1.319.
 
 ## Where prices come from
 
