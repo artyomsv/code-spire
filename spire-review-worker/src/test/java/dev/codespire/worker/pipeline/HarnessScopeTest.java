@@ -85,7 +85,7 @@ class HarnessScopeTest {
 
         ReviewResult result = fx.last(HarnessReviewGenerated.class).result();
         assertEquals(0, result.findings().size());
-        assertTrue(result.summary().contains("`src/A.java:3` (Minor)"), result.summary());
+        assertTrue(DroppedFindingsNote.summaryAndList(result).contains("`src/A.java:3` (Minor)"));
     }
 
     /** The pull request's diff cannot be read: the delta is the compare alone (fail open). */
@@ -110,7 +110,7 @@ class HarnessScopeTest {
 
         ReviewResult result = fx.last(HarnessReviewGenerated.class).result();
         assertEquals(0, result.findings().size());
-        assertTrue(result.summary().contains("`src/B.java:9` (Major)"), result.summary());
+        assertTrue(DroppedFindingsNote.summaryAndList(result).contains("`src/B.java:9` (Major)"));
     }
 
     /** Slice 4: the round limit holds a new Major even when no head was remembered (plan review I5). */

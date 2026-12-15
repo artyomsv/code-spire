@@ -6,6 +6,7 @@ import dev.codespire.contract.review.ReviewRound;
 import dev.codespire.contract.review.Severity;
 
 import java.util.List;
+import java.util.stream.Stream;
 
 /**
  * The round limit (round-aware re-review slice 4, spec §2 and §6): from it no new finding is posted but a Blocker, which
@@ -13,6 +14,10 @@ import java.util.List;
  * line changed since the last reviewed head (or anywhere, when that change is unknown) are counted in
  * {@link ReviewResult#limitHeld()}, which makes the orchestrator post a Comment and ask a person to decide. Prior
  * findings are verified as in every round: this bounds only what is new.
+ *
+ * <p>Invariant (artyomsv/code-spire#529): when {@code listed} is not empty, its first {@code limitHeld} entries are the
+ * held findings, in review order, and the rest follow in review order. The orchestrator's learned-preference filter
+ * relies on it to lower {@code limitHeld} by the held findings it hides.
  */
 final class RoundLimitScope {
 
@@ -25,14 +30,19 @@ final class RoundLimitScope {
             return result;
         }
         List<Finding> kept = result.findings().stream().filter(f -> f.severity() == Severity.BLOCKER).toList();
-        int listed = result.findings().size() - kept.size();
-        if (listed == 0) {
+        if (kept.size() == result.findings().size()) {
             return result;
         }
-        int held = (int) result.findings().stream()
-                .filter(f -> f.severity() == Severity.MAJOR && onTheDelta(f, diff))
-                .count();
-        return result.withFindings(kept).withSummary(withNote(result, kept, listed, round)).withLimitHeld(held);
+        List<Finding> held = result.findings().stream().filter(f -> heldBack(f, diff)).toList();
+        Stream<Finding> rest = result.findings().stream()
+                .filter(f -> f.severity() != Severity.BLOCKER && !heldBack(f, diff));
+        List<Finding> listed = Stream.concat(held.stream(), rest).toList();
+        return withNote(result.withFindings(kept), listed, round).withLimitHeld(held.size());
+    }
+
+    /** A Major on the delta: it holds the review for a person. */
+    private static boolean heldBack(Finding finding, InterHeadDiff diff) {
+        return finding.severity() == Severity.MAJOR && onTheDelta(finding, diff);
     }
 
     /** Whether a finding is on a line changed since the last reviewed head; an unknown change counts every line. */
@@ -45,15 +55,18 @@ final class RoundLimitScope {
         };
     }
 
-    private static String withNote(ReviewResult result, List<Finding> kept, int listed, ReviewRound round) {
-        String findings = listed == 1 ? " new finding was" : " new findings were";
-        String counted = "\n\n> **Note:** " + listed + findings + " not posted: this pull request reached the round "
-                + "limit (round " + round.number() + "). Only a Blocker is opened from this round; a person decides "
-                + "whether " + (listed == 1 ? "it matters. It is" : "they matter. They are") + " listed here:";
-        String summary = result.summary() == null ? "" : result.summary();
-        String listedNote = counted + DroppedFindingsNote.listOf(result.findings(), kept);
-        // A summary that is already long gets the count alone, as the scope note does.
-        String note = summary.length() + listedNote.length() <= NewFindingScope.BODY_BUDGET ? listedNote : counted;
-        return summary + note;
+    /**
+     * The result, its summary counting the findings not posted. They travel as {@link ReviewResult#listed()}, held
+     * ones first, and are drawn with their lead at post time (artyomsv/code-spire#529); above the body budget nothing
+     * is listed and the note is the count alone, as the scope note does.
+     */
+    private static ReviewResult withNote(ReviewResult result, List<Finding> listed, ReviewRound round) {
+        int count = listed.size();
+        String summary = (result.summary() == null ? "" : result.summary()) + "\n\n> **Note:** " + count
+                + (count == 1 ? " new finding was" : " new findings were") + " not posted: this pull request reached "
+                + "the round limit (round " + round.number() + "). Only a Blocker is opened from this round; a person "
+                + "decides whether " + (count == 1 ? "it matters." : "they matter.");
+        List<Finding> shown = DroppedFindingsNote.fits(summary, listed) ? listed : List.of();
+        return result.withSummary(summary).withListed(shown);
     }
 }

@@ -1,6 +1,7 @@
 package dev.codespire.worker.pipeline;
 
 import dev.codespire.contract.review.Finding;
+import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.review.Severity;
 
 import java.nio.charset.StandardCharsets;
@@ -28,27 +29,50 @@ final class DroppedFindingsNote {
     /** The most UTF-16 units of a dropped finding's message read to build its excerpt. */
     static final int INPUT_CHARS = 4_000;
 
+    /** The findings of {@code all} that are not in {@code kept}, in their order: the ones a bound did not post. */
+    static List<Finding> dropped(List<Finding> all, List<Finding> kept) {
+        return all.stream().filter(finding -> !kept.contains(finding)).toList();
+    }
+
+    /** Whether {@code text} and the drawn list of {@code dropped}, lead included, stay within the body budget together. */
+    static boolean fits(String text, List<Finding> dropped) {
+        return text.length() + drawn(dropped).length() <= NewFindingScope.BODY_BUDGET;
+    }
+
+    /**
+     * The summary, then the list of the findings it did not post. The list travels as {@link ReviewResult#listed()}
+     * and is drawn only here, at post time, so a finding a learned preference hid is not named
+     * (artyomsv/code-spire#529). A result stored before that keeps its list inside the summary and has none here.
+     */
+    static String summaryAndList(ReviewResult review) {
+        return (review.summary() == null ? "" : review.summary()) + drawn(review.listed());
+    }
+
+    /**
+     * The lead sentence and the lines, or nothing when no finding is left to list: the lead is drawn here, after the
+     * learned-preference filter, so it never announces a list the filter emptied.
+     */
+    static String drawn(List<Finding> listed) {
+        if (listed.isEmpty()) {
+            return "";
+        }
+        return (listed.size() == 1 ? " It is" : " They are") + " listed here:" + lines(listed);
+    }
+
     /**
      * One quoted line per dropped finding: its place, severity and the start of its message on one line. The summary
      * was written before the bound, so it may describe these findings; this list is what the author can act on.
      * Escaping is left to the post, which escapes the finished comment once.
      */
-    static String listOf(List<Finding> all, List<Finding> kept) {
+    static String lines(List<Finding> dropped) {
         StringBuilder list = new StringBuilder();
-        int dropped = 0;
-        for (Finding finding : all) {
-            if (kept.contains(finding)) {
-                continue;
-            }
-            dropped++;
-            if (dropped <= LISTED) {
-                list.append("\n> - ").append(codeSpan(visible(finding.path()) + ":" + finding.range().startLine()))
-                        .append(" (").append(label(finding.severity())).append("): ")
-                        .append(oneLine(finding.message()));
-            }
+        for (Finding finding : dropped.subList(0, Math.min(LISTED, dropped.size()))) {
+            list.append("\n> - ").append(codeSpan(visible(finding.path()) + ":" + finding.range().startLine()))
+                    .append(" (").append(label(finding.severity())).append("): ")
+                    .append(oneLine(finding.message()));
         }
-        if (dropped > LISTED) {
-            list.append("\n> - and ").append(dropped - LISTED).append(" more");
+        if (dropped.size() > LISTED) {
+            list.append("\n> - and ").append(dropped.size() - LISTED).append(" more");
         }
         return list.toString();
     }

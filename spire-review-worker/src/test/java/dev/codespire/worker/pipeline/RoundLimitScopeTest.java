@@ -57,7 +57,37 @@ class RoundLimitScopeTest {
         assertEquals(1, held.limitHeld());
         assertTrue(held.summary().contains("2 new findings were not posted: this pull request reached the round limit "
                 + "(round 8)"), held.summary());
-        assertTrue(held.summary().contains("`a.java:10` (Major)"), held.summary());
+        assertTrue(held.summary().endsWith("whether they matter."), held.summary());
+        assertFalse(held.summary().contains("listed here"), held.summary());
+        assertEquals(List.of(finding(10, Severity.MAJOR), finding(10, Severity.MINOR)), held.listed());
+        assertFalse(held.summary().contains("> - "), held.summary());
+        assertTrue(DroppedFindingsNote.summaryAndList(held).contains("`a.java:10` (Major)"));
+    }
+
+    /**
+     * The held findings come first in {@code listed}, then the rest in review order: the orchestrator's preference
+     * filter lowers {@code limitHeld} by the hidden ones among the first {@code limitHeld} (artyomsv/code-spire#529).
+     */
+    @Test
+    void theHeldFindingsAreListedFirst() {
+        ReviewResult held = NewFindingScope.bound(result(finding(10, Severity.MINOR), finding(50, Severity.MAJOR),
+                finding(10, Severity.MAJOR)), CHANGED, AT_LIMIT);
+
+        assertEquals(1, held.limitHeld());
+        assertEquals(List.of(finding(10, Severity.MAJOR), finding(10, Severity.MINOR), finding(50, Severity.MAJOR)),
+                held.listed());
+    }
+
+    /** Over the body budget the note is the count alone, says nothing is listed, and lists nothing. */
+    @Test
+    void aLongSummaryAtTheLimitGetsTheCountAlone() {
+        ReviewResult longSummary = new ReviewResult(List.of(finding(10, Severity.MINOR)),
+                "TEST " + "s".repeat(NewFindingScope.BODY_BUDGET), ModelUsage.of("m", 1, 1));
+
+        ReviewResult held = NewFindingScope.bound(longSummary, CHANGED, AT_LIMIT);
+
+        assertTrue(held.summary().endsWith("whether it matters."), held.summary());
+        assertEquals(List.of(), held.listed());
     }
 
     @Test
@@ -66,7 +96,7 @@ class RoundLimitScopeTest {
 
         assertTrue(held.findings().isEmpty());
         assertEquals(0, held.limitHeld());
-        assertTrue(held.summary().contains("`a.java:50` (Major)"), held.summary());
+        assertTrue(DroppedFindingsNote.summaryAndList(held).contains("`a.java:50` (Major)"));
     }
 
     @Test

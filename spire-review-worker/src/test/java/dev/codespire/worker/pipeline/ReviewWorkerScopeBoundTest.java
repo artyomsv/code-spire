@@ -90,7 +90,7 @@ class ReviewWorkerScopeBoundTest extends ReviewWorkerInputLimitFixture {
 
         ReviewResult result = lastReviewGenerated().result();
         assertEquals(List.of(2), result.findings().stream().map(f -> f.range().startLine()).toList());
-        assertTrue(result.summary().contains("`src/A.java:3` (Minor)"), result.summary());
+        assertTrue(DroppedFindingsNote.summaryAndList(result).contains("`src/A.java:3` (Minor)"));
     }
 
     /** From the round threshold a new Major off the changed lines is listed, not posted (round-aware re-review). */
@@ -105,7 +105,7 @@ class ReviewWorkerScopeBoundTest extends ReviewWorkerInputLimitFixture {
 
         ReviewResult result = lastReviewGenerated().result();
         assertEquals(List.of(), result.findings());
-        assertTrue(result.summary().contains("`src/A.java:3` (Major)"), result.summary());
+        assertTrue(DroppedFindingsNote.summaryAndList(result).contains("`src/A.java:3` (Major)"));
         assertTrue(result.summary().contains("From round 3"), result.summary());
     }
 

@@ -565,9 +565,12 @@ Design: docs/superpowers/specs/2026-11-26-review-input-limit-design.md.
   characters of its message, at most 10 and then a count), and the locked REVIEW contract asks each finding of a
   repeated flaw to name up to three of the other places. Unit tests prove the list, the cut, the cap, an escaped multi-line path and
   a backtick in a path, and that the contract and the agent contract carry the sentence. Not proven: whether models
-  follow the sentence, and its effect on recall and noise in the review-eval replay. Known gap: the list is written in
-  the worker, before the orchestrator's learned-preference filter, so a dropped finding that an approved preference
-  would hide is still listed (as text; it opens no thread and does not block). The worker's idempotency cache
+  follow the sentence, and its effect on recall and noise in the review-eval replay. The gap where a dropped finding
+  that an approved preference would hide was still listed is fixed (artyomsv/code-spire#529, 2026-12-15): the list
+  travels as `ReviewResult.listed`, the orchestrator's learned-preference filter removes the covered ones (a held one lowers `limitHeld`) and counts
+  them in the "hidden by a learned preference" line, and the worker draws the list at post time. Proven by unit tests
+  only; no live re-review has listed a finding a preference covers. A result stored by an older worker keeps its list in
+  the summary text, unfiltered, as before. The worker's idempotency cache
   (`comment_idempotency.posted_ref`) seals the stored result since artyomsv/code-spire#529 (see "Comment bodies are
   cut to the forge's limit" below for what is not proven of that). Evidence: a review-eval replay against
   the last control, and the next re-review with a dropped finding, reading the posted summary.

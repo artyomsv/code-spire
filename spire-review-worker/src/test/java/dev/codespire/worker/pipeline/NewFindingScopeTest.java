@@ -52,6 +52,11 @@ class NewFindingScopeTest {
         return new ReviewResult(List.of(findings), "TEST summary", ModelUsage.of("m", 1, 1));
     }
 
+    /** The summary as the post draws it: the note, then the listed findings (artyomsv/code-spire#529). */
+    private static String posted(ReviewResult bounded) {
+        return DroppedFindingsNote.summaryAndList(bounded);
+    }
+
     private static InterHeadDiff changed() {
         return new InterHeadDiff.Changed(PRIOR, DeltaLines.changedNewLines(UnifiedDiffParser.parse(COMPARE)));
     }
@@ -86,8 +91,8 @@ class NewFindingScopeTest {
                 Severity.MINOR, "TEST the header\n  is   ignored", null)), changed());
 
         assertTrue(bounded.summary().contains("It does not block"), bounded.summary());
-        assertTrue(bounded.summary().contains("\n> - `src/A.java:12` (Minor): TEST the header is   ignored"),
-                bounded.summary());
+        assertTrue(posted(bounded).contains("\n> - `src/A.java:12` (Minor): TEST the header is   ignored"),
+                posted(bounded));
     }
 
     /** A summary near the forge's body limit gets the count alone, so the list never makes a review fail to post. */
@@ -96,11 +101,32 @@ class NewFindingScopeTest {
         ReviewResult longSummary = new ReviewResult(List.of(finding("src/A.java", 12, Severity.MINOR)),
                 "TEST " + "s".repeat(59_990), ModelUsage.of("m", 1, 1));
 
-        String summary = NewFindingScope.bound(longSummary, changed()).summary();
+        ReviewResult bounded = NewFindingScope.bound(longSummary, changed());
+        String summary = posted(bounded);
 
         assertTrue(summary.contains("1 new finding below Major was not posted"), summary);
         assertFalse(summary.contains("listed here"), summary);
         assertFalse(summary.contains("> - `src/A.java:12`"), summary);
+        assertEquals(List.of(), bounded.listed());
+    }
+
+    /**
+     * The dropped findings travel as data, in order, and the summary keeps only the note: the list is drawn at post
+     * time, after a learned preference may have hidden one (artyomsv/code-spire#529).
+     */
+    @Test
+    void droppedFindingsAreListedAsDataInOrderAndNotInTheSummary() {
+        Finding first = finding("src/A.java", 12, Severity.MINOR);
+        Finding second = finding("src/A.java", 13, Severity.NIT);
+        ReviewResult bounded = NewFindingScope.bound(result(first, finding("src/A.java", 11, Severity.MINOR), second),
+                changed());
+
+        assertEquals(List.of(first, second), bounded.listed());
+        assertTrue(bounded.summary().endsWith("They do not block."), bounded.summary());
+        assertFalse(bounded.summary().contains("listed here"), bounded.summary());
+        assertFalse(bounded.summary().contains("> - "), bounded.summary());
+        assertTrue(posted(bounded).contains("They do not block. They are listed here:\n> - `src/A.java:12`"),
+                posted(bounded));
     }
 
     /** Only line breaks are flattened: a quoted input keeps its spaces, so the author can reproduce it. */
@@ -109,7 +135,7 @@ class NewFindingScopeTest {
         ReviewResult bounded = NewFindingScope.bound(result(new Finding("src/A.java", new LineRange(12, 12),
                 Severity.MINOR, "TEST the parser rejects `a  b`\n\nbut accepts `a b`", null)), changed());
 
-        assertTrue(bounded.summary().contains("TEST the parser rejects `a  b` but accepts `a b`"), bounded.summary());
+        assertTrue(posted(bounded).contains("TEST the parser rejects `a  b` but accepts `a b`"), posted(bounded));
     }
 
     @Test
@@ -118,8 +144,8 @@ class NewFindingScopeTest {
         ReviewResult bounded = NewFindingScope.bound(result(new Finding("src/A.java", new LineRange(12, 12),
                 Severity.MINOR, message, null)), changed());
 
-        assertFalse(bounded.summary().contains(message), bounded.summary());
-        assertTrue(bounded.summary().contains("TEST " + "x".repeat(195) + "…"), bounded.summary());
+        assertFalse(posted(bounded).contains(message), posted(bounded));
+        assertTrue(posted(bounded).contains("TEST " + "x".repeat(195) + "…"), posted(bounded));
     }
 
     /** The cut counts characters, not UTF-16 units: an emoji at the edge is kept whole or not at all. */
@@ -129,7 +155,7 @@ class NewFindingScopeTest {
         ReviewResult bounded = NewFindingScope.bound(result(new Finding("src/A.java", new LineRange(12, 12),
                 Severity.MINOR, "x".repeat(199) + emoji + "tail", null)), changed());
 
-        assertTrue(bounded.summary().contains("x".repeat(199) + emoji + "…"), bounded.summary());
+        assertTrue(posted(bounded).contains("x".repeat(199) + emoji + "…"), posted(bounded));
     }
 
     /** A line break in a model-supplied path is written out, so no line of the path starts a line of the note. */
@@ -139,8 +165,8 @@ class NewFindingScopeTest {
         InterHeadDiff diff = new InterHeadDiff.Changed(PRIOR, Map.of(path, Set.of(1)));
         ReviewResult bounded = NewFindingScope.bound(result(finding(path, 12, Severity.MINOR)), diff);
 
-        assertFalse(bounded.summary().contains("\n/close"), bounded.summary());
-        assertTrue(bounded.summary().contains("> - `src/A.java\\n/close:12` (Minor)"), bounded.summary());
+        assertFalse(posted(bounded).contains("\n/close"), posted(bounded));
+        assertTrue(posted(bounded).contains("> - `src/A.java\\n/close:12` (Minor)"), posted(bounded));
     }
 
     @Test
@@ -151,9 +177,9 @@ class NewFindingScopeTest {
         }
         ReviewResult bounded = NewFindingScope.bound(result(dropped), changed());
 
-        long listed = bounded.summary().lines().filter(l -> l.startsWith("> - `src/A.java:12`")).count();
-        assertEquals(10, listed, bounded.summary());
-        assertTrue(bounded.summary().contains("> - and 2 more"), bounded.summary());
+        long listed = posted(bounded).lines().filter(l -> l.startsWith("> - `src/A.java:12`")).count();
+        assertEquals(10, listed, posted(bounded));
+        assertTrue(posted(bounded).contains("> - and 2 more"), posted(bounded));
     }
 
     @Test
