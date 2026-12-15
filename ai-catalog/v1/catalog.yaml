@@ -151,6 +151,35 @@ models:
       notBilled: []
       sourceUrl: https://platform.claude.com/docs/en/about-claude/pricing
       observedAt: 2026-11-20
+  - modelId: gpt-6.3-astra
+    provider: openai
+    displayName: GPT-6.3 Astra
+    aliases: []
+    lifecycle:
+      status: ACTIVE
+      deprecationDate: null
+      retirementDate: null
+      successor: null
+    contextWindow: 1050000
+    maxOutputTokens: 128000
+    capabilities:
+      tools: true
+      structuredOutput: true
+      imageInput: true
+      promptCache: true
+    api:
+      outputTokenParam: MAX_COMPLETION_TOKENS
+      temperature: true
+      reasoningEffort: null
+    pricing:
+      input: 800000
+      output: 4000000
+      cacheRead: 40000
+      cacheWrite: 1000000
+      reasoning: 4000000
+      notBilled: []
+      sourceUrl: https://developers.openai.com/api/docs/pricing
+      observedAt: 2026-12-15
   - modelId: gpt-6.2-astra
     provider: openai
     displayName: GPT-6.2 Astra
@@ -375,14 +404,14 @@ models:
       temperature: true
       reasoningEffort: null
     pricing:
-      input: 400000
-      output: 2000000
-      cacheRead: 40000
-      cacheWrite: 500000
-      reasoning: 2000000
+      input: 500000
+      output: 3000000
+      cacheRead: 50000
+      cacheWrite: 625000
+      reasoning: 3000000
       notBilled: []
       sourceUrl: https://developers.openai.com/api/docs/pricing
-      observedAt: 2026-11-20
+      observedAt: 2026-12-15
   - modelId: gpt-5.6-terra
     provider: openai
     displayName: GPT-5.6 Terra

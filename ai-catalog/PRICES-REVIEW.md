@@ -248,3 +248,47 @@ What the review worker sends for `gemini` (`spire-llm`, `LangChain4jLlmProvider.
 | gemini-4-hydrogen | output | $7.50 | 750000 | https://aistudio.google.com/docs/pricing |
 | gemini-4-hydrogen | cacheRead | $0.075 | 7500 | https://aistudio.google.com/docs/pricing |
 | gemini-4-hydrogen | reasoning | $7.50 | 750000 | https://aistudio.google.com/docs/pricing |
+
+## Checked 2026-12-15
+
+Read on 2026-12-15 from the pages named in each row. Prices are Standard tier, short context; converted to millicents
+per 1M tokens ($1.00 = 100000).
+
+### Read from
+
+- OpenAI prices: https://developers.openai.com/api/docs/pricing. Every other OpenAI row in the catalog matches the page.
+- gpt-6.3-astra: https://developers.openai.com/api/docs/models/gpt-6.3-astra. "GPT-6.3 Astra", "Latest", "1,050,000
+  context window", "128,000 max output tokens", input text, image and audio, features streaming, structured_outputs,
+  function_calling, image_input, prompt_caching, Chat Completions supported. Only the model id is listed, so `aliases`
+  is empty. Reasoning effort `low` to `max`, no `none`, no default stated, so `reasoningEffort` is null. No mention
+  of temperature, so `temperature` is true as for the other OpenAI models. Long context (>272K input): input $16,
+  cached $0.80, output $60, 30m write $20; not modelled, as before.
+- gpt-5.6-sol: https://developers.openai.com/api/docs/models/gpt-5.6-sol. The promotional price ended (decision 3 of
+  the first review); neither page names a promotion for it now.
+- Gemini prices: https://aistudio.google.com/docs/pricing; models: https://aistudio.google.com/docs/models. No new
+  Gemini 4 chat model; Carbon, Neon and Hydrogen match the catalog.
+
+### Decisions to confirm
+
+1. **Gemini 4 cache writes become billed on 2027-01-12.** The pricing page: "Starting January 12, 2027, cache writes on
+   all Gemini 4 models cost 1.25x your service tier's base input rate." The catalog holds one rate per type and no
+   start date, so `notBilled: [CACHE_WRITE]` stays until that day; a change on or after 2027-01-12 must set
+   `cacheWrite` (Carbon $5.00, Neon $3.75, Hydrogen $1.875 by that multiplier, to be read from the page then).
+2. **Left out:** `gemini-3.8-flash` and `gemini-3.6-flash` (prices change on 2027-01-01), the other Gemini 3.x and 2.5
+   models, the Gemini Live models, `gpt-5.5-pro`, `gpt-5.4-pro` (no cached-input price) and the older OpenAI models.
+3. **gpt-6.2-astra stays ACTIVE.** gpt-6.3-astra is now "Latest", but no page marks 6.2 Astra deprecated.
+
+### Every price
+
+| Model | Field | As quoted | Millicents / 1M | Page |
+|---|---|---|---|---|
+| gpt-6.3-astra | input | $8.00 | 800000 | https://developers.openai.com/api/docs/pricing |
+| gpt-6.3-astra | output | $40.00 | 4000000 | https://developers.openai.com/api/docs/pricing |
+| gpt-6.3-astra | cacheRead | $0.40 | 40000 | https://developers.openai.com/api/docs/pricing |
+| gpt-6.3-astra | cacheWrite | $10.00 | 1000000 | https://developers.openai.com/api/docs/pricing |
+| gpt-6.3-astra | reasoning | $40.00 | 4000000 | https://developers.openai.com/api/docs/pricing |
+| gpt-5.6-sol | input | $5.00 (was $4.00) | 500000 | https://developers.openai.com/api/docs/pricing |
+| gpt-5.6-sol | output | $30.00 (was $20.00) | 3000000 | https://developers.openai.com/api/docs/pricing |
+| gpt-5.6-sol | cacheRead | $0.50 (was $0.40) | 50000 | https://developers.openai.com/api/docs/pricing |
+| gpt-5.6-sol | cacheWrite | $6.25 (was $5.00) | 625000 | https://developers.openai.com/api/docs/pricing |
+| gpt-5.6-sol | reasoning | $30.00 (was $20.00) | 3000000 | https://developers.openai.com/api/docs/pricing |
