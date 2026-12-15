@@ -182,6 +182,12 @@ spire:
     # How long either publish path waits for the broker to acknowledge a result. ONE number: the
     # dispatcher and the reclamation reporter both read it, so they cannot drift.
     result-ack-seconds: ${SPIRE_RUN_RESULT_ACK_SECONDS:30}
+    # How long a stopping worker may take to end its open review runs: it stops their units, sends
+    # every worker_stopped report, then waits for the broker and for runs that report their own
+    # result, all within this one deadline (ReviewRunShutdown). It must stay below the stop grace the
+    # process is given: the chart's terminationGracePeriodSeconds and Compose's stop_grace_period
+    # are both 60 s. Above it, the process is killed in the middle of the reports.
+    shutdown-budget: ${SPIRE_RUN_SHUTDOWN_BUDGET:45s}
     # The corporate environment (FR-F14). Every one of these is OPTIONAL and unset means absent;
     # none has a default, because a wrong value here is worse than no value. A CA bundle that is
     # not the operator's replaces the container's trust store, and a proxy nobody asked for makes

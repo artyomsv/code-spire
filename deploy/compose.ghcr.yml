@@ -195,6 +195,9 @@ services:
     profiles: [factory]
     image: ghcr.io/artyomsv/spire-run-worker:${SPIRE_VERSION:-edge}
     <<: *service-common
+    # The stop grace the worker gets to end its open review runs (SPIRE_RUN_SHUTDOWN_BUDGET, 45 s, must stay
+    # below it). Docker's default is 10 s, which kills the worker in the middle of its reports.
+    stop_grace_period: 60s
     environment:
       <<: *service-env
       QUARKUS_DATASOURCE_USERNAME: ${POSTGRES_USER:?set in .env}

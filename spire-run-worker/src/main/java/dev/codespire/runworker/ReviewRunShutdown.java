@@ -10,9 +10,13 @@ import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
 
 /**
@@ -24,10 +28,15 @@ import org.jboss.logging.Logger;
  * their checkpoint may be held.
  *
  * <p>A run answers once ({@link RunRegistry#answerIfOpen}). One whose agent has ended keeps its own result, which is
- * paid for: the stop waits for that report ({@link #ownReportWait}) instead of replacing it. Every step is guarded. A
- * report the broker did not take leaves a started unit and its lease in place: the run's own thread stops that unit, and
- * leaves its lease alone, so the watchdog reports the run. A unit that was still being created is not kept: its failed
- * start removes it and its lease, so with the broker away nothing names that run.
+ * paid for: the stop waits for that report instead of replacing it. Every step is guarded. A report the broker did not
+ * take leaves a started unit and its lease in place: the run's own thread stops that unit, and leaves its lease alone,
+ * so the watchdog reports the run. A unit that was still being created is not kept: its failed start removes it and its
+ * lease, so with the broker away nothing names that run.
+ *
+ * <p>The whole stop ends within {@link #budget} (artyomsv/code-spire#555): every report is sent before any is awaited,
+ * and each wait, the wait for a run's own report too, is bounded by the time left. With the broker away, N open runs
+ * once took N times the ack wait, longer than the cluster's grace period. The stops of the units are not bounded: each
+ * is one call to the runtime, and they come first because a unit holds a credential.
  */
 @ApplicationScoped
 public class ReviewRunShutdown {
@@ -39,8 +48,9 @@ public class ReviewRunShutdown {
 
     private static final Logger LOG = Logger.getLogger(ReviewRunShutdown.class);
 
-    /** How long the stop waits for runs that report their own result. Part of the chart's 60 s grace period. */
-    Duration ownReportWait = Duration.ofSeconds(20);
+    /** How long the whole stop may take. It must stay below the pod's or container's stop grace (60 s). */
+    @ConfigProperty(name = "spire.run.shutdown-budget")
+    Duration budget;
 
     @Inject
     RunRegistry registry;
@@ -58,7 +68,23 @@ public class ReviewRunShutdown {
     RunClaimStore claims;
 
     void stop(@Observes ShutdownEvent event) {
+        long deadline = System.nanoTime() + budget.toNanos();
         registry.stop();
+        List<String> stopped = answerOpenRuns();
+        // Every agent first: a report may wait for the broker, and the cluster may end this process meanwhile.
+        for (String runId : stopped) {
+            guarded(runId, "its unit could not be stopped", () -> cancel(runId));
+        }
+        Map<String, CompletableFuture<?>> sent = new LinkedHashMap<>();
+        for (String runId : stopped) {
+            sent.put(runId, results.send(stoppedResult(runId)));
+        }
+        sent.forEach((runId, answer) -> guarded(runId, "its end could not be recorded",
+                () -> recordReported(runId, answer, deadline)));
+        awaitOwnReports(deadline);
+    }
+
+    private List<String> answerOpenRuns() {
         List<String> stopped = new ArrayList<>();
         for (String runId : registry.unanswered()) {
             // A cancelled run's unit is stopped already, and its own thread says CANCELLED, which nothing restarts.
@@ -66,30 +92,26 @@ public class ReviewRunShutdown {
                 stopped.add(runId);
             }
         }
-        // Every agent first: a report may wait for the broker, and the cluster may end this process meanwhile.
-        for (String runId : stopped) {
-            guarded(runId, "its unit could not be stopped", () -> cancel(runId));
-        }
-        for (String runId : stopped) {
-            guarded(runId, "its end could not be recorded", () -> report(runId));
-        }
-        awaitOwnReports();
+        return stopped;
     }
 
     /** The process must not end under a finished review. One that takes too long is left to the next worker's watchdog. */
-    private void awaitOwnReports() {
-        long deadline = System.nanoTime() + ownReportWait.toNanos();
+    private void awaitOwnReports(long deadline) {
         while (registry.isReporting() && System.nanoTime() < deadline) {
             try {
-                TimeUnit.NANOSECONDS.sleep(POLL.toNanos());
+                TimeUnit.NANOSECONDS.sleep(Math.min(POLL.toNanos(), timeLeft(deadline).toNanos()));
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 return;
             }
         }
         if (registry.isReporting()) {
-            LOG.warnf("a finished review run did not report within %s of the stop", ownReportWait);
+            LOG.warnf("a finished review run did not report within %s of the stop", budget);
         }
+    }
+
+    private static Duration timeLeft(long deadline) {
+        return Duration.ofNanos(Math.max(0, deadline - System.nanoTime()));
     }
 
     /** A cancel that arrived while the unit was still being created is only in its claim, as {@link RunExecution} reads it. */
@@ -120,11 +142,14 @@ public class ReviewRunShutdown {
         }
     }
 
+    private static RunResult stoppedResult(String runId) {
+        return new RunResult.RunFailed(runId, RunFailureCause.WORKER_FAILED.name(), DETAIL,
+                RunFailureCause.WORKER_FAILED.isRetryable(), null, List.of());
+    }
+
     /** Only once the result is out: the preserved lease and the claim tell the watchdog to remove, not to report. */
-    private void report(String runId) {
-        boolean published = results.report(new RunResult.RunFailed(runId, RunFailureCause.WORKER_FAILED.name(), DETAIL,
-                RunFailureCause.WORKER_FAILED.isRetryable(), null, List.of()));
-        if (!published) {
+    private void recordReported(String runId, CompletableFuture<?> answer, long deadline) {
+        if (!results.await(runId, answer, timeLeft(deadline))) {
             return;
         }
         claims.claim(runId, OrphanWatchdog.REAP_SLOT);

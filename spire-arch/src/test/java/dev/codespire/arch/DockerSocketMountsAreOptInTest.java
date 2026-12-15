@@ -112,7 +112,7 @@ class DockerSocketMountsAreOptInTest {
      * because the property is coarse: a service's block is everything indented under its two-space
      * name until the next one.
      */
-    private static Map<String, String> servicesIn(Path compose) {
+    static Map<String, String> servicesIn(Path compose) {
         List<String> lines = read(compose).lines().toList();
         Map<String, String> services = new LinkedHashMap<>();
         boolean inServices = false;
@@ -148,7 +148,7 @@ class DockerSocketMountsAreOptInTest {
         return services;
     }
 
-    private static String read(Path path) {
+    static String read(Path path) {
         try {
             return Files.readString(path);
         } catch (IOException e) {
@@ -157,7 +157,7 @@ class DockerSocketMountsAreOptInTest {
     }
 
     /** The worktree root, found by walking up to the settings file rather than assuming a depth. */
-    private static Path repoRoot() {
+    static Path repoRoot() {
         Path here = Path.of("").toAbsolutePath();
         while (here != null && !Files.exists(here.resolve("settings.gradle.kts"))) {
             here = here.getParent();

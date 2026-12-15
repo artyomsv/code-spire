@@ -12,6 +12,7 @@ import org.eclipse.microprofile.reactive.messaging.Emitter;
 import org.jboss.logging.Logger;
 
 import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -56,8 +57,10 @@ public class RunResultReporter {
         }
     }
 
-    /** Publish, awaiting the broker's acknowledgement, and report rather than throw on a refusal. */
     /**
+     * Publish, awaiting the broker's acknowledgement for {@code spire.run.result-ack-seconds}, and report rather than
+     * throw on a refusal.
+     *
      * @return true when the broker acknowledged the result; false when it did not.
      *
      * <p>An answer rather than {@code void}, because the caller may have taken a once-only claim
@@ -65,14 +68,30 @@ public class RunResultReporter {
      * to a terminal result at all. The watchdog is that caller.
      */
     public boolean report(RunResult result) {
+        return await(result.runId(), send(result), Duration.ofSeconds(ackSeconds));
+    }
+
+    /**
+     * Hands the result to the broker and returns at once; the answer completes when the broker took it. Never throws:
+     * a refused send is an answer that failed. For a caller that sends several results and then waits for all of them
+     * under one deadline, as a stopping worker does ({@link ReviewRunShutdown}).
+     */
+    public CompletableFuture<?> send(RunResult result) {
         try {
-            results.send(Record.of(result.runId(), result))
-                    .toCompletableFuture()
-                    .get(ackSeconds, TimeUnit.SECONDS);
+            return results.send(Record.of(result.runId(), result)).toCompletableFuture();
+        } catch (RuntimeException e) {
+            return CompletableFuture.failedFuture(e);
+        }
+    }
+
+    /** Waits at most {@code wait} for a {@link #send}'s answer: true when the broker took the result. Never throws. */
+    public boolean await(String runId, CompletableFuture<?> sent, Duration wait) {
+        try {
+            sent.get(wait.toNanos(), TimeUnit.NANOSECONDS);
             return true;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            LOG.errorf(e, "run %s: reporting its reclamation was interrupted", result.runId());
+            LOG.errorf(e, "run %s: reporting its reclamation was interrupted", runId);
             return false;
         } catch (RuntimeException | ExecutionException | TimeoutException e) {
             // The caller decides what to do about it. This used to say "the sandbox is already
@@ -80,7 +99,7 @@ public class RunResultReporter {
             // the not-salvaged branch the unit is deliberately kept. Said out loud because the
             // run's row stays open until either a retry or an operator clears it.
             LOG.errorf(e, "run %s: its reclamation could not be reported, so the run's row stays"
-                    + " open", result.runId());
+                    + " open", runId);
             return false;
         }
     }

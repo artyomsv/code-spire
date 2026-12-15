@@ -404,8 +404,11 @@ another target is a policy that does not hold; do not use `none` for it. Also un
 | `quota_exceeded` in the detail | the run namespace is full | raise `runWorker.runs.quota`, or lower `reviewConcurrency` |
 | `WORKER_FAILED` with `worker_stopped` | the run worker stopped during the review (a deploy, a drain or a restart) | nothing; automatic restart runs the review again |
 
-A deploy of the run worker ends its open reviews. The pod gets 60 s for it (`terminationGracePeriodSeconds`).
-A review that is already finished reports its own result: the worker waits up to 20 s for that report before it ends.
+A deploy of the run worker ends its open reviews. The pod gets 60 s for it (`terminationGracePeriodSeconds`; Compose
+sets `stop_grace_period: 60s`), and the worker's whole stop ends within `SPIRE_RUN_SHUTDOWN_BUDGET` (default `45s`;
+keep it below the 60 s). It stops every open review's unit, sends every `worker_stopped` report, then waits for the
+broker with the time left. A review that is already finished reports its own result: the worker waits for that report
+too, within the same budget. A report not taken by then is left to the next worker's watchdog.
 
 **Signing a Codex seat in on Kubernetes.** A harness review can be paid with a Codex seat (Settings → Harness credentials
 → sign in). Nothing new is installed: the run worker you deployed does it, with the same ServiceAccount and the same
