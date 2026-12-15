@@ -5,7 +5,9 @@ import dev.codespire.contract.event.RunFailureCause;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.event.RunReviewArtifact;
 import dev.codespire.contract.event.RunWorkArtifact;
+import dev.codespire.contract.review.ReviewRunBinding;
 import dev.codespire.runtime.ModelProxyReport;
+import org.jboss.logging.Logger;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -27,6 +29,11 @@ import java.util.Set;
  * usage it bought, never as {@code ARTIFACT_MISSING} and never as a lost run.
  */
 final class ReadOnlyResults {
+
+    private static final Logger LOG = Logger.getLogger(ReadOnlyResults.class);
+
+    /** The shortest final message a reply run falls back to; below it the message is a note, not a reply. */
+    static final int MIN_FALLBACK_REPLY_CHARS = 40;
 
     private final RunFailures failures;
 
@@ -64,15 +71,30 @@ final class ReadOnlyResults {
         this.proxy = proxy;
     }
 
+    /**
+     * What the unit left behind: the publisher's report, and the harness's last final message, empty when it said
+     * none ({@code HarnessAdapter.finalMessage}).
+     */
+    record Left(PublisherOutcome outcome, Optional<String> finalMessage) {
+        Left(PublisherOutcome outcome) {
+            this(outcome, Optional.empty());
+        }
+    }
+
     RunResult of(RunResult interpreted, PublisherOutcome outcome, long activeWallSeconds) {
+        return of(interpreted, new Left(outcome), activeWallSeconds);
+    }
+
+    RunResult of(RunResult interpreted, Left left, long activeWallSeconds) {
         if (!(interpreted instanceof RunResult.RunFinished finished)) {
             return interpreted;
         }
+        PublisherOutcome outcome = left.outcome();
         Spent spent = new Spent(finished.tokenUsage(), activeWallSeconds);
         if (!finished.agentUnobserved() && review != null && outcome.artifactOverCap()) {
             return overCap(spent);
         }
-        Optional<String> handed = outcome.artifact();
+        Optional<String> handed = handed(left);
         if (finished.agentUnobserved() || handed.isEmpty()) {
             return noAnswer(outcome, finished.tokenUsage());
         }
@@ -86,6 +108,29 @@ final class ReadOnlyResults {
                     : missing("the artifact is over its cap once credentials are redacted", outcome, finished.tokenUsage());
         }
         return answer(text, spent, outcome);
+    }
+
+    /**
+     * The artifact, or for a reply run that wrote none, the harness's final message of at least
+     * {@link #MIN_FALLBACK_REPLY_CHARS}: the agent said its reply and never wrote the file (seen live on 2026-12-14).
+     * It then takes the artifact's path, scrub and cap included. A review or reconcile never falls back: its parsers
+     * decide a verdict from the answer, and a final message is not one. A short message ("Reply written.") is the
+     * agent's note about the file, never a reply.
+     */
+    private Optional<String> handed(Left left) {
+        Optional<String> artifact = left.outcome().artifact();
+        boolean written = artifact.filter(text -> !ControlCharacters.strip(text).isBlank()).isPresent();
+        if (written || review == null || review.review().kind() != ReviewRunBinding.Kind.FOLLOWUP) {
+            return artifact;
+        }
+        Optional<String> said = left.finalMessage()
+                .filter(text -> ControlCharacters.strip(text).strip().length() >= MIN_FALLBACK_REPLY_CHARS);
+        if (said.isEmpty()) {
+            return artifact;
+        }
+        LOG.warnf("run %s: the reply was not written to its answer file; the answer is the agent's final message",
+                review.runId());
+        return said;
     }
 
     /** What the run bought and how long its agent was active, carried onto whichever result it ends as. */

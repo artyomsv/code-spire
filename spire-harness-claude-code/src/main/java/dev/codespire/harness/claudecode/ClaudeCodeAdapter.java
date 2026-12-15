@@ -129,6 +129,12 @@ public final class ClaudeCodeAdapter implements HarnessAdapter {
         return ClaudeCodeEvents.of(line);
     }
 
+    /** {@code claude -p} ends with a result line whose {@code result} is the agent's last message. */
+    @Override
+    public Optional<String> finalMessage(String line) {
+        return ClaudeCodeEvents.finalMessage(line);
+    }
+
     /**
      * The result line decides first: an error result fails as {@code PROVIDER_ERROR} whatever the exit code, since
      * one was measured with exit 1 and nothing stops another arriving with 0. With no result and no output the model

@@ -3736,3 +3736,14 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   is left with Stop, then Re-run; its techdebt entry is closed. **Upgrading: no migration. The run worker reads
   `SPIRE_RUN_SHUTDOWN_BUDGET` (default 45 s, below the 60 s stop grace); Compose now gives it `stop_grace_period: 60s`.**
   Proven against fakes only (docs/UNVERIFIED.md, "slice 3: lifecycle").
+- **A harness reply is written, not only said (2026-12-15, branch `fix/harness-reply-answer-file`, Part of
+  artyomsv/code-spire#555).** A Claude Code reply on 2026-12-14 said its answer as its last message and wrote no file,
+  so the run ended `ARTIFACT_MISSING`, charged and not posted. The reply prompt ended with the locked FOLLOWUP contract
+  ("Respond with ONLY the reply"), which under `claude -p` reads as "say it", and only a final line mapped "respond"
+  onto the file. The prompt now ends with a delivery block after the contract: the file at `$SPIRE_ARTIFACT`, a quoted
+  heredoc that writes it, that chat is never posted, and "Reply written." last. The locked contract is unchanged; the
+  API path uses it. A `FOLLOWUP` run with no answer file, or a blank one, now falls back to the harness's last final
+  message (`HarnessAdapter.finalMessage`, Claude Code's successful `result` text) of 40 characters or more, through the
+  file's scrub and cap, with a WARN. `REVIEW` and `RECONCILE` never fall back. The harness review prompt has the same
+  order (the locked REVIEW contract, then the mapping line) and is unchanged. Upgrading: no migration; roll the run
+  worker and the orchestrator in any order. **Not live-proven** (docs/UNVERIFIED.md, "slice 4").
