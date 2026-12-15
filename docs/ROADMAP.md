@@ -7,7 +7,8 @@ sizing, not commitments.
 
 ## What comes next (updated 2026-12-15)
 
-The one list of open work, in order. Every item names its issue. The
+The one list of open work, in order. Every item in sections 1 to 5 names its issue; section 6 waits for a reason,
+not for an issue. The
 sections further down are the history of how each phase was built.
 
 **Where we are.** The reviewer (P0 to P4) and the software factory M0 to M4 are delivered. Harness reviews (Codex on a
@@ -23,7 +24,7 @@ runs live on `spired.dev`.
 |---|---|---|
 | 1.1 | A release that holds slices 3 and 4 (artyomsv/code-spire#546, artyomsv/code-spire#549, artyomsv/code-spire#550), deployed on `spired.dev` | waits for the next release |
 | 1.2 | Slice 5 live: sign a Codex seat in from the dashboard on `spired.dev`; the pod log holds no token; then one review on that seat at cost 0 (M5-AC-21, AC-22) | merged with artyomsv/code-spire#467 and artyomsv/code-spire#468, never run live; the operator signs in |
-| 1.3 | The exit test on `spired.dev`: a first review, a re-review, a reply and a fork, on a Codex seat and on Claude Code with a key. Codex on a key cannot run: OpenAI bars the operator's organization from Codex on an API key | so far on a local kind cluster only |
+| 1.3 | The exit test on `spired.dev`: a first review, a re-review, a reply and a fork, on a Codex seat, on Codex with a key, and on Claude Code with a key. Codex on a key needs a key OpenAI accepts for Codex: it refuses the operator's organization while the monthly API credits benefit is on. Until that run passes, the exit criterion is not met | so far on a local kind cluster only |
 | 1.4 | A review on DOKS (the portability rule; not part of the exit criterion) | only the startup self-check has run there |
 
 Checks to make once 1.1 is deployed: press Re-run on stukans/monorepo#1997 (305 files) and check the paged
@@ -47,7 +48,7 @@ diff is not marked as cut (artyomsv/code-spire#548); check the reviewer token on
 |---|---|
 | The dashboard reloads several times around a sign-in; waits for the console's `[spire auth] recent events` lines from the next time it happens | artyomsv/code-spire#392 |
 | Register repository takes an `http://` forge origin and then lists no accounts | artyomsv/code-spire#556 |
-| `GitHubLanderSupersededRunsTest.addRun` has 4 parameters (the rule is 3) | artyomsv/code-spire#556 |
+| `GitHubPullRequestLanderTest.addRun` has 4 parameters (the rule is 3) | artyomsv/code-spire#556 |
 
 ### 4. Factory M6: product modules and telemetry (artyomsv/code-spire#117)
 
