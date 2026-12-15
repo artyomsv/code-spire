@@ -78,6 +78,47 @@ class ReviewResultTest {
         assertEquals(dropped, result.withDeltaFrom("be8c7b471609f9320fb0e738aa108721a04e9298").declinedMatched());
     }
 
+    /**
+     * {@code listed} is nested too: a wither that drops it hides from the body a finding the worker did not post
+     * (artyomsv/code-spire#529).
+     */
+    @Test
+    void everyWitherKeepsListed() {
+        List<Finding> listed = List.of(new Finding("src/TEST-A.java", new LineRange(4, 4), Severity.MINOR,
+                "TEST message", null));
+        ReviewResult result = new ReviewResult(List.of(), "TEST summary", null).withListed(listed);
+
+        assertEquals(listed, result.listed());
+        assertEquals(listed, result.withFailedAgents(FAILED).listed());
+        assertEquals(listed, result.withUnprovenDropped(List.of(), 1).listed());
+        assertEquals(listed, result.withVerifyDropped(1).listed());
+        assertEquals(listed, result.withInputNotes(List.of("TEST input note")).listed());
+        assertEquals(listed, result.withRuleNotes(List.of("TEST rule note")).listed());
+        assertEquals(listed, result.withTruncated(true).listed());
+        assertEquals(listed, result.withOmittedFiles(List.of("src/TEST-A.java")).listed());
+        assertEquals(listed, result.withClippedInputs(List.of("context")).listed());
+        assertEquals(listed, result.withSummary("TEST other").listed());
+        assertEquals(listed, result.withFindings(List.of()).listed());
+        assertEquals(listed, result.withDeltaFrom("be8c7b471609f9320fb0e738aa108721a04e9298").listed());
+        assertEquals(listed, result.withDeclinedMatched(List.of()).listed());
+        assertEquals(listed, result.withLimitHeld(1).listed());
+    }
+
+    @Test
+    void listedRoundTripsAndANullOrOldResultHasNone() throws Exception {
+        List<Finding> listed = List.of(new Finding("src/TEST-A.java", new LineRange(4, 4), Severity.MINOR,
+                "TEST message", null));
+        ReviewResult back = mapper.readValue(mapper.writeValueAsString(
+                new ReviewResult(List.of(), "TEST summary", null).withListed(listed)), ReviewResult.class);
+        ReviewResult legacy = mapper.readValue("""
+                {"findings":[],"summary":"TEST summary","usage":null,"truncated":false,"degraded":false}""",
+                ReviewResult.class);
+
+        assertEquals(listed, back.listed());
+        assertEquals(List.of(), legacy.listed());
+        assertEquals(List.of(), new ReviewResult(List.of(), "TEST summary", null).withListed(null).listed());
+    }
+
     @Test
     void declinedMatchedRoundTripsAndAnOldResultHasNone() throws Exception {
         List<DroppedMatch> dropped = List.of(new DroppedMatch("src/TEST-A.java", 4, Severity.MAJOR, "TEST message"));

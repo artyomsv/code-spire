@@ -40,7 +40,7 @@ class NewFindingScopeRoundTest {
         ReviewResult bounded = NewFindingScope.bound(result(finding(50, Severity.MAJOR)), CHANGED, LATE);
 
         assertTrue(bounded.findings().isEmpty());
-        assertTrue(bounded.summary().contains("`a.java:50` (Major)"), bounded.summary());
+        assertTrue(DroppedFindingsNote.summaryAndList(bounded).contains("`a.java:50` (Major)"));
         assertTrue(bounded.summary().contains("1 new finding was not posted"), bounded.summary());
         assertTrue(bounded.summary().contains("From round 3 a new finding off the changed lines is posted only when it "
                 + "is a Blocker."), bounded.summary());

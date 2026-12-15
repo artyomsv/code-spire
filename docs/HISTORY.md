@@ -3705,3 +3705,15 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   **Upgrading: V141 deletes the rows of `scm_oauth_app` (encrypted client secrets) and `oauth_connect_state`; there is no
   way back without a backup.** Nothing could read or remove a secret after the upgrade. `operator_identity` keeps its
   rows, unused. Remove an OAuth application you registered on the platform yourself.
+- **Learned preferences hide listed findings too (2026-12-15, branch `fix/listed-findings-preferences`, Part of
+  artyomsv/code-spire#529).** On a re-review the worker lists the new findings it did not post (out of scope, or held
+  by the round limit), and wrote that list into the summary text. The orchestrator's learned-preference filter runs
+  after, on findings only, so a listed finding an approved preference covers was still named. The list now travels as
+  data, `ReviewResult.listed` (in order; empty when it does not fit the 60,000-character body budget, where the note is
+  the count alone): the filter removes the covered ones and counts them in the posted "hidden by a learned preference"
+  line, without writing a suppression (a listed finding is never recorded), and the worker draws the list right after
+  the summary's note when it posts. A result whose findings were all listed is filtered too. The round-limit note now
+  says "listed here" only when the list is shown. **Upgrading: no migration. Roll the orchestrator before the review
+  worker:** an older orchestrator drops `listed` when it re-sends the result in `PostComments`, so the note would say
+  "listed here" over no list. A result stored by an older worker keeps its list inside the summary and renders as before.
+  Proven by unit tests only (docs/UNVERIFIED.md, "The dropped-findings list").

@@ -57,7 +57,22 @@ class RoundLimitScopeTest {
         assertEquals(1, held.limitHeld());
         assertTrue(held.summary().contains("2 new findings were not posted: this pull request reached the round limit "
                 + "(round 8)"), held.summary());
-        assertTrue(held.summary().contains("`a.java:10` (Major)"), held.summary());
+        assertTrue(held.summary().endsWith("They are listed here:"), held.summary());
+        assertEquals(List.of(finding(10, Severity.MAJOR), finding(10, Severity.MINOR)), held.listed());
+        assertFalse(held.summary().contains("> - "), held.summary());
+        assertTrue(DroppedFindingsNote.summaryAndList(held).contains("`a.java:10` (Major)"));
+    }
+
+    /** Over the body budget the note is the count alone, says nothing is listed, and lists nothing. */
+    @Test
+    void aLongSummaryAtTheLimitGetsTheCountAlone() {
+        ReviewResult longSummary = new ReviewResult(List.of(finding(10, Severity.MINOR)),
+                "TEST " + "s".repeat(NewFindingScope.BODY_BUDGET), ModelUsage.of("m", 1, 1));
+
+        ReviewResult held = NewFindingScope.bound(longSummary, CHANGED, AT_LIMIT);
+
+        assertTrue(held.summary().endsWith("whether it matters."), held.summary());
+        assertEquals(List.of(), held.listed());
     }
 
     @Test
@@ -66,7 +81,7 @@ class RoundLimitScopeTest {
 
         assertTrue(held.findings().isEmpty());
         assertEquals(0, held.limitHeld());
-        assertTrue(held.summary().contains("`a.java:50` (Major)"), held.summary());
+        assertTrue(DroppedFindingsNote.summaryAndList(held).contains("`a.java:50` (Major)"));
     }
 
     @Test

@@ -87,13 +87,15 @@ final class NewFindingScope {
                         + round.majorBlocksFrom() + " a new finding off the changed lines is posted only when it is a "
                         + "Blocker."
                 : "\n\n> **Note:** " + dropped + findings + " below Major " + were + " not posted: " + why + ".";
-        String listed = counted + " " + (dropped == 1 ? "It does not block, and it is listed here so it"
-                : "They do not block, and they are listed here so they") + " can be fixed in this round:"
-                + DroppedFindingsNote.listOf(result.findings(), kept);
+        String listing = counted + " " + (dropped == 1 ? "It does not block, and it is listed here so it"
+                : "They do not block, and they are listed here so they") + " can be fixed in this round:";
         String summary = summaryOf(result);
+        List<Finding> listed = DroppedFindingsNote.dropped(result.findings(), kept);
         // A summary that is already long gets the count alone, so the list never pushes a review body over a limit.
-        String note = summary.length() + listed.length() <= BODY_BUDGET ? listed : counted;
-        return result.withFindings(kept).withSummary(summary + note);
+        if (!DroppedFindingsNote.fits(summary + listing, listed)) {
+            return result.withFindings(kept).withSummary(summary + counted);
+        }
+        return result.withFindings(kept).withSummary(summary + listing).withListed(listed);
     }
 
     /** MAJOR and above may be new anywhere: a real bug found late is still worth a round. */

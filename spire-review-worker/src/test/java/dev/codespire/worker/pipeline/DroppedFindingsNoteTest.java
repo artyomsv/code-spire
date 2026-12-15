@@ -1,13 +1,20 @@
 package dev.codespire.worker.pipeline;
 
+import dev.codespire.contract.review.Finding;
+import dev.codespire.contract.review.LineRange;
+import dev.codespire.contract.review.ReviewResult;
+import dev.codespire.contract.review.Severity;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The listed note of findings not posted: one bounded, escaped line per finding (moved from NewFindingScopeTest). */
 class DroppedFindingsNoteTest {
@@ -73,5 +80,56 @@ class DroppedFindingsNoteTest {
     void aPathWithABacktickIsShownAsIs() {
         assertEquals("``a`b.java:3``", DroppedFindingsNote.codeSpan("a`b.java:3"));
         assertEquals("`` `a.java ``", DroppedFindingsNote.codeSpan("`a.java"));
+    }
+
+    /** The findings a bound left out, in their order; a kept one is skipped wherever it sits. */
+    @Test
+    void droppedKeepsTheOrderAndSkipsTheKept() {
+        Finding first = finding(1, Severity.MINOR);
+        Finding kept = finding(2, Severity.MAJOR);
+        Finding second = finding(3, Severity.NIT);
+
+        assertEquals(List.of(first, second), DroppedFindingsNote.dropped(List.of(first, kept, second), List.of(kept)));
+    }
+
+    @Test
+    void linesKeepTheirFormatAndCountPastTheCap() {
+        List<Finding> dropped = new ArrayList<>();
+        for (int line = 1; line <= DroppedFindingsNote.LISTED + 2; line++) {
+            dropped.add(finding(line, Severity.MINOR));
+        }
+
+        String lines = DroppedFindingsNote.lines(dropped);
+
+        assertTrue(lines.startsWith("\n> - `src/TEST-A.java:1` (Minor): TEST message\n> - `src/TEST-A.java:2`"), lines);
+        assertEquals(DroppedFindingsNote.LISTED, lines.lines().filter(l -> l.startsWith("> - `")).count(), lines);
+        assertTrue(lines.endsWith("\n> - and 2 more"), lines);
+        assertEquals("", DroppedFindingsNote.lines(List.of()));
+    }
+
+    /** The budget counts the drawn lines too, so a list that would push the body over it is not kept. */
+    @Test
+    void fitsCountsTheLinesAgainstTheBodyBudget() {
+        List<Finding> dropped = List.of(finding(1, Severity.MINOR));
+        int room = NewFindingScope.BODY_BUDGET - DroppedFindingsNote.lines(dropped).length();
+
+        assertTrue(DroppedFindingsNote.fits("s".repeat(room), dropped));
+        assertFalse(DroppedFindingsNote.fits("s".repeat(room + 1), dropped));
+    }
+
+    /** The list is drawn right after the summary; a result stored before it travelled as data draws its summary alone. */
+    @Test
+    void summaryAndListDrawsTheListAfterTheSummary() {
+        ReviewResult old = new ReviewResult(List.of(), "TEST summary", null);
+        ReviewResult listed = old.withListed(List.of(finding(1, Severity.NIT)));
+
+        assertEquals("TEST summary", DroppedFindingsNote.summaryAndList(old));
+        assertEquals("TEST summary\n> - `src/TEST-A.java:1` (Nit): TEST message",
+                DroppedFindingsNote.summaryAndList(listed));
+        assertEquals("", DroppedFindingsNote.summaryAndList(new ReviewResult(List.of(), null, null)));
+    }
+
+    private static Finding finding(int line, Severity severity) {
+        return new Finding("src/TEST-A.java", new LineRange(line, line), severity, "TEST message", null);
     }
 }

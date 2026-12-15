@@ -639,7 +639,7 @@ public class ReviewWorker {
         StringBuilder sb = new StringBuilder();
         sb.append("### Code Spire review (`").append(commit).append("`)\n\n");
         sb.append(PartialReviewNote.markdown(review));
-        sb.append(review.summary() == null ? "" : review.summary()).append('\n');
+        sb.append(DroppedFindingsNote.summaryAndList(review)).append('\n');
         if (!review.findings().isEmpty()) {
             sb.append("\n**Findings:** ").append(review.findings().size()).append('\n');
         }

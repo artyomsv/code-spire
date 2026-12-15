@@ -38,11 +38,21 @@ public class PreferenceFilter {
      * <p>{@code suppressed} is returned rather than discarded because the rows have to be written
      * with the preference that hid them: a preference that starts hiding findings the team would have
      * acted on is detectable only if the evidence is still there to count.
+     *
+     * <p>{@code listedHidden} counts the findings hidden from {@link ReviewResult#listed()}, the new findings a
+     * re-review bound did not post (artyomsv/code-spire#529). They are counted and never written as suppressions:
+     * a suppression names a recorded finding, and a listed one is never recorded.
      */
-    public record Filtered(ReviewResult result, List<Suppression> suppressed) {
+    public record Filtered(ReviewResult result, List<Suppression> suppressed, int listedHidden) {
 
+        /** Nothing hidden from the listed findings — every caller before artyomsv/code-spire#529. */
+        public Filtered(ReviewResult result, List<Suppression> suppressed) {
+            this(result, suppressed, 0);
+        }
+
+        /** Every finding hidden, posted or listed: the count the posted body names. */
         public int suppressedCount() {
-            return suppressed.size();
+            return suppressed.size() + listedHidden;
         }
     }
 
@@ -57,10 +67,11 @@ public class PreferenceFilter {
      * Applies every approved preference for the repository.
      *
      * <p>Returns the input untouched when nothing matches, so the ordinary case allocates nothing and
-     * a deployment with no preferences behaves exactly as it did before this existed.
+     * a deployment with no preferences behaves exactly as it did before this existed. A result with no posted
+     * finding is still filtered when it lists some: every new finding can be out of a re-review's scope.
      */
     public Filtered apply(RepoRef repo, ReviewResult result) {
-        if (result == null || result.findings().isEmpty()) {
+        if (result == null || (result.findings().isEmpty() && result.listed().isEmpty())) {
             return new Filtered(result, List.of());
         }
         List<LearnedPreferences.Preference> active =
@@ -79,12 +90,19 @@ public class PreferenceFilter {
                 suppressed.add(new Suppression(finding, hiding.id()));
             }
         }
-        if (suppressed.isEmpty()) {
+        List<Finding> listed = uncovered(active, result.listed());
+        int listedHidden = result.listed().size() - listed.size();
+        if (suppressed.isEmpty() && listedHidden == 0) {
             return new Filtered(result, List.of());
         }
-        LOG.infof("Learned preferences hid %d of %d findings", suppressed.size(),
-                result.findings().size());
-        return new Filtered(result.withFindings(kept), suppressed);
+        LOG.infof("Learned preferences hid %d of %d findings and %d of %d listed", suppressed.size(),
+                result.findings().size(), listedHidden, result.listed().size());
+        return new Filtered(result.withFindings(kept).withListed(listed), suppressed, listedHidden);
+    }
+
+    /** The findings no active preference covers, in their order. */
+    private static List<Finding> uncovered(List<LearnedPreferences.Preference> active, List<Finding> findings) {
+        return findings.stream().filter(finding -> firstCovering(active, finding) == null).toList();
     }
 
     private static LearnedPreferences.Preference firstCovering(

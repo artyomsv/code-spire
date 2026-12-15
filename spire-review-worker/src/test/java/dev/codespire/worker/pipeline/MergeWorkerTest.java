@@ -265,7 +265,7 @@ class MergeWorkerTest {
 
         ReviewResult merged = lastMerged().result();
         assertEquals(List.of(12), merged.findings().stream().map(f -> f.range().startLine()).toList());
-        assertTrue(merged.summary().contains("`src/A.java:40` (Major)"), merged.summary());
+        assertTrue(DroppedFindingsNote.summaryAndList(merged).contains("`src/A.java:40` (Major)"));
     }
 
     private DiffSource source() {

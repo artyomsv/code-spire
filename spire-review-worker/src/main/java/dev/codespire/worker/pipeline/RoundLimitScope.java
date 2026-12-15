@@ -32,7 +32,7 @@ final class RoundLimitScope {
         int held = (int) result.findings().stream()
                 .filter(f -> f.severity() == Severity.MAJOR && onTheDelta(f, diff))
                 .count();
-        return result.withFindings(kept).withSummary(withNote(result, kept, listed, round)).withLimitHeld(held);
+        return withNote(result, kept, round).withLimitHeld(held);
     }
 
     /** Whether a finding is on a line changed since the last reviewed head; an unknown change counts every line. */
@@ -45,15 +45,23 @@ final class RoundLimitScope {
         };
     }
 
-    private static String withNote(ReviewResult result, List<Finding> kept, int listed, ReviewRound round) {
-        String findings = listed == 1 ? " new finding was" : " new findings were";
-        String counted = "\n\n> **Note:** " + listed + findings + " not posted: this pull request reached the round "
-                + "limit (round " + round.number() + "). Only a Blocker is opened from this round; a person decides "
-                + "whether " + (listed == 1 ? "it matters. It is" : "they matter. They are") + " listed here:";
+    /**
+     * The result over {@code kept}, its summary counting the findings not posted. They travel as
+     * {@link ReviewResult#listed()} and are drawn at post time (artyomsv/code-spire#529); "listed here" is written only
+     * when they fit the body budget, and above it the note is the count alone, as the scope note does.
+     */
+    private static ReviewResult withNote(ReviewResult result, List<Finding> kept, ReviewRound round) {
+        int count = result.findings().size() - kept.size();
+        String counted = "\n\n> **Note:** " + count + (count == 1 ? " new finding was" : " new findings were")
+                + " not posted: this pull request reached the round limit (round " + round.number() + "). Only a "
+                + "Blocker is opened from this round; a person decides whether "
+                + (count == 1 ? "it matters." : "they matter.");
+        String listing = counted + (count == 1 ? " It is" : " They are") + " listed here:";
         String summary = result.summary() == null ? "" : result.summary();
-        String listedNote = counted + DroppedFindingsNote.listOf(result.findings(), kept);
-        // A summary that is already long gets the count alone, as the scope note does.
-        String note = summary.length() + listedNote.length() <= NewFindingScope.BODY_BUDGET ? listedNote : counted;
-        return summary + note;
+        List<Finding> listed = DroppedFindingsNote.dropped(result.findings(), kept);
+        if (!DroppedFindingsNote.fits(summary + listing, listed)) {
+            return result.withFindings(kept).withSummary(summary + counted);
+        }
+        return result.withFindings(kept).withSummary(summary + listing).withListed(listed);
     }
 }
