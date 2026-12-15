@@ -2,6 +2,8 @@ package dev.codespire.orchestrator.pipeline;
 
 import dev.codespire.contract.command.ActionCommand;
 import dev.codespire.contract.event.ReviewIds;
+import dev.codespire.contract.lifecycle.ReviewState;
+import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.provider.WorkerCredentials;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import io.quarkus.scheduler.Scheduled;
@@ -18,7 +20,8 @@ import java.util.Optional;
  *
  * <p>{@link ResultSaga} cannot wait for the delay itself — its consumer is {@code @Blocking} and ordered
  * per partition, so sleeping would stall every other review on that partition. It therefore records WHEN
- * the next attempt is due and returns; this sweeper turns a due row back into a {@code FetchDiff}.
+ * the next attempt is due and returns; this sweeper turns a due row back into a {@code FetchDiff}, or, when the run
+ * already sent its post, into that {@code PostComments} again.
  *
  * <p>Because the wait lives in the database rather than on a thread, a retry survives an orchestrator
  * restart, and {@link ReviewProjection#claimDueRetries} clears the due time in the same statement that
@@ -41,6 +44,18 @@ public class ReviewRetryScheduler {
     /** Step 8b: an untrusted pull request's worker also reads its comments for link authors. */
     @Inject
     dev.codespire.orchestrator.factory.FixTargets targets;
+
+    /**
+     * The run's post, held until it is on the forge (V142). A run that reached its post is retried by posting again:
+     * the review was already made and paid for, and a harness review's round never starts a second run, so a retry from
+     * the diff waited for an answer that never came (stukans/monorepo PR 2036).
+     */
+    @Inject
+    PostPendingStore posts;
+
+    /** Whether the review still runs on the held post's commit: a closed or stopped review's post is never sent. */
+    @Inject
+    ReviewLifecycleService lifecycle;
 
     /**
      * Every 5s: fine-grained enough for a 5s minimum backoff, and the query is a partial-index lookup on
@@ -74,13 +89,57 @@ public class ReviewRetryScheduler {
                         commit.isEmpty() ? "no current commit on the review" : "no provider credential");
                 return;
             }
-            LOG.infof("Dispatching due retry for %s at commit %s", reviewId, commit.get());
-            commands.emit(new ActionCommand.FetchDiff(
-                    reviewId, parsed.repo(), parsed.prId(), commit.get(), credential.get(),
-                    targets.isUntrustedReview(reviewId)));
+            String head = commit.orElseThrow(() -> new IllegalStateException("No current commit on " + reviewId));
+            String packed = credential.orElseThrow(
+                    () -> new IllegalStateException("No provider credential for " + reviewId));
+            retryFor(new Due(reviewId, parsed, head, packed)).ifPresent(retry -> {
+                LOG.infof("Dispatching due retry for %s at commit %s as %s", reviewId, head,
+                        retry.getClass().getSimpleName());
+                commands.emit(retry);
+            });
         } catch (RuntimeException e) {
             LOG.warnf(e, "Could not dispatch the due retry for %s — re-scheduling for the next sweep", reviewId);
             projection.rescheduleRetry(reviewId, Instant.now().plusSeconds(5));
         }
+    }
+
+    /** A claimed retry: the review, its current head and the credential packed for it now. */
+    private record Due(String reviewId, ReviewIds.Parsed parsed, String head, String packed) {
+    }
+
+    /**
+     * What a due retry sends: a run that reached its post sends that post again, any other starts from the diff. Empty
+     * when the held post's run has ended (a close, a merge or a stop): its post must never reach the forge, so it is
+     * deleted. A FetchDiff retry was dropped by the saga's current-run guard; a held post goes to the worker, so it is
+     * checked here.
+     */
+    private Optional<ActionCommand> retryFor(Due due) {
+        Optional<ActionCommand.PostComments> held = projection.runTokenOf(due.reviewId())
+                .flatMap(token -> posts.heldFor(due.reviewId(), due.head(), token));
+        if (held.isPresent() && !reviewingOn(due.reviewId(), due.head())) {
+            LOG.infof("Dropping due retry for %s: the review no longer runs on %s, so its post is not sent",
+                    due.reviewId(), due.head());
+            posts.done(due.reviewId());
+            return Optional.empty();
+        }
+        return Optional.of(held.<ActionCommand>map(post -> post.withScmCredential(due.packed()))
+                .orElseGet(() -> new ActionCommand.FetchDiff(due.reviewId(), due.parsed().repo(), due.parsed().prId(),
+                        due.head(), due.packed(), targets.isUntrustedReview(due.reviewId()))));
+    }
+
+    /** The saga's current-run guard: the review is in progress, on this very commit. */
+    private boolean reviewingOn(String reviewId, String commit) {
+        ReviewState state = lifecycle.currentState(reviewId);
+        return state.isReviewing() && commit.equals(state.currentCommit());
+    }
+
+    /** "8s" / "2m 30s", for the retry's note: read by an operator wondering why nothing is happening yet. */
+    static String humanDelay(java.time.Duration delay) {
+        long seconds = Math.max(0, delay.toSeconds());
+        if (seconds < 60) {
+            return seconds + "s";
+        }
+        long remainder = seconds % 60;
+        return remainder == 0 ? (seconds / 60) + "m" : (seconds / 60) + "m " + remainder + "s";
     }
 }

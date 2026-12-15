@@ -604,6 +604,13 @@ Design: docs/superpowers/specs/2026-11-26-review-input-limit-design.md.
   reviewed at Standard on `gpt-6.2-sol` at reasoning `high`, compared with the second reviewer on the same head.
   Whether they find more real issues than noise is unmeasured. PR #526 (a one-label sheet change) was the first: its
   review named both agents as applied and approved with no finding; its call count and cost card were not read.
+- **Post retry: a failed post is posted again, not reviewed again** (V142, 2026-12-15). After stukans/monorepo PR 2036
+  sat in "Reviewing" because a harness re-review's retry waited for a run that had already answered, the saga holds each
+  `PostComments` (`review_post_pending`) and a due retry sends it again. Unit tests prove the saga holds what it sends,
+  releases it on `CommentsPosted`, a terminal failure and a cap or harness refusal, keeps it for a scheduled retry, and that the sweep sends the
+  held post with the credential of now and drops it for a cancelled review or another head; database tests prove the store's round trip, its run and commit match and its
+  encryption. Not proven: a live post failure retried this way on a forge (GitHub's native review found by its run
+  token, the label and the reconciled threads not posted twice), and the API path, which now takes the same retry.
 - **The dropped-findings list and the repeated-flaw sentence have not run live** (2026-12-09). On a re-review, the
   summary now lists each new finding below Major that the scope bound dropped (place, severity, the first 200
   characters of its message, at most 10 and then a count), and the locked REVIEW contract asks each finding of a
