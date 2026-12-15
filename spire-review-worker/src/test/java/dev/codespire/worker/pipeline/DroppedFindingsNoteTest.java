@@ -5,6 +5,8 @@ import org.junit.jupiter.api.Test;
 import java.time.Duration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 /** The listed note of findings not posted: one bounded, escaped line per finding (moved from NewFindingScopeTest). */
@@ -55,7 +57,16 @@ class DroppedFindingsNoteTest {
     void aLongPathIsCutFromItsStart() {
         String shown = DroppedFindingsNote.visible("d/".repeat(300) + "TestA.java");
 
-        assertEquals("…" + "d/".repeat(95) + "TestA.java", shown);
+        assertTrue(shown.matches("…[0-9a-f]{8}…(d/){90}TestA\\.java"), shown);
+        assertEquals(DroppedFindingsNote.PATH_CHARS, shown.codePointCount(0, shown.length()));
+    }
+
+    /** Two long paths with the same end show different labels: the tag comes from the whole path (artyomsv/code-spire#529, item 5). */
+    @Test
+    void twoLongPathsWithTheSameEndShowDifferentLabels() {
+        String end = "d/".repeat(300) + "TestA.java";
+
+        assertNotEquals(DroppedFindingsNote.visible("a/" + end), DroppedFindingsNote.visible("b/" + end));
     }
 
     @Test

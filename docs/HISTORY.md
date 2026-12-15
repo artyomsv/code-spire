@@ -3323,7 +3323,9 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   step moves on, so a line break Java does not call whitespace (U+0085) cannot stall it, and blanks before a line
   break are dropped before they count toward the cut. When the model summary and the list together would pass
   60,000 characters (`BODY_BUDGET`, under GitHub's 65,536-character review body), the note is the count alone.
-  The escaped path is cut to its last 200 characters (the file name is at the end), so the note has a size bound.
+  The escaped path is cut to 200 characters (the file name is at the end), so the note has a size bound. Since
+  2026-12-15 (artyomsv/code-spire#559) a cut path is `…`, the first 8 hex digits of the whole path's SHA-256, `…` and
+  its last 190 characters, so two long paths with the same end show different labels.
   A backslash or control character in the model's path is written out as an escape, and the place is a code span whose fence is
   longer than any backtick run in it. They still open no thread and do not block. The locked REVIEW output contract
   (now its own class, `ReviewContract`) gains one sentence: a new flaw (one no prior finding tracks) in more than one place is reported once per

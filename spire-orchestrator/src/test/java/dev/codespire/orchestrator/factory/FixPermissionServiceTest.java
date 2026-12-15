@@ -18,6 +18,10 @@ import static dev.codespire.orchestrator.factory.FixAuthorization.Reason.*;
 /** Real registry, encrypted selected credential and HTTP adapters; TEST-only Dev Services rows. */
 @QuarkusTest
 class FixPermissionServiceTest {
+    /** How long the forge holds a permission read open while a save runs beside it. */
+    private static final int HELD_READ_MS=6000;
+    /** A save must end within this, well before the held read does; 1 s failed once on a slow CI runner. */
+    private static final long SAVE_LIMIT_SECONDS=4;
     @Test void nativeApprovalRequiresMeasuredPushEvenWithAnAllowOverride() {
         override("900123","ALLOW");response("read");
         var decision=permissions.authorizeApproval(repository,"900123");assertFalse(decision.allowed());assertEquals(CANNOT_PUSH,decision.reason());
@@ -89,14 +93,14 @@ class FixPermissionServiceTest {
     @Test void disabledReviewerCannotUseAnOverride() { override("900123","ALLOW");providers.update(account,input("REVIEWER",false,null));reason(REPOSITORY_UNAVAILABLE,false); }
     @Test void previousSuccessCannotAuthorizeDuringAnOutage() { reason(CAN_PUSH,true);forge.stubFor(get(urlEqualTo(path())).willReturn(aResponse().withStatus(503)));reason(PERMISSION_UNAVAILABLE,false); }
     @Test void accountRotationCannotSplitAPermissionDecision() throws Exception {
-        forge.stubFor(get(urlEqualTo(path())).willReturn(okJson("{\"permission\":\"write\",\"user\":{\"id\":900123}}").withFixedDelay(3000)));
+        forge.stubFor(get(urlEqualTo(path())).willReturn(okJson("{\"permission\":\"write\",\"user\":{\"id\":900123}}").withFixedDelay(HELD_READ_MS)));
         try (ExecutorService pool=Executors.newVirtualThreadPerTaskExecutor()) {
             Future<FixAuthorization.Decision> decision=pool.submit(this::result);
             long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(10);
             while(forge.findAll(getRequestedFor(urlEqualTo(path()))).isEmpty() && System.nanoTime()<deadline) Thread.sleep(20);
             assertFalse(forge.findAll(getRequestedFor(urlEqualTo(path()))).isEmpty(),"lookup must have reached the delayed permission read");
             Future<?> rotation=pool.submit(()->providers.update(account,input("REVIEWER",true,"TEST-rotated")));
-            assertDoesNotThrow(()->rotation.get(1,TimeUnit.SECONDS),"an account save must finish while the forge read is outstanding");
+            assertDoesNotThrow(()->rotation.get(SAVE_LIMIT_SECONDS,TimeUnit.SECONDS),"an account save must finish while the forge read is outstanding");
             FixAuthorization.Decision result=decision.get(10,TimeUnit.SECONDS);
             assertFalse(result.allowed());assertEquals(PERMISSION_UNAVAILABLE,result.reason());
         }
@@ -105,14 +109,14 @@ class FixPermissionServiceTest {
     }
     @Test void repositoryRebindingCannotSplitAPermissionDecision() throws Exception {
         UUID replacement=account("REVIEWER");RepositoryView view=repositories.get(repository).orElseThrow();
-        forge.stubFor(get(urlEqualTo(path())).willReturn(okJson("{\"permission\":\"write\",\"user\":{\"id\":900123}}").withFixedDelay(3000)));
+        forge.stubFor(get(urlEqualTo(path())).willReturn(okJson("{\"permission\":\"write\",\"user\":{\"id\":900123}}").withFixedDelay(HELD_READ_MS)));
         try (ExecutorService pool=Executors.newVirtualThreadPerTaskExecutor()) {
             Future<FixAuthorization.Decision> decision=pool.submit(this::result);
             long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(10);
             while(forge.findAll(getRequestedFor(urlEqualTo(path()))).isEmpty() && System.nanoTime()<deadline) Thread.sleep(20);
             assertFalse(forge.findAll(getRequestedFor(urlEqualTo(path()))).isEmpty(),"lookup must have reached the delayed permission read");
             Future<?> rotation=pool.submit(()->repositories.update(repository,view.revision(),new RepositoryInput("github",forge.baseUrl(),"TEST-permissions",slug,true,replacement,null)));
-            assertDoesNotThrow(()->rotation.get(1,TimeUnit.SECONDS),"a repository save must finish while the forge read is outstanding");
+            assertDoesNotThrow(()->rotation.get(SAVE_LIMIT_SECONDS,TimeUnit.SECONDS),"a repository save must finish while the forge read is outstanding");
             FixAuthorization.Decision result=decision.get(10,TimeUnit.SECONDS);
             assertFalse(result.allowed());assertEquals(PERMISSION_UNAVAILABLE,result.reason());
         }
@@ -123,14 +127,14 @@ class FixPermissionServiceTest {
         reason(PERMISSION_UNAVAILABLE,false);
     }
     @Test void aDenyAddedDuringPermissionReadCannotBeMissed() throws Exception {
-        forge.stubFor(get(urlEqualTo(path())).willReturn(okJson("{\"permission\":\"write\",\"user\":{\"id\":900123}}").withFixedDelay(3000)));
+        forge.stubFor(get(urlEqualTo(path())).willReturn(okJson("{\"permission\":\"write\",\"user\":{\"id\":900123}}").withFixedDelay(HELD_READ_MS)));
         try (ExecutorService pool=Executors.newVirtualThreadPerTaskExecutor()) {
             Future<FixAuthorization.Decision> decision=pool.submit(this::result);
             long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(10);
             while(forge.findAll(getRequestedFor(urlEqualTo(path()))).isEmpty() && System.nanoTime()<deadline) Thread.sleep(20);
             assertFalse(forge.findAll(getRequestedFor(urlEqualTo(path()))).isEmpty());
             Future<?> change=pool.submit(()->override("900123","DENY"));
-            assertDoesNotThrow(()->change.get(1,TimeUnit.SECONDS));
+            assertDoesNotThrow(()->change.get(SAVE_LIMIT_SECONDS,TimeUnit.SECONDS));
             FixAuthorization.Decision result=decision.get(10,TimeUnit.SECONDS);
             assertFalse(result.allowed());assertEquals(PERMISSION_UNAVAILABLE,result.reason());
         }
@@ -138,7 +142,7 @@ class FixPermissionServiceTest {
     }
     @Test void aRepositoryDisabledDuringPermissionReadCannotGrant() throws Exception {
         RepositoryView view=repositories.get(repository).orElseThrow();
-        forge.stubFor(get(urlEqualTo(path())).willReturn(okJson("{\"permission\":\"write\",\"user\":{\"id\":900123}}").withFixedDelay(3000)));
+        forge.stubFor(get(urlEqualTo(path())).willReturn(okJson("{\"permission\":\"write\",\"user\":{\"id\":900123}}").withFixedDelay(HELD_READ_MS)));
         try (ExecutorService pool=Executors.newVirtualThreadPerTaskExecutor()) {
             Future<FixAuthorization.Decision> decision=pool.submit(this::result);
             long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(10);
@@ -146,7 +150,7 @@ class FixPermissionServiceTest {
             assertFalse(forge.findAll(getRequestedFor(urlEqualTo(path()))).isEmpty());
             Future<?> change=pool.submit(()->repositories.update(repository,view.revision(),
                     new RepositoryInput("github",forge.baseUrl(),"TEST-permissions",slug,false,account,null)));
-            assertDoesNotThrow(()->change.get(1,TimeUnit.SECONDS));
+            assertDoesNotThrow(()->change.get(SAVE_LIMIT_SECONDS,TimeUnit.SECONDS));
             FixAuthorization.Decision result=decision.get(10,TimeUnit.SECONDS);
             assertFalse(result.allowed());assertEquals(PERMISSION_UNAVAILABLE,result.reason());
         }

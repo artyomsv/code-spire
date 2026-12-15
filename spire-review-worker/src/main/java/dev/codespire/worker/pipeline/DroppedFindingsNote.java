@@ -3,6 +3,10 @@ package dev.codespire.worker.pipeline;
 import dev.codespire.contract.review.Finding;
 import dev.codespire.contract.review.Severity;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 
@@ -103,21 +107,43 @@ final class DroppedFindingsNote {
         return c == '\n' || c == '\r' || c == 0x0B || c == 0x0C || c == 0x85 || c == 0x2028 || c == 0x2029;
     }
 
-    /** The last {@code limit} code points, after an ellipsis when cut: the end of a path names the file. */
+    /** How many hex digits of the whole path's SHA-256 a cut path shows, so two cut paths almost never look the same. */
+    static final int TAG_DIGITS = 8;
+
+    /** What a cut path is shown with: before its tag, and between its tag and its end. */
+    private static final String ELLIPSIS = "…";
+
+    /**
+     * The text, or when it is longer than {@code limit} code points: an ellipsis, a tag of the whole text, an ellipsis
+     * and its end, {@code limit} code points in all. The end of a path names the file; the tag tells apart two long
+     * paths that end the same (issue artyomsv/code-spire#529, item 5).
+     */
     private static String cutFromStart(String text, int limit) {
         int length = text.codePointCount(0, text.length());
         if (length <= limit) {
             return text;
         }
-        return "…" + text.substring(text.offsetByCodePoints(0, length - limit));
+        int tail = limit - TAG_DIGITS - ELLIPSIS.length() * 2;
+        return ELLIPSIS + tagOf(text) + ELLIPSIS + text.substring(text.offsetByCodePoints(0, length - tail));
+    }
+
+    /** The first {@link #TAG_DIGITS} hex digits of the text's SHA-256. */
+    private static String tagOf(String text) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest).substring(0, TAG_DIGITS);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is required of every Java runtime", e);
+        }
     }
 
 
     /**
      * A model-supplied path with every backslash, control character and line separator written out as an escape, so a
-     * line break in it can never start a line of its own in the posted note and two paths never look the same; then
-     * cut to its last {@link #PATH_CHARS} characters (the file name is at the end), so with the message cut and the list
-     * cap the whole note has a size bound.
+     * line break in it can never start a line of its own in the posted note and two paths never look the same; then,
+     * when longer than {@link #PATH_CHARS} code points, shown as an ellipsis, the first {@link #TAG_DIGITS} hex digits
+     * of its SHA-256, an ellipsis and its end, {@link #PATH_CHARS} code points in all (the file name is at the end), so
+     * with the message cut and the list cap the whole note has a size bound.
      */
     static String visible(String path) {
         StringBuilder out = new StringBuilder();

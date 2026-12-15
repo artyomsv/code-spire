@@ -50,19 +50,44 @@ public final class VerifyPrompt {
 
     /** The prompt for {@code findings} against {@code files}; null when no finding can be checked. */
     public static Built build(List<Finding> findings, List<FilePatch> files) {
+        Map<String, FilePatch> byPath = patchesByPath(files);
+        Selection selection = new Selection();
+        for (int i : severityOrder(findings)) {
+            if (selection.checked.size() == MAX_CHECKED) {
+                break;
+            }
+            Finding finding = findings.get(i);
+            FilePatch patch = byPath.get(finding.path());
+            if (checkable(finding) && patch != null) {
+                selection.take(i, finding, patch);
+            }
+        }
+        if (selection.checked.isEmpty()) {
+            return null;
+        }
+        String user = "Findings to check:\n" + fenced(selection.list.toString().strip())
+                + "\n\nThe diff of the files they cite (a line number, then + for an added line, - for a removed one):\n"
+                + fenced(selection.diff.toString().strip());
+        return new Built(new Prompt(PromptCatalog.verifySystem(), user), selection.checked);
+    }
+
+    /** The text patch of each new path, the first one when a path repeats; binary and hunkless patches are left out. */
+    private static Map<String, FilePatch> patchesByPath(List<FilePatch> files) {
         Map<String, FilePatch> byPath = new HashMap<>();
         for (FilePatch patch : files) {
             if (!patch.binary() && patch.newPath() != null && patch.hunks() != null) {
                 byPath.putIfAbsent(patch.newPath(), patch);
             }
         }
-        List<Integer> checked = new ArrayList<>();
-        StringBuilder list = new StringBuilder();
-        StringBuilder diff = new StringBuilder();
-        Set<String> rendered = new HashSet<>();
-        int used = 0;
-        // Most severe first, in review order within a severity: the cap and the diff budget go to the findings that
-        // decide the verdict, so many MINOR findings (one per place of a repeated flaw) never crowd out a BLOCKER.
+        return byPath;
+    }
+
+    /**
+     * The findings' indexes, most severe first and in review order within a severity: the cap and the diff budget go
+     * to the findings that decide the verdict, so many MINOR findings (one per place of a repeated flaw) never crowd
+     * out a BLOCKER.
+     */
+    private static List<Integer> severityOrder(List<Finding> findings) {
         List<Integer> order = new ArrayList<>();
         for (Severity tier : List.of(Severity.BLOCKER, Severity.MAJOR, Severity.MINOR)) {
             for (int i = 0; i < findings.size(); i++) {
@@ -71,35 +96,33 @@ public final class VerifyPrompt {
                 }
             }
         }
-        for (int i : order) {
-            if (checked.size() == MAX_CHECKED) {
-                break;
-            }
-            Finding finding = findings.get(i);
-            FilePatch patch = byPath.get(finding.path());
-            if (!checkable(finding) || patch == null) {
-                continue;
-            }
+        return order;
+    }
+
+    /** The findings chosen so far, their numbered list, and the diff of the files they cite within the budget. */
+    private static final class Selection {
+
+        private final List<Integer> checked = new ArrayList<>();
+        private final StringBuilder list = new StringBuilder();
+        private final StringBuilder diff = new StringBuilder();
+        private final Set<String> rendered = new HashSet<>();
+        private int used;
+
+        /** Takes the finding unless its file's diff, not yet sent, would pass the budget. */
+        void take(int index, Finding finding, FilePatch patch) {
             if (!rendered.contains(finding.path())) {
                 String text = DiffRenderer.render(List.of(patch));
                 int tokens = TokenBudget.estimateTokens(text);
                 if (used + tokens > DIFF_BUDGET_TOKENS) {
-                    continue;
+                    return;
                 }
                 diff.append(text);
                 used += tokens;
                 rendered.add(finding.path());
             }
-            checked.add(i);
+            checked.add(index);
             list.append(entry(checked.size(), finding));
         }
-        if (checked.isEmpty()) {
-            return null;
-        }
-        String user = "Findings to check:\n" + fenced(list.toString().strip())
-                + "\n\nThe diff of the files they cite (a line number, then + for an added line, - for a removed one):\n"
-                + fenced(diff.toString().strip());
-        return new Built(new Prompt(PromptCatalog.verifySystem(), user), checked);
     }
 
     private static String entry(int number, Finding finding) {
