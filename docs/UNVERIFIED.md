@@ -321,13 +321,30 @@ API, a missing image, a push during a review and three reviews at once.
   the report fails, the unit and its lease stay, and the watchdog reports the run later.
 - **A review still being created when the worker stops, with the broker away, is lost.** Its unit is removed and its report
   is not taken, so nothing names the run. The same holds for any result the broker refuses.
-- **Docker gives a container 10 s to stop.** The Compose files set no `stop_grace_period`, so a stop there may end before
-  the report; the watchdog then reports the run.
+- **The stop's budget** (branch `fix/slice3-stop-and-eviction`, artyomsv/code-spire#555) is proven against fakes only
+  (ShutdownBudgetTest, RunWorkerStopGraceTest). The whole stop now ends within `SPIRE_RUN_SHUTDOWN_BUDGET` (45 s): it
+  sends every report before it waits for any, and each wait, the wait for a run's own report too, gets only the time
+  left. Before, with the broker away, N open runs took N times 30 s plus 20 s. Both Compose files now give the run
+  worker `stop_grace_period: 60s` (Docker's default was 10 s), as the chart does. The units' stops are not bounded: each
+  is one call to the runtime. No live stop has run with the broker away.
 - **A second run worker.** A worker that cannot write its heartbeat for 600 s would have its running reviews stopped by the
   other one's sweep.
 - **A drain, a preemption, a lost node and a unit that fills its own volume.** The tests write the pod states by hand.
 - **An abandoned agent that still runs at the sweep.** Live, the agent had finished before the lease went stale.
-- **That 60 s is enough** for many reviews at once with a slow broker. One open review took 22 s.
+- **That 45 s is enough** for many reviews at once with a slow broker. One open review took 22 s. A report the broker
+  has not taken by the deadline is left to the next worker's watchdog, as before.
+- **An answer printed and then lost** (artyomsv/code-spire#555; proven against fakes only, DisruptedSalvageTest,
+  FinishedLogTest, PublisherRereadTest). The publisher looks for DONE once a second, so a pod evicted with no grace in
+  that second killed it (exit 137) before it printed the answer, and the run was `salvaged(0)` with no artifact:
+  `ARTIFACT_MISSING`, which nothing restarts. In a disrupted pod the agent now counts as handed off only when the
+  publisher exited 0 too; otherwise the run is `SANDBOX_LOST` and automatic restart runs it again. Separately, a live
+  follow of the publisher's log that broke before the answer reached it is now followed by one read of the whole log
+  (`RunRuntime.readLog`, the Kubernetes arm only, with the Role's `pods/log` get) before the unit is destroyed; its answer
+  is the run's. The Docker arm does not read again. Neither has happened live.
+- **A short registry outage, then a slow pull, can still fail at 120 s.** `ImagePullWait` keeps the time it first saw a
+  pull problem (`ImagePullWaitTest.theAlternatingReasonsAreOneProblem`), and the status can keep showing
+  `ImagePullBackOff` while a healthy pull of a large image progresses. Telling them apart needs the pod's Events, and so
+  a new `events` `list` verb in the Role. Not built.
 - **The Docker arm still waits** for an abandoned agent's wall clock in the watchdog's one sweep thread.
 
 **What would settle it.** Stop a worker with two open reviews while the broker is away; drain a node under a review; run
@@ -335,8 +352,8 @@ the same checks on DOKS.
 
 **A review that is finished when its worker stops** (branch `fix/lifecycle-follow-ups`, 2026-12-14) is proven against
 fakes only (FinishedReviewAtStopTest): its own result is the only one, the stop waits for it, and its unit is stopped and
-left for the next worker. Not proven: a real worker stopped in that moment, which lasts a few seconds. A wait of more than 20 s (the
-broker away) ends with no report; the unit and its lease are then reported by the next worker, unless the unit was already
+left for the next worker. Not proven: a real worker stopped in that moment, which lasts a few seconds. A wait past the
+stop's budget (the broker away; the time left of `SPIRE_RUN_SHUTDOWN_BUDGET`, no longer a fixed 20 s) ends with no report; the unit and its lease are then reported by the next worker, unless the unit was already
 removed before the stop began, and then nothing names that run.
 
 ---
@@ -1123,8 +1140,9 @@ refused with `codex: subscription_unavailable` and its attention row, with no ru
 - **A forced re-run's review reads `superseded` while its harness run works.** During #93's re-run the review status
   showed `superseded`, with the note "Reviewing on codex…", until the run completed and posted. Not diagnosed, not
   fixed; no test asserts the status during a re-run's harness run.
-- **A stuck `reviewing` review has no Re-run on the dashboard** (`techdebt/spire-ui/3-2-a-stuck-reviewing-review-cannot-be-re-run.md`).
-  #93's first attempt needed a `/review` comment. Its dead-lettered `ContextAssembled` must be discarded, not
+- **A stuck `reviewing` review is left with Stop, then Re-run.** Re-run stays hidden while a review is `reviewing`;
+  **Stop review** (`StopReviewButton`, PR artyomsv/code-spire#470) ends it, and the stopped review can be re-run. Before
+  that, #93's first attempt needed a `/review` comment. Its dead-lettered `ContextAssembled` must be discarded, not
   replayed: a replay would start the first review again on a review already posted.
   A Re-run of a merged or closed pull request is now refused with 409, and a harness launch dropped on one ends the
   review `cancelled` instead of leaving it `reviewing` with no run (spired.dev #468, 2026-12-02); proven in CI only.

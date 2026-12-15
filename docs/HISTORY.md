@@ -3720,3 +3720,17 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   worker:** an older orchestrator drops `listed` when it re-sends the result in `PostComments`, so the list would not
   be shown. A result stored by an older worker keeps its list inside the summary, has no `listed`, and renders exactly
   as before. Proven by unit tests only (docs/UNVERIFIED.md, "The dropped-findings list").
+- **The run worker's stop has a deadline, and an evicted answer is not lost (2026-12-15, branch
+  `fix/slice3-stop-and-eviction`, Part of artyomsv/code-spire#555).** A stopping run worker reported its open review runs
+  one after another, each waiting up to 30 s for the broker, then waited 20 s more for runs reporting their own result:
+  with the broker away, N runs took N times 30 s plus 20 s, past the 60 s the chart gives the pod, and Compose gave the
+  container Docker's 10 s. The stop now sends every report first and waits for all of them, and for the runs' own
+  reports, within one deadline, `SPIRE_RUN_SHUTDOWN_BUDGET` (default 45 s). On Kubernetes a pod evicted with no grace in
+  the second between the agent's DONE and the publisher's next look killed the publisher before it printed the answer;
+  the run counted as handed off and ended `ARTIFACT_MISSING`, which nothing restarts. In a disrupted pod a run is now
+  handed off only when the publisher exited 0 too; otherwise it is `SANDBOX_LOST`, and automatic restart runs it again.
+  A live follow of the publisher's log that broke before the answer is now followed by one read of the whole log
+  (`RunRuntime.readLog`, Kubernetes only, with the `pods/log` read the Role already grants). A stuck `reviewing` review
+  is left with Stop, then Re-run; its techdebt entry is closed. **Upgrading: no migration. The run worker reads
+  `SPIRE_RUN_SHUTDOWN_BUDGET` (default 45 s, below the 60 s stop grace); Compose now gives it `stop_grace_period: 60s`.**
+  Proven against fakes only (docs/UNVERIFIED.md, "slice 3: lifecycle").
