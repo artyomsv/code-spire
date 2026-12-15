@@ -3790,6 +3790,17 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   fork clone everything, as before. The proxy pod now prefers a node with no other unit's proxy pod (weight 100), so the
   units spread. Upgrading: no migration; roll the run worker with the new publisher image. **Not live-proven**
   (docs/UNVERIFIED.md, "Shallow review clones and spread units").
+- **A decline keeps the other open findings (2026-12-15, branch `fix/decline-keeps-open-findings`).** On the local dev stack artyomsv/spire-test#122 (Block approval at: Minor) a re-review kept
+  two MAJOR and one MINOR finding UNCHANGED, declined one MINOR, and posted Approve (`no_open_at_or_above_minor`). The
+  decline's write (`ReviewProjection.recordDeclined`, slice 3, artyomsv/code-spire#538) merged its one entry into
+  `reconciliation_json` as if it were a whole round, so every open entry it did not name was dropped as a ghost: the
+  verdict, the land gate and the review card then counted no open finding. All three decline paths write there: a
+  reconcile `acknowledged`, a resolved thread (both in `ReviewGenerated`, before the verdict) and a withdrawn reply
+  (`FollowUpGenerated`, between rounds, which cleared the open count until the next review). Now the decline upserts
+  its one entry (`DeclinedEntries.with`): the same thread is replaced unless it is already declined, a new one is
+  appended, and every other entry is kept. Upgrading: no migration; roll the orchestrator. A review that already posted
+  Approve stays posted, and an emptied `reconciliation_json` is not repaired by the upgrade: Re-run every pull request
+  approved after a decline since the release that carried artyomsv/code-spire#538. Proven by test-database tests only.
 - **The round limit posts Blockers and Majors (2026-12-16).** stukans/monorepo#2034 (81 files, concurrency code) took
   15 rounds and was merged by hand. From round 8 the limit posted only Blockers and listed every other new finding under
   "**Verdict:** approve" in a Comment; the author's agent fixed each list and pushed again, and the hold sent no label,
