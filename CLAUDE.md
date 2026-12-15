@@ -349,7 +349,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
 - **Shallow review clones and spread units** (branch `feat/review-clone-depth-and-spread`, 2026-12-15; built, not
   live-proven). A review run's init fetches only the head and the target branch, 100 commits deep
   (`SPIRE_RUN_REVIEW_CLONE_DEPTH`, 0 clones everything), and deepens x4 until the merge base and every commit above it
-  are whole, past 1600 everything (`WorkspaceClone`); builds, land fixes and forks still clone everything. On Kubernetes the
+  are whole, past 1600 everything (`ShallowReviewClone`); builds, land fixes and forks still clone everything. On Kubernetes the
   proxy pod prefers a node with no other unit, so units spread (all 44 of one evening had landed on one homelab
   worker). Upgrade: the publisher image carries the clone (docs/UNVERIFIED.md, "Shallow review clones").
 

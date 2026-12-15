@@ -403,7 +403,7 @@ The unit is the read-only topology of §4.4: init clones the pull request with t
 agent never holds it, and the publisher runs `spire-publish-none` with no write credential. Init clones shallow
 (`SPIRE_CLONE_DEPTH`, from the run worker's `SPIRE_RUN_REVIEW_CLONE_DEPTH`, default 100; 0 clones everything): only
 the head and the target branch, deepened x4 until the merge base and every commit above it on both sides are whole,
-and past 1600 every branch whole (`WorkspaceClone`). A full clone of a large repository took 56 to 59 s of a 75 s
+and past 1600 every branch whole (`ShallowReviewClone`). A full clone of a large repository took 56 to 59 s of a 75 s
 start (homelab, 2026-12-15). History below the merge base is absent, so an agent's own `git log` or `git blame`
 stops there; a prior head that is not above the merge base reads as missing and the prompt falls back to the whole
 pull request. Builds, land fixes and forks always clone everything (a fork's pull ref is fetched with JGit's object check, which a

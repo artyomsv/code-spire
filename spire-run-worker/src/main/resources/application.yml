@@ -98,7 +98,7 @@ spire:
     # checking a number nothing uses.
     max-wall-clock-seconds: ${SPIRE_RUN_MAX_WALL_CLOCK_SECONDS:1800}
     # How deep a review run's init first clones the pull request's head and target branch; it deepens (x4) until
-    # the merge base and every commit above it are whole, and fetches the whole history past 1600 (WorkspaceClone).
+    # the merge base and every commit above it are whole, and fetches the whole history past 1600 (ShallowReviewClone).
     # 0 clones the whole history of every branch, as builds always do.
     review-clone-depth: ${SPIRE_RUN_REVIEW_CLONE_DEPTH:100}
     # The arm that places run units (M5): docker or kubernetes. No default, and unset refuses startup, so
