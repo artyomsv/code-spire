@@ -53,7 +53,7 @@ export default {
       'Print its credential. `OutcomeWriter` scrubs every line.',
     ] },
     { h: 'The ten entry scripts', wide: true, head: ['Script', 'Main class', 'Used for', 'Credential'], rows: [
-      ['`spire-clone`', '`CloneMain`', 'The init container. Clones and fetches the base.', 'clone secret'],
+      ['`spire-clone`', '`CloneMain`', 'The init container. Clones and fetches the base. A review run clones shallow (`SPIRE_CLONE_DEPTH`) and deepens until the merge base is whole.', 'clone secret'],
       ['`spire-publish`', '`PublisherMain`', 'A standalone fix run: push each checked bundle.', 'git write secret'],
       ['`spire-publish-held`', '`HeldPublisherMain`', 'A work-item build: keep a checkpoint, push nothing.', 'git write secret'],
       ['`spire-publish-permitted`', '`PermittedPublisherMain`', 'Deliver a held build: push one exact commit, inside a time window.', 'git write secret'],

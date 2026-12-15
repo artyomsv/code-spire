@@ -91,7 +91,7 @@ export default {
     ] },
     { h: 'Three lanes in', wide: true, head: ['Topic', 'Handler', 'Commands', 'How it is read'], rows: [
       ['`cs.run-commands`', '`RunDispatcher`', '`ExecuteRun`, `ExecuteWorkRun`, `ExecuteWorkDraftRun`, `VerifyWork`', 'In order. It starts at the newest record.'],
-      ['`cs.review-runs`', '`ReviewRunDispatcher`', '`ExecuteReviewRun`, `ExecuteUntrustedReviewRun`', 'Its own pool, so a review never waits behind a build. `SPIRE_RUN_REVIEW_CONCURRENCY`, default 2. It starts at the oldest record.'],
+      ['`cs.review-runs`', '`ReviewRunDispatcher`', '`ExecuteReviewRun`, `ExecuteUntrustedReviewRun`', 'Its own pool, so a review never waits behind a build. `SPIRE_RUN_REVIEW_CONCURRENCY`, default 2. It starts at the oldest record. The init of a review unit clones shallow: `SPIRE_RUN_REVIEW_CLONE_DEPTH`, default 100, and `0` clones everything.'],
       ['`cs.run-control`', '`RunControlListener`', '`CancelRun`, `SteerRun`, `HoldWorkRun`, `PublishWorkRun`', 'Each replica has its own consumer group, so every replica sees every record.'],
     ] },
     { h: 'One run, step by step', wide: true, head: ['Step', 'Class', 'What happens'], rows: [

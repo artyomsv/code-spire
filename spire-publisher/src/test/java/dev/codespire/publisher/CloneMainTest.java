@@ -75,7 +75,6 @@ class CloneMainTest {
         assertEquals("TEST fork", Files.readString(ws.resolve("FORK.md")).trim());
     }
 
-    /** {@code run} reports a malformed ref as CLONE_FAILED, before any network call. */
     /** A build's init names no depth and clones everything; a review's names one; nonsense is refused, never guessed. */
     @Test void theCloneDepthIsReadFromTheEnvironment() {
         assertEquals(0, CloneMain.depthOf(Map.of()));
@@ -87,6 +86,7 @@ class CloneMainTest {
                 () -> CloneMain.depthOf(Map.of("SPIRE_CLONE_DEPTH", "deep"))).getMessage().contains("not a number"));
     }
 
+    /** {@code run} reports a malformed ref as CLONE_FAILED, before any network call. */
     @Test void aBadFetchRefIsCloneFailed() {
         ByteArrayOutputStream captured = new ByteArrayOutputStream();
         Map<String, String> env = Map.of(

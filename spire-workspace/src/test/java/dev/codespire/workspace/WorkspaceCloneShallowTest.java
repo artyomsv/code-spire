@@ -29,6 +29,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -180,6 +181,36 @@ class WorkspaceCloneShallowTest {
         WorkspaceClone.populate(request(head, "feature", ws, 3));
 
         assertEquals(main.get(4), mergeBaseIn(ws), "X5, not X1");
+    }
+
+    /**
+     * A merge base more than {@value ShallowReviewClone#MAX_SHALLOW_DEPTH} commits below the target: past the cap
+     * the shallow clone is made whole, so the history is complete and the merge base is the true one.
+     */
+    @Test
+    void pastTheCapTheShallowCloneIsMadeWhole() throws Exception {
+        List<ObjectId> main = chain("X", ShallowReviewClone.MAX_SHALLOW_DEPTH + 100, null);
+        List<ObjectId> feature = chain("F", 2, main.get(0));
+        ref("refs/heads/main", main.get(main.size() - 1));
+        ref("refs/heads/feature", feature.get(1));
+        Path ws = tmp.resolve("ws");
+
+        WorkspaceClone.populate(request(feature.get(1), "feature", ws, 100));
+
+        assertEquals(main.get(0), mergeBaseIn(ws));
+        assertTrue(holds(ws, main.get(0)));
+        try (Git git = Git.open(ws.toFile())) {
+            assertTrue(git.getRepository().getObjectDatabase().getShallowCommits().isEmpty(), "nothing is cut");
+        }
+    }
+
+    @Test
+    void aNegativeDepthIsRefused() {
+        WorkspaceClone.CloneRequest request = new WorkspaceClone.CloneRequest(originUri, "a".repeat(40), "feature",
+                tmp.resolve("ws"), CREDENTIAL, "spire-bot", "spire-bot@factory.invalid", "main", null);
+
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> request.withShallowDepth(-1)).getMessage()
+                .contains("negative"));
     }
 
     @Test

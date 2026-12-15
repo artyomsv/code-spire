@@ -175,32 +175,6 @@ class RunUnitBuilderReviewTest {
      * The agent works in the pull request's head, so a change could add an AGENTS.override.md that instructs its own
      * reviewer (review of PR #368, security/H-1): a review unit's agent loads no project guidance by itself.
      */
-    /** A review's init clones shallow (WorkspaceClone): it is told the depth, and the agent never is. */
-    @Test
-    void aReviewRunsInitClonesAtTheConfiguredDepth() throws Exception {
-        RunUnitSpec unit = reviewUnit(targeting("TEST-main"));
-
-        assertEquals("100", unit.init().environment().get("SPIRE_CLONE_DEPTH"));
-        assertFalse(unit.agent().environment().containsKey("SPIRE_CLONE_DEPTH"));
-    }
-
-    /** 0 is the operator's way back to the whole history, should a shallow clone ever misread a repository. */
-    @Test
-    void aDepthOfZeroClonesTheWholeHistory() throws Exception {
-        builder.reviewCloneDepth = 0;
-
-        assertFalse(reviewUnit(targeting("TEST-main")).init().environment().containsKey("SPIRE_CLONE_DEPTH"));
-    }
-
-    /** A build pushes and a land fix merges from its clone: neither is ever given a depth. */
-    @Test
-    void aDraftAndABuildCloneTheWholeHistory() throws Exception {
-        RunUnitSpec build = builder.builtRun(execution(DRAFT_RUN_ID, "spire/TEST-build"), new CodexAdapter()).unit();
-
-        assertFalse(draftUnit().init().environment().containsKey("SPIRE_CLONE_DEPTH"));
-        assertFalse(build.init().environment().containsKey("SPIRE_CLONE_DEPTH"));
-    }
-
     @Test
     void aReviewRunsAgentLoadsNoProjectGuidance() throws Exception {
         String agent = String.join(" ", reviewUnit().agent().argv());

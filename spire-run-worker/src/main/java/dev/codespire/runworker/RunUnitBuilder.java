@@ -63,16 +63,9 @@ public class RunUnitBuilder {
     @ConfigProperty(name = "spire.run.max-wall-clock-seconds")
     long maxWallClockSeconds;
 
-    /**
-     * How deep a review run's init first clones (WorkspaceClone): the pull request's head and target branch only, then
-     * deeper until the merge base is whole. 0 clones the whole history of every branch. A build never reads it: it
-     * pushes, and a land fix merges, from a clone that must hold the history.
-     */
+    /** How deep a review's init first clones (ShallowReviewClone); 0 clones everything, as a build always does. */
     @ConfigProperty(name = "spire.run.review-clone-depth")
-    int reviewCloneDepth = DEFAULT_REVIEW_CLONE_DEPTH;
-
-    /** A full monorepo clone took 56 to 59 s of a 75 s start on the homelab (2026-12-15); 100 commits cover most PRs. */
-    static final int DEFAULT_REVIEW_CLONE_DEPTH = 100;
+    int reviewCloneDepth = 100;
 
     /**
      * Whether a unit's agent reaches the network only through its egress proxy, and whether that proxy refuses. The
@@ -176,8 +169,7 @@ public class RunUnitBuilder {
     /**
      * A harness review run's unit (harness reviews, step 4): the read-only topology; the answer's artifact cap for the
      * publisher and for the agent's entrypoint, which would otherwise cut the answer at 32 KiB (step 5); the target
-     * branch under refs/spire-base for the agent's diff, the agent having no remote; the clone depth; {@link
-     * ReviewUnitInputs}.
+     * branch under refs/spire-base for the agent's diff, the agent having no remote; {@link ReviewUnitInputs}.
      */
     private static RunUnitSpec reviewUnit(RunUnitSpec unit, RunCommand.ExecuteReviewRun review, int cloneDepth) {
         String cap = Integer.toString(dev.codespire.contract.event.RunReviewArtifact.MAX_TEXT_BYTES);
@@ -211,8 +203,7 @@ public class RunUnitBuilder {
     /** The variable init reads a fork's pull ref from, to fetch the head onto the review branch (CloneMain). */
     static final String FETCH_REF = "SPIRE_FETCH_REF";
 
-    /** The variable a review's init reads its first clone depth from (CloneMain); unset clones everything. */
-    static final String CLONE_DEPTH = "SPIRE_CLONE_DEPTH";
+    static final String CLONE_DEPTH = "SPIRE_CLONE_DEPTH"; // a review's first clone depth (CloneMain); unset: all
 
     /**
      * The detail of a fork review refused because no model proxy would hold its credential. Carries no credential
