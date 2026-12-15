@@ -832,8 +832,8 @@ public class ReviewProjection {
                         found == null ? "" : found.msg(), FindingVerdict.Status.ACKNOWLEDGED.name(), declined.note(),
                         declined.threadRef(), found == null ? null : found.origin(), declined.decline().source().name(),
                         declined.decline().actorId(), declined.decline().actorHandle());
-                List<ReconciliationEntry> entries = mergeReconciliation(
-                        parseReconciliationEntries(columns.reconciliation(), reviewId), List.of(entry));
+                List<ReconciliationEntry> entries = DeclinedEntries.with( // one entry: never a round's merge
+                        parseReconciliationEntries(columns.reconciliation(), reviewId), entry);
                 columns.write(c, reviewId, new String[] {
                         without(columns.findings(), reviewId, isIt.matcher()),
                         without(columns.open(), reviewId, isIt.matcher()),
