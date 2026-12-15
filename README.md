@@ -65,7 +65,7 @@ Bitbucket Data Center has no adapter.
 | Capability | GitHub | GitLab | Bitbucket Cloud |
 |---|---|---|---|
 | **Webhooks** | ✅ PRs, comments, checks, reviews | ⚠️ MRs and notes; pipeline events ignored | ✅ PRs and comments; no "ready" event |
-| **Diff fetch** | ✅ Paged file list above 300 files, up to 3,000 | ⚠️ One `/changes` call; GitLab's `overflow` marks it cut | ⚠️ One `/diff` call; never marked cut |
+| **Diff fetch** | ✅ Paged file list above 300 files or 20,000 lines, up to 3,000 files | ⚠️ One `/changes` call; GitLab's `overflow` marks it cut | ⚠️ One `/diff` call; never marked cut |
 | **Review post** | ✅ Native PR review: Approve, Request changes, Comment | ⚠️ Summary note + one discussion per finding | ⚠️ Summary comment + inline comments |
 | **Inline comments, resolve, replies** | ✅ | ✅ Replies at MR level | ✅ Human-resolved threads not seen |
 | **Re-review (reconcile)** | ✅ | ✅ | ✅ |
