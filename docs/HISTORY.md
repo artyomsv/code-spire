@@ -3773,3 +3773,10 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   post again with a fresh credential, only while the review still runs on that commit (a close or a merge drops it). The API path's post failures take the same path and no longer re-run the review.
   Upgrading: V142 adds one table; roll the orchestrator alone. A retry already scheduled before the upgrade has no held
   post and starts from the diff, as before. Proven by unit and database tests only (docs/UNVERIFIED.md, "Post retry").
+- **Only a write of the answer file blocks a reply's fallback (2026-12-15, branch `fix/answer-file-write-only`, Part of
+  artyomsv/code-spire#555).** Ten live Claude Code `claude-sonnet-5-5` replies on the local stack (14,359 millicents):
+  3 wrote the answer file, 6 were delivered from the final message, 1 was lost. The lost one ran `printenv
+  SPIRE_ARTIFACT`, said its reply and wrote nothing, and a tool call that only named the file counted as an attempt to
+  write it. Now only a write counts (`AnswerFile.writtenBy`): a redirect or `tee` into the file, a `SPIRE_REPLY` heredoc,
+  or a file-writing tool on its path. A final message that names the file is still refused, and the 40-character
+  minimum stays. Upgrading: no migration; roll the run worker. **Not live-proven** (docs/UNVERIFIED.md, "slice 4").
