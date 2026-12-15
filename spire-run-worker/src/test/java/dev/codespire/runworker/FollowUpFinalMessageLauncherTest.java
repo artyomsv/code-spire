@@ -80,8 +80,34 @@ class FollowUpFinalMessageLauncherTest {
     }
 
     /**
+     * The measured lost reply (2026-12-15, Q6): the agent read the thread, printed the answer file's path, said its
+     * reply and wrote nothing. Naming the file is not writing it, so the reply is delivered from the final message.
+     */
+    @Test
+    void aReplyThatOnlyPrintedTheFilesPathIsDelivered() {
+        runtime.agentLines = List.of(toolUseLine("Bash",
+                "{\"command\":\"cat /inputs/thread.md; printenv SPIRE_ARTIFACT\"}"),
+                toolUseLine("Bash", "{\"command\":\"echo $SPIRE_ARTIFACT\"}"), resultLine(LAST));
+
+        RunReviewArtifact answer = assertInstanceOf(RunReviewArtifact.class, launchReply());
+
+        assertEquals(LAST, answer.text());
+    }
+
+    /** A file-writing tool call on the answer file is an attempt: its final message is a note, never the reply. */
+    @Test
+    void aReplyThatWroteTheFileWithAToolIsStillArtifactMissing() {
+        runtime.agentLines = List.of(toolUseLine("Write",
+                "{\"file_path\":\"/scratch/artifact.md\",\"content\":\"TEST-reply\"}"), resultLine(LAST));
+
+        RunResult.RunFailed failed = assertInstanceOf(RunResult.RunFailed.class, launchReply());
+
+        assertEquals("ARTIFACT_MISSING", failed.cause());
+    }
+
+    /**
      * An agent that tried to write the answer file and failed ends with a note about the file; posting it would hide
-     * the failure. A tool call naming {@code $SPIRE_ARTIFACT} means it tried, so the reply stays ARTIFACT_MISSING.
+     * the failure. A shell write into {@code $SPIRE_ARTIFACT} means it tried, so the reply stays ARTIFACT_MISSING.
      */
     @Test
     void aReplyThatTriedTheAnswerFileIsStillArtifactMissing() {

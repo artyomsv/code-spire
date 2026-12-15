@@ -388,14 +388,23 @@ unknown harness and Cilium are proven in CI.
   characters once stripped (`ReadOnlyResults.MIN_FALLBACK_REPLY_CHARS`), through the artifact's scrub and cap, with a
   WARN naming the run. A short meta message such as "Reply written." is under the minimum by design and stays
   `ARTIFACT_MISSING`; a `REVIEW` or `RECONCILE` run never falls back. The fallback is only for an agent that never tried
-  the file: a tool call whose input names `SPIRE_ARTIFACT`, `artifact.md` or `SPIRE_REPLY` (`AnswerFileMentions`), or a
-  final message that names one, keeps `ARTIFACT_MISSING`, because such a message is a note about the file ("I could not
-  write the reply file") and posting it would hide the failure. The tool call's input is read as the timeline keeps it,
-  cut at 2,000 characters: a mention past the cut is not seen, and the note would then be posted. A write through a
-  path the agent spelled out without those names (a `printenv` result copied by hand into another directory's file) is
-  not seen either. Proven by unit tests and a launcher test on fakes
-  only: no live reply has used the new prompt or the fallback, and whether the final message of a reply that did write
-  its file is ever long enough to matter is not measured (the file wins).
+  to write the file: a final message that names `SPIRE_ARTIFACT`, `artifact.md` or `SPIRE_REPLY` keeps
+  `ARTIFACT_MISSING` (`AnswerFile.namedIn`), because such a message is a note about the file ("I could not write the
+  reply file") and posting it would hide the failure; so does a run with a tool call that WROTE the file
+  (`AnswerFile.writtenBy`, branch `fix/answer-file-write-only`): a shell `>`, `>>`, `>|`, `tee` or `tee -a` into
+  `$SPIRE_ARTIFACT`, `${SPIRE_ARTIFACT}` or a path ending `artifact.md`, a heredoc delimited `SPIRE_REPLY`, or a
+  `Write`, `Edit`, `MultiEdit` or `NotebookEdit` call whose path names the file. Naming the file is not a write:
+  `printenv SPIRE_ARTIFACT`, `echo $SPIRE_ARTIFACT`, `ls` or `cat` of it keep the fallback. Not seen as a write: `cp`,
+  `mv`, a script, or another harness's file tool, so such an agent's last message is still the reply when it is long
+  enough and does not name the file. The tool call's input is read as the timeline keeps it, cut at 2,000 characters: a
+  write past the cut is not seen, and the note would then be posted.
+  **Measured 2026-12-15** on the local stack (run worker `sha-a537c8c` in kind), Claude Code `claude-sonnet-5-5`, ten
+  `FOLLOWUP` runs on artyomsv/spire-test#132 and artyomsv/spire-test#122, 14,359 millicents in all: 3 wrote the answer
+  file (the prompt's delivery block alone got the file written in 3 of 10), 6 were delivered by the final-message
+  fallback, each a real answer with no meta note posted, and 1 was lost. The lost one (Q6) ran `cat /inputs/thread.md;
+  printenv SPIRE_ARTIFACT`, then answered in its final message and wrote no file; the rule then counted any tool call
+  that named the file as an attempt, so the `printenv` blocked the fallback. The write-only rule above is proven by unit
+  and launcher tests on fakes only, not yet live; a note posted as a reply has not been seen live either way.
 - **The error text of a failed Codex run** (`CodexOutcomes`) was measured on one vendor refusal and is tested with that
   shape; no live run has shown the new text. A run that fails after the model spoke still says only its exit code.
 - **A refused Codex key or seat on Kubernetes.** The live refusal was an Anthropic key on Claude Code.

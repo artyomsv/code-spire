@@ -113,7 +113,7 @@ class ReadOnlyResultsFinalMessageTest {
      */
     @Test
     void aFinalMessageNamingTheAnswerFileIsNoReply() {
-        for (String mark : AnswerFileMentions.MARKS) {
+        for (String mark : AnswerFile.MARKS) {
             String note = "TEST-I could not write the reply to " + mark + ": permission denied, so here it is instead.";
 
             RunResult.RunFailed failed = assertInstanceOf(RunResult.RunFailed.class,
