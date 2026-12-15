@@ -16,6 +16,7 @@ import org.eclipse.jgit.transport.RefSpec;
 import org.eclipse.jgit.transport.TagOpt;
 import org.eclipse.jgit.transport.URIish;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
+import org.eclipse.jgit.util.FileUtils;
 
 import java.io.IOException;
 import java.net.URISyntaxException;
@@ -25,14 +26,14 @@ import java.util.Set;
 
 /**
  * A review run's clone ({@link WorkspaceClone.CloneRequest#shallow()}): only the pull request's head and its target
- * branch, {@link WorkspaceClone.CloneRequest#shallowDepth() that many} commits deep, deepened until {@link #whole}
+ * branch, {@link WorkspaceClone.CloneRequest#shallowDepth() that many} commits deep, deeper until {@link #whole}
  * holds, so the agent's {@code git merge-base} and {@code git diff} read what a full clone would give them. Past
  * {@value #MAX_SHALLOW_DEPTH} it fetches every branch whole. A full clone of a large repository took 56 to 59 s of a
  * 75 s run start (homelab, 2026-12-15).
  */
 final class ShallowReviewClone {
 
-    /** Each deepening multiplies the depth by this. */
+    /** Each deeper try multiplies the depth by this. */
     static final int DEEPEN_FACTOR = 4;
 
     /** The deepest shallow fetch; past it, the whole history of every branch. 100, 400, 1600, then everything. */
@@ -43,50 +44,58 @@ final class ShallowReviewClone {
     private ShallowReviewClone() {
     }
 
-    /** An empty repository, the shallow fetches, then the same checkout as a full clone. */
+    /**
+     * The head and target branch at the request's depth, then 4 times deeper until {@link #whole} holds, and past
+     * {@value #MAX_SHALLOW_DEPTH} every branch whole; then the same checkout as a full clone. A head branch the forge
+     * no longer has (a reply after the branch was deleted) refuses the fetch; then every branch is fetched whole, as a
+     * full clone would have, and the base commit may still be on the target.
+     *
+     * <p>Each try starts from an empty repository. JGit's deepening fetch into a shallow clone that holds many commits
+     * fails ("Expected ACK/NAK, got: unshallow", JGit 7.8.1, CI 2026-12-15), so a deeper try fetches anew.
+     */
     static void populate(WorkspaceClone.CloneRequest request) throws GitAPIException, IOException {
-        try (Git git = Git.init().setDirectory(request.workspace().toFile()).call()) {
-            try {
-                git.remoteAdd().setName(REMOTE).setUri(new URIish(request.remoteUri())).call();
-            } catch (URISyntaxException bad) {
-                throw new IllegalArgumentException("the remote URI does not parse: " + bad.getMessage(), bad);
-            }
-            fetch(git, request);
+        int depth = request.shallowDepth();
+        Try outcome = attempt(request, depth);
+        while (outcome == Try.TOO_SHALLOW && depth < MAX_SHALLOW_DEPTH) {
+            depth = Math.min(depth * DEEPEN_FACTOR, MAX_SHALLOW_DEPTH);
+            outcome = attempt(request, depth);
+        }
+        if (outcome == Try.CLONED) return;
+        try (Git git = empty(request)) {
+            RefSpec every = new RefSpec("+" + Constants.R_HEADS + "*:" + Constants.R_REMOTES + REMOTE + "/*");
+            fetchOf(git, request, List.of(every)).call();
             WorkspaceClone.checkoutAndConfigure(git, request);
         }
     }
 
-    /**
-     * The head and target branch at the request's depth, deeper until {@link #whole} holds, and past
-     * {@value #MAX_SHALLOW_DEPTH} every branch whole. A head branch the forge no longer has (a reply after the branch
-     * was deleted) refuses the first fetch; then every branch is fetched whole, as a full clone would have, and the
-     * base commit may still be on the target.
-     */
-    private static void fetch(Git git, WorkspaceClone.CloneRequest request) throws GitAPIException, IOException {
-        List<RefSpec> branches = branches(request);
-        int depth = request.shallowDepth();
-        try {
-            fetchOf(git, request, branches).setDepth(depth).call();
-        } catch (TransportException refused) {
-            fetchEverything(git, request);
-            return;
-        }
-        while (!whole(git.getRepository(), request)) {
-            if (depth >= MAX_SHALLOW_DEPTH) {
-                fetchEverything(git, request);
-                return;
+    private enum Try { CLONED, TOO_SHALLOW, REFUSED }
+
+    /** One shallow fetch into an empty repository; checked out when it is {@link #whole}. */
+    private static Try attempt(WorkspaceClone.CloneRequest request, int depth) throws GitAPIException, IOException {
+        try (Git git = empty(request)) {
+            try {
+                fetchOf(git, request, branches(request)).setDepth(depth).call();
+            } catch (TransportException refused) {
+                return Try.REFUSED;
             }
-            depth = Math.min(depth * DEEPEN_FACTOR, MAX_SHALLOW_DEPTH);
-            fetchOf(git, request, branches).setDepth(depth).call();
+            if (!whole(git.getRepository(), request)) return Try.TOO_SHALLOW;
+            WorkspaceClone.checkoutAndConfigure(git, request);
+            return Try.CLONED;
         }
     }
 
-    /** Every branch with the whole history: what a full clone holds. */
-    private static void fetchEverything(Git git, WorkspaceClone.CloneRequest request)
-            throws GitAPIException, IOException {
-        boolean cut = !git.getRepository().getObjectDatabase().getShallowCommits().isEmpty();
-        fetchOf(git, request, List.of(new RefSpec("+" + Constants.R_HEADS + "*:" + Constants.R_REMOTES + REMOTE + "/*")))
-                .setUnshallow(cut).call();
+    /** A new repository in the workspace, with the remote; an earlier try's repository is deleted first. */
+    private static Git empty(WorkspaceClone.CloneRequest request) throws GitAPIException, IOException {
+        FileUtils.delete(request.workspace().resolve(Constants.DOT_GIT).toFile(),
+                FileUtils.RECURSIVE | FileUtils.SKIP_MISSING);
+        Git git = Git.init().setDirectory(request.workspace().toFile()).call();
+        try {
+            git.remoteAdd().setName(REMOTE).setUri(new URIish(request.remoteUri())).call();
+            return git;
+        } catch (URISyntaxException bad) {
+            git.close();
+            throw new IllegalArgumentException("the remote URI does not parse: " + bad.getMessage(), bad);
+        }
     }
 
     /** The target branch, and the head's branch unless it is the target itself. */

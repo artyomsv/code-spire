@@ -3785,7 +3785,8 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   stukans/monorepo took 56 to 60 s of that. Every unit was on one node (44 of 44), because that node had the most free
   requests and the images in its cache. Now a review run (not a fork) clones only the head and the target branch,
   `SPIRE_RUN_REVIEW_CLONE_DEPTH` deep (default 100, `0` clones everything), and deepens 4 times at a time, to 1,600, then
-  everything, until the merge base and every commit above it are whole (`ShallowReviewClone`). A build, a land fix and a
+  everything, until the merge base and every commit above it are whole (`ShallowReviewClone`). Each deeper try fetches into a new, empty
+  repository: JGit 7.8.1 failed to deepen a clone of 1,600 commits in place ("Expected ACK/NAK, got: unshallow"). A build, a land fix and a
   fork clone everything, as before. The proxy pod now prefers a node with no other unit's proxy pod (weight 100), so the
   units spread. Upgrading: no migration; roll the run worker with the new publisher image. **Not live-proven**
   (docs/UNVERIFIED.md, "Shallow review clones and spread units").
