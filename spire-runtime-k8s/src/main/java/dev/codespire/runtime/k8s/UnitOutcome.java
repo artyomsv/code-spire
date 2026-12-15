@@ -34,6 +34,9 @@ final class UnitOutcome {
     /** An exit of 128 plus SIGTERM: the container was stopped, so the code says nothing of how the agent ended. */
     static final int KILLED_BY_SIGTERM = 143;
 
+    /** What a detail says of a pod the cluster took away, before the cluster's reason and a closing parenthesis. */
+    static final String TAKEN_AWAY = "the cluster took the unit pod away (";
+
     static final String DEADLINE_EXCEEDED = "DeadlineExceeded";
 
     static final String PUBLISHER_STOPPED_BEFORE_DONE = "the publisher was stopped before the agent wrote DONE";
@@ -73,18 +76,20 @@ final class UnitOutcome {
         // so the unit is vanished and the run worker decides by the answer it holds (artyomsv/code-spire#555).
         boolean handedOff = exitedZero(agent) && !noDone && (disruption.isEmpty() || exitedZero(publisher));
         if (!handedOff && disruption.isPresent() && !failedOnItsOwn(agent)) {
-            return Finalization.vanished("the cluster took the unit pod away (" + disruption.orElseThrow() + ")" + note);
+            return Finalization.vanished(takenAway(disruption.orElseThrow()) + note);
         }
         if (agent == null || agent.getExitCode() == null) {
             return Finalization.faulted("the unit pod ended in phase " + phaseOf(unitPod)
                     + " with no exit of its agent" + (noDone ? NO_DONE_NOTE : "") + note);
         }
         int code = agent.getExitCode();
+        // The agent's own exit decides; the cluster's reason stays in the detail, since a drain can be why it failed.
+        String cut = disruption.isPresent() && failedOnItsOwn(agent) ? "; " + takenAway(disruption.orElseThrow()) : "";
         if (code == 0 && noDone) {
             return Finalization.faulted(PUBLISHER_STOPPED_BEFORE_DONE + "; agent exited 0" + note);
         }
         return Finalization.salvaged(code, "agent exited " + code + reasonOf(agent) + (noDone ? NO_DONE_NOTE : "")
-                + note);
+                + note + cut);
     }
 
     /**
@@ -95,6 +100,10 @@ final class UnitOutcome {
     private static boolean failedOnItsOwn(ContainerStateTerminated agent) {
         Integer code = agent == null ? null : agent.getExitCode();
         return code != null && code != 0 && code != KILLED_BY_SIGKILL && code != KILLED_BY_SIGTERM;
+    }
+
+    private static String takenAway(String reason) {
+        return TAKEN_AWAY + reason + ")";
     }
 
     private static boolean exitedZero(ContainerStateTerminated container) {

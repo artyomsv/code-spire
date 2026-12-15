@@ -102,6 +102,19 @@ class DisruptedSalvageTest {
         assertEquals(1, finalization.exitCode());
     }
 
+    /** A drain stops the proxy pod, and the agent's model calls fail: the operator must see the eviction too. */
+    @Test
+    void anAgentThatFailedOnItsOwnInADisruptedPodNamesTheDisruption() {
+        String runId = "TEST-run-evicted-agent-failed-named";
+        units.seedUnit(runId);
+        units.markUnitEnded(runId, new MockUnits.Ended("Failed", EVICTED, KILLED, 1));
+
+        Finalization finalization = salvage(runId);
+
+        assertEquals(1, finalization.exitCode());
+        assertTrue(finalization.detail().contains(UnitOutcome.TAKEN_AWAY + EVICTED + ")"), finalization.detail());
+    }
+
     @Test
     void anAgentStoppedWithTermInADisruptedPodIsVanished() {
         String runId = "TEST-run-evicted-agent-termed";
