@@ -40,7 +40,7 @@ Every item is merged. The issues stay open until the operator closes them.
 
 | Item | Merged in | Issue |
 |---|---|---|
-| Separate review agents: a slow worker's lost answer, a stale-looking live run, a paid answer stored twice | artyomsv/code-spire#504 | artyomsv/code-spire#503 |
+| Separate review agents: a slow worker's lost answer, a stale-looking live run, a failed store of a paid answer paid twice | artyomsv/code-spire#504 | artyomsv/code-spire#503 |
 | Review posting: the forge's body limit, the unencrypted idempotency cache, dropped findings and learned preferences, two size-rule refactors | artyomsv/code-spire#542, artyomsv/code-spire#559, artyomsv/code-spire#560 | artyomsv/code-spire#529 |
 | The run worker's stop: one 45 s budget below a 60 s grace, Compose's `stop_grace_period`; an answer kept when a pod is evicted after the agent ended | artyomsv/code-spire#561 | artyomsv/code-spire#555 |
 | Two run workers: a worker that cannot write its heartbeat for 5 minutes goes down on `/q/health/live` (Kubernetes) or exits (Compose), before a sibling's 10-minute sweep | artyomsv/code-spire#564 | artyomsv/code-spire#555 |
@@ -48,8 +48,10 @@ Every item is merged. The issues stay open until the operator closes them.
 | A stuck `reviewing` review: Stop, then Re-run, existed already | artyomsv/code-spire#470 | artyomsv/code-spire#555 |
 | The slow `FixPermissionServiceTest` limit; one forge read per finished check run stays as it is (operator's choice) | artyomsv/code-spire#559 | artyomsv/code-spire#556 |
 
-Not proven live: the stop budget with the broker away, the eviction paths, two run workers at once, and the heartbeat
-liveness (docs/UNVERIFIED.md).
+Not proven live (docs/UNVERIFIED.md): the stop budget with the broker away, the eviction paths, two run workers at once,
+the heartbeat liveness, a review at Standard or Thorough with separate agents (artyomsv/code-spire#504), the write-only
+answer-file rule (artyomsv/code-spire#565), the learned-preference listing (artyomsv/code-spire#560) and the sealed
+idempotency cache (artyomsv/code-spire#542).
 
 ### 3. Small fixes
 
