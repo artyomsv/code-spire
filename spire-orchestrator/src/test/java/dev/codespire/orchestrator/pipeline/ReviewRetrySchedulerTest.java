@@ -2,10 +2,12 @@ package dev.codespire.orchestrator.pipeline;
 
 import dev.codespire.contract.command.ActionCommand;
 import dev.codespire.contract.event.ReviewIds;
+import dev.codespire.contract.lifecycle.ReviewState;
 import dev.codespire.contract.review.ModelUsage;
 import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.orchestrator.factory.FixTargets;
+import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.provider.WorkerCredentials;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import org.junit.jupiter.api.Test;
@@ -17,10 +19,11 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * A due retry (C8): a run whose post is held sends that post again with the credential packed now; any other run starts
- * from the diff. A harness review's round never starts a second run, so a post failure retried from the diff waited for
+ * A due retry (C8): a run whose post is held sends that post again with the credential packed now, while the review
+ * still runs on that commit; a closed or moved-on review's held post is dropped. Any other run starts from the diff. A harness review's round never starts a second run, so a post failure retried from the diff waited for
  * ever (stukans/monorepo PR 2036, 2026-12-15).
  */
 class ReviewRetrySchedulerTest {
@@ -32,6 +35,11 @@ class ReviewRetrySchedulerTest {
 
     private final List<ActionCommand> emitted = new ArrayList<>();
     private final List<String> asked = new ArrayList<>();
+    private final List<String> released = new ArrayList<>();
+
+    /** What the aggregate says: in progress on {@link #COMMIT} unless a test ends it. */
+    private ReviewState.Status status = ReviewState.Status.REVIEWING;
+    private String currentCommit = COMMIT;
 
     @Test
     void aHeldPostOfThisRunIsSentAgainWithTheCredentialOfNow() {
@@ -44,6 +52,29 @@ class ReviewRetrySchedulerTest {
         assertEquals(held.withScmCredential("TEST-packed"), sent);
         assertEquals(List.of(REVIEW_ID + "|" + COMMIT + "|" + RUN_TOKEN), asked,
                 "the held post is looked up for the review's current commit and run");
+        assertTrue(released.isEmpty(), "a sent post stays held until CommentsPosted: " + released);
+    }
+
+    /** A close or a merge cancels the review: its held post must never reach the forge, and is dropped. */
+    @Test
+    void aHeldPostOfACancelledReviewIsDroppedNotSent() {
+        status = ReviewState.Status.CANCELLED;
+
+        scheduler(Optional.of(post())).dispatchDueRetries();
+
+        assertTrue(emitted.isEmpty(), "nothing is posted on a closed pull request: " + emitted);
+        assertEquals(List.of(REVIEW_ID), released);
+    }
+
+    /** The aggregate moved to another head: the held post belongs to an ended run. */
+    @Test
+    void aHeldPostOfAnotherHeadIsDroppedNotSent() {
+        currentCommit = "fedcba9876543210fedcba9876543210fedcba98";
+
+        scheduler(Optional.of(post())).dispatchDueRetries();
+
+        assertTrue(emitted.isEmpty(), emitted.toString());
+        assertEquals(List.of(REVIEW_ID), released);
     }
 
     @Test
@@ -107,6 +138,18 @@ class ReviewRetrySchedulerTest {
             public Optional<ActionCommand.PostComments> heldFor(String reviewId, String commit, String runToken) {
                 asked.add(reviewId + "|" + commit + "|" + runToken);
                 return held;
+            }
+
+            @Override
+            public void done(String reviewId) {
+                released.add(reviewId);
+            }
+        };
+        scheduler.lifecycle = new ReviewLifecycleService() {
+            @Override
+            public ReviewState currentState(String reviewId) {
+                return new ReviewState(reviewId, REPO, 7L, status, currentCommit, java.util.Set.of(), null,
+                        java.util.Map.of(), java.util.Set.of(), 1);
             }
         };
         return scheduler;

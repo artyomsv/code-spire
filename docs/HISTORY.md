@@ -3770,6 +3770,6 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   its commit, round and kind, so the new launch found the finished run, took it as already queued, and waited for an
   answer that had already come. The saga now holds each `PostComments` it sends (`review_post_pending`, encrypted,
   no credential) until `CommentsPosted`, a terminal failure or a refusal; a due retry of a run that reached its post sends that
-  post again with a fresh credential. The API path's post failures take the same path and no longer re-run the review.
+  post again with a fresh credential, only while the review still runs on that commit (a close or a merge drops it). The API path's post failures take the same path and no longer re-run the review.
   Upgrading: V142 adds one table; roll the orchestrator alone. A retry already scheduled before the upgrade has no held
   post and starts from the diff, as before. Proven by unit and database tests only (docs/UNVERIFIED.md, "Post retry").
