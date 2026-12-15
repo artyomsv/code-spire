@@ -2,6 +2,7 @@ package dev.codespire.runworker;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.event.RunResult;
@@ -113,5 +114,28 @@ class ShutdownBudgetTest {
         assertTrue(stopsWithin(SMALL.plus(MARGIN)));
         assertEquals(Set.of(RUN_A, RUN_B), sentRuns());
         assertEquals(Set.of(RUN_A + REAPED, RUN_B + REAPED), claims.taken);
+    }
+
+    @Test
+    void aZeroBudgetIsRefusedAtStartup() {
+        shutdown.budget = Duration.ZERO;
+
+        IllegalStateException refused = assertThrows(IllegalStateException.class, () -> shutdown.check(null));
+        assertTrue(refused.getMessage().contains("SPIRE_RUN_SHUTDOWN_BUDGET"), refused.getMessage());
+    }
+
+    @Test
+    void aNegativeBudgetIsRefusedAtStartup() {
+        shutdown.budget = SMALL.negated();
+
+        assertThrows(IllegalStateException.class, () -> shutdown.check(null));
+    }
+
+    /** The other half: without it the refusal could be unconditional. */
+    @Test
+    void aPositiveBudgetStarts() {
+        shutdown.budget = SMALL;
+
+        shutdown.check(null);
     }
 }

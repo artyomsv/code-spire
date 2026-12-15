@@ -5,6 +5,7 @@ import dev.codespire.contract.event.RunResult;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunRuntime;
 import io.quarkus.runtime.ShutdownEvent;
+import io.quarkus.runtime.StartupEvent;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
@@ -66,6 +67,15 @@ public class ReviewRunShutdown {
 
     @Inject
     RunClaimStore claims;
+
+    /** A budget of zero or less ends the stop before any report is awaited, so every open run is left to the watchdog. */
+    void check(@Observes StartupEvent event) {
+        if (budget.isZero() || budget.isNegative()) {
+            throw new IllegalStateException("spire.run.shutdown-budget (SPIRE_RUN_SHUTDOWN_BUDGET) is " + budget
+                    + "; a stopping worker would wait for no report. Set a positive duration below the stop grace"
+                    + " (60 s), for example 45s.");
+        }
+    }
 
     void stop(@Observes ShutdownEvent event) {
         long deadline = System.nanoTime() + budget.toNanos();

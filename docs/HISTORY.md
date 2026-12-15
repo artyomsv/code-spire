@@ -3728,7 +3728,9 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   reports, within one deadline, `SPIRE_RUN_SHUTDOWN_BUDGET` (default 45 s). On Kubernetes a pod evicted with no grace in
   the second between the agent's DONE and the publisher's next look killed the publisher before it printed the answer;
   the run counted as handed off and ended `ARTIFACT_MISSING`, which nothing restarts. In a disrupted pod a run is now
-  handed off only when the publisher exited 0 too; otherwise it is `SANDBOX_LOST`, and automatic restart runs it again.
+  handed off only when the publisher exited 0 too; otherwise the unit is lost, and the run worker decides by the answer
+  it holds: a review or draft whose answer arrived delivers it as a run whose agent exited 0, any other is `SANDBOX_LOST`,
+  and automatic restart runs it again. A zero or negative budget is refused at startup.
   A live follow of the publisher's log that broke before the answer is now followed by one read of the whole log
   (`RunRuntime.readLog`, Kubernetes only, with the `pods/log` read the Role already grants). A stuck `reviewing` review
   is left with Stop, then Re-run; its techdebt entry is closed. **Upgrading: no migration. The run worker reads

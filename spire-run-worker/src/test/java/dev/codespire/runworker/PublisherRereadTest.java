@@ -11,6 +11,7 @@ import dev.codespire.contract.event.RunWorkArtifact;
 import dev.codespire.harness.HarnessAdapter;
 import dev.codespire.harness.TokenBucket;
 import dev.codespire.harness.UsageReport;
+import dev.codespire.runtime.Finalization;
 import dev.codespire.runtime.LogChannel;
 import dev.codespire.runtime.RunHandle;
 import java.util.ArrayList;
@@ -159,5 +160,47 @@ class PublisherRereadTest {
         launcher.launch(RunLauncherTest.COMMAND, observer());
 
         assertEquals(List.of(), runtime.channels, "a build hands over no answer to look for");
+    }
+
+    // ---- a unit the cluster took away: the answer in hand decides ----
+
+    private static final String LOST = "SANDBOX_LOST";
+
+    private void lost() {
+        runtime.finalization = Finalization.vanished("TEST-the cluster took the unit pod away (Evicted)");
+    }
+
+    @Test
+    void aLostUnitWhoseAnswerWasReadLiveDeliversIt() {
+        lost();
+        runtime.publisherLines = List.of(ANSWER_LINE);
+
+        assertEquals("TEST-findings", assertInstanceOf(RunReviewArtifact.class, review()).text());
+    }
+
+    @Test
+    void aLostUnitWhoseAnswerOnlyTheSecondReadFoundDeliversIt() {
+        lost();
+        runtime.log = Optional.of(ANSWER_LINE);
+
+        assertEquals("TEST-findings", assertInstanceOf(RunReviewArtifact.class, review()).text());
+    }
+
+    @Test
+    void aLostUnitWithNoAnswerIsALostSandbox() {
+        lost();
+        runtime.log = Optional.of(PLAIN_LINE);
+
+        assertEquals(LOST, assertInstanceOf(RunResult.RunFailed.class, review()).cause());
+    }
+
+    /** Only a unit whose result is its answer: a build's sandbox lost is lost whatever its publisher printed. */
+    @Test
+    void aLostBuildIsALostSandbox() {
+        lost();
+        runtime.publisherLines = List.of(ANSWER_LINE);
+
+        assertEquals(LOST, assertInstanceOf(RunResult.RunFailed.class,
+                launcher.launch(RunLauncherTest.COMMAND, observer())).cause());
     }
 }

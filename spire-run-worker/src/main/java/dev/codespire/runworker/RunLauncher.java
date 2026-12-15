@@ -233,9 +233,9 @@ public class RunLauncher {
         // After salvage, when the proxy has seen everything the agent asked for, and before destroy removes it.
         SidecarRecords sidecars = SidecarRecords.read(runtime, live.handle(), failures.scrubFor(live.command()));
         sidecars.publishObservation(live.command().runId(), live.watchers().observer());
-        // A live follow that broke may have missed the answer the publisher printed: its log is read again, once.
         PublisherOutcome outcome = new PublisherReread(runtime, live.handle())
                 .of(readers.outcome(), live.launch().wrapper());
+        finalization = ReadOnlyShaping.keptAnswer(live.launch(), outcome, finalization);
         RunOutcomes.Observed observed = new RunOutcomes.Observed(readers.seen(), outcome, finalization,
                 sidecars.egress(), sidecars.modelProxy());
         RunResult result = EgressResults.attach(decide(live, observed), sidecars.egress());

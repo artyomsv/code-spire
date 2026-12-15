@@ -44,11 +44,11 @@ final class PublisherReread {
     }
 
     /** A specification or plan run, or a review run: the units whose result is the artifact they hand over. */
-    private static boolean expectsAnswer(RunCommand wrapper) {
+    static boolean expectsAnswer(RunCommand wrapper) {
         return wrapper instanceof RunCommand.ExecuteWorkDraftRun || ReviewWrappers.reviewOf(wrapper) != null;
     }
 
-    private static boolean hasAnswer(PublisherOutcome outcome) {
+    static boolean hasAnswer(PublisherOutcome outcome) {
         return outcome.artifact().isPresent() || outcome.artifactOverCap();
     }
 
@@ -56,8 +56,7 @@ final class PublisherReread {
         try {
             return runtime.readLog(handle, LogChannel.PUBLISHER);
         } catch (RuntimeException e) {
-            LOG.warnf("run %s: the publisher's log could not be read again (%s); the live read decides",
-                    handle.runId(), e.getMessage());
+            LOG.warnf(e, "run %s: the publisher's log could not be read again; the live read decides", handle.runId());
             return Optional.empty();
         }
     }

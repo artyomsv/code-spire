@@ -13,8 +13,8 @@ import java.util.Optional;
  *   <li>The pod passed its deadline: overran.</li>
  *   <li>The cluster took the pod away ({@link PodDisruption}) before the agent handed off: vanished, with the
  *       cluster's reason. The kill's exit code says nothing about the agent. In a disrupted pod the agent has handed
- *       off only when it exited 0 after DONE and the publisher exited 0 too: a publisher killed before it printed
- *       holds the answer nobody read.</li>
+ *       off only when it exited 0 after DONE and the publisher exited 0 too: a publisher killed (137) may or may not
+ *       have printed the answer, so the run worker decides by the answer it holds.</li>
  *   <li>The agent exited non-zero: salvaged with its code, whether or not it wrote DONE. A publisher stopped before
  *       DONE is said in the detail, and so is a cause such as {@code OOMKilled}.</li>
  *   <li>The agent exited 0 but never wrote DONE (the publisher exited 75): faulted, since nothing was handed off.</li>
@@ -62,8 +62,8 @@ final class UnitOutcome {
                 && Integer.valueOf(PUBLISHER_TERM_BEFORE_DONE).equals(publisher.getExitCode());
         ContainerStateTerminated agent = terminatedOf(unitPod, UnitPod.AGENT);
         Optional<String> disruption = PodDisruption.reasonOf(unitPod);
-        // In a disrupted pod only a publisher that ended cleanly has printed the answer: one killed in the second
-        // between DONE and its next look (exit 137) printed nothing (artyomsv/code-spire#555).
+        // In a disrupted pod only a clean publisher exit proves the answer was printed; a killed one (137) proves nothing,
+        // so the unit is vanished and the run worker decides by the answer it holds (artyomsv/code-spire#555).
         boolean handedOff = exitedZero(agent) && !noDone && (disruption.isEmpty() || exitedZero(publisher));
         if (!handedOff && disruption.isPresent()) {
             return Finalization.vanished("the cluster took the unit pod away (" + disruption.orElseThrow() + ")" + note);

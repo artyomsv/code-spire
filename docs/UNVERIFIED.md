@@ -336,11 +336,14 @@ API, a missing image, a push during a review and three reviews at once.
 - **An answer printed and then lost** (artyomsv/code-spire#555; proven against fakes only, DisruptedSalvageTest,
   FinishedLogTest, PublisherRereadTest). The publisher looks for DONE once a second, so a pod evicted with no grace in
   that second killed it (exit 137) before it printed the answer, and the run was `salvaged(0)` with no artifact:
-  `ARTIFACT_MISSING`, which nothing restarts. In a disrupted pod the agent now counts as handed off only when the
-  publisher exited 0 too; otherwise the run is `SANDBOX_LOST` and automatic restart runs it again. Separately, a live
-  follow of the publisher's log that broke before the answer reached it is now followed by one read of the whole log
-  (`RunRuntime.readLog`, the Kubernetes arm only, with the Role's `pods/log` get) before the unit is destroyed; its answer
-  is the run's. The Docker arm does not read again. Neither has happened live.
+  `ARTIFACT_MISSING`, which nothing restarts. In a disrupted pod the arm now counts the agent as handed off only when
+  the publisher exited 0 too; otherwise the unit is vanished. The exit code cannot tell a publisher killed before it
+  printed from one killed after, so the run worker decides by the answer in hand: a lost review or draft unit whose
+  answer it holds delivers that answer, as a run whose agent exited 0 (`ReadOnlyShaping.keptAnswer`); one with no
+  answer is `SANDBOX_LOST`, and automatic restart runs it again. The answer comes from the live follow of the
+  publisher's log or, when that broke or ended first, from one read of the whole log before the unit is destroyed
+  (`RunRuntime.readLog`, the Kubernetes arm only, with the Role's `pods/log` get; an evicted pod's log is readable
+  while the pod object exists). The Docker arm does not read again. None of it has happened live.
 - **A short registry outage, then a slow pull, can still fail at 120 s.** `ImagePullWait` keeps the time it first saw a
   pull problem (`ImagePullWaitTest.theAlternatingReasonsAreOneProblem`), and the status can keep showing
   `ImagePullBackOff` while a healthy pull of a large image progresses. Telling them apart needs the pod's Events, and so
