@@ -55,6 +55,40 @@ Shared libraries: `spire-contract` (domain + wire format), `spire-diff`, `spire-
 `spire-llm`, `spire-http`; and for the factory `spire-runtime` (+ its Docker arm),
 `spire-harness` (+ the Codex and Claude Code arms), `spire-workspace`, `spire-secrets` and `spire-agent-image`.
 
+### Forge support
+
+What each source-control platform can do today, measured on 2026-12-15 from the adapters and
+[docs/UNVERIFIED.md](docs/UNVERIFIED.md). ✅ supported, ⚠️ partial, ❌ not supported. "Fakes" means
+proven in CI against a fake API only, never against the real forge. Bitbucket means Bitbucket Cloud;
+Bitbucket Data Center has no adapter.
+
+| Capability | GitHub | GitLab | Bitbucket Cloud |
+|---|---|---|---|
+| **Webhooks** | ✅ PRs, comments, checks, reviews | ⚠️ MRs and notes; pipeline events ignored | ✅ PRs and comments; no "ready" event |
+| **Diff fetch** | ✅ Paged file list above 300 files, up to 3,000 | ⚠️ One `/changes` call; GitLab's `overflow` marks it cut | ⚠️ One `/diff` call; never marked cut |
+| **Review post** | ✅ Native PR review: Approve, Request changes, Comment | ⚠️ Summary note + one discussion per finding | ⚠️ Summary comment + inline comments |
+| **Inline comments, resolve, replies** | ✅ | ✅ Replies at MR level | ✅ Human-resolved threads not seen |
+| **Re-review (reconcile)** | ✅ | ✅ | ✅ |
+| **Review only the change since the last round** | ✅ | ⚠️ Built, not live-proven | ❌ No ancestor check |
+| **Finding declined when a person resolves the thread** | ✅ | ❌ | ❌ |
+| **Review waits for CI** ("Start review") | ✅ Required checks too | ❌ Starts at once | ❌ Starts at once |
+| **`review:` verdict labels** | ✅ | ❌ | ❌ |
+| **Bot approves natively** | ✅ | ❌ | ❌ |
+| **CI checks and logs in review context** | ✅ | ❌ | ❌ |
+| **Linked issues in context** | ✅ Issues, PRs | ✅ Issues, MRs, epics (Premium) | ⚠️ Jira and Confluence only |
+| **Code context (rung 2)** | ✅ | ✅ | ❌ Reader exists, not wired |
+| **Fork PR on a harness** | ✅ | ⚠️ Fakes | ❌ Refused: no pull ref |
+| **`/fix` and push-access check** | ✅ | ⚠️ Fakes | ⚠️ Fakes; needs a repository-admin token |
+| **Factory tickets from the forge** | ✅ GitHub Issues | ⚠️ GitLab Issues, fakes | ❌ Jira only |
+| **Factory opens a PR** | ✅ | ⚠️ Opens it, fakes; no mark ready | ⚠️ Opens it, fakes; no mark ready |
+| **Factory land** (merge, delete branch, tell ticket) | ✅ | ❌ | ❌ |
+| **Gate answered by a PR review** | ⚠️ Fakes | ❌ | ❌ |
+| **People and permission lookups** | ✅ | ⚠️ Fakes | ⚠️ Fakes |
+| **Webhook secret** | HMAC-SHA256 | Static token, constant-time compare | HMAC-SHA256 |
+| **Self-hosted** | ✅ GitHub Enterprise by base URL | ✅ By base URL | ❌ Data Center not built |
+| **Tokens** | Bearer | Bearer | Bearer access token, or Basic (app password / API token) |
+| **Automated e2e tier** | ❌ Manual live runs | ✅ Nightly gitlab-ce job (reviewer only) | ❌ One manual live pass (2026-07-26) |
+
 ## Development
 
 Requirements: JDK 25 (e.g. SDKMAN `25.0.3-tem`), Docker.
