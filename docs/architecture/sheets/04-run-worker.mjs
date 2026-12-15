@@ -35,7 +35,7 @@ export default {
     n('exec', 'part', X[0], Y[1], PW, PH, 'RunExecution', ['claims the run, acks,', 'takes the lease']),
     n('launch', 'part', X[1], Y[1], PW, PH, 'RunLauncher', ['RunUnitBuilder makes the spec,', 'Credentials decrypts'], { key: true }),
     n('rt', 'part', X[2], Y[1], PW, PH, 'WorkerRuntimes', ['SPIRE_RUN_RUNTIME picks', 'Docker or Kubernetes']),
-    n('lease', 'part', X[0], Y[2], PW, PH, 'Leases and watchdog', ['heartbeat every 30 s,', 'orphan sweep every 5 min']),
+    n('lease', 'part', X[0], Y[2], PW, PH, 'Leases and watchdog', ['heartbeat every 30 s,', 'orphan sweep every 5 min,', 'liveness down after 5 min unwritten']),
     n('har', 'part', X[1], Y[2], PW, PH, 'HarnessRegistry', ['Codex and Claude Code:', 'command line, hosts, parsing']),
     n('read', 'part', X[0], Y[3], PW, PH, 'Log readers', ['agent log to transcript,', 'publisher log to outcome']),
     n('out', 'part', X[1], Y[3], PW, PH, 'LaneResults', ['RunStarted, RunFinished,', 'RunFailed, artifacts']),
@@ -81,6 +81,7 @@ export default {
       'It follows two log streams at the same time. The agent log becomes the transcript. The publisher log becomes the outcome.',
       'It reports `RunStarted`, then one final result. Then it destroys the unit.',
       'A watchdog finds units that no live worker owns. It saves what it can and removes them.',
+      'A worker that has not written its lease heartbeat for 5 minutes reports itself down on `/q/health/live` (`lease-heartbeat`): Kubernetes restarts it, and under Compose it exits by itself with code 3. So it is gone before a sibling\'s watchdog takes its leases at 10 minutes.',
       'When it stops, it cancels its open review units and reports each run as `worker_stopped`. A review whose agent has ended still reports its own result. It leaves builds alone.',
     ] },
     { h: 'What it does not do', items: [
