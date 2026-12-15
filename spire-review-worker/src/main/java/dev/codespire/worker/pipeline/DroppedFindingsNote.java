@@ -107,8 +107,11 @@ final class DroppedFindingsNote {
         return c == '\n' || c == '\r' || c == 0x0B || c == 0x0C || c == 0x85 || c == 0x2028 || c == 0x2029;
     }
 
-    /** How many hex digits of the whole path's SHA-256 a cut path shows, so two cut paths never look the same. */
+    /** How many hex digits of the whole path's SHA-256 a cut path shows, so two cut paths almost never look the same. */
     static final int TAG_DIGITS = 8;
+
+    /** What a cut path is shown with: before its tag, and between its tag and its end. */
+    private static final String ELLIPSIS = "…";
 
     /**
      * The text, or when it is longer than {@code limit} code points: an ellipsis, a tag of the whole text, an ellipsis
@@ -120,8 +123,8 @@ final class DroppedFindingsNote {
         if (length <= limit) {
             return text;
         }
-        int tail = limit - TAG_DIGITS - 2;
-        return "…" + tagOf(text) + "…" + text.substring(text.offsetByCodePoints(0, length - tail));
+        int tail = limit - TAG_DIGITS - ELLIPSIS.length() * 2;
+        return ELLIPSIS + tagOf(text) + ELLIPSIS + text.substring(text.offsetByCodePoints(0, length - tail));
     }
 
     /** The first {@link #TAG_DIGITS} hex digits of the text's SHA-256. */
@@ -137,9 +140,10 @@ final class DroppedFindingsNote {
 
     /**
      * A model-supplied path with every backslash, control character and line separator written out as an escape, so a
-     * line break in it can never start a line of its own in the posted note and two paths never look the same; then
-     * cut to its last {@link #PATH_CHARS} characters (the file name is at the end), so with the message cut and the list
-     * cap the whole note has a size bound.
+     * line break in it can never start a line of its own in the posted note and two paths never look the same; then,
+     * when longer than {@link #PATH_CHARS} code points, shown as an ellipsis, the first {@link #TAG_DIGITS} hex digits
+     * of its SHA-256, an ellipsis and its end, {@link #PATH_CHARS} code points in all (the file name is at the end), so
+     * with the message cut and the list cap the whole note has a size bound.
      */
     static String visible(String path) {
         StringBuilder out = new StringBuilder();
