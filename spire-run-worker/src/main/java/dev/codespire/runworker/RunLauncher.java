@@ -233,7 +233,10 @@ public class RunLauncher {
         // After salvage, when the proxy has seen everything the agent asked for, and before destroy removes it.
         SidecarRecords sidecars = SidecarRecords.read(runtime, live.handle(), failures.scrubFor(live.command()));
         sidecars.publishObservation(live.command().runId(), live.watchers().observer());
-        RunOutcomes.Observed observed = new RunOutcomes.Observed(readers.seen(), readers.outcome(), finalization,
+        // A live follow that broke may have missed the answer the publisher printed: its log is read again, once.
+        PublisherOutcome outcome = new PublisherReread(runtime, live.handle())
+                .of(readers.outcome(), live.launch().wrapper());
+        RunOutcomes.Observed observed = new RunOutcomes.Observed(readers.seen(), outcome, finalization,
                 sidecars.egress(), sidecars.modelProxy());
         RunResult result = EgressResults.attach(decide(live, observed), sidecars.egress());
         // destroy ONLY after salvage succeeded. A failed salvage preserves the unit so an operator
@@ -255,10 +258,7 @@ public class RunLauncher {
      */
     private LogReaders read(Live live) {
         RunEventFold seen = new RunEventFold();
-        // A review's answer may be as large as the review cap its unit hands the publisher; every other unit keeps 32 KiB.
-        PublisherOutcome outcome = ReviewWrappers.reviewOf(live.launch().wrapper()) != null
-                ? PublisherOutcome.withArtifactCap(dev.codespire.contract.event.RunReviewArtifact.MAX_TEXT_BYTES)
-                : new PublisherOutcome();
+        PublisherOutcome outcome = PublisherOutcome.forUnit(live.launch().wrapper());
         // One stop per run, however many lines the publisher emits after refusing.
         AtomicBoolean refusalStops = new AtomicBoolean();
         Future<?> agentStream = readAgent(live, seen);

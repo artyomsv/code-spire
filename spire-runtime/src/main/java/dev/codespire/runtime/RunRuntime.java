@@ -28,6 +28,15 @@ public interface RunRuntime {
     /** Streams one container's stdout line by line until it exits. */
     void attach(RunHandle handle, LogChannel channel, Consumer<String> lines);
 
+    /**
+     * One container's whole log, read once after it ended and before {@link #destroy}: a second look for a run whose
+     * {@link #attach} ended before the publisher's answer reached it. Bounded by the arm. Empty when the unit is gone,
+     * and from an arm that cannot read a finished log (the default).
+     */
+    default Optional<String> readLog(RunHandle handle, LogChannel channel) {
+        return Optional.empty();
+    }
+
     void cancel(RunHandle handle);
 
     /**

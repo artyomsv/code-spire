@@ -22,6 +22,9 @@ class DisruptedSalvageTest {
 
     private static final String EVICTED = "Evicted";
 
+    /** The exit of a container killed with no grace (SIGKILL). */
+    private static final int KILLED = 137;
+
     KubernetesClient client;
 
     private MockUnits units;
@@ -72,6 +75,25 @@ class DisruptedSalvageTest {
         String runId = "TEST-run-evicted-done";
         units.seedUnit(runId);
         units.markUnitEnded(runId, new MockUnits.Ended("Failed", EVICTED, 0, 0));
+
+        assertEquals(Finalization.salvaged(0, "agent exited 0"), salvage(runId));
+    }
+
+    /** The publisher looks for DONE once a second; killed in that second, it printed nothing (artyomsv/code-spire#555). */
+    @Test
+    void aPublisherKilledAfterTheAgentEndedInADisruptedPodIsVanished() {
+        String runId = "TEST-run-evicted-publisher-killed";
+        units.seedUnit(runId);
+        units.markUnitEnded(runId, new MockUnits.Ended("Failed", EVICTED, KILLED, 0));
+
+        assertLost(salvage(runId), EVICTED);
+    }
+
+    @Test
+    void aPublisherKilledAfterTheAgentEndedWithNoDisruptionKeepsTheResult() {
+        String runId = "TEST-run-publisher-killed";
+        units.seedUnit(runId);
+        units.markUnitEnded(runId, new MockUnits.Ended("Failed", null, KILLED, 0));
 
         assertEquals(Finalization.salvaged(0, "agent exited 0"), salvage(runId));
     }

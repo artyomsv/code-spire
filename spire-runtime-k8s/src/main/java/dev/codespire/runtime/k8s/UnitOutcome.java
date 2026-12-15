@@ -12,7 +12,9 @@ import java.util.Optional;
  * <ul>
  *   <li>The pod passed its deadline: overran.</li>
  *   <li>The cluster took the pod away ({@link PodDisruption}) before the agent handed off: vanished, with the
- *       cluster's reason. The kill's exit code says nothing about the agent.</li>
+ *       cluster's reason. The kill's exit code says nothing about the agent. In a disrupted pod the agent has handed
+ *       off only when it exited 0 after DONE and the publisher exited 0 too: a publisher killed before it printed
+ *       holds the answer nobody read.</li>
  *   <li>The agent exited non-zero: salvaged with its code, whether or not it wrote DONE. A publisher stopped before
  *       DONE is said in the detail, and so is a cause such as {@code OOMKilled}.</li>
  *   <li>The agent exited 0 but never wrote DONE (the publisher exited 75): faulted, since nothing was handed off.</li>
@@ -59,8 +61,10 @@ final class UnitOutcome {
         boolean noDone = publisher != null
                 && Integer.valueOf(PUBLISHER_TERM_BEFORE_DONE).equals(publisher.getExitCode());
         ContainerStateTerminated agent = terminatedOf(unitPod, UnitPod.AGENT);
-        boolean handedOff = agent != null && Integer.valueOf(0).equals(agent.getExitCode()) && !noDone;
         Optional<String> disruption = PodDisruption.reasonOf(unitPod);
+        // In a disrupted pod only a publisher that ended cleanly has printed the answer: one killed in the second
+        // between DONE and its next look (exit 137) printed nothing (artyomsv/code-spire#555).
+        boolean handedOff = exitedZero(agent) && !noDone && (disruption.isEmpty() || exitedZero(publisher));
         if (!handedOff && disruption.isPresent()) {
             return Finalization.vanished("the cluster took the unit pod away (" + disruption.orElseThrow() + ")" + note);
         }
@@ -74,6 +78,10 @@ final class UnitOutcome {
         }
         return Finalization.salvaged(code, "agent exited " + code + reasonOf(agent) + (noDone ? NO_DONE_NOTE : "")
                 + note);
+    }
+
+    private static boolean exitedZero(ContainerStateTerminated container) {
+        return container != null && Integer.valueOf(0).equals(container.getExitCode());
     }
 
     private static String reasonOf(ContainerStateTerminated agent) {
