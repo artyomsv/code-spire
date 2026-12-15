@@ -373,9 +373,24 @@ unknown harness and Cilium are proven in CI.
 
 **What is still open.**
 - **A whole review on DOKS.** The self-check passed there, and refused `default_deny_missing`; no unit has run.
-- **The reply prompt's new line.** One of two live Claude Code replies gave its answer in the last message and wrote no
-  file: `ARTIFACT_MISSING`, charged and not posted. The prompt now says that only the file is posted. No live run has
-  used it, and a reply that still writes no file is lost as before.
+- **A reply that is said and not written.** One of two live Claude Code replies gave its answer in the last message and
+  wrote no file: `ARTIFACT_MISSING`, charged and not posted. The locked FOLLOWUP contract ("Respond with ONLY the
+  reply") read last, under `claude -p`, as "say it". Since branch `fix/harness-reply-answer-file` the reply prompt ends
+  with a delivery block after that contract: the reply is the content of the file at `$SPIRE_ARTIFACT`, written with a
+  quoted heredoc or the file-write tool, "respond" means that file, chat is never posted, and the last chat message is
+  "Reply written." And a `FOLLOWUP` run with no answer file, or a blank one, falls back to the harness's last final
+  message (`HarnessAdapter.finalMessage`; Claude Code's successful `result` text, Codex none) when it is at least 40
+  characters once stripped (`ReadOnlyResults.MIN_FALLBACK_REPLY_CHARS`), through the artifact's scrub and cap, with a
+  WARN naming the run. A short meta message such as "Reply written." is under the minimum by design and stays
+  `ARTIFACT_MISSING`; a `REVIEW` or `RECONCILE` run never falls back. The fallback is only for an agent that never tried
+  the file: a tool call whose input names `SPIRE_ARTIFACT`, `artifact.md` or `SPIRE_REPLY` (`AnswerFileMentions`), or a
+  final message that names one, keeps `ARTIFACT_MISSING`, because such a message is a note about the file ("I could not
+  write the reply file") and posting it would hide the failure. The tool call's input is read as the timeline keeps it,
+  cut at 2,000 characters: a mention past the cut is not seen, and the note would then be posted. A write through a
+  path the agent spelled out without those names (a `printenv` result copied by hand into another directory's file) is
+  not seen either. Proven by unit tests and a launcher test on fakes
+  only: no live reply has used the new prompt or the fallback, and whether the final message of a reply that did write
+  its file is ever long enough to matter is not measured (the file wins).
 - **The error text of a failed Codex run** (`CodexOutcomes`) was measured on one vendor refusal and is tested with that
   shape; no live run has shown the new text. A run that fails after the model spoke still says only its exit code.
 - **A refused Codex key or seat on Kubernetes.** The live refusal was an Anthropic key on Claude Code.

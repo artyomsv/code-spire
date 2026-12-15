@@ -10,7 +10,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The prompt of a reply on a harness (harness reviews, step 7): the repository's FOLLOWUP system text first, the thread
- * file and the diff command, and the locked follow-up contract unchanged, so the answer is the reply's plain text.
+ * file and the diff command, the locked follow-up contract unchanged, and last the delivery block that says the reply
+ * is the answer file's content.
  */
 class HarnessReplyPromptTest {
 
@@ -37,17 +38,47 @@ class HarnessReplyPromptTest {
         String prompt = HarnessReplyPrompt.compose(FOLLOWUP, TARGET);
 
         assertTrue(prompt.contains(PromptCatalog.lockedSystemSuffix(PromptKind.FOLLOWUP)), prompt);
-        assertTrue(prompt.contains("$SPIRE_ARTIFACT"), "the answer goes to the artifact file");
         assertFalse(prompt.contains(PromptCatalog.lockedSystemSuffix(PromptKind.REVIEW)),
                 "a reply is never asked for findings JSON");
     }
 
-    /** Seen live on 2026-12-14: the agent said a right answer, wrote no file, and the paid reply was lost. */
+    /**
+     * Seen live on 2026-12-14: a Claude Code reply read the locked "Respond with ONLY the reply" as its last chat
+     * message, wrote no file, and the paid reply was lost. The delivery block is the last thing the agent reads, after
+     * the locked suffix and right behind it.
+     */
     @Test
-    void aReplyPromptSaysThatOnlyTheFileIsPosted() {
+    void aReplyPromptEndsWithTheDeliveryBlockAfterTheLockedSuffix() {
         String prompt = HarnessReplyPrompt.compose(FOLLOWUP, TARGET);
 
-        assertTrue(prompt.contains("Only that file is posted: a reply you only say in your last message is lost."), prompt);
+        assertTrue(prompt.endsWith(PromptCatalog.lockedSystemSuffix(PromptKind.FOLLOWUP) + "\n\n"
+                + HarnessReplyPrompt.DELIVERY), prompt);
+        assertTrue(prompt.endsWith("end with one short chat message: \"Reply written.\"\n"), prompt);
+    }
+
+    /** Read from what follows the locked suffix, so a block moved before it, or dropped, fails every line. */
+    @Test
+    void theDeliveryBlockNamesTheAnswerFileAndHowToWriteIt() {
+        String prompt = HarnessReplyPrompt.compose(FOLLOWUP, TARGET);
+        String suffix = PromptCatalog.lockedSystemSuffix(PromptKind.FOLLOWUP);
+        String delivery = prompt.substring(prompt.indexOf(suffix) + suffix.length());
+
+        assertTrue(delivery.contains("the file whose path is in the environment variable $SPIRE_ARTIFACT"), delivery);
+        assertTrue(delivery.contains("\"respond\" and \"reply\" mean the content of that file"), delivery);
+        assertTrue(delivery.contains("cat > \"$SPIRE_ARTIFACT\" <<'SPIRE_REPLY'"), delivery);
+        assertTrue(delivery.contains("`printenv SPIRE_ARTIFACT`"), delivery);
+        assertTrue(delivery.contains("Your chat messages are never posted"), delivery);
+        assertTrue(delivery.contains("a DECISION line, when one is asked for, is its last line"), delivery);
+    }
+
+    /** The file is named once, at the end: the preamble only points there, so the agent never reads two rules. */
+    @Test
+    void theAnswerFileIsNamedOnlyInTheDeliveryBlock() {
+        String prompt = HarnessReplyPrompt.compose(FOLLOWUP, TARGET);
+        String beforeDelivery = prompt.substring(0, prompt.length() - HarnessReplyPrompt.DELIVERY.length());
+
+        assertFalse(beforeDelivery.contains("SPIRE_ARTIFACT"), beforeDelivery);
+        assertTrue(prompt.contains("The one file you write is the answer file named at the end"), prompt);
     }
 
     @Test

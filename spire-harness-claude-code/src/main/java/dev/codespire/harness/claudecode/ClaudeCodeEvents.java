@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * One {@code --output-format stream-json} line to its normalized events. The shapes are those Claude Code 2.1.319
@@ -62,6 +63,19 @@ final class ClaudeCodeEvents {
             case "result" -> result(node, at);
             default -> List.of();
         };
+    }
+
+    /**
+     * The {@code result} text of a successful result line: in print mode, the agent's last message. An error result's
+     * text is the CLI's error, never an answer, so it is empty; so is every other line, and a blank text.
+     */
+    static Optional<String> finalMessage(String line) {
+        JsonNode node = read(line);
+        if (node == null || !RESULT.equals(node.path("type").asText("")) || node.path("is_error").asBoolean(false)) {
+            return Optional.empty();
+        }
+        JsonNode text = node.path(RESULT);
+        return text.isTextual() && !text.asText().isBlank() ? Optional.of(text.asText()) : Optional.empty();
     }
 
     /** A line we cannot read is skipped, never fatal: the agent writes to the same stdout. */

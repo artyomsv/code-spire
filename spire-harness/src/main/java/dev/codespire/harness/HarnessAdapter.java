@@ -43,6 +43,15 @@ public interface HarnessAdapter {
         return parse(line).stream().toList();
     }
 
+    /**
+     * The harness's final answer text, when this one stdout line carries it: what the agent said last, as opposed to
+     * what it wrote to the answer file. The worker keeps the last one; only a reply run with no answer file falls back
+     * to it. Empty for an arm whose stream has no such line, and for every line that is not it.
+     */
+    default Optional<String> finalMessage(String line) {
+        return Optional.empty();
+    }
+
     TerminalOutcome classify(int exitCode, RunEventSummary seen);
 
     /**

@@ -273,15 +273,8 @@ public class RunLauncher {
     }
 
     private Future<?> readAgent(Live live, RunEventFold seen) {
-        HarnessAdapter adapter = live.launch().adapter();
-        RunEventStream transcript = live.watchers().transcript();
-        return streams.submit(() ->
-                runtime.attach(live.handle(), LogChannel.AGENT, line -> adapter.parseAll(line).forEach(event -> {
-                    // One parse, two readers. The fold decides the run's outcome and stays bounded;
-                    // the transcript is the operator-facing tier and is bounded separately.
-                    seen.accept(event);
-                    transcript.accept(event);
-                })));
+        AgentLines lines = new AgentLines(live.launch().adapter(), seen, live.watchers().transcript());
+        return streams.submit(() -> runtime.attach(live.handle(), LogChannel.AGENT, lines));
     }
 
     private RunResult salvageFailed(Live live, LogReaders readers, RuntimeException e) {

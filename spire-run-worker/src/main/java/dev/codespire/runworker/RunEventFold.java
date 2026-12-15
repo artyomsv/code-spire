@@ -5,6 +5,7 @@ import dev.codespire.harness.RunEventSummary;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * What the launcher keeps of an agent's event stream: a fold, not a list.
@@ -43,6 +44,10 @@ final class RunEventFold {
     private RunEvent.StateChange result;
     private boolean sawAnyOutput;
     private long dropped;
+    /** The harness's last final message ({@code HarnessAdapter.finalMessage}), read only by a reply with no file. */
+    private String finalMessage;
+    /** Whether a tool call named the answer file ({@link AnswerFileMentions}): the agent tried to deliver there. */
+    private boolean answerFileTried;
 
     synchronized void accept(RunEvent event) {
         switch (event) {
@@ -61,6 +66,11 @@ final class RunEventFold {
                 }
                 result = s;
             }
+            case RunEvent.ToolUse t -> {
+                // Only the summary is read, cut at 2,000 characters: a mention past the cut is not seen.
+                answerFileTried |= AnswerFileMentions.in(t.summary());
+                dropped++;
+            }
             default -> dropped++;
         }
     }
@@ -74,6 +84,19 @@ final class RunEventFold {
             events.add(result);
         }
         return new RunEventSummary(events, sawAnyOutput);
+    }
+
+    /** A later final message replaces an earlier one: the last thing the agent said is its answer. */
+    synchronized void noteFinalMessage(String text) {
+        finalMessage = text;
+    }
+
+    /**
+     * The last final message of an agent that never named the answer file in a tool call. Empty once it did: it tried
+     * to deliver there, so its last message is a note about the file, never the reply.
+     */
+    synchronized Optional<String> undeliveredMessage() {
+        return answerFileTried ? Optional.empty() : Optional.ofNullable(finalMessage);
     }
 
     /** Events not carried into the summary, for the log: never a reason to fail the run. */
