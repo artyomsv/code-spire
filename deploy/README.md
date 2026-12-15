@@ -263,9 +263,9 @@ Since M5 slice 1 the chart can deploy the run worker with a Kubernetes runtime, 
 Docker run worker. There is no Docker socket anywhere in the chart. Topology and reasons:
 docs/factory/RUN-TOPOLOGY.md §6B.3 and ADR-052.
 
-**Live-proven for first reviews** in a homelab namespace, on `spired.dev` (docs/factory/M5-SLICE2-ACCEPTANCE.md) and on a
-local kind cluster (docs/factory/M5-SLICE3-ACCEPTANCE.md). What is still open is in `docs/UNVERIFIED.md`, the three
-"Harness reviews on Kubernetes" entries.
+**Live-proven for first reviews** in a homelab namespace and on `spired.dev` (docs/factory/M5-SLICE2-ACCEPTANCE.md), and for
+first reviews, re-reviews, replies and a fork on a local kind cluster (docs/factory/M5-SLICE3-ACCEPTANCE.md and
+M5-SLICE4-ACCEPTANCE.md). On DOKS only the startup self-check has run. What is still open is in `docs/UNVERIFIED.md`, the "Harness reviews on Kubernetes" entries.
 
 What the chart renders when enabled:
 
@@ -345,6 +345,8 @@ A cluster must have:
   self-hosted forge on a private address needs `runWorker.runs.egress.extraCidrs`; the run worker refuses to start
   on `/0`, a block holding a whole private range or a supernet of one, a link-local or loopback block, an IPv6 block
   or a malformed one.
+  These CIDRs are for addresses outside the cluster: Cilium, for one, never matches a pod of the same cluster by
+  CIDR, so a forge that runs inside the cluster is not reachable this way there.
 
 - **A network plugin that governs a pod's traffic to its own node's kubelet** (port 10250), or the node canary
   switched off. Each pod's seal tries its own node's kubelet and passes only when the connect is blocked. Measured

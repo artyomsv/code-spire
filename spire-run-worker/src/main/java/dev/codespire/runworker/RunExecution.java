@@ -122,23 +122,35 @@ final class RunExecution {
                 LOG.info("the stopping worker answered for this run already; its own result is dropped");
             }
         } finally {
-            close(keeper, answeredHere ? published || !keeper.unitIsKept() : !keeper.unitExisted());
+            if (answeredHere ? published || !keeper.unitIsKept() : !keeper.unitExisted()) {
+                closeSettled(keeper);
+            } else {
+                closeUnsettled(keeper);
+            }
+        }
+    }
+
+    /** Ends the run here, its lease included. */
+    private void closeSettled(RunLeaseKeeper keeper) {
+        try {
+            // A preserved unit may still log; the watchdog forgets it when it reaps the unit.
+            if (keeper.settle()) LiveSecrets.forget(keeper.runId());
+        } finally {
+            closeUnsettled(keeper);
         }
     }
 
     /**
-     * Ends the run here. The registry forgets it last, because a stopping worker waits for that
-     * ({@link ReviewRunShutdown}), and in a finally, because a leaked entry never expires: it is the watchdog's one
-     * absolute exemption, so it would make a credential-bearing sandbox unreclaimable for ever.
+     * Ends the run here and leaves its lease to age, so the next worker's watchdog reports the run: the stop answered for
+     * it and owns the lease, or the worker stops and the run's own result was refused. A lease touched here would end
+     * that run in silence.
      *
-     * @param settles false leaves the lease of a kept unit to age, so the next worker's watchdog reports the run: the
-     *                stop answered for it and owns the lease, or the worker stops and the run's own result was refused.
-     *                A lease touched here would end that run in silence
+     * <p>The registry forgets the run last, because a stopping worker waits for that ({@link ReviewRunShutdown}), and in
+     * a finally, because a leaked entry never expires: it is the watchdog's one absolute exemption, so it would make a
+     * credential-bearing sandbox unreclaimable for ever.
      */
-    private void close(RunLeaseKeeper keeper, boolean settles) {
+    private void closeUnsettled(RunLeaseKeeper keeper) {
         try {
-            // A preserved unit may still log; the watchdog forgets it when it reaps the unit.
-            if (settles && keeper.settle()) LiveSecrets.forget(keeper.runId());
             keeper.stopKeptUnit();
         } finally {
             lane.registry().forget(keeper.runId());

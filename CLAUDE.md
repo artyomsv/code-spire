@@ -315,9 +315,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   sentence per reason, listed in deploy/README.md); `egressOf` and `modelProxyOf` read the proxy pod's logs (a cancelled unit has none);
   `CredentialRoute.modelCallPaths` names the harness's model calls; the chart adds a ResourceQuota (raise it with `reviewConcurrency`) and a
   startup probe `runWorker.startupSeconds` 480 (>= 120 + unit start timeout + seal deadline); the kind CI job runs in parallel (about 8.5
-  minutes). Upgrade: rebuild the publisher image (`spire-listen`) with the run worker. Not yet: a refused key on Kubernetes
-  (`CREDENTIAL_REJECTED` and its mark, deferred to the next PR), the live model proxy log, DOKS, `RECONCILE`, `FOLLOWUP` and fork cases on this
-  arm. Builds, `PublicationRuntime` on Kubernetes and a second build harness moved to a later milestone (ROADMAP M5 is rewritten).
+  minutes). Upgrade: rebuild the publisher image (`spire-listen`) with the run worker. Not yet: a review on DOKS. Builds, `PublicationRuntime` on Kubernetes and a second build harness moved to a later milestone (ROADMAP M5 is rewritten).
   Docs/UNVERIFIED.md, "Harness reviews on Kubernetes, slice 1" and "slice 2".
   **Slice 5, seat sign-in** (PR #467, branch `feat/m5-slice5-seat-signin`, ADR-052 amended 2026-12-01; **built and proven in CI on kind,
   not live-proven**): a Codex seat is signed in on Kubernetes as one pod, `signin-<digest>` (a seal, a `spire-courier` native sidecar from
@@ -340,6 +338,13 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   `reap` claim once its result is published; `RunRuntime.salvageAbandoned` stops an abandoned agent at once (Docker still waits); a
   stopping worker cancels its open review runs and reports them `worker_stopped` (`ReviewRunShutdown`), one answer per run through
   `RunRegistry`. Builds are left alone. Upgrade: roll the run worker with the chart (docs/UNVERIFIED.md, "slice 3: lifecycle").
+
+- **M5 slice 4: the whole review lane on Kubernetes** (PR artyomsv/code-spire#550; live-proven 2026-12-14 on a local kind
+  cluster in docs/factory/M5-SLICE4-ACCEPTANCE.md). Re-reviews, replies, a fork, Claude Code and a refused key
+  (`CREDENTIAL_REJECTED` and its mark) ran there with no change in the Kubernetes arm; `NewHarnessOnKindIT` runs a harness the
+  arm has never seen, and CI runs the cluster tests on Cilium too. A failed Codex run now names the error Codex reported
+  (`CodexOutcomes`), and the reply prompt says that only the answer file is posted. On DOKS only the self-check ran, and passed
+  (docs/UNVERIFIED.md, "slice 4").
 
 - **Server pages** (V125; built, not live-proven). Reviews, Runs and Work items read pages of 50 from the server
   (`PageParams`, `ListPage`); reviews filter, search and count by chip on the server (`ReviewChip`), for one repository or all (`?repo=`). Filter, search
@@ -417,9 +422,8 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   anchor, the crash window between a post and its mark, and a non-collaborator reviewer. A legacy
   summary comment stays stale beside the new review. The dismissal and the re-run are live.
 - **The Kubernetes arm has run on kind and on the homelab (k3s, kube-router) only.** One API-key review on `spired.dev`; not on DOKS
-  (measured by a probe pod only), not with a seat, not with log rotation on a long run, not on arm64. A refused key on Kubernetes and
-  the live model proxy log are not proven. A new head not cancelling the previous round's run (seen on PR #464) is fixed by #466
-  (the published envelope carries its stored sequence); a live cancel by a push is not yet observed, and the review detail still
+  (the self-check only), not with a seat, not with log rotation on a long run, not on arm64. A new head not cancelling the previous round's run (seen on PR #464) is fixed by #466
+  (the published envelope carries its stored sequence); live cancels by a push were seen on 2026-12-14; the review detail still
   shows an older round's run line under the newest head (docs/UNVERIFIED.md, the M5 slice 1 and slice 2 entries).
 - **The test counts above are from 2026-09-16.** Later PRs were checked per module; the full
   suite has not been re-measured since, and builds now run in CI rather than on the host.

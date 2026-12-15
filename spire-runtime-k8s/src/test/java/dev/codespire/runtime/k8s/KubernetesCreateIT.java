@@ -38,7 +38,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @Tag("kind")
 class KubernetesCreateIT {
 
-    private static final int BIG_INPUT_BYTES = 224 * 1024;
+    /** The contract's cap on a review's inputs (spire-contract, HarnessReviewInputs.MAX_BYTES), not imported here. */
+    private static final int BIG_INPUT_BYTES = 352 * 1024;
 
     private String namespace;
 

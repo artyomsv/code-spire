@@ -55,6 +55,8 @@ dependencies {
     implementation("io.quarkus:quarkus-logging-json") // structured JSON logs in prod
 
     testImplementation("io.quarkus:quarkus-junit5")
+    // KindRuntime: the Kubernetes arm on the kind cluster, for the tests tagged kind.
+    testImplementation(testFixtures(project(":spire-runtime-k8s")))
     testImplementation("io.quarkus:quarkus-test-security")
     testImplementation("io.quarkus:quarkus-test-kafka-companion")
 }
@@ -66,7 +68,10 @@ tasks.named<io.quarkus.gradle.tasks.QuarkusDev>("quarkusDev") {
 }
 
 tasks.test {
-    useJUnitPlatform()
+    // Tests tagged kind need a Kubernetes cluster. They run only in kindTest.
+    useJUnitPlatform {
+        excludeTags("kind")
+    }
     // Fixed child-JVM commands resolve the same JDK selected for this Test task.
     val pathVariable = System.getenv().keys.firstOrNull { it.equals("PATH", ignoreCase = true) } ?: "PATH"
     environment(pathVariable, javaLauncher.get().executablePath.asFile.parent + System.getProperty("path.separator") + System.getenv(pathVariable))
@@ -87,4 +92,22 @@ tasks.test {
         systemProperty("spire.workerTestClasspathFile", workerClasspath.absolutePath)
     }
     systemProperty("spire.repoRoot", rootDir.absolutePath)
+}
+
+tasks.register<Test>("kindTest") {
+    group = "verification"
+    description = "Runs the launcher on a real Kubernetes cluster (kind). Part of testKubernetes."
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform {
+        includeTags("kind")
+    }
+    // A tag filter that matches nothing must fail the job, not pass it with zero tests.
+    failOnNoDiscoveredTests = true
+    // The CI cluster has one node, with no room for both suites' pods at once.
+    mustRunAfter(":spire-runtime-k8s:test")
+    testLogging {
+        events("passed", "failed", "skipped")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
 }

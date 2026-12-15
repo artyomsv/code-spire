@@ -5,7 +5,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.harness.CredentialRoute;
 import dev.codespire.harness.EnvironmentPolicy;
-import dev.codespire.harness.FailureCause;
 import dev.codespire.harness.HarnessAdapter;
 import dev.codespire.harness.HarnessCapabilities;
 import dev.codespire.harness.HarnessInvocation;
@@ -245,7 +244,7 @@ public final class CodexAdapter implements HarnessAdapter {
 
         return switch (envelope) {
             case "error" -> Optional.of(
-                    new RunEvent.StateChange(at, "error", clip(node.path("message").asText(""))));
+                    new RunEvent.StateChange(at, CodexOutcomes.ERROR_STATE, clip(node.path("message").asText(""))));
             case "turn.completed" -> usageEvent(node.path("usage"), at);
             case "item.started", "item.completed" -> item(node, envelope, at);
             case "" -> Optional.empty();
@@ -379,23 +378,7 @@ public final class CodexAdapter implements HarnessAdapter {
 
     @Override
     public TerminalOutcome classify(int exitCode, RunEventSummary seen) {
-        if (exitCode == 0) {
-            return TerminalOutcome.success("codex exec completed");
-        }
-        if (exitCode == CodexLogin.LOGIN_FAILED) {
-            // Distinct from every other failure and from "the model said nothing": the harness
-            // never started, so nothing about the model or the work item is implicated. The first
-            // live dispatch spent its diagnosis on the model because this case had no name.
-            return TerminalOutcome.failure(FailureCause.HARNESS_EXIT_NONZERO,
-                    "codex login failed with the run's credential (a key or a sign-in file), so the harness never ran");
-        }
-        if (!seen.sawAnyOutput()) {
-            // Distinct and nameable: the model spent its whole budget and said nothing. Reported as
-            // a generic non-zero exit it reads as an infrastructure fault, and the operator looks
-            // in the wrong place.
-            return TerminalOutcome.failure(FailureCause.NO_MODEL_RESPONSE, "exit " + exitCode + ", no output");
-        }
-        return TerminalOutcome.failure(FailureCause.HARNESS_EXIT_NONZERO, "exit " + exitCode);
+        return CodexOutcomes.of(exitCode, seen);
     }
 
     /**

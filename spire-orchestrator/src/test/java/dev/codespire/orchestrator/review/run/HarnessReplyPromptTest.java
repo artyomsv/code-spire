@@ -42,6 +42,14 @@ class HarnessReplyPromptTest {
                 "a reply is never asked for findings JSON");
     }
 
+    /** Seen live on 2026-12-14: the agent said a right answer, wrote no file, and the paid reply was lost. */
+    @Test
+    void aReplyPromptSaysThatOnlyTheFileIsPosted() {
+        String prompt = HarnessReplyPrompt.compose(FOLLOWUP, TARGET);
+
+        assertTrue(prompt.contains("Only that file is posted: a reply you only say in your last message is lost."), prompt);
+    }
+
     @Test
     void aReplyPromptNamesTheCheckoutAndTheDiff() {
         String prompt = HarnessReplyPrompt.compose(FOLLOWUP, TARGET);

@@ -44,7 +44,10 @@ public interface RunObserver {
         // any run may start
     }
 
-    /** The agent has ended and what it left was read: from here the run has its own result, and nobody else's. */
+    /**
+     * The agent has ended: from here the run has its own result, and nobody else's. Told right after the salvage, before
+     * the log readers and the proxies' records are read.
+     */
     default void agentEnded() {
         // nothing
     }
