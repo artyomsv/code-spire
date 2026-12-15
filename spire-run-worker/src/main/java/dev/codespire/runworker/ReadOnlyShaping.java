@@ -45,8 +45,10 @@ final class ReadOnlyShaping {
         }
         if (ReviewWrappers.reviewOf(launch.wrapper()) instanceof RunCommand.ExecuteReviewRun review) {
             // The same branch for a review's answer (harness reviews, step 4): its unit is destroyed like a draft's. The
-            // harness's final message rides along: a reply that wrote no answer file falls back to it.
-            ReadOnlyResults.Left left = new ReadOnlyResults.Left(observed.outcome(), observed.seen().finalMessage());
+            // harness's final message rides along, unless the agent tried the answer file: a reply that never did falls
+            // back to it.
+            ReadOnlyResults.Left left = new ReadOnlyResults.Left(observed.outcome(),
+                    observed.seen().undeliveredMessage());
             return new ReadOnlyResults(failures, review, proxy).of(run.result(), left,
                     RunLauncher.wallSecondsSince(run.activeStarted()));
         }

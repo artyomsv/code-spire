@@ -61,6 +61,39 @@ class FollowUpFinalMessageLauncherTest {
         assertEquals(3L, answer.tokenUsage().get("INPUT"), "the reply still carries what it bought");
     }
 
+    /** A Claude Code tool call, as the stream-json line carries it: one {@code tool_use} block with its input. */
+    private static String toolUseLine(String tool, String inputJson) {
+        return "{\"type\":\"assistant\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\","
+                + "\"id\":\"TEST-tool-1\",\"name\":\"" + tool + "\",\"input\":" + inputJson + "}]},"
+                + "\"session_id\":\"TEST-session\"}";
+    }
+
+    /** An agent that only read files and said its reply: the observed failure, delivered from the final message. */
+    @Test
+    void aReplyThatOnlyReadFilesIsDeliveredFromItsFinalMessage() {
+        runtime.agentLines = List.of(toolUseLine("Read", "{\"file_path\":\"/inputs/thread.md\"}"),
+                toolUseLine("Bash", "{\"command\":\"git diff HEAD~1 HEAD\"}"), resultLine(LAST));
+
+        RunReviewArtifact answer = assertInstanceOf(RunReviewArtifact.class, launchReply());
+
+        assertEquals(LAST, answer.text());
+    }
+
+    /**
+     * An agent that tried to write the answer file and failed ends with a note about the file; posting it would hide
+     * the failure. A tool call naming {@code $SPIRE_ARTIFACT} means it tried, so the reply stays ARTIFACT_MISSING.
+     */
+    @Test
+    void aReplyThatTriedTheAnswerFileIsStillArtifactMissing() {
+        runtime.agentLines = List.of(toolUseLine("Bash",
+                "{\"command\":\"cat > \\\"$SPIRE_ARTIFACT\\\" <<'SPIRE_REPLY'\\nTEST-reply\\nSPIRE_REPLY\"}"),
+                resultLine(LAST));
+
+        RunResult.RunFailed failed = assertInstanceOf(RunResult.RunFailed.class, launchReply());
+
+        assertEquals("ARTIFACT_MISSING", failed.cause());
+    }
+
     /** With no final message the reply is still ARTIFACT_MISSING, as before. */
     @Test
     void aReplyThatSaidNothingIsStillArtifactMissing() {

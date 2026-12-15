@@ -46,6 +46,8 @@ final class RunEventFold {
     private long dropped;
     /** The harness's last final message ({@code HarnessAdapter.finalMessage}), read only by a reply with no file. */
     private String finalMessage;
+    /** Whether a tool call named the answer file ({@link AnswerFileMentions}): the agent tried to deliver there. */
+    private boolean answerFileTried;
 
     synchronized void accept(RunEvent event) {
         switch (event) {
@@ -63,6 +65,11 @@ final class RunEventFold {
                     dropped++;
                 }
                 result = s;
+            }
+            case RunEvent.ToolUse t -> {
+                // Only the summary is read, cut at 2,000 characters: a mention past the cut is not seen.
+                answerFileTried |= AnswerFileMentions.in(t.summary());
+                dropped++;
             }
             default -> dropped++;
         }
@@ -84,8 +91,12 @@ final class RunEventFold {
         finalMessage = text;
     }
 
-    synchronized Optional<String> finalMessage() {
-        return Optional.ofNullable(finalMessage);
+    /**
+     * The last final message of an agent that never named the answer file in a tool call. Empty once it did: it tried
+     * to deliver there, so its last message is a note about the file, never the reply.
+     */
+    synchronized Optional<String> undeliveredMessage() {
+        return answerFileTried ? Optional.empty() : Optional.ofNullable(finalMessage);
     }
 
     /** Events not carried into the summary, for the log: never a reason to fail the run. */

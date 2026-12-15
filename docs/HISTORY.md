@@ -3744,6 +3744,9 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   heredoc that writes it, that chat is never posted, and "Reply written." last. The locked contract is unchanged; the
   API path uses it. A `FOLLOWUP` run with no answer file, or a blank one, now falls back to the harness's last final
   message (`HarnessAdapter.finalMessage`, Claude Code's successful `result` text) of 40 characters or more, through the
-  file's scrub and cap, with a WARN. `REVIEW` and `RECONCILE` never fall back. The harness review prompt has the same
+  file's scrub and cap, with a WARN. It does not fall back when a tool call of the run, or the message itself, names the
+  answer file (`SPIRE_ARTIFACT`, `artifact.md`, `SPIRE_REPLY`): that agent tried the file, and its last message is a
+  note about the failure, which `ARTIFACT_MISSING` keeps visible (review of artyomsv/code-spire#563). A tool call's
+  input is read cut at 2,000 characters. `REVIEW` and `RECONCILE` never fall back. The harness review prompt has the same
   order (the locked REVIEW contract, then the mapping line) and is unchanged. Upgrading: no migration; roll the run
   worker and the orchestrator in any order. **Not live-proven** (docs/UNVERIFIED.md, "slice 4").

@@ -107,6 +107,22 @@ class ReadOnlyResultsFinalMessageTest {
         assertEquals(reply, answer.text());
     }
 
+    /**
+     * A final message that names the answer file says what happened to it ("I could not write $SPIRE_ARTIFACT: …"):
+     * posting it as the reply would hide the failure, so it stays ARTIFACT_MISSING.
+     */
+    @Test
+    void aFinalMessageNamingTheAnswerFileIsNoReply() {
+        for (String mark : AnswerFileMentions.MARKS) {
+            String note = "TEST-I could not write the reply to " + mark + ": permission denied, so here it is instead.";
+
+            RunResult.RunFailed failed = assertInstanceOf(RunResult.RunFailed.class,
+                    results(ReviewRunBinding.Kind.FOLLOWUP).of(finished(), left(note), 5), mark);
+
+            assertEquals(RunFailureCause.ARTIFACT_MISSING.name(), failed.cause(), mark);
+        }
+    }
+
     /** A review's and a reconcile's parsers decide a verdict from the answer file; a final message is never one. */
     @Test
     void aReviewOrReconcileNeverFallsBack() {

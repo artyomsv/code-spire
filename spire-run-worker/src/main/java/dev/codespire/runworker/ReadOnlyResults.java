@@ -115,7 +115,8 @@ final class ReadOnlyResults {
      * {@link #MIN_FALLBACK_REPLY_CHARS}: the agent said its reply and never wrote the file (seen live on 2026-12-14).
      * It then takes the artifact's path, scrub and cap included. A review or reconcile never falls back: its parsers
      * decide a verdict from the answer, and a final message is not one. A short message ("Reply written.") is the
-     * agent's note about the file, never a reply.
+     * agent's note about the file, never a reply; so is one that names the file ({@link AnswerFileMentions}). An agent
+     * that named the file in a tool call brings no final message here at all ({@code RunEventFold.undeliveredMessage}).
      */
     private Optional<String> handed(Left left) {
         Optional<String> artifact = left.outcome().artifact();
@@ -124,7 +125,8 @@ final class ReadOnlyResults {
             return artifact;
         }
         Optional<String> said = left.finalMessage()
-                .filter(text -> ControlCharacters.strip(text).strip().length() >= MIN_FALLBACK_REPLY_CHARS);
+                .filter(text -> ControlCharacters.strip(text).strip().length() >= MIN_FALLBACK_REPLY_CHARS)
+                .filter(text -> !AnswerFileMentions.in(text));
         if (said.isEmpty()) {
             return artifact;
         }
