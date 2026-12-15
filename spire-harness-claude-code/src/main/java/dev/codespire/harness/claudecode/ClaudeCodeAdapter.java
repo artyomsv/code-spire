@@ -26,7 +26,8 @@ import java.util.Set;
  * API key, never a Claude subscription. The orchestrator refuses builds, fixes and subscriptions earlier, with a named
  * reason; this is the second lock, placed where the command is built.
  *
- * <p>Every flag and every event shape was measured against Claude Code 2.1.319 on 2026-11-11 (Task 3's record).
+ * <p>Every flag and every event shape was measured against Claude Code 2.1.319 on 2026-11-11 (Task 3's record), and
+ * re-measured on 2.1.345 on 2026-12-15 (docs/UNVERIFIED.md, "Claude Code CLI 2.1.345").
  */
 public final class ClaudeCodeAdapter implements HarnessAdapter {
 

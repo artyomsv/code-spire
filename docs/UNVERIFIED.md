@@ -46,7 +46,8 @@ first live re-review on Claude Code, at a head reviewed before by Codex. Left:
   nothing catches it:** one level on one model ran live; the others were measured against a local fake API, which shows
   only that the level is sent. **Evidence:** one live review at `max` on each offered model.
 - **The claim:** `harness.defaultEffort` in the model catalog is what Claude Code uses when no level is chosen. **Why
-  nothing catches it:** it was measured once, on CLI 2.1.319; no test compares the two. **Evidence:** the measurement
+  nothing catches it:** it was measured on CLI 2.1.319 and again on 2.1.345 (Fable 5.2 moved from `high` to `medium`); no
+  test compares the two. **Evidence:** the measurement
   repeated on each CLI upgrade (ai-catalog/PRICES-REVIEW.md, "Harness thinking levels").
 - **The claim:** a review at `xhigh` or `max` ends inside its wall clock. **Why nothing catches it:** the clock grows
   with the diff, not with the level. **Evidence:** a large pull request reviewed at `max`.
@@ -778,6 +779,17 @@ subscription is refused `subscription_not_allowed` at every door.
   and `apiKeyHelper`, and `.mcp.json`, and (measured 2026-11-13) a nested `CLAUDE.md` in a folder the agent reads,
   which the positive control loaded and the guarded run did not. A vector outside the list is not measured, and a CLI upgrade may change what a flag covers: an upgrade
   must re-run the canaries (the measurement is in the acceptance record).
+- **Claude Code CLI 2.1.345 in the agent image (2026-12-15), measured against a fake API only.** The image moved from
+  2.1.319 to 2.1.345 (npm `stable`). Both versions ran in `node:22-trixie-slim` as a non-root user against a local fake
+  Messages API, no paid call, with the canaries above (a nested `sub/CLAUDE.md` reached by a `Read` the fake API asked
+  for). The positive control (no isolation flags) fired every canary on both versions: memory, import, local memory,
+  nested memory, rules, skills, agents and commands in the request; the hooks, `apiKeyHelper` and MCP server ran; the
+  `settings.local.json` `env` moved all traffic off the fake API. With `GUARDED_FLAGS` none fired on either version,
+  every request went to `/v1/messages` with `TEST-PLACEHOLDER`, and the review-shaped run ended `success`. The
+  stream-json events only gained keys (`written_at`, and `sandbox_enabled`, `served_by_anthropic` on `init`); `result`
+  and its `usage` keys are unchanged; `--help` only gained `--allow-account-switch`; `--effort high` and `xhigh` are
+  sent as `output_config.effort`. A refused key (401) is retried the same way on both (`system/api_retry`). NOT
+  checked: a real Anthropic answer, its usage and charge, a live review, and vectors outside the list.
 - **The agent has only `Bash`, `Edit` and `Read` under `--bare`.** Measured once; a review that needs another tool
   (a search tool, a web fetch) does without it, and whether that lowers review quality is not measured.
 - **The charge is not reconciled with the vendor.** #102's charge was not compared with the run's `total_cost_usd`

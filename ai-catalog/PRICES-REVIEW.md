@@ -89,13 +89,16 @@ what it sends when no level is chosen.
 | Model(s) | Field | Value | Stated on the page | Page |
 |---|---|---|---|---|
 | claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5, claude-fable-5-2 | efforts | low, medium, high, xhigh, max | each model "supports all five effort levels" | https://platform.claude.com/docs/en/build-with-claude/effort |
-| claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5 | defaultEffort | medium | measured, see below | none |
-| claude-fable-5-2 | defaultEffort | high | measured, see below | none |
+| claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5, claude-fable-5-2 | defaultEffort | medium | measured, see below | none |
 
 The defaults are the CLI's, not the API's: the pinned Claude Code 2.1.319, run with the adapter's flags against a local
 fake API, sent `output_config.effort` `medium` for the first three models and `high` for Claude Fable 5.2 when given no
 `--effort`. The effort page gives `high` as the API's default for Claude Sonnet 5.5. A CLI upgrade may change a default:
 measure it again then.
+
+Re-measured 2026-12-15 on Claude Code 2.1.345, the same way: `medium` for all four models. Claude Fable 5.2 moved
+from `high` to `medium`; 2.1.319 did not know that model (it logged `claude-code:unrecognized_model`), and 2.1.345 does.
+An install still on the 2.1.319 image shows `medium` as Fable's default while its CLI sends `high`.
 
 ## Every price
 

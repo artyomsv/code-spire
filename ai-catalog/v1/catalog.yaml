@@ -41,7 +41,7 @@ models:
       reasoningEffort: null
     harness:
       efforts: [low, medium, high, xhigh, max]
-      defaultEffort: high
+      defaultEffort: medium
     pricing:
       input: 800000
       output: 4000000

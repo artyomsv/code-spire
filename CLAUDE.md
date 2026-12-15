@@ -235,7 +235,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   on it are refused `harness_reviews_only`, an unproxied run `credential_proxy_required`, and a Claude subscription
   `subscription_not_allowed` at every door; the subscription branch is kept for history only (Anthropic's terms) and
   never runs, in tests, CI or by hand. Every run carries `--bare --safe-mode --strict-mcp-config
-  --disable-slash-commands --setting-sources user`, measured on CLI 2.1.319 to load nothing from the reviewed branch
+  --disable-slash-commands --setting-sources user`, measured on CLI 2.1.319 and 2.1.345 to load nothing from the reviewed branch
   (without them a branch's settings moved the agent off the model proxy); a CLI upgrade must re-run the canaries.
   `harness_credential.type` now picks the key a run is funded with (Upgrading in docs/HISTORY.md: check every key's
   kind is its vendor's). Live on `spire-test` (`claude-sonnet-5-5`): #102 reviewed, #103's steering and redirect
@@ -436,7 +436,8 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   of spire-test #106 ran on the Codex agent, publisher, model proxy and egress proxy pulled at `sha-66dd409`; the
   run worker and Claude Code images, the packaged run worker's Docker socket on Linux (uid 1001), any arm64 image and
   a real release (no tag has run release.yml with them) are not live-proven (docs/UNVERIFIED.md).
-- **Claude Code ran on one model and one CLI version** (`claude-sonnet-5-5`, 2.1.319): its charge is not reconciled
+- **Claude Code ran live on one model and one CLI version** (`claude-sonnet-5-5`, 2.1.319; the image now pins 2.1.345,
+  measured against a fake API only): its charge is not reconciled
   with the vendor, only the measured canaries are proven absent, and a reply and a rate limit on it have no live
   run; a re-review has one, at the same head (docs/UNVERIFIED.md, the 3b entry and "Claude Code thinking levels").
 - Per-forge identity and permission limits remain separate UNVERIFIED entries. Native external
