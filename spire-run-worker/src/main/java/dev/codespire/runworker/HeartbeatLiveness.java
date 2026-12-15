@@ -44,33 +44,55 @@ public class HeartbeatLiveness {
     @ConfigProperty(name = "spire.run.shutdown-budget")
     Duration shutdownBudget;
 
+    /** How often the heartbeat is written, and how often {@link HeartbeatSelfExit} looks. */
+    @ConfigProperty(name = "spire.run.lease-heartbeat")
+    Duration heartbeatEvery;
+
     Clock clock = Clock.systemUTC();
 
     /** The last successful heartbeat write, or the process start before the first one; null before startup. */
     private final AtomicReference<Instant> lastWritten = new AtomicReference<>();
 
     void check(@Observes StartupEvent event) {
-        verify(limit, Duration.ofSeconds(staleAfterSeconds), shutdownBudget);
+        verify(new Timings(limit, heartbeatEvery, shutdownBudget), Duration.ofSeconds(staleAfterSeconds));
         lastWritten.compareAndSet(null, clock.instant());
     }
 
     /**
-     * Refuses a limit that cannot end this worker before a sibling's watchdog reaps its leases: the limit, the probes
-     * that notice it, the stop budget and the stop grace must all fit inside the stale horizon.
+     * Refuses a limit that cannot end this worker before a sibling's watchdog reaps its leases: the limit, the time to
+     * notice it, the stop budget and the stop grace must all fit inside the stale horizon.
      */
-    static void verify(Duration limit, Duration staleAfter, Duration shutdownBudget) {
+    static void verify(Timings timings, Duration staleAfter) {
+        Duration limit = timings.limit();
         if (limit.isZero() || limit.isNegative()) {
             throw new IllegalStateException("spire.run.heartbeat-liveness-limit (" + LIMIT_VARIABLE + ") is " + limit
                     + "; a non-positive limit ends a healthy worker at once. Set a positive duration, for example 5m.");
         }
-        Duration needed = limit.plus(PROBE_ALLOWANCE).plus(shutdownBudget).plus(STOP_GRACE);
+        Duration notice = timings.notice();
+        Duration needed = limit.plus(notice).plus(timings.shutdownBudget()).plus(STOP_GRACE);
         if (needed.compareTo(staleAfter) >= 0) {
-            throw new IllegalStateException(LIMIT_VARIABLE + " (" + limit.toSeconds() + "s) + liveness probes ("
-                    + PROBE_ALLOWANCE.toSeconds() + "s) + SPIRE_RUN_SHUTDOWN_BUDGET (" + shutdownBudget.toSeconds()
+            throw new IllegalStateException(LIMIT_VARIABLE + " (" + limit.toSeconds() + "s) + the time to notice it,"
+                    + " the larger of the liveness probes (" + PROBE_ALLOWANCE.toSeconds()
+                    + "s) and SPIRE_RUN_LEASE_HEARTBEAT (" + timings.heartbeatEvery().toSeconds() + "s), "
+                    + notice.toSeconds() + "s + SPIRE_RUN_SHUTDOWN_BUDGET (" + timings.shutdownBudget().toSeconds()
                     + "s) + stop grace (" + STOP_GRACE.toSeconds() + "s) = " + needed.toSeconds()
                     + "s, which is not below SPIRE_RUN_ORPHAN_STALE_AFTER_SECONDS (" + staleAfter.toSeconds()
                     + "s): a worker that cannot write its heartbeat would still run when a sibling reaps its units."
                     + " Lower the limit or raise the stale horizon.");
+        }
+    }
+
+    /**
+     * The durations the startup refusal adds up.
+     *
+     * @param heartbeatEvery how often {@link HeartbeatSelfExit} looks, so under Compose a past limit may be noticed up to
+     *                       one whole interval late; the watchdog allows it up to a quarter of the stale horizon
+     */
+    record Timings(Duration limit, Duration heartbeatEvery, Duration shutdownBudget) {
+
+        /** How long after the limit the worker may still run before its stop begins. */
+        Duration notice() {
+            return heartbeatEvery.compareTo(PROBE_ALLOWANCE) > 0 ? heartbeatEvery : PROBE_ALLOWANCE;
         }
     }
 

@@ -3758,8 +3758,9 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   down once none was written for `SPIRE_RUN_HEARTBEAT_LIVENESS_LIMIT` (default 5 min, counted from start until the first).
   Kubernetes restarts the pod; under Compose the worker exits itself with code 3 through the normal shutdown
   (`SPIRE_RUN_HEARTBEAT_SELF_EXIT`, `exit` or `off`; the chart sets `off`) and `restart: unless-stopped` starts it
-  again. The worker refuses to start unless the limit + 60 s + the shutdown budget + 60 s is below the stale horizon.
+  again. The worker refuses to start unless the limit + the larger of 60 s and `SPIRE_RUN_LEASE_HEARTBEAT` (the
+  self-exit looks once per heartbeat) + the shutdown budget + 60 s is below the stale horizon.
   **Upgrading: no migration. A deployment that lowered `SPIRE_RUN_ORPHAN_STALE_AFTER_SECONDS` below 466 s, or raised
-  `SPIRE_RUN_SHUTDOWN_BUDGET` so the sum reaches it, must lower `SPIRE_RUN_HEARTBEAT_LIVENESS_LIMIT` or the worker does
+  `SPIRE_RUN_SHUTDOWN_BUDGET` or `SPIRE_RUN_LEASE_HEARTBEAT` (above 60 s) so the sum reaches it, must lower `SPIRE_RUN_HEARTBEAT_LIVENESS_LIMIT` or the worker does
   not start. A Helm install takes `off` from the chart; a Compose install exits by default.** Proven against fakes only
   (docs/UNVERIFIED.md, "slice 3: lifecycle").

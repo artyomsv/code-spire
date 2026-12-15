@@ -27,6 +27,9 @@ class HeartbeatLivenessTest {
 
     static final Duration SHUTDOWN_BUDGET = Duration.ofSeconds(45);
 
+    /** The default lease heartbeat. */
+    static final Duration HEARTBEAT = Duration.ofSeconds(30);
+
     private final HeartbeatLiveness liveness = started();
 
     /** A liveness started at the epoch with the default limit, stale horizon and stop budget. */
@@ -42,6 +45,7 @@ class HeartbeatLivenessTest {
         bean.limit = LIMIT;
         bean.staleAfterSeconds = STALE_AFTER_SECONDS;
         bean.shutdownBudget = SHUTDOWN_BUDGET;
+        bean.heartbeatEvery = HEARTBEAT;
         bean.clock = at(Duration.ZERO);
         return bean;
     }

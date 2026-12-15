@@ -191,8 +191,9 @@ spire:
     # How long this worker may go without writing its lease heartbeat before it stops being live
     # (HeartbeatLiveness, artyomsv/code-spire#555). A sibling's watchdog reaps a lease older than
     # orphan-stale-after-seconds, so a worker that is up but cannot write the database must end first:
-    # the worker refuses to start unless this + 60 s of liveness probes + shutdown-budget + 60 s stop
-    # grace is below the stale horizon (300 + 60 + 45 + 60 = 465 < 600 by default).
+    # the worker refuses to start unless this + the time to notice it (the larger of 60 s of liveness
+    # probes and lease-heartbeat, how often the self-exit looks) + shutdown-budget + 60 s stop grace
+    # is below the stale horizon (300 + 60 + 45 + 60 = 465 < 600 by default).
     heartbeat-liveness-limit: ${SPIRE_RUN_HEARTBEAT_LIVENESS_LIMIT:5m}
     # What the worker does itself past that limit: exit (stop through the normal shutdown with exit
     # code 3, so Compose's restart policy starts it again) or off (leave it to a liveness probe; the

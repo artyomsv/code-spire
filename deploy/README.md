@@ -430,8 +430,10 @@ On Kubernetes the liveness probe restarts the pod. Under Compose nothing probes,
 normal shutdown (the open reviews are ended within the budget) with exit code 3, and the service's
 `restart: unless-stopped` starts it again. The chart sets `SPIRE_RUN_HEARTBEAT_SELF_EXIT=off`, because an exit of its own
 would race the kubelet. A new process gets the whole limit again, so a worker whose database stays away restarts at most
-about once every 6 minutes; Kubernetes adds its own back-off. The worker refuses to start unless the limit + 60 s of
-probes + the shutdown budget + 60 s of stop grace is below the stale horizon (300 + 60 + 45 + 60 = 465 s by default).
+about once every 6 minutes; Kubernetes adds its own back-off. The worker refuses to start unless the limit + the time
+to notice it + the shutdown budget + 60 s of stop grace is below the stale horizon (300 + 60 + 45 + 60 = 465 s by
+default). The time to notice it is the larger of 60 s of probes and `SPIRE_RUN_LEASE_HEARTBEAT`, because under Compose
+the self-exit looks once per heartbeat: with a 150 s heartbeat the longest limit is 600 − 150 − 45 − 60 − 1 = 344 s.
 
 **Signing a Codex seat in on Kubernetes.** A harness review can be paid with a Codex seat (Settings → Harness credentials
 → sign in). Nothing new is installed: the run worker you deployed does it, with the same ServiceAccount and the same
