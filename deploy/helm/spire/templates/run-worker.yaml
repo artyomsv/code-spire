@@ -109,6 +109,12 @@ operator's responsibility (values.yaml says so).
   value: {{ .Values.runWorker.runs.requests.memory | quote }}
 - name: SPIRE_RUN_REVIEW_CONCURRENCY
   value: {{ .Values.runWorker.reviewConcurrency | quote }}
+{{- /*
+A worker that cannot write its lease heartbeat is restarted by the liveness probe here; its own exit would race the
+kubelet (deploy/README.md, "The run worker's liveness"). Quoted: a bare off is YAML's false.
+*/}}
+- name: SPIRE_RUN_HEARTBEAT_SELF_EXIT
+  value: "off"
 - name: SPIRE_PUBLISHER_IMAGE
   value: {{ include "spire.runImage" (dict "root" . "name" "spire-publisher" "value" .Values.runWorker.images.publisher "key" "publisher") | quote }}
 - name: SPIRE_RUN_CREDENTIAL_PROXY_IMAGE

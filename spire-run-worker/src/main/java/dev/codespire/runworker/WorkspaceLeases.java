@@ -70,6 +70,9 @@ public class WorkspaceLeases {
     @Inject
     DataSource dataSource;
 
+    @Inject
+    HeartbeatLiveness liveness;
+
     /** This process's identity, as written into every lease it takes. */
     public String ownerId() {
         return ownerId;
@@ -143,27 +146,24 @@ public class WorkspaceLeases {
     /**
      * Advance the heartbeat on every lease this replica holds for a run still in flight.
      *
-     * <p>One sweep rather than a thread per run: the launcher blocks for the whole duration of its
-     * run, so a per-run heartbeat would need a thread that exists only to say "still here", and a
-     * hundred concurrent runs would be a hundred of them.
+     * <p>One sweep rather than a thread per run: a per-run heartbeat needs a thread per run that only says "here".
      *
      * <p>{@code preserved_at IS NULL} is load-bearing, not a tidy-up. Without it a preserved unit's
      * lease is refreshed for the life of the replica and can never go stale, so a watchdog defined on
      * staleness never finds it — the preservation being invisible is the exact condition this whole
      * mechanism exists to remove.
      *
-     * <p>The interval is deliberately far shorter than any staleness threshold a watchdog should
-     * use. A live hour-long run whose heartbeat lapses reads as an orphan, and the answer to an
-     * orphan is to destroy it — so the failure mode of a heartbeat that is too slow is killing real
-     * work, which is why this is the cheap operation and the sweep is frequent.
+     * <p>Each statement that ran, one matching no lease too, tells {@link HeartbeatLiveness}: a worker that cannot
+     * write this for too long stops being live before a sibling's watchdog reaps its units.
      */
-    @Scheduled(every = "${spire.run.lease-heartbeat}",
-            concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
+    @Scheduled(every = "${spire.run.lease-heartbeat}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     public void heartbeat() {
-        update("""
+        if (update("""
                 UPDATE runworker.run_lease SET heartbeat_at = now()
                  WHERE owner_id = ? AND preserved_at IS NULL
-                """, "heartbeat the leases of", ownerId, statement -> statement.setString(1, ownerId));
+                """, "heartbeat the leases of", ownerId, statement -> statement.setString(1, ownerId))) {
+            liveness.written();
+        }
     }
 
     /**

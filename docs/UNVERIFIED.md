@@ -328,7 +328,12 @@ API, a missing image, a push during a review and three reviews at once.
   worker `stop_grace_period: 60s` (Docker's default was 10 s), as the chart does. The units' stops are not bounded: each
   is one call to the runtime. No live stop has run with the broker away.
 - **A second run worker.** A worker that cannot write its heartbeat for 600 s would have its running reviews stopped by the
-  other one's sweep.
+  other one's sweep. Now (branch `fix/run-worker-heartbeat-liveness`, artyomsv/code-spire#555) a worker that has not
+  written its heartbeat for `SPIRE_RUN_HEARTBEAT_LIVENESS_LIMIT` (5 min) is not live: Kubernetes restarts it on its
+  liveness probe, and under Compose it exits (code 3) and is restarted, both before the sibling's 10-minute horizon.
+  Proven against fakes only (HeartbeatLivenessTest, HeartbeatSelfExitTest, LeaseHeartbeatLivenessTest,
+  HeartbeatLivenessLimitTest): no live run has lost its database, no probe has restarted a worker for it, no
+  `Quarkus.asyncExit` has run under Compose, and two run workers have still not run live.
 - **A drain, a preemption, a lost node and a unit that fills its own volume.** The tests write the pod states by hand.
 - **An abandoned agent that still runs at the sweep.** Live, the agent had finished before the lease went stale.
 - **That 45 s is enough** for many reviews at once with a slow broker. One open review took 22 s. A report the broker

@@ -410,6 +410,33 @@ keep it below the 60 s). It stops every open review's unit, sends every `worker_
 broker with the time left. A review that is already finished reports its own result: the worker waits for that report
 too, within the same budget. A report not taken by then is left to the next worker's watchdog.
 
+**The run worker's liveness.** Every 30 s the worker writes the heartbeat of the leases it holds
+(`SPIRE_RUN_LEASE_HEARTBEAT`), and another worker's watchdog reaps a lease older than 10 minutes
+(`SPIRE_RUN_ORPHAN_STALE_AFTER_SECONDS`, 600) as abandoned, stopping its agent. A worker that is up but cannot write the
+database would keep running units its sibling is reaping, and a run could get two results. So a worker whose heartbeat
+has not been written for `SPIRE_RUN_HEARTBEAT_LIVENESS_LIMIT` (default `5m`) is no longer live: `/q/health/live` is down
+(the check `lease-heartbeat`, whose data names the age and the limit in seconds). A heartbeat with no lease to write
+counts when the database ran it. The timings, all before the 10-minute horizon:
+
+| Step | Time |
+|---|---|
+| Heartbeat | every 30 s |
+| Liveness limit | 5 min since the last heartbeat written, or since start |
+| Kubernetes: the probe fails 3 times, 15 s apart | about 45 s later |
+| The stop (`SPIRE_RUN_SHUTDOWN_BUDGET`) | 45 s, inside the 60 s stop grace |
+
+On Kubernetes the liveness probe restarts the pod. Under Compose nothing probes, so the worker ends itself
+(`SPIRE_RUN_HEARTBEAT_SELF_EXIT=exit`, the default): it logs one ERROR naming the age and the limit, stops through the
+normal shutdown (the open reviews are ended within the budget) with exit code 3, and the service's
+`restart: unless-stopped` starts it again. The chart sets `SPIRE_RUN_HEARTBEAT_SELF_EXIT=off`, because an exit of its own
+would race the kubelet. A new process gets the whole limit again, so a worker whose database accepts connections but refuses
+writes (read-only, say) restarts at most about once every 6 minutes. A database that cannot be reached at all
+fails the start at once (Flyway migrates at start), so the restart rate is then Docker's restart delay or
+Kubernetes' CrashLoopBackOff, not the limit. The worker refuses to start unless the limit + the time
+to notice it + the shutdown budget + 60 s of stop grace is below the stale horizon (300 + 60 + 45 + 60 = 465 s by
+default). The time to notice it is the larger of 60 s of probes and `SPIRE_RUN_LEASE_HEARTBEAT`, because under Compose
+the self-exit looks once per heartbeat: with a 150 s heartbeat the longest limit is 600 − 150 − 45 − 60 − 1 = 344 s.
+
 **Signing a Codex seat in on Kubernetes.** A harness review can be paid with a Codex seat (Settings → Harness credentials
 → sign in). Nothing new is installed: the run worker you deployed does it, with the same ServiceAccount and the same
 Role. **The Role does not grow.** What you do and see:
