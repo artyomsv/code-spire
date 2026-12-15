@@ -685,7 +685,8 @@ detail names the volume). The watchdog reads an abandoned unit once and stops an
 runs (`salvageAbandoned`). A run worker that stops cancels its open review units and reports each one `WORKER_FAILED`
 (`worker_stopped`), sending every report before it waits for any; the next worker's watchdog removes what is left and
 reports nothing. A review or draft unit that is lost after its answer reached the run worker (live, or by one more read of
-the publisher's log) delivers that answer, as a run whose agent exited 0. A review whose agent has already
+the publisher's log) delivers that answer, as a run whose agent exited 0, unless the agent ended with its own non-zero
+exit (not a kill by signal, 137 or 143): that exit decides, disrupted pod or not. A review whose agent has already
 ended keeps its own result: the stop waits for that report with the time left of its budget (`SPIRE_RUN_SHUTDOWN_BUDGET`,
 default 45 s, below the 60 s stop grace), and its unit is stopped and left for the next worker.
 

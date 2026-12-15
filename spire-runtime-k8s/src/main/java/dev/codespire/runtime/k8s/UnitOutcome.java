@@ -14,7 +14,8 @@ import java.util.Optional;
  *   <li>The cluster took the pod away ({@link PodDisruption}) before the agent handed off: vanished, with the
  *       cluster's reason. The kill's exit code says nothing about the agent. In a disrupted pod the agent has handed
  *       off only when it exited 0 after DONE and the publisher exited 0 too: a publisher killed (137) may or may not
- *       have printed the answer, so the run worker decides by the answer it holds.</li>
+ *       have printed the answer, so the run worker decides by the answer it holds. An agent that failed on its own
+ *       (a non-zero exit that is not a kill by signal) is not vanished: its exit decides, as below.</li>
  *   <li>The agent exited non-zero: salvaged with its code, whether or not it wrote DONE. A publisher stopped before
  *       DONE is said in the detail, and so is a cause such as {@code OOMKilled}.</li>
  *   <li>The agent exited 0 but never wrote DONE (the publisher exited 75): faulted, since nothing was handed off.</li>
@@ -26,6 +27,12 @@ final class UnitOutcome {
 
     /** {@code spire-publish-none --stay-until-term}: TERM arrived before the agent wrote DONE. */
     static final int PUBLISHER_TERM_BEFORE_DONE = 75;
+
+    /** An exit of 128 plus SIGKILL: the container was killed, so the code says nothing of how the agent ended. */
+    static final int KILLED_BY_SIGKILL = 137;
+
+    /** An exit of 128 plus SIGTERM: the container was stopped, so the code says nothing of how the agent ended. */
+    static final int KILLED_BY_SIGTERM = 143;
 
     static final String DEADLINE_EXCEEDED = "DeadlineExceeded";
 
@@ -65,7 +72,7 @@ final class UnitOutcome {
         // In a disrupted pod only a clean publisher exit proves the answer was printed; a killed one (137) proves nothing,
         // so the unit is vanished and the run worker decides by the answer it holds (artyomsv/code-spire#555).
         boolean handedOff = exitedZero(agent) && !noDone && (disruption.isEmpty() || exitedZero(publisher));
-        if (!handedOff && disruption.isPresent()) {
+        if (!handedOff && disruption.isPresent() && !failedOnItsOwn(agent)) {
             return Finalization.vanished("the cluster took the unit pod away (" + disruption.orElseThrow() + ")" + note);
         }
         if (agent == null || agent.getExitCode() == null) {
@@ -78,6 +85,16 @@ final class UnitOutcome {
         }
         return Finalization.salvaged(code, "agent exited " + code + reasonOf(agent) + (noDone ? NO_DONE_NOTE : "")
                 + note);
+    }
+
+    /**
+     * The agent ended by itself with a failure: a non-zero exit that is not a kill by signal. Its own exit decides the
+     * run, disrupted pod or not, as it does in a pod nobody disrupted; the entrypoint writes DONE on every exit, so an
+     * answer printed after a failure is no proof that the run succeeded (artyomsv/code-spire#555).
+     */
+    private static boolean failedOnItsOwn(ContainerStateTerminated agent) {
+        Integer code = agent == null ? null : agent.getExitCode();
+        return code != null && code != 0 && code != KILLED_BY_SIGKILL && code != KILLED_BY_SIGTERM;
     }
 
     private static boolean exitedZero(ContainerStateTerminated container) {

@@ -21,7 +21,8 @@ final class ReadOnlyShaping {
      * A review or draft unit the cluster took away after its answer reached this worker, live or by the second read of
      * the publisher's log: the answer is delivered, as a run whose agent exited 0 (artyomsv/code-spire#555). The pod's
      * exit codes cannot tell a publisher killed before it printed from one killed after, so the answer in hand decides.
-     * Any other lost unit stays lost: {@code SANDBOX_LOST}, and automatic restart runs it again.
+     * Any other lost unit stays lost: {@code SANDBOX_LOST}, and automatic restart runs it again. An agent that failed
+     * on its own never reaches here: the arm reports its exit (salvaged with its code) even in a disrupted pod.
      */
     static Finalization keptAnswer(RunLauncher.Launch launch, PublisherOutcome outcome, Finalization finalization) {
         if (!finalization.vanished() || !PublisherReread.expectsAnswer(launch.wrapper())

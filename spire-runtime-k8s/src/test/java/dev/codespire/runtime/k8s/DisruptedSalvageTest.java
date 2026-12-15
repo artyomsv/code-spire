@@ -89,6 +89,28 @@ class DisruptedSalvageTest {
         assertLost(salvage(runId), EVICTED);
     }
 
+    /** The entrypoint writes DONE on every exit, so a failed agent's answer is printed too; its own exit decides. */
+    @Test
+    void anAgentThatFailedOnItsOwnInADisruptedPodKeepsItsExit() {
+        String runId = "TEST-run-evicted-agent-failed";
+        units.seedUnit(runId);
+        units.markUnitEnded(runId, new MockUnits.Ended("Failed", EVICTED, KILLED, 1));
+
+        Finalization finalization = salvage(runId);
+
+        assertEquals(Finalization.Outcome.SALVAGED, finalization.outcome(), finalization.detail());
+        assertEquals(1, finalization.exitCode());
+    }
+
+    @Test
+    void anAgentStoppedWithTermInADisruptedPodIsVanished() {
+        String runId = "TEST-run-evicted-agent-termed";
+        units.seedUnit(runId);
+        units.markUnitEnded(runId, new MockUnits.Ended("Failed", EVICTED, KILLED, UnitOutcome.KILLED_BY_SIGTERM));
+
+        assertLost(salvage(runId), EVICTED);
+    }
+
     @Test
     void aPublisherKilledAfterTheAgentEndedWithNoDisruptionKeepsTheResult() {
         String runId = "TEST-run-publisher-killed";

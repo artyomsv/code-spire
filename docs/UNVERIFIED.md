@@ -340,7 +340,11 @@ API, a missing image, a push during a review and three reviews at once.
   the publisher exited 0 too; otherwise the unit is vanished. The exit code cannot tell a publisher killed before it
   printed from one killed after, so the run worker decides by the answer in hand: a lost review or draft unit whose
   answer it holds delivers that answer, as a run whose agent exited 0 (`ReadOnlyShaping.keptAnswer`); one with no
-  answer is `SANDBOX_LOST`, and automatic restart runs it again. The answer comes from the live follow of the
+  answer is `SANDBOX_LOST`, and automatic restart runs it again. This applies only to an agent the cluster cut off: when
+  the arm saw the agent end with its own non-zero exit (not 137 or 143, a kill by signal), that exit decides as in an
+  undisturbed pod, an agent failure, even though the entrypoint writes DONE and the publisher prints whatever answer
+  file exists. A pod that is gone leaves the exit unknown, and the answer in hand decides. The answer comes from the
+  live follow of the
   publisher's log or, when that broke or ended first, from one read of the whole log before the unit is destroyed
   (`RunRuntime.readLog`, the Kubernetes arm only, with the Role's `pods/log` get; an evicted pod's log is readable
   while the pod object exists). The Docker arm does not read again. None of it has happened live.

@@ -203,4 +203,22 @@ class PublisherRereadTest {
         assertEquals(LOST, assertInstanceOf(RunResult.RunFailed.class,
                 launcher.launch(RunLauncherTest.COMMAND, observer())).cause());
     }
+
+    /** A pod nobody can read any more: the agent's exit is unknown, so the answer in hand decides. */
+    @Test
+    void aGoneUnitWhoseAnswerWasReadDeliversIt() {
+        runtime.finalization = Finalization.vanished("TEST-no unit pod of the run remains");
+        runtime.publisherLines = List.of(ANSWER_LINE);
+
+        assertInstanceOf(RunReviewArtifact.class, review());
+    }
+
+    /** The arm saw the agent fail on its own (UnitOutcome): its printed answer is a failed run's, never delivered. */
+    @Test
+    void anAgentThatFailedOnItsOwnIsAFailureWhateverItPrinted() {
+        runtime.finalization = Finalization.salvaged(1, "TEST-agent exited 1");
+        runtime.publisherLines = List.of(ANSWER_LINE);
+
+        assertInstanceOf(RunResult.RunFailed.class, review());
+    }
 }
