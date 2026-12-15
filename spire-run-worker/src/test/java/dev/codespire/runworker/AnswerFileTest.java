@@ -34,6 +34,7 @@ class AnswerFileTest {
         assertTrue(shell("cat > \\\"$SPIRE_ARTIFACT\\\" < /tmp/TEST-reply"));
         assertTrue(shell("echo hi >> ${SPIRE_ARTIFACT}"));
         assertTrue(shell("echo hi >/scratch/artifact.md"));
+        assertTrue(shell("echo hi >| \\\"$SPIRE_ARTIFACT\\\""), "the noclobber override");
     }
 
     @Test
@@ -46,6 +47,8 @@ class AnswerFileTest {
     void aFileWritingToolOnTheFileIsAWrite() {
         assertTrue(AnswerFile.writtenBy("Write", "{\"file_path\":\"/scratch/artifact.md\",\"content\":\"TEST-reply\"}"));
         assertTrue(AnswerFile.writtenBy("Edit", "{\"file_path\":\"$SPIRE_ARTIFACT\",\"old_string\":\"\"}"));
+        assertTrue(AnswerFile.writtenBy("MultiEdit", "{\"file_path\":\"/scratch/artifact.md\",\"edits\":[]}"));
+        assertTrue(AnswerFile.writtenBy("NotebookEdit", "{\"notebook_path\":\"/scratch/artifact.md\"}"));
         assertFalse(AnswerFile.writtenBy("Write", "{\"file_path\":\"/scratch/TEST-notes.md\",\"content\":\"x\"}"));
         assertFalse(AnswerFile.writtenBy("Read", "{\"file_path\":\"/scratch/artifact.md\"}"), "reading is no write");
     }
