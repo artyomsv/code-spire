@@ -383,7 +383,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   named in the body, which lists the declined findings (the newest 50 counted, 10 named); a same-head Re-run with nothing open makes no model call (API
   path). Slice 4 (live-proven on spire-test #119 on GitHub, API path): from the round limit (app setting `review.round-limit`, default 8, 0 or 2
   to 20) Re-run as full review or a retarget starts the round count again (V138 `review_status.round_base`). Since
-  2026-12-16 (V143; live-proven on artyomsv/spire-test#133 on the local dev stack with the limit at 2) the limit posts a new Blocker anywhere and a new Major on a changed line,
+  2026-12-16 (V144; live-proven on artyomsv/spire-test#133 on the local dev stack with the limit at 2) the limit posts a new Blocker anywhere and a new Major on a changed line,
   counts the rest without listing it, and holds nothing: posted findings block at the repository's level
   (docs/superpowers/specs/2026-12-16-round-limit-blockers-and-majors-design.md). Slice 5's measurement tools are in
   `spire-review-eval/scripts/rounds/` (collect, measure, audit; data git-ignored); the acceptance records wait until
@@ -398,6 +398,12 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   "Automatic restart" (`review.automatic-restart`): both switches on, 15 minutes, 24 hours, 3 restarts for each commit;
   the interval and the window also govern the re-check of a skipped review. Design
   docs/superpowers/specs/2026-12-12-automatic-review-restart-design.md; docs/UNVERIFIED.md, "Automatic restart".
+
+- **Changelog and What's new** (PR artyomsv/code-spire#570; built, not live-proven). Every pull request that changes shipped
+  code adds a fragment under `changelog.d/`, checked by the CI job `changelog`. The `release-pr` workflow
+  (`RELEASE_PR_TOKEN`) turns them into `CHANGELOG.md` and `spire-ui/src/changelog/releases.json`; release.yml runs
+  `check-release` on the tag. The dashboard shows `/changelog` from a top-bar icon and `WhatsNewDialog` once per new
+  release, against `operator_seen.changelog_seen_version` (V143) (docs/CICD-AND-PACKAGING.md §12; docs/UNVERIFIED.md).
 
 - **The dashboard** (branch `feat/usage-dashboard`; built, not live-proven). The Usage page is now the dashboard at `/`, first in the
   rail; Reviews moved to `/reviews` and `/usage` redirects. `/api/dashboard` (`DashboardResource`) reads one period (24h, 7d, 30d,
@@ -604,6 +610,9 @@ the LLM mock's request journal, and GitLab's own webhook-delivery history.
   first), `useTicketTitles` (forge reads, three at a time, never stored), the dialog's URL resolution (an answer to
   typing), the subscription sign-in poll and `FindingConversation`.
 - **Money in millicents.** Host-exposed dev ports in the **34xxx** range.
+- **Every pull request that changes shipped code adds a changelog fragment** (`changelog.d/README.md`);
+  the CI job `changelog` refuses one that does not. Never edit `CHANGELOG.md` or
+  `spire-ui/src/changelog/releases.json` by hand: the `release-pr` workflow writes them.
 - **Author identity** is data (stable `providerUserId`), never a gate; `email` never logged/persisted.
 - Java 25 / Quarkus 3.38.3 / Gradle Kotlin DSL; **pure domain code stays free of framework imports** —
   build-enforced for `spire-contract` and `spire-diff` by `PureModulesAreFrameworkFreeTest`

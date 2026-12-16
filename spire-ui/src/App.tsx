@@ -26,20 +26,14 @@ import RunDetail from './components/RunDetail';
 import WorkItems from './components/work-items/WorkItems';
 import WorkItemDetail from './components/work-items/WorkItemDetail';
 import HomeRoute from './components/dashboard/HomeRoute';
+import ChangelogNotice, { ChangelogRoute } from './changelog/ChangelogNotice';
+import ThemeToggle from './components/ThemeToggle';
 import { SettingsMemory } from './components/SettingsMemory';
 import { useReviewChanges } from './useReviewChanges';
 import { useMe } from './hooks/useMe';
 import { titleFor } from './routeTitles';
 import { RailFoot } from './components/RailFoot';
 import { canAdminister, ensureServiceSessions, goToFullLogin, needsLogin, takeReturnRoute } from './auth';
-
-function toggleTheme() {
-  const root = document.documentElement;
-  const cur =
-    root.getAttribute('data-theme') ||
-    (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-  root.setAttribute('data-theme', cur === 'dark' ? 'light' : 'dark');
-}
 
 export default function App() {
   // One reviews feed for the whole app: the list, the review page and its run link all re-read on its notices.
@@ -318,24 +312,14 @@ export default function App() {
               </button>
             </Tooltip>
           )}
+          <ChangelogNotice me={me} />
           <AttentionBell />
           {/* Replaced a bare sign-out icon that rendered only when `authEnabled && authenticated`.
               It answered neither question an operator actually has: with authentication off it
               showed nothing at all, so there was no way to tell what mode the dashboard was in, and
               with it on it never named the account -- the identity lived in a tooltip. */}
           <SessionMenu me={me} />
-          <Tooltip label="Toggle theme">
-            <button className="iconbtn" id="themeBtn" aria-label="Toggle theme" onClick={toggleTheme}>
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-                <path
-                  d="M13 9.5A5.5 5.5 0 0 1 6.5 3a5.5 5.5 0 1 0 6.5 6.5Z"
-                  stroke="currentColor"
-                  strokeWidth="1.3"
-                  fill="none"
-                />
-              </svg>
-            </button>
-          </Tooltip>
+          <ThemeToggle />
         </header>
 
         <Routes>
@@ -349,6 +333,7 @@ export default function App() {
           <Route path="/settings/work-policy" element={<RedirectKeepingQuery to="/settings/profiles" />} />
           <Route path="/work-items" element={<WorkItems />} />
           <Route path="/work-items/:id" element={<WorkItemDetail />} />
+          <Route path="/changelog" element={<ChangelogRoute me={me} />} />
           <Route path="/usage" element={<Navigate to="/" replace />} />
           {/* Analytics and My activity were removed on 2026-12-14; old bookmarks land on the dashboard. */}
           <Route path="/analytics/*" element={<Navigate to="/" replace />} />

@@ -49,6 +49,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+      # Before any build: a tag on a commit whose changelog does not record this version as the
+      # newest is a release the release-pr workflow never cut (docs/CICD-AND-PACKAGING.md, "Cutting a
+      # release"). A fragment merged after the cut is named, not refused: it is announced next time.
+      # A dry run has no version to check.
+      - name: The changelog records this version
+        if: env.DRY_RUN != 'true'
+        run: node tools/changelog/changelog.mjs check-release "${GITHUB_REF_NAME#v}"
+      - name: The changelog fragments are valid
+        if: env.DRY_RUN == 'true'
+        run: node tools/changelog/changelog.mjs validate
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -339,10 +352,20 @@ jobs:
           fi
           helm package deploy/helm/spire --version "$VERSION" --app-version "$VERSION" -d dist/
 
-      # Auto-generated notes rather than a CHANGELOG file: the commit discipline here already reads as
-      # release notes, and a maintained file is one more thing that can go stale or fail a release by
-      # omission.
-      #
+      # The body is this version's CHANGELOG.md section, written from the changelog fragments by the
+      # release-pr workflow; GitHub's generated list of pull requests follows it. A dry run has no
+      # section, so its body is empty.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+      - name: Release notes from the changelog
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            : > dist/notes.md
+          else
+            node tools/changelog/changelog.mjs section "${GITHUB_REF_NAME#v}" > dist/notes.md
+          fi
+
       # This step runs on a dry run as well, and that is the point: a major bump of this action breaks
       # on renamed or removed inputs, which only a real invocation surfaces. Skipping it would report
       # success for a step that was never called. `draft: true` keeps it out of the public releases
@@ -351,6 +374,7 @@ jobs:
         with:
           tag_name: ${{ env.DRY_RUN == 'true' && format('dry-run-{0}', github.sha) || github.ref_name }}
           draft: ${{ env.DRY_RUN == 'true' }}
+          body_path: dist/notes.md
           generate_release_notes: true
           files: dist/*.tgz
 

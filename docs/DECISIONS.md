@@ -904,7 +904,7 @@ reviewer keeps reviewing every push: a new Blocker is posted anywhere, a new Maj
 reviewed head (every line when that change is unknown), and the other new findings are counted in the body and never
 listed. Posted findings block at the repository's level, as in any round from the threshold: at Blocker (the default) a
 posted Major does not block. Nothing is held: no `round_limit` Comment, no `REVIEW_ROUND_LIMIT` row, no land wait;
-V143 clears the V138 hold columns. For one release a result from an older worker with `limitHeld` above 0 still posts a
+V144 clears the V138 hold columns. For one release a result from an older worker with `limitHeld` above 0 still posts a
 Comment with `round_limit`, and a factory land waits on that head (`round_limit_head`, `review_round_limit`) until a later post or a reset clears it. Why: on stukans/monorepo#2034 rounds 8 to 15 listed 33 findings under "**Verdict:**
 approve", the author's agent fixed each list and pushed again, and the hold sent no label, so no person was asked
 (docs/superpowers/specs/2026-12-16-round-limit-blockers-and-majors-design.md).

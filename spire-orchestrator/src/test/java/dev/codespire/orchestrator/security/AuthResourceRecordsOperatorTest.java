@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -143,11 +144,33 @@ class AuthResourceRecordsOperatorTest {
             public void seen(String subject, String username, String displayName) {
                 throw new IllegalStateException("TEST failure");
             }
+
+            @Override
+            public String changelogSeen(String subject) {
+                throw new IllegalStateException("TEST failure");
+            }
         };
 
         AuthResource.Me me = resource(failing, identityOf(jwt(Map.of(Claims.sub.name(), SUBJECT), "test-operator"))).me();
 
         assertEquals(SUBJECT, me.subject());
+    }
+
+    /** An operator whose marker cannot be read gets null, never the empty marker the dashboard overwrites. */
+    @Test
+    void anUnreadableChangelogMarkerIsNull() {
+        OperatorDirectory failing = new RecordingDirectory() {
+            @Override
+            public String changelogSeen(String subject) {
+                throw new IllegalStateException("TEST failure");
+            }
+        };
+        SecurityIdentity viewer = QuarkusSecurityIdentity.builder()
+                .setPrincipal(jwt(Map.of(Claims.sub.name(), SUBJECT), "test-operator"))
+                .addRole("spire-viewer")
+                .build();
+
+        assertNull(resource(failing, viewer).me().changelogSeenVersion());
     }
 
     /** The live socket's close handler asks {@code /api/me} before every reconnect; the same sighting is written once. */
@@ -203,9 +226,14 @@ class AuthResourceRecordsOperatorTest {
         return QuarkusSecurityIdentity.builder().setPrincipal(jwt).build();
     }
 
-    /** Overrides the one method {@code me} reaches, so no database is opened (CLAUDE.md, saga fakes). */
-    private static final class RecordingDirectory extends OperatorDirectory {
+    /** Overrides the two methods {@code me} reaches, so no database is opened (CLAUDE.md, saga fakes). */
+    private static class RecordingDirectory extends OperatorDirectory {
         final List<List<String>> seen = new ArrayList<>();
+
+        @Override
+        public String changelogSeen(String subject) {
+            return "";
+        }
 
         @Override
         public void seen(String subject, String username, String displayName) {

@@ -219,6 +219,23 @@ describe('App — routing shell', () => {
     expect(document.querySelector('main .content')).toBeInTheDocument();
   });
 
+  /** The changelog has no rail entry: the top bar's icon opens it, for a viewer as well as an admin. */
+  it('renders the changelog page for a viewer', async () => {
+    session = VIEWER_SESSION;
+    renderAt('/changelog');
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('Changelog');
+    await waitFor(() => expect(document.querySelector('main .content')).toBeInTheDocument());
+    expect(await screen.findByRole('heading', { level: 2, name: 'Changelog' })).toBeInTheDocument();
+  });
+
+  it('the top bar links to the changelog', async () => {
+    session = VIEWER_SESSION;
+    renderAt('/');
+    const link = await screen.findByRole('link', { name: 'Changelog' });
+    expect(link).toHaveAttribute('href', '/changelog');
+    expect(link.closest('header.topbar')).not.toBeNull();
+  });
+
   /** The detail route carries params; its title is fixed rather than derived from the repo. */
   it('renders the detail title and screen for a review route', async () => {
     renderAt('/r/TEST-WS/TEST-REPO/1');

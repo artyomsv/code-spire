@@ -20,6 +20,7 @@ const TITLES: ReadonlyArray<readonly [string, string]> = [
   ['/runs', 'Runs'],
   ['/r/', 'Review detail'],
   ['/reviews', 'Reviews'],
+  ['/changelog', 'Changelog'],
   // The old Usage and Analytics addresses redirect to the dashboard; their first render says where they go.
   ['/usage', 'Dashboard'],
   ['/analytics', 'Dashboard'],

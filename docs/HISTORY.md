@@ -3801,15 +3801,28 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   appended, and every other entry is kept. Upgrading: no migration; roll the orchestrator. A review that already posted
   Approve stays posted, and an emptied `reconciliation_json` is not repaired by the upgrade: Re-run every pull request
   approved after a decline since the release that carried artyomsv/code-spire#538. Proven by test-database tests only.
+- **Changelog fragments, "What's new" and the changelog page (2026-12-16, PR artyomsv/code-spire#570).** An operator
+  learned what an upgrade changed only from GitHub's generated list. Every pull request that changes shipped code now adds
+  one file under `changelog.d/` (types and rules in its README, borrowed from quil; the tool's shape from the monorepo),
+  and the CI job `changelog` refuses one that does not (Dependabot skips the gate). `tools/changelog/changelog.mjs` owns
+  the grammar: `validate`, `gate`, `new`, `release`, `check-release`, `section`. The `release-pr` workflow
+  (`workflow_dispatch`, `RELEASE_PR_TOKEN`) writes `CHANGELOG.md` and `spire-ui/src/changelog/releases.json`, deletes the
+  fragments and opens the release pull request; release.yml refuses a tag whose commit does not record that version and
+  takes the GitHub Release body from `CHANGELOG.md`. The dashboard bundles `releases.json`: `/changelog` (a `ScrollText`
+  icon in the top bar) lists it, and `WhatsNewDialog` shows once what changed since the operator's marker
+  (`operator_seen.changelog_seen_version`, V143, `PUT /api/me/changelog-seen`). An empty marker is written at once and
+  shows nothing, so the first release after this only writes markers and the dialog first appears at the second.
+  Releases up to v0.2.17 are not backfilled. Upgrading: V143 adds a nullable column; create `RELEASE_PR_TOKEN` before the
+  first release (docs/CICD-AND-PACKAGING.md §12). **Not live-proven** (docs/UNVERIFIED.md, "Changelog and What's new").
 - **The round limit posts Blockers and Majors (2026-12-16).** stukans/monorepo#2034 (81 files, concurrency code) took
   15 rounds and was merged by hand. From round 8 the limit posted only Blockers and listed every other new finding under
   "**Verdict:** approve" in a Comment; the author's agent fixed each list and pushed again, and the hold sent no label,
   so no person was asked. Now, from the limit, a new Blocker is posted anywhere, a new Major on a changed line, and the
   rest is counted and never listed (`RoundLimitScope`); posted findings block at the repository's level. The hold
   (`RoundLimitHold`, `RoundLimitAttentionRows`, the `review_round_limit` land wait, `ReviewRoundState`'s four hold
-  methods) is gone; V143 clears its columns. A Fable review of the design found that keeping the findings in
+  methods) is gone; V144 clears its columns. A Fable review of the design found that keeping the findings in
   `ReviewResult.listed` would still have printed the list, and that at the default level a posted Major does not block.
-  Upgrading: V143 clears two columns; **roll the review worker before the orchestrator**. For one release the
+  Upgrading: V144 clears two columns; **roll the review worker before the orchestrator**. For one release the
   orchestrator still turns an older worker's `limitHeld` above 0 into a Comment and keeps a factory land waiting on
   that head; the PR's review found that the Comment alone let the land go ahead. Live on artyomsv/spire-test#133 on the
   local dev stack with the limit at 2: round 2 posted two new Majors on changed lines and requested changes, round 3

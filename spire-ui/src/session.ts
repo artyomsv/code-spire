@@ -14,4 +14,10 @@ export interface Me {
    * viewer or an admin; with it off, sent to everyone. Optional for an older backend.
    */
   version?: string;
+  /**
+   * The newest release this operator has seen in the changelog, or empty when none is recorded. Null
+   * when the server could not read it, and absent from an older backend: both show the "What's new"
+   * dialog nothing and record nothing, because empty would be taken for a fresh operator.
+   */
+  changelogSeenVersion?: string | null;
 }
