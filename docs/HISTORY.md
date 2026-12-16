@@ -3801,3 +3801,16 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   appended, and every other entry is kept. Upgrading: no migration; roll the orchestrator. A review that already posted
   Approve stays posted, and an emptied `reconciliation_json` is not repaired by the upgrade: Re-run every pull request
   approved after a decline since the release that carried artyomsv/code-spire#538. Proven by test-database tests only.
+- **Changelog fragments, "What's new" and the changelog page (2026-12-16, PR artyomsv/code-spire#570).** An operator
+  learned what an upgrade changed only from GitHub's generated list. Every pull request that changes shipped code now adds
+  one file under `changelog.d/` (types and rules in its README, borrowed from quil; the tool's shape from the monorepo),
+  and the CI job `changelog` refuses one that does not (Dependabot skips the gate). `tools/changelog/changelog.mjs` owns
+  the grammar: `validate`, `gate`, `new`, `release`, `check-release`, `section`. The `release-pr` workflow
+  (`workflow_dispatch`, `RELEASE_PR_TOKEN`) writes `CHANGELOG.md` and `spire-ui/src/changelog/releases.json`, deletes the
+  fragments and opens the release pull request; release.yml refuses a tag whose commit does not record that version and
+  takes the GitHub Release body from `CHANGELOG.md`. The dashboard bundles `releases.json`: `/changelog` (a `ScrollText`
+  icon in the top bar) lists it, and `WhatsNewDialog` shows once what changed since the operator's marker
+  (`operator_seen.changelog_seen_version`, V143, `PUT /api/me/changelog-seen`). An empty marker is written at once and
+  shows nothing, so the first release after this only writes markers and the dialog first appears at the second.
+  Releases up to v0.2.17 are not backfilled. Upgrading: V143 adds a nullable column; create `RELEASE_PR_TOKEN` before the
+  first release (docs/CICD-AND-PACKAGING.md §12). **Not live-proven** (docs/UNVERIFIED.md, "Changelog and What's new").

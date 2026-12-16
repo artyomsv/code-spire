@@ -398,6 +398,12 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   the interval and the window also govern the re-check of a skipped review. Design
   docs/superpowers/specs/2026-12-12-automatic-review-restart-design.md; docs/UNVERIFIED.md, "Automatic restart".
 
+- **Changelog and What's new** (PR artyomsv/code-spire#570; built, not live-proven). Every pull request that changes shipped
+  code adds a fragment under `changelog.d/`, checked by the CI job `changelog`. The `release-pr` workflow
+  (`RELEASE_PR_TOKEN`) turns them into `CHANGELOG.md` and `spire-ui/src/changelog/releases.json`; release.yml runs
+  `check-release` on the tag. The dashboard shows `/changelog` from a top-bar icon and `WhatsNewDialog` once per new
+  release, against `operator_seen.changelog_seen_version` (V143) (docs/CICD-AND-PACKAGING.md §12; docs/UNVERIFIED.md).
+
 - **The dashboard** (branch `feat/usage-dashboard`; built, not live-proven). The Usage page is now the dashboard at `/`, first in the
   rail; Reviews moved to `/reviews` and `/usage` redirects. `/api/dashboard` (`DashboardResource`) reads one period (24h, 7d, 30d,
   90d) for the deployment or one repository: reviews, rounds (agents of one run counted once), tokens by type, models, kinds,
@@ -603,6 +609,9 @@ the LLM mock's request journal, and GitLab's own webhook-delivery history.
   first), `useTicketTitles` (forge reads, three at a time, never stored), the dialog's URL resolution (an answer to
   typing), the subscription sign-in poll and `FindingConversation`.
 - **Money in millicents.** Host-exposed dev ports in the **34xxx** range.
+- **Every pull request that changes shipped code adds a changelog fragment** (`changelog.d/README.md`);
+  the CI job `changelog` refuses one that does not. Never edit `CHANGELOG.md` or
+  `spire-ui/src/changelog/releases.json` by hand: the `release-pr` workflow writes them.
 - **Author identity** is data (stable `providerUserId`), never a gate; `email` never logged/persisted.
 - Java 25 / Quarkus 3.38.3 / Gradle Kotlin DSL; **pure domain code stays free of framework imports** —
   build-enforced for `spire-contract` and `spire-diff` by `PureModulesAreFrameworkFreeTest`

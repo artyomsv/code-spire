@@ -1,10 +1,13 @@
 package dev.codespire.orchestrator.security;
 
 import dev.codespire.orchestrator.operator.OperatorDirectory;
+import dev.codespire.orchestrator.operator.ReleaseVersion;
 import io.quarkus.security.identity.SecurityIdentity;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
+import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.GET;
+import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
@@ -56,9 +59,16 @@ public class AuthResource {
      * @param version the deployed version, shown in the rail; with authentication on, empty unless
      *     the caller holds an operator role, so an outsider (or a token with only other realm roles)
      *     cannot learn which release to probe
+     * @param changelogSeenVersion the newest release this operator has seen in the changelog, empty when
+     *     none is recorded, or null when it could not be read (the dashboard then shows and writes nothing);
+     *     the dashboard's "What's new" dialog compares it with its bundled releases
      */
     public record Me(boolean authEnabled, boolean authenticated, String user, List<String> roles,
-                     String subject, String version) {
+                     String subject, String version, String changelogSeenVersion) {
+    }
+
+    /** The body of {@code PUT /api/me/changelog-seen}. */
+    public record ChangelogSeen(String version) {
     }
 
     /**
@@ -88,7 +98,38 @@ public class AuthResource {
                 signedIn ? identity.getPrincipal().getName() : "",
                 signedIn ? spireRoles(identity.getRoles()) : List.of(),
                 signedIn ? OidcSubjects.of(identity) : "",
-                isOperator() ? version : "");
+                isOperator() ? version : "",
+                signedIn && isOperator() ? seenChangelogVersion() : "");
+    }
+
+    /**
+     * Records the newest release the caller has seen in the dashboard's changelog: the "What's new"
+     * dialog closed, or the changelog page opened. A display marker that grants nothing; a version
+     * lower than the stored one is ignored. 400 for anything that is not {@code X.Y.Z}.
+     */
+    @PUT
+    @Path("/me/changelog-seen")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @RolesAllowed({OperatorRoles.VIEWER, OperatorRoles.ADMIN})
+    public Response changelogSeen(ChangelogSeen body) {
+        ReleaseVersion seen = ReleaseVersion.parse(body == null ? null : body.version()).orElse(null);
+        if (seen == null) {
+            return Response.status(Response.Status.BAD_REQUEST).build();
+        }
+        if (!identity.isAnonymous()) {
+            directory.markChangelogSeen(OidcSubjects.of(identity), seen);
+        }
+        return Response.noContent().build();
+    }
+
+    /** The caller's marker; null when it cannot be read, which the dashboard answers with nothing. */
+    private String seenChangelogVersion() {
+        try {
+            return directory.changelogSeen(OidcSubjects.of(identity));
+        } catch (RuntimeException e) {
+            LOG.warn("could not read the operator's last seen changelog version", e);
+            return null;
+        }
     }
 
     /**
