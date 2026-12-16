@@ -118,6 +118,23 @@ class ReviewWorkerDeltaTest extends ReviewWorkerInputLimitFixture {
         assertFalse(prompt.system().contains("reviewed before"), prompt.system());
     }
 
+    /**
+     * A force push: the forge says the prior head is not an ancestor, and the round reads only what changed between the
+     * pull request as it was reviewed and the pull request now (force-push design §3).
+     */
+    @Test
+    void aForcePushReadsOnlyWhatChangedInThePullRequest() {
+        ancestry = java.util.Optional.of(false);
+        compareDiff = diffText.replace("+TEST a1 changed since the prior head", "+TEST a1 as reviewed in round 1");
+
+        worker.generateReview(followUp(COMPLETE).withReviewRound(new ReviewRound(2, 3, ReviewRound.NO_LIMIT)));
+
+        Prompt prompt = onlyPrompt();
+        assertTrue(prompt.user().contains("TEST a1 changed since the prior head"), prompt.user());
+        assertFalse(prompt.user().contains("TEST b1 reviewed in round 1"), prompt.user());
+        assertTrue(prompt.system().contains("reviewed before, at commit " + PRIOR + "."), prompt.system());
+    }
+
     /** Final review of slice 2: a forge that cannot confirm the ancestry (Bitbucket) never gets the delta paragraph. */
     @Test
     void anUnconfirmedAncestryReadsTheWholeChange() {

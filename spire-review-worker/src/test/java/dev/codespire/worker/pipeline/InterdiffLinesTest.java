@@ -105,6 +105,25 @@ class InterdiffLinesTest {
         assertSame(DeltaLines.WHOLE_FILE, InterdiffLines.of(then, now));
     }
 
+    /** Review of PR artyomsv/code-spire#580: a line added far away does not hide an undo. */
+    @Test
+    void aLineAddedFarAwayDoesNotHideAnUndo() {
+        FilePatch then = file("""
+                @@ -1,2 +1,3 @@
+                 one
+                +if (user == null) return;
+                 two
+                """);
+        FilePatch now = file("""
+                @@ -200,2 +200,3 @@
+                 two hundred
+                +log.info("TEST");
+                 two hundred one
+                """);
+
+        assertSame(DeltaLines.WHOLE_FILE, InterdiffLines.of(then, now));
+    }
+
     @Test
     void aRemovalThatIsGoneRestoresATargetLine() {
         FilePatch then = file("""

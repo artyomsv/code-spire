@@ -49,8 +49,8 @@ For a rewritten `Unreachable`:
    - An unmatched **added** line now is changed.
    - An unmatched **removed** line now marks the line that now stands at its place, as `DeltaLines.addHunk` does
      today (the next line, or the last one at the end of a hunk).
-   - An added line then that is gone, with a line now added in its place (between the same two matched lines), is an
-     edit: only the line now is changed. This is the commonest force push, an amended fix.
+   - An added line then that is gone, with a line now added at its place (its line then moved by the nearest matched
+     line's offset, give or take the lines gone there), is an edit: only the line now is changed. This is the commonest force push, an amended fix.
    - An added line then that is gone with nothing added in its place, or a removal then that is gone (a restored
      target line), is an undo and makes the file whole: an undo can break code nobody touched. An ordinary push
      treats it the same way: its compare then changes a line outside the pull request's own diff

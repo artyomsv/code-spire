@@ -98,10 +98,10 @@ final class ForcePushDelta {
             if (then != null) {
                 seen.add(key(then));
             }
-            if (patch.newPath() == null) { // a deletion: sent whole when the force push made it
-                if (then == null) {
-                    patches.add(patch);
-                }
+            if (patch.newPath() == null && then == null) {
+                patches.add(patch); // a deletion the force push made: sent whole
+            }
+            if (patch.newPath() == null) {
                 continue;
             }
             Set<Integer> changed = InterdiffLines.of(then, patch);

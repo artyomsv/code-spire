@@ -3858,7 +3858,8 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   it is three-dot and holds every change merged in from the target branch. `ForcePushDelta` now reads the pull
   request's own diff as it was reviewed (a compare from the target head stored for the prior head, `base#target`) and
   matches it with the diff now, file by file and line by line in order (`InterdiffLines`). A line added or removed
-  now is changed; an added line replaced by another is an edit; an added line gone with nothing in its place, a
+  now is changed; an added line replaced at its place by another is an edit
+  (the PR's review found that a line added far away hid an undo); an added line gone with nothing in its place, a
   removal gone, a moved line, or more than 2,000 changed lines make the file whole; a file that left the pull request
   sends no patches. All five readers take it: the review call, the agents, the agent merge and the harness finish (the
   harness agent still reads the whole change: the prior head is not in its checkout). A Fable review of the design

@@ -15,8 +15,9 @@ import java.util.TreeSet;
  * The lines of one file that changed between two versions of the same pull request (force-push design §2, step 3).
  * Each version's changes are the ordered list of its added and removed lines; the two lists are matched in order, so a
  * line that moved is a change. An unmatched line now marks its line (an added one) or the line at its place (a removed
- * one). An added line then that is gone with nothing in its place, or a removal then that is gone, is an undo, which
- * may break code nobody touched, so the file is whole ({@link DeltaLines#WHOLE_FILE}).
+ * one). An added line then that is gone is an edit only when a line now was added at its place; with none there, or a
+ * removal then that is gone, it is an undo, which may break code nobody touched, so the file is whole
+ * ({@link DeltaLines#WHOLE_FILE}).
  */
 final class InterdiffLines {
 
@@ -51,40 +52,47 @@ final class InterdiffLines {
         if (hunk.lines() == null) {
             return false;
         }
-        for (DiffLine line : hunk.lines()) {
-            if (line.type() != LineType.REMOVED && line.newLine() != null && changed.contains(line.newLine())) {
-                return true;
-            }
-        }
-        return false;
+        return hunk.lines().stream().anyMatch(line -> line.type() != LineType.REMOVED && line.newLine() != null
+                && changed.contains(line.newLine()));
     }
 
     private static boolean unreadable(FilePatch patch) {
         return patch.binary() || patch.tooLarge() || patch.hunks() == null;
     }
 
+    /**
+     * Walks the two lists along their longest common subsequence. The unmatched lines between two matched ones form a
+     * gap; each gap is judged when the next match (or the end) closes it, with the line offset of the nearest match.
+     */
     private static Set<Integer> unmatched(List<Change> before, List<Change> after) {
         int[][] common = common(before, after);
         Gap gap = new Gap();
+        Integer offset = null;
         int i = 0;
         int j = 0;
-        while (i < before.size() || j < after.size()) {
-            if (i < before.size() && j < after.size() && same(before.get(i), after.get(j))
-                    && common[i][j] == common[i + 1][j + 1] + 1) {
-                i++;
-                j++;
-                if (!gap.closed()) {
-                    return DeltaLines.WHOLE_FILE;
-                }
+        boolean ok = true;
+        while (ok && (i < before.size() || j < after.size())) {
+            if (i < before.size() && j < after.size() && matches(common, before, after, i, j)) {
+                Integer here = offsetOf(before.get(i++), after.get(j++));
+                ok = gap.closed(offset != null ? offset : Objects.requireNonNullElse(here, 0));
+                offset = here != null ? here : offset;
             } else if (j >= after.size() || i < before.size() && common[i + 1][j] >= common[i][j + 1]) {
-                if (!gap.dropped(before.get(i++))) {
-                    return DeltaLines.WHOLE_FILE;
-                }
-            } else if (!gap.marked(after.get(j++))) {
-                return DeltaLines.WHOLE_FILE;
+                ok = gap.dropped(before.get(i++));
+            } else {
+                ok = gap.marked(after.get(j++));
             }
         }
-        return gap.closed() ? gap.changed : DeltaLines.WHOLE_FILE;
+        return ok && gap.closed(Objects.requireNonNullElse(offset, 0)) ? gap.changed : DeltaLines.WHOLE_FILE;
+    }
+
+    /** True when the lines at {@code i} and {@code j} are the same and the longest match goes through both. */
+    private static boolean matches(int[][] common, List<Change> before, List<Change> after, int i, int j) {
+        return same(before.get(i), after.get(j)) && common[i][j] == common[i + 1][j + 1] + 1;
+    }
+
+    /** How far a matched line moved: its line now less its line then; null when either has no mark. */
+    private static Integer offsetOf(Change then, Change now) {
+        return then.mark() == null || now.mark() == null ? null : now.mark() - then.mark();
     }
 
     /** The longest common subsequence lengths of every pair of suffixes. */
@@ -99,42 +107,6 @@ final class InterdiffLines {
         return common;
     }
 
-    /**
-     * The unmatched lines between two matched ones. An added line then that is gone is an edit when a line now was
-     * added in its place, and an undo when none was; a removal then that is gone restores a line of the target branch.
-     * Both undo cases make the file whole, as an ordinary push does when its compare changes a line outside the pull
-     * request's own diff ({@code DeltaPatches}).
-     */
-    private static final class Gap {
-        private final Set<Integer> changed = new TreeSet<>();
-        private boolean addedThen;
-        private boolean addedNow;
-
-        /** False when the line then was a removal: the pull request no longer removes it. */
-        boolean dropped(Change then) {
-            addedThen = true;
-            return then.type() == LineType.ADDED;
-        }
-
-        /** False when the line has no new-side mark (a hunk with no line on the new side). */
-        boolean marked(Change now) {
-            addedNow |= now.type() == LineType.ADDED;
-            if (now.mark() == null) {
-                return false;
-            }
-            changed.add(now.mark());
-            return true;
-        }
-
-        /** Ends the gap; false when an added line then was dropped with nothing added in its place. */
-        boolean closed() {
-            boolean edit = !addedThen || addedNow;
-            addedThen = false;
-            addedNow = false;
-            return edit;
-        }
-    }
-
     private static boolean same(Change a, Change b) {
         return a.type() == b.type() && a.text().equals(b.text());
     }
@@ -147,32 +119,76 @@ final class InterdiffLines {
     private static List<Change> changes(FilePatch patch) {
         List<Change> changes = new ArrayList<>();
         for (Hunk hunk : patch.hunks()) {
-            List<DiffLine> lines = hunk.lines() == null ? List.of() : hunk.lines();
-            Integer lastNew = null;
-            List<Integer> pending = new ArrayList<>(); // removals waiting for the line at their place
-            for (DiffLine line : lines) {
-                if (line.type() == LineType.REMOVED) {
-                    pending.add(changes.size());
-                    changes.add(new Change(LineType.REMOVED, text(line), null));
-                    continue;
-                }
-                for (int index : pending) {
-                    changes.set(index, new Change(LineType.REMOVED, changes.get(index).text(), line.newLine()));
-                }
-                pending.clear();
-                if (line.type() == LineType.ADDED) {
-                    changes.add(new Change(LineType.ADDED, text(line), line.newLine()));
-                }
-                lastNew = line.newLine();
-            }
-            for (int index : pending) {
-                changes.set(index, new Change(LineType.REMOVED, changes.get(index).text(), lastNew));
-            }
+            addChanges(hunk, changes);
         }
         return changes;
     }
 
+    private static void addChanges(Hunk hunk, List<Change> changes) {
+        Integer lastNew = null;
+        List<String> pending = new ArrayList<>(); // removals waiting for the line at their place
+        for (DiffLine line : hunk.lines() == null ? List.<DiffLine>of() : hunk.lines()) {
+            if (line.type() == LineType.REMOVED) {
+                pending.add(text(line));
+                continue;
+            }
+            flush(pending, line.newLine(), changes);
+            if (line.type() == LineType.ADDED) {
+                changes.add(new Change(LineType.ADDED, text(line), line.newLine()));
+            }
+            lastNew = line.newLine();
+        }
+        flush(pending, lastNew, changes);
+    }
+
+    /** Adds the waiting removals, each marked by {@code mark}, before the line that stands at their place. */
+    private static void flush(List<String> pending, Integer mark, List<Change> changes) {
+        pending.forEach(removed -> changes.add(new Change(LineType.REMOVED, removed, mark)));
+        pending.clear();
+    }
+
     private static String text(DiffLine line) {
         return line.content() == null ? "" : line.content().stripTrailing();
+    }
+
+    /**
+     * The unmatched lines between two matched ones. An added line then that is gone is an edit only when a line now
+     * was added at its place: at its line then moved by the nearest match's offset, give or take the number of lines
+     * gone in the gap (review of PR artyomsv/code-spire#580: a line added far away must not hide an undo). Otherwise,
+     * and for a removal then that is gone (a restored line of the target branch), it is an undo, as an ordinary push's
+     * compare that changes a line outside the pull request's own diff is ({@code DeltaPatches}).
+     */
+    private static final class Gap {
+        private final Set<Integer> changed = new TreeSet<>();
+        private final List<Integer> gone = new ArrayList<>();
+        private final List<Integer> added = new ArrayList<>();
+
+        /** False when the line then was a removal: the pull request no longer removes it. */
+        boolean dropped(Change then) {
+            gone.add(then.mark());
+            return then.type() == LineType.ADDED && then.mark() != null;
+        }
+
+        /** False when the line has no new-side mark (a hunk with no line on the new side). */
+        boolean marked(Change now) {
+            if (now.mark() == null) {
+                return false;
+            }
+            if (now.type() == LineType.ADDED) {
+                added.add(now.mark());
+            }
+            changed.add(now.mark());
+            return true;
+        }
+
+        /** Ends the gap; false when a line then is gone with no line now added at its place. */
+        boolean closed(int offset) {
+            int slack = gone.size();
+            boolean edit = gone.stream().allMatch(line -> added.stream()
+                    .anyMatch(mark -> Math.abs(mark - (line + offset)) <= slack));
+            gone.clear();
+            added.clear();
+            return edit;
+        }
     }
 }
