@@ -22,8 +22,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * The round limit's verdict (docs/superpowers/specs/2026-12-16-round-limit-blockers-and-majors-design.md §3, §4): the
  * worker posts what blocks, so the verdict is the repository's level as in any round from the threshold, and nothing
- * is held for a person. A result from an older worker that counted listed Majors in {@code limitHeld} still does not
- * approve, for one release.
+ * is held for a person. A result from an older worker that counted listed Majors in {@code limitHeld} is no longer
+ * held: the one-release guard is gone (the release after v0.2.18).
  */
 class ResultSagaRoundLimitTest {
 
@@ -59,8 +59,6 @@ class ResultSagaRoundLimitTest {
 
         assertEquals(ReviewVerdict.REQUEST_CHANGES, post().verdict());
         assertFalse(decidedForTheLimit(), fx.timelineLines.toString());
-        assertTrue(fx.roundState.marks.isEmpty(), fx.roundState.marks.toString());
-        assertEquals(List.of(REVIEW_ID), fx.roundState.clears);
     }
 
     /** A repository at Blocker (the default) approves with a posted Major open, as in any earlier round. */
@@ -88,29 +86,17 @@ class ResultSagaRoundLimitTest {
         assertEquals(ReviewVerdict.REQUEST_CHANGES, post().verdict());
     }
 
-    /** One release: an older worker's result with listed Majors posts a Comment and gets no approved label. */
+    /** The one-release guard is gone: a result that still counts {@code limitHeld} is decided like any other. */
     @Test
-    void anOlderWorkersHeldResultDoesNotApprove() {
+    void aResultThatCountsLimitHeldIsNoLongerHeld() {
         atTheLimit();
         fx.labels = Optional.of(true);
 
         fx.saga().on(generated(1));
 
-        assertEquals(ReviewVerdict.COMMENT, post().verdict());
-        assertEquals(ReviewVerdict.APPROVE, post().assessment());
-        assertEquals(Boolean.FALSE, post().verdictLabels());
-        assertTrue(decidedForTheLimit(), fx.timelineLines.toString());
-    }
-
-    /** One release: the held head is marked before the post is sent, so a factory land waits for a person. */
-    @Test
-    void anOlderWorkersHeldResultMarksItsHeadBeforeThePost() {
-        atTheLimit();
-
-        fx.saga().on(generated(1));
-
-        assertEquals(List.of(REVIEW_ID + ":" + COMMIT + ":false"), fx.roundState.marks);
-        assertTrue(fx.roundState.clears.isEmpty(), fx.roundState.clears.toString());
+        assertEquals(ReviewVerdict.APPROVE, post().verdict());
+        assertEquals(Boolean.TRUE, post().verdictLabels());
+        assertFalse(decidedForTheLimit(), fx.timelineLines.toString());
     }
 
     /** The limit's line is written at a Blocker level too, and names what the limit posts. */

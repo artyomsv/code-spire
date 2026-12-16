@@ -3869,3 +3869,12 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   worker only. Partly live on artyomsv/spire-test#136: the stored target head and the compare to the orphaned prior
   head were there; round 2 found nothing new, so no drop was seen (docs/UNVERIFIED.md, "The change since the last
   review through a force push").
+- **The round limit's hold leftovers are removed (2026-12-16, branch `fix/round-limit-hold-leftovers`).** The
+  one-release guard that artyomsv/code-spire#569 kept for an older review worker is gone, one release after v0.2.18
+  carried V144: `OlderWorkerHold`, `ReviewVerdictDecision.holdForRoundLimit` and `REASON_ROUND_LIMIT`, the
+  `limitHeld` hold in `ReviewPostSettings` and its `PreferenceFilter` adjustment, `ReviewRoundState`'s three older-worker
+  methods and the `review_round_limit` land wait in `WorkReview`. V145 drops `round_limit_head` and
+  `round_limit_raised_at`. `ReviewResult.limitHeld` stays on the wire, unused, so old stored results still read.
+  This also ends the review's three Minors on the guard (a four-parameter `record` with a boolean, a broad catch);
+  V144's out-of-date header stays as applied. Upgrading from before v0.2.18: roll the review worker first and stop
+  every older orchestrator before the new one migrates.

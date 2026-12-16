@@ -57,13 +57,6 @@ final class ReviewPostSettings {
     private CiHold hold;
     /** The round line {@link #posted} writes, set by {@link #decide}: a delta read or a raised level; else null. */
     private String roundLine;
-    /**
-     * Whether this post's result came from a review worker from before the round limit posted Majors (its
-     * {@code limitHeld} counts Majors it listed and did not post): such a result never approves. Kept for one release,
-     * for a result in flight or re-emitted from an old worker's claim during the upgrade
-     * (docs/superpowers/specs/2026-12-16-round-limit-blockers-and-majors-design.md §4).
-     */
-    private boolean oldWorkerHold;
 
     ReviewPostSettings(Sources sources) {
         this.sources = sources;
@@ -106,15 +99,7 @@ final class ReviewPostSettings {
         ReviewVerdictDecision.Decision whole =
                 ReviewVerdictDecision.isPartial(visible) ? ReviewVerdictDecision.holdForPartialReview(held) : held;
         // A review whose agent did not finish never approves either (review agents, spec §6).
-        ReviewVerdictDecision.Decision finished = ReviewVerdictDecision.hasFailedAgents(visible)
-                ? ReviewVerdictDecision.holdForFailedAgents(whole) : whole;
-        oldWorkerHold = visible.limitHeld() > 0;
-        return oldWorkerHold ? ReviewVerdictDecision.holdForRoundLimit(finished) : finished;
-    }
-
-    /** Whether {@link #decide} held this post for an older worker's result: its head is marked for the land gate. */
-    boolean olderWorkerHold() {
-        return oldWorkerHold;
+        return ReviewVerdictDecision.hasFailedAgents(visible) ? ReviewVerdictDecision.holdForFailedAgents(whole) : whole;
     }
 
     /** Whether a round limit is set; a hand-built test saga has none. */
@@ -217,7 +202,7 @@ final class ReviewPostSettings {
         boolean on = sources.projection().repositoryIdOf(generated.reviewId())
                 .flatMap(id -> sources.repositories().verdictLabels(id)).orElse(false);
         boolean approvalHeld = ciHold(generated) != CiHold.NONE || ReviewVerdictDecision.isPartial(generated.result())
-                || ReviewVerdictDecision.hasFailedAgents(generated.result()) || oldWorkerHold;
+                || ReviewVerdictDecision.hasFailedAgents(generated.result());
         return on && !(decision.assessment() == ReviewVerdict.APPROVE && approvalHeld);
     }
 

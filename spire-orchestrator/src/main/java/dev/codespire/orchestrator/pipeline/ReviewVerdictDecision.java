@@ -22,8 +22,6 @@ public final class ReviewVerdictDecision {
     public static final String REASON_CHECKS_UNCONFIRMED = "checks_unconfirmed";
     public static final String REASON_PARTIAL = "partial_review";
     public static final String REASON_AGENT_FAILED = "agent_failed";
-    /** A result from a review worker before the round limit posted Majors listed one: it does not approve. */
-    public static final String REASON_ROUND_LIMIT = "round_limit";
 
     public record Decision(ReviewVerdict assessment, ReviewVerdict verdict, boolean mayApprove, String reason) {
         /** The timeline line: what is posted, what the findings said, and why they differ when they do. */
@@ -144,21 +142,6 @@ public final class ReviewVerdictDecision {
         }
         String reason = decision.reason() == null ? REASON_AGENT_FAILED
                 : decision.reason() + " · " + REASON_AGENT_FAILED;
-        return new Decision(decision.assessment(), ReviewVerdict.COMMENT, false, reason);
-    }
-
-    /**
-     * A result from a review worker from before the round limit posted Majors (it counts listed Majors in
-     * {@code limitHeld}): an approving assessment is posted as a Comment with {@link #REASON_ROUND_LIMIT}; a blocking
-     * one still requests changes. The assessment is kept, as for the other holds. For one release, during the upgrade
-     * (docs/superpowers/specs/2026-12-16-round-limit-blockers-and-majors-design.md §4); then removed.
-     */
-    public static Decision holdForRoundLimit(Decision decision) {
-        if (decision.assessment() != ReviewVerdict.APPROVE) {
-            return decision;
-        }
-        String reason = decision.reason() == null ? REASON_ROUND_LIMIT
-                : decision.reason() + " · " + REASON_ROUND_LIMIT;
         return new Decision(decision.assessment(), ReviewVerdict.COMMENT, false, reason);
     }
 

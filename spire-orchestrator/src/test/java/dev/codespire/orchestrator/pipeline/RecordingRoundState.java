@@ -8,27 +8,14 @@ import java.util.Optional;
 
 /**
  * A {@link ReviewRoundState} for saga tests (round-aware re-review slice 4): the round's target branch in a field, each
- * reset recorded as {@code reviewId:targetBranch}, and an older worker's hold marked and cleared (one release). Every
- * method a saga reaches is overridden, because the real one opens a database (CLAUDE.md, saga fakes).
+ * reset recorded as {@code reviewId:targetBranch}. Every method a saga reaches is overridden, because the real one
+ * opens a database (CLAUDE.md, saga fakes).
  */
 class RecordingRoundState extends ReviewRoundState {
 
     /** The target branch the round count belongs to; null until a run is admitted. */
     String targetBranch;
     final List<String> resets = new ArrayList<>();
-    /** Each older worker's hold, as {@code reviewId:head:afterPost} (whether a PostComments was already sent). */
-    final List<String> marks = new ArrayList<>();
-    final List<String> clears = new ArrayList<>();
-    /** The commands sent so far, to tell a mark before the post from one after it; empty when not watched. */
-    private final List<?> sent;
-
-    RecordingRoundState() {
-        this(List.of());
-    }
-
-    RecordingRoundState(List<?> sent) {
-        this.sent = sent;
-    }
 
     @Override
     public Optional<String> targetBranchOf(String reviewId) {
@@ -46,16 +33,5 @@ class RecordingRoundState extends ReviewRoundState {
     public void resetRounds(String reviewId, String branch) {
         resets.add(reviewId + ":" + branch);
         targetBranch = branch == null ? targetBranch : branch;
-    }
-
-    @Override
-    public void markOlderWorkerHold(String reviewId, String head) {
-        boolean afterPost = sent.stream().anyMatch(dev.codespire.contract.command.ActionCommand.PostComments.class::isInstance);
-        marks.add(reviewId + ":" + head + ":" + afterPost);
-    }
-
-    @Override
-    public void clearOlderWorkerHold(String reviewId) {
-        clears.add(reviewId);
     }
 }
