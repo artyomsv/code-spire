@@ -1,7 +1,7 @@
 import WorkPolicies from './components/work-items/WorkPolicies';
 import { useEffect, useState, type ReactElement } from 'react';
-import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
-import { Bot, Brain, ClipboardCheck, FileText, GitPullRequest, LayoutDashboard, KeyRound, ListTodo, SlidersHorizontal, UsersRound } from 'lucide-react';
+import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
+import { Bot, Brain, ClipboardCheck, FileText, GitPullRequest, LayoutDashboard, KeyRound, ListTodo, ScrollText, SlidersHorizontal, UsersRound } from 'lucide-react';
 import Tooltip from './components/Tooltip';
 import AttentionBell from './components/AttentionBell';
 import SessionMenu from './components/SessionMenu';
@@ -26,6 +26,7 @@ import RunDetail from './components/RunDetail';
 import WorkItems from './components/work-items/WorkItems';
 import WorkItemDetail from './components/work-items/WorkItemDetail';
 import HomeRoute from './components/dashboard/HomeRoute';
+import ChangelogPage from './changelog/ChangelogPage';
 import { SettingsMemory } from './components/SettingsMemory';
 import { useReviewChanges } from './useReviewChanges';
 import { useMe } from './hooks/useMe';
@@ -318,6 +319,12 @@ export default function App() {
               </button>
             </Tooltip>
           )}
+          {/* Every operator may read what changed; the dialog after an upgrade is the notice, so no unread dot. */}
+          <Tooltip label="Changelog">
+            <Link className="iconbtn" to="/changelog" aria-label="Changelog">
+              <ScrollText size={17} />
+            </Link>
+          </Tooltip>
           <AttentionBell />
           {/* Replaced a bare sign-out icon that rendered only when `authEnabled && authenticated`.
               It answered neither question an operator actually has: with authentication off it
@@ -349,6 +356,7 @@ export default function App() {
           <Route path="/settings/work-policy" element={<RedirectKeepingQuery to="/settings/profiles" />} />
           <Route path="/work-items" element={<WorkItems />} />
           <Route path="/work-items/:id" element={<WorkItemDetail />} />
+          <Route path="/changelog" element={<ChangelogPage />} />
           <Route path="/usage" element={<Navigate to="/" replace />} />
           {/* Analytics and My activity were removed on 2026-12-14; old bookmarks land on the dashboard. */}
           <Route path="/analytics/*" element={<Navigate to="/" replace />} />
