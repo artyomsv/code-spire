@@ -35,7 +35,11 @@ evidence would settle it**.
 
 ## The change since the last review through a force push (2026-12-16)
 
-**Built, not live-proven.** After a force push the delta is the interdiff of the pull request's diff then (from the
+**Partly live on 2026-12-16** on artyomsv/spire-test#136 (local dev stack, review worker built from the branch, Codex
+on a seat on kind): after an amend and a force push (the compare said `diverged`), the target head stored for the prior
+head was present and GitHub still served the compare from it to the orphaned prior head; the round-2 review reported
+no new finding, so no finding was dropped and the note "compared through a force push" could not appear. **The drop of
+an off-delta finding through a force push has not been seen live.** Before that: built. After a force push the delta is the interdiff of the pull request's diff then (from the
 stored target head) and now (`ForcePushDeltaTest`, `InterdiffLinesTest`, `HarnessScopeTest`,
 `MergeWorkerForcePushTest`). Not proven:
 

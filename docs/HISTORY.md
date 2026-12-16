@@ -3865,4 +3865,6 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   found that the first draft ignored removed lines, dropped a newly deleted file from what the model reads, read a
   reorder as no change, passed the recovered delta through `within` again, missed the agent merge, and gave the
   harness finish no diff now. Design docs/superpowers/specs/2026-12-16-force-push-delta-design.md. Upgrading: review
-  worker only. **Not live-proven** (docs/UNVERIFIED.md, "The change since the last review through a force push").
+  worker only. Partly live on artyomsv/spire-test#136: the stored target head and the compare to the orphaned prior
+  head were there; round 2 found nothing new, so no drop was seen (docs/UNVERIFIED.md, "The change since the last
+  review through a force push").
