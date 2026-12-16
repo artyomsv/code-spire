@@ -229,6 +229,141 @@ export function newFragment(root, type, slug, headline, refs) {
   return full;
 }
 
+// --- Release ------------------------------------------------------------------------------------
+
+export const CHANGELOG_FILE = 'CHANGELOG.md';
+export const RELEASES_FILE = 'spire-ui/src/changelog/releases.json';
+export const RELEASES_MARKER = '<!-- changelog:releases -->';
+const SECTION_TITLES = {
+  added: 'Added',
+  changed: 'Changed',
+  deprecated: 'Deprecated',
+  removed: 'Removed',
+  fixed: 'Fixed',
+  security: 'Security',
+  internal: 'Internal',
+};
+const VERSION = /^([0-9]+)\.([0-9]+)\.([0-9]+)$/;
+const DATE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
+
+/** The three numbers of an `X.Y.Z` version, or null. */
+export function parseVersion(version) {
+  const m = VERSION.exec(version ?? '');
+  return m ? m.slice(1, 4).map(Number) : null;
+}
+
+/** Negative, zero or positive, comparing two parsed versions part by part as numbers. */
+export function compareVersions(a, b) {
+  const x = parseVersion(a);
+  const y = parseVersion(b);
+  if (!x || !y) throw new ChangelogError([`cannot compare "${a}" and "${b}": a version is X.Y.Z`]);
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i];
+  return 0;
+}
+
+function readReleases(root) {
+  const full = path.join(root, RELEASES_FILE);
+  if (!fs.existsSync(full)) return [];
+  return JSON.parse(fs.readFileSync(full, 'utf8')).releases;
+}
+
+function readChangelog(root) {
+  const full = path.join(root, CHANGELOG_FILE);
+  const text = fs.existsSync(full) ? fs.readFileSync(full, 'utf8').replace(/\r\n/g, '\n') : '';
+  if (!text.includes(RELEASES_MARKER)) {
+    throw new ChangelogError([`${CHANGELOG_FILE} has no ${RELEASES_MARKER} line`]);
+  }
+  return text;
+}
+
+function renderSection(version, date, fragments) {
+  const lines = [`## [${version}] - ${date}`, ''];
+  let any = false;
+  for (const type of Object.keys(SECTION_TITLES)) {
+    const ofType = fragments.filter((f) => f.type === type);
+    if (ofType.length === 0) continue;
+    any = true;
+    lines.push(`### ${SECTION_TITLES[type]}`, '');
+    for (const f of ofType) {
+      const refs = f.refs.length ? ` (${f.refs.join(', ')})` : '';
+      if (f.headline) lines.push(`- **${f.headline}**${refs}`);
+      if (f.body) lines.push(...f.body.split('\n').map((l) => (f.headline ? `  ${l}` : l)));
+      else if (!f.headline) lines.push('- (no text)');
+    }
+    lines.push('');
+  }
+  if (!any) lines.push('_No user-facing changes._', '');
+  return lines.join('\n');
+}
+
+/**
+ * Writes the release of `version` into CHANGELOG.md and releases.json and deletes the fragments.
+ * Validates everything before it writes anything.
+ */
+export function release(root, version, date) {
+  if (!parseVersion(version)) throw new ChangelogError([`the version "${version}" is not X.Y.Z (digits only)`]);
+  if (!DATE.test(date)) throw new ChangelogError([`the date "${date}" is not YYYY-MM-DD`]);
+  const fragments = readFragments(root);
+  const releases = readReleases(root);
+  const changelog = readChangelog(root);
+  if (releases.some((r) => r.version === version) || changelog.includes(`## [${version}]`)) {
+    throw new ChangelogError([`${version} is already recorded`]);
+  }
+  const newest = releases[0]?.version;
+  if (newest && compareVersions(version, newest) <= 0) {
+    throw new ChangelogError([`${version} is not greater than the newest recorded release, ${newest}`]);
+  }
+
+  const entries = fragments
+    .filter((f) => USER_TYPES.includes(f.type))
+    .sort((a, b) => USER_TYPES.indexOf(a.type) - USER_TYPES.indexOf(b.type))
+    .map((f) => ({ type: f.type, headline: f.headline, refs: f.refs }));
+  const nextReleases = [{ version, date, entries }, ...releases];
+  const at = changelog.indexOf(RELEASES_MARKER) + RELEASES_MARKER.length;
+  const nextChangelog = `${changelog.slice(0, at)}\n\n${renderSection(version, date, fragments)}${changelog.slice(at).replace(/^\n+/, '\n')}`;
+
+  fs.mkdirSync(path.dirname(path.join(root, RELEASES_FILE)), { recursive: true });
+  fs.writeFileSync(path.join(root, RELEASES_FILE), `${JSON.stringify({ releases: nextReleases }, null, 2)}\n`);
+  fs.writeFileSync(path.join(root, CHANGELOG_FILE), nextChangelog.replace(/\n+$/, '\n'));
+  for (const f of fragments) fs.unlinkSync(path.join(root, FRAGMENT_DIR, f.file));
+}
+
+/** The `## [version]` section of CHANGELOG.md, without its heading line. */
+export function sectionOf(root, version) {
+  const lines = readChangelog(root).split('\n');
+  const start = lines.findIndex((l) => l.startsWith(`## [${version}] `));
+  if (start < 0) throw new ChangelogError([`${CHANGELOG_FILE} has no section for ${version}`]);
+  let end = lines.findIndex((l, i) => i > start && l.startsWith('## ['));
+  if (end < 0) end = lines.length;
+  return `${lines.slice(start + 1, end).join('\n').trim()}\n`;
+}
+
+/** Refuses a tagged commit whose changelog does not record exactly this version as the newest. */
+export function checkRelease(root, version) {
+  if (!parseVersion(version)) {
+    throw new ChangelogError([`the tag's version "${version}" is not X.Y.Z (digits only); a release tag is vX.Y.Z`]);
+  }
+  const problems = [];
+  const pending = readFragments(root);
+  if (pending.length) {
+    problems.push(`${pending.length} fragment(s) still pending in ${FRAGMENT_DIR}/: run the release-pr workflow before tagging`);
+  }
+  const releases = readReleases(root);
+  if (releases[0]?.version !== version) {
+    problems.push(`the newest release in ${RELEASES_FILE} is ${releases[0]?.version ?? 'none'}, not ${version}`);
+  }
+  const headings = readChangelog(root).split('\n')
+    .filter((l) => l.startsWith('## ['))
+    .map((l) => l.slice(4, l.indexOf(']')));
+  if (headings[0] !== version) {
+    problems.push(`the newest section in ${CHANGELOG_FILE} is ${headings[0] ?? 'none'}, not ${version}`);
+  }
+  if (headings.join() !== releases.map((r) => r.version).join()) {
+    problems.push(`${CHANGELOG_FILE} and ${RELEASES_FILE} list different versions`);
+  }
+  if (problems.length) throw new ChangelogError(problems);
+}
+
 class UsageError extends Error {}
 
 function option(args, name) {
@@ -272,8 +407,29 @@ export function main(argv, root = process.cwd()) {
         console.log(newFragment(root, type, slug, option(args, '--headline'), option(args, '--refs')));
         return 0;
       }
+      case 'release': {
+        const [version] = args;
+        if (!version) throw new UsageError('usage: release <X.Y.Z> [--date YYYY-MM-DD]');
+        release(root, version, option(args, '--date') ?? new Date().toISOString().slice(0, 10));
+        console.log(`released ${version}`);
+        return 0;
+      }
+      case 'check-release': {
+        const [version] = args;
+        if (!version) throw new UsageError('usage: check-release <X.Y.Z>');
+        checkRelease(root, version);
+        console.log(`${version} is recorded and no fragment is pending`);
+        return 0;
+      }
+      case 'section': {
+        const [version] = args;
+        if (!version) throw new UsageError('usage: section <X.Y.Z>');
+        process.stdout.write(sectionOf(root, version));
+        return 0;
+      }
       default:
-        throw new UsageError('usage: changelog.mjs validate | gate --base <sha> --head <sha> | new <type> <slug> --headline "…"');
+        throw new UsageError('usage: changelog.mjs validate | gate --base <sha> --head <sha> | new <type> <slug> --headline "…"'
+          + ' | release <X.Y.Z> [--date YYYY-MM-DD] | check-release <X.Y.Z> | section <X.Y.Z>');
     }
   } catch (e) {
     if (e instanceof ChangelogError) {
