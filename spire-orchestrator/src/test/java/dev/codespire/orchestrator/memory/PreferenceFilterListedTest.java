@@ -77,26 +77,15 @@ class PreferenceFilterListedTest {
         assertEquals(2, filtered.suppressedCount());
     }
 
-    /**
-     * The round limit's held findings come first in {@code listed} (RoundLimitScope): a held Major a preference hides
-     * no longer holds the review for a person who is not shown it.
-     */
+    /** A covered listed finding is hidden and counted; one no preference covers stays listed. */
     @Test
-    void aHiddenHeldMajorLowersLimitHeld() {
-        ReviewResult held = result(List.of(), List.of(major("src/test/TEST-Held.java"))).withLimitHeld(1);
+    void aCoveredListedFindingIsHiddenAndTheOthersStay() {
+        Finding kept = major("src/main/TEST-Kept.java");
 
-        assertEquals(0, filter.apply(REPO, held).result().limitHeld());
-    }
-
-    /** Only the first {@code limitHeld} entries are held: a hidden finding after them leaves the count alone. */
-    @Test
-    void aHiddenListedFindingAfterTheHeldOnesKeepsLimitHeld() {
-        ReviewResult held = result(List.of(), List.of(major("src/main/TEST-Held.java"), COVERED)).withLimitHeld(1);
-
-        PreferenceFilter.Filtered filtered = filter.apply(REPO, held);
+        PreferenceFilter.Filtered filtered = filter.apply(REPO, result(List.of(), List.of(kept, COVERED)));
 
         assertEquals(1, filtered.listedHidden());
-        assertEquals(1, filtered.result().limitHeld());
+        assertEquals(List.of(kept), filtered.result().listed());
     }
 
     private static LearnedPreferences.Preference preference(long id, Severity severity) {

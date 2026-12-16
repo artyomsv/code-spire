@@ -126,7 +126,6 @@ public class ResultSaga {
     dev.codespire.orchestrator.settings.ReviewMaxAgents maxAgents;
 
     @Inject dev.codespire.orchestrator.settings.ReviewRoundLimit roundLimit; // slice 4; null in a test saga: no limit
-    @Inject dev.codespire.orchestrator.readmodel.ReviewRoundState roundState; // an older worker's hold, one release
     @Inject TerminalFailures terminalFailures; // the note of a failed run, and its restart later (V139)
     @Inject dev.codespire.orchestrator.review.agents.ReviewAgentSettings agentSettings; // the depth (V130)
     @Inject AgentResults agentResults; // separate agents' fan-out (review agents 2b); a CDI cycle, as harness results
@@ -672,7 +671,6 @@ public class ResultSaga {
                 repositoryAccounts, checksWaits, runs, roundLimit));
         ReviewVerdictDecision.Decision decision = settings.decide(e, filtered.result());
         projection.appendEvent(e.reviewId(), "result", "ReviewVerdictDecided", decision.detail());
-        OlderWorkerHold.record(roundState, e.reviewId(), e.commit(), settings.olderWorkerHold());
         // The worker marks this run's review with its token, so a re-run on the same head posts beside the earlier one.
         String runToken = projection.runTokenOf(e.reviewId()).orElse(null);
         return emitWithCredential(e.reviewId(), "PostComments", cred -> PostPendingStore.holding(postPending,

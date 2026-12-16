@@ -83,9 +83,8 @@ for it and the reconcile closes it as resolved, or keeps it open if the fix is n
 approval at: Minor": the migration (then numbered V143, now V144) ran; round 2 wrote the limit line, posted two new Majors on changed lines in one thread, closed
 round 1's Major and requested changes with `review: changes-requested`; round 3 approved with `review: approved`, no
 Comment and no hold. The rest is proven by unit, saga and test-database tests only: the scope on every diff case
-(`RoundLimitScopeTest`, `HarnessScopeTest`), the verdict at Major and Blocker level, the older worker's `limitHeld`
-and its marked head (`ResultSagaRoundLimitTest`, `ReviewRunsRoundTest`), and the land waiting on that head
-(`WorkReviewIT`). Not proven:
+(`RoundLimitScopeTest`, `HarnessScopeTest`), the verdict at Major and Blocker level (`ResultSagaRoundLimitTest`). The one-release guard for an older worker's
+`limitHeld` and its land wait were removed in the release after v0.2.18, never live-proven. Not proven:
 
 - **The count note live.** The model reported no Minor at the limit in rounds 2 and 3, so nothing was counted.
 - **A Major off the changed lines at the limit,** and a Blocker at the limit.
@@ -94,7 +93,6 @@ and its marked head (`ResultSagaRoundLimitTest`, `ReviewRunsRoundTest`), and the
 - **That the loop is shorter.** The estimate for stukans/monorepo#2034 (rounds 8 to 15: 13 Minors and the 33-line list
   gone) is from the posted bodies; how many of its 20 Majors were on the delta is not known, so the round it would have
   been approved in is not known. The `spire-review-eval/scripts/rounds/` replay has not been run on it.
-- **The one-release `limitHeld` guard** against a real older worker's result, and the land wait it marks.
 - **That an author's agent stops** when the body counts and lists nothing. A repository at Blocker approves with a
   posted Major open; whether an agent still pushes a fix for it is not measured.
 - **Severity drift:** the model is not told about the limit, so it has no reason to raise a Minor to Major; that it
@@ -694,7 +692,7 @@ Design: docs/superpowers/specs/2026-11-26-review-input-limit-design.md.
   a backtick in a path, and that the contract and the agent contract carry the sentence. Not proven: whether models
   follow the sentence, and its effect on recall and noise in the review-eval replay. The gap where a dropped finding
   that an approved preference would hide was still listed is fixed (artyomsv/code-spire#529, 2026-12-15): the list
-  travels as `ReviewResult.listed`, the orchestrator's learned-preference filter removes the covered ones (a held one lowers `limitHeld`) and counts
+  travels as `ReviewResult.listed`, the orchestrator's learned-preference filter removes the covered ones and counts
   them in the "hidden by a learned preference" line, and the worker draws the list at post time. Proven by unit tests
   only; no live re-review has listed a finding a preference covers. A result stored by an older worker keeps its list in
   the summary text, unfiltered, as before. The worker's idempotency cache

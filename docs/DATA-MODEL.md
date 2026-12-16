@@ -229,8 +229,10 @@ count of `ReviewCompleted` events when the round count last started again (Re-ru
 of a review being made is `max(1, completed - round_base + 1)`, a column because the event payload that names the
 trigger is encrypted. `round_target_branch` is the target branch the count belongs to, written by the first admitted run
 and by a reset, never by a header refresh. `round_limit_head` and `round_limit_raised_at` held the round limit's hold
-until 2026-12-16; V144 cleared them. For one release `round_limit_head` marks the head of an older review worker's held
-post, and a factory land waits on it; `round_limit_raised_at` is not used. V144's own header, which says no code reads or writes them, predates that and is left as applied (editing it would change its checksum). A later release drops both (docs/superpowers/specs/2026-12-16-round-limit-blockers-and-majors-design.md). The round
+until 2026-12-16; V144 cleared them. For one release (v0.2.18) `round_limit_head` marked the head of an older review
+worker's held post, and a factory land waited on it. V144's own header, which says no code reads or writes them,
+predates that and is left as applied (editing it would change its checksum). V145 drops both
+(docs/superpowers/specs/2026-12-16-round-limit-blockers-and-majors-design.md). The round
 limit itself is the app setting
 `review.round-limit` (0 or 2 to 20; no row, an invalid row or a failed read is 8).
 
