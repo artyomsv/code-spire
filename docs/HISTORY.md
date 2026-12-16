@@ -3835,4 +3835,6 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   would have been dropped, though nobody had checked the fix. The reply contract now has `DECISION: fixed` for "I
   changed the code" (the next review checks it) and says a fix is never a withdrawal; `FollowUpAnswer` reads the
   line and removes it, and `ReplyDecisions` declines only on `withdrawn`. Declines recorded before the change stay.
+  Upgrading: **roll the review worker before the orchestrator**. The orchestrator builds a harness reply's prompt and
+  the worker parses the answer; an older worker posts a `DECISION: fixed` line in the thread as text.
   **Not live-proven** (docs/UNVERIFIED.md, "A reply that says fixed is not a decline").
