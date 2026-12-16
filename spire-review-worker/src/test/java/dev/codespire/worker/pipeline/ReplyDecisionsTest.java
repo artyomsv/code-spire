@@ -47,6 +47,12 @@ class ReplyDecisionsTest {
         assertNull(ReplyDecisions.of(FollowUpAnswer.Decision.NONE, ReplyDecisions.decider(DEV, trust())));
     }
 
+    /** A fix the person reports is checked by the next review, never closed as declined (artyomsv/code-spire#569). */
+    @Test
+    void fixedIsNone() {
+        assertNull(ReplyDecisions.of(FollowUpAnswer.Decision.FIXED, ReplyDecisions.decider(DEV, trust())));
+    }
+
     @Test
     void noAuthorIsNone() {
         assertNull(ReplyDecisions.decider(null, trust()));
