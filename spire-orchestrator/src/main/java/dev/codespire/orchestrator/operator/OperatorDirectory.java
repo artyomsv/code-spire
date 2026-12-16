@@ -67,6 +67,65 @@ public class OperatorDirectory {
     }
 
     /**
+     * The newest release this operator has seen in the dashboard's changelog, or empty when none is
+     * recorded (no row, no marker yet, or a blank subject).
+     *
+     * <p>Never throws: it is read on the session probe, and a dashboard that cannot load its session
+     * over a display marker is the worse outcome. A failed read answers empty, which shows nothing.
+     */
+    public String changelogSeen(String subject) {
+        if (subject == null || subject.isBlank()) {
+            return "";
+        }
+        String sql = "SELECT changelog_seen_version FROM operator_seen WHERE oidc_subject = ?";
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setString(1, subject);
+            try (ResultSet rs = ps.executeQuery()) {
+                String version = rs.next() ? rs.getString(1) : null;
+                return version == null ? "" : version;
+            }
+        } catch (SQLException e) {
+            LOG.warn("could not read the operator's last seen changelog version", e);
+            return "";
+        }
+    }
+
+    /**
+     * Records that this operator has seen {@code version}, unless a newer one is already recorded.
+     *
+     * <p>Two tabs, or a tab opened before an upgrade, may send an older version after a newer one; the
+     * row is locked for the comparison so the higher one always stays. No row (a subject never
+     * recorded, such as one that is an email address) stores nothing.
+     */
+    @Transactional
+    public void markChangelogSeen(String subject, ReleaseVersion version) {
+        if (subject == null || subject.isBlank()) {
+            return;
+        }
+        String read = "SELECT changelog_seen_version FROM operator_seen WHERE oidc_subject = ? FOR UPDATE";
+        String write = "UPDATE operator_seen SET changelog_seen_version = ? WHERE oidc_subject = ?";
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(read)) {
+            ps.setString(1, subject);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next() || !isNewer(version, rs.getString(1))) {
+                    return;
+                }
+            }
+            try (PreparedStatement update = c.prepareStatement(write)) {
+                update.setString(1, version.toString());
+                update.setString(2, subject);
+                update.executeUpdate();
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("could not record the operator's last seen changelog version", e);
+        }
+    }
+
+    private static boolean isNewer(ReleaseVersion version, String stored) {
+        return ReleaseVersion.parse(stored).map(current -> version.compareTo(current) > 0).orElse(true);
+    }
+
+    /**
      * The operators among {@code subjects} who have signed in here, for showing a name beside a recorded subject. A
      * subject never seen here is simply absent; the caller shows the subject.
      */
