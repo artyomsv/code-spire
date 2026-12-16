@@ -1,6 +1,29 @@
 {
   "releases": [
     {
+      "version": "0.2.19",
+      "date": "2026-12-16",
+      "entries": [
+        {
+          "type": "changed",
+          "headline": "A re-review after a force push still limits new findings to the changed lines",
+          "refs": []
+        },
+        {
+          "type": "fixed",
+          "headline": "A reply saying a finding is fixed no longer closes it as declined",
+          "refs": [
+            "artyomsv/code-spire#569"
+          ]
+        },
+        {
+          "type": "fixed",
+          "headline": "A review run on Kubernetes no longer starts with a failed git command",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "0.2.18",
       "date": "2026-12-16",
       "entries": [
