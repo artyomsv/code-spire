@@ -30,8 +30,17 @@ sealed interface InterHeadDiff {
     record SameHead(String priorHead) implements InterHeadDiff {
     }
 
-    /** The prior head could not be compared (a force push, a rebase, a provider fault): the bound fails open. */
-    record Unreachable(String priorHead) implements InterHeadDiff {
+    /**
+     * The prior head could not be compared (a force push, a rebase, a provider fault): the bound fails open.
+     * {@code rewritten} is true only when the forge said the prior head is not an ancestor of this head: then
+     * {@link ForcePushDelta} may recover the delta from the pull request's own diff then and now.
+     */
+    record Unreachable(String priorHead, boolean rewritten) implements InterHeadDiff {
+
+        /** A compare that failed for any other reason: never recovered. */
+        Unreachable(String priorHead) {
+            this(priorHead, false);
+        }
     }
 
     /**
@@ -39,17 +48,28 @@ sealed interface InterHeadDiff {
      * {@code patches} are the file patches the model may read from round 2 (round-aware re-review, slice 2): the
      * compare's as fetched, and once {@code cut}, the pull request's own hunks that changed since the prior head. Only a
      * cut delta is ever sent, so a change merged in from the target branch never reaches the model.
+     * {@code rewritten} = recovered through a force push ({@link ForcePushDelta}), for the note that names it.
      */
-    record Changed(String priorHead, Map<String, Set<Integer>> newLines, List<FilePatch> patches, boolean cut)
-            implements InterHeadDiff {
+    record Changed(String priorHead, Map<String, Set<Integer>> newLines, List<FilePatch> patches, boolean cut,
+                   boolean rewritten) implements InterHeadDiff {
 
         public Changed {
             patches = patches == null ? List.of() : List.copyOf(patches);
         }
 
+        /** A delta from the forge's compare. */
+        public Changed(String priorHead, Map<String, Set<Integer>> newLines, List<FilePatch> patches, boolean cut) {
+            this(priorHead, newLines, patches, cut, false);
+        }
+
         /** The changed lines alone, with no patches to send. */
         public Changed(String priorHead, Map<String, Set<Integer>> newLines) {
             this(priorHead, newLines, List.of(), false);
+        }
+
+        /** The same delta with nothing for the model to read: the round reads the whole change. */
+        Changed withoutPatches() {
+            return new Changed(priorHead, newLines, List.of(), cut, rewritten);
         }
 
         /**
@@ -81,7 +101,8 @@ sealed interface InterHeadDiff {
     }
 
     static InterHeadDiff withinPullRequest(InterHeadDiff diff, List<FilePatch> pullRequestFiles) {
-        if (diff instanceof Changed changed && pullRequestFiles != null && !pullRequestFiles.isEmpty()
+        // A cut delta is already the pull request's own (a recovered one too): cutting it again would re-select it.
+        if (diff instanceof Changed changed && !changed.cut() && pullRequestFiles != null && !pullRequestFiles.isEmpty()
                 && DeltaLines.complete(pullRequestFiles)) {
             return changed.within(pullRequestFiles);
         }
@@ -104,7 +125,7 @@ sealed interface InterHeadDiff {
         }
         Optional<Boolean> ancestry = ancestry(source, at, priorHead);
         if (ancestry.equals(Optional.of(false))) {
-            return new Unreachable(priorHead);
+            return new Unreachable(priorHead, true);
         }
         String compare;
         try {

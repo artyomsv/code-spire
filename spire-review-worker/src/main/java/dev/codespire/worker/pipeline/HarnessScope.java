@@ -6,6 +6,7 @@ import dev.codespire.contract.port.DiffSource;
 import dev.codespire.contract.review.DecidedFinding;
 import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.review.ReviewRound;
+import dev.codespire.contract.scm.FilePatch;
 import dev.codespire.contract.scm.PullRequest;
 import dev.codespire.worker.adapters.WorkerScmClients;
 import org.jboss.logging.Logger;
@@ -134,8 +135,10 @@ final class HarnessScope {
         ReconcileSteps.ReviewAt at = new ReconcileSteps.ReviewAt(command.repo(), command.prId(), command.commit());
         DiffSource source = scm.forCommand(command).diff();
         InterHeadDiff diff = InterHeadDiff.fetch(source, at, priorHead);
-        InterHeadDiff within = InterHeadDiff.withinPullRequest(diff,
-                PullRequestLines.files(source, command.repo(), command.prId(), command.commit(), diff));
+        List<FilePatch> files = PullRequestLines.files(source, command.repo(), command.prId(), command.commit(), diff);
+        InterHeadDiff within = new ForcePushDelta(idempotency, source,
+                new ReviewBase.Target(command.reviewId(), command.repo(), null))
+                .recover(InterHeadDiff.withinPullRequest(diff, files), files);
         // Declined matches first, then the scope: a repeat of a declined finding never counts as held back.
         return NewFindingScope.bound(DeclinedMatch.drop(parsed, declined, within), within, command.reviewRound());
     }

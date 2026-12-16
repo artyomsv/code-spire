@@ -122,6 +122,20 @@ class AgentReviewWorkerDeltaTest extends AgentReviewWorkerFixture {
         assertTrue(prompt.system().endsWith(RoundPrompts.SEVERITY), prompt.system());
     }
 
+    /** A force push: each agent reads only what changed in the pull request since it was reviewed (force-push design). */
+    @Test
+    void aForcePushReadsOnlyWhatChangedInThePullRequest() {
+        ancestry = java.util.Optional.of(false);
+        compareDiff = diffText.replace("+TEST a1 changed since the prior head", "+TEST a1 as reviewed in round 1");
+
+        worker.generate(inRound("security", ReviewDepth.THOROUGH, ROUND3));
+
+        Prompt prompt = onlyPrompt();
+        assertTrue(prompt.user().contains("TEST a1 changed since the prior head"), prompt.user());
+        assertFalse(prompt.user().contains("TEST d1 reviewed in round 1"), prompt.user());
+        assertTrue(prompt.system().contains("reviewed before, at commit " + PRIOR + "."), prompt.system());
+    }
+
     /** Review of PR #535: with no target head kept for the prior head, a moved-back base cannot be ruled out. */
     @Test
     void noKeptTargetHeadReadsTheWholeChange() {

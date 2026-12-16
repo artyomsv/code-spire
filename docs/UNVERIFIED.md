@@ -33,9 +33,34 @@ evidence would settle it**.
 
 ---
 
+## The change since the last review through a force push (2026-12-16)
+
+**Partly live on 2026-12-16** on artyomsv/spire-test#136 (local dev stack, review worker built from the branch, Codex
+on a seat on kind): after an amend and a force push (the compare said `diverged`), the target head stored for the prior
+head was present and GitHub still served the compare from it to the orphaned prior head; the round-2 review reported
+no new finding, so no finding was dropped and the note "compared through a force push" could not appear. **The drop of
+an off-delta finding through a force push has not been seen live.** Before that: built. After a force push the delta is the interdiff of the pull request's diff then (from the
+stored target head) and now (`ForcePushDeltaTest`, `InterdiffLinesTest`, `HarnessScopeTest`,
+`MergeWorkerForcePushTest`). Not proven:
+
+- **That GitHub and GitLab still serve a commit a force push orphaned.** The compare from the stored target head to the
+  prior head needs it; a 404 fails open. For a GitLab merge request from a fork the prior head is in the fork, so the
+  compare is expected to fail.
+- **Large pull requests.** GitHub's compare has no paged form: over 300 files or 20,000 lines it is refused and the
+  round stays unbounded. GitLab's compare is null for a pure rename or a collapsed file.
+- **That the note "could not be compared" now appears less often.** Count it with `spire-review-eval/scripts/rounds/`
+  before and after.
+- **That matching lines by text is the right size of delta.** A line whose text did not change but whose meaning did
+  is not in the delta unless a neighbour's change marks it; a moved line and an undo make the file whole.
+
+Evidence: a test pull request, one review, a force push that edits one line and rebases, then a review that drops an
+off-delta Minor with the note "compared through a force push".
+
 ## Git in a review run on Kubernetes (2026-12-16)
 
-**Built, not live-proven.** The agent's environment Secret trusts the work tree init cloned (`UnitSecretsTest`). Not
+**Live-proven 2026-12-16** on artyomsv/spire-test#135 (local kind cluster, the run worker built from the branch): the
+agent's first `git status` and `git diff` succeeded, and the body no longer mentions a failed Git command.
+**Before that: built, not live-proven.** The agent's environment Secret trusts the work tree init cloned (`UnitSecretsTest`). Not
 proven: that the agent's first `git` command in a pod succeeds, on kind or on k3s; no cluster test runs git in the
 agent. Evidence: a review run on the local kind cluster whose transcript has no "dubious ownership" line, and a posted
 body that no longer says "after an initial Git command failed".

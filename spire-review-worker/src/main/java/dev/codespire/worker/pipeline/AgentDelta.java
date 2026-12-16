@@ -43,7 +43,7 @@ final class AgentDelta {
     /** The call's input for {@code command} against the pull request {@code pr} and its diff at this head. */
     Input of(GenerateAgentReview command, PullRequest pr, Diff diff) {
         InterHeadDiff interHead = new ReviewBase(idempotency, source, ReviewBase.Target.of(command.reviewId(), pr))
-                .limit(interHead(command, diff));
+                .deltaOf(interHead(command, diff), diff, command.commit());
         ReviewDelta delta = AgentCallPrompt.forAgent(command, ReviewDelta.of(interHead, command.reviewRound(),
                 command.priorRun(), diff.files()), diff.files(), context);
         return new Input(new ReviewPromptBuilder.ReviewInput(pr, delta.patches(), context,
