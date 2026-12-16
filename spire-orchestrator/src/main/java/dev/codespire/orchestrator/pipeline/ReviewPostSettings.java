@@ -112,6 +112,11 @@ final class ReviewPostSettings {
         return oldWorkerHold ? ReviewVerdictDecision.holdForRoundLimit(finished) : finished;
     }
 
+    /** Whether {@link #decide} held this post for an older worker's result: its head is marked for the land gate. */
+    boolean olderWorkerHold() {
+        return oldWorkerHold;
+    }
+
     /** Whether a round limit is set; a hand-built test saga has none. */
     private boolean limitSet() {
         return sources.roundLimit() != null && sources.roundLimit().current() != ReviewRound.NO_LIMIT;

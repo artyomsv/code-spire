@@ -17,6 +17,9 @@ import java.util.List;
  */
 final class RoundLimitScope {
 
+    /** The length of a commit as the note shows it: the same as the orchestrator's round line. */
+    static final int SHORT_SHA = 7;
+
     private RoundLimitScope() {
     }
 
@@ -62,6 +65,6 @@ final class RoundLimitScope {
     }
 
     private static String shortSha(String sha) {
-        return sha.length() > 7 ? sha.substring(0, 7) : sha;
+        return sha.length() > SHORT_SHA ? sha.substring(0, SHORT_SHA) : sha;
     }
 }

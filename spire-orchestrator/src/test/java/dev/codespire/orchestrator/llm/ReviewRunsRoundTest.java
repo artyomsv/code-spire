@@ -83,6 +83,24 @@ class ReviewRunsRoundTest {
         assertEquals(java.util.Optional.of("TEST-other"), roundState.targetBranchOf(review));
     }
 
+    /** One release (2026-12-16): an older worker's hold marks a head; a clear and a reset both end it. */
+    @Test
+    void anOlderWorkersHoldIsMarkedAndClearedByAPostOrAReset() {
+        String review = review();
+        projection.registerHeader(review, new dev.codespire.contract.scm.RepoRef("TEST-POSTED", "TEST-REPO"), 1L,
+                "t", "a", "aid", "src", "dst", "c1", "http://x", "github", "reviewing", 0);
+        assertEquals(java.util.Optional.empty(), roundState.olderWorkerHoldHead(review));
+
+        roundState.markOlderWorkerHold(review, "TEST-head-1");
+        assertEquals(java.util.Optional.of("TEST-head-1"), roundState.olderWorkerHoldHead(review));
+        roundState.clearOlderWorkerHold(review);
+        assertEquals(java.util.Optional.empty(), roundState.olderWorkerHoldHead(review));
+
+        roundState.markOlderWorkerHold(review, "TEST-head-2");
+        roundState.resetRounds(review, null);
+        assertEquals(java.util.Optional.empty(), roundState.olderWorkerHoldHead(review));
+    }
+
     private static String review() {
         return "review::TEST-POSTED/TEST-REPO#" + Math.abs(UUID.randomUUID().getMostSignificantBits() % 1_000_000);
     }

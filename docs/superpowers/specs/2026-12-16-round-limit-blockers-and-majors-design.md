@@ -96,7 +96,9 @@ There is nothing left for a person to decide that the inline threads do not alre
   `limitHeld` stays for the one release below, since an older worker's result still carries it.
 - **Kept for one release:** `ReviewVerdictDecision.holdForRoundLimit`, applied only when a result carries
   `limitHeld > 0`. An old worker's result can still arrive after the orchestrator rolls (in flight, or re-emitted from its
-  stored claim, `ReviewWorker:219`), with Majors listed and not posted; it must not approve. The next release removes it.
+  stored claim, `ReviewWorker:219`), with Majors listed and not posted; it must not approve. Its head is marked in
+  `round_limit_head` before the post and a factory land waits on that head (`round_limit_head`, `review_round_limit`) until a later post or a reset clears it: the Comment alone would not stop a land (found by the PR's review).
+  The next release removes both.
 - **Contract javadoc:** `ReviewRound.Mode.LIMIT`, `atLimit()`, `ReviewResult` (`limitHeld`, `listed`).
 - **UI:** the `REVIEW_ROUND_LIMIT` attention kind; the `review_round_limit` reason (`workReasons.ts`) stays, so an
   item's history from before still reads; the hint in

@@ -3810,5 +3810,8 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   methods) is gone; V143 clears its columns. A Fable review of the design found that keeping the findings in
   `ReviewResult.listed` would still have printed the list, and that at the default level a posted Major does not block.
   Upgrading: V143 clears two columns; **roll the review worker before the orchestrator**. For one release the
-  orchestrator still turns an older worker's `limitHeld` above 0 into a Comment. **Not live-proven**
-  (docs/UNVERIFIED.md, "The round limit posts Blockers and Majors").
+  orchestrator still turns an older worker's `limitHeld` above 0 into a Comment and keeps a factory land waiting on
+  that head; the PR's review found that the Comment alone let the land go ahead. Live on artyomsv/spire-test#133 on the
+  local dev stack with the limit at 2: round 2 posted two new Majors on changed lines and requested changes, round 3
+  approved with the `review: approved` label and no hold (docs/UNVERIFIED.md, "The round limit posts Blockers and
+  Majors").

@@ -59,6 +59,8 @@ class ResultSagaRoundLimitTest {
 
         assertEquals(ReviewVerdict.REQUEST_CHANGES, post().verdict());
         assertFalse(decidedForTheLimit(), fx.timelineLines.toString());
+        assertTrue(fx.roundState.marks.isEmpty(), fx.roundState.marks.toString());
+        assertEquals(List.of(REVIEW_ID), fx.roundState.clears);
     }
 
     /** A repository at Blocker (the default) approves with a posted Major open, as in any earlier round. */
@@ -98,6 +100,17 @@ class ResultSagaRoundLimitTest {
         assertEquals(ReviewVerdict.APPROVE, post().assessment());
         assertEquals(Boolean.FALSE, post().verdictLabels());
         assertTrue(decidedForTheLimit(), fx.timelineLines.toString());
+    }
+
+    /** One release: the held head is marked before the post is sent, so a factory land waits for a person. */
+    @Test
+    void anOlderWorkersHeldResultMarksItsHeadBeforeThePost() {
+        atTheLimit();
+
+        fx.saga().on(generated(1));
+
+        assertEquals(List.of(REVIEW_ID + ":" + COMMIT + ":false"), fx.roundState.marks);
+        assertTrue(fx.roundState.clears.isEmpty(), fx.roundState.clears.toString());
     }
 
     /** The limit's line is written at a Blocker level too, and names what the limit posts. */

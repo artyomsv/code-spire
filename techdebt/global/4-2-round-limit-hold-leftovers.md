@@ -14,9 +14,11 @@ The round limit no longer holds anything, but three things stay for one release 
 
 - The orchestrator turns an older review worker's `limitHeld` above 0 into a Comment with `round_limit`
   (`ReviewPostSettings.oldWorkerHold`, `ReviewVerdictDecision.holdForRoundLimit`), and `PreferenceFilter` still lowers
-  `limitHeld` for a listed finding it hides.
+  `limitHeld` for a listed finding it hides. Such a held post also marks its head in `round_limit_head`
+  (`ReviewRoundState.markOlderWorkerHold`), and a factory land waits on it (`WorkReview`, `review_round_limit`).
 - `ReviewResult.limitHeld` stays on the wire; today's worker writes 0.
-- V143 cleared the columns `round_limit_head` and `round_limit_raised_at`; no code reads or writes them.
+- V143 cleared the columns `round_limit_head` and `round_limit_raised_at`; only the older worker's hold above uses
+  `round_limit_head`.
 
 ## Risks
 
@@ -25,7 +27,8 @@ before this change is gone breaks that orchestrator's `resetRounds`.
 
 ## Suggested Solutions
 
-In the release after the one that carries V143: remove the guard, `holdForRoundLimit`, `REASON_ROUND_LIMIT` and the
-`PreferenceFilter` adjustment; mark `limitHeld` unused in `ReviewResult`'s javadoc (keep the component for old stored
+In the release after the one that carries V143: remove the guard, `holdForRoundLimit`, `REASON_ROUND_LIMIT`, the
+`PreferenceFilter` adjustment, `ReviewRoundState`'s three older-worker methods, their `ResultSaga` call and the
+`WorkReview` wait; mark `limitHeld` unused in `ReviewResult`'s javadoc (keep the component for old stored
 results); add a migration that drops the two columns. The `review_round_limit` text in `spire-ui`'s `workReasons.ts`
 stays as long as work items written before 2026-12-16 are shown.
