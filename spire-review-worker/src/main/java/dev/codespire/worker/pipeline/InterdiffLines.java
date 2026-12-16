@@ -62,7 +62,8 @@ final class InterdiffLines {
 
     /**
      * Walks the two lists along their longest common subsequence. The unmatched lines between two matched ones form a
-     * gap; each gap is judged when the next match (or the end) closes it, with the line offset of the nearest match.
+     * gap; each gap is judged when the next match (or the end) closes it, with the line offsets of the matches on
+     * either side of it: a rebase may have moved lines between an earlier match and the gap.
      */
     private static Set<Integer> unmatched(List<Change> before, List<Change> after) {
         int[][] common = common(before, after);
@@ -74,7 +75,7 @@ final class InterdiffLines {
         while (ok && (i < before.size() || j < after.size())) {
             if (i < before.size() && j < after.size() && matches(common, before, after, i, j)) {
                 Integer here = offsetOf(before.get(i++), after.get(j++));
-                ok = gap.closed(offset != null ? offset : Objects.requireNonNullElse(here, 0));
+                ok = gap.closed(offsets(offset, here));
                 offset = here != null ? here : offset;
             } else if (j >= after.size() || i < before.size() && common[i + 1][j] >= common[i][j + 1]) {
                 ok = gap.dropped(before.get(i++));
@@ -82,7 +83,19 @@ final class InterdiffLines {
                 ok = gap.marked(after.get(j++));
             }
         }
-        return ok && gap.closed(Objects.requireNonNullElse(offset, 0)) ? gap.changed : DeltaLines.WHOLE_FILE;
+        return ok && gap.closed(offsets(offset, null)) ? gap.changed : DeltaLines.WHOLE_FILE;
+    }
+
+    /** The offsets of the matches before and after a gap that have one; zero when neither has. */
+    private static List<Integer> offsets(Integer before, Integer after) {
+        List<Integer> offsets = new ArrayList<>();
+        if (before != null) {
+            offsets.add(before);
+        }
+        if (after != null) {
+            offsets.add(after);
+        }
+        return offsets.isEmpty() ? List.of(0) : offsets;
     }
 
     /** True when the lines at {@code i} and {@code j} are the same and the longest match goes through both. */
@@ -153,8 +166,8 @@ final class InterdiffLines {
 
     /**
      * The unmatched lines between two matched ones. An added line then that is gone is an edit only when a line now
-     * was added at its place: at its line then moved by the nearest match's offset, give or take the number of lines
-     * gone in the gap (review of PR artyomsv/code-spire#580: a line added far away must not hide an undo). Otherwise,
+     * was added at its place: at its line then moved by the offset of the match before or after the gap, give or take
+     * the number of lines gone in the gap (review of PR artyomsv/code-spire#580: a line added far away must not hide an undo). Otherwise,
      * and for a removal then that is gone (a restored line of the target branch), it is an undo, as an ordinary push's
      * compare that changes a line outside the pull request's own diff is ({@code DeltaPatches}).
      */
@@ -182,10 +195,10 @@ final class InterdiffLines {
         }
 
         /** Ends the gap; false when a line then is gone with no line now added at its place. */
-        boolean closed(int offset) {
+        boolean closed(List<Integer> offsets) {
             int slack = gone.size();
-            boolean edit = gone.stream().allMatch(line -> added.stream()
-                    .anyMatch(mark -> Math.abs(mark - (line + offset)) <= slack));
+            boolean edit = offsets.stream().anyMatch(offset -> gone.stream().allMatch(line -> added.stream()
+                    .anyMatch(mark -> Math.abs(mark - (line + offset)) <= slack)));
             gone.clear();
             added.clear();
             return edit;

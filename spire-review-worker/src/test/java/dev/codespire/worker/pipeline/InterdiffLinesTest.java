@@ -124,6 +124,47 @@ class InterdiffLinesTest {
         assertSame(DeltaLines.WHOLE_FILE, InterdiffLines.of(then, now));
     }
 
+    /**
+     * Review of PR artyomsv/code-spire#580: a rebase that added target lines between an earlier pull request line and
+     * the amended one moves the amended line by the offset of the match after it, not the one before.
+     */
+    @Test
+    void anEditAfterARebaseThatMovedLinesTakesTheOffsetOfTheMatchAfterIt() {
+        FilePatch then = file("""
+                @@ -1,7 +1,10 @@
+                 one
+                +first
+                 two
+                +old
+                 three
+                 four
+                 five
+                 six
+                +last
+                 seven
+                """);
+        FilePatch now = file("""
+                @@ -1,12 +1,15 @@
+                 one
+                +first
+                 two
+                 t1
+                 t2
+                 t3
+                 t4
+                 t5
+                +edited
+                 three
+                 four
+                 five
+                 six
+                +last
+                 seven
+                """);
+
+        assertEquals(Set.of(9), InterdiffLines.of(then, now));
+    }
+
     @Test
     void aRemovalThatIsGoneRestoresATargetLine() {
         FilePatch then = file("""
