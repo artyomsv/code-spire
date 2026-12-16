@@ -111,6 +111,11 @@ Ownership as well as writability, because root can write a 1001-owned directory 
 writability alone passes the one image where the mismatch is real, and that mismatch is exactly
 what makes git refuse the workspace as dubiously owned.
 
+On Kubernetes the image cannot meet this: the kubelet creates an emptyDir as `root:root 0777` whatever the image
+says. The Kubernetes arm therefore puts `safe.directory` for each directory init wrote into the agent's environment
+Secret (`GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>`, `GIT_CONFIG_VALUE_<n>`; git 2.31 or later). An image that sets
+`GIT_CONFIG_COUNT` itself is left as it is and must trust the work tree on its own.
+
 ### `git` — a git binary is on `PATH`
 
 The handoff is git bundles. Without `git` the entrypoint's `checkpoint` silently produces nothing,

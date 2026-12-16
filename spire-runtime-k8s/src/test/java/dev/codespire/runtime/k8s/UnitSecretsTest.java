@@ -93,6 +93,38 @@ class UnitSecretsTest {
         assertNull(agent.getData().get("TEST_REAL_KEY"));
     }
 
+    /**
+     * An emptyDir is root's and the agent is 1001, so git refused the clone as dubious ownership: the agent trusts
+     * the work tree init wrote, and not the inputs, which init also mounts writable.
+     */
+    @Test
+    void theAgentTrustsTheWorkTreeInitClonedAndNothingElse() {
+        List<Secret> secrets = UnitSecrets.of(spec(), CONFIG, ANCHOR);
+        Secret agent = named(secrets, UnitNames.environmentSecret(RUN, "agent"));
+        assertEquals("1", value(agent, GitSafeDirectories.COUNT));
+        assertEquals("safe.directory", value(agent, GitSafeDirectories.KEY_PREFIX + 0));
+        assertEquals("/work", value(agent, GitSafeDirectories.VALUE_PREFIX + 0));
+        assertEquals(PLACEHOLDER, value(agent, "TEST_API_KEY"));
+        for (Secret secret : secrets) {
+            if (secret != agent) {
+                assertNull(secret.getData().get(GitSafeDirectories.COUNT), secret.getMetadata().getName());
+            }
+        }
+    }
+
+    /** An agent that sets its own git config keeps it: a second count would renumber its entries. */
+    @Test
+    void anAgentThatSetsItsOwnGitConfigIsLeftAlone() {
+        RunUnitSpec base = spec();
+        ContainerSpec own = new ContainerSpec(base.agent().image(), base.agent().argv(),
+                Map.of("GIT_CONFIG_COUNT", "1", "GIT_CONFIG_KEY_0", "TEST.key", "GIT_CONFIG_VALUE_0", "TEST-value"),
+                base.agent().mounts());
+        Secret agent = named(UnitSecrets.of(base.withAgent(own), CONFIG, ANCHOR),
+                UnitNames.environmentSecret(RUN, "agent"));
+        assertEquals("TEST-value", value(agent, "GIT_CONFIG_VALUE_0"));
+        assertEquals(3, agent.getData().size());
+    }
+
     @Test
     void theInputsSecretHoldsEachFileByteForByte() {
         RunUnitSpec spec = TestUnits.inputsOfTwoHundredTwentyFourKibibytes(RUN);
