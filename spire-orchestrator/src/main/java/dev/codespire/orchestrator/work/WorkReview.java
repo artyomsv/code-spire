@@ -36,7 +36,6 @@ public class WorkReview {
     @Inject dev.codespire.orchestrator.llm.ReviewRuns runs;
     /** The deployment's round limit: at it only Major and above block (round-aware re-review slice 4). */
     @Inject dev.codespire.orchestrator.settings.ReviewRoundLimit roundLimit;
-    /** An older worker's held post on the delivered head (one release, 2026-12-16): the land waits. */
     private static final org.jboss.logging.Logger LOG=org.jboss.logging.Logger.getLogger(WorkReview.class);
     /** The receipt channel of the reviewer request; the delivery is {@code reviewer-request:<attemptId>:<pr>}. */
     static final String REQUEST_CHANNEL="factory";

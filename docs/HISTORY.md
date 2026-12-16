@@ -3876,5 +3876,6 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   methods and the `review_round_limit` land wait in `WorkReview`. V145 drops `round_limit_head` and
   `round_limit_raised_at`. `ReviewResult.limitHeld` stays on the wire, unused, so old stored results still read.
   This also ends the review's three Minors on the guard (a four-parameter `record` with a boolean, a broad catch);
-  V144's out-of-date header stays as applied. Upgrading from before v0.2.18: roll the review worker first and stop
-  every older orchestrator before the new one migrates.
+  V144's out-of-date header stays as applied. Upgrading: stop every orchestrator up to v0.2.18 before the new one
+  migrates (no rolling update: each of them reads `round_limit_head`, v0.2.18 included, as the review found); from
+  before v0.2.18, roll the review worker first.
