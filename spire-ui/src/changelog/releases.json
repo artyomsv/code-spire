@@ -1,1 +1,24 @@
-{"releases": []}
+{
+  "releases": [
+    {
+      "version": "0.2.18",
+      "date": "2026-12-16",
+      "entries": [
+        {
+          "type": "added",
+          "headline": "A \"What's new\" dialog after an upgrade, and a changelog page in the top bar",
+          "refs": [
+            "artyomsv/code-spire#570"
+          ]
+        },
+        {
+          "type": "changed",
+          "headline": "At the round limit the reviewer posts new Blockers and Majors and holds nothing",
+          "refs": [
+            "artyomsv/code-spire#569"
+          ]
+        }
+      ]
+    }
+  ]
+}
