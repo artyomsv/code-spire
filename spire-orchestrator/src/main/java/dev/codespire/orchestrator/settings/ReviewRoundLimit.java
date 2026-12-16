@@ -9,8 +9,8 @@ import java.math.BigDecimal;
 import java.util.Optional;
 
 /**
- * The round limit (Settings → General, round-aware re-review slice 4): from this round the bot opens no new finding but
- * a Blocker and asks a person to decide. One value for the deployment, 0 (never) or 2 to 20; no row means
+ * The round limit (Settings → General, round-aware re-review slice 4): from this round the bot opens only a new Blocker,
+ * or a new Major on a changed line, and counts the rest. One value for the deployment, 0 (never) or 2 to 20; no row means
  * {@link ReviewRound#DEFAULT_LIMIT}.
  *
  * <p>Read fresh for every round, so a change applies to the next review without a restart. A failed read and an

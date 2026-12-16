@@ -6,43 +6,41 @@ import dev.codespire.contract.review.ReviewRound;
 import dev.codespire.contract.review.Severity;
 
 import java.util.List;
-import java.util.stream.Stream;
 
 /**
- * The round limit (round-aware re-review slice 4, spec §2 and §6): from it no new finding is posted but a Blocker, which
- * a round rule never hides. Every other new finding is listed in the body and counted; the Major-and-above ones on a
- * line changed since the last reviewed head (or anywhere, when that change is unknown) are counted in
- * {@link ReviewResult#limitHeld()}, which makes the orchestrator post a Comment and ask a person to decide. Prior
- * findings are verified as in every round: this bounds only what is new.
- *
- * <p>Invariant (artyomsv/code-spire#529): when {@code listed} is not empty, its first {@code limitHeld} entries are the
- * held findings, in review order, and the rest follow in review order. The orchestrator's learned-preference filter
- * relies on it to lower {@code limitHeld} by the held findings it hides.
+ * The round limit (round-aware re-review; docs/superpowers/specs/2026-12-16-round-limit-blockers-and-majors-design.md):
+ * from it a new Blocker is posted anywhere, a new Major only on a line changed since the last reviewed head (or anywhere,
+ * when that change is unknown), and nothing else. The findings not posted are counted in the summary and never listed:
+ * on stukans/monorepo#2034 the list was read as work owed, and every push to clear it started another round. Nothing is
+ * held for a person: what blocks is posted, and blocks at the repository's level as in any round from the threshold.
+ * Prior findings are verified as in every round: this bounds only what is new.
  */
 final class RoundLimitScope {
+
+    /** The length of a commit as the note shows it: the same as the orchestrator's round line. */
+    static final int SHORT_SHA = 7;
 
     private RoundLimitScope() {
     }
 
-    /** The result with every new finding but a Blocker listed instead of posted, and the held-back count. */
-    static ReviewResult hold(ReviewResult result, InterHeadDiff diff, ReviewRound round) {
+    /** The result with only the new findings the limit posts, and the others counted in its summary. */
+    static ReviewResult bound(ReviewResult result, InterHeadDiff diff, ReviewRound round) {
         if (result.findings().isEmpty()) { // a degraded result has none either
             return result;
         }
-        List<Finding> kept = result.findings().stream().filter(f -> f.severity() == Severity.BLOCKER).toList();
-        if (kept.size() == result.findings().size()) {
+        List<Finding> kept = result.findings().stream().filter(f -> posted(f, diff)).toList();
+        int dropped = result.findings().size() - kept.size();
+        if (dropped == 0) {
             return result;
         }
-        List<Finding> held = result.findings().stream().filter(f -> heldBack(f, diff)).toList();
-        Stream<Finding> rest = result.findings().stream()
-                .filter(f -> f.severity() != Severity.BLOCKER && !heldBack(f, diff));
-        List<Finding> listed = Stream.concat(held.stream(), rest).toList();
-        return withNote(result.withFindings(kept), listed, round).withLimitHeld(held.size());
+        return result.withFindings(kept).withSummary(withNote(result.summary(), dropped, diff, round))
+                .withListed(List.of());
     }
 
-    /** A Major on the delta: it holds the review for a person. */
-    private static boolean heldBack(Finding finding, InterHeadDiff diff) {
-        return finding.severity() == Severity.MAJOR && onTheDelta(finding, diff);
+    /** A Blocker anywhere; a Major on the delta. */
+    private static boolean posted(Finding finding, InterHeadDiff diff) {
+        return finding.severity() == Severity.BLOCKER
+                || finding.severity() == Severity.MAJOR && onTheDelta(finding, diff);
     }
 
     /** Whether a finding is on a line changed since the last reviewed head; an unknown change counts every line. */
@@ -55,18 +53,18 @@ final class RoundLimitScope {
         };
     }
 
-    /**
-     * The result, its summary counting the findings not posted. They travel as {@link ReviewResult#listed()}, held
-     * ones first, and are drawn with their lead at post time (artyomsv/code-spire#529); above the body budget nothing
-     * is listed and the note is the count alone, as the scope note does.
-     */
-    private static ReviewResult withNote(ReviewResult result, List<Finding> listed, ReviewRound round) {
-        int count = listed.size();
-        String summary = (result.summary() == null ? "" : result.summary()) + "\n\n> **Note:** " + count
-                + (count == 1 ? " new finding was" : " new findings were") + " not posted: this pull request reached "
-                + "the round limit (round " + round.number() + "). Only a Blocker is opened from this round; a person "
-                + "decides whether " + (count == 1 ? "it matters." : "they matter.");
-        List<Finding> shown = DroppedFindingsNote.fits(summary, listed) ? listed : List.of();
-        return result.withSummary(summary).withListed(shown);
+    /** The summary with the count of the findings not posted: a count only, so nothing reads as work owed. */
+    private static String withNote(String summary, int dropped, InterHeadDiff diff, ReviewRound round) {
+        String changedSince = diff instanceof InterHeadDiff.Changed changed
+                ? " since `" + shortSha(changed.priorHead()) + "`"
+                : diff instanceof InterHeadDiff.SameHead same ? " since `" + shortSha(same.priorHead()) + "`" : "";
+        return (summary == null ? "" : summary) + "\n\n> **Note:** " + dropped
+                + (dropped == 1 ? " new finding was" : " new findings were") + " not posted: from the round limit (round "
+                + round.number() + ") only a new Blocker, or a new Major on a line changed" + changedSince
+                + ", is posted. " + (dropped == 1 ? "It does" : "They do") + " not block.";
+    }
+
+    private static String shortSha(String sha) {
+        return sha.length() > SHORT_SHA ? sha.substring(0, SHORT_SHA) : sha;
     }
 }

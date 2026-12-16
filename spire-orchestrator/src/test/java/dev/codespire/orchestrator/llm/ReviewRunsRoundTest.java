@@ -83,27 +83,22 @@ class ReviewRunsRoundTest {
         assertEquals(java.util.Optional.of("TEST-other"), roundState.targetBranchOf(review));
     }
 
-    /** Slice 4: the round limit's hold is set once and cleared by a reset. */
+    /** One release (2026-12-16): an older worker's hold marks a head; a clear and a reset both end it. */
     @Test
-    void aResetClearsTheRoundLimitHold() {
+    void anOlderWorkersHoldIsMarkedAndClearedByAPostOrAReset() {
         String review = review();
         projection.registerHeader(review, new dev.codespire.contract.scm.RepoRef("TEST-POSTED", "TEST-REPO"), 1L,
                 "t", "a", "aid", "src", "dst", "c1", "http://x", "github", "reviewing", 0);
-        org.junit.jupiter.api.Assertions.assertFalse(roundState.roundLimitRaised(review));
+        assertEquals(java.util.Optional.empty(), roundState.olderWorkerHoldHead(review));
 
-        roundState.markRoundLimit(review, "TEST-head-1");
-        org.junit.jupiter.api.Assertions.assertTrue(roundState.roundLimitRaised(review));
-        assertEquals(java.util.Optional.of("TEST-head-1"), roundState.roundLimitHead(review));
+        roundState.markOlderWorkerHold(review, "TEST-head-1");
+        assertEquals(java.util.Optional.of("TEST-head-1"), roundState.olderWorkerHoldHead(review));
+        roundState.clearOlderWorkerHold(review);
+        assertEquals(java.util.Optional.empty(), roundState.olderWorkerHoldHead(review));
 
+        roundState.markOlderWorkerHold(review, "TEST-head-2");
         roundState.resetRounds(review, null);
-        org.junit.jupiter.api.Assertions.assertFalse(roundState.roundLimitRaised(review));
-        assertEquals(java.util.Optional.empty(), roundState.roundLimitHead(review));
-
-        // A round below the limit releases a hold the same way (review of PR artyomsv/code-spire#539).
-        roundState.markRoundLimit(review, "TEST-head-2");
-        roundState.clearRoundLimit(review);
-        org.junit.jupiter.api.Assertions.assertFalse(roundState.roundLimitRaised(review));
-        assertEquals(java.util.Optional.empty(), roundState.roundLimitHead(review));
+        assertEquals(java.util.Optional.empty(), roundState.olderWorkerHoldHead(review));
     }
 
     private static String review() {

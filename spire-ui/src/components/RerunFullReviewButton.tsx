@@ -16,7 +16,7 @@ export const RERUN_FULL_TOOLTIP = 'Review the whole pull request again as round 
 
 /**
  * Re-run as full review (round-aware re-review slice 4): the round count starts again, so the run reviews the whole
- * pull request with a model call, and the round limit's hold is lifted. Admin only and offered where Re-run is; the
+ * pull request with a model call, and the round limit starts again. Admin only and offered where Re-run is; the
  * caller decides both. It confirms first, as Re-run does, because it spends a model call.
  */
 export default function RerunFullReviewButton({ review, onChanged }: Props) {

@@ -36,7 +36,7 @@ public class WorkReview {
     @Inject dev.codespire.orchestrator.llm.ReviewRuns runs;
     /** The deployment's round limit: at it only Major and above block (round-aware re-review slice 4). */
     @Inject dev.codespire.orchestrator.settings.ReviewRoundLimit roundLimit;
-    /** Whether the round limit held the delivered head: then a person decides, not the land (slice 4). */
+    /** An older worker's held post on the delivered head (one release, 2026-12-16): the land waits. */
     @Inject dev.codespire.orchestrator.readmodel.ReviewRoundState roundState;
     private static final org.jboss.logging.Logger LOG=org.jboss.logging.Logger.getLogger(WorkReview.class);
     /** The receipt channel of the reviewer request; the delivery is {@code reviewer-request:<attemptId>:<pr>}. */
@@ -77,8 +77,8 @@ public class WorkReview {
             else waiting(item,"review_blockers_open");
             return;
         }
-        // The round limit held this head (round-aware re-review slice 4): the bot asked a person to decide.
-        if(roundState.roundLimitHead(detail.id()).map(detail.sha()::equals).orElse(false)){waiting(item,"review_round_limit");return;}
+        // One release: an older worker's result listed Majors it did not post, so a person decides, not the land.
+        if(roundState.olderWorkerHoldHead(detail.id()).map(detail.sha()::equals).orElse(false)){waiting(item,"review_round_limit");return;}
         // Review spend already belongs to the existing reviewer ledger. Merely observing it is not another call.
         transitions.complete(id,new WorkItemTransitions.PhaseResult(item.progress().attemptId(),true,0,0,0,true,execution.reviewed(observed.review())));
     }

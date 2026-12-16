@@ -30,7 +30,7 @@ export function roundLimitPayload(text: string): ReviewRoundLimit {
 }
 
 const HINT =
-  'From this round the bot opens no new findings (a Blocker excepted) and asks a person to decide. ' +
+  'From this round the bot opens only new Blockers, and new Majors on changed lines; other findings are counted. ' +
   '0 means never. Default 8.';
 
 /** Shown while the stored row is not a valid limit; reviews meanwhile use 8. */

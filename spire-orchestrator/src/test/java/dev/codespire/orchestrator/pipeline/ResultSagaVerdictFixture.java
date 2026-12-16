@@ -71,7 +71,7 @@ class ResultSagaVerdictFixture {
     PriorRun prior = new PriorRun(COMMIT, "sum-prior-1", List.of());
     /** The deployment's round limit (slice 4); none by default, so the round is read only as before. */
     final FixedRoundLimit roundLimit = new FixedRoundLimit();
-    /** The round limit's hold (slice 4): raised in a field, marks recorded against the commands sent. */
+    /** An older worker's hold (one release): marks recorded against the commands sent, and clears. */
     final RecordingRoundState roundState = new RecordingRoundState(emitted);
     /** Each command the aggregate was asked to decide. */
     final List<RecordCommand> handledCommands = new ArrayList<>();

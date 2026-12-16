@@ -33,6 +33,30 @@ evidence would settle it**.
 
 ---
 
+## The round limit posts Blockers and Majors (2026-12-16)
+
+**Live on 2026-12-16** on the local dev stack (orchestrator, review worker and dashboard built from the branch; Codex
+`gpt-6-astra` on a seat; the run worker on kind) for artyomsv/spire-test#133 with `review.round-limit` at 2 and "Block
+approval at: Minor": the migration (then numbered V143, now V144) ran; round 2 wrote the limit line, posted two new Majors on changed lines in one thread, closed
+round 1's Major and requested changes with `review: changes-requested`; round 3 approved with `review: approved`, no
+Comment and no hold. The rest is proven by unit, saga and test-database tests only: the scope on every diff case
+(`RoundLimitScopeTest`, `HarnessScopeTest`), the verdict at Major and Blocker level, the older worker's `limitHeld`
+and its marked head (`ResultSagaRoundLimitTest`, `ReviewRunsRoundTest`), and the land waiting on that head
+(`WorkReviewIT`). Not proven:
+
+- **The count note live.** The model reported no Minor at the limit in rounds 2 and 3, so nothing was counted.
+- **A Major off the changed lines at the limit,** and a Blocker at the limit.
+- **Round 3 said "Reviewed the full pull request after the initial Git command failed"**: the git failure seen on
+  stukans/monorepo#2034 round 5, not part of this change.
+- **That the loop is shorter.** The estimate for stukans/monorepo#2034 (rounds 8 to 15: 13 Minors and the 33-line list
+  gone) is from the posted bodies; how many of its 20 Majors were on the delta is not known, so the round it would have
+  been approved in is not known. The `spire-review-eval/scripts/rounds/` replay has not been run on it.
+- **The one-release `limitHeld` guard** against a real older worker's result, and the land wait it marks.
+- **That an author's agent stops** when the body counts and lists nothing. A repository at Blocker approves with a
+  posted Major open; whether an agent still pushes a fix for it is not measured.
+- **Severity drift:** the model is not told about the limit, so it has no reason to raise a Minor to Major; that it
+  does not is not measured.
+
 ## Claude Code thinking levels (2026-12-14)
 
 **Proven live on 2026-12-14** on the dev stack on Docker, the orchestrator, the dashboard and the run worker built from

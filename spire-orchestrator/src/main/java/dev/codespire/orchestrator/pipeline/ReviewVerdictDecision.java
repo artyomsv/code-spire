@@ -22,7 +22,7 @@ public final class ReviewVerdictDecision {
     public static final String REASON_CHECKS_UNCONFIRMED = "checks_unconfirmed";
     public static final String REASON_PARTIAL = "partial_review";
     public static final String REASON_AGENT_FAILED = "agent_failed";
-    /** Round-aware re-review slice 4: the round limit held back a new finding, so a person decides. */
+    /** A result from a review worker before the round limit posted Majors listed one: it does not approve. */
     public static final String REASON_ROUND_LIMIT = "round_limit";
 
     public record Decision(ReviewVerdict assessment, ReviewVerdict verdict, boolean mayApprove, String reason) {
@@ -148,9 +148,10 @@ public final class ReviewVerdictDecision {
     }
 
     /**
-     * The round limit (round-aware re-review slice 4, spec §6): an approving assessment is posted as a Comment with
-     * {@link #REASON_ROUND_LIMIT}, so the bot stops and a person decides; a blocking one still requests changes. The
-     * assessment is kept, as for the other holds.
+     * A result from a review worker from before the round limit posted Majors (it counts listed Majors in
+     * {@code limitHeld}): an approving assessment is posted as a Comment with {@link #REASON_ROUND_LIMIT}; a blocking
+     * one still requests changes. The assessment is kept, as for the other holds. For one release, during the upgrade
+     * (docs/superpowers/specs/2026-12-16-round-limit-blockers-and-majors-design.md §4); then removed.
      */
     public static Decision holdForRoundLimit(Decision decision) {
         if (decision.assessment() != ReviewVerdict.APPROVE) {

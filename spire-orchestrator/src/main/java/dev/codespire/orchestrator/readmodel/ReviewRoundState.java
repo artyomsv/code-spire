@@ -12,7 +12,7 @@ import java.sql.SQLException;
 import java.util.Optional;
 
 /**
- * Where a review's round count starts and whether the round limit holds it (round-aware re-review slice 4, V138). Its
+ * Where a review's round count starts and which target branch it belongs to (round-aware re-review slice 4, V138). Its
  * own bean rather than more methods on {@link ReviewProjection}: the sagas' hand-written fakes subclass the projection,
  * and a method they do not override opens a real database from a unit test (CLAUDE.md).
  */
@@ -25,14 +25,14 @@ public class ReviewRoundState {
     /**
      * Starts the round count again (Re-run as full review, a retarget): the next posted review is round 1. The count is
      * taken now, in the same statement, so a review posted between a read and the write is never lost or counted twice.
-     * The target branch is recorded, and the round limit's hold and attention row are cleared.
+     * The target branch is recorded, and an older worker's hold on a head is cleared.
      */
     public void resetRounds(String reviewId, String targetBranch) {
         update("""
                 UPDATE review_status SET round_base = (SELECT count(*) FROM event_log
                                                         WHERE stream_id = ? AND event_type = ?),
                        round_target_branch = COALESCE(?, round_target_branch),
-                       round_limit_head = NULL, round_limit_raised_at = NULL
+                       round_limit_head = NULL
                  WHERE review_id = ?
                 """, reviewId, ReviewRuns.COMPLETED_EVENT, targetBranch, reviewId);
     }
@@ -49,36 +49,22 @@ public class ReviewRoundState {
     }
 
     /**
-     * The round limit held this head: the land gate waits on it, and the attention row is raised the first time since
-     * the last reset.
+     * For one release (docs/superpowers/specs/2026-12-16-round-limit-blockers-and-majors-design.md §4): a result from a
+     * review worker from before 2026-12-16 listed Majors it did not post, and its post was held as a Comment. The land
+     * gate waits on this head, as it did for the round limit's hold, so a factory item never lands over Majors nobody saw.
      */
-    public void markRoundLimit(String reviewId, String head) {
-        update("""
-                UPDATE review_status SET round_limit_head = ?,
-                       round_limit_raised_at = COALESCE(round_limit_raised_at, now())
-                 WHERE review_id = ?
-                """, head, reviewId);
+    public void markOlderWorkerHold(String reviewId, String head) {
+        update("UPDATE review_status SET round_limit_head = ? WHERE review_id = ?", head, reviewId);
     }
 
-    /**
-     * Releases the round limit's hold: a round below the limit (the setting raised or turned off) posted its own verdict,
-     * so the land gate and the attention row no longer wait for a person. A row with no hold is left untouched.
-     */
-    public void clearRoundLimit(String reviewId) {
-        update("""
-                UPDATE review_status SET round_limit_head = NULL, round_limit_raised_at = NULL
-                 WHERE review_id = ? AND (round_limit_head IS NOT NULL OR round_limit_raised_at IS NOT NULL)
-                """, reviewId);
+    /** Clears an older worker's hold: a later post was decided without one. A row with none is left untouched. */
+    public void clearOlderWorkerHold(String reviewId) {
+        update("UPDATE review_status SET round_limit_head = NULL WHERE review_id = ? AND round_limit_head IS NOT NULL",
+                reviewId);
     }
 
-    /** Whether the round limit has held this pull request since the last reset: every later round is held too. */
-    public boolean roundLimitRaised(String reviewId) {
-        return readString("SELECT round_limit_raised_at::text FROM review_status WHERE review_id = ?", reviewId)
-                .isPresent();
-    }
-
-    /** The head the last round limit hold was posted on, if any since the last reset. */
-    public Optional<String> roundLimitHead(String reviewId) {
+    /** The head an older worker's held post was made on, if any since it was last cleared. */
+    public Optional<String> olderWorkerHoldHead(String reviewId) {
         return readString("SELECT round_limit_head FROM review_status WHERE review_id = ?", reviewId);
     }
 

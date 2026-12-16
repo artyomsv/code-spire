@@ -255,3 +255,23 @@ test('the table over pull requests', () => {
   assert.equal(t.reachedNineLimitHeld, 0);
   assert.equal(t.roundsFromN, 0 + 3 + 7);
 });
+
+// RoundLimitScope.withNote and ReviewPostSettings.limitLine from 2026-12-16: the limit counts what it does not post.
+const LIMIT_COUNT = HEAD
+  + '**Verdict:** changes requested\n\n'
+  + '**Round 9, round limit.** From this round only a new Blocker, or a new Major on a changed line, is posted. '
+  + 'Reviewed the changes since `d6e12d3`.\n\n'
+  + 'Summary.\n\n'
+  + '> **Note:** 4 new findings were not posted: from the round limit (round 9) only a new Blocker, or a new Major on a '
+  + 'line changed since `d6e12d3`, is posted. They do not block.\n';
+
+test('the round limit note from 2026-12-16 is counted at the limit and lists nothing', () => {
+  const f = reviewFacts(LIMIT_COUNT);
+  assert.equal(f.round, 9);
+  assert.equal(f.atLimit, true);
+  assert.equal(f.notPostedAtLimit, 4);
+  assert.equal(f.notPostedOffDelta, null);
+  const { items, notes } = listedItems(LIMIT_COUNT);
+  assert.deepEqual(items, []);
+  assert.deepEqual(notes.atLimit, { said: 4, listed: 0, unlisted: 4 });
+});

@@ -18,8 +18,10 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The round limit and the full round after a reset (round-aware re-review slice 4), through {@link NewFindingScope#bound},
- * which every review path calls: the API path, the harness finish and the agent merge.
+ * The round limit and the full round after a reset, through {@link NewFindingScope#bound}, which every review path
+ * calls: the API path, the harness finish and the agent merge. From the limit a new Blocker is posted anywhere, a new
+ * Major on a changed line, and the rest is counted and never listed
+ * (docs/superpowers/specs/2026-12-16-round-limit-blockers-and-majors-design.md §1, §2).
  */
 class RoundLimitScopeTest {
 
@@ -49,116 +51,101 @@ class RoundLimitScopeTest {
     }
 
     @Test
-    void atTheLimitOnlyABlockerIsPosted() {
-        ReviewResult held = NewFindingScope.bound(result(finding(50, Severity.BLOCKER), finding(10, Severity.MAJOR),
-                finding(10, Severity.MINOR)), CHANGED, AT_LIMIT);
+    void atTheLimitABlockerAnywhereAndAMajorOnTheDeltaArePosted() {
+        ReviewResult bounded = NewFindingScope.bound(result(finding(50, Severity.BLOCKER), finding(10, Severity.MAJOR),
+                finding(10, Severity.MINOR), finding(50, Severity.MAJOR)), CHANGED, AT_LIMIT);
 
-        assertEquals(List.of(Severity.BLOCKER), severities(held));
-        assertEquals(1, held.limitHeld());
-        assertTrue(held.summary().contains("2 new findings were not posted: this pull request reached the round limit "
-                + "(round 8)"), held.summary());
-        assertTrue(held.summary().endsWith("whether they matter."), held.summary());
-        assertFalse(held.summary().contains("listed here"), held.summary());
-        assertEquals(List.of(finding(10, Severity.MAJOR), finding(10, Severity.MINOR)), held.listed());
-        assertFalse(held.summary().contains("> - "), held.summary());
-        assertTrue(DroppedFindingsNote.summaryAndList(held).contains("`a.java:10` (Major)"));
+        assertEquals(List.of(finding(50, Severity.BLOCKER), finding(10, Severity.MAJOR)), bounded.findings());
+        assertEquals(0, bounded.limitHeld());
     }
 
-    /**
-     * The held findings come first in {@code listed}, then the rest in review order: the orchestrator's preference
-     * filter lowers {@code limitHeld} by the hidden ones among the first {@code limitHeld} (artyomsv/code-spire#529).
-     */
+    /** The count is the note; nothing is listed, so the posted body has no list to read as work owed. */
     @Test
-    void theHeldFindingsAreListedFirst() {
-        ReviewResult held = NewFindingScope.bound(result(finding(10, Severity.MINOR), finding(50, Severity.MAJOR),
-                finding(10, Severity.MAJOR)), CHANGED, AT_LIMIT);
+    void theFindingsNotPostedAreCountedAndNeverListed() {
+        ReviewResult bounded = NewFindingScope.bound(result(finding(10, Severity.MINOR), finding(50, Severity.MAJOR)),
+                CHANGED, AT_LIMIT);
 
-        assertEquals(1, held.limitHeld());
-        assertEquals(List.of(finding(10, Severity.MAJOR), finding(10, Severity.MINOR), finding(50, Severity.MAJOR)),
-                held.listed());
-    }
-
-    /** Over the body budget the note is the count alone, says nothing is listed, and lists nothing. */
-    @Test
-    void aLongSummaryAtTheLimitGetsTheCountAlone() {
-        ReviewResult longSummary = new ReviewResult(List.of(finding(10, Severity.MINOR)),
-                "TEST " + "s".repeat(NewFindingScope.BODY_BUDGET), ModelUsage.of("m", 1, 1));
-
-        ReviewResult held = NewFindingScope.bound(longSummary, CHANGED, AT_LIMIT);
-
-        assertTrue(held.summary().endsWith("whether it matters."), held.summary());
-        assertEquals(List.of(), held.listed());
+        assertTrue(bounded.findings().isEmpty());
+        assertEquals(List.of(), bounded.listed());
+        assertTrue(bounded.summary().endsWith("\n\n> **Note:** 2 new findings were not posted: from the round limit "
+                + "(round 8) only a new Blocker, or a new Major on a line changed since `1111111`, is posted. They do "
+                + "not block."), bounded.summary());
+        assertFalse(DroppedFindingsNote.summaryAndList(bounded).contains("listed here"),
+                DroppedFindingsNote.summaryAndList(bounded));
     }
 
     @Test
-    void aMajorOffTheDeltaAtTheLimitIsListedButNotHeldBack() {
-        ReviewResult held = NewFindingScope.bound(result(finding(50, Severity.MAJOR)), CHANGED, AT_LIMIT);
+    void oneFindingNotPostedIsCountedInTheSingular() {
+        ReviewResult bounded = NewFindingScope.bound(result(finding(10, Severity.MINOR)), CHANGED, AT_LIMIT);
 
-        assertTrue(held.findings().isEmpty());
-        assertEquals(0, held.limitHeld());
-        assertTrue(DroppedFindingsNote.summaryAndList(held).contains("`a.java:50` (Major)"));
+        assertTrue(bounded.summary().contains("1 new finding was not posted"), bounded.summary());
+        assertTrue(bounded.summary().endsWith("It does not block."), bounded.summary());
     }
 
     @Test
-    void aMinorOnTheDeltaAtTheLimitIsListedAndDoesNotHold() {
-        ReviewResult held = NewFindingScope.bound(result(finding(10, Severity.MINOR)), CHANGED, AT_LIMIT);
+    void aMinorOnTheDeltaAtTheLimitIsNotPosted() {
+        ReviewResult bounded = NewFindingScope.bound(result(finding(10, Severity.MINOR)), CHANGED, AT_LIMIT);
 
-        assertTrue(held.findings().isEmpty());
-        assertEquals(0, held.limitHeld());
+        assertTrue(bounded.findings().isEmpty());
     }
 
     @Test
-    void anUnknownDeltaAtTheLimitCountsEveryMajor() {
-        ReviewResult held = NewFindingScope.bound(result(finding(50, Severity.MAJOR)),
+    void aMajorOffTheDeltaAtTheLimitIsNotPosted() {
+        ReviewResult bounded = NewFindingScope.bound(result(finding(50, Severity.MAJOR)), CHANGED, AT_LIMIT);
+
+        assertTrue(bounded.findings().isEmpty());
+    }
+
+    /** A force-push: the earlier head cannot be compared, so every line counts as changed. */
+    @Test
+    void anUnknownDeltaAtTheLimitPostsEveryMajor() {
+        ReviewResult bounded = NewFindingScope.bound(result(finding(50, Severity.MAJOR), finding(50, Severity.MINOR)),
                 new InterHeadDiff.Unreachable(PRIOR), AT_LIMIT);
 
-        assertTrue(held.findings().isEmpty());
-        assertEquals(1, held.limitHeld());
+        assertEquals(List.of(Severity.MAJOR), severities(bounded));
+        assertFalse(bounded.summary().contains(" since `"), bounded.summary());
     }
 
     @Test
-    void atTheLimitWithNoPriorHeadOnlyABlockerIsPosted() {
-        ReviewResult held = NewFindingScope.bound(result(finding(50, Severity.MAJOR)), new InterHeadDiff.NotBounded(),
+    void atTheLimitWithNoPriorHeadEveryMajorIsPosted() {
+        ReviewResult bounded = NewFindingScope.bound(result(finding(50, Severity.MAJOR)), new InterHeadDiff.NotBounded(),
                 AT_LIMIT);
 
-        assertTrue(held.findings().isEmpty());
-        assertEquals(1, held.limitHeld());
+        assertEquals(List.of(Severity.MAJOR), severities(bounded));
     }
 
+    /** A same-head Re-run: no line changed, so only a Blocker is posted. */
     @Test
-    void aSameHeadAtTheLimitHoldsNothingBack() {
-        ReviewResult held = NewFindingScope.bound(result(finding(50, Severity.MAJOR)), new InterHeadDiff.SameHead(PRIOR),
-                AT_LIMIT);
+    void aSameHeadAtTheLimitPostsOnlyABlocker() {
+        ReviewResult bounded = NewFindingScope.bound(result(finding(50, Severity.MAJOR), finding(50, Severity.BLOCKER)),
+                new InterHeadDiff.SameHead(PRIOR), AT_LIMIT);
 
-        assertTrue(held.findings().isEmpty());
-        assertEquals(0, held.limitHeld());
+        assertEquals(List.of(Severity.BLOCKER), severities(bounded));
     }
 
     /** A Never repository reaches the limit too, and its note names the round, never "round 0". */
     @Test
     void theLimitNoteOnANeverRepositoryNamesNoRoundZero() {
-        ReviewResult held = NewFindingScope.bound(result(finding(10, Severity.MAJOR)), CHANGED,
+        ReviewResult bounded = NewFindingScope.bound(result(finding(10, Severity.MINOR)), CHANGED,
                 new ReviewRound(8, ReviewRound.NEVER, 8));
 
-        assertEquals(1, held.limitHeld());
-        assertFalse(held.summary().contains("round 0"), held.summary());
-        assertFalse(held.summary().contains("From round 0"), held.summary());
+        assertTrue(bounded.summary().contains("(round 8)"), bounded.summary());
+        assertFalse(bounded.summary().contains("round 0"), bounded.summary());
     }
 
     @Test
-    void aBlockerOnlyResultAtTheLimitIsUnchanged() {
-        ReviewResult blocker = result(finding(50, Severity.BLOCKER));
+    void aResultWithNothingToDropAtTheLimitIsUnchanged() {
+        ReviewResult posted = result(finding(50, Severity.BLOCKER), finding(10, Severity.MAJOR));
 
-        assertSame(blocker, NewFindingScope.bound(blocker, CHANGED, AT_LIMIT));
+        assertSame(posted, NewFindingScope.bound(posted, CHANGED, AT_LIMIT));
     }
 
-    /** The control: one round before the limit, a Major on the delta is posted. */
+    /** The control: one round before the limit, a Minor on the delta is posted. */
     @Test
-    void theRoundBeforeTheLimitPostsAMajorOnTheDelta() {
-        ReviewResult bounded = NewFindingScope.bound(result(finding(10, Severity.MAJOR)), CHANGED,
+    void theRoundBeforeTheLimitPostsAMinorOnTheDelta() {
+        ReviewResult bounded = NewFindingScope.bound(result(finding(10, Severity.MINOR)), CHANGED,
                 new ReviewRound(7, 3, 8));
 
-        assertEquals(List.of(Severity.MAJOR), severities(bounded));
-        assertEquals(0, bounded.limitHeld());
+        assertEquals(List.of(Severity.MINOR), severities(bounded));
     }
 }

@@ -382,9 +382,10 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   BLOCKER, once per thread), out of the open set at once; a new finding that matches a declined one is dropped and
   named in the body, which lists the declined findings (the newest 50 counted, 10 named); a same-head Re-run with nothing open makes no model call (API
   path). Slice 4 (live-proven on spire-test #119 on GitHub, API path): from the round limit (app setting `review.round-limit`, default 8, 0 or 2
-  to 20) no new finding but a Blocker is posted; a round that held back a Major or above posts a Comment (`round_limit`),
-  raises `REVIEW_ROUND_LIMIT` and holds a factory land, and every later round holds too until Re-run as full review or
-  a retarget starts the round count again (V138 `review_status.round_base`). Slice 5's measurement tools are in
+  to 20) Re-run as full review or a retarget starts the round count again (V138 `review_status.round_base`). Since
+  2026-12-16 (V144; live-proven on artyomsv/spire-test#133 on the local dev stack with the limit at 2) the limit posts a new Blocker anywhere and a new Major on a changed line,
+  counts the rest without listing it, and holds nothing: posted findings block at the repository's level
+  (docs/superpowers/specs/2026-12-16-round-limit-blockers-and-majors-design.md). Slice 5's measurement tools are in
   `spire-review-eval/scripts/rounds/` (collect, measure, audit; data git-ignored); the acceptance records wait until
   each slice has two weeks or 20 second-round pull requests live. Design
   docs/superpowers/specs/2026-12-10-round-aware-rereview-design.md; docs/UNVERIFIED.md, the round-aware entries.

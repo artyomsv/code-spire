@@ -6,7 +6,6 @@ import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.review.ReviewRound;
 import dev.codespire.contract.review.ReviewVerdict;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
-import dev.codespire.orchestrator.readmodel.ReviewRoundState;
 import dev.codespire.orchestrator.repository.BlockApprovalAt;
 import dev.codespire.orchestrator.repository.RepositoryAccounts;
 import dev.codespire.orchestrator.repository.RepositoryRegistry;
@@ -48,14 +47,7 @@ final class ReviewPostSettings {
 
     /** The saga's collaborators this reads. */
     record Sources(ReviewProjection projection, RepositoryRegistry repositories, RepositoryAccounts repositoryAccounts,
-                   ChecksWaitStore checksWaits, ReviewRuns runs, RoundLimitSources roundLimit) {
-    }
-
-    /**
-     * The round limit setting and the review's round state (slice 4); either may be null in a hand-built test saga,
-     * which then reviews with no limit.
-     */
-    record RoundLimitSources(ReviewRoundLimit setting, ReviewRoundState state) {
+                   ChecksWaitStore checksWaits, ReviewRuns runs, ReviewRoundLimit roundLimit) {
     }
 
     /** The length of a commit as the round line shows it. */
@@ -65,12 +57,16 @@ final class ReviewPostSettings {
     private CiHold hold;
     /** The round line {@link #posted} writes, set by {@link #decide}: a delta read or a raised level; else null. */
     private String roundLine;
-    /** The round limit's hold on this post (slice 4). */
-    private final RoundLimitHold limitHold;
+    /**
+     * Whether this post's result came from a review worker from before the round limit posted Majors (its
+     * {@code limitHeld} counts Majors it listed and did not post): such a result never approves. Kept for one release,
+     * for a result in flight or re-emitted from an old worker's claim during the upgrade
+     * (docs/superpowers/specs/2026-12-16-round-limit-blockers-and-majors-design.md §4).
+     */
+    private boolean oldWorkerHold;
 
     ReviewPostSettings(Sources sources) {
         this.sources = sources;
-        this.limitHold = new RoundLimitHold(sources.roundLimit());
     }
 
     /**
@@ -89,10 +85,10 @@ final class ReviewPostSettings {
                 .orElse(false);
         // Round-aware re-review: from the repository's threshold only Major and above block. Only Minor can be
         // raised, so no other level reads the round unless the round line names the delta it read.
-        // The round limit applies at every level (slice 4), so a limit that is set reads the round too.
-        Optional<ReviewRound> round = level == BlockApprovalAt.MINOR || visible.deltaFrom() != null || limitHold.limitSet()
+        // The round limit's line is written at every level, so a limit that is set reads the round too.
+        Optional<ReviewRound> round = level == BlockApprovalAt.MINOR || visible.deltaFrom() != null || limitSet()
                 ? new ReviewRounds(sources.runs(), sources.projection(), sources.repositories())
-                        .limitedBy(sources.roundLimit().setting()).of(reviewId)
+                        .limitedBy(sources.roundLimit()).of(reviewId)
                 : Optional.empty();
         BlockApprovalAt effective = ReviewRounds.effectiveLevel(level, round);
         int openBlocking = sources.projection().openBlocking(reviewId, effective);
@@ -112,13 +108,18 @@ final class ReviewPostSettings {
         // A review whose agent did not finish never approves either (review agents, spec §6).
         ReviewVerdictDecision.Decision finished = ReviewVerdictDecision.hasFailedAgents(visible)
                 ? ReviewVerdictDecision.holdForFailedAgents(whole) : whole;
-        limitHold.observe(round.orElse(null));
-        return limitHold.apply(reviewId, visible, finished);
+        oldWorkerHold = visible.limitHeld() > 0;
+        return oldWorkerHold ? ReviewVerdictDecision.holdForRoundLimit(finished) : finished;
     }
 
-    /** Records the round limit's hold before the post is sent (see {@link RoundLimitHold#record}). */
-    void recordRoundLimit(String reviewId, String head) {
-        limitHold.record(reviewId, head);
+    /** Whether {@link #decide} held this post for an older worker's result: its head is marked for the land gate. */
+    boolean olderWorkerHold() {
+        return oldWorkerHold;
+    }
+
+    /** Whether a round limit is set; a hand-built test saga has none. */
+    private boolean limitSet() {
+        return sources.roundLimit() != null && sources.roundLimit().current() != ReviewRound.NO_LIMIT;
     }
 
     /** How many open findings the raise stopped counting; 0 (the line without a count) when the read fails. */
@@ -163,8 +164,8 @@ final class ReviewPostSettings {
      * it replaces the threshold sentence, which would name the threshold of a Never repository as round 0.
      */
     static String limitLine(ReviewRound round, String deltaFrom) {
-        String line = "**Round " + round.number() + ", round limit.** Only a new Blocker is opened on this pull request "
-                + "from this round; any other new finding is listed for a person to decide.";
+        String line = "**Round " + round.number() + ", round limit.** From this round only a new Blocker, or a new "
+                + "Major on a changed line, is posted.";
         if (RoundPrompts.isCommitId(deltaFrom)) {
             line += " Reviewed the changes since `" + deltaFrom.substring(0, SHORT_SHA) + "`.";
         }
@@ -216,7 +217,7 @@ final class ReviewPostSettings {
         boolean on = sources.projection().repositoryIdOf(generated.reviewId())
                 .flatMap(id -> sources.repositories().verdictLabels(id)).orElse(false);
         boolean approvalHeld = ciHold(generated) != CiHold.NONE || ReviewVerdictDecision.isPartial(generated.result())
-                || ReviewVerdictDecision.hasFailedAgents(generated.result()) || limitHold.held();
+                || ReviewVerdictDecision.hasFailedAgents(generated.result()) || oldWorkerHold;
         return on && !(decision.assessment() == ReviewVerdict.APPROVE && approvalHeld);
     }
 
