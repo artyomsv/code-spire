@@ -25,10 +25,10 @@ dependencies {
     // JGit rather than shelling out: the publisher image then needs no git binary, and
     // clone/fetch-bundle/diff/push are testable in-process against a local origin with no network.
     //
-    // Newest published 7.x as of 2026-09-01, verified resolvable on Maven Central. The plan pinned
+    // JGit 8.0 since 2026-12-16 (7.x before), verified resolvable on Maven Central. The plan pinned
     // 7.1.0.202411261347-r, which also resolves — but it is nine months older, and this dependency
     // parses a bundle an agent wrote, so it is the last place to carry an avoidable lag.
-    api("org.eclipse.jgit:org.eclipse.jgit:7.8.1.202611041320-r")
+    api("org.eclipse.jgit:org.eclipse.jgit:8.0.0.202612020050-r")
 
     testImplementation(platform("org.junit:junit-bom:6.1.3"))
     testImplementation("org.junit.jupiter:junit-jupiter")
