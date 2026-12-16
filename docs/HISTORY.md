@@ -3838,3 +3838,14 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   Upgrading: **roll the review worker before the orchestrator**. The orchestrator builds a harness reply's prompt and
   the worker parses the answer; an older worker posts a `DECISION: fixed` line in the thread as text.
   **Not live-proven** (docs/UNVERIFIED.md, "A reply that says fixed is not a decline").
+  Live-proven the same day on artyomsv/spire-test#134 on the local dev stack: two "Fixed in <commit>" replies were
+  answered "the next review will check the fix", nothing was declined, and the re-review closed the fixed finding and
+  kept the one whose fix was not made.
+- **Git works in a review run on Kubernetes (2026-12-16, branch `fix/review-run-git-ownership`).** Every review run on
+  Kubernetes started with `fatal: detected dubious ownership in repository at '/workspace'`; the agent then retried with
+  `git -c safe.directory=...` and the body said "after an initial Git command failed" (stukans/monorepo#2034,
+  artyomsv/spire-test#133 and #134). The kubelet makes an emptyDir `root:root 0777` (measured on kind), init clones
+  into it as 1001 and the agent runs as 1001, so the work tree's top directory is not the agent's. Docker never showed
+  it: a named volume takes the image's `/workspace` owner. The arm now writes `safe.directory` for each agent mount of
+  a volume init wrote (not the inputs) into the agent's environment Secret (`GitSafeDirectories`). Upgrading: roll the
+  run worker. **Not live-proven** (docs/UNVERIFIED.md, "Git in a review run on Kubernetes").

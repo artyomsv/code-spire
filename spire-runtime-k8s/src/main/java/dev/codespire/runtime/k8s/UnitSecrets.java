@@ -35,7 +35,7 @@ final class UnitSecrets {
         secrets.add(secret(unit, UnitNames.environmentSecret(runId, "fetch"),
                 spec.environmentBehindFetch(spec.init())));
         secrets.add(secret(unit, UnitNames.environmentSecret(runId, "agent"),
-                spec.environmentFor(spec.agent())));
+                GitSafeDirectories.addedTo(spec.environmentFor(spec.agent()), spec)));
         secrets.add(secret(unit, UnitNames.environmentSecret(runId, "publisher"),
                 spec.environmentFor(spec.publisher())));
         secrets.add(secret(unit, UnitNames.environmentSecret(runId, "model"),

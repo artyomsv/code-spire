@@ -33,9 +33,18 @@ evidence would settle it**.
 
 ---
 
+## Git in a review run on Kubernetes (2026-12-16)
+
+**Built, not live-proven.** The agent's environment Secret trusts the work tree init cloned (`UnitSecretsTest`). Not
+proven: that the agent's first `git` command in a pod succeeds, on kind or on k3s; no cluster test runs git in the
+agent. Evidence: a review run on the local kind cluster whose transcript has no "dubious ownership" line, and a posted
+body that no longer says "after an initial Git command failed".
+
 ## A reply that says fixed is not a decline (2026-12-16)
 
-**Built, not live-proven.** The reply contract offers `DECISION: fixed`, and only `withdrawn` declines a finding
+**Live-proven 2026-12-16** on artyomsv/spire-test#134 (local dev stack, Codex on a seat): two "Fixed in <commit>"
+replies were answered without a decline, and the re-review closed the fixed finding and kept the unfixed one open.
+**Before that: built, not live-proven.** The reply contract offers `DECISION: fixed`, and only `withdrawn` declines a finding
 (`FollowUpAnswerTest`, `ReplyDecisionsTest`, `PromptCatalogTest`). Not proven: that the model now picks `fixed` for
 "Fixed in <commit>" and not `withdrawn`; on artyomsv/code-spire#569 it wrote `withdrawn` for two of five such replies.
 Evidence: a live reply "Fixed in <commit>" on a test pull request, then the next review's body has no "Declined" line
