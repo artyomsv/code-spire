@@ -154,8 +154,23 @@ class AuthResourceRecordsOperatorTest {
         AuthResource.Me me = resource(failing, identityOf(jwt(Map.of(Claims.sub.name(), SUBJECT), "test-operator"))).me();
 
         assertEquals(SUBJECT, me.subject());
-        assertNull(me.changelogSeenVersion(),
-                "a marker that cannot be read is null, never the empty marker the dashboard overwrites");
+    }
+
+    /** An operator whose marker cannot be read gets null, never the empty marker the dashboard overwrites. */
+    @Test
+    void anUnreadableChangelogMarkerIsNull() {
+        OperatorDirectory failing = new RecordingDirectory() {
+            @Override
+            public String changelogSeen(String subject) {
+                throw new IllegalStateException("TEST failure");
+            }
+        };
+        SecurityIdentity viewer = QuarkusSecurityIdentity.builder()
+                .setPrincipal(jwt(Map.of(Claims.sub.name(), SUBJECT), "test-operator"))
+                .addRole("spire-viewer")
+                .build();
+
+        assertNull(resource(failing, viewer).me().changelogSeenVersion());
     }
 
     /** The live socket's close handler asks {@code /api/me} before every reconnect; the same sighting is written once. */
@@ -212,7 +227,7 @@ class AuthResourceRecordsOperatorTest {
     }
 
     /** Overrides the two methods {@code me} reaches, so no database is opened (CLAUDE.md, saga fakes). */
-    private static final class RecordingDirectory extends OperatorDirectory {
+    private static class RecordingDirectory extends OperatorDirectory {
         final List<List<String>> seen = new ArrayList<>();
 
         @Override
