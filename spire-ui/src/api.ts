@@ -681,6 +681,22 @@ export async function updateProvider(id: string, input: ProviderInput, validatio
   return res.json();
 }
 
+/**
+ * Records that this operator has seen the changelog up to `version`. A failure is not shown and not
+ * retried: the "What's new" dialog simply comes back on the next page load.
+ */
+export async function markChangelogSeen(version: string): Promise<void> {
+  try {
+    await apiFetch('/api/me/changelog-seen', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ version }),
+    });
+  } catch {
+    // Unreachable server: the marker stays where it was.
+  }
+}
+
 export async function deleteProvider(id: string): Promise<void> {
   const res = await apiFetch(`/api/providers/${encodeURIComponent(id)}`, { method: 'DELETE' });
   if (!res.ok) await throwResponse(res, 'Failed to delete provider');

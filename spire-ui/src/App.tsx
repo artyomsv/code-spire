@@ -27,6 +27,8 @@ import WorkItems from './components/work-items/WorkItems';
 import WorkItemDetail from './components/work-items/WorkItemDetail';
 import HomeRoute from './components/dashboard/HomeRoute';
 import ChangelogPage from './changelog/ChangelogPage';
+import WhatsNewDialog from './changelog/WhatsNewDialog';
+import { markChangelogSeen } from './api';
 import { SettingsMemory } from './components/SettingsMemory';
 import { useReviewChanges } from './useReviewChanges';
 import { useMe } from './hooks/useMe';
@@ -356,7 +358,7 @@ export default function App() {
           <Route path="/settings/work-policy" element={<RedirectKeepingQuery to="/settings/profiles" />} />
           <Route path="/work-items" element={<WorkItems />} />
           <Route path="/work-items/:id" element={<WorkItemDetail />} />
-          <Route path="/changelog" element={<ChangelogPage />} />
+          <Route path="/changelog" element={<ChangelogPage onSeen={me?.authenticated ? markChangelogSeen : undefined} />} />
           <Route path="/usage" element={<Navigate to="/" replace />} />
           {/* Analytics and My activity were removed on 2026-12-14; old bookmarks land on the dashboard. */}
           <Route path="/analytics/*" element={<Navigate to="/" replace />} />
@@ -381,6 +383,9 @@ export default function App() {
           <Route path="/settings/dlq" element={configure(<SettingsDlq />)} />
         </Routes>
       </main>
+
+      {/* Once per page load, after an upgrade: what changed since the release this operator last saw. */}
+      <WhatsNewDialog me={me} />
 
       {registerOpen && (
         <RegisterPrDialog
