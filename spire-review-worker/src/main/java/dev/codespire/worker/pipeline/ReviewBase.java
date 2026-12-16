@@ -2,6 +2,7 @@ package dev.codespire.worker.pipeline;
 
 import dev.codespire.contract.llm.RoundPrompts;
 import dev.codespire.contract.port.DiffSource;
+import dev.codespire.contract.scm.Diff;
 import dev.codespire.contract.scm.RepoRef;
 import org.jboss.logging.Logger;
 
@@ -83,10 +84,18 @@ final class ReviewBase {
     InterHeadDiff limit(InterHeadDiff diff) {
         if (diff instanceof InterHeadDiff.Changed changed && !changed.patches().isEmpty()
                 && !unmovedSince(changed.priorHead())) {
-            return new InterHeadDiff.Changed(changed.priorHead(), changed.newLines(), java.util.List.of(),
-                    changed.cut());
+            return changed.withoutPatches();
         }
         return diff;
+    }
+
+    /**
+     * The round's delta: {@code diff}, recovered through a force push from the pull request's diff then and
+     * {@code pullRequest} (used only when it is of {@code head}), then {@link #limit limited}.
+     */
+    InterHeadDiff deltaOf(InterHeadDiff diff, Diff pullRequest, String head) {
+        return limit(new ForcePushDelta(idempotency, source, new Target(reviewId, repo, targetBranch))
+                .recover(diff, pullRequest, head));
     }
 
     private Optional<String> targetHead() {

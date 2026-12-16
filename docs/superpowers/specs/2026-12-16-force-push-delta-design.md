@@ -49,12 +49,16 @@ For a rewritten `Unreachable`:
    - An unmatched **added** line now is changed.
    - An unmatched **removed** line now marks the line that now stands at its place, as `DeltaLines.addHunk` does
      today (the next line, or the last one at the end of a hunk).
-   - Any unmatched line **then** (an added line the pull request no longer adds, or a removal it no longer makes)
-     makes the file whole: an undo or a restored line can break code nobody touched (`DeltaPatches.inPullRequest`
-     has the same rule for an ordinary push).
+   - An added line then that is gone, with a line now added in its place (between the same two matched lines), is an
+     edit: only the line now is changed. This is the commonest force push, an amended fix.
+   - An added line then that is gone with nothing added in its place, or a removal then that is gone (a restored
+     target line), is an undo and makes the file whole: an undo can break code nobody touched. An ordinary push
+     treats it the same way: its compare then changes a line outside the pull request's own diff
+     (`DeltaPatches.inPullRequest`).
    - A file now that is not in the diff then, or whose list has more than 2,000 lines on either side, or that is
      binary, too large or has no hunks, is whole.
-   - Matching in order means a reorder (a line moved above another) is a change, not a no-op.
+   - Matching in order means a reorder (a line moved above another) is never "no change": the moved line reads as
+     gone in one place and added in another, so the file is whole.
 4. **What the model reads (`patches`).** For each file now: the whole patch when the file is whole, otherwise its
    hunks that hold a changed line. A file the pull request deletes now and did not delete then is sent whole, as
    `DeltaPatches.selected` does. **No patches at all** (the model reads the whole change) when a file of the diff then

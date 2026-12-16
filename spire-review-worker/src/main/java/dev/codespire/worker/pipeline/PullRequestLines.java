@@ -19,9 +19,13 @@ final class PullRequestLines {
     private PullRequestLines() {
     }
 
-    /** The pull request's files at {@code commit}; null when {@code diff} has no delta, or the read failed or was cut. */
+    /**
+     * The pull request's files at {@code commit}; null when {@code diff} has no delta to limit or recover (anything but
+     * a {@code Changed} or a rewritten {@code Unreachable}), or the read failed or was cut.
+     */
     static List<FilePatch> files(DiffSource source, RepoRef repo, long prId, String commit, InterHeadDiff diff) {
-        if (!(diff instanceof InterHeadDiff.Changed)) {
+        boolean rewritten = diff instanceof InterHeadDiff.Unreachable unreachable && unreachable.rewritten();
+        if (!(diff instanceof InterHeadDiff.Changed) && !rewritten) {
             return null;
         }
         try {

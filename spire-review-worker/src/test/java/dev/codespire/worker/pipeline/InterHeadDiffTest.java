@@ -3,10 +3,13 @@ package dev.codespire.worker.pipeline;
 import dev.codespire.contract.port.DiffSource;
 import dev.codespire.contract.port.ScmType;
 import dev.codespire.contract.scm.Diff;
+import dev.codespire.contract.scm.FilePatch;
 import dev.codespire.contract.scm.PullRequest;
 import dev.codespire.contract.scm.RepoRef;
+import dev.codespire.diff.UnifiedDiffParser;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.function.Supplier;
 
@@ -181,6 +184,15 @@ class InterHeadDiffTest {
         assertEquals(changed, InterHeadDiff.withinPullRequest(changed, new Diff(HEAD, cut, false), HEAD));
     }
 
+    /** A delta already cut to the pull request (one recovered through a force push) is never selected again. */
+    @Test
+    void aCutDeltaPassesThroughThePullRequestUnchanged() {
+        List<FilePatch> pullRequest = UnifiedDiffParser.parse(COMPARE);
+        InterHeadDiff.Changed recovered = new InterHeadDiff.Changed(PRIOR, java.util.Map.of(), List.of(), true, true);
+
+        assertEquals(recovered, InterHeadDiff.withinPullRequest(recovered, pullRequest));
+    }
+
     /** Review of PR #531: a compare cut inside a hunk cannot say which lines are unchanged. */
     @Test
     void aCompareWithAShortHunkIsUnreachable() {
@@ -198,7 +210,7 @@ class InterHeadDiffTest {
     void aRewrittenHistoryIsUnreachable() {
         InterHeadDiff diff = InterHeadDiff.fetch(comparing(() -> fail("no compare of a rewritten history"),
                 () -> Optional.of(false)), AT, PRIOR);
-        assertEquals(new InterHeadDiff.Unreachable(PRIOR), diff);
+        assertEquals(new InterHeadDiff.Unreachable(PRIOR, true), diff, "rewritten: the force-push delta may recover it");
     }
 
     @Test

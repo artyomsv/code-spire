@@ -7,6 +7,7 @@ import dev.codespire.contract.event.IntegrationEvent.FindingsMerged;
 import dev.codespire.contract.port.DiffSource;
 import dev.codespire.contract.review.FailedAgent;
 import dev.codespire.contract.review.ReviewResult;
+import dev.codespire.contract.scm.FilePatch;
 import dev.codespire.worker.adapters.WorkerScmClients;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -120,8 +121,9 @@ public class MergeWorker {
         InterHeadDiff diff = InterHeadDiff.fetch(source,
                 new ReconcileSteps.ReviewAt(command.repo(), command.prId(), command.commit()),
                 command.priorRun() == null ? null : command.priorRun().headCommit());
-        return InterHeadDiff.withinPullRequest(diff,
-                PullRequestLines.files(source, command.repo(), command.prId(), command.commit(), diff));
+        List<FilePatch> files = PullRequestLines.files(source, command.repo(), command.prId(), command.commit(), diff);
+        return new ForcePushDelta(idempotency, source, new ReviewBase.Target(command.reviewId(), command.repo(), null))
+                .recover(InterHeadDiff.withinPullRequest(diff, files), files);
     }
 
     /** The lead's reconcile outcome, stored under its claim; null on a first review or for an unreadable blob. */

@@ -75,6 +75,36 @@ class HarnessScopeTest {
         assertTrue(result.summary().contains("1 new finding below Major was not posted"), result.summary());
     }
 
+    /**
+     * A force push: the forge says the prior head is not an ancestor, so the bound compares the pull request as it was
+     * reviewed (from the stored target head) with the pull request now (force-push design §3).
+     */
+    @Test
+    void aForcePushIsBoundedThroughThePullRequestThenAndNow() {
+        fx.ancestry = java.util.Optional.of(false);
+        fx.idempotency.markPosted(REVIEW_ID, PRIOR_HEAD, ReviewBase.KEY, "c".repeat(40));
+        fx.compareDiff = HarnessReviewWorkerFixture.TOUCHES_A3.replace("+new3", "+NEW3");
+        fx.worker.prepare(reviewAfterAnEarlierOne());
+
+        fx.worker.finish(finish(ReviewRunBinding.Kind.REVIEW, answer(minor("src/A.java", 3) + ","
+                + minor("src/B.java", 9), "")));
+
+        ReviewResult result = fx.last(HarnessReviewGenerated.class).result();
+        assertEquals(List.of("src/A.java"), result.findings().stream().map(f -> f.path()).toList());
+        assertTrue(result.summary().contains("(compared through a force push)"), result.summary());
+    }
+
+    /** Nothing stored for the prior head: a force push is not bounded, as before. */
+    @Test
+    void aForcePushWithNoStoredTargetHeadIsNotBounded() {
+        fx.ancestry = java.util.Optional.of(false);
+        fx.worker.prepare(reviewAfterAnEarlierOne());
+
+        fx.worker.finish(finish(ReviewRunBinding.Kind.REVIEW, answer(minor("src/B.java", 9), "")));
+
+        assertEquals(1, fx.last(HarnessReviewGenerated.class).result().findings().size());
+    }
+
     /** A line the compare changed that the pull request's own diff does not is not part of the delta (spec §2). */
     @Test
     void aCompareLineOutsideThePullRequestIsNotDelta() {

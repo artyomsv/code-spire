@@ -3848,4 +3848,21 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   into it as 1001 and the agent runs as 1001, so the work tree's top directory is not the agent's. Docker never showed
   it: a named volume takes the image's `/workspace` owner. The arm now writes `safe.directory` for each agent mount of
   a volume init wrote (not the inputs) into the agent's environment Secret (`GitSafeDirectories`). Upgrading: roll the
-  run worker. **Not live-proven** (docs/UNVERIFIED.md, "Git in a review run on Kubernetes").
+  run worker. Was not live-proven at merge (docs/UNVERIFIED.md, "Git in a review run on Kubernetes").
+  Live-proven the same day on artyomsv/spire-test#135 on the local kind cluster: the agent's first `git` commands
+  succeeded and the body no longer mentioned a failed Git command.
+- **The change since the last review through a force push (2026-12-16, branch `feat/force-push-delta`).** On
+  stukans/monorepo#2034 two of 15 rounds said "the previously reviewed head could not be compared": the forge said the
+  prior head was not an ancestor (a force push or a rebase), and the bound failed open, so every new finding was posted
+  and the model read the whole pull request. The forge's compare from the prior head cannot be used after a rebase:
+  it is three-dot and holds every change merged in from the target branch. `ForcePushDelta` now reads the pull
+  request's own diff as it was reviewed (a compare from the target head stored for the prior head, `base#target`) and
+  matches it with the diff now, file by file and line by line in order (`InterdiffLines`). A line added or removed
+  now is changed; an added line replaced by another is an edit; an added line gone with nothing in its place, a
+  removal gone, a moved line, or more than 2,000 changed lines make the file whole; a file that left the pull request
+  sends no patches. All five readers take it: the review call, the agents, the agent merge and the harness finish (the
+  harness agent still reads the whole change: the prior head is not in its checkout). A Fable review of the design
+  found that the first draft ignored removed lines, dropped a newly deleted file from what the model reads, read a
+  reorder as no change, passed the recovered delta through `within` again, missed the agent merge, and gave the
+  harness finish no diff now. Design docs/superpowers/specs/2026-12-16-force-push-delta-design.md. Upgrading: review
+  worker only. **Not live-proven** (docs/UNVERIFIED.md, "The change since the last review through a force push").
