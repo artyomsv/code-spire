@@ -20,10 +20,12 @@ not recorded here: their notes are on each GitHub Release.
 ### Fixed
 
 - **A reply saying a finding is fixed no longer closes it as declined** (artyomsv/code-spire#569)
-  - When a person answered a finding with "Fixed in <commit>", the reviewer could record the finding as declined. A
+  - When a person answered a finding with "Fixed in `<commit>`", the reviewer could record the finding as declined. A
     declined finding is not checked again, and a new finding like it is dropped.
   - Such a reply now leaves the finding open, and the next review checks the code. Findings declined before this
     release stay declined.
+  - Upgrade: roll the review worker before the orchestrator. An older worker posts the reply's `DECISION: fixed` line
+    in the thread as text.
 - **A review run on Kubernetes no longer starts with a failed git command**
   - On Kubernetes the agent's first git command was refused as "dubious ownership", so it retried, and the review
     body said the Git command had failed. The run worker now tells git to trust the cloned work tree.
