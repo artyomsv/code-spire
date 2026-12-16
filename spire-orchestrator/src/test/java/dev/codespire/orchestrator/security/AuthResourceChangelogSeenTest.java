@@ -35,13 +35,21 @@ class AuthResourceChangelogSeenTest {
     @Inject
     DataSource dataSource;
 
+    /**
+     * A fresh row for the operator, written here rather than by a session probe: the probe skips a
+     * sighting it made within the last 60 s ({@link RecentOperatorSightings}), so after the delete it
+     * would leave the row missing and every PUT would store nothing.
+     */
     @BeforeEach
-    void clean() {
+    void freshRow() {
         try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement("DELETE FROM operator_seen WHERE oidc_subject LIKE 'TEST-SUBJECT-CHANGELOG-%'")) {
-            ps.executeUpdate();
+             PreparedStatement delete = c.prepareStatement("DELETE FROM operator_seen WHERE oidc_subject LIKE 'TEST-SUBJECT-CHANGELOG-%'");
+             PreparedStatement insert = c.prepareStatement("INSERT INTO operator_seen (oidc_subject) VALUES (?)")) {
+            delete.executeUpdate();
+            insert.setString(1, OPERATOR);
+            insert.executeUpdate();
         } catch (SQLException e) {
-            throw new IllegalStateException("could not clean operator_seen", e);
+            throw new IllegalStateException("could not prepare operator_seen", e);
         }
     }
 
@@ -58,8 +66,6 @@ class AuthResourceChangelogSeenTest {
     @Test
     @TestSecurity(user = OPERATOR, roles = "spire-viewer")
     void putStoresAVersion() {
-        given().when().get("/api/me").then().statusCode(200);
-
         put("0.2.9").then().statusCode(204);
         put("0.2.10").then().statusCode(204);
 
@@ -69,8 +75,6 @@ class AuthResourceChangelogSeenTest {
     @Test
     @TestSecurity(user = OPERATOR, roles = "spire-viewer")
     void lowerVersionDoesNotReplaceHigher() {
-        given().when().get("/api/me").then().statusCode(200);
-
         put("0.2.10").then().statusCode(204);
         put("0.2.9").then().statusCode(204);
 
@@ -80,8 +84,6 @@ class AuthResourceChangelogSeenTest {
     @Test
     @TestSecurity(user = OPERATOR, roles = "spire-viewer")
     void malformedVersionIs400() {
-        given().when().get("/api/me").then().statusCode(200);
-
         put("0.2.18-rc1").then().statusCode(400);
         given().contentType("application/json").body("{}").when().put("/api/me/changelog-seen").then().statusCode(400);
 
