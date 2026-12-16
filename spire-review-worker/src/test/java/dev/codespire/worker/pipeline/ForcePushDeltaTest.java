@@ -211,7 +211,7 @@ class ForcePushDeltaTest {
         then = () -> "<html>TEST proxy page</html>";
         assertSame(REWRITTEN, delta().recover(REWRITTEN, parse(A_NOW)));
 
-        then = () -> A_THEN.replace(" twenty-one\n", ""); // a hunk cut short
+        then = () -> A_THEN.replace("+later\n twenty-one\n", "+later"); // a hunk cut short, as a cut response ends
         assertSame(REWRITTEN, delta().recover(REWRITTEN, parse(A_NOW)));
 
         then = () -> {
