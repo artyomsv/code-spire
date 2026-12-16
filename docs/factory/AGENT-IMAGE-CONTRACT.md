@@ -113,8 +113,11 @@ what makes git refuse the workspace as dubiously owned.
 
 On Kubernetes the image cannot meet this: the kubelet creates an emptyDir as `root:root 0777` whatever the image
 says. The Kubernetes arm therefore puts `safe.directory` for each directory init wrote into the agent's environment
-Secret (`GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>`, `GIT_CONFIG_VALUE_<n>`; git 2.31 or later). An image that sets
-`GIT_CONFIG_COUNT` itself is left as it is and must trust the work tree on its own.
+Secret (`GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>`, `GIT_CONFIG_VALUE_<n>`). These override any `GIT_CONFIG_*` the
+image's own `ENV` sets, so an image keeps its git configuration in `/etc/gitconfig`, not in `GIT_CONFIG_*` variables.
+The image's git must honour `safe.directory` from the command scope (`-c` and these variables), which older git does
+not: Ubuntu 22.04's 2.34 reads it only from system and global config. The Codex and Claude Code images carry Debian
+trixie's git 2.47, which honours it (live run on 2026-12-16).
 
 ### `git` — a git binary is on `PATH`
 
