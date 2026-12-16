@@ -344,6 +344,32 @@ nothing. Actions run 43657172281 on 2026-11-15 (a dry run on the PR branch, 45 m
 `:latest` has moved, while `github-release` does not run. Recover by re-running the failed jobs of the same tag run:
 the pushes are idempotent and the version is the tag. A version is usable only once its GitHub release exists.
 
+## 12. Cutting a release (2026-12-16)
+
+[The design](superpowers/specs/2026-12-16-changelog-fragments-and-whats-new-design.md). Every pull request that
+changes shipped code adds a fragment under `changelog.d/` (its README holds the rules). A release turns them into
+a version section of `CHANGELOG.md` and of `spire-ui/src/changelog/releases.json`, which the dashboard bundles
+for its "What's new" dialog and its changelog page.
+
+1. **Actions → release-pr → Run workflow**, version `X.Y.Z` (no `v`). It runs
+   `node tools/changelog/changelog.mjs release X.Y.Z` on master, commits the two files and the deleted
+   fragments on `release/vX.Y.Z`, and opens the pull request `Release X.Y.Z` with the section as its body.
+2. Merge it once CI is green.
+3. Push the tag on the merge commit: `git tag vX.Y.Z <merge-sha> && git push origin vX.Y.Z`. release.yml's
+   gate runs `check-release X.Y.Z` before it builds anything and fails when the commit still holds a fragment
+   or does not record X.Y.Z as its newest release. The GitHub Release body is the version's section.
+
+**The token.** GitHub starts no workflow for a push or a pull request made with a workflow's own
+`GITHUB_TOKEN`, so release-pr uses the repository secret `RELEASE_PR_TOKEN`: a fine-grained personal access
+token (Settings → Developer settings → Fine-grained tokens) with access to `artyomsv/code-spire` only, and
+the repository permissions **Contents: Read and write** and **Pull requests: Read and write**. Store it under
+Settings → Secrets and variables → Actions. When it expires the workflow fails at its first step with one
+line naming the secret. `ReleasePrUsesItsOwnTokenTest` holds the workflow to it.
+
+**Without the workflow.** The same command on a local branch from master, a commit of
+`changelog.d CHANGELOG.md spire-ui/src/changelog/releases.json` (`git add -A --` those three), and a pull
+request opened by hand. Then steps 2 and 3.
+
 ---
 
 ## References
