@@ -25,9 +25,8 @@ import java.util.List;
  * slice 2); null when it read the whole change. The orchestrator names it in the posted round line.
  * {@code declinedMatched} = the new findings the worker did not post because they matched a declined finding
  * (round-aware re-review, slice 3); the posted body names them. Never null.
- * {@code limitHeld} = written by a review worker from before 2026-12-16: the new Majors on the delta it listed and did
- * not post at the round limit. Today's worker writes 0, since the limit posts them; the orchestrator keeps one release
- * of "above 0 does not approve" for a result from an old worker, then the component is unused.
+ * {@code limitHeld} = from a worker before 2026-12-16: Majors on the delta it listed, not posted, at the round limit.
+ * Today's worker writes 0; for one release the orchestrator does not approve or land a result above 0.
  * {@code listed} = new findings a re-review bound did not post, drawn at post time so a learned preference can hide
  * one; the {@code limitHeld} held ones first, then review order (artyomsv/code-spire#529). Empty over budget and at the
  * round limit, which only counts. Never null.
