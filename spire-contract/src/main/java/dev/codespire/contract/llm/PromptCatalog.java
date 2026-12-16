@@ -69,11 +69,14 @@ public final class PromptCatalog {
             "Respond with ONLY the reply to post in the thread — no JSON, no surrounding quotes. Write "
             + "Markdown; put every code snippet in a fenced ``` block (never rely on indentation) so it "
             + "renders as code on the SCM.\n\n"
-            // Round-aware re-review, slice 3: the worker reads this line and never posts it.
-            + "When the person's message says the finding is wrong, intentional or out of scope, end your reply "
-            + "with one more line: exactly `DECISION: withdrawn` if you agree and withdraw the finding, or "
-            + "`DECISION: stands` if it stands. Never withdraw a Blocker. Write no DECISION line when the "
-            + "message does not ask about the finding.";
+            // Round-aware re-review, slice 3: the worker reads this line and never posts it. "fixed" exists because a
+            // model that agreed with "Fixed in <commit>" wrote "withdrawn", and the fix was closed as declined.
+            + "When the person's message is about the finding, end your reply with one more line. Write exactly "
+            + "`DECISION: fixed` when they say they changed the code to fix it: the next review checks the code, "
+            + "so do not judge the fix here. Write `DECISION: withdrawn` only when they say the finding is wrong, "
+            + "intentional or out of scope and you agree, and `DECISION: stands` when you do not agree. A fix is "
+            + "never a withdrawal. Never withdraw a Blocker. Write no DECISION line when the message does not ask "
+            + "about the finding.";
 
     private static final String REVIEW_PERSONA = """
             You are Code Spire, an automated code reviewer. Review the pull request through every lens \

@@ -46,6 +46,14 @@ class PromptCatalogTest {
         assertTrue(followup.contains("```"), "follow-up must require fenced code blocks");
     }
 
+    /** A reply that says the finding is fixed has its own decision, so the model does not answer it withdrawn. */
+    @Test
+    void theFollowUpContractTellsAFixFromAWithdrawal() {
+        String followup = PromptCatalog.lockedSystemSuffix(PromptKind.FOLLOWUP);
+        assertTrue(followup.contains("`DECISION: fixed`"), followup);
+        assertTrue(followup.contains("A fix is never a withdrawal."), followup);
+    }
+
     /**
      * The old persona told the model to trade recall for precision and to leave out anything it was
      * unsure of; the reviewer then stopped after the first finding. Noise is now held by the failure

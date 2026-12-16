@@ -33,6 +33,15 @@ evidence would settle it**.
 
 ---
 
+## A reply that says fixed is not a decline (2026-12-16)
+
+**Built, not live-proven.** The reply contract offers `DECISION: fixed`, and only `withdrawn` declines a finding
+(`FollowUpAnswerTest`, `ReplyDecisionsTest`, `PromptCatalogTest`). Not proven: that the model now picks `fixed` for
+"Fixed in <commit>" and not `withdrawn`; on artyomsv/code-spire#569 it wrote `withdrawn` for two of five such replies.
+Evidence: a live reply "Fixed in <commit>" on a test pull request, then the next review's body has no "Declined" line
+for it and the reconcile closes it as resolved, or keeps it open if the fix is not there. A model that still writes
+`withdrawn` declines the finding as before; the code cannot tell a fix from a decline in the prose.
+
 ## The round limit posts Blockers and Majors (2026-12-16)
 
 **Live on 2026-12-16** on the local dev stack (orchestrator, review worker and dashboard built from the branch; Codex

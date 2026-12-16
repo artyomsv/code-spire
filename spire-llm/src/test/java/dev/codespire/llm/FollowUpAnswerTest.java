@@ -23,6 +23,15 @@ class FollowUpAnswerTest {
         assertEquals(FollowUpAnswer.Decision.STANDS, answer.decision());
     }
 
+    /** artyomsv/code-spire#569: "Fixed in <commit>" was answered withdrawn and closed as declined; fixed is its own. */
+    @Test
+    void aFixedLineIsReadAndRemoved() {
+        FollowUpAnswer answer = FollowUpAnswer.of("Confirmed in `d492b56`: the guard is there.\nDECISION: Fixed");
+
+        assertEquals("Confirmed in `d492b56`: the guard is there.", answer.text());
+        assertEquals(FollowUpAnswer.Decision.FIXED, answer.decision());
+    }
+
     @Test
     void aDecisionLineNotLastIsText() {
         String raw = "DECISION: withdrawn\nOn second thought, it stands.";

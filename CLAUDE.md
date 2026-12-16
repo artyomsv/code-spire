@@ -378,7 +378,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   From round 2 the model reads only the change since the last complete posted review, and the round line says so
   (slice 2, live-proven on spire-test #119 and released in v0.2.10). Slice 3: a finding a person with push access
   declines stays closed — a reconcile `acknowledged` backed by their reply, a reply the bot withdrew (`DECISION:
-  withdrawn`, never posted), or the bot's thread resolved by them and not found fixed (GitHub only) — as `FindingDeclined` (never a
+  withdrawn`, never posted; a reply saying it is fixed is `DECISION: fixed`, left to the next review), or the bot's thread resolved by them and not found fixed (GitHub only) — as `FindingDeclined` (never a
   BLOCKER, once per thread), out of the open set at once; a new finding that matches a declined one is dropped and
   named in the body, which lists the declined findings (the newest 50 counted, 10 named); a same-head Re-run with nothing open makes no model call (API
   path). Slice 4 (live-proven on spire-test #119 on GitHub, API path): from the round limit (app setting `review.round-limit`, default 8, 0 or 2

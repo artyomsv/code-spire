@@ -3828,3 +3828,13 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   local dev stack with the limit at 2: round 2 posted two new Majors on changed lines and requested changes, round 3
   approved with the `review: approved` label and no hold (docs/UNVERIFIED.md, "The round limit posts Blockers and
   Majors").
+- **A reply that says "fixed" is not a decline (2026-12-16, branch `fix/fixed-reply-not-declined`).** On
+  artyomsv/code-spire#569 the author answered five findings with "Fixed in <commit>". The reply model agreed and ended
+  two answers with `DECISION: withdrawn`, the only closing word the reply contract offered, so the two findings were
+  closed as declined: the body listed them as "withdrawn after a reply", and a new finding that matched one of them
+  would have been dropped, though nobody had checked the fix. The reply contract now has `DECISION: fixed` for "I
+  changed the code" (the next review checks it) and says a fix is never a withdrawal; `FollowUpAnswer` reads the
+  line and removes it, and `ReplyDecisions` declines only on `withdrawn`. Declines recorded before the change stay.
+  Upgrading: **roll the review worker before the orchestrator**. The orchestrator builds a harness reply's prompt and
+  the worker parses the answer; an older worker posts a `DECISION: fixed` line in the thread as text.
+  **Not live-proven** (docs/UNVERIFIED.md, "A reply that says fixed is not a decline").
