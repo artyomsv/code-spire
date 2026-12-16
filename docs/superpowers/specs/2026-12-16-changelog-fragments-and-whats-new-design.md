@@ -28,7 +28,9 @@ This design brings that here and shows the result in the dashboard.
 ## Anti-goals
 
 - A fresh operator must never get the whole history in a dialog.
-- A release must never ship code whose fragment is still pending, or a version with no recorded section.
+- A release must never ship a version with no recorded section. (A fragment merged while the release pull
+  request was open ships in that tag and is announced with the next release; refusing it would leave the
+  version uncuttable. Amended 2026-12-16 after review.)
 - The gate and the release must never disagree on what a valid fragment is.
 - No new user-visible occurrence of the working product name.
 
@@ -124,7 +126,7 @@ One file, no dependencies, the only place the grammar lives.
 | `validate` | Every file in `changelog.d/` is a well-formed fragment |
 | `gate --base <sha> --head <sha>` | When the diff holds a counted file, it must also ADD a fragment |
 | `release <version> [--date YYYY-MM-DD]` | Validate, then write the release (below) and delete the fragments |
-| `check-release <version>` | The newest recorded release is `<version>`, both generated files agree, and no fragment is pending |
+| `check-release <version>` | The newest recorded release is `<version>`, both generated files agree, and every pending fragment is valid; it names the pending ones and does not fail on them |
 | `new …` | Writes a fragment |
 
 Files that do not count for the gate: `docs/**`, `techdebt/**`, `tools/**`, `.github/**`, `.claude/**`,
@@ -182,9 +184,9 @@ release.yml builds from the tagged commit, so the two files must be in that comm
    pull request opened by hand, stays the fallback.
 2. Push the tag `v0.2.18` on the merge commit, as today.
 3. release.yml's `gate` job gets a first step, on a tag only:
-   `node tools/changelog/changelog.mjs check-release "${GITHUB_REF_NAME#v}"`. A tag on a commit with a
-   pending fragment, or with no section for that version, fails before any image is built. A manual
-   (dry) run calls `validate` instead.
+   `node tools/changelog/changelog.mjs check-release "${GITHUB_REF_NAME#v}"`. A tag on a commit that does not
+   record that version as its newest section fails before any image is built; a fragment merged after
+   the cut is named and passes. A manual (dry) run calls `validate` instead.
 4. The `github-release` job writes the version's section of `CHANGELOG.md` to a file and passes it as
    the release body (`body_path`); `generate_release_notes` stays, so GitHub's list follows it.
 
@@ -293,7 +295,7 @@ spend the one showing.
 - **Tool** (`tools/changelog/test/*.test.mjs`, `node --test`, in the new CI job): name grammar; each
   front-matter rule; a bare `#N` in `refs`; symlink, empty file, stray file; `gate` with counted and
   uncounted paths and with a modified (not added) fragment; `release` output for both files, section
-  order, deletion, the three refusals; `check-release` with a pending fragment and with a wrong version.
+  order, deletion, the three refusals; `check-release` with a fragment merged after the cut and with a wrong version.
 - **UI** (vitest): `whatsNew.test.ts` for compare, window and grouping; `WhatsNewDialog.test.tsx` for
   the four trigger branches, the PUT on each way of closing, and focus; `ChangelogPage.test.tsx` for
   order, the empty state and the PUT; `App.routes.test.tsx` and the title table for `/changelog`; a
@@ -316,7 +318,7 @@ Break each line, expect exactly one named test to fail:
 3. `validate` accepts a headline on `internal`, and a missing headline on `fixed`.
 4. `release` keeps the fragments (the monorepo's old defect: they are released again every time).
 5. `release` writes `internal` entries into `releases.json`.
-6. `check-release` passes with a pending fragment.
+6. `check-release` fails on a valid fragment merged after the cut (the version could never be tagged).
 7. The empty marker opens the dialog (the fresh-operator rule).
 8. The window includes the seen version itself (`<=` for `<`).
 9. The dialog opens on `/changelog`.

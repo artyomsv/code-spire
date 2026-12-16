@@ -31,8 +31,9 @@ export default function WhatsNewDialog({ me }: WhatsNewDialogProps) {
   useEffect(() => {
     if (decided.current || !me || !releases) return;
     decided.current = true;
-    // An older backend sends no marker: it can store none, so show nothing and write nothing.
-    if (me.changelogSeenVersion === undefined) return;
+    // No marker (an older backend) or an unreadable one (null): show nothing and write nothing. Treating
+    // either as empty would overwrite the real marker and hide the releases this operator missed.
+    if (me.changelogSeenVersion == null) return;
     const decision = decideWhatsNew({
       signedIn: me.authEnabled && me.authenticated,
       path: location.pathname,

@@ -338,16 +338,23 @@ export function sectionOf(root, version) {
   return `${lines.slice(start + 1, end).join('\n').trim()}\n`;
 }
 
-/** Refuses a tagged commit whose changelog does not record exactly this version as the newest. */
+/**
+ * Refuses a tagged commit whose changelog does not record exactly this version as the newest, and
+ * returns the fragments still pending in it.
+ *
+ * A pending fragment does not fail the check. A pull request merged while the release pull request
+ * was open brings its fragment into the release's merge commit, and that commit can be tagged only as
+ * it is: refusing it would leave the version uncuttable, since release-pr refuses a version already
+ * recorded. Its change ships in this tag and is announced with the next release.
+ *
+ * @returns {string[]} the file names of the pending fragments
+ */
 export function checkRelease(root, version) {
   if (!parseVersion(version)) {
     throw new ChangelogError([`the tag's version "${version}" is not X.Y.Z (digits only); a release tag is vX.Y.Z`]);
   }
   const problems = [];
   const pending = readFragments(root);
-  if (pending.length) {
-    problems.push(`${pending.length} fragment(s) still pending in ${FRAGMENT_DIR}/: run the release-pr workflow before tagging`);
-  }
   const releases = readReleases(root);
   if (releases[0]?.version !== version) {
     problems.push(`the newest release in ${RELEASES_FILE} is ${releases[0]?.version ?? 'none'}, not ${version}`);
@@ -362,6 +369,7 @@ export function checkRelease(root, version) {
     problems.push(`${CHANGELOG_FILE} and ${RELEASES_FILE} list different versions`);
   }
   if (problems.length) throw new ChangelogError(problems);
+  return pending.map((f) => f.file);
 }
 
 class UsageError extends Error {}
@@ -417,8 +425,11 @@ export function main(argv, root = process.cwd()) {
       case 'check-release': {
         const [version] = args;
         if (!version) throw new UsageError('usage: check-release <X.Y.Z>');
-        checkRelease(root, version);
-        console.log(`${version} is recorded and no fragment is pending`);
+        const pending = checkRelease(root, version);
+        console.log(`${version} is recorded as the newest release`);
+        if (pending.length) {
+          console.log(`${pending.length} fragment(s) merged after the cut ship in this tag and are announced with the next release: ${pending.join(', ')}`);
+        }
         return 0;
       }
       case 'section': {

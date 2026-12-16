@@ -68,10 +68,15 @@ public class OperatorDirectory {
 
     /**
      * The newest release this operator has seen in the dashboard's changelog, or empty when none is
-     * recorded (no row, no marker yet, or a blank subject).
+     * recorded (no row, no marker yet, or a blank subject), or {@code null} when it could not be read.
+     *
+     * <p>Empty and null differ on purpose: the dashboard treats empty as a fresh operator and records
+     * the newest release at once, so a read that failed must not look like one, or a passing database
+     * error would overwrite the real marker and the releases the operator missed would never be shown.
+     * Null shows nothing and writes nothing.
      *
      * <p>Never throws: it is read on the session probe, and a dashboard that cannot load its session
-     * over a display marker is the worse outcome. A failed read answers empty, which shows nothing.
+     * over a display marker is the worse outcome.
      */
     public String changelogSeen(String subject) {
         if (subject == null || subject.isBlank()) {
@@ -86,7 +91,7 @@ public class OperatorDirectory {
             }
         } catch (SQLException e) {
             LOG.warn("could not read the operator's last seen changelog version", e);
-            return "";
+            return null;
         }
     }
 
@@ -102,14 +107,10 @@ public class OperatorDirectory {
         if (subject == null || subject.isBlank()) {
             return;
         }
-        String read = "SELECT changelog_seen_version FROM operator_seen WHERE oidc_subject = ? FOR UPDATE";
         String write = "UPDATE operator_seen SET changelog_seen_version = ? WHERE oidc_subject = ?";
-        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(read)) {
-            ps.setString(1, subject);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next() || !isNewer(version, rs.getString(1))) {
-                    return;
-                }
+        try (Connection c = dataSource.getConnection()) {
+            if (!storedIsOlder(c, subject, version)) {
+                return;
             }
             try (PreparedStatement update = c.prepareStatement(write)) {
                 update.setString(1, version.toString());
@@ -118,6 +119,17 @@ public class OperatorDirectory {
             }
         } catch (SQLException e) {
             throw new IllegalStateException("could not record the operator's last seen changelog version", e);
+        }
+    }
+
+    /** Locks the operator's row and tells whether its marker is older than {@code version}; false with no row. */
+    private static boolean storedIsOlder(Connection c, String subject, ReleaseVersion version) throws SQLException {
+        String read = "SELECT changelog_seen_version FROM operator_seen WHERE oidc_subject = ? FOR UPDATE";
+        try (PreparedStatement ps = c.prepareStatement(read)) {
+            ps.setString(1, subject);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && isNewer(version, rs.getString(1));
+            }
         }
     }
 

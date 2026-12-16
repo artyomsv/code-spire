@@ -53,8 +53,9 @@ jobs:
         with:
           node-version: '26'
       # Before any build: a tag on a commit whose changelog does not record this version as the
-      # newest, or that still holds a pending fragment, is a release the release-pr workflow never
-      # cut (docs/CICD-AND-PACKAGING.md, "Cutting a release"). A dry run has no version to check.
+      # newest is a release the release-pr workflow never cut (docs/CICD-AND-PACKAGING.md, "Cutting a
+      # release"). A fragment merged after the cut is named, not refused: it is announced next time.
+      # A dry run has no version to check.
       - name: The changelog records this version
         if: env.DRY_RUN != 'true'
         run: node tools/changelog/changelog.mjs check-release "${GITHUB_REF_NAME#v}"

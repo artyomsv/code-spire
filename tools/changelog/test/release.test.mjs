@@ -121,14 +121,22 @@ test('writes nothing when a fragment is invalid', () => {
 test('check-release passes on a released commit', () => {
   const root = repo({ 'added-a.md': fragment('TEST added') });
   release(root, '1.0.0', '1970-01-01');
-  checkRelease(root, '1.0.0');
+  assert.deepEqual(checkRelease(root, '1.0.0'), []);
 });
 
-test('check-release fails with a pending fragment', () => {
+test('check-release passes with a fragment merged after the cut, and names it', () => {
   const root = repo({ 'added-a.md': fragment('TEST added') });
   release(root, '1.0.0', '1970-01-01');
+  // A pull request merged while the release pull request was open: its fragment is in the merge commit.
   fs.writeFileSync(path.join(root, 'changelog.d', 'fixed-late.md'), fragment('TEST late'));
-  assert.match(problemsOf(() => checkRelease(root, '1.0.0')), /1 fragment\(s\) still pending/);
+  assert.deepEqual(checkRelease(root, '1.0.0'), ['fixed-late.md']);
+});
+
+test('check-release still refuses an invalid pending fragment', () => {
+  const root = repo({ 'added-a.md': fragment('TEST added') });
+  release(root, '1.0.0', '1970-01-01');
+  fs.writeFileSync(path.join(root, 'changelog.d', 'fixed-late.md'), '- no headline\n');
+  assert.match(problemsOf(() => checkRelease(root, '1.0.0')), /fixed-late\.md/);
 });
 
 test('check-release fails for a version that is not the newest', () => {

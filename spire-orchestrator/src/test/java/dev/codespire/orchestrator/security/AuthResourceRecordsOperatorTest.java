@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -153,7 +154,8 @@ class AuthResourceRecordsOperatorTest {
         AuthResource.Me me = resource(failing, identityOf(jwt(Map.of(Claims.sub.name(), SUBJECT), "test-operator"))).me();
 
         assertEquals(SUBJECT, me.subject());
-        assertEquals("", me.changelogSeenVersion(), "a marker that cannot be read shows the dialog nothing");
+        assertNull(me.changelogSeenVersion(),
+                "a marker that cannot be read is null, never the empty marker the dashboard overwrites");
     }
 
     /** The live socket's close handler asks {@code /api/me} before every reconnect; the same sighting is written once. */

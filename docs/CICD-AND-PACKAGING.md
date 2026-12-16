@@ -356,8 +356,10 @@ for its "What's new" dialog and its changelog page.
    fragments on `release/vX.Y.Z`, and opens the pull request `Release X.Y.Z` with the section as its body.
 2. Merge it once CI is green.
 3. Push the tag on the merge commit: `git tag vX.Y.Z <merge-sha> && git push origin vX.Y.Z`. release.yml's
-   gate runs `check-release X.Y.Z` before it builds anything and fails when the commit still holds a fragment
-   or does not record X.Y.Z as its newest release. The GitHub Release body is the version's section.
+   gate runs `check-release X.Y.Z` before it builds anything and fails when the commit does not record X.Y.Z
+   as its newest release. A pull request merged while the release pull request was open leaves its fragment
+   in the merge commit: the check names it and passes, and that change is announced with the next release.
+   The GitHub Release body is the version's section.
 
 **The token.** GitHub starts no workflow for a push or a pull request made with a workflow's own
 `GITHUB_TOKEN`, so release-pr uses the repository secret `RELEASE_PR_TOKEN`: a fine-grained personal access

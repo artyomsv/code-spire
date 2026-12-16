@@ -59,8 +59,9 @@ public class AuthResource {
      * @param version the deployed version, shown in the rail; with authentication on, empty unless
      *     the caller holds an operator role, so an outsider (or a token with only other realm roles)
      *     cannot learn which release to probe
-     * @param changelogSeenVersion the newest release this operator has seen in the changelog, or empty
-     *     when none is recorded; the dashboard's "What's new" dialog compares it with its bundled releases
+     * @param changelogSeenVersion the newest release this operator has seen in the changelog, empty when
+     *     none is recorded, or null when it could not be read (the dashboard then shows and writes nothing);
+     *     the dashboard's "What's new" dialog compares it with its bundled releases
      */
     public record Me(boolean authEnabled, boolean authenticated, String user, List<String> roles,
                      String subject, String version, String changelogSeenVersion) {
@@ -121,13 +122,13 @@ public class AuthResource {
         return Response.noContent().build();
     }
 
-    /** The caller's marker; empty when it cannot be read, which shows the dialog nothing. */
+    /** The caller's marker; null when it cannot be read, which the dashboard answers with nothing. */
     private String seenChangelogVersion() {
         try {
             return directory.changelogSeen(OidcSubjects.of(identity));
         } catch (RuntimeException e) {
             LOG.warn("could not read the operator's last seen changelog version", e);
-            return "";
+            return null;
         }
     }
 

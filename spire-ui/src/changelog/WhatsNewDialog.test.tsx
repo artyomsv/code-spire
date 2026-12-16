@@ -16,7 +16,7 @@ const RELEASES: ChangelogRelease[] = [
   { version: '0.2.16', date: '1970-01-01', entries: [fixed('TEST seen fix')] },
 ];
 
-const signedIn = (seen: string | undefined): Me => ({
+const signedIn = (seen: string | null | undefined): Me => ({
   authEnabled: true, authenticated: true, user: 'TEST-operator', roles: ['spire-viewer'], changelogSeenVersion: seen,
 });
 
@@ -79,6 +79,14 @@ describe('WhatsNewDialog', () => {
 
   it('an older backend with no marker shows nothing and sends nothing', async () => {
     renderDialog(signedIn(undefined));
+    await waitFor(() => expect(whatsNew.loadReleases).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(mark).not.toHaveBeenCalled();
+  });
+
+  it('an unreadable marker shows nothing and sends nothing', async () => {
+    renderDialog(signedIn(null));
     await waitFor(() => expect(whatsNew.loadReleases).toHaveBeenCalled());
     await new Promise((r) => setTimeout(r, 0));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
