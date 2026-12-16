@@ -665,26 +665,6 @@ public class ResultSaga {
         return postReview(e, filtered, priorSummaryRef);
     }
 
-    /**
-     * For one release: an older worker's held post marks its head, so a factory land waits as it did for the round
-     * limit's hold; any other post clears it. A failed mark stops the post (it is retried); a failed clear does not,
-     * since it only lets the land wait longer than needed.
-     */
-    private void recordOlderWorkerHold(ReviewGenerated e, boolean held) {
-        if (roundState == null) { // a hand-built test saga
-            return;
-        }
-        if (held) {
-            roundState.markOlderWorkerHold(e.reviewId(), e.commit());
-            return;
-        }
-        try {
-            roundState.clearOlderWorkerHold(e.reviewId());
-        } catch (RuntimeException unwritable) { // the next post clears it again
-            LOG.errorf(unwritable, "Could not clear an older worker's hold on %s", e.reviewId());
-        }
-    }
-
     /** The verdict (ADR-047 D4, V115), the label (V120) and the CI hold (V121), sent as this run's PostComments. */
     private boolean postReview(ReviewGenerated e, dev.codespire.orchestrator.memory.PreferenceFilter.Filtered filtered,
                             String priorSummaryRef) {
@@ -692,7 +672,7 @@ public class ResultSaga {
                 repositoryAccounts, checksWaits, runs, roundLimit));
         ReviewVerdictDecision.Decision decision = settings.decide(e, filtered.result());
         projection.appendEvent(e.reviewId(), "result", "ReviewVerdictDecided", decision.detail());
-        recordOlderWorkerHold(e, settings.olderWorkerHold()); // before the post, so the land gate sees the hold first
+        OlderWorkerHold.record(roundState, e.reviewId(), e.commit(), settings.olderWorkerHold());
         // The worker marks this run's review with its token, so a re-run on the same head posts beside the earlier one.
         String runToken = projection.runTokenOf(e.reviewId()).orElse(null);
         return emitWithCredential(e.reviewId(), "PostComments", cred -> PostPendingStore.holding(postPending,

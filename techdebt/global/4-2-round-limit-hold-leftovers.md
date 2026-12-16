@@ -28,7 +28,7 @@ before this change is gone breaks that orchestrator's `resetRounds`.
 ## Suggested Solutions
 
 In the release after the one that carries V143: remove the guard, `holdForRoundLimit`, `REASON_ROUND_LIMIT`, the
-`PreferenceFilter` adjustment, `ReviewRoundState`'s three older-worker methods, their `ResultSaga` call and the
+`PreferenceFilter` adjustment, `ReviewRoundState`'s three older-worker methods, `OlderWorkerHold`, its `ResultSaga` call and the
 `WorkReview` wait; mark `limitHeld` unused in `ReviewResult`'s javadoc (keep the component for old stored
 results); add a migration that drops the two columns. The `review_round_limit` text in `spire-ui`'s `workReasons.ts`
 stays as long as work items written before 2026-12-16 are shown.
