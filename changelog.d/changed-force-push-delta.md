@@ -6,4 +6,3 @@ headline: A re-review after a force push still limits new findings to the change
   changes as they were reviewed with its changes now, and limits new findings to the lines that differ. The note under
   the review says "compared through a force push".
 - On an API review the model reads only the changed parts; on a harness review the agent still reads the whole change.
-- A review posted before this version has no stored base, so the first force push after the upgrade is not limited.
