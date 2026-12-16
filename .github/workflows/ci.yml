@@ -87,6 +87,31 @@ jobs:
         working-directory: .
         run: node --test tools/review-eval/ spire-review-eval/scripts/rounds/
 
+  # Changelog fragments (changelog.d/README.md). No `paths:` filter: a required check that a filter
+  # skips stays pending forever. Dependabot cannot write a fragment, so it skips the gate (not the
+  # validation); a dependency update reaches a release only through a person's security-* fragment.
+  changelog:
+    name: changelog
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+      - name: Tool tests
+        run: node --test tools/changelog/
+      - name: Validate the fragments
+        run: node tools/changelog/changelog.mjs validate
+      - name: A pull request that changes shipped code adds a fragment
+        if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node tools/changelog/changelog.mjs gate --base "$BASE_SHA" --head "$HEAD_SHA"
+
   # The service tier on five runners at once. In one job it took 12-16 minutes: spire-orchestrator's
   # 3,400 tests ran one class at a time (~10 minutes), and when spire-runtime-docker was not in the
   # build cache its DockerRunRuntimeIT (~8 minutes) waited for spire-run-worker behind the one Docker

@@ -603,6 +603,9 @@ the LLM mock's request journal, and GitLab's own webhook-delivery history.
   first), `useTicketTitles` (forge reads, three at a time, never stored), the dialog's URL resolution (an answer to
   typing), the subscription sign-in poll and `FindingConversation`.
 - **Money in millicents.** Host-exposed dev ports in the **34xxx** range.
+- **Every pull request that changes shipped code adds a changelog fragment** (`changelog.d/README.md`);
+  the CI job `changelog` refuses one that does not. Never edit `CHANGELOG.md` or
+  `spire-ui/src/changelog/releases.json` by hand: the `release-pr` workflow writes them.
 - **Author identity** is data (stable `providerUserId`), never a gate; `email` never logged/persisted.
 - Java 25 / Quarkus 3.38.3 / Gradle Kotlin DSL; **pure domain code stays free of framework imports** —
   build-enforced for `spire-contract` and `spire-diff` by `PureModulesAreFrameworkFreeTest`
