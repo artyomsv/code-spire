@@ -140,6 +140,9 @@ spire:
         # Private blocks the proxy pod may reach (a self-hosted forge). A block holding a whole private
         # range, or every address, refuses startup.
         extra-cidrs: ${SPIRE_RUN_K8S_EGRESS_EXTRA_CIDRS:}
+        # Private blocks an agent's host list may reach, such as a package registry's. Never used by a repository whose
+        # agent has open internet. The same rule: no whole private range.
+        agent-cidrs: ${SPIRE_RUN_K8S_EGRESS_AGENT_CIDRS:}
         # Extra blocks the proxy pod may never reach (pods or nodes on public addresses).
         denied-cidrs: ${SPIRE_RUN_K8S_EGRESS_DENIED_CIDRS:}
       dns:

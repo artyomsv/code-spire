@@ -53,6 +53,7 @@ public class WorkPreparationSweep {
     @Inject WorkPreparationComposer composer;
     @Inject WorkSourceRegistry sources;
     @Inject BuildDefaults defaults;
+    @Inject dev.codespire.orchestrator.factory.AgentInternetSettings internet;
     @Inject RepositoryAccounts accounts;
     @Inject ProviderClients clients;
     @Inject WorkSourceEffects effects;
@@ -241,11 +242,10 @@ public class WorkPreparationSweep {
                 setup.baseBranch(), head, setup.harness(), setup.model(),
                 actor == null ? "system:build-defaults@" + setup.revision() : actor,
                 WorkPreparation.VERIFY_BINDING, setup.effort(), setup.payWith(),
-                setup.verifyCommands(), setup.verifyTimeoutSeconds());
+                setup.verifyCommands(), setup.verifyTimeoutSeconds()).withAgentInternet(internet.get(item.repositoryId()).setting());
 
         // The saved setup is compared again INSIDE the registration's own transaction: it was read
-        // before a forge call this waited on, and a repository whose branch, harness or model changed
-        // in that window must not have this composition registered against it.
+        // before a forge call this waited on, and a repository whose setup or internet setting changed since is refused.
         var outcome = transitions.prepare(id, expectedRevision, prepared, c ->
                 defaults.get(c, item.repositoryId(), false).revision() == setup.revision() ? null : "build_defaults_changed");
         if (outcome.status() != 200) {

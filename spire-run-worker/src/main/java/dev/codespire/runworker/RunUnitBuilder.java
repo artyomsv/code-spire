@@ -69,7 +69,7 @@ public class RunUnitBuilder {
 
     /**
      * Whether a unit's agent reaches the network only through its egress proxy, and whether that proxy refuses. The
-     * hosts it may reach come from the harness, never from the command: a repository or a ticket cannot widen them.
+     * hosts come from the harness, and from an administrator's setting ({@link AgentInternetAccess}).
      */
     @ConfigProperty(name = "spire.run.egress.mode")
     EgressPolicy.Mode egressMode;
@@ -107,11 +107,7 @@ public class RunUnitBuilder {
      * model has been paid. See {@code DockerRunRuntime.tmpFsFor}; the residual is
      * {@code techdebt/spire-runtime-docker/2-3-…} and RUN-TOPOLOGY §9.7.
      *
-     * <p><b>An earlier version of this comment said the opposite of all of it</b> — that the shared
-     * volumes were bounded on every arm, and that a large clone would ENOSPC rather than fill the
-     * daemon's disk. On the only shipped arm the clone goes to the UNBOUNDED {@code /workspace}, so
-     * it will do exactly what the sentence claimed was fixed. This is the file where the number is
-     * chosen, which makes it the file a future author reads.
+     * <p>So on Docker a large clone goes to the UNBOUNDED {@code /workspace} and can fill the daemon's disk.
      *
      * <p>Sized against {@link #MEMORY_BYTES} because a tmpfs is charged to the container's memory
      * cgroup: 2 GiB of scratch inside a 4 GiB container leaves the agent process the other half. Note
@@ -253,12 +249,15 @@ public class RunUnitBuilder {
                 // Read-only, and the ONLY volume it sees. Not the workspace.
                 List.of(Mount.readOnly(HANDOFF, "/handoff")));
 
-        EgressPolicy egress = egressMode == EgressPolicy.Mode.OFF ? EgressPolicy.OFF
+        EgressPolicy deployment = egressMode == EgressPolicy.Mode.OFF ? EgressPolicy.OFF
                 : new EgressPolicy(egressMode, adapter.egressHosts(invocation));
+        AgentInternetAccess internet = AgentInternetAccess.of(command, topology);
         RunUnitSpec unit = new RunUnitSpec(command.runId(), RunUnitContainers.init(command, scm, publisherImage),
-                RunUnitContainers.agent(command, adapter, invocation), publisher, enterprise.environment(), egress,
+                RunUnitContainers.agent(command, adapter, invocation), publisher, enterprise.environment(),
+                internet.egress(deployment, credential),
                 MEMORY_BYTES, NANO_CPUS, DISK_BYTES, Duration.ofSeconds(command.maxWallClockSeconds()));
-        return new BuiltUnit(credential.attachModelProxy(unit, modelProxyImage), credential.modelCallPaths());
+        return new BuiltUnit(internet.attachWeb(credential.attachModelProxy(unit, modelProxyImage)),
+                credential.modelCallPaths(), internet.sharedWith(deployment, credential));
     }
 
     /**

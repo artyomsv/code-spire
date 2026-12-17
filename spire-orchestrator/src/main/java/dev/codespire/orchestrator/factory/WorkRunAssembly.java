@@ -74,7 +74,8 @@ public class WorkRunAssembly {
                 item.policy().limits().protectedPaths().stream().sorted().toList(),wall,
                 credentials.packScm(id,account.botUsername(),account.secret()),credentials.packHarness(id,funded.handedOver()))
                 // The level the approved binding hashed, so the build runs at what was approved (M3.5 part M).
-                .atEffort(item.preparation().effort());
+                // The internet setting is the approved one too, not the repository's now.
+                .atEffort(item.preparation().effort()).withAgentInternet(item.preparation().agentInternet());
         if(subscription)command=command.paidBySignIn();
         if(fix!=null)command=command.onExistingBranch(fix.baseBranch());
         var resumable=previous.filter(p->fix==null && step==null && dev.codespire.orchestrator.work.WorkVerifyHistory.checkpointReadable(p.verification()));

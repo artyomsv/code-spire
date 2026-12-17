@@ -50,6 +50,16 @@ class FixRunDispatcherTest extends FixRunDispatcherFixture {
                 "the pull request's destination is the floor the publisher refuses");
     }
 
+    /** A fix has no approval, so it runs under the repository's setting of now. */
+    @Test
+    void aFixCarriesTheRepositorysInternetSetting() {
+        internet = new dev.codespire.contract.work.AgentInternet(dev.codespire.contract.work.AgentInternet.Mode.OPEN, List.of());
+
+        dispatch();
+
+        assertEquals(internet, launched.getFirst().agentInternet());
+    }
+
     /** The run id is the plan's, not a second derivation of one — two would be two encodings. */
     @Test
     void theRunIdIsThePlansAndTheResultNamesIt() {
