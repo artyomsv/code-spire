@@ -96,9 +96,8 @@ public class RunUnitBuilder {
     /**
      * The disk budget a run unit declares. <b>How much of it an arm can actually spend differs.</b>
      *
-     * <p>On <b>Kubernetes</b> it covers the whole unit: {@code emptyDir} is a POD volume, so it
-     * survives an init container exiting, and {@code medium: Memory} with {@code sizeLimit} bounds
-     * the shared workspace as well as {@code /tmp}.
+     * <p>On <b>Kubernetes</b> it bounds each volume of the unit, an {@code emptyDir} that outlives init. Only
+     * {@code /tmp} is in memory; the others are on node disk, where passing the limit evicts the pod.
      *
      * <p>On <b>Docker</b> it buys the AGENT's {@code /tmp} and nothing else. The shared volumes are
      * not bounded there — a tmpfs local volume is dropped when the last container using it stops, so
@@ -158,7 +157,8 @@ public class RunUnitBuilder {
      */
     BuiltUnit builtReadOnly(RunCommand.ExecuteWorkDraftRun draft, HarnessAdapter adapter) {
         return build(draft.execution(), adapter, UnitTopology.READ_ONLY)
-                .shaped(unit -> unit.withPublisher(PublisherEnvironments.readOnly(unit.publisher())));
+                .shaped(unit -> ForgeFetchHost.added(unit.withPublisher(
+                        PublisherEnvironments.readOnly(unit.publisher())), draft.execution().remoteUri()));
     }
 
     BuiltUnit builtReview(RunCommand.ExecuteReviewRun review, HarnessAdapter adapter) {

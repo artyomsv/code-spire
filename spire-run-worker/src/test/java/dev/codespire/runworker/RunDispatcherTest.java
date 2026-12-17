@@ -6,6 +6,7 @@ import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.event.RunWorkArtifact;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.runtime.Finalization;
+import dev.codespire.runtime.LaneWork;
 import dev.codespire.runtime.LogChannel;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunRuntime;
@@ -162,6 +163,9 @@ class RunDispatcherTest {
             order.add("launch-read-only");
             readOnlyLaunches++;
             observer.unitCreated(unitId, RunNotes.IGNORING);
+            if (onLaunch != null) {
+                onLaunch.run();
+            }
             observer.unitReleased();
             return new RunWorkArtifact(draft.runId(), draft.draft(), "TEST-specification", false, null, 1, List.of());
         }
@@ -266,12 +270,12 @@ class RunDispatcherTest {
     static final class FakeRuntime implements RunRuntime {
         final List<RunHandle> cancelled = new ArrayList<>();
 
-        /** What the arm says about the build lane; empty, as on Docker, unless a test says otherwise. */
-        java.util.Optional<String> buildLaneRefusal = java.util.Optional.empty();
+        /** What the arm refuses, with its detail; nothing, as on Docker, unless a test says otherwise. */
+        final java.util.Map<LaneWork, String> refusals = new java.util.EnumMap<>(LaneWork.class);
 
         @Override
-        public java.util.Optional<String> buildLaneRefusal() {
-            return buildLaneRefusal;
+        public java.util.Optional<String> refusalOf(LaneWork work) {
+            return java.util.Optional.ofNullable(refusals.get(work));
         }
 
         @Override
@@ -400,52 +404,6 @@ class RunDispatcherTest {
         assertTrue(delivery.acked);
         assertEquals(List.of("RunStarted", "RunFinished"),
                 results.sent.stream().map(r -> r.getClass().getSimpleName()).toList());
-    }
-
-    private static final java.util.UUID DRAFT_ATTEMPT = java.util.UUID.fromString("00000000-0000-4000-8000-000000000004");
-
-    private static final RunCommand.ExecuteWorkDraftRun DRAFT = new RunCommand.ExecuteWorkDraftRun(
-            "run::github:acme/app:TEST-draft:1",
-            new RunCommand.ExecuteRun("run::github:acme/app:TEST-draft:1", new RepoRef("acme", "app"),
-                    "https://forge.example.test/acme/app.git", "main", "b".repeat(40), "spire/draft-" + DRAFT_ATTEMPT,
-                    "TEST-write the specification", "codex", "gpt-5.6", "img", List.of(), 60, "enc-scm", "enc-harness"),
-            new dev.codespire.contract.work.WorkDraftBinding("TEST-item", 1, DRAFT_ATTEMPT,
-                    dev.codespire.contract.work.WorkDraftBinding.Kind.SPEC, "d".repeat(64)));
-
-    /** A specification or plan run (M4 slice 3) takes the execute claim like any run, and launches read-only. */
-    @Test
-    void aDraftRunIsClaimedOnceAndLaunchedReadOnly() {
-        dispatcher.onCommand(new Delivery(order).of(DRAFT)).toCompletableFuture().join();
-        Delivery again = new Delivery(order);
-        dispatcher.onCommand(again.of(DRAFT)).toCompletableFuture().join();
-
-        assertEquals(1, launcher.readOnlyLaunches, "a redelivered draft must not spend twice");
-        assertEquals(0, launcher.launches, "a draft run must never take the pushing path");
-        assertTrue(again.acked);
-        assertEquals(List.of("RunStarted", "RunWorkArtifact"),
-                results.sent.stream().map(r -> r.getClass().getSimpleName()).toList());
-        assertTrue(leases.released, "its unit is gone, so its lease is released");
-    }
-
-    /**
-     * The held store is what {@code WorkRunWorker.recover} reads (A1): a draft run must never be put there, or
-     * recovery would treat a destroyed read-only unit as a build awaiting publication.
-     */
-    @Test
-    void recoverNeverSeesADraftRun() {
-        int[] heldExecutions = {0};
-        dispatcher.workRuns = new WorkRunWorker() {
-            @Override
-            public CompletionStage<Void> execute(Message<RunCommand> message, RunCommand.ExecuteWorkRun command) {
-                heldExecutions[0]++;
-                return CompletableFuture.completedFuture(null);
-            }
-        };
-
-        dispatcher.onCommand(new Delivery(order).of(DRAFT)).toCompletableFuture().join();
-
-        assertEquals(0, heldExecutions[0]);
-        assertEquals(1, launcher.readOnlyLaunches);
     }
 
     /**

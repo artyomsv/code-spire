@@ -75,7 +75,7 @@ class UnitPodTest {
         Container publisher = pod.getSpec().getInitContainers().get(3);
         assertEquals("publisher", publisher.getName());
         assertEquals("Always", publisher.getRestartPolicy());
-        assertEquals(List.of("publish", "--stay-until-term"), publisher.getArgs());
+        assertEquals(List.of("spire-publish-none", "--stay-until-term"), publisher.getArgs());
         assertNull(container(pod, "seal").getRestartPolicy());
     }
 
@@ -84,6 +84,18 @@ class UnitPodTest {
         assertEquals(1, pod.getSpec().getHostAliases().size());
         assertEquals(PodFixtures.PROXY_IP, pod.getSpec().getHostAliases().get(0).getIp());
         assertEquals(List.of("spire-model", "spire-fetch"), pod.getSpec().getHostAliases().get(0).getHostnames());
+    }
+
+    /** A specification or plan run has no inputs, so nothing of them is in its pod. */
+    @Test
+    void aUnitWithoutInputsHasNoInputsVolumeOrMount() {
+        Pod draft = UnitPod.of(new UnitContext(TestUnits.withoutInputs(RUN), CONFIG, PodFixtures.ANCHOR),
+                PodFixtures.PROXY_IP);
+
+        assertTrue(draft.getSpec().getVolumes().stream().noneMatch(candidate -> candidate.getSecret() != null),
+                draft.getSpec().getVolumes().toString());
+        assertTrue(container(draft, "agent").getVolumeMounts().stream()
+                .noneMatch(mount -> mount.getMountPath().equals("/inputs")));
     }
 
     @Test

@@ -10,7 +10,6 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The fetch hosts and the fetch placement of a run unit (Kubernetes review runtime, slice 1). */
 class RunUnitSpecFetchTest {
@@ -105,7 +104,7 @@ class RunUnitSpecFetchTest {
     }
 
     @Test
-    void theDefaultRuntimeRefusesNoBuildLane() {
+    void theDefaultRuntimeRefusesNoWork() {
         RunRuntime runtime = new RunRuntime() {
             @Override public RuntimeType type() { throw new UnsupportedOperationException(); }
             @Override public RuntimeCapabilities capabilities() { throw new UnsupportedOperationException(); }
@@ -120,7 +119,8 @@ class RunUnitSpecFetchTest {
             @Override public Duration drainWindow() { return Duration.ZERO; }
         };
 
-        assertEquals(Optional.empty(), runtime.buildLaneRefusal());
-        assertTrue(runtime.buildLaneRefusal().isEmpty());
+        for (LaneWork work : LaneWork.values()) {
+            assertEquals(Optional.empty(), runtime.refusalOf(work), work.name());
+        }
     }
 }

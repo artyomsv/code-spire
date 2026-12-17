@@ -43,10 +43,10 @@ class ShutdownBudgetTest {
 
     private final RunDispatcherTest.FakeClaims claims = new RunDispatcherTest.FakeClaims(new ArrayList<>());
 
-    private final ReviewRunShutdown shutdown = shutdown();
+    private final ReadOnlyRunShutdown shutdown = shutdown();
 
-    private ReviewRunShutdown shutdown() {
-        ReviewRunShutdown bean = new ReviewRunShutdown();
+    private ReadOnlyRunShutdown shutdown() {
+        ReadOnlyRunShutdown bean = new ReadOnlyRunShutdown();
         bean.registry = registry;
         bean.runtime = new WatchdogFixture.ListingRuntime();
         bean.results = reporter;

@@ -6,7 +6,7 @@ export default {
   slug: 'kubernetes-unit',
   title: 'The run unit on Kubernetes',
   kicker: 'The same review unit as sheet 05, as two pods and an anchor in a separate run namespace.',
-  summary: 'On Kubernetes (`SPIRE_RUN_RUNTIME=kubernetes`, module `spire-runtime-k8s`) the run worker runs proxied review units only. A network policy selects pods, not containers, so the unit is two pods: pod P holds the model credential, pod U holds the code. In pod U only the fetch init container holds a credential, the reviewer token for the clone, and it exits before the agent starts. Each pod first proves that its network is closed. Builds, fixes and unproxied runs are refused (`kubernetes_reviews_only`).',
+  summary: 'On Kubernetes (`SPIRE_RUN_RUNTIME=kubernetes`, module `spire-runtime-k8s`) the run worker runs proxied read-only units only: reviews, specifications and plans. A network policy selects pods, not containers, so the unit is two pods: pod P holds the model credential, pod U holds the code. In pod U only the fetch init container holds a credential, the reviewer token for the clone, and it exits before the agent starts. Each pod first proves that its network is closed. Builds and fixes are refused (`kubernetes_cannot_build`), and so is an unproxied run (`kubernetes_requires_credential_proxy`).',
   size: [1440, 980],
   groups: [
     g('podu', 240, 96, 460, 600, 'Pod U "unit": the code, a clone token in init', { subject: true }),

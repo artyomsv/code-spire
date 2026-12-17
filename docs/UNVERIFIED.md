@@ -568,6 +568,28 @@ unknown harness and Cilium are proven in CI.
 
 ---
 
+## The factory on Kubernetes, step 1: specification and plan runs (ADR-052 amended 2026-12-17)
+
+**The claim.** A Kubernetes run worker writes a ticket's specification and its plan, refuses every build by name, and with
+`SPIRE_RUN_BUILD_LANE=off` leaves the build lane to a Docker worker. **Live-proven 2026-12-17** on the local kind cluster,
+on a Codex seat (docs/factory/M5-K8S-DRAFTS-ACCEPTANCE.md); not on the homelab, DOKS or `spired.dev`.
+
+**What is open.**
+- **Mode `ALL` has no live run.** Step 1 exercises it for short read-only runs only; a long build behind the model proxy is
+  step 4's question.
+- **A large repository.** The whole history is cloned within `SPIRE_RUN_K8S_INIT_TIMEOUT` (300 s; Docker allows 15 minutes)
+  into a 2 GiB volume. The limit of either has not been met.
+- **Two Docker run workers** still end each other's running verifies: `WorkVerifyStore.running` names no owner.
+- **Two arms answer image questions from one group.** The Kubernetes worker reads a registry, so an image that only the
+  Docker host has can be reported `IMAGE_UNAVAILABLE`.
+- **A very small stop window.** A worker that stops after a read-only run's last check and before its first object is made
+  finds no unit to stop, so a paid unit may run until the next worker's watchdog. Reviews have the same window.
+- **The quota** is arithmetic from the manifests, not a measured load.
+
+**What would settle the rest.** A draft run in a homelab test namespace, and one on a large repository.
+
+---
+
 ## Seat sign-in on Kubernetes, slice 5 (M5, ADR-052 amended 2026-12-01, PR #467, PR #468)
 
 **The claim.** An operator signs a Codex seat in from the dashboard on a Kubernetes run worker: one pod runs the vendor's

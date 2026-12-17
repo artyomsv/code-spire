@@ -343,7 +343,7 @@ because a customer who needs it today can build an image that passes the suite.
 | Arm | Isolation | Notes |
 |---|---|---|
 | **`docker`** (M0) | sibling container over the Docker socket | socket access is root-equivalent on the host — stated in `SECURITY.md`, narrowed by rootless Docker or Podman |
-| **`kubernetes`** (M5) | one Pod per run | no socket, real `NetworkPolicy`, real limits, TTL cleanup; lands into the Helm/kustomize artefacts that already exist |
+| **`kubernetes`** (M5) | two Pods and an anchor per run (ADR-052); reviews, specifications and plans, no builds yet | no socket, real `NetworkPolicy`, real limits, TTL cleanup; lands into the Helm/kustomize artefacts that already exist |
 
 Egress is deny-by-default with an allowlist for the model endpoint, the git host and the package
 registries the repository needs.
