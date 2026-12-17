@@ -19,7 +19,6 @@ import dev.codespire.runtime.EgressAttempt;
 import dev.codespire.runtime.Finalization;
 import dev.codespire.runtime.LogChannel;
 import dev.codespire.runtime.RunHandle;
-import dev.codespire.runtime.RunRuntime;
 import dev.codespire.runtime.EnterpriseEnvironment;
 import dev.codespire.runtime.RegistryCredential;
 import dev.codespire.runtime.RunUnitSpec;
@@ -124,7 +123,7 @@ class RunLauncherTest {
     }
 
     /** Replays canned lines on each channel, reports a canned exit, and records what was destroyed. */
-    static class FakeRuntime implements RunRuntime {
+    static class FakeRuntime extends ArmAnswers {
         List<String> agentLines = List.of();
         List<String> publisherLines = List.of();
         Finalization finalization = Finalization.salvaged(0, "exited");

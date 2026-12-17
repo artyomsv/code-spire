@@ -6,7 +6,7 @@ public enum LaneWork {
     /** A specification or plan run: read-only, with no write credential, and destroyed with its result. */
     DRAFT,
 
-    /** A run whose publisher pushes while the agent works: {@code /fix} and a manual run. */
+    /** A run whose publisher pushes as soon as the arm can: {@code /fix} and a manual run. */
     PUSHING_RUN,
 
     /** A build, a plan step or a land fix: its checkpoint is held, and published later. */

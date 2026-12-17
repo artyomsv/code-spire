@@ -149,6 +149,14 @@ spire:
       unit-start-timeout: ${SPIRE_RUN_K8S_UNIT_START_TIMEOUT:300s}
       # The fetch of the reviewed commit. RunAckBudget adds these windows to the review lane's budget.
       init-timeout: ${SPIRE_RUN_K8S_INIT_TIMEOUT:300s}
+      # A run that pushes (/fix, a manual run) keeps its work on a claim of its own between the agent's pod and the
+      # publisher's. An empty class is the cluster's default one.
+      disk:
+        size: ${SPIRE_RUN_K8S_DISK_SIZE:2Gi}
+        storage-class: ${SPIRE_RUN_K8S_DISK_STORAGE_CLASS:}
+      # How long that publisher pod may clone, check and push, after its start and its seal. RunAckBudget adds all
+      # three to the build lane's budget.
+      publish-timeout: ${SPIRE_RUN_K8S_PUBLISH_TIMEOUT:600s}
       request-cpu: ${SPIRE_RUN_K8S_REQUEST_CPU:250m}
       request-memory: ${SPIRE_RUN_K8S_REQUEST_MEMORY:1Gi}
     # The other half of the run unit. Required: a registry prefix and a digest are the deployment's,
@@ -314,13 +322,15 @@ mp:
         #  - a threshold with room for one run's wall clock anyway, as the second line: the manual
         #    ack lands within milliseconds, but a claim-store outage delays it by however long the
         #    database takes to answer, and that must not become a dead consumer.
+        #    90 minutes: on Kubernetes a run that pushes adds its pods' starts and a publisher pod after its agent
+        #    (RunRuntime.publishWindow), 4740 s in all at the defaults. Docker needs less and shares the number.
         max:
           poll:
             records: 1
         max-queue-size-factor: 1
         throttled:
           unprocessed-record-max-age:
-            ms: 3900000
+            ms: 5400000
       # The review lane (harness reviews, step 4): its own topic and group, so a review never waits behind an hour-long
       # build on the ordered work channel above. Read exactly as that channel is -- acked on receipt by
       # ReviewRunDispatcher once the claim row is written, one record per poll, no prefetch, and a threshold RunAckBudget

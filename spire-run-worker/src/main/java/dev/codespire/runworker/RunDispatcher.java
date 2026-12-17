@@ -177,7 +177,8 @@ public class RunDispatcher {
         if (command instanceof RunCommand.ExecuteRun plain) {
             Optional<String> refusal = runtime.refusalOf(LaneWork.PUSHING_RUN);
             if (refusal.isPresent()) return new RunExecution(lane()).refuse(message, plain, refusal.orElseThrow());
-            return new RunExecution(lane()).execute(message, plain, keeper -> launcher.launch(plain, keeper));
+            return new RunExecution(lane()).execute(message, plain, keeper -> LatePublish.publishesLate(runtime)
+                    ? begun(plain.runId(), () -> launcher.launch(plain, keeper)) : launcher.launch(plain, keeper));
         }
         if (command instanceof RunCommand.ExecuteReviewRun || command instanceof RunCommand.ExecuteUntrustedReviewRun) {
             LOG.warnf("run %s: a review run arrived on cs.run-commands, where it is NOT run; it rides"
@@ -187,7 +188,10 @@ public class RunDispatcher {
         return RunExecution.DONE;
     }
 
-    /** Every read-only run begins in the registry before its launch, so a stopping worker can answer for it. */
+    /**
+     * A run that ends with its worker begins in the registry before its launch, so a stopping worker can answer for it:
+     * every read-only run, and a pushing run whose work only this worker could publish ({@link LatePublish}).
+     */
     private RunResult begun(String runId, Supplier<RunResult> launch) {
         registry.begin(runId);
         return launch.get();

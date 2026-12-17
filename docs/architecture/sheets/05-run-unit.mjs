@@ -54,7 +54,7 @@ export default {
     { h: 'Who holds what', wide: true, head: ['Container', 'Image', 'Mounts', 'Network', 'Credential'], rows: [
       ['Init', '`spire-publisher`, script `spire-clone`', '`/workspace` and `/inputs` read-write', 'default bridge', 'The clone secret. Today this is the same machine-account secret as the write one.'],
       ['Agent', '`spire-agent-codex` or `spire-agent-claude-code`', '`/workspace` and `/handoff` read-write, `/inputs` read-only', 'the agent network only, when the egress mode is not `off`. It is internal and has no route out.', 'A placeholder when the model proxy is on. The model key or seat in a build run.'],
-      ['Publisher', '`spire-publisher`', '`/handoff` read-only. It never mounts `/workspace` or `/inputs`.', 'default bridge', 'The git write secret in a build run. None on a review (`spire-publish-none`).'],
+      ['Publisher', '`spire-publisher`', '`/handoff` read-only. It never mounts `/workspace` or `/inputs`.', 'default bridge', 'The git write secret in a build run. None on a review (`spire-publish-none`). On Kubernetes the publisher of a run that pushes starts after the agent, in its own pod (sheet 16).'],
       ['Model proxy', '`spire-model-proxy`', 'none', 'the agent network and the model network', 'The real model key, or the access token and account id of a seat.'],
       ['Egress proxy', '`spire-egress-proxy`', 'none', 'default bridge, and the agent network or the model network', 'None.'],
     ] },

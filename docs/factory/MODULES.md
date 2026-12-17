@@ -153,14 +153,16 @@ the host. Rootless Docker or Podman narrows it; the Kubernetes arm removes it. T
 
 ## 8. `spire-runtime-k8s` — the second placement arm
 
-**Purpose.** Run a read-only unit (a review, a specification or a plan) on Kubernetes: no socket, standard `NetworkPolicy`, real resource limits.
+**Purpose.** Run a review, a specification, a plan or a run that pushes at once (`/fix`) on Kubernetes: no socket, standard `NetworkPolicy`, real resource limits.
 Delivered at M5 slice 1 (PR #461; ADR-052; topology in RUN-TOPOLOGY.md §6B.3). Rewritten 2026-11-29: the
 arm no longer lands with `spire-harness-pi`, which moved to a later milestone.
 
 **Shape.** A unit is **two pods** and an anchor, not one pod per run: a pod has one network namespace, and a
-policy selects pods. `KubernetesRunRuntime implements RunRuntime` and not `PublicationRuntime`, so it runs
-read-only units and never a build. `refusalOf(LaneWork)` refuses a pushing run and a held build, and `UnitRefusals` refuses any
-unit whose publisher is not `spire-publish-none`; both say `kubernetes_cannot_build`.
+policy selects pods. `KubernetesRunRuntime implements RunRuntime` and not `PublicationRuntime`, so it never
+holds a build. `refusalOf(LaneWork)` refuses a held build, and `UnitRefusals` refuses any unit whose publisher is
+neither `spire-publish-none` nor `spire-publish`; both say `kubernetes_cannot_build`. A unit that pushes gets a third
+pod after the agent's (`PublishStep`, `PublisherPod`), and `HandoffStore` (`DiskHandoff`: one claim per run) carries the
+work between them. `HandoffStore` is the seam for another store.
 It uses fabric8's client, reaches no harness (the module never depends on `spire-harness*`; `spire-arch` holds
 it) and takes its images, namespace, seal and egress settings from `KubernetesRuntimeConfig`.
 
