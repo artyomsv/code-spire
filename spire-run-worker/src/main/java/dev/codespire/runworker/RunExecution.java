@@ -59,7 +59,7 @@ final class RunExecution {
     }
 
     /**
-     * A command this lane's runtime will not run ({@code RunRuntime.buildLaneRefusal}). Claimed like any other, so a
+     * A command this lane's runtime will not run ({@code RunRuntime.refusalOf}). Claimed like any other, so a
      * redelivery runs nothing either, then refused BAD_COMMAND before any lease, credential or unit: the same command
      * is refused the same way on this runtime, so a retry would only loop.
      */
@@ -145,7 +145,7 @@ final class RunExecution {
      * it and owns the lease, or the worker stops and the run's own result was refused. A lease touched here would end
      * that run in silence.
      *
-     * <p>The registry forgets the run last, because a stopping worker waits for that ({@link ReviewRunShutdown}), and in
+     * <p>The registry forgets the run last, because a stopping worker waits for that ({@link ReadOnlyRunShutdown}), and in
      * a finally, because a leaked entry never expires: it is the watchdog's one absolute exemption, so it would make a
      * credential-bearing sandbox unreclaimable for ever.
      */

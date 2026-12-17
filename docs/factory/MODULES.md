@@ -21,7 +21,7 @@ worker and not in `spire-harness` — the same reason the LLM circuit breaker co
 | `spire-harness-claude-code` | Apache-2.0 | adapter, review runs only | harness reviews 3b |
 | `spire-runtime` | Apache-2.0 | SPI + capabilities | M0 |
 | `spire-runtime-docker` | Apache-2.0 | adapter | M0 |
-| `spire-runtime-k8s` | Apache-2.0 | adapter, proxied review units only; sign-in pods | M5 slices 1-2, 5 |
+| `spire-runtime-k8s` | Apache-2.0 | adapter, proxied read-only units (reviews, specifications, plans); sign-in pods | M5 slices 1-2, 5 |
 | `spire-workspace` | Apache-2.0 | library | M0 |
 | `spire-secrets` | Apache-2.0 | library | M1 (debt round) |
 | `spire-agent-image` | Apache-2.0 | conformance checker (CLI) | M1 |
@@ -153,13 +153,14 @@ the host. Rootless Docker or Podman narrows it; the Kubernetes arm removes it. T
 
 ## 8. `spire-runtime-k8s` — the second placement arm
 
-**Purpose.** Run a review unit on Kubernetes: no socket, standard `NetworkPolicy`, real resource limits.
+**Purpose.** Run a read-only unit (a review, a specification or a plan) on Kubernetes: no socket, standard `NetworkPolicy`, real resource limits.
 Delivered at M5 slice 1 (PR #461; ADR-052; topology in RUN-TOPOLOGY.md §6B.3). Rewritten 2026-11-29: the
 arm no longer lands with `spire-harness-pi`, which moved to a later milestone.
 
 **Shape.** A unit is **two pods** and an anchor, not one pod per run: a pod has one network namespace, and a
 policy selects pods. `KubernetesRunRuntime implements RunRuntime` and not `PublicationRuntime`, so it runs
-review units and never a build (`buildLaneRefusal()`; every other unit is refused `kubernetes_reviews_only`).
+read-only units and never a build. `refusalOf(LaneWork)` refuses a pushing run and a held build, and `UnitRefusals` refuses any
+unit whose publisher is not `spire-publish-none`; both say `kubernetes_cannot_build`.
 It uses fabric8's client, reaches no harness (the module never depends on `spire-harness*`; `spire-arch` holds
 it) and takes its images, namespace, seal and egress settings from `KubernetesRuntimeConfig`.
 

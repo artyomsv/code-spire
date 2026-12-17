@@ -1,5 +1,6 @@
 package dev.codespire.runworker;
 
+import dev.codespire.runtime.LaneWork;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -46,6 +47,7 @@ class RunAckBudgetTest {
         ArmFakeRuntime arm = new ArmFakeRuntime();
         arm.drainWindow = Duration.ofMinutes(20);
         RunAckBudget budget = new RunAckBudget();
+        budget.buildLane = BuildLaneTest.lane("on");
         budget.runtime = arm;
         budget.maxWallClockSeconds = WALL_CLOCK.toSeconds();
         budget.maxAgeMs = Duration.ofMinutes(41).toMillis();   // enough for a 5-minute drain, not 20
@@ -150,6 +152,7 @@ class RunAckBudgetTest {
         ArmFakeRuntime arm = new ArmFakeRuntime();
         arm.drainWindow = DRAIN;
         RunAckBudget budget = new RunAckBudget();
+        budget.buildLane = BuildLaneTest.lane("on");
         budget.runtime = arm;
         budget.maxWallClockSeconds = WALL_CLOCK.toSeconds();
         budget.maxAgeMs = Duration.ofMinutes(41).toMillis();
@@ -236,12 +239,46 @@ class RunAckBudgetTest {
         budget.reviewQueueSizeFactor = 1;
         ArmFakeRuntime arm = (ArmFakeRuntime) budget.runtime;
         arm.holdWindow = Duration.ofMinutes(7);
-        arm.buildLaneRefusal = java.util.Optional.of("TEST-reviews-only");
+        for (LaneWork work : LaneWork.values()) {
+            arm.refusals.put(work, "TEST-reviews-only");
+        }
 
         assertDoesNotThrow(() -> budget.check(null), "the 41-minute work lane was refused for a hold it never has");
 
         budget.reviewMaxAgeMs = Duration.ofMinutes(41).toMillis();
         IllegalStateException refusal = assertThrows(IllegalStateException.class, () -> budget.check(null));
         assertTrue(refusal.getMessage().contains("review-runs-in"), refusal.getMessage());
+    }
+
+    /** A worker that does not read the build lane has no record there to age. */
+    @Test
+    void aBuildLaneThisWorkerDoesNotServeIsNotChecked() {
+        RunAckBudget budget = budgetWithValidBuildAndControlLanes();
+        budget.reviewMaxAgeMs = Duration.ofMinutes(48).toMillis();
+        budget.reviewPollRecords = 1;
+        budget.reviewQueueSizeFactor = 1;
+        budget.maxAgeMs = Duration.ofMinutes(1).toMillis();
+
+        assertThrows(IllegalStateException.class, () -> budget.check(null), "guards the guard: too short for a run");
+
+        budget.buildLane = BuildLaneTest.lane("off");
+        assertDoesNotThrow(() -> budget.check(null));
+    }
+
+    /** One kind of work the arm runs is enough: a draft there waits for its pods on the build lane's record. */
+    @Test
+    void anArmThatRunsDraftsAddsItsHoldToTheBuildLane() {
+        RunAckBudget budget = budgetWithValidBuildAndControlLanes();
+        budget.reviewMaxAgeMs = Duration.ofMinutes(48).toMillis();
+        budget.reviewPollRecords = 1;
+        budget.reviewQueueSizeFactor = 1;
+        ArmFakeRuntime arm = (ArmFakeRuntime) budget.runtime;
+        arm.holdWindow = Duration.ofMinutes(7);
+        arm.refusals.put(LaneWork.PUSHING_RUN, "TEST-cannot-build");
+        arm.refusals.put(LaneWork.HELD_BUILD, "TEST-cannot-build");
+
+        IllegalStateException refusal = assertThrows(IllegalStateException.class, () -> budget.check(null));
+
+        assertTrue(refusal.getMessage().contains("run-commands-in"), refusal.getMessage());
     }
 }
