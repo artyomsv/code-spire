@@ -519,7 +519,8 @@ docs/superpowers/specs/2026-11-28-m5-kubernetes-review-runtime-design.md. Decisi
    artyomsv/code-spire#550; live-proven on a local kind cluster, Cilium in CI, and the self-check on DOKS
    (factory/M5-SLICE4-ACCEPTANCE.md).
 5. **A Kubernetes sign-in runtime,** so a Codex seat pays for a review. Merged with artyomsv/code-spire#467 and
-   artyomsv/code-spire#468; not live-proven.
+   artyomsv/code-spire#468; live-proven on a local kind cluster (factory/M5-SLICE5-ACCEPTANCE.md), not on
+   `spired.dev`.
 
 **What is left** is the live proof on `spired.dev`: slice 5 and the exit criterion below. The list is in
 [the main roadmap](../ROADMAP.md#what-comes-next-updated-2026-12-15).

@@ -20,10 +20,11 @@ final class PartialReviewNote {
     private PartialReviewNote() {
     }
 
-    /** The note for a truncated result, then the rule file notes; empty when there is neither. */
+    /** The note for a truncated result, then the rule file, input and agent notes; empty when there is none. */
     static String markdown(ReviewResult result) {
-        return failedAgents(result.failedAgents()) + partial(result) + ruleNotes(result.ruleNotes())
-                + inputNotes(result.inputNotes()) + unproven(result.unprovenDropped())
+        return failedAgents(result.failedAgents()) + partial(result)
+                + ruleNotes(AgentNotes.withoutAgents(result.ruleNotes())) + inputNotes(result.inputNotes())
+                + agentNotes(AgentNotes.of(result.ruleNotes())) + unproven(result.unprovenDropped())
                 + verified(result.verifyDropped()) + DeclinedSection.matched(result.declinedMatched());
     }
 
@@ -76,6 +77,14 @@ final class PartialReviewNote {
      */
     static String inputNotes(List<String> notes) {
         return listed("Inputs not read", notes);
+    }
+
+    /**
+     * The review's agents (review agents, spec §5): each one's finding count, and each that did not finish. Each note
+     * is built by the worker, never by the model.
+     */
+    static String agentNotes(List<String> notes) {
+        return listed("Agents", notes);
     }
 
     private static String listed(String heading, List<String> notes) {
