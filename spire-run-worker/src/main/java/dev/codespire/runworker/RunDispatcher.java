@@ -19,6 +19,7 @@ import org.jboss.logging.MDC;
 
 import java.util.Optional;
 import java.util.concurrent.CompletionStage;
+import java.util.function.Supplier;
 
 /**
  * Consumes {@code cs.run-commands}: claim, ack, launch, report.
@@ -171,11 +172,7 @@ public class RunDispatcher {
             Optional<String> refusal = runtime.refusalOf(LaneWork.DRAFT);
             if (refusal.isPresent()) return new RunExecution(lane()).refuse(message, draft.execution(), refusal.orElseThrow());
             return new RunExecution(lane()).execute(message, draft.execution(),
-                    keeper -> {
-                        // Before its unit, as a review begins, so a stopping worker can answer for it.
-                        registry.begin(draft.runId());
-                        return launcher.launchReadOnly(draft, keeper);
-                    });
+                    keeper -> begun(draft.runId(), () -> launcher.launchReadOnly(draft, keeper)));
         }
         if (command instanceof RunCommand.ExecuteRun plain) {
             Optional<String> refusal = runtime.refusalOf(LaneWork.PUSHING_RUN);
@@ -188,6 +185,12 @@ public class RunDispatcher {
         }
         RunExecution.ack(message);
         return RunExecution.DONE;
+    }
+
+    /** Every read-only run begins in the registry before its launch, so a stopping worker can answer for it. */
+    private RunResult begun(String runId, Supplier<RunResult> launch) {
+        registry.begin(runId);
+        return launch.get();
     }
 
     private RunLane lane() {

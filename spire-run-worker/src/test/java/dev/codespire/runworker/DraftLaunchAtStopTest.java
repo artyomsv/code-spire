@@ -7,7 +7,7 @@ import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunUnitSpec;
 import org.junit.jupiter.api.Test;
 
-import static dev.codespire.runworker.RunDispatcherTest.DRAFT;
+import static dev.codespire.runworker.DraftDispatchTest.DRAFT;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
 /** A specification or plan run whose worker stops before its unit exists. */

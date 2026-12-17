@@ -44,7 +44,7 @@ export default {
     n('docker', 'ext', 800, 640, 180, 70, 'Docker daemon', ['through the socket']),
     n('unit', 'service', 800, 770, 180, 84, 'Run unit', ['init, agent, publisher,', 'proxies: sheet 05']),
     n('kapi', 'ext', 1166, 640, 226, 70, 'Kubernetes API', ['a namespaced Role']),
-    n('kunit', 'service', 1166, 770, 226, 84, 'Run unit on Kubernetes', ['two pods and an anchor,', 'reviews only: sheet 16']),
+    n('kunit', 'service', 1166, 770, 226, 84, 'Run unit on Kubernetes', ['two pods and an anchor,', 'read-only runs: sheet 16']),
 
     lib(0, 'spire-contract', 'run commands, run results'),
     lib(1, 'spire-runtime', 'the RunRuntime port'),
@@ -82,7 +82,7 @@ export default {
       'It reports `RunStarted`, then one final result. Then it destroys the unit.',
       'A watchdog finds units that no live worker owns. It saves what it can and removes them.',
       'A worker that has not written its lease heartbeat for 5 minutes reports itself down on `/q/health/live` (`lease-heartbeat`): Kubernetes restarts it, and under Compose it exits by itself with code 3. So it is gone before a sibling\'s watchdog takes its leases at 10 minutes.',
-      'When it stops, it cancels its open review units and reports each run as `worker_stopped`. A review whose agent has ended still reports its own result. It leaves builds alone.',
+      'When it stops, it cancels its open read-only units (reviews, specifications and plans) and reports each run as `worker_stopped`. A run whose agent has ended still reports its own result. It leaves builds alone.',
     ] },
     { h: 'What it does not do', items: [
       'It runs no git and has no working copy. An architecture test (`RunWorkerRunsNoGitTest`) checks this.',
@@ -101,8 +101,8 @@ export default {
       ['4. Start the unit', '`DockerRunRuntime` or `KubernetesRunRuntime`', 'Docker: volumes, init container, networks, proxies, publisher, agent. Kubernetes: the anchor, the policies, the Secrets, pod P, pod U (sheet 16). Emits `RunStarted`.'],
       ['5. Follow', 'two virtual threads', 'Agent log through the adapter to `cs.run-events`. Publisher log to `PublisherOutcome`.'],
       ['6. Collect', '`SidecarRecords`', 'Salvages the unit. Reads the egress proxy log and the model proxy log (on Kubernetes, the logs of pod P).'],
-      ['7. Release', '`UnitRelease`', 'Destroys the unit. If the salvage failed, it keeps the unit for a later try. If the worker stops, it leaves a review unit alone.'],
-      ['8. Report', '`LaneResults`', 'Writes the final result to `cs.run-results` and waits for the ack. If the worker stops, the review unit is stopped after that, and the next worker removes it.'],
+      ['7. Release', '`UnitRelease`', 'Destroys the unit. If the salvage failed, it keeps the unit for a later try. If the worker stops, it leaves a read-only unit alone.'],
+      ['8. Report', '`LaneResults`', 'Writes the final result to `cs.run-results` and waits for the ack. If the worker stops, the read-only unit is stopped after that, and the next worker removes it.'],
     ] },
     { h: 'Data it owns', p: [
       'Postgres schema `runworker`, five migrations: `run_claim`, `run_lease`, `work_run`, `work_publication_revocation`, `work_verify`.',

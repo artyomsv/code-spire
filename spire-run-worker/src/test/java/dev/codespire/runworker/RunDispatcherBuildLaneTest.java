@@ -1,6 +1,6 @@
 package dev.codespire.runworker;
 
-import static dev.codespire.runworker.RunDispatcherTest.DRAFT;
+import static dev.codespire.runworker.DraftDispatchTest.DRAFT;
 import static dev.codespire.runworker.RunDispatcherTest.EXECUTE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
