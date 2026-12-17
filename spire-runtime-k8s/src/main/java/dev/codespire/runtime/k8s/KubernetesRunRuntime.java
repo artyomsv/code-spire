@@ -41,7 +41,6 @@ public final class KubernetesRunRuntime implements RunRuntime {
     /** The unit pod's termination grace plus a margin for the last log read. */
     static final Duration DRAIN_WINDOW = Duration.ofSeconds(60);
 
-    /** This arm runs read-only units: nothing here can hold a checkpoint or push one. */
     static final String CANNOT_BUILD = "kubernetes_cannot_build";
 
     /** The Docker arm's stop grace. */
