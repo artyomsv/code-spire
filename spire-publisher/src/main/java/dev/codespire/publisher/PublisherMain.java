@@ -6,6 +6,7 @@ import org.eclipse.jgit.api.errors.GitAPIException;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 /**
  * The publisher sidecar.
@@ -30,16 +31,29 @@ public final class PublisherMain {
     /** The agent's last act. Only needed where the runtime has no native sidecar termination. */
     static final String DONE_SENTINEL = "DONE";
 
+    /** The agent has ended already, so its handoff is complete and no DONE is waited for (Kubernetes). */
+    static final String AGENT_ENDED = "--agent-ended";
+
     private static final long POLL_MILLIS = 1_000;
 
     private PublisherMain() {
     }
 
     public static void main(String[] args) throws Exception {
-        run(PublicationPolicy.Mode.AUTOMATIC);
+        List<String> arguments = List.of(args);
+        if (!arguments.isEmpty() && !arguments.equals(List.of(AGENT_ENDED))) {
+            new OutcomeWriter().failed("PUBLISHER_MISCONFIGURED", "The only argument is " + AGENT_ENDED);
+            System.exit(2);
+            return;
+        }
+        run(PublicationPolicy.Mode.AUTOMATIC, !arguments.isEmpty());
     }
 
     static void run(PublicationPolicy.Mode mode) throws Exception {
+        run(mode, false);
+    }
+
+    private static void run(PublicationPolicy.Mode mode, boolean agentEnded) throws Exception {
         // Before the config, so a corporate deployment gets the same transport the init clone
         // got. The push is the other git call that meets the proxy, and it is the one whose
         // failure costs an entire agent run.
@@ -55,8 +69,9 @@ public final class PublisherMain {
             System.exit(2);
             return;
         }
-        int exitCode = publish(config, publication,
-                new OutcomeWriter(System.out, config.credential().username(), config.credential().secret()));
+        OutcomeWriter outcome =
+                new OutcomeWriter(System.out, config.credential().username(), config.credential().secret());
+        int exitCode = agentEnded ? publishEnded(config, outcome) : publish(config, publication, outcome);
         if (exitCode != 0) {
             System.exit(exitCode);
         }
@@ -107,6 +122,23 @@ public final class PublisherMain {
             PublishRepo.releaseAllPackWindows();
         }
         return exitCode;
+    }
+
+    /** {@link #publish} for an agent that has ended: one pass over its whole handoff ({@link EndedHandoff}). */
+    static int publishEnded(PublisherConfig config, OutcomeWriter outcome) {
+        try (PublishRepo repo = PublishRepo.cloneBranch(config.remoteUri(), config.baseBranch(),
+                Files.createTempDirectory("spire-publish-clone-"), config.credential())) {
+            PublishCycle cycle = new PublishCycle(repo, config.baseCommit(), config.branch(),
+                    config.protectedPaths(), config.bundleMaxBytes(), config.credential(), outcome,
+                    PublicationPolicy.automatic(), config.landingBranch());
+            return EndedHandoff.publish(config.handoffDir(), cycle) ? 0 : 1;
+        } catch (IOException | GitAPIException | RuntimeException e) {
+            // The same process boundary as publish above.
+            outcome.failed("PUBLISHER_FAILED", e.getClass().getSimpleName() + ": " + e.getMessage());
+            return 1;
+        } finally {
+            PublishRepo.releaseAllPackWindows();
+        }
     }
 
     private static boolean drain(HandoffWatcher watcher, PublishCycle cycle) throws IOException {

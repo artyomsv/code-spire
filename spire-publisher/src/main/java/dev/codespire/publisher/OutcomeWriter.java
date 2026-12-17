@@ -82,6 +82,11 @@ public final class OutcomeWriter {
         write(entry("event", "pushed", "ref", ref, "changed", describe(changed)));
     }
 
+    /** The agent ended and left no readable bundle. Said, because silence would read the same as a log that was lost. */
+    public void nothingToPublish() {
+        write(entry("event", "nothing_to_publish"));
+    }
+
     /** Trusted publisher observation; the checkpoint remains unpublished. */
     public void checkpoint(String head, List<ChangedPath> changed) {
         write(entry("event", "checkpoint", "head", head, "changed", describe(changed)));
