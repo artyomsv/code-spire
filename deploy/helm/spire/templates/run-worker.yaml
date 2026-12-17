@@ -122,6 +122,12 @@ would stop the worker at its start, far from the cause.
   value: {{ .Values.runWorker.runs.requests.cpu | quote }}
 - name: SPIRE_RUN_K8S_REQUEST_MEMORY
   value: {{ .Values.runWorker.runs.requests.memory | quote }}
+- name: SPIRE_RUN_K8S_DISK_SIZE
+  value: {{ required "runWorker.runs.disk.size is empty; name a Kubernetes quantity, such as 2Gi." .Values.runWorker.runs.disk.size | quote }}
+{{- with .Values.runWorker.runs.disk.storageClass }}
+- name: SPIRE_RUN_K8S_DISK_STORAGE_CLASS
+  value: {{ . | quote }}
+{{- end }}
 - name: SPIRE_RUN_REVIEW_CONCURRENCY
   value: {{ .Values.runWorker.reviewConcurrency | quote }}
 {{- /*

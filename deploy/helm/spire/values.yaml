@@ -249,6 +249,14 @@ runWorker:
       requests.memory: 5Gi
       limits.cpu: "16"
       limits.memory: 17Gi
+      # One claim per run that pushes; its publisher pod starts after the agent's pod has ended and is smaller, so
+      # the numbers above stay. requests.storage is the number of claims times disk.size.
+      persistentvolumeclaims: "4"
+      requests.storage: 8Gi
+    # The disk a run that pushes (/fix, a manual run) keeps its work on between the agent's pod and the publisher's.
+    # storageClass empty: the cluster's default class. Name one on a cluster with no default or with two, and prefer a
+    # class that binds WaitForFirstConsumer: an Immediate one may make the disk in a zone the pod's node is not in.
+    disk: {size: 2Gi, storageClass: ""}
   # The unit images. Empty means <image.registry>/<name>:<image.tag, or the chart's appVersion>. A set
   # value is used as given, and must carry a version tag or a digest.
   images:
