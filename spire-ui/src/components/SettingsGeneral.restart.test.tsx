@@ -5,7 +5,6 @@ import * as api from '../api';
 import * as restartApi from '../automaticRestartApi';
 import * as diffLimitApi from '../reviewDiffLimitApi';
 import * as maxAgentsApi from '../reviewMaxAgentsApi';
-import * as roundLimitApi from '../reviewRoundLimitApi';
 import { queryWrapper } from '../test/queryWrapper';
 import { INTERVAL_PAST_WINDOW, INTERVAL_REFUSED, INVALID_STORED_RESTART, MAXIMUM_REFUSED } from './AutomaticRestartFields';
 
@@ -18,7 +17,6 @@ describe('SettingsGeneral — Automatic restart', () => {
     vi.spyOn(restartApi, 'getAutomaticRestart').mockResolvedValue(STORED);
     vi.spyOn(diffLimitApi, 'getReviewDiffLimit').mockResolvedValue({ limitTokens: null });
     vi.spyOn(maxAgentsApi, 'getReviewMaxAgents').mockResolvedValue({ maxAgents: null });
-    vi.spyOn(roundLimitApi, 'getReviewRoundLimit').mockResolvedValue({ roundLimit: null });
     vi.spyOn(api, 'getReviewSettings').mockResolvedValue({ maxAttempts: 3, backoffBaseMs: 5000, backoffFactor: 2 });
     vi.spyOn(api, 'getConversationSettings').mockResolvedValue({
       level: 'REPORT_ONLY', turnCap: 4, maxAttempts: 5, backoffBaseMs: 2000, backoffFactor: 2,

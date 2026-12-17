@@ -67,9 +67,9 @@ record ReviewDelta(List<FilePatch> patches, String roundText, String from) {
         }
         if (prior != null && prior.complete() && diff instanceof InterHeadDiff.Changed changed && changed.cut()
                 && !changed.patches().isEmpty() && RoundPrompts.isCommitId(changed.priorHead())) {
-            return new ReviewDelta(changed.patches(), RoundPrompts.text(changed.priorHead(), round.majorBlocks()),
+            return new ReviewDelta(changed.patches(), RoundPrompts.text(changed.priorHead(), round),
                     changed.priorHead());
         }
-        return new ReviewDelta(whole, RoundPrompts.text(null, round.majorBlocks()));
+        return new ReviewDelta(whole, RoundPrompts.text(null, round));
     }
 }

@@ -7,7 +7,6 @@ import * as liveCache from '../liveCache';
 import * as diffLimitApi from '../reviewDiffLimitApi';
 import * as restartApi from '../automaticRestartApi';
 import * as maxAgentsApi from '../reviewMaxAgentsApi';
-import * as roundLimitApi from '../reviewRoundLimitApi';
 import { queryWrapper } from '../test/queryWrapper';
 
 /**
@@ -24,7 +23,6 @@ describe('SettingsGeneral — Limits', () => {
     });
     // Every General read fetches the agent cap too (review agents increment 2).
     vi.spyOn(maxAgentsApi, 'getReviewMaxAgents').mockResolvedValue({ maxAgents: null });
-    vi.spyOn(roundLimitApi, 'getReviewRoundLimit').mockResolvedValue({ roundLimit: null });
     vi.spyOn(diffLimitApi, 'getReviewDiffLimit').mockResolvedValue({ limitTokens: null });
     vi.spyOn(api, 'getReviewSettings').mockResolvedValue({ maxAttempts: 3, backoffBaseMs: 5000, backoffFactor: 2 });
     vi.spyOn(api, 'getConversationSettings').mockResolvedValue({

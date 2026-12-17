@@ -1,0 +1,123 @@
+package dev.codespire.orchestrator.readmodel;
+
+import dev.codespire.contract.review.Finding;
+import dev.codespire.contract.review.Severity;
+import dev.codespire.encryption.EncryptionService;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+import org.jboss.logging.Logger;
+
+import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * The findings a round did not post ({@code review_deferred_finding}, severity ladder): kept for the review page, never
+ * counted as open and never reconciled. A failed write or read is logged and changes nothing about the review.
+ */
+@ApplicationScoped
+public class DeferredFindings {
+
+    private static final Logger LOG = Logger.getLogger(DeferredFindings.class);
+
+    @Inject
+    DataSource dataSource;
+
+    @Inject
+    EncryptionService encryption;
+
+    /** The run the findings come from. */
+    public record Round(String reviewId, int number, String commit) {
+    }
+
+    /** One finding that was not posted. */
+    public record DeferredFinding(int round, String commit, String path, int line, Severity severity, String message) {
+    }
+
+    /** Stores {@code findings} as the round's, replacing what an earlier delivery of it stored. */
+    public void replaceRound(Round round, List<Finding> findings) {
+        if (round.number() <= 0) {
+            LOG.warnf("Not storing the deferred findings of %s: its round could not be read", round.reviewId());
+            return;
+        }
+        try (Connection c = dataSource.getConnection()) {
+            boolean previousAutoCommit = c.getAutoCommit();
+            c.setAutoCommit(false);
+            try {
+                delete(c, round);
+                insert(c, round, findings);
+                c.commit();
+            } catch (SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(previousAutoCommit);
+            }
+        } catch (SQLException e) {
+            LOG.errorf(e, "Could not store the deferred findings of %s round %d", round.reviewId(), round.number());
+        }
+    }
+
+    private static void delete(Connection c, Round round) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "DELETE FROM review_deferred_finding WHERE review_id = ? AND round = ?")) {
+            ps.setString(1, round.reviewId());
+            ps.setInt(2, round.number());
+            ps.executeUpdate();
+        }
+    }
+
+    private void insert(Connection c, Round round, List<Finding> findings) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("""
+                INSERT INTO review_deferred_finding (review_id, round, commit_sha, path, start_line, end_line, severity,
+                                                     category, message)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """)) {
+            for (Finding finding : findings) {
+                if (finding.path() == null || finding.range() == null) {
+                    continue;
+                }
+                ps.setString(1, round.reviewId());
+                ps.setInt(2, round.number());
+                ps.setString(3, round.commit() == null ? "" : round.commit());
+                ps.setString(4, finding.path());
+                ps.setInt(5, finding.range().startLine());
+                ps.setInt(6, finding.range().endLine());
+                ps.setString(7, finding.severity().name());
+                FindingRows.setNullable(ps, 8, finding.category() == null ? null : finding.category().name());
+                FindingRows.setNullable(ps, 9, FindingRows.encrypted(encryption, finding.message(), round.reviewId()));
+                ps.addBatch();
+            }
+            ps.executeBatch();
+        }
+    }
+
+    /** Every deferred finding of a review, the newest round first; empty when they cannot be read. */
+    public List<DeferredFinding> of(String reviewId) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement("""
+                SELECT round, commit_sha, path, start_line, severity, message FROM review_deferred_finding
+                 WHERE review_id = ? ORDER BY round DESC, id
+                """)) {
+            ps.setString(1, reviewId);
+            List<DeferredFinding> found = new ArrayList<>();
+            try (ResultSet rows = ps.executeQuery()) {
+                while (rows.next()) {
+                    found.add(new DeferredFinding(rows.getInt(1), rows.getString(2), rows.getString(3), rows.getInt(4),
+                            Severity.valueOf(rows.getString(5)), message(rows.getString(6), reviewId)));
+                }
+            }
+            return found;
+        } catch (SQLException | RuntimeException e) { // the page shows the rest of the review without them
+            LOG.errorf(e, "Could not read the deferred findings of %s", reviewId);
+            return List.of();
+        }
+    }
+
+    private String message(String stored, String reviewId) {
+        return stored == null ? "" : encryption.decryptString(stored, reviewId);
+    }
+}

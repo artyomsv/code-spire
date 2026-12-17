@@ -39,8 +39,8 @@ public class PreferenceFilter {
      * with the preference that hid them: a preference that starts hiding findings the team would have
      * acted on is detectable only if the evidence is still there to count.
      *
-     * <p>{@code listedHidden} counts the findings hidden from {@link ReviewResult#listed()}, the new findings a
-     * re-review bound did not post (artyomsv/code-spire#529). They are counted and never written as suppressions:
+     * <p>{@code listedHidden} counts the findings hidden from {@link ReviewResult#listed()} and {@link ReviewResult#deferred()},
+     * the new findings a round did not post (artyomsv/code-spire#529). They are counted and never written as suppressions:
      * a suppression names a recorded finding, and a listed one is never recorded.
      */
     public record Filtered(ReviewResult result, List<Suppression> suppressed, int listedHidden) {
@@ -71,7 +71,7 @@ public class PreferenceFilter {
      * finding is still filtered when it lists some: every new finding can be out of a re-review's scope.
      */
     public Filtered apply(RepoRef repo, ReviewResult result) {
-        if (result == null || (result.findings().isEmpty() && result.listed().isEmpty())) {
+        if (result == null || (result.findings().isEmpty() && result.listed().isEmpty() && result.deferred().isEmpty())) {
             return new Filtered(result, List.of());
         }
         List<LearnedPreferences.Preference> active =
@@ -91,18 +91,20 @@ public class PreferenceFilter {
             }
         }
         ReviewResult listedFiltered = hideListed(active, result);
-        int listedHidden = result.listed().size() - listedFiltered.listed().size();
+        int listedHidden = result.listed().size() - listedFiltered.listed().size()
+                + result.deferred().size() - listedFiltered.deferred().size();
         if (suppressed.isEmpty() && listedHidden == 0) {
             return new Filtered(result, List.of());
         }
-        LOG.infof("Learned preferences hid %d of %d findings and %d of %d listed", suppressed.size(),
-                result.findings().size(), listedHidden, result.listed().size());
+        LOG.infof("Learned preferences hid %d of %d findings and %d of %d not posted", suppressed.size(),
+                result.findings().size(), listedHidden, result.listed().size() + result.deferred().size());
         return new Filtered(listedFiltered.withFindings(kept), suppressed, listedHidden);
     }
 
-    /** The result with the covered listed findings removed. */
+    /** The result with the covered findings it did not post removed. */
     private static ReviewResult hideListed(List<LearnedPreferences.Preference> active, ReviewResult result) {
-        return result.withListed(uncovered(active, result.listed()));
+        return result.withListed(uncovered(active, result.listed()))
+                .withDeferred(uncovered(active, result.deferred()));
     }
 
     /** The findings no active preference covers, in their order. */

@@ -45,8 +45,8 @@ final class SagaRepositoryFakes {
 
             // Round-aware re-review: read once a test's runs fake knows a round; the default threshold.
             @Override
-            public java.util.OptionalInt majorBlocksFromRound(UUID id) {
-                return java.util.OptionalInt.of(3);
+            public Optional<dev.codespire.orchestrator.repository.SeverityLadder> ladderOf(UUID id) {
+                return Optional.of(new dev.codespire.orchestrator.repository.SeverityLadder(3, 0, false));
             }
         };
     }

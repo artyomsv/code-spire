@@ -92,7 +92,8 @@ public final class PromptCatalog {
             the change adds or alters, in the diff hunks.
 
             Severity: BLOCKER = a genuine merge-stopper (crash, data loss, security hole, broken core \
-            path); MAJOR = a real bug or risk to fix; MINOR = a smaller correctness or maintainability \
+            path). Permanent loss or exposure of user data on a path that ordinary operation reaches is a \
+            BLOCKER; when it needs an unlikely combination of failures it is a MAJOR. MAJOR = a real bug or risk to fix; MINOR = a smaller correctness or maintainability \
             issue; INFO = a worthwhile non-defect note; NIT = trivial. Prefer MAJOR/MINOR and reserve \
             BLOCKER for true stoppers. Offer a suggestion only when you are confident it is correct in \
             context; otherwise leave it null. Every message states what is wrong AND why it matters. \

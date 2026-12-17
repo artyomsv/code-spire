@@ -52,9 +52,9 @@ class NewFindingScopeTest {
         return new ReviewResult(List.of(findings), "TEST summary", ModelUsage.of("m", 1, 1));
     }
 
-    /** The summary as the post draws it: the note, then the listed findings (artyomsv/code-spire#529). */
-    private static String posted(ReviewResult bounded) {
-        return DroppedFindingsNote.summaryAndList(bounded);
+    /** The body of a result stored before the severity ladder, which listed the findings it did not post. */
+    private static String drawn(Finding... listed) {
+        return DroppedFindingsNote.summaryAndList(result().withListed(List.of(listed)));
     }
 
     private static InterHeadDiff changed() {
@@ -80,93 +80,58 @@ class NewFindingScopeTest {
                 finding("src/A.java", 11, Severity.INFO)), changed());
 
         assertEquals(List.of(11), bounded.findings().stream().map(f -> f.range().startLine()).toList());
-        assertTrue(bounded.summary().contains("1 new finding below Major was not posted"), bounded.summary());
-        assertTrue(bounded.summary().contains("`1111111`"), bounded.summary());
-    }
-
-    /** A dropped finding is named in the summary, so the author can fix it in the same round (operator feedback). */
-    @Test
-    void aDroppedFindingIsListedWithItsPlaceSeverityAndMessage() {
-        ReviewResult bounded = NewFindingScope.bound(result(new Finding("src/A.java", new LineRange(12, 12),
-                Severity.MINOR, "TEST the header\n  is   ignored", null)), changed());
-
-        assertTrue(bounded.summary().contains("It does not block"), bounded.summary());
-        assertTrue(posted(bounded).contains("\n> - `src/A.java:12` (Minor): TEST the header is   ignored"),
-                posted(bounded));
-    }
-
-    /** A summary near the forge's body limit gets the count alone, so the list never makes a review fail to post. */
-    @Test
-    void aLongSummaryGetsTheCountAlone() {
-        ReviewResult longSummary = new ReviewResult(List.of(finding("src/A.java", 12, Severity.MINOR)),
-                "TEST " + "s".repeat(59_990), ModelUsage.of("m", 1, 1));
-
-        ReviewResult bounded = NewFindingScope.bound(longSummary, changed());
-        String summary = posted(bounded);
-
-        assertTrue(summary.contains("1 new finding below Major was not posted"), summary);
-        assertFalse(summary.contains("listed here"), summary);
-        assertFalse(summary.contains("> - `src/A.java:12`"), summary);
+        assertEquals("TEST summary\n\n> **Note:** 1 new finding was not posted. It does not block and needs no change in "
+                + "this pull request.", bounded.summary());
+        assertEquals(List.of(finding("src/A.java", 12, Severity.MINOR)), bounded.deferred());
         assertEquals(List.of(), bounded.listed());
     }
 
-    /**
-     * The dropped findings travel as data, in order, and the summary keeps only the note: the list is drawn at post
-     * time, after a learned preference may have hidden one (artyomsv/code-spire#529).
-     */
+    /** A list stored before the severity ladder is still drawn with its place, severity and message. */
     @Test
-    void droppedFindingsAreListedAsDataInOrderAndNotInTheSummary() {
-        Finding first = finding("src/A.java", 12, Severity.MINOR);
-        Finding second = finding("src/A.java", 13, Severity.NIT);
-        ReviewResult bounded = NewFindingScope.bound(result(first, finding("src/A.java", 11, Severity.MINOR), second),
-                changed());
+    void aListedFindingIsDrawnWithItsPlaceSeverityAndMessage() {
+        String drawn = drawn(new Finding("src/A.java", new LineRange(12, 12), Severity.MINOR,
+                "TEST the header\n  is   ignored", null));
 
-        assertEquals(List.of(first, second), bounded.listed());
-        assertTrue(bounded.summary().endsWith("They do not block."), bounded.summary());
-        assertFalse(bounded.summary().contains("listed here"), bounded.summary());
-        assertFalse(bounded.summary().contains("> - "), bounded.summary());
-        assertTrue(posted(bounded).contains("They do not block. They are listed here:\n> - `src/A.java:12`"),
-                posted(bounded));
+        assertTrue(drawn.contains("\n> - `src/A.java:12` (Minor): TEST the header is   ignored"), drawn);
     }
 
     /** Only line breaks are flattened: a quoted input keeps its spaces, so the author can reproduce it. */
     @Test
     void spacesInsideALineAreKept() {
-        ReviewResult bounded = NewFindingScope.bound(result(new Finding("src/A.java", new LineRange(12, 12),
-                Severity.MINOR, "TEST the parser rejects `a  b`\n\nbut accepts `a b`", null)), changed());
+        String drawn = drawn(new Finding("src/A.java", new LineRange(12, 12),
+                Severity.MINOR, "TEST the parser rejects `a  b`\n\nbut accepts `a b`", null));
 
-        assertTrue(posted(bounded).contains("TEST the parser rejects `a  b` but accepts `a b`"), posted(bounded));
+        assertTrue(drawn.contains("TEST the parser rejects `a  b` but accepts `a b`"), drawn);
     }
 
     @Test
     void aLongDroppedMessageIsCut() {
         String message = "TEST " + "x".repeat(400);
-        ReviewResult bounded = NewFindingScope.bound(result(new Finding("src/A.java", new LineRange(12, 12),
-                Severity.MINOR, message, null)), changed());
+        String drawn = drawn(new Finding("src/A.java", new LineRange(12, 12),
+                Severity.MINOR, message, null));
 
-        assertFalse(posted(bounded).contains(message), posted(bounded));
-        assertTrue(posted(bounded).contains("TEST " + "x".repeat(195) + "…"), posted(bounded));
+        assertFalse(drawn.contains(message), drawn);
+        assertTrue(drawn.contains("TEST " + "x".repeat(195) + "…"), drawn);
     }
 
     /** The cut counts characters, not UTF-16 units: an emoji at the edge is kept whole or not at all. */
     @Test
     void theCutNeverSplitsACharacter() {
         String emoji = "😀";
-        ReviewResult bounded = NewFindingScope.bound(result(new Finding("src/A.java", new LineRange(12, 12),
-                Severity.MINOR, "x".repeat(199) + emoji + "tail", null)), changed());
+        String drawn = drawn(new Finding("src/A.java", new LineRange(12, 12),
+                Severity.MINOR, "x".repeat(199) + emoji + "tail", null));
 
-        assertTrue(posted(bounded).contains("x".repeat(199) + emoji + "…"), posted(bounded));
+        assertTrue(drawn.contains("x".repeat(199) + emoji + "…"), drawn);
     }
 
     /** A line break in a model-supplied path is written out, so no line of the path starts a line of the note. */
     @Test
     void aPathWithALineBreakStaysOnItsLine() {
         String path = "src/A.java\n/close";
-        InterHeadDiff diff = new InterHeadDiff.Changed(PRIOR, Map.of(path, Set.of(1)));
-        ReviewResult bounded = NewFindingScope.bound(result(finding(path, 12, Severity.MINOR)), diff);
+        String drawn = drawn(finding(path, 12, Severity.MINOR));
 
-        assertFalse(posted(bounded).contains("\n/close"), posted(bounded));
-        assertTrue(posted(bounded).contains("> - `src/A.java\\n/close:12` (Minor)"), posted(bounded));
+        assertFalse(drawn.contains("\n/close"), drawn);
+        assertTrue(drawn.contains("> - `src/A.java\\n/close:12` (Minor)"), drawn);
     }
 
     @Test
@@ -175,11 +140,11 @@ class NewFindingScopeTest {
         for (int i = 0; i < dropped.length; i++) {
             dropped[i] = finding("src/A.java", 12, Severity.NIT);
         }
-        ReviewResult bounded = NewFindingScope.bound(result(dropped), changed());
+        String drawn = drawn(dropped);
 
-        long listed = posted(bounded).lines().filter(l -> l.startsWith("> - `src/A.java:12`")).count();
-        assertEquals(10, listed, posted(bounded));
-        assertTrue(posted(bounded).contains("> - and 2 more"), posted(bounded));
+        long listed = drawn.lines().filter(l -> l.startsWith("> - `src/A.java:12`")).count();
+        assertEquals(10, listed, drawn);
+        assertTrue(drawn.contains("> - and 2 more"), drawn);
     }
 
     @Test
@@ -240,8 +205,7 @@ class NewFindingScopeTest {
                 new InterHeadDiff.SameHead(PRIOR));
 
         assertEquals(List.of(Severity.MAJOR), bounded.findings().stream().map(Finding::severity).toList());
-        assertTrue(bounded.summary().contains("2 new findings below Major were not posted: this head was reviewed "
-                + "before"), bounded.summary());
+        assertTrue(bounded.summary().contains("2 new findings were not posted."), bounded.summary());
     }
 
     @Test

@@ -6,6 +6,7 @@ import dev.codespire.contract.review.ModelUsage;
 import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.review.ReviewVerdict;
 import dev.codespire.orchestrator.repository.BlockApprovalAt;
+import dev.codespire.orchestrator.repository.SeverityLadder;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -20,19 +21,17 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The round limit's verdict (docs/superpowers/specs/2026-12-16-round-limit-blockers-and-majors-design.md §3, §4): the
- * worker posts what blocks, so the verdict is the repository's level as in any round from the threshold, and nothing
- * is held for a person. A result from an older worker that counted listed Majors in {@code limitHeld} is no longer
- * held: the one-release guard is gone (the release after v0.2.18).
+ * The verdict from the Blocker threshold (severity ladder): no new Major is posted, but one that is open from an earlier
+ * round still blocks, and a finding in a document never does.
  */
-class ResultSagaRoundLimitTest {
+class ResultSagaBlockerThresholdTest {
 
     private final ResultSagaVerdictFixture fx = new ResultSagaVerdictFixture();
 
-    /** Round 8 at a limit of 8: seven reviews were posted before it. */
-    private void atTheLimit() {
-        fx.roundLimit.limit = 8;
-        fx.posted = OptionalInt.of(7);
+    /** Round 4 with a Blocker threshold of 4: three reviews were posted before it. */
+    private void atTheThreshold() {
+        fx.ladder = Optional.of(new SeverityLadder(2, 4, false));
+        fx.posted = OptionalInt.of(3);
     }
 
     private static ReviewGenerated generated(int limitHeld) {
@@ -48,11 +47,11 @@ class ResultSagaRoundLimitTest {
         return fx.timelineLines.stream().anyMatch(l -> l.startsWith("ReviewVerdictDecided") && l.contains("round_limit"));
     }
 
-    /** A posted Major open at the limit requests changes where the repository blocks at Major. */
+    /** Review Focus 1: a Major open from an earlier round holds the pull request, though no new one is posted. */
     @Test
-    void anOpenMajorAtTheLimitRequestsChangesAtMajorLevel() {
-        atTheLimit();
-        fx.level = Optional.of(BlockApprovalAt.MAJOR);
+    void anOldMajorStillRequestsChanges() {
+        atTheThreshold();
+        fx.level = Optional.of(BlockApprovalAt.MINOR);
         fx.majorOnly = true;
 
         fx.saga().on(generated(0));
@@ -63,8 +62,8 @@ class ResultSagaRoundLimitTest {
 
     /** A repository at Blocker (the default) approves with a posted Major open, as in any earlier round. */
     @Test
-    void anOpenMajorAtTheLimitApprovesAtBlockerLevel() {
-        atTheLimit();
+    void anOpenMajorApprovesAtBlockerLevel() {
+        atTheThreshold();
         fx.majorOnly = true;
         fx.labels = Optional.of(true);
 
@@ -78,7 +77,7 @@ class ResultSagaRoundLimitTest {
     /** An open Blocker still requests changes. */
     @Test
     void anOpenBlockerStillRequestsChanges() {
-        atTheLimit();
+        atTheThreshold();
         fx.openBlockers = 1;
 
         fx.saga().on(generated(0));
@@ -89,7 +88,7 @@ class ResultSagaRoundLimitTest {
     /** The one-release guard is gone: a result that still counts {@code limitHeld} is decided like any other. */
     @Test
     void aResultThatCountsLimitHeldIsNoLongerHeld() {
-        atTheLimit();
+        atTheThreshold();
         fx.labels = Optional.of(true);
 
         fx.saga().on(generated(1));
@@ -97,17 +96,6 @@ class ResultSagaRoundLimitTest {
         assertEquals(ReviewVerdict.APPROVE, post().verdict());
         assertEquals(Boolean.TRUE, post().verdictLabels());
         assertFalse(decidedForTheLimit(), fx.timelineLines.toString());
-    }
-
-    /** The limit's line is written at a Blocker level too, and names what the limit posts. */
-    @Test
-    void theLimitLineIsWrittenAtABlockerLevel() {
-        atTheLimit();
-
-        fx.saga().on(generated(0));
-
-        assertTrue(post().findings().summary().startsWith("**Round 8, round limit.** From this round only a new Blocker, "
-                + "or a new Major on a changed line, is posted."), post().findings().summary());
     }
 
     /**
@@ -134,5 +122,41 @@ class ResultSagaRoundLimitTest {
 
         assertEquals(2, fx.handledCommands.stream()
                 .filter(dev.codespire.contract.command.RecordCommand.RecordCommentsPosted.class::isInstance).count());
+    }
+
+    @Test
+    void anOpenMinorNoLongerBlocks() {
+        atTheThreshold();
+        fx.level = Optional.of(BlockApprovalAt.MINOR);
+        fx.minorOnly = true;
+
+        fx.saga().on(generated(0));
+
+        assertEquals(ReviewVerdict.APPROVE, post().verdict());
+    }
+
+    /** At every level, not only Minor: the round is read for a repository at Major too. */
+    @Test
+    void aDocumentMajorDoesNotBlockARepositoryAtMajor() {
+        documentMajorInRoundOne(false);
+
+        assertEquals(ReviewVerdict.APPROVE, post().verdict());
+        assertTrue(post().findings().summary().startsWith("**Round 1.** 1 open finding in a document does not block.\n\n"),
+                post().findings().summary());
+    }
+
+    @Test
+    void aDocumentMajorBlocksWhereDocumentsMay() {
+        documentMajorInRoundOne(true);
+
+        assertEquals(ReviewVerdict.REQUEST_CHANGES, post().verdict());
+    }
+
+    private void documentMajorInRoundOne(boolean documentsBlock) {
+        fx.ladder = Optional.of(new SeverityLadder(2, 4, documentsBlock));
+        fx.posted = OptionalInt.of(0);
+        fx.level = Optional.of(BlockApprovalAt.MAJOR);
+        fx.documentMajorOnly = true;
+        fx.saga().on(generated(0));
     }
 }

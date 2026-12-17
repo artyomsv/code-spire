@@ -21,7 +21,7 @@ const github: api.Repository = {
   reviewLlmModel: null, reviewHarness: null,
 };
 
-/** V134 "Only Major and above block from round" (round-aware re-review): round 3 by default, Never and 2 to 6. */
+/** V134 "Only Major and above block from round" (round-aware re-review): round 2 by default, Never and 2 to 6. */
 describe('Only Major and above block from round', () => {
   beforeEach(() => {
     vi.spyOn(accounts, 'fetchLlmProviders').mockResolvedValue([]);
@@ -39,10 +39,10 @@ describe('Only Major and above block from round', () => {
       .toEqual(['Never', 'Round 2', 'Round 3', 'Round 4', 'Round 5', 'Round 6']);
   });
 
-  it('shows round 3 for a repository from an older server, which sends no field', () => {
+  it('shows round 2 when the server sends no field', () => {
     render(<RepositorySwitches fields={fields(undefined)} onChange={vi.fn()} />);
 
-    expect((screen.getByRole("combobox", { name: LABEL }) as HTMLSelectElement).selectedOptions[0].textContent).toBe('Round 3');
+    expect((screen.getByRole("combobox", { name: LABEL }) as HTMLSelectElement).selectedOptions[0].textContent).toBe('Round 2');
   });
 
   it('sends the chosen round as a number', () => {

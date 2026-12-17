@@ -104,4 +104,14 @@ class PreferenceFilterListedTest {
     private static ReviewResult result(List<Finding> posted, List<Finding> listed) {
         return new ReviewResult(posted, "TEST summary", null).withListed(listed);
     }
+
+    /** Severity ladder: a covered finding kept for later is hidden and counted too. */
+    @Test
+    void aCoveredDeferredFindingIsRemovedAndCounted() {
+        PreferenceFilter.Filtered filtered = filter.apply(REPO,
+                result(List.of(), List.of()).withDeferred(List.of(COVERED, UNCOVERED)));
+
+        assertEquals(List.of(UNCOVERED), filtered.result().deferred());
+        assertEquals(1, filtered.suppressedCount());
+    }
 }

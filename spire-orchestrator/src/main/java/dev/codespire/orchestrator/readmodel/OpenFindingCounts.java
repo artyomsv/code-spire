@@ -4,7 +4,8 @@ import dev.codespire.contract.review.Severity;
 import dev.codespire.contract.review.ReviewRound;
 import dev.codespire.orchestrator.llm.ReviewRuns;
 import dev.codespire.orchestrator.repository.BlockApprovalAt;
-import dev.codespire.orchestrator.settings.ReviewRoundLimit;
+import dev.codespire.orchestrator.repository.BlockingRule;
+import dev.codespire.orchestrator.repository.SeverityLadder;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -12,78 +13,83 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.regex.Pattern;
 
 /**
  * A review's reconciled open findings, counted for the list row, the detail page and the verdict decision, and
- * the level a repository blocks approval at (V115, ADR-047).
+ * the rule a repository blocks approval with (V115, ADR-047, severity ladder).
  *
  * @param carriedOver how many of {@code open} came from a previous run rather than this one.
  *                    Split out because a bare total moving 1 -> 2 between rounds reads as a
  *                    regression the author caused, when it can equally be one new finding beside
  *                    one that was already open and simply never fixed.
  */
-record OpenFindingCounts(int open, int openBlockers, int carriedOver, List<Severity> openSeverities) {
+record OpenFindingCounts(int open, int openBlockers, int carriedOver, List<OpenFinding> openFindings) {
+
+    /** One open finding as it is counted: its place as stored ({@code path:line}, or a path alone) and severity slug. */
+    record Located(String loc, String slug) {
+    }
+
+    /** An open finding's file and severity, what a {@link BlockingRule} asks. */
+    record OpenFinding(String path, Severity severity) {
+
+        private static final Pattern LINE = Pattern.compile(":\\d+$");
+
+        /** A missing slug is INFO, which never blocks. */
+        static OpenFinding of(Located located) {
+            return new OpenFinding(located.loc() == null ? null : LINE.matcher(located.loc()).replaceFirst(""),
+                    located.slug() == null ? Severity.INFO : ReviewProjection.severityFromSlug(located.slug()));
+        }
+    }
 
     /**
-     * Counts a review's open findings from their severity slugs, keyed by anchor or thread.
+     * Counts a review's open findings, keyed by anchor or thread.
      *
      * @param newlyRaised how many of the keys this run's own review call raised
      */
-    static OpenFindingCounts of(Map<String, String> openSevByKey, int newlyRaised) {
-        int blockers = (int) openSevByKey.values().stream().filter("critical"::equals).count();
-        // The stored slug back to a severity with the one reverse map; "critical" is BLOCKER and nothing else is,
-        // so the count at BLOCKER is exactly `blockers`. A missing slug is INFO, which never blocks.
-        List<Severity> severities = openSevByKey.values().stream()
-                .map(slug -> slug == null ? Severity.INFO : ReviewProjection.severityFromSlug(slug)).toList();
-        return new OpenFindingCounts(openSevByKey.size(), blockers, openSevByKey.size() - newlyRaised, severities);
+    static OpenFindingCounts of(Map<String, Located> openByKey, int newlyRaised) {
+        // The stored slug back to a severity with the one reverse map; "critical" is BLOCKER and nothing else is.
+        List<OpenFinding> findings = openByKey.values().stream().map(OpenFinding::of).toList();
+        int blockers = (int) findings.stream().filter(f -> f.severity() == Severity.BLOCKER).count();
+        return new OpenFindingCounts(openByKey.size(), blockers, openByKey.size() - newlyRaised, findings);
     }
 
     /** The open findings per severity, for the list row's badges; they sum to {@code open}. */
     SeverityCounts bySeverity() {
-        return SeverityCounts.of(openSeverities);
+        return SeverityCounts.of(openFindings.stream().map(OpenFinding::severity).toList());
     }
 
-    /** The open findings a repository blocking at {@code level} counts; BLOCKER is {@code openBlockers}. */
-    int atOrAbove(BlockApprovalAt level) {
-        return (int) openSeverities.stream().filter(level::blocks).count();
+    /** The open findings that hold the pull request under {@code rule}. */
+    int blocking(BlockingRule rule) {
+        return (int) openFindings.stream().filter(f -> rule.blocks(f.path(), f.severity())).count();
     }
 
     /**
-     * The level the review's last posted verdict was decided at: its repository's "Block approval at", raised to Major
-     * from the repository's "Only Major and above block from round" (V134, round-aware re-review), counted from the
-     * review's posted reviews. {@code BLOCKER} when its repository is unknown. Only a Minor level reads the round, and
-     * a round that cannot be read keeps the repository's level: the optional count never fails the whole read.
+     * The rule the review's last posted verdict was decided with: its repository's "Block approval at" and severity
+     * ladder, in the round counted from the review's posted reviews. {@code BLOCKER}, documents included, when its
+     * repository is unknown; a round that cannot be read keeps the repository's level: the optional count never fails
+     * the whole read.
      */
-    static BlockApprovalAt levelOf(Connection c, String reviewId) throws SQLException {
+    static BlockingRule ruleOf(Connection c, String reviewId) throws SQLException {
         BlockApprovalAt level;
-        RoundSettings settings;
-        try (PreparedStatement ps = c.prepareStatement("""
-                SELECT r.block_approval_at, r.major_blocks_from_round,
-                       (SELECT value FROM app_setting WHERE key = ?)
-                  FROM review_status s JOIN repository r ON r.id = s.repository_id
-                 WHERE s.review_id = ?
-                """)) {
-            ps.setString(1, ReviewRoundLimit.KEY);
-            ps.setString(2, reviewId);
+        SeverityLadder ladder;
+        try (PreparedStatement ps = c.prepareStatement("SELECT r.block_approval_at, " + SeverityLadder.COLUMNS
+                + " FROM review_status s JOIN repository r ON r.id = s.repository_id WHERE s.review_id = ?")) {
+            ps.setString(1, reviewId);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
-                    return BlockApprovalAt.DEFAULT;
+                    return BlockingRule.at(BlockApprovalAt.DEFAULT);
                 }
                 level = BlockApprovalAt.valueOf(rs.getString(1));
-                String limit = rs.getString(3);
-                settings = new RoundSettings(rs.getInt(2),
-                        limit == null ? ReviewRound.DEFAULT_LIMIT : ReviewRoundLimit.ofStored(limit));
+                ladder = SeverityLadder.of(rs, 2);
             }
         }
-        return level == BlockApprovalAt.MINOR ? level.in(lastPostedRound(c, reviewId, settings)) : level;
+        return BlockingRule.of(level, lastPostedRound(c, reviewId, ladder));
     }
 
-    /** The repository's threshold and the deployment's round limit (slice 4), read with the level. */
-    private record RoundSettings(int threshold, int roundLimit) {
-    }
-
-    /** The round of the last posted review; null when the count cannot be read (a savepoint keeps the transaction). */
-    private static ReviewRound lastPostedRound(Connection c, String reviewId, RoundSettings settings)
+    /** The round of the last posted review; empty when the count cannot be read (a savepoint keeps the transaction). */
+    private static Optional<ReviewRound> lastPostedRound(Connection c, String reviewId, SeverityLadder ladder)
             throws SQLException {
         java.sql.Savepoint before = c.getAutoCommit() ? null : c.setSavepoint();
         try (PreparedStatement ps = c.prepareStatement(ReviewRuns.POSTED_SINCE_RESET)) {
@@ -91,8 +97,7 @@ record OpenFindingCounts(int open, int openBlockers, int carriedOver, List<Sever
             ps.setString(2, ReviewRuns.COMPLETED_EVENT);
             ps.setString(3, reviewId);
             try (ResultSet rs = ps.executeQuery()) {
-                return new ReviewRound(Math.max(1, rs.next() ? rs.getInt(1) : 0), settings.threshold(),
-                        settings.roundLimit());
+                return Optional.of(ladder.round(Math.max(1, rs.next() ? rs.getInt(1) : 0)));
             }
         } catch (SQLException unreadable) {
             if (before != null) {
@@ -101,7 +106,7 @@ record OpenFindingCounts(int open, int openBlockers, int carriedOver, List<Sever
             org.jboss.logging.Logger.getLogger(OpenFindingCounts.class).errorf(
                     "Could not count the posted reviews of %s (%s) -- showing the repository's level", reviewId,
                     unreadable.getSQLState());
-            return null;
+            return Optional.empty();
         }
     }
 }

@@ -3,8 +3,8 @@ package dev.codespire.orchestrator.pipeline;
 import dev.codespire.contract.review.ReviewRound;
 import dev.codespire.orchestrator.llm.ReviewRuns;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
-import dev.codespire.orchestrator.repository.BlockApprovalAt;
 import dev.codespire.orchestrator.repository.RepositoryRegistry;
+import dev.codespire.orchestrator.repository.SeverityLadder;
 import org.junit.jupiter.api.Test;
 
 import java.util.Optional;
@@ -22,7 +22,13 @@ class ReviewRoundsTest {
     private static final String REVIEW = "review::TEST-WS/TEST-REPO#7";
     private static final UUID REPOSITORY = UUID.fromString("00000000-0000-0000-0000-000000000134");
 
-    private static ReviewRounds rounds(Optional<UUID> repository, OptionalInt posted, OptionalInt threshold) {
+    /** A Major threshold alone, as the round-aware re-review had it. */
+    private static Optional<SeverityLadder> ladder(int majorBlocksFrom) {
+        return Optional.of(new SeverityLadder(majorBlocksFrom, ReviewRound.NEVER, false));
+    }
+
+    private static ReviewRounds rounds(Optional<UUID> repository, OptionalInt posted,
+                                       Optional<SeverityLadder> ladder) {
         ReviewProjection projection = new ReviewProjection() {
             @Override
             public Optional<UUID> repositoryIdOf(String reviewId) {
@@ -37,33 +43,17 @@ class ReviewRoundsTest {
         };
         RepositoryRegistry repositories = new RepositoryRegistry() {
             @Override
-            public OptionalInt majorBlocksFromRound(UUID repositoryId) {
-                return threshold;
+            public Optional<SeverityLadder> ladderOf(UUID repositoryId) {
+                return ladder;
             }
         };
         return new ReviewRounds(runs, projection, repositories);
     }
 
-    /** Slice 4: a production reader carries the deployment's round limit, so round 8 is LIMIT at a limit of 8. */
-    @Test
-    void theRoundCarriesTheLimit() {
-        dev.codespire.orchestrator.settings.ReviewRoundLimit eight = new dev.codespire.orchestrator.settings.ReviewRoundLimit() {
-            @Override
-            public int current() {
-                return 8;
-            }
-        };
-        Optional<ReviewRound> round = rounds(Optional.of(REPOSITORY), OptionalInt.of(7), OptionalInt.of(3))
-                .limitedBy(eight).of(REVIEW);
-
-        assertEquals(Optional.of(new ReviewRound(8, 3, 8)), round);
-        assertEquals(ReviewRound.Mode.LIMIT, round.orElseThrow().mode());
-    }
-
     /** Slice 4: a reset whose run never posted (the count since the reset is 0) is round 1 for both readers. */
     @Test
     void aResetWhoseRunNeverPostedIsStillRoundOne() {
-        ReviewRounds rounds = rounds(Optional.of(REPOSITORY), OptionalInt.of(0), OptionalInt.of(3));
+        ReviewRounds rounds = rounds(Optional.of(REPOSITORY), OptionalInt.of(0), ladder(3));
 
         assertEquals(1, rounds.of(REVIEW).orElseThrow().number());
         assertEquals(ReviewRound.Mode.FULL, rounds.of(REVIEW).orElseThrow().mode());
@@ -73,18 +63,18 @@ class ReviewRoundsTest {
     @Test
     void threePostedReviewsMakeRoundFour() {
         assertEquals(Optional.of(new ReviewRound(4, 3, ReviewRound.NEVER)),
-                rounds(Optional.of(REPOSITORY), OptionalInt.of(3), OptionalInt.of(3)).of(REVIEW));
+                rounds(Optional.of(REPOSITORY), OptionalInt.of(3), ladder(3)).of(REVIEW));
     }
 
     @Test
     void theLastPostedRoundIsTheCount() {
         assertEquals(Optional.of(new ReviewRound(3, 3, ReviewRound.NEVER)),
-                rounds(Optional.of(REPOSITORY), OptionalInt.of(3), OptionalInt.of(3)).lastPosted(REVIEW));
+                rounds(Optional.of(REPOSITORY), OptionalInt.of(3), ladder(3)).lastPosted(REVIEW));
     }
 
     @Test
     void nothingPostedYetIsRoundOneForBoth() {
-        ReviewRounds rounds = rounds(Optional.of(REPOSITORY), OptionalInt.of(0), OptionalInt.of(3));
+        ReviewRounds rounds = rounds(Optional.of(REPOSITORY), OptionalInt.of(0), ladder(3));
         assertEquals(Optional.of(new ReviewRound(1, 3, ReviewRound.NEVER)), rounds.of(REVIEW));
         assertEquals(Optional.of(new ReviewRound(1, 3, ReviewRound.NEVER)), rounds.lastPosted(REVIEW));
     }
@@ -92,13 +82,13 @@ class ReviewRoundsTest {
     /** Review Focus 3: an unread count is no round, never round 1. */
     @Test
     void anUnreadableCountIsNoRound() {
-        assertEquals(Optional.empty(), rounds(Optional.of(REPOSITORY), OptionalInt.empty(), OptionalInt.of(3)).of(REVIEW));
+        assertEquals(Optional.empty(), rounds(Optional.of(REPOSITORY), OptionalInt.empty(), ladder(3)).of(REVIEW));
     }
 
     @Test
     void anUnknownRepositoryIsNoRound() {
-        assertEquals(Optional.empty(), rounds(Optional.empty(), OptionalInt.of(3), OptionalInt.of(3)).of(REVIEW));
-        assertEquals(Optional.empty(), rounds(Optional.of(REPOSITORY), OptionalInt.of(3), OptionalInt.empty()).of(REVIEW));
+        assertEquals(Optional.empty(), rounds(Optional.empty(), OptionalInt.of(3), ladder(3)).of(REVIEW));
+        assertEquals(Optional.empty(), rounds(Optional.of(REPOSITORY), OptionalInt.of(3), Optional.empty()).of(REVIEW));
     }
 
     /** Review of PR #531: a threshold read that fails is no round, and never fails the review. */
@@ -118,7 +108,7 @@ class ReviewRoundsTest {
         };
         RepositoryRegistry repositories = new RepositoryRegistry() {
             @Override
-            public OptionalInt majorBlocksFromRound(UUID repositoryId) {
+            public Optional<SeverityLadder> ladderOf(UUID repositoryId) {
                 throw new IllegalStateException("TEST statement timeout");
             }
         };
@@ -139,18 +129,17 @@ class ReviewRoundsTest {
 
     @Test
     void neverKeepsTheDeltaMode() {
-        Optional<ReviewRound> round = rounds(Optional.of(REPOSITORY), OptionalInt.of(3), OptionalInt.of(0)).of(REVIEW);
+        Optional<ReviewRound> round = rounds(Optional.of(REPOSITORY), OptionalInt.of(3), ladder(0)).of(REVIEW);
         assertEquals(ReviewRound.Mode.DELTA, round.orElseThrow().mode());
     }
 
+    /** Severity ladder: the round carries the repository's whole ladder. */
     @Test
-    void theLevelIsRaisedOnlyFromTheThreshold() {
-        assertEquals(BlockApprovalAt.MAJOR,
-                ReviewRounds.effectiveLevel(BlockApprovalAt.MINOR, Optional.of(new ReviewRound(3, 3, ReviewRound.NEVER))));
-        assertEquals(BlockApprovalAt.MINOR,
-                ReviewRounds.effectiveLevel(BlockApprovalAt.MINOR, Optional.of(new ReviewRound(2, 3, ReviewRound.NEVER))));
-        assertEquals(BlockApprovalAt.MINOR, ReviewRounds.effectiveLevel(BlockApprovalAt.MINOR, Optional.empty()));
-        assertEquals(BlockApprovalAt.BLOCKER,
-                ReviewRounds.effectiveLevel(BlockApprovalAt.BLOCKER, Optional.of(new ReviewRound(4, 3, ReviewRound.NEVER))));
+    void theRoundCarriesTheLadder() {
+        Optional<ReviewRound> round = rounds(Optional.of(REPOSITORY), OptionalInt.of(3),
+                Optional.of(new SeverityLadder(2, 4, true))).of(REVIEW);
+
+        assertEquals(Optional.of(new ReviewRound(4, 2, 4, true)), round);
+        assertEquals(ReviewRound.Mode.BLOCKERS_ONLY, round.orElseThrow().mode());
     }
 }

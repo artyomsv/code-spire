@@ -128,7 +128,7 @@ class HarnessSagaProjection extends TestRepositoryProjection {
 
     /** The count at whatever level the saga asks; the real one opens a database. */
     @Override
-    public int openBlocking(String reviewId, dev.codespire.orchestrator.repository.BlockApprovalAt level) {
+    public int openBlocking(String reviewId, dev.codespire.orchestrator.repository.BlockingRule rule) {
         return openBlockers;
     }
 

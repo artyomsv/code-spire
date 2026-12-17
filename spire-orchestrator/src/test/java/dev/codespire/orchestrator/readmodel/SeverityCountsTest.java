@@ -38,12 +38,12 @@ class SeverityCountsTest {
      */
     @Test
     void theBadgesSumToTheOpenTotalWithCarriedFindingsIncluded() {
-        Map<String, String> open = new LinkedHashMap<>();
-        open.put("l:src/New.java:1", "critical");
-        open.put("l:src/New.java:2", "suggestion");
-        open.put("t:carried-1", "warning");
-        open.put("t:carried-2", "suggestion");
-        open.put("t:old-row", null);
+        Map<String, OpenFindingCounts.Located> open = new LinkedHashMap<>();
+        open.put("l:src/New.java:1", new OpenFindingCounts.Located("src/A.java:1", "critical"));
+        open.put("l:src/New.java:2", new OpenFindingCounts.Located("src/A.java:1", "suggestion"));
+        open.put("t:carried-1", new OpenFindingCounts.Located("src/A.java:1", "warning"));
+        open.put("t:carried-2", new OpenFindingCounts.Located("src/A.java:1", "suggestion"));
+        open.put("t:old-row", new OpenFindingCounts.Located("src/A.java:1", null));
 
         OpenFindingCounts counts = OpenFindingCounts.of(open, 2);
 

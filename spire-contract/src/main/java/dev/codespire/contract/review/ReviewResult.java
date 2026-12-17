@@ -27,9 +27,10 @@ import java.util.List;
  * (round-aware re-review, slice 3); the posted body names them. Never null.
  * {@code limitHeld} = unused: a worker before 2026-12-16 counted the Majors it listed and did not post at the round
  * limit. Today's worker writes 0 and no reader acts on it; the component stays so old stored results still read.
- * {@code listed} = new findings a re-review bound did not post, drawn at post time so a learned preference can hide
- * one; in review order (artyomsv/code-spire#529). Empty over budget and at the
- * round limit, which only counts. Never null.
+ * {@code listed} = unused since the severity ladder: a worker before it named the new findings a re-review did not post
+ * here, and the post still draws them for an old stored result. Today's worker writes none. Never null.
+ * {@code deferred} = the new Blocker, Major and Minor findings this round did not post (severity ladder), most severe
+ * first and bounded. The orchestrator stores them for the review page; the posted body only counts them. Never null.
  *
  * <p>Every list after {@code degraded} came later: an older result decodes it empty, and an older reader ignores it.
  */
@@ -37,7 +38,8 @@ public record ReviewResult(List<Finding> findings, String summary, ModelUsage us
                            boolean truncated, boolean degraded, List<String> omittedFiles,
                            List<String> clippedInputs, List<String> ruleNotes, List<String> inputNotes,
                            int unprovenDropped, int verifyDropped, List<FailedAgent> failedAgents,
-                           String deltaFrom, List<DroppedMatch> declinedMatched, int limitHeld, List<Finding> listed) {
+                           String deltaFrom, List<DroppedMatch> declinedMatched, int limitHeld, List<Finding> listed,
+                           List<Finding> deferred) {
 
     /** The name of the diff in {@link #clippedInputs}. */
     public static final String DIFF_INPUT = "diff";
@@ -61,6 +63,24 @@ public record ReviewResult(List<Finding> findings, String summary, ModelUsage us
         failedAgents = failedAgents == null ? List.of() : List.copyOf(failedAgents);
         declinedMatched = declinedMatched == null ? List.of() : List.copyOf(declinedMatched);
         listed = listed == null ? List.of() : List.copyOf(listed);
+        deferred = deferred == null ? List.of() : List.copyOf(deferred);
+    }
+
+    /** Convenience: no finding kept for later — every result written before the severity ladder. */
+    public ReviewResult(List<Finding> findings, String summary, ModelUsage usage,
+                        boolean truncated, boolean degraded, List<String> omittedFiles,
+                        List<String> clippedInputs, List<String> ruleNotes, List<String> inputNotes,
+                        int unprovenDropped, int verifyDropped, List<FailedAgent> failedAgents, String deltaFrom,
+                        List<DroppedMatch> declinedMatched, int limitHeld, List<Finding> listed) {
+        this(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes, inputNotes,
+                unprovenDropped, verifyDropped, failedAgents, deltaFrom, declinedMatched, limitHeld, listed, List.of());
+    }
+
+    /** The same result, keeping {@code kept} as the new findings this round did not post; the rest is carried over. */
+    public ReviewResult withDeferred(List<Finding> kept) {
+        return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes,
+                inputNotes, unprovenDropped, verifyDropped, failedAgents, deltaFrom, declinedMatched, limitHeld, listed,
+                kept);
     }
 
     /** Convenience: no finding listed as data — every result written before artyomsv/code-spire#529. */
@@ -76,7 +96,7 @@ public record ReviewResult(List<Finding> findings, String summary, ModelUsage us
     /** The same result, listing {@code named} as the new findings not posted; the rest is carried over. */
     public ReviewResult withListed(List<Finding> named) {
         return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes,
-                inputNotes, unprovenDropped, verifyDropped, failedAgents, deltaFrom, declinedMatched, limitHeld, named);
+                inputNotes, unprovenDropped, verifyDropped, failedAgents, deltaFrom, declinedMatched, limitHeld, named, deferred);
     }
 
     /** Convenience: nothing held back by the round limit — every result written before slice 4. */
@@ -92,7 +112,7 @@ public record ReviewResult(List<Finding> findings, String summary, ModelUsage us
     /** The same result, counting {@code held} Major-and-above findings the round limit kept from being posted. */
     public ReviewResult withLimitHeld(int held) {
         return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes,
-                inputNotes, unprovenDropped, verifyDropped, failedAgents, deltaFrom, declinedMatched, held, listed);
+                inputNotes, unprovenDropped, verifyDropped, failedAgents, deltaFrom, declinedMatched, held, listed, deferred);
     }
 
     /** Convenience: nothing matched a declined finding — every result written before slice 3. */
@@ -107,7 +127,7 @@ public record ReviewResult(List<Finding> findings, String summary, ModelUsage us
     /** The same result, naming the new findings left out because they matched a declined one (slice 3). */
     public ReviewResult withDeclinedMatched(List<DroppedMatch> replacement) {
         return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes,
-                inputNotes, unprovenDropped, verifyDropped, failedAgents, deltaFrom, replacement, limitHeld, listed);
+                inputNotes, unprovenDropped, verifyDropped, failedAgents, deltaFrom, replacement, limitHeld, listed, deferred);
     }
 
     /** Convenience: the model read the whole change — every result written before the round line named the delta. */
@@ -122,7 +142,7 @@ public record ReviewResult(List<Finding> findings, String summary, ModelUsage us
     /** The same result, saying the model read only the change since {@code deltaFrom}; null for the whole change. */
     public ReviewResult withDeltaFrom(String deltaFrom) {
         return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes,
-                inputNotes, unprovenDropped, verifyDropped, failedAgents, deltaFrom, declinedMatched, limitHeld, listed);
+                inputNotes, unprovenDropped, verifyDropped, failedAgents, deltaFrom, declinedMatched, limitHeld, listed, deferred);
     }
 
     /**
@@ -141,7 +161,7 @@ public record ReviewResult(List<Finding> findings, String summary, ModelUsage us
     /** The same result, naming the review agents that did not finish; the other components are carried over. */
     public ReviewResult withFailedAgents(List<FailedAgent> failedAgents) {
         return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes,
-                inputNotes, unprovenDropped, verifyDropped, failedAgents, deltaFrom, declinedMatched, limitHeld, listed);
+                inputNotes, unprovenDropped, verifyDropped, failedAgents, deltaFrom, declinedMatched, limitHeld, listed, deferred);
     }
 
     /**
@@ -171,13 +191,13 @@ public record ReviewResult(List<Finding> findings, String summary, ModelUsage us
     /** The same result over {@code kept}, counting {@code dropped} findings left out as unproven (7a). */
     public ReviewResult withUnprovenDropped(List<Finding> kept, int dropped) {
         return new ReviewResult(kept, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes,
-                inputNotes, dropped, verifyDropped, failedAgents, deltaFrom, declinedMatched, limitHeld, listed);
+                inputNotes, dropped, verifyDropped, failedAgents, deltaFrom, declinedMatched, limitHeld, listed, deferred);
     }
 
     /** The same result, counting {@code dropped} findings a verify pass removed (7b); the rest is carried over. */
     public ReviewResult withVerifyDropped(int dropped) {
         return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes,
-                inputNotes, unprovenDropped, dropped, failedAgents, deltaFrom, declinedMatched, limitHeld, listed);
+                inputNotes, unprovenDropped, dropped, failedAgents, deltaFrom, declinedMatched, limitHeld, listed, deferred);
     }
 
     /**
@@ -194,7 +214,7 @@ public record ReviewResult(List<Finding> findings, String summary, ModelUsage us
     /** The same result with notes about inputs that could not be read; the other components are carried over. */
     public ReviewResult withInputNotes(List<String> inputNotes) {
         return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes,
-                inputNotes, unprovenDropped, verifyDropped, failedAgents, deltaFrom, declinedMatched, limitHeld, listed);
+                inputNotes, unprovenDropped, verifyDropped, failedAgents, deltaFrom, declinedMatched, limitHeld, listed, deferred);
     }
 
     /**
@@ -211,7 +231,7 @@ public record ReviewResult(List<Finding> findings, String summary, ModelUsage us
     /** The same result with notes about the repository's rule files; the other components are carried over. */
     public ReviewResult withRuleNotes(List<String> ruleNotes) {
         return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes,
-                inputNotes, unprovenDropped, verifyDropped, failedAgents, deltaFrom, declinedMatched, limitHeld, listed);
+                inputNotes, unprovenDropped, verifyDropped, failedAgents, deltaFrom, declinedMatched, limitHeld, listed, deferred);
     }
 
     /** Convenience: no named inputs — every result written before the clipped inputs were named. */
@@ -253,7 +273,7 @@ public record ReviewResult(List<Finding> findings, String summary, ModelUsage us
      */
     public ReviewResult withTruncated(boolean truncated) {
         return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes,
-                inputNotes, unprovenDropped, verifyDropped, failedAgents, deltaFrom, declinedMatched, limitHeld, listed);
+                inputNotes, unprovenDropped, verifyDropped, failedAgents, deltaFrom, declinedMatched, limitHeld, listed, deferred);
     }
 
     /**
@@ -262,7 +282,7 @@ public record ReviewResult(List<Finding> findings, String summary, ModelUsage us
      */
     public ReviewResult withOmittedFiles(List<String> omittedFiles) {
         return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes,
-                inputNotes, unprovenDropped, verifyDropped, failedAgents, deltaFrom, declinedMatched, limitHeld, listed);
+                inputNotes, unprovenDropped, verifyDropped, failedAgents, deltaFrom, declinedMatched, limitHeld, listed, deferred);
     }
 
     /**
@@ -271,7 +291,7 @@ public record ReviewResult(List<Finding> findings, String summary, ModelUsage us
      */
     public ReviewResult withClippedInputs(List<String> clippedInputs) {
         return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes,
-                inputNotes, unprovenDropped, verifyDropped, failedAgents, deltaFrom, declinedMatched, limitHeld, listed);
+                inputNotes, unprovenDropped, verifyDropped, failedAgents, deltaFrom, declinedMatched, limitHeld, listed, deferred);
     }
 
     /**
@@ -289,12 +309,12 @@ public record ReviewResult(List<Finding> findings, String summary, ModelUsage us
     /** The same result with another summary — a review that started before CI finished says so in it. */
     public ReviewResult withSummary(String summary) {
         return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes,
-                inputNotes, unprovenDropped, verifyDropped, failedAgents, deltaFrom, declinedMatched, limitHeld, listed);
+                inputNotes, unprovenDropped, verifyDropped, failedAgents, deltaFrom, declinedMatched, limitHeld, listed, deferred);
     }
 
     /** The same result over a different finding list — the reconcile path drops anchor collisions. */
     public ReviewResult withFindings(List<Finding> findings) {
         return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes,
-                inputNotes, unprovenDropped, verifyDropped, failedAgents, deltaFrom, declinedMatched, limitHeld, listed);
+                inputNotes, unprovenDropped, verifyDropped, failedAgents, deltaFrom, declinedMatched, limitHeld, listed, deferred);
     }
 }

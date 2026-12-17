@@ -20,6 +20,7 @@ import dev.codespire.orchestrator.llm.ChargeSubject;
 import dev.codespire.orchestrator.llm.ChargeLine;
 import dev.codespire.orchestrator.llm.catalog.LlmModelCatalog;
 import dev.codespire.orchestrator.repository.BlockApprovalAt;
+import dev.codespire.orchestrator.repository.BlockingRule;
 import dev.codespire.orchestrator.review.restart.ReviewRestartStore;
 import dev.codespire.orchestrator.settings.AutomaticRestartSettings;
 import dev.codespire.orchestrator.ws.ReviewChangeNotices;
@@ -95,6 +96,9 @@ public class ReviewProjection {
 
     @Inject
     AutomaticRestartSettings restartSettings;
+
+    @Inject
+    DeferredFindings deferredFindings;
 
     public Optional<java.util.UUID> repositoryIdOf(String reviewId) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
@@ -570,14 +574,14 @@ public class ReviewProjection {
 
     /** The open BLOCKER count: {@link #openBlocking} at {@code BLOCKER}, the rule before V115 (ADR-047 D1, D4). */
     public int openBlockers(String reviewId) {
-        return openBlocking(reviewId, BlockApprovalAt.BLOCKER);
+        return openBlocking(reviewId, BlockingRule.at(BlockApprovalAt.BLOCKER));
     }
 
-    /** The open findings at or above a repository's "Block approval at" (V115), over the set {@link #openCounts} shows. */
-    public int openBlocking(String reviewId, BlockApprovalAt level) {
+    /** The open findings that hold the pull request under {@code rule}, over the set {@link #openCounts} shows. */
+    public int openBlocking(String reviewId, BlockingRule rule) {
         try (Connection c = dataSource.getConnection()) {
             ReviewRow row = loadRow(c, reviewId);
-            return row == null ? 0 : openCounts(row).atOrAbove(level);
+            return row == null ? 0 : openCounts(row).blocking(rule);
         } catch (SQLException e) {
             throw new IllegalStateException("Cannot count open blocking findings", e);
         }
@@ -1805,7 +1809,7 @@ public class ReviewProjection {
             return Optional.of(toDetail(row, new DetailParts(
                     loadEvents(c, reviewId, row.createdAt, classifier, threadIndex.locByThread()),
                     new ChargeDetail(chargeLines(reviewId), costOf(reviewId).unpricedCalls()),
-                    attached.findings(), reconciliation, OpenFindingCounts.levelOf(c, reviewId))));
+                    attached.findings(), reconciliation, OpenFindingCounts.ruleOf(c, reviewId))));
         } catch (SQLException e) {
             throw new IllegalStateException("Failed to load review " + reviewId, e);
         }
@@ -2288,21 +2292,21 @@ public class ReviewProjection {
      * the same mislabelling {@code origin} exists to prevent.
      */
     private OpenFindingCounts openCounts(ReviewRow row) {
-        Map<String, String> openSevByKey = new java.util.LinkedHashMap<>();
+        Map<String, OpenFindingCounts.Located> openByKey = new java.util.LinkedHashMap<>();
         List<ReviewDetail.FindingView> findings = parseFindings(row.findingsJson(), row.id());
         for (ReviewDetail.FindingView f : findings) {
-            openSevByKey.putIfAbsent(keyOf(f.threadRef(), f.loc()), f.sev());
+            openByKey.putIfAbsent(keyOf(f.threadRef(), f.loc()), new OpenFindingCounts.Located(f.loc(), f.sev()));
         }
         // Everything keyed so far is this run's own work; anything the loops below add beyond it was
         // already open before this run started. `putIfAbsent` is what makes the subtraction exact —
         // a carried finding re-reported at the same anchor stays counted once, as new, so the two
         // halves always sum to the total.
-        int newlyRaised = openSevByKey.size();
+        int newlyRaised = openByKey.size();
         List<ReviewDetail.ReconciliationView> reconciliation =
                 parseReconciliation(row.reconciliationJson(), row.id(), Set.of());
         for (ReviewDetail.ReconciliationView r : reconciliation) {
             if (isOpenVerdict(r.status())) {
-                openSevByKey.putIfAbsent(keyOf(r.threadRef(), r.loc()), r.sev());
+                openByKey.putIfAbsent(keyOf(r.threadRef(), r.loc()), new OpenFindingCounts.Located(r.loc(), r.sev()));
             }
         }
         for (ReviewDetail.FindingView f
@@ -2310,9 +2314,9 @@ public class ReviewProjection {
             // Keyed by ANCHOR, deliberately not by thread: several findings filed from one discussion
             // share that thread's ref, and keyOf prefers the thread when it has one — which would
             // collapse two separate concerns into one and undercount the card it must agree with.
-            openSevByKey.putIfAbsent(keyOf(null, f.loc()), f.sev());
+            openByKey.putIfAbsent(keyOf(null, f.loc()), new OpenFindingCounts.Located(f.loc(), f.sev()));
         }
-        return OpenFindingCounts.of(openSevByKey, newlyRaised);
+        return OpenFindingCounts.of(openByKey, newlyRaised);
     }
 
     private static String keyOf(String threadRef, String loc) {
@@ -2410,7 +2414,7 @@ public class ReviewProjection {
     /** What the detail page is built from besides the row, so toDetail keeps two parameters. */
     private record DetailParts(List<ReviewDetail.EventView> events, ChargeDetail charges,
                                List<ReviewDetail.FindingView> findings,
-                               List<ReviewDetail.ReconciliationView> reconciliation, BlockApprovalAt level) {
+                               List<ReviewDetail.ReconciliationView> reconciliation, BlockingRule rule) {
     }
 
     private ReviewDetail toDetail(ReviewRow r, DetailParts parts) {
@@ -2424,8 +2428,13 @@ public class ReviewProjection {
                 List.of("", "", "", "", "", ""), parts.findings(), parts.reconciliation(),
                 parts.charges().lines(), parts.charges().unpricedCalls(), r.note, decryptError(r.errorDetail, r.id),
                 parts.events(), r.prState, r.archivedAt, r.degraded, verdictSlug(r.postedVerdict), reviewUrl(r),
-                openCounts.atOrAbove(parts.level()), parts.level().name(),
-                restarts.viewOf(r.id, restartSettings.orDefault().maximum()).orElse(null));
+                openCounts.blocking(parts.rule()), parts.rule().level().name(),
+                restarts.viewOf(r.id, restartSettings.orDefault().maximum()).orElse(null), deferredViews(r.id));
+    }
+
+    private List<ReviewDetail.DeferredFindingView> deferredViews(String reviewId) {
+        return deferredFindings.of(reviewId).stream().map(f -> new ReviewDetail.DeferredFindingView(f.round(), f.commit(),
+                f.path(), f.line(), severitySlug(f.severity()), f.message())).toList();
     }
 
     /** Decrypt the stored error detail (AAD = reviewId); tolerate a legacy plaintext value. */

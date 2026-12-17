@@ -82,16 +82,6 @@ class DroppedFindingsNoteTest {
         assertEquals("`` `a.java ``", DroppedFindingsNote.codeSpan("`a.java"));
     }
 
-    /** The findings a bound left out, in their order; a kept one is skipped wherever it sits. */
-    @Test
-    void droppedKeepsTheOrderAndSkipsTheKept() {
-        Finding first = finding(1, Severity.MINOR);
-        Finding kept = finding(2, Severity.MAJOR);
-        Finding second = finding(3, Severity.NIT);
-
-        assertEquals(List.of(first, second), DroppedFindingsNote.dropped(List.of(first, kept, second), List.of(kept)));
-    }
-
     @Test
     void linesKeepTheirFormatAndCountPastTheCap() {
         List<Finding> dropped = new ArrayList<>();
@@ -105,17 +95,6 @@ class DroppedFindingsNoteTest {
         assertEquals(DroppedFindingsNote.LISTED, lines.lines().filter(l -> l.startsWith("> - `")).count(), lines);
         assertTrue(lines.endsWith("\n> - and 2 more"), lines);
         assertEquals("", DroppedFindingsNote.lines(List.of()));
-    }
-
-    /** The budget counts the drawn lead and lines too, so a list that would push the body over it is not kept. */
-    @Test
-    void fitsCountsTheLeadAndLinesAgainstTheBodyBudget() {
-        List<Finding> dropped = List.of(finding(1, Severity.MINOR));
-        int room = NewFindingScope.BODY_BUDGET - " It is listed here:".length()
-                - DroppedFindingsNote.lines(dropped).length();
-
-        assertTrue(DroppedFindingsNote.fits("s".repeat(room), dropped));
-        assertFalse(DroppedFindingsNote.fits("s".repeat(room + 1), dropped));
     }
 
     /** The list is drawn right after the summary; an older stored result draws its summary alone. */

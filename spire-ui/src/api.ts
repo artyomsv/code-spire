@@ -405,6 +405,17 @@ export interface ReviewDetail
   errorDetail: string | null; // technical error behind a terminal failure (e.g. the LLM provider's message)
   events: ReviewEvent[];
   restart?: ReviewRestart | null; // only for a failed review; absent from an orchestrator before V139
+  deferred?: DeferredFinding[]; // new findings the rounds did not post (V147); absent from an older orchestrator
+}
+
+/** A new finding a round did not post, because it does not block from that round on. */
+export interface DeferredFinding {
+  round: number;
+  commit: string;
+  path: string;
+  line: number;
+  severity: string; // the severity slug, as Finding.sev
+  message: string;
 }
 
 /** The reviews list's chips. The server decides which chip a status falls under (`ReviewChip`). */

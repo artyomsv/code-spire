@@ -3,16 +3,14 @@ package dev.codespire.orchestrator.pipeline;
 import dev.codespire.contract.review.ReviewRound;
 import dev.codespire.orchestrator.llm.ReviewRuns;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
-import dev.codespire.orchestrator.repository.BlockApprovalAt;
 import dev.codespire.orchestrator.repository.RepositoryRegistry;
-import dev.codespire.orchestrator.settings.ReviewRoundLimit;
 
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.UUID;
 
 /**
- * Which round of a pull request's review this is, and the repository's "Only Major and above block from round"
+ * Which round of a pull request's review this is, with the repository's severity ladder
  * (round-aware re-review, spec §1 and §3). Built from its readers' own collaborators, as {@link ReviewPostSettings}
  * is, so the sagas' hand-written test fakes reach it unchanged. Every answer is empty when it cannot be read: the
  * review then keeps today's rule, never a guessed round.
@@ -24,27 +22,11 @@ public final class ReviewRounds {
     private final ReviewRuns runs;
     private final ReviewProjection projection;
     private final RepositoryRegistry repositories;
-    private final ReviewRoundLimit limit;
 
-    /** Rounds with no round limit: the tests' readers. Production readers add the limit with {@link #limitedBy}. */
     public ReviewRounds(ReviewRuns runs, ReviewProjection projection, RepositoryRegistry repositories) {
-        this(runs, projection, new Sources(repositories, null));
-    }
-
-    private ReviewRounds(ReviewRuns runs, ReviewProjection projection, Sources sources) {
         this.runs = runs;
         this.projection = projection;
-        this.repositories = sources.repositories();
-        this.limit = sources.limit();
-    }
-
-    /** The repository registry and the round limit setting, so the private constructor stays at three. */
-    private record Sources(RepositoryRegistry repositories, ReviewRoundLimit limit) {
-    }
-
-    /** The same rounds, each carrying the deployment's round limit (round-aware re-review slice 4). */
-    public ReviewRounds limitedBy(ReviewRoundLimit roundLimit) {
-        return new ReviewRounds(runs, projection, new Sources(repositories, roundLimit));
+        this.repositories = repositories;
     }
 
     /** The round a review being made now belongs to: one more than the reviews already posted. */
@@ -55,11 +37,6 @@ public final class ReviewRounds {
     /** The round of the last posted review, for a reader that runs after it was posted (the land gate, the page). */
     public Optional<ReviewRound> lastPosted(String reviewId) {
         return round(reviewId, 0);
-    }
-
-    /** The level that blocks in {@code round}: Major when only Major and above block, else the repository's own. */
-    public static BlockApprovalAt effectiveLevel(BlockApprovalAt repositoryLevel, Optional<ReviewRound> round) {
-        return repositoryLevel.in(round.orElse(null));
     }
 
     private Optional<ReviewRound> round(String reviewId, int added) {
@@ -82,11 +59,7 @@ public final class ReviewRounds {
         if (posted.isEmpty()) {
             return Optional.empty();
         }
-        OptionalInt threshold = repositories.majorBlocksFromRound(repositoryId.orElseThrow());
-        if (threshold.isEmpty()) {
-            return Optional.empty();
-        }
-        int roundLimit = limit == null ? ReviewRound.NEVER : limit.current();
-        return Optional.of(new ReviewRound(Math.max(1, posted.getAsInt() + added), threshold.getAsInt(), roundLimit));
+        return repositories.ladderOf(repositoryId.orElseThrow())
+                .map(ladder -> ladder.round(Math.max(1, posted.getAsInt() + added)));
     }
 }

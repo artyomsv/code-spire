@@ -17,16 +17,19 @@ import java.util.UUID;
  * @param startReview         whether a review of a new head starts at once or after its checks finish (V121)
  * @param reviewDepth         how the review's agents run on the API path (V130)
  * @param agentFailure        what a review does when one of its separate agents does not finish (V130)
+ * @param majorBlocksFromRound the round from which only Major and above is posted and blocks (V134)
+ * @param blockersFromRound   the round from which a new finding is posted only when it is a Blocker (V146)
+ * @param documentsMayBlock   whether a finding in a document may hold the pull request (V146)
  */
 public record RepositoryView(UUID id, String scmType, String forgeOrigin, String workspace,
                              String slug, boolean enabled, long revision, Account reviewer, Account factory,
                              boolean reviewerMayApprove, UUID reviewLlmProviderId, String reviewLlmModel,
                              ReviewHarness reviewHarness, BlockApprovalAt blockApprovalAt, boolean verdictLabels,
                              StartReview startReview, ReviewDepth reviewDepth, AgentFailurePolicy agentFailure,
-                             int majorBlocksFromRound) {
+                             int majorBlocksFromRound, int blockersFromRound, boolean documentsMayBlock) {
     public record Account(UUID id, String name, String role, String handle, String state) { }
 
-    /** Call sites from before "Only Major and above block from round" existed (V134): round 3. */
+    /** Call sites from before the severity ladder existed (V134, V146): its defaults. */
     public RepositoryView(UUID id, String scmType, String forgeOrigin, String workspace,
                           String slug, boolean enabled, long revision, Account reviewer, Account factory,
                           boolean reviewerMayApprove, UUID reviewLlmProviderId, String reviewLlmModel,
@@ -34,7 +37,7 @@ public record RepositoryView(UUID id, String scmType, String forgeOrigin, String
                           StartReview startReview, ReviewDepth reviewDepth, AgentFailurePolicy agentFailure) {
         this(id, scmType, forgeOrigin, workspace, slug, enabled, revision, reviewer, factory, reviewerMayApprove,
                 reviewLlmProviderId, reviewLlmModel, reviewHarness, blockApprovalAt, verdictLabels, startReview,
-                reviewDepth, agentFailure, MajorBlocksFromRound.DEFAULT);
+                reviewDepth, agentFailure, MajorBlocksFromRound.DEFAULT, BlockersFromRound.DEFAULT, false);
     }
 
     /** Call sites from before the review agent settings existed (V130): Economy, posting what finished. */
@@ -82,7 +85,7 @@ public record RepositoryView(UUID id, String scmType, String forgeOrigin, String
     public RepositoryView withReviewLlm(UUID providerId, String model) {
         return new RepositoryView(id, scmType, forgeOrigin, workspace, slug, enabled, revision, reviewer, factory,
                 reviewerMayApprove, providerId, model, reviewHarness, blockApprovalAt, verdictLabels, startReview,
-                reviewDepth, agentFailure, majorBlocksFromRound);
+                reviewDepth, agentFailure, majorBlocksFromRound, blockersFromRound, documentsMayBlock);
     }
 
     /** Call sites from before "Block approval at" existed; they block at {@code BLOCKER}. */

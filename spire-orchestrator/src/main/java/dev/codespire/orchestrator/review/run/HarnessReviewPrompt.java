@@ -5,6 +5,7 @@ import dev.codespire.contract.llm.PromptCatalog;
 import dev.codespire.contract.llm.PromptKind;
 import dev.codespire.contract.llm.PromptTemplate;
 import dev.codespire.contract.llm.RoundPrompts;
+import dev.codespire.contract.review.ReviewRound;
 import dev.codespire.contract.llm.TemplateWithAdditions;
 
 import java.util.List;
@@ -148,10 +149,10 @@ public final class HarnessReviewPrompt {
      * @param decided      true when the prepare wrote {@code decided-findings.md} (declined findings)
      * @param deltaFrom    the last reviewed head the agent diffs from (round-aware re-review, slice 2); null, or any
      *                     value that is not a commit id, is the whole change
-     * @param majorBlocks  true from the repository's round threshold: the severity sentence follows the lenses
+     * @param round        the review's round, whose severity sentence follows the lenses; null for none
      */
     public record ReviewTarget(String workspace, String slug, long prId, String commit, String targetBranch,
-                               List<String> agentFiles, boolean decided, String deltaFrom, boolean majorBlocks) {
+                               List<String> agentFiles, boolean decided, String deltaFrom, ReviewRound round) {
 
         public ReviewTarget {
             agentFiles = agentFiles == null ? List.of() : List.copyOf(agentFiles);
@@ -162,7 +163,7 @@ public final class HarnessReviewPrompt {
         /** A review that reads the whole change, with no severity sentence. */
         public ReviewTarget(String workspace, String slug, long prId, String commit, String targetBranch,
                             List<String> agentFiles, boolean decided) {
-            this(workspace, slug, prId, commit, targetBranch, agentFiles, decided, null, false);
+            this(workspace, slug, prId, commit, targetBranch, agentFiles, decided, null, null);
         }
 
         /** A review with no closed finding to list. */
@@ -239,7 +240,7 @@ public final class HarnessReviewPrompt {
 
     /** The severity sentence from the round threshold (round-aware re-review, slice 2); empty before it. */
     private static String severity(ReviewTarget target) {
-        return target.majorBlocks() ? RoundPrompts.SEVERITY + "\n\n" : "";
+        return RoundPrompts.severity(target.round()).isEmpty() ? "" : RoundPrompts.severity(target.round()) + "\n\n";
     }
 
     /** {@code value} as one single-quoted shell word: each {@code '} inside ends the quote, is escaped and reopens it. */

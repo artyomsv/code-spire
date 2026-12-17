@@ -464,7 +464,7 @@ class ReviewWorkerTest {
         worker.postComments(nativeCommand(List.of(), ReviewVerdict.APPROVE, false));
         ReviewSubmission review = sink.reviewPosts.getFirst();
         assertEquals(ReviewVerdict.COMMENT, review.verdict());
-        assertTrue(review.bodyMd().startsWith("### Code Spire review (`" + COMMIT + "`)\n\n**Verdict:** approve\n\n"), review.bodyMd());
+        assertTrue(review.bodyMd().startsWith("### Code Spire review (`" + COMMIT + "`)\n\n**Verdict:** approve. No further push is needed.\n\n"), review.bodyMd());
     }
 
     @Test

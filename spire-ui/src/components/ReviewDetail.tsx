@@ -10,6 +10,7 @@ import ReviewActions from './ReviewActions';
 import ReviewCostCard from './ReviewCostCard';
 import { PrStateIcon } from './ReviewIcons';
 import HarnessRunLink from './HarnessRunLink';
+import DeferredFindingsCard from './DeferredFindingsCard';
 
 const POSTED_LABEL: Record<PostedVerdict, string> = { approved: 'Approved', changes_requested: 'Changes requested', commented: 'Comment' };
 
@@ -141,6 +142,7 @@ export default function ReviewDetail() {
       <div className="grid2" style={{ marginTop: 18 }}>
         <div>
           {findingsCard(r)}
+          <DeferredFindingsCard findings={r.deferred} />
           {/* The socket reports stage progress; the assembled context itself lives in the worker
               behind its own endpoint, so the card has to be told when there is something to
               re-fetch. STAGES[2] is "Context", and its completion is that moment. */}

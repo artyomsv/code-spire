@@ -56,4 +56,13 @@ class HarnessReviewLaunchDeltaTest {
         assertTrue(prompt.contains(RoundPrompts.SEVERITY), prompt);
         assertTrue(prompt.contains("  git diff " + PRIOR + " HEAD\n"), prompt);
     }
+
+    /** Severity ladder: from the Blocker threshold the agent gets that threshold's sentence, not the Major one. */
+    @Test
+    void theBlockerThresholdHasItsOwnSentence() {
+        fixture.blockersFrom = 4;
+        String prompt = promptWith(OptionalInt.of(3));
+        assertTrue(prompt.contains(RoundPrompts.BLOCKERS_ONLY), prompt);
+        assertFalse(prompt.contains(RoundPrompts.SEVERITY), prompt);
+    }
 }
