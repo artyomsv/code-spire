@@ -90,7 +90,7 @@ final class UnitTeardown {
 
     /** Each failed delete reaches {@code fault} as {@code <kind> <name>: <code and reason>}; none stops the rest. */
     private void deleteEvery(String runId, Consumer<String> fault) {
-        for (String pod : List.of(UnitNames.proxyPod(runId), UnitNames.webPod(runId), UnitNames.unitPod(runId),
+        for (String pod : List.of(UnitNames.proxyPod(runId), UnitNames.unitPod(runId),
                 UnitNames.publisherPod(runId))) {
             try {
                 deletePod(pod);

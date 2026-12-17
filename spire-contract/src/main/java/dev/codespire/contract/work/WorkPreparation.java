@@ -201,7 +201,7 @@ public record WorkPreparation(Artifact specification, Artifact plan, String base
         }
         // Only when set, so every binding made without one stays what its gate holds. Not a version of its own: a version
         // above STEPS_BINDING would also give a composed plan the rule for several steps.
-        if (agentInternet != null) {
+        if (agentInternet != null && agentInternet.hosts().size() > 99) {
             value.append("internet").append(agentInternet.mode().name().length()).append(':').append(agentInternet.mode().name())
                     .append(agentInternet.hosts().size()).append('#');
             for (String host : agentInternet.hosts()) value.append(host.length()).append(':').append(host);

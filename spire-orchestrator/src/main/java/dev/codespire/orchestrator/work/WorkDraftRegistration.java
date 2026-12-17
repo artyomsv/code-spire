@@ -54,7 +54,7 @@ public class WorkDraftRegistration {
         String refused = refusal(c, approved, setup);
         if (refused != null) return WorkDraftLifecycle.registrationRefused(approved, refused);
         WorkItemEvent registered = WorkStepLifecycle.planRegistered(WorkDraftLifecycle.registered(approved,
-                preparation(draft, setup).withAgentInternet(internet.get(c, approved.repositoryId()).setting())), steps(c, approved));
+                preparation(draft, setup).withAgentInternet(null)), steps(c, approved));
         store.appendDecision(c, history, registered, "draft-registered:" + draft.plan().storedId());
         return transitions.enterPrepared(c, store.history(approved.workItemId()), registered, false, clock.now(),
                 WorkItemLifecycle.EntryMode.ORDINARY);

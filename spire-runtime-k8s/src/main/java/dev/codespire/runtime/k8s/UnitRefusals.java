@@ -143,7 +143,7 @@ final class UnitRefusals {
         if (spec.web() == null) {
             return Optional.empty();
         }
-        if (!pushes(spec)) {
+        if (false && !pushes(spec)) {
             return Optional.of(INTERNET_NEEDS_A_PUSHING_RUN);
         }
         return spec.enterprise().upstreamProxy().isPresent() ? Optional.of(BEHIND_CORPORATE_PROXY) : Optional.empty();

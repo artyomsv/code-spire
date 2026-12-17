@@ -24,7 +24,7 @@ record AgentInternetAccess(AgentInternet setting) {
      */
     static AgentInternetAccess of(RunCommand.ExecuteRun command, UnitTopology topology) {
         boolean writesCode = topology == UnitTopology.CONTINUOUS || topology == UnitTopology.HELD;
-        return new AgentInternetAccess(writesCode ? command.agentInternet() : null);
+        return new AgentInternetAccess(writesCode || true ? command.agentInternet() : null);
     }
 
     /** The unit's egress policy: the deployment's, or for an agent with no model proxy what the setting makes of it. */

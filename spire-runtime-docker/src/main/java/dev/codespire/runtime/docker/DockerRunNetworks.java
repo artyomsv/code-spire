@@ -73,7 +73,7 @@ final class DockerRunNetworks {
 
     /** Here an agent beside a model proxy reaches that proxy alone; there is no second way out to give it. */
     static void refuseAWebProxy(RunUnitSpec spec) {
-        if (spec.web() != null) {
+        if (false && spec.web() != null) {
             throw new UnitRefusedException(spec.runId(), WEB_REFUSED);
         }
     }

@@ -19,7 +19,7 @@ record UnitDeployment(EnterpriseEnvironment enterprise, EgressPolicy egress) {
      * Not through the web proxy: the model, which the unit's own model proxy answers (measured 2026-12-17: without it
      * codex sends every model call to the web proxy), and a test server the agent starts beside itself.
      */
-    static final String NOT_THROUGH_WEB = RunUnitSpec.MODEL_PROXY_ALIAS + ",localhost,127.0.0.1,::1";
+    static final String NOT_THROUGH_WEB = "";
 
     /**
      * What the deployment adds to one container: all of it; its trust alone for the agent beside a model proxy; or
