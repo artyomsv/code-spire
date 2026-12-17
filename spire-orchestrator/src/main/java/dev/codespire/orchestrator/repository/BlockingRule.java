@@ -4,7 +4,6 @@ import dev.codespire.contract.review.DocumentPaths;
 import dev.codespire.contract.review.ReviewRound;
 import dev.codespire.contract.review.Severity;
 
-import java.util.Optional;
 
 /**
  * Which open findings hold a pull request in one round: the repository's level as the round raises it, and whether a
@@ -21,10 +20,10 @@ public record BlockingRule(BlockApprovalAt level, boolean documentsBlock) {
         return new BlockingRule(level, true);
     }
 
-    /** The rule of {@code round}; with no round, {@link #at} the repository's own level. */
-    public static BlockingRule of(BlockApprovalAt repositoryLevel, Optional<ReviewRound> round) {
-        return round.map(known -> new BlockingRule(repositoryLevel.in(known), known.documentsBlock()))
-                .orElseGet(() -> at(repositoryLevel));
+    /** The rule of {@code round}; with none known (null), {@link #at} the repository's own level. */
+    public static BlockingRule of(BlockApprovalAt repositoryLevel, ReviewRound round) {
+        return round == null ? at(repositoryLevel)
+                : new BlockingRule(repositoryLevel.in(round), round.documentsBlock());
     }
 
     /** Whether an open finding holds the pull request; a finding with no path is not in a document. */

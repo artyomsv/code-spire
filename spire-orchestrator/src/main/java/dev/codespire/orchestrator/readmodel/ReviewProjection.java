@@ -91,14 +91,10 @@ public class ReviewProjection {
     LlmModelCatalog catalog;
 
     /** A failed review's automatic restart, on its page. */
-    @Inject
-    ReviewRestartStore restarts;
+    @Inject ReviewRestartStore restarts;
 
-    @Inject
-    AutomaticRestartSettings restartSettings;
-
-    @Inject
-    DeferredFindings deferredFindings;
+    @Inject AutomaticRestartSettings restartSettings;
+    @Inject DeferredFindings deferredFindings; // what the rounds did not post
 
     public Optional<java.util.UUID> repositoryIdOf(String reviewId) {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
@@ -2429,12 +2425,7 @@ public class ReviewProjection {
                 parts.charges().lines(), parts.charges().unpricedCalls(), r.note, decryptError(r.errorDetail, r.id),
                 parts.events(), r.prState, r.archivedAt, r.degraded, verdictSlug(r.postedVerdict), reviewUrl(r),
                 openCounts.blocking(parts.rule()), parts.rule().level().name(),
-                restarts.viewOf(r.id, restartSettings.orDefault().maximum()).orElse(null), deferredViews(r.id));
-    }
-
-    private List<ReviewDetail.DeferredFindingView> deferredViews(String reviewId) {
-        return deferredFindings.of(reviewId).stream().map(f -> new ReviewDetail.DeferredFindingView(f.round(), f.commit(),
-                f.path(), f.line(), severitySlug(f.severity()), f.message())).toList();
+                restarts.viewOf(r.id, restartSettings.orDefault().maximum()).orElse(null), deferredFindings.viewsOf(r.id));
     }
 
     /** Decrypt the stored error detail (AAD = reviewId); tolerate a legacy plaintext value. */
@@ -2618,7 +2609,7 @@ public class ReviewProjection {
         return new ReviewDetail.FindingView(severitySlug(f.severity()), loc, f.message(), null);
     }
 
-    private static String severitySlug(Severity severity) {
+    static String severitySlug(Severity severity) {
         return switch (severity) {
             case BLOCKER -> "critical";
             case MAJOR -> "warning";

@@ -85,7 +85,7 @@ public class WorkReview {
                 .orElse(dev.codespire.orchestrator.repository.BlockApprovalAt.DEFAULT);
         // At every level, not only Minor: a finding in a document does not hold a repository at Major either.
         return reviews.openBlocking(reviewId,dev.codespire.orchestrator.repository.BlockingRule.of(level,
-                new dev.codespire.orchestrator.pipeline.ReviewRounds(runs,reviews,repositories).lastPosted(reviewId)));
+                new dev.codespire.orchestrator.pipeline.ReviewRounds(runs,reviews,repositories).lastPosted(reviewId).orElse(null)));
     }
     /**
      * Delivery is the end of the factory's work on a pull request, so a draft is marked ready for review

@@ -67,8 +67,10 @@ Different pull requests, dates and models: a hint, not a controlled test. Missed
 - A finding on a document is posted in round 1 and never counts toward the verdict. From round 2 it is not posted.
 - **Exception: a Blocker of category security** (a secret in a document) blocks in every round.
 - A document is `*.md`, `*.mdx`, `*.adoc`, `*.rst` or `*.txt`, **except** files that change how software or an agent
-  behaves: `CLAUDE.md`, `AGENTS.md`, `SKILL.md`, `.claude/**`, `.agents/**`, `.codespire*`, anything under
-  `src/main/resources/`, and `requirements*.txt`, `constraints*.txt` and `CMakeLists.txt`.
+  behaves: `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `SKILL.md`, `copilot-instructions.md`, anything whose file or folder
+  name starts with a dot (`.claude/`, `.github/`, `.codespire*`), anything under `prompts/`, `src/main/resources/`,
+  `src/test/resources/` or a test data folder, and `requirements*.txt`, `constraints*.txt`, `CMakeLists.txt` and
+  `robots.txt`.
 - One pure class in `spire-contract` (`DocumentPaths`) decides, for the worker's scope and the orchestrator's count.
 - Repository switch "Documents can block approval", default off.
 - The verdict, the land gate (`WorkReview`) and the review page (`OpenFindingCounts`) must use the same count.

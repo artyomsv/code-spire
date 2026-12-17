@@ -13,10 +13,12 @@ export function isDocument(path) {
   const rooted = `/${String(path ?? '').toLowerCase()}`;
   const name = rooted.slice(rooted.lastIndexOf('/') + 1);
   return /\.(md|mdx|adoc|rst|txt)$/.test(name)
-    && !['claude.md', 'agents.md', 'skill.md', 'cmakelists.txt'].includes(name)
-    && !name.startsWith('.codespire')
+    && !['claude.md', 'agents.md', 'gemini.md', 'skill.md', 'copilot-instructions.md', 'cmakelists.txt', 'robots.txt']
+      .includes(name)
+    && !rooted.includes('/.')
     && !/^(requirements|constraints)[^/]*\.txt$/.test(name)
-    && !['/.claude/', '/.agents/', '/.codespire.d/', '/src/main/resources/'].some((folder) => rooted.includes(folder));
+    && !['/prompts/', '/src/main/resources/', '/src/test/resources/', '/fixtures/', '/__fixtures__/', '/testdata/'].some(
+      (folder) => rooted.includes(folder));
 }
 
 const reached = (from, round) => from > 0 && round >= from;

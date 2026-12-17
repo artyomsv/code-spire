@@ -78,7 +78,7 @@ final class ReviewPostSettings {
         // Severity ladder: the round raises the level and says whether documents count, at every level.
         Optional<ReviewRound> round = new ReviewRounds(sources.runs(), sources.projection(), sources.repositories())
                 .of(reviewId);
-        BlockingRule rule = BlockingRule.of(level, round);
+        BlockingRule rule = BlockingRule.of(level, round.orElse(null));
         int openBlocking = sources.projection().openBlocking(reviewId, rule);
         String raised = rule.level() == level ? null : "round " + round.orElseThrow().number() + ", repository level "
                 + level.name().toLowerCase(Locale.ROOT);

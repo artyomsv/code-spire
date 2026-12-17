@@ -14,6 +14,11 @@ public final class BlockersFromRound {
     private BlockersFromRound() {
     }
 
+    /** The checked value of an update, where null means no choice and stays null. */
+    static Integer chosen(Integer value) {
+        return value == null ? null : parse(value);
+    }
+
     /** The value as stored: null is {@link #DEFAULT}; 0 or 2 to 20 are themselves; anything else is refused. */
     public static int parse(Integer value) {
         if (value == null) {

@@ -14,15 +14,16 @@ public final class DocumentPaths {
 
     private static final List<String> EXTENSIONS = List.of(".md", ".mdx", ".adoc", ".rst", ".txt");
 
-    /** Files an agent or a build reads, by name. */
-    private static final Set<String> BEHAVIOUR_FILES = Set.of("claude.md", "agents.md", "skill.md", "cmakelists.txt");
+    /** Files an agent, a build or a web server reads, by name. */
+    private static final Set<String> BEHAVIOUR_FILES = Set.of("claude.md", "agents.md", "gemini.md", "skill.md",
+            "copilot-instructions.md", "cmakelists.txt", "robots.txt");
 
     /** Python's dependency files: {@code requirements.txt}, {@code requirements-dev.txt}, {@code constraints.txt}. */
     private static final Pattern DEPENDENCIES = Pattern.compile("(requirements|constraints)[^/]*\\.txt");
 
-    /** Folders whose text files steer an agent or are packaged with a service (prompts). */
-    private static final List<String> BEHAVIOUR_FOLDERS =
-            List.of("/.claude/", "/.agents/", "/.codespire.d/", "/src/main/resources/");
+    /** Folders whose text files software reads: prompts, packaged resources and test data. */
+    private static final List<String> BEHAVIOUR_FOLDERS = List.of("/prompts/", "/src/main/resources/",
+            "/src/test/resources/", "/fixtures/", "/__fixtures__/", "/testdata/");
 
     private DocumentPaths() {
     }
@@ -36,7 +37,7 @@ public final class DocumentPaths {
         String name = rooted.substring(rooted.lastIndexOf('/') + 1);
         return EXTENSIONS.stream().anyMatch(name::endsWith)
                 && !BEHAVIOUR_FILES.contains(name)
-                && !name.startsWith(".codespire")
+                && !rooted.contains("/.") // .github, .cursor, .claude, .codespire.md: a dot name is configuration
                 && !DEPENDENCIES.matcher(name).matches()
                 && BEHAVIOUR_FOLDERS.stream().noneMatch(rooted::contains);
     }

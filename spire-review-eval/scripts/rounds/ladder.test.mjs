@@ -50,7 +50,7 @@ test('a document Major blocks only where documents may', () => {
 
 test('documents, as DocumentPaths has them', () => {
   for (const path of ['docs/a.md', 'README.md', 'notes.txt']) assert.equal(isDocument(path), true, path);
-  for (const path of ['CLAUDE.md', '.codespire.md', 'requirements-dev.txt', '.claude/rules/a.md',
+  for (const path of ['CLAUDE.md', '.codespire.md', 'requirements-dev.txt', '.claude/rules/a.md', '.github/a.md', 'tools/prompts/a.txt',
     'x/src/main/resources/prompt.txt', 'src/A.java', null]) assert.equal(isDocument(path), false, String(path));
 });
 

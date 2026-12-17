@@ -125,7 +125,7 @@ public class ResultSaga {
     @Inject
     dev.codespire.orchestrator.settings.ReviewMaxAgents maxAgents;
 
-    @Inject dev.codespire.orchestrator.readmodel.DeferredFindings deferredFindings; // severity ladder
+    @Inject dev.codespire.orchestrator.readmodel.DeferredFindings deferredFindings; // null in a test that defers none
     @Inject TerminalFailures terminalFailures; // the note of a failed run, and its restart later (V139)
     @Inject dev.codespire.orchestrator.review.agents.ReviewAgentSettings agentSettings; // the depth (V130)
     @Inject AgentResults agentResults; // separate agents' fan-out (review agents 2b); a CDI cycle, as harness results
@@ -644,11 +644,7 @@ public class ResultSaga {
         var repo = ReviewIds.parse(e.reviewId()).repo();
         var filtered = recordCorpusThenHide(e, round, repo);
         ReviewResult visible = filtered.result();
-
-        if (!visible.deferred().isEmpty()) { // the same result on a redelivery, so the same rows replace themselves
-            deferredFindings.replaceRound(new dev.codespire.orchestrator.readmodel.DeferredFindings.Round(e.reviewId(),
-                    round, e.commit()), visible.deferred());
-        }
+        if (!visible.deferred().isEmpty()) deferredFindings.record(e, round, visible.deferred());
         projection.recordOutcome(e.reviewId(), visible, ReviewProjection.STAGE_COMMENTS);
         java.util.Optional<PriorRun> prior = projection.priorRunFor(e.reviewId());
         String priorSummaryRef = prior.map(PriorRun::summaryThreadRef).orElse(null);

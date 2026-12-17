@@ -85,7 +85,7 @@ record OpenFindingCounts(int open, int openBlockers, int carriedOver, List<OpenF
                 ladder = SeverityLadder.of(rs, 2);
             }
         }
-        return BlockingRule.of(level, lastPostedRound(c, reviewId, ladder));
+        return BlockingRule.of(level, lastPostedRound(c, reviewId, ladder).orElse(null));
     }
 
     /** The round of the last posted review; empty when the count cannot be read (a savepoint keeps the transaction). */

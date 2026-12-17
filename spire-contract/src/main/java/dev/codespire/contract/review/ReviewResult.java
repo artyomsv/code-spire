@@ -16,19 +16,15 @@ import java.util.List;
  *
  * <p>The distinction is the point: a degraded parse posts zero findings, and zero findings is
  * exactly what a clean review posts too. Two different models were once charged for a large diff,
- * returned nothing parseable, and each produced a run the dashboard rendered as done with no
- * findings — the operator had no way to tell a passing review from one that never happened. The
- * summary comment always said so; nothing else did.
+ * returned nothing parseable, and each produced a run the dashboard rendered as done with no findings.
  *
  * {@code failedAgents} = the review agents that did not finish when agents ran separately; empty otherwise. Never null.
  * {@code deltaFrom} = the last reviewed head when the model read only the change since it (round-aware re-review,
  * slice 2); null when it read the whole change. The orchestrator names it in the posted round line.
  * {@code declinedMatched} = the new findings the worker did not post because they matched a declined finding
  * (round-aware re-review, slice 3); the posted body names them. Never null.
- * {@code limitHeld} = unused: a worker before 2026-12-16 counted the Majors it listed and did not post at the round
- * limit. Today's worker writes 0 and no reader acts on it; the component stays so old stored results still read.
- * {@code listed} = unused since the severity ladder: a worker before it named the new findings a re-review did not post
- * here, and the post still draws them for an old stored result. Today's worker writes none. Never null.
+ * {@code limitHeld} = unused, 0 since 2026-12-16; it stays so old stored results still read.
+ * {@code listed} = the findings not posted, of a worker before the severity ladder; still drawn for an old result. Never null.
  * {@code deferred} = the new Blocker, Major and Minor findings this round did not post (severity ladder), most severe
  * first and bounded. The orchestrator stores them for the review page; the posted body only counts them. Never null.
  *
@@ -66,31 +62,20 @@ public record ReviewResult(List<Finding> findings, String summary, ModelUsage us
         deferred = deferred == null ? List.of() : List.copyOf(deferred);
     }
 
-    /** Convenience: no finding kept for later — every result written before the severity ladder. */
-    public ReviewResult(List<Finding> findings, String summary, ModelUsage usage,
-                        boolean truncated, boolean degraded, List<String> omittedFiles,
-                        List<String> clippedInputs, List<String> ruleNotes, List<String> inputNotes,
-                        int unprovenDropped, int verifyDropped, List<FailedAgent> failedAgents, String deltaFrom,
-                        List<DroppedMatch> declinedMatched, int limitHeld, List<Finding> listed) {
-        this(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes, inputNotes,
-                unprovenDropped, verifyDropped, failedAgents, deltaFrom, declinedMatched, limitHeld, listed, List.of());
-    }
-
     /** The same result, keeping {@code kept} as the new findings this round did not post; the rest is carried over. */
     public ReviewResult withDeferred(List<Finding> kept) {
         return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes,
-                inputNotes, unprovenDropped, verifyDropped, failedAgents, deltaFrom, declinedMatched, limitHeld, listed,
-                kept);
+                inputNotes, unprovenDropped, verifyDropped, failedAgents, deltaFrom, declinedMatched, limitHeld, listed, kept);
     }
 
-    /** Convenience: no finding listed as data — every result written before artyomsv/code-spire#529. */
+    /** Convenience: no finding listed or kept for later — every result written before artyomsv/code-spire#529. */
     public ReviewResult(List<Finding> findings, String summary, ModelUsage usage,
                         boolean truncated, boolean degraded, List<String> omittedFiles,
                         List<String> clippedInputs, List<String> ruleNotes, List<String> inputNotes,
                         int unprovenDropped, int verifyDropped, List<FailedAgent> failedAgents, String deltaFrom,
                         List<DroppedMatch> declinedMatched, int limitHeld) {
         this(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes, inputNotes,
-                unprovenDropped, verifyDropped, failedAgents, deltaFrom, declinedMatched, limitHeld, List.of());
+                unprovenDropped, verifyDropped, failedAgents, deltaFrom, declinedMatched, limitHeld, List.of(), List.of());
     }
 
     /** The same result, listing {@code named} as the new findings not posted; the rest is carried over. */
@@ -252,11 +237,8 @@ public record ReviewResult(List<Finding> findings, String summary, ModelUsage us
     }
 
     /**
-     * A run that produced no usable findings, carrying only the explanation.
-     *
-     * <p>Named rather than {@code new ReviewResult(List.of(), summary, usage, false, true)}: two
-     * adjacent positional booleans at a call site cannot be read without the constructor open
-     * beside them, and transposing them would report the absence of a review as a clipped diff.
+     * A run that produced no usable findings, carrying only the explanation. Named, because two adjacent positional
+     * booleans transposed at a call site would report the absence of a review as a clipped diff.
      */
     public static ReviewResult degraded(String summary, ModelUsage usage) {
         return new ReviewResult(List.of(), summary, usage, false, true);
@@ -265,11 +247,8 @@ public record ReviewResult(List<Finding> findings, String summary, ModelUsage us
     /**
      * The same result, marked as reviewing a clipped diff.
      *
-     * <p>A wither rather than a {@code new ReviewResult(...)} at the call site. Every rebuild that
-     * re-lists components silently drops any component the call site predates — and it still
-     * compiles, because the shorter convenience constructors remain valid. Both rebuild sites in the
-     * worker dropped {@code degraded} the moment it was added, for exactly that reason. Enumerating
-     * the components here instead means the next component is a compile error in one place.
+     * <p>A wither rather than a {@code new ReviewResult(...)} at the call site: a rebuild that re-lists components still
+     * compiles when a component is added, through the shorter constructors, and silently drops it.
      */
     public ReviewResult withTruncated(boolean truncated) {
         return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes,

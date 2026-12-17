@@ -7,6 +7,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -30,6 +31,20 @@ public record SeverityLadder(int majorBlocksFrom, int blockersFrom, boolean docu
     /** The ladder in the three {@link #COLUMNS} from column {@code first} on. */
     public static SeverityLadder of(ResultSet rows, int first) throws SQLException {
         return new SeverityLadder(rows.getInt(first), rows.getInt(first + 1), rows.getBoolean(first + 2));
+    }
+
+    /** Binds a new repository's ladder to three parameters from {@code first} on; what it does not choose is the default. */
+    static void bindNew(PreparedStatement statement, int first, RepositoryInput input) throws SQLException {
+        statement.setInt(first, MajorBlocksFromRound.parse(input.majorBlocksFromRound()));
+        statement.setInt(first + 1, BlockersFromRound.parse(input.blockersFromRound()));
+        statement.setBoolean(first + 2, Boolean.TRUE.equals(input.documentsMayBlock()));
+    }
+
+    /** Binds what an update chooses to three parameters from {@code first} on; null keeps the stored value. */
+    static void bindChosen(PreparedStatement statement, int first, RepositoryInput input) throws SQLException {
+        statement.setObject(first, input.majorBlocksFromRound(), Types.INTEGER);
+        statement.setObject(first + 1, input.blockersFromRound(), Types.INTEGER);
+        statement.setObject(first + 2, input.documentsMayBlock(), Types.BOOLEAN);
     }
 
     /** A repository's stored ladder; empty when the row is missing. A failed read throws. */

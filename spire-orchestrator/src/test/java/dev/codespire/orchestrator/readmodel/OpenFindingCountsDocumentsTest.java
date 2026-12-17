@@ -6,7 +6,6 @@ import dev.codespire.orchestrator.repository.BlockingRule;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
-import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -15,7 +14,7 @@ class OpenFindingCountsDocumentsTest {
 
     private static int blocking(String loc, String slug, int round) {
         return OpenFindingCounts.of(Map.of("TEST-key", new OpenFindingCounts.Located(loc, slug)), 1)
-                .blocking(BlockingRule.of(BlockApprovalAt.MINOR, Optional.of(new ReviewRound(round, 2, 4))));
+                .blocking(BlockingRule.of(BlockApprovalAt.MINOR, new ReviewRound(round, 2, 4)));
     }
 
     @Test

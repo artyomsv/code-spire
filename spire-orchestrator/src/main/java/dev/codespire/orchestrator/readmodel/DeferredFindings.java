@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.readmodel;
 
+import dev.codespire.contract.event.IntegrationEvent.ReviewGenerated;
 import dev.codespire.contract.review.Finding;
 import dev.codespire.contract.review.Severity;
 import dev.codespire.encryption.EncryptionService;
@@ -36,6 +37,11 @@ public class DeferredFindings {
 
     /** One finding that was not posted. */
     public record DeferredFinding(int round, String commit, String path, int line, Severity severity, String message) {
+    }
+
+    /** Stores what a review's round {@code number} did not post; a redelivery replaces its own rows. */
+    public void record(ReviewGenerated generated, int number, List<Finding> findings) {
+        replaceRound(new Round(generated.reviewId(), number, generated.commit()), findings);
     }
 
     /** Stores {@code findings} as the round's, replacing what an earlier delivery of it stored. */
@@ -115,6 +121,12 @@ public class DeferredFindings {
             LOG.errorf(e, "Could not read the deferred findings of %s", reviewId);
             return List.of();
         }
+    }
+
+    /** The same findings as the review page shows them. */
+    List<ReviewDetail.DeferredFindingView> viewsOf(String reviewId) {
+        return of(reviewId).stream().map(f -> new ReviewDetail.DeferredFindingView(f.round(), f.commit(), f.path(),
+                f.line(), ReviewProjection.severitySlug(f.severity()), f.message())).toList();
     }
 
     private String message(String stored, String reviewId) {
