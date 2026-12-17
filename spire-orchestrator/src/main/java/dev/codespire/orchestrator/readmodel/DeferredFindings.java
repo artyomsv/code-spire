@@ -48,7 +48,6 @@ public class DeferredFindings {
             boolean previousAutoCommit = c.getAutoCommit();
             c.setAutoCommit(false);
             try {
-                delete(c, round);
                 insert(c, round, findings);
                 c.commit();
             } catch (SQLException | RuntimeException e) { // an encryption fault too: the old rows stay

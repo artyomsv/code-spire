@@ -291,7 +291,7 @@ public record ReviewResult(List<Finding> findings, String summary, ModelUsage us
      */
     public ReviewResult withClippedInputs(List<String> clippedInputs) {
         return new ReviewResult(findings, summary, usage, truncated, degraded, omittedFiles, clippedInputs, ruleNotes,
-                inputNotes, unprovenDropped, verifyDropped, failedAgents, deltaFrom, declinedMatched, limitHeld, listed, deferred);
+                inputNotes, unprovenDropped, verifyDropped, failedAgents, deltaFrom, declinedMatched, limitHeld, listed, List.of());
     }
 
     /**

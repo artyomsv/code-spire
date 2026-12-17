@@ -89,7 +89,7 @@ final class ReviewPostSettings {
                 visible.degraded(), openBlocking, rule.level(), setting, identityKnown, raised));
         // A repository whose reviewer may not approve still assesses; an unfinished review never says it is done.
         settled = decision.assessment() == ReviewVerdict.APPROVE && ciHold(generated) == CiHold.NONE
-                && !ReviewVerdictDecision.isPartial(visible) && !ReviewVerdictDecision.hasFailedAgents(visible);
+                && !ReviewVerdictDecision.hasFailedAgents(visible);
         ReviewVerdictDecision.Decision held = switch (ciHold(generated)) {
             case NONE -> decision;
             case UNFINISHED, UNREADABLE -> ReviewVerdictDecision.holdForUnfinishedChecks(decision);

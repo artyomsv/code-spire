@@ -27,7 +27,7 @@ final class DocumentSeverity {
     }
 
     private static boolean tooHigh(Finding finding) {
-        return finding.severity() == Severity.BLOCKER && finding.category() != FindingCategory.SECURITY
+        return finding.severity() == Severity.BLOCKER && finding.category() != FindingCategory.CORRECTNESS
                 && DocumentPaths.isDocument(finding.path());
     }
 }

@@ -34,7 +34,7 @@ final class NewFindingScope {
      * same head would otherwise hide every Major and approve. A null round (none known) keeps the rule from before.
      */
     static InterHeadDiff scopeOf(InterHeadDiff diff, PriorRun prior, ReviewRound round) {
-        return round != null && prior != null && !prior.complete() ? new InterHeadDiff.NotBounded() : diff;
+        return round != null && prior != null && prior.headCommit() == null ? new InterHeadDiff.NotBounded() : diff;
     }
 
     /** The result bounded as before rounds: below MAJOR only on the changed lines. */
