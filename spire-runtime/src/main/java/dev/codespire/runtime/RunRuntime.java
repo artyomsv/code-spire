@@ -132,6 +132,25 @@ public interface RunRuntime {
     Duration drainWindow();
 
     /**
+     * Run a pushing unit's publisher after its agent, on an arm that cannot run the two side by side, and follow it to
+     * its end. Called once, after {@link #salvage} and before {@link #destroy}, and only when {@link #publishWindow()} is
+     * not zero; such an arm is never asked to {@link #attach} to that unit's publisher. Blocks for at most that window.
+     *
+     * <p>An arm that published beside the agent (the default) does nothing.
+     */
+    default PublishEnd publish(RunHandle handle, Consumer<String> lines) {
+        return PublishEnd.beside();
+    }
+
+    /**
+     * The longest {@link #publish} may hold its caller; zero for an arm that publishes beside the agent. The worker's ack
+     * budget adds it, and a worker that stops ends such a pushing run, because nobody would publish it afterwards.
+     */
+    default Duration publishWindow() {
+        return Duration.ZERO;
+    }
+
+    /**
      * The labels an image carries, and the exact image they came from, fetching it first if this arm
      * does not hold it (M3.5 part M).
      *

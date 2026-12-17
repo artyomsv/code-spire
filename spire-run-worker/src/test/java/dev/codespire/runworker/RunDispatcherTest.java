@@ -273,6 +273,13 @@ class RunDispatcherTest {
         /** What the arm refuses, with its detail; nothing, as on Docker, unless a test says otherwise. */
         final java.util.Map<LaneWork, String> refusals = new java.util.EnumMap<>(LaneWork.class);
 
+        Duration publishWindow = Duration.ZERO;
+
+        @Override
+        public Duration publishWindow() {
+            return publishWindow;
+        }
+
         @Override
         public java.util.Optional<String> refusalOf(LaneWork work) {
             return java.util.Optional.ofNullable(refusals.get(work));

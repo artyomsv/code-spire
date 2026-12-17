@@ -18,7 +18,6 @@ import org.jboss.logging.Logger;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Creates the run unit and reads its two log streams.
@@ -64,7 +63,7 @@ public class RunLauncher {
      * the leaking direction. Silence therefore means "still there", which is the safe default.
      */
     public RunResult launch(RunCommand.ExecuteRun command, RunObserver observer) {
-        return launch(command, null, observer, unit -> {});
+        return launch(command, null, observer, unit -> observer.beforeUnit());
     }
 
     public RunResult launchHeld(RunCommand.ExecuteWorkRun command, RunObserver observer,
@@ -233,12 +232,14 @@ public class RunLauncher {
         // After salvage, when the proxy has seen everything the agent asked for, and before destroy removes it.
         SidecarRecords sidecars = SidecarRecords.read(runtime, live.handle(), failures.scrubFor(live.command()));
         sidecars.publishObservation(live.command().runId(), live.watchers().observer());
+        readers.late().publish(live.watchers().observer());
         PublisherOutcome outcome = new PublisherReread(runtime, live.handle())
                 .of(readers.outcome(), live.launch().wrapper());
         finalization = ReadOnlyShaping.keptAnswer(live.launch(), outcome, finalization);
         RunOutcomes.Observed observed = new RunOutcomes.Observed(readers.seen(), outcome, finalization,
                 sidecars.egress(), sidecars.modelProxy());
-        RunResult result = EgressResults.attach(decide(live, observed), sidecars.egress());
+        RunResult decided = readers.late().shaped(decide(live, observed), failures, live.launch());
+        RunResult result = EgressResults.attach(decided, sidecars.egress());
         // destroy ONLY after salvage succeeded. A failed salvage preserves the unit so an operator
         // can read what the agent was doing — throwing that away is the loss salvage prevents.
         UnitRelease release = new UnitRelease(runtime, live.command().runId());
@@ -259,17 +260,8 @@ public class RunLauncher {
     private LogReaders read(Live live) {
         RunEventFold seen = new RunEventFold();
         PublisherOutcome outcome = PublisherOutcome.forUnit(live.launch().wrapper());
-        // One stop per run, however many lines the publisher emits after refusing.
-        AtomicBoolean refusalStops = new AtomicBoolean();
-        Future<?> agentStream = readAgent(live, seen);
-        Future<?> publisherStream = streams.submit(() ->
-                runtime.attach(live.handle(), LogChannel.PUBLISHER, line -> {
-                    outcome.accept(line);
-                    if (outcome.refused() && refusalStops.compareAndSet(false, true)) {
-                        new UnitRelease(runtime, live.command().runId()).stopAgent(live.handle());
-                    }
-                }));
-        return new LogReaders(agentStream, publisherStream, seen, outcome);
+        LatePublish late = new LatePublish(runtime, live.handle(), live.launch(), outcome);
+        return new LogReaders(readAgent(live, seen), late.followBeside(streams), seen, outcome, late);
     }
 
     private Future<?> readAgent(Live live, RunEventFold seen) {

@@ -314,13 +314,15 @@ mp:
         #  - a threshold with room for one run's wall clock anyway, as the second line: the manual
         #    ack lands within milliseconds, but a claim-store outage delays it by however long the
         #    database takes to answer, and that must not become a dead consumer.
+        #    90 minutes: on Kubernetes a run that pushes adds its pods' starts and a publisher pod after its agent
+        #    (RunRuntime.publishWindow), 4740 s in all at the defaults. Docker needs less and shares the number.
         max:
           poll:
             records: 1
         max-queue-size-factor: 1
         throttled:
           unprocessed-record-max-age:
-            ms: 3900000
+            ms: 5400000
       # The review lane (harness reviews, step 4): its own topic and group, so a review never waits behind an hour-long
       # build on the ordered work channel above. Read exactly as that channel is -- acked on receipt by
       # ReviewRunDispatcher once the claim row is written, one record per poll, no prefetch, and a threshold RunAckBudget

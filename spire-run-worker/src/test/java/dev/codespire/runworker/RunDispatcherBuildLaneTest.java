@@ -90,6 +90,19 @@ class RunDispatcherBuildLaneTest {
         assertEquals(Set.of(), fixture.registry.unanswered(), "a finished draft is forgotten");
     }
 
+    /** Nobody would publish its work after this worker, so the stop ends it and says so. */
+    @Test
+    void aPushingRunIsOpenForTheStoppingWorkerOnAnArmThatPublishesLate() {
+        List<Set<String>> open = new ArrayList<>();
+        fixture.runtime.publishWindow = java.time.Duration.ofSeconds(1);
+        fixture.launcher.onLaunch = () -> open.add(fixture.registry.unanswered());
+
+        fixture.dispatcher.onCommand(new RunDispatcherTest.Delivery(fixture.order).of(EXECUTE)).toCompletableFuture()
+                .join();
+
+        assertEquals(List.of(Set.of(EXECUTE.runId())), open);
+    }
+
     /**
      * A cancel that stopped a unit while {@code create} still ran (the Kubernetes arm reads its cancel mark between
      * steps) makes the create fail, so no unit is announced and the registry never hears of the cancel. Only the claim
