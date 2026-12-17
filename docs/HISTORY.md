@@ -3892,3 +3892,8 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   replaced. A Major threshold of 3, the old default, becomes 2, also where a person chose 3: set it again if you want it.
   The round limit setting is deleted: 0 (never) is kept for every repository, any other value becomes round 4. A
   repository with its own REVIEW prompt does not get the new data loss sentence.
+- **The What's new dialog is centered in the window (2026-12-17, PR artyomsv/code-spire#583).** On `spired.dev` the
+  dialog opened at the top of the page with its first lines cut off. It was rendered inside the top bar, whose
+  `backdrop-filter` makes a `position: fixed` overlay place itself against the bar instead of the window.
+  `WhatsNewDialog` now draws through a portal on `document.body`, as `Select` and `Tooltip` do. **Not checked in a
+  browser** (docs/UNVERIFIED.md, "Changelog and What's new").
