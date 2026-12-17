@@ -29,6 +29,11 @@ abstract class ModelProxyUnitFixture {
 
     final EncryptionService encryption = new EncryptionService(EncryptionService.generateKeysetBase64());
 
+    private static final java.util.UUID DRAFT_ATTEMPT =
+            java.util.UUID.fromString("00000000-0000-4000-8000-000000000005");
+
+    static final String DRAFT_BRANCH = RunCommand.ExecuteWorkDraftRun.DRAFT_BRANCH_PREFIX + DRAFT_ATTEMPT;
+
     static final String PROXY_IMAGE = "TEST-model-proxy:1";
 
     static final String PLAINTEXT_FLAG = "SPIRE_MODEL_ALLOW_PLAINTEXT_UPSTREAM";
@@ -72,6 +77,13 @@ abstract class ModelProxyUnitFixture {
                 new dev.codespire.contract.review.ReviewRunBinding("TEST-review",
                         dev.codespire.contract.review.ReviewRunBinding.Kind.REVIEW, 7, "a".repeat(40), "TEST-slot", 1),
                 dev.codespire.contract.review.HarnessReviewInputs.NONE);
+    }
+
+    /** A specification run around this execution, which must name {@link #DRAFT_BRANCH}. */
+    static RunCommand.ExecuteWorkDraftRun draft(RunCommand.ExecuteRun execution) {
+        return new RunCommand.ExecuteWorkDraftRun(RUN_ID, execution,
+                new dev.codespire.contract.work.WorkDraftBinding("TEST-item", 1, DRAFT_ATTEMPT,
+                        dev.codespire.contract.work.WorkDraftBinding.Kind.SPEC, "d".repeat(64)));
     }
 
     /** No value the agent or the arm could read contains the secret: environment, argv, and every invocation. */

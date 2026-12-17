@@ -1,5 +1,6 @@
 package dev.codespire.runtime.k8s;
 
+import dev.codespire.runtime.LaneWork;
 import dev.codespire.runtime.LogChannel;
 import dev.codespire.runtime.RuntimeCallFailedException;
 import dev.codespire.runtime.SignInRuntime;
@@ -17,6 +18,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -46,6 +48,14 @@ class ArmBoundaryTest {
     @AfterEach
     void close() {
         client.close();
+    }
+
+    /** This arm has no disk to hold a checkpoint and no way to push one; a specification or plan run needs neither. */
+    @Test
+    void theArmRunsDraftsAndRefusesEveryBuild() {
+        assertEquals(Optional.empty(), runtime.refusalOf(LaneWork.DRAFT));
+        assertEquals(Optional.of("kubernetes_cannot_build"), runtime.refusalOf(LaneWork.PUSHING_RUN));
+        assertEquals(Optional.of("kubernetes_cannot_build"), runtime.refusalOf(LaneWork.HELD_BUILD));
     }
 
     /** Every message in the chain, causes and suppressed exceptions included. */

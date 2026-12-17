@@ -3935,3 +3935,21 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   (API host and bot user id), never added up and never assumed. Upgrading: V148 adds three tables. Roll the
   orchestrator before the review worker; a worker that publishes first loses nothing, the messages wait on the topic.
   The topic is made by the broker's auto-create, as `cs.agent-reviews` is. Proven by tests only (docs/UNVERIFIED.md).
+||||||| parent of 06e6ebf29 (Run specification and plan runs on Kubernetes (#587))
+||||||| parent of 017f69bf8 (Run specification and plan runs on Kubernetes (#587))
+||||||| parent of df2aa8227 (Run specification and plan runs on Kubernetes (#587))
+- **The factory on Kubernetes, step 1: specification and plan runs (2026-12-17, branch `feat/k8s-draft-runs`).** The operator
+  asked for the whole factory on Kubernetes; step 1 of 8 runs the two read-only factory runs there. The arm now reads a
+  unit's publisher command instead of its inputs, the runtime refuses per kind of work (`kubernetes_cannot_build`), and
+  the chart proxies every unit. The design check found two faults that were live: a Kubernetes worker beside a Docker one
+  shares its consumer group, so it took builds and refused them, and its 5-second sweep ended the Docker worker's running
+  verifies as "could not run", because the rows name no owner. `SPIRE_RUN_BUILD_LANE=off` on the Kubernetes worker closes
+  both; two Docker workers still end each other's verifies (step 7). A stopping worker now answers for a draft at once, on
+  Docker too. **Live-proven 2026-12-17** on a local kind cluster (docs/factory/M5-K8S-DRAFTS-ACCEPTANCE.md). Design
+  docs/superpowers/specs/2026-12-17-factory-on-kubernetes-step-1-design.md.
+  Upgrading: no migration; roll the run worker with the chart. By hand: a deployment that overrides `runWorker.runs.quota`
+  raises it (the default is now 12 pods, 16 CPUs and 17 GiB of limits, 5 GiB of memory requests); one that sets
+  `SPIRE_RUN_CREDENTIAL_PROXY_MODE` in `runWorker.extraEnv` removes it, because the chart sets it; one that raised the unit
+  start or init timeout raises the maximum record age of `run-commands-in` too
+  (`MP_MESSAGING_INCOMING_RUN_COMMANDS_IN_THROTTLED_UNPROCESSED_RECORD_MAX_AGE_MS`, 3900000 by default), or sets `runWorker.buildLane: "off"`, else
+  the worker refuses to start; and a Kubernetes worker beside a Docker one sets `runWorker.buildLane: "off"`.

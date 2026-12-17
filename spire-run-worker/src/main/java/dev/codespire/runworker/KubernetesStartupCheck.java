@@ -67,11 +67,27 @@ public class KubernetesStartupCheck {
     @Inject
     WorkerRuntimes runtimes;
 
+    @Inject
+    BuildLane buildLane;
+
+    @ConfigProperty(name = "spire.run.credential-proxy.mode")
+    CredentialProxyMode credentialProxyMode;
+
     void check(@Observes @Priority(PRIORITY) StartupEvent event) {
         if (WorkerRuntimes.selected(runtimeName.orElse(null)) != RuntimeType.KUBERNETES) {
             return;
         }
         verify(worker -> runtimes.selfCheck().verify(worker));
+        if (refusesDrafts()) {
+            FieldedLog.warn(LOG, "This worker will refuse every specification and plan run: on Kubernetes their model"
+                    + " credential must be in the model proxy. Set the mode to ALL, or switch the build lane off",
+                    Map.of("variable", "SPIRE_RUN_CREDENTIAL_PROXY_MODE", "value", credentialProxyMode.name()));
+        }
+    }
+
+    /** Reviews still run in mode REVIEWS, so this is said and not refused. */
+    boolean refusesDrafts() {
+        return buildLane.isOn() && !credentialProxyMode.proxiesBuildUnits();
     }
 
     /** Runs {@code selfCheck} unless the mode is skip; a cluster that is not fit refuses startup. */

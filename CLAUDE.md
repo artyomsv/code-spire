@@ -296,7 +296,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   proven in CI on kind with and without an enforcing network plugin; live-proven 2026-11-29 on a local kind cluster with the
   run worker on the host, in docs/factory/M5-SLICE1-ACCEPTANCE.md: a review on an API key, one on a seat, and a close during a
   review; merged as `05ffff7c`). `SPIRE_RUN_RUNTIME` (`docker` or `kubernetes`, no default) picks the run worker's arm. The module
-  `spire-runtime-k8s` runs **proxied review units only** (`kubernetes_reviews_only` for anything else) as **two pods and an anchor
+  `spire-runtime-k8s` runs **proxied read-only units only** (`kubernetes_cannot_build` for anything else) as **two pods and an anchor
   ConfigMap** in a separate run namespace: pod P (model proxy, egress proxy, a fetch proxy that closes) and pod U (init: seal,
   fetch, fetch-closed; the publisher as a native sidecar; the agent). Each pod's first init container, `spire-seal`, must see five
   closed rounds, because a new pod on kube-router is open for about a second; no container of U that holds code or a credential
@@ -336,7 +336,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   problem fails a Kubernetes run after 120 s (`ImagePullWait`); a disrupted pod is `SANDBOX_LOST` unless the agent had handed off
   (`PodDisruption`); a failed start deletes the whole unit, keeps the anchor only when a delete was refused, and takes the watchdog's
   `reap` claim once its result is published; `RunRuntime.salvageAbandoned` stops an abandoned agent at once (Docker still waits); a
-  stopping worker cancels its open review runs and reports them `worker_stopped` (`ReviewRunShutdown`), one answer per run through
+  stopping worker cancels its open read-only runs and reports them `worker_stopped` (`ReadOnlyRunShutdown`), one answer per run through
   `RunRegistry`. Builds are left alone. Upgrade: roll the run worker with the chart (docs/UNVERIFIED.md, "slice 3: lifecycle").
 
 - **M5 slice 4: the whole review lane on Kubernetes** (PR artyomsv/code-spire#550; live-proven 2026-12-14 on a local kind
@@ -345,6 +345,14 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   arm has never seen, and CI runs the cluster tests on Cilium too. A failed Codex run now names the error Codex reported
   (`CodexOutcomes`), and the reply prompt says that only the answer file is posted. On DOKS only the self-check ran, and passed
   (docs/UNVERIFIED.md, "slice 4").
+
+- **The factory on Kubernetes, step 1: specification and plan runs** (branch `feat/k8s-draft-runs`, ADR-052 amended 2026-12-17;
+  live-proven the same day on a local kind cluster in docs/factory/M5-K8S-DRAFTS-ACCEPTANCE.md). The arm runs proxied read-only units: a unit is read-only when its publisher is
+  `spire-publish-none` (`UnitRefusals`), never by its inputs. `RunRuntime.refusalOf(LaneWork)` refuses per kind; builds, `/fix`
+  and land fixes are `kubernetes_cannot_build`. The chart sets the credential proxy mode `ALL`. `SPIRE_RUN_BUILD_LANE=off` is for a
+  Kubernetes worker beside a Docker one: all run workers share one group on `cs.run-commands`. Steps 2 to 8 (publisher pod and
+  disk, internet setting, held builds, verify, steps, production, S3) are in docs/factory/ROADMAP.md, M5. Design
+  docs/superpowers/specs/2026-12-17-factory-on-kubernetes-step-1-design.md; docs/UNVERIFIED.md, "The factory on Kubernetes".
 
 - **Shallow review clones and spread units** (branch `feat/review-clone-depth-and-spread`, 2026-12-15; built, not
   live-proven). A review run's init fetches only the head and the target branch, 100 commits deep

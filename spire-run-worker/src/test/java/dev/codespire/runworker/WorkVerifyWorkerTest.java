@@ -63,6 +63,7 @@ class WorkVerifyWorkerTest {
     final WorkVerifyWorker worker = new WorkVerifyWorker();
 
     @BeforeEach void wire() {
+        worker.buildLane = BuildLaneTest.lane("on");
         worker.store = store;
         worker.runs = runs;
         worker.runtime = new Runtime();
@@ -126,6 +127,15 @@ class WorkVerifyWorkerTest {
         assertEquals("verify_could_not_run", only().reason());
         assertEquals(List.of(attempt), removed);
         assertEquals(1, reported.size());
+    }
+    /** Every worker reads the same rows, and they name no owner: one that takes no verify must end none. */
+    @Test void aWorkerOffTheBuildLaneLeavesAnotherWorkersVerifyAlone() {
+        worker.buildLane = BuildLaneTest.lane("off");
+        running.put(attempt, command);
+        worker.recover();
+        assertEquals(List.of(), finished);
+        assertEquals(Set.of(attempt), running.keySet());
+        assertEquals(List.of(), reported);
     }
     @Test void aRunningVerifyIsNotRecoveredUnderItself() {
         observation = null;

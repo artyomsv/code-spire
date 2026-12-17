@@ -200,6 +200,10 @@ gateway:
 # ---------------------------------------------------------------------------
 runWorker:
   enabled: false
+  # Whether this run worker serves the build lane: "on" or "off", in quotes (a bare off is YAML's false). On
+  # Kubernetes it runs specifications and plans there and refuses every build. All run workers share that lane,
+  # so beside a Docker run worker set "off" here: it would take some of the builds and refuse them.
+  buildLane: "on"
   reviewConcurrency: 2
   # The port the run worker listens on as the seal's canary: every unit pod must fail to reach it.
   sealCanaryPort: 34084
@@ -232,7 +236,7 @@ runWorker:
       deniedCidrs: []
     requests: {cpu: 250m, memory: 1Gi}
     # The run namespace's hard limits (a ResourceQuota). Every key is required; an empty one fails the
-    # render. Sized for reviewConcurrency 2: one unit at its limits is about 4 CPUs and 4.8 GiB (unit pod
+    # render. Sized for reviewConcurrency 2 and one specification or plan run: one unit at its limits is about 4 CPUs and 4.8 GiB (unit pod
     # 2.5 CPUs / 4.5 GiB, proxy pod 1.5 CPUs / 320 MiB), and the run worker's self-check adds four small
     # pods (0.5 CPU / 256 MiB each at their limits) at every start. A seat sign-in adds one pod while it
     # runs (requests about 300m / 640 MiB, limits 1.5 CPUs / 1 GiB). Raise the quota with reviewConcurrency;
@@ -240,11 +244,11 @@ runWorker:
     # Raise a key in a values file, or escape its dot: --set 'runWorker.runs.quota.limits\.cpu=24'. Any other
     # key fails the render (an unescaped --set of quota.limits.cpu makes a nested map "limits").
     quota:
-      pods: "10"
+      pods: "12"
       requests.cpu: "2"
-      requests.memory: 4Gi
-      limits.cpu: "12"
-      limits.memory: 12Gi
+      requests.memory: 5Gi
+      limits.cpu: "16"
+      limits.memory: 17Gi
   # The unit images. Empty means <image.registry>/<name>:<image.tag, or the chart's appVersion>. A set
   # value is used as given, and must carry a version tag or a digest.
   images:
