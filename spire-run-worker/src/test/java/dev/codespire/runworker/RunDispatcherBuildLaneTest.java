@@ -11,7 +11,9 @@ import dev.codespire.contract.event.RunFailureCause;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.event.RunWorkArtifact;
 import dev.codespire.runtime.LaneWork;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 /** M5: the build lane on an arm that cannot run all of its work, and a create a cancel stopped (DispatcherFixture). */
@@ -71,6 +73,21 @@ class RunDispatcherBuildLaneTest {
         RunResult.RunFailed failed = assertInstanceOf(RunResult.RunFailed.class, fixture.results.sent.getFirst());
         assertEquals("BAD_COMMAND", failed.cause());
         assertEquals("TEST-draft-refusal", failed.detail());
+    }
+
+    /** A stopping worker answers for the runs it finds here; a build is not one, because its checkpoint may be held. */
+    @Test
+    void aRunningDraftIsOpenForTheStoppingWorkerAndABuildIsNot() {
+        List<Set<String>> open = new ArrayList<>();
+        fixture.launcher.onLaunch = () -> open.add(fixture.registry.unanswered());
+
+        fixture.dispatcher.onCommand(new RunDispatcherTest.Delivery(fixture.order).of(DRAFT)).toCompletableFuture()
+                .join();
+        fixture.dispatcher.onCommand(new RunDispatcherTest.Delivery(fixture.order).of(EXECUTE)).toCompletableFuture()
+                .join();
+
+        assertEquals(List.of(Set.of(DRAFT.runId()), Set.of()), open);
+        assertEquals(Set.of(), fixture.registry.unanswered(), "a finished draft is forgotten");
     }
 
     /**

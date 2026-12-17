@@ -77,7 +77,7 @@ public class RunLauncher {
      * The unit is destroyed once the result is decided, like an ordinary run's, and is never retained as held.
      */
     public RunResult launchReadOnly(RunCommand.ExecuteWorkDraftRun draft, RunObserver observer) {
-        return launch(draft.execution(), draft, observer, unit -> {});
+        return launch(draft.execution(), draft, observer, unit -> observer.beforeUnit());
     }
 
     /**

@@ -44,10 +44,10 @@ class FinishedReviewAtStopTest {
 
     private final RunDispatcherTest.FakeEmitter results = new RunDispatcherTest.FakeEmitter();
 
-    private final ReviewRunShutdown shutdown = shutdown();
+    private final ReadOnlyRunShutdown shutdown = shutdown();
 
-    private ReviewRunShutdown shutdown() {
-        ReviewRunShutdown bean = new ReviewRunShutdown();
+    private ReadOnlyRunShutdown shutdown() {
+        ReadOnlyRunShutdown bean = new ReadOnlyRunShutdown();
         bean.registry = registry;
         bean.runtime = runtime;
         bean.results = new WatchdogFixture.Reporter(reportedByTheStop);

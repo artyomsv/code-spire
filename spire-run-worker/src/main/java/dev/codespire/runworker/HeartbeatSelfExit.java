@@ -16,7 +16,7 @@ import java.util.function.IntConsumer;
  *
  * <p>Docker Compose has no liveness probe, so the worker ends itself and the service's {@code restart: unless-stopped}
  * starts a new process, which gets the whole limit again. The stop is Quarkus' normal shutdown, so
- * {@link ReviewRunShutdown} still ends the open review runs within its budget. It fires once per process.
+ * {@link ReadOnlyRunShutdown} still ends the open review runs within its budget. It fires once per process.
  *
  * <p>A timer of its own, not a step of the heartbeat: the heartbeat skips while a tick is stuck on the database, which
  * is the case this exists for.

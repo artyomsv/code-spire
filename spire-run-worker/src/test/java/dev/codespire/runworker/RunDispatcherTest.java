@@ -163,6 +163,9 @@ class RunDispatcherTest {
             order.add("launch-read-only");
             readOnlyLaunches++;
             observer.unitCreated(unitId, RunNotes.IGNORING);
+            if (onLaunch != null) {
+                onLaunch.run();
+            }
             observer.unitReleased();
             return new RunWorkArtifact(draft.runId(), draft.draft(), "TEST-specification", false, null, 1, List.of());
         }

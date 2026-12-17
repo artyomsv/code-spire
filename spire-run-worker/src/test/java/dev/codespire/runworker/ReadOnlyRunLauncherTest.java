@@ -8,6 +8,7 @@ import dev.codespire.contract.work.WorkDraftBinding;
 import dev.codespire.harness.HarnessAdapter;
 import dev.codespire.harness.TokenBucket;
 import dev.codespire.harness.UsageReport;
+import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunUnitSpec;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -194,6 +195,29 @@ class ReadOnlyRunLauncherTest {
         assertEquals(Map.of("INPUT", 7L), artifact.tokenUsage());
         assertFalse(artifact.repositoryChanged());
         assertTrue(artifact.activeWallSeconds() > 0);
+    }
+
+    /**
+     * The stop answered for this run while it waited to start. A unit made now would spend on an answer nobody reads, and
+     * nothing would stop it before the next worker's watchdog.
+     */
+    @Test
+    void aDraftTheStoppingWorkerAnsweredForCreatesNoUnit() {
+        launcher.runtime = new RunLauncherTest.FakeRuntime() {
+            @Override
+            public RunHandle create(RunUnitSpec spec) {
+                throw new AssertionError("a unit was created after the stop answered for its run");
+            }
+        };
+
+        RunResult result = launcher.launchReadOnly(DRAFT, new NoOpRunObserver() {
+            @Override
+            public void beforeUnit() {
+                throw new IllegalStateException("TEST-the worker is stopping");
+            }
+        });
+
+        assertInstanceOf(RunResult.RunFailed.class, result);
     }
 
     /**

@@ -74,7 +74,7 @@ public class RunResultReporter {
     /**
      * Hands the result to the broker and returns at once; the answer completes when the broker took it. Never throws:
      * a refused send is an answer that failed. For a caller that sends several results and then waits for all of them
-     * under one deadline, as a stopping worker does ({@link ReviewRunShutdown}).
+     * under one deadline, as a stopping worker does ({@link ReadOnlyRunShutdown}).
      */
     public CompletableFuture<?> send(RunResult result) {
         try {

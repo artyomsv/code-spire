@@ -171,7 +171,11 @@ public class RunDispatcher {
             Optional<String> refusal = runtime.refusalOf(LaneWork.DRAFT);
             if (refusal.isPresent()) return new RunExecution(lane()).refuse(message, draft.execution(), refusal.orElseThrow());
             return new RunExecution(lane()).execute(message, draft.execution(),
-                    keeper -> launcher.launchReadOnly(draft, keeper));
+                    keeper -> {
+                        // Before its unit, as a review begins, so a stopping worker can answer for it.
+                        registry.begin(draft.runId());
+                        return launcher.launchReadOnly(draft, keeper);
+                    });
         }
         if (command instanceof RunCommand.ExecuteRun plain) {
             Optional<String> refusal = runtime.refusalOf(LaneWork.PUSHING_RUN);
