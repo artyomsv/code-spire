@@ -606,7 +606,7 @@ check_run_namespace() {   # check_run_namespace <rendered with the run worker on
         fi
     done
     # Two reviews, one specification or plan run, a seat sign-in and the self-check's pods at their limits.
-    for want in 'pods: "12"' 'requests.cpu: "2"' 'requests.memory: "5Gi"' 'limits.cpu: "16"' 'limits.memory: "17Gi"' \
+    for want in 'pods: "14"' 'requests.cpu: "2"' 'requests.memory: "5Gi"' 'limits.cpu: "17"' 'limits.memory: "18Gi"' \
         'persistentvolumeclaims: "4"' 'requests.storage: "8Gi"'; do
         if printf '%s\n' "$quota" | matches -Fx "    $want"; then
             pass "the default quota has $want"
