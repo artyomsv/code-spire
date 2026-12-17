@@ -349,10 +349,15 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
 - **The factory on Kubernetes, step 1: specification and plan runs** (branch `feat/k8s-draft-runs`, ADR-052 amended 2026-12-17;
   live-proven the same day on a local kind cluster in docs/factory/M5-K8S-DRAFTS-ACCEPTANCE.md). The arm runs proxied read-only units: a unit is read-only when its publisher is
   `spire-publish-none` (`UnitRefusals`), never by its inputs. `RunRuntime.refusalOf(LaneWork)` refuses per kind; builds, `/fix`
-  and land fixes are `kubernetes_cannot_build`. The chart sets the credential proxy mode `ALL`. `SPIRE_RUN_BUILD_LANE=off` is for a
-  Kubernetes worker beside a Docker one: all run workers share one group on `cs.run-commands`. Steps 2 to 8 (publisher pod and
-  disk, internet setting, held builds, verify, steps, production, S3) are in docs/factory/ROADMAP.md, M5. Design
+  and land fixes were `kubernetes_cannot_build` (step 2 below changes `/fix`). The chart sets the credential proxy mode `ALL`. `SPIRE_RUN_BUILD_LANE=off` is for a
+  Kubernetes worker beside a Docker one: all run workers share one group on `cs.run-commands`. Steps 3 to 8 (internet
+  setting, held builds, verify, steps, production, S3) are in docs/factory/ROADMAP.md, M5. Design
   docs/superpowers/specs/2026-12-17-factory-on-kubernetes-step-1-design.md; docs/UNVERIFIED.md, "The factory on Kubernetes".
+  **Step 2, a run that pushes** (branch `feat/k8s-publisher-pod`, ADR-052 and ADR-039 amended 2026-12-17; built, not live-proven):
+  `/fix` and manual runs (`LaneWork.PUSHING_RUN`) run on Kubernetes; held builds and land fixes stay `kubernetes_cannot_build`.
+  The agent writes `/handoff` to a claim (`HandoffStore`, `DiskHandoff`), and `RunRuntime.publish` makes a publisher pod
+  (`PublishStep`, `PublisherPod`, `spire-publish --agent-ended`) after the agent's pod has ended. Never make the publisher's Secret
+  earlier: the write credential must not be in the cluster while the agent runs. `PublishEnd`: `NOT_STARTED` may be retried, `UNREAD` may have pushed.
 
 - **Shallow review clones and spread units** (branch `feat/review-clone-depth-and-spread`, 2026-12-15; built, not
   live-proven). A review run's init fetches only the head and the target branch, 100 commits deep

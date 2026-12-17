@@ -530,6 +530,26 @@ on a Codex seat (docs/factory/M5-K8S-DRAFTS-ACCEPTANCE.md); not on the homelab, 
 
 ---
 
+## The factory on Kubernetes, step 2: a run that pushes (ADR-052 and ADR-039 amended 2026-12-17)
+
+**The claim.** `/fix` and a manual run work on a Kubernetes run worker: the agent's work stays on a claim, and a publisher
+pod, made after the agent's pod has ended, gates it and pushes it. **Built and tested in CI; not live-proven.**
+
+**What is open.**
+- **No real push from a cluster.** The cluster test runs a stand-in publisher; the real one is tested against a git
+  origin outside a cluster.
+- **Storage classes.** Only kind's `local-path`. An attached disk (Longhorn, a cloud volume) that moves to another node,
+  and one that is slow to detach, are not measured. Two default classes, or an `Immediate` class in another zone, are not either.
+- **The publisher pod's size** (1 CPU, 2 GiB) and its 600 s are estimates; a large repository has not been tried.
+- **The quota for claims** is arithmetic, not a measured load.
+- **A worker that dies while the agent works loses the work.** On Docker the committed part would have been pushed.
+- **Two run workers** and an abandoned publisher: the one sweep that reports it is tested against fakes only.
+
+**What would settle it.** A `/fix` on a local cluster and in a homelab test namespace on an attached disk, with the
+publisher on another node; a cancel and a worker stop at each stage.
+
+---
+
 ## Seat sign-in on Kubernetes, slice 5 (M5, ADR-052 amended 2026-12-01, PR #467, PR #468)
 
 **The claim.** An operator signs a Codex seat in from the dashboard on a Kubernetes run worker: one pod runs the vendor's

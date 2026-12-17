@@ -469,10 +469,15 @@ heads are proven against fakes only (docs/UNVERIFIED.md, the step 8 entry).
 
 ### The Kubernetes arm (M5 slice 1, ADR-052)
 
-The run worker may place read-only units on Kubernetes instead of Docker (`SPIRE_RUN_RUNTIME=kubernetes`): reviews,
-specifications and plans. Each is proxied, so no agent holds a model credential, and none holds a write credential in its
-publisher. A unit whose publisher could push is refused `kubernetes_cannot_build`. Topology: docs/factory/RUN-TOPOLOGY.md
-§6B.3.
+The run worker may place units on Kubernetes instead of Docker (`SPIRE_RUN_RUNTIME=kubernetes`): reviews,
+specifications, plans, and runs that push at once (`/fix`, a manual run). Each is proxied, so no agent holds a model
+credential. A held build is refused `kubernetes_cannot_build`. Topology: docs/factory/RUN-TOPOLOGY.md §6B.3.
+
+**The write credential** of a run that pushes is never in the cluster while its agent runs. It stays in the run worker's
+memory, and becomes a Secret only after the agent's pod has ended, for a publisher pod with its own policy. The Secret is
+deleted when that pod ends. The publisher reads the agent's work from a disk mounted read-only, and treats it as hostile
+as ever: the same bundle check and the same gate in a clone of its own. That disk holds the run's commits until the run
+is destroyed; whether it is encrypted, and whether a deleted volume is wiped, is the storage class's property.
 
 **What it removes.** The Docker socket. The run worker holds a namespaced Role in the run namespace and nothing
 cluster-wide: no `pods/exec`, no `pods/attach`, no read of Secrets (create and delete only), no `patch` on policies.

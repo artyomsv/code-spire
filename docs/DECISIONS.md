@@ -166,6 +166,18 @@ cluster ([record](factory/M5-K8S-DRAFTS-ACCEPTANCE.md)).
 - **A stopping worker answers for a draft** as for a review, on both arms (`ReadOnlyRunShutdown`).
 - Design: [the step 1 design](superpowers/specs/2026-12-17-factory-on-kubernetes-step-1-design.md).
 
+**Amended 2026-12-17 (the factory on Kubernetes, step 2, branch `feat/k8s-publisher-pod`).** Built, not live-proven.
+- **A run that pushes gets a third pod, after the agent's.** A policy selects whole pods, so a publisher beside the agent
+  would need a pod of its own from the start and a disk that two nodes can mount. The operator chose the later start: the
+  disk can be ReadWriteOnce, which every storage class has, and the write credential is never in the cluster while
+  untrusted code runs.
+- **Publishing is a step of the port** (`RunRuntime.publish`, `PublishEnd`), not part of salvage. An arm whose publisher
+  runs beside the agent answers `BESIDE`. "Not started" and "not known" are different ends: only the first may be retried.
+- **The handoff is behind one seam** (`HandoffStore`), a claim per run by default. An object store is step 8.
+- **Rejected:** a publisher beside the agent on a shared disk; a claim kept for the next run; following the publisher's
+  log live (nothing reacts to a line, and a broken stream can lose one).
+- Design: [the step 2 design](superpowers/specs/2026-12-17-factory-on-kubernetes-step-2-design.md).
+
 ---
 
 ## ADR-051 — Chat models and their prices come from a public catalog file
@@ -1379,6 +1391,11 @@ to tell which is true — worse than not shipping the feature.
 ---
 
 ## ADR-039 — The run environment clones itself, checkpoints continuously, and the gate runs in a clean clone
+
+**Amended 2026-12-17: on Kubernetes the checkpoint is not continuous.** Part 3 below holds for the Docker arm, whose
+publisher runs beside the agent. On Kubernetes the publisher runs once, after the agent (ADR-052, step 2 amendment). It
+gates every bundle and pushes the last one. So a gate trip does not stop the agent early, and an agent whose worker or node
+dies has pushed nothing. Parts 1, 2 and 4 are unchanged.
 
 **Context.** The first draft had the run worker clone a repository into its own filesystem and
 bind-mount it into the agent container. Two separate lines of evidence killed that design on the same

@@ -255,13 +255,19 @@ socket must carry a profile. Delete the one line and the build fails rather than
 The cheapest mitigation is a daemon that is not this host — point `SPIRE_RUN_DOCKER_HOST` at a
 remote or rootless one and drop the socket mount.
 
-### The run worker on Kubernetes (reviews, specifications and plans)
+### The run worker on Kubernetes (reviews, specifications, plans and fixes)
 
 Since M5 slice 1 the chart can deploy the run worker with a Kubernetes runtime, **off by default**
 (`runWorker.enabled: false`; the off render equals the render without the feature). It runs harness reviews as units of two pods in a separate run namespace. Slice 1 exercises first reviews of same-repository pull requests only; re-reviews, replies and fork pull requests on this arm are slice 4. Since 2026-12-17 it
-also runs the factory's specification and plan runs (live-proven on a local kind cluster). It does not build: a build, `/fix`, a manual
-run and a land fix are refused `kubernetes_cannot_build`, and a verify reports that it could not run. Merging a pull
-request is the orchestrator's call to the forge and needs no run worker.
+also runs the factory's specification and plan runs (live-proven on a local kind cluster), and `/fix` and manual runs (proven in CI on
+kind). It does not run a work item's build: that and a land fix are refused `kubernetes_cannot_build`, and a verify reports that it
+could not run. Merging a pull request is the orchestrator's call to the forge and needs no run worker.
+
+**A run that pushes needs a disk.** It keeps the agent's work on a claim of its own (`runWorker.runs.disk`, 2 GiB, the
+cluster's default storage class) until a publisher pod has pushed it, and the claim goes with the run. A cluster with no default
+class, or with two, needs `runWorker.runs.disk.storageClass`. Prefer a class that binds `WaitForFirstConsumer`. A claim
+that cannot bind ends the run after the start timeout with the scheduler's reason. A claim is deleted only once its pod is gone,
+and a class with the reclaim policy `Retain` keeps the volume and the code on it: use one with `Delete`.
 
 **With only a Kubernetes run worker,** a ticket on a `generated` build setup gets a specification and a plan, and both are
 paid for. After the plan is approved the build fails with `kubernetes_cannot_build`. Use it there only to try the feature.
@@ -270,8 +276,8 @@ paid for. After the plan is approved the build fails with `kubernetes_cannot_bui
 
 | Run workers | `runWorker.buildLane` (`SPIRE_RUN_BUILD_LANE`) | What runs where |
 |---|---|---|
-| Kubernetes only | `"on"` (default) | specifications and plans run; a build is refused by name |
-| Kubernetes and Docker | `"off"` on the Kubernetes one | specifications, plans and builds on Docker; reviews on either |
+| Kubernetes only | `"on"` (default) | specifications, plans and `/fix` run; a work item's build is refused by name |
+| Kubernetes and Docker | `"off"` on the Kubernetes one | specifications, plans, builds and `/fix` on Docker; reviews on either |
 
 Left `"on"`, the two share the build lane: Kubernetes takes some of the builds and refuses them, and it ends the Docker
 worker's running verifies as "could not run". With `"off"` and no Docker worker, a build waits in the queue and nothing
@@ -296,7 +302,8 @@ What the chart renders when enabled:
   4 CPUs and 4.8 GiB (unit pod 2.5 CPUs / 4.5 GiB, proxy pod 1.5 CPUs / 320 MiB), and the run worker's self-check
   adds four small pods (0.5 CPU / 256 MiB each at their limits) at every start, and a
   seat sign-in adds one pod while it runs (requests about 300m / 640 MiB, limits 1.5 CPUs / 1 GiB). So 3 units, the
-  self-check and a sign-in fit in 12 pods, 16 CPUs and 17 GiB of limits. **Raise the quota with `reviewConcurrency`**, in a values file or with
+  self-check and a sign-in fit in 12 pods, 16 CPUs and 17 GiB of limits. Claims are counted too: 4 of them and 8 GiB
+  (`persistentvolumeclaims`, `requests.storage`); raise the second with `disk.size`. **Raise the quota with `reviewConcurrency`**, in a values file or with
   the dot escaped: `--set 'runWorker.runs.quota.limits\.cpu=24'`. An unescaped `--set runWorker.runs.quota.limits.cpu`
   makes a nested map, and the render fails naming the key rather than ignore it.
 - A **startup probe** on the run worker of `runWorker.startupSeconds` (default 480). The run worker's HTTP port
@@ -381,7 +388,10 @@ A cluster must have:
 | `runWorker.buildLane` | `SPIRE_RUN_BUILD_LANE` | `"on"` | `"on"` or `"off"`, quoted; see the table above. Anything else fails the render. |
 | not a chart value | `SPIRE_RUN_CREDENTIAL_PROXY_MODE` | `ALL` | set by the chart: this arm runs no agent that holds a model credential. The render fails if `runWorker.extraEnv` names it. |
 | `runWorker.startupSeconds` | (the startup probe) | 480 | must be at least 120 + `SPIRE_RUN_K8S_UNIT_START_TIMEOUT` + `SPIRE_RUN_K8S_SEAL_DEADLINE` |
-| `runWorker.runs.quota.*` | | five keys | see the quota above |
+| `runWorker.runs.quota.*` | | seven keys | see the quota above |
+| `runWorker.runs.disk.size` | `SPIRE_RUN_K8S_DISK_SIZE` | `2Gi` | the claim of a run that pushes |
+| `runWorker.runs.disk.storageClass` | `SPIRE_RUN_K8S_DISK_STORAGE_CLASS` | empty | empty: the cluster's default class |
+| `runWorker.extraEnv` | `SPIRE_RUN_K8S_PUBLISH_TIMEOUT` | 600 s | how long the publisher pod may clone, check and push. Raising it needs a higher record age on `run-commands-in`; the worker refuses to start without it and names the setting |
 | not a chart value | `SPIRE_RUN_K8S_SELF_CHECK` | `enforce` | `skip` turns the start-up check off, for a worker outside the cluster. The chart never sets it, and the render fails if `runWorker.extraEnv` names it (an `extraEnvFrom` Secret or ConfigMap cannot be read at render time; keep it out of those). Any other value refuses startup. |
 | (the chart's pod labels) | `SPIRE_RUN_K8S_SELF_CHECK_WORKER_LABELS` | the chart's labels | how the self-check's probe policy finds the run worker pod |
 | `runWorker.extraEnv` | `SPIRE_RUN_K8S_UNIT_START_TIMEOUT`, `SPIRE_RUN_K8S_SEAL_DEADLINE` | 300 s, 60 s | raising either needs a matching `startupSeconds`; `tests/render.sh` checks the rendered probe against the values set here (not against `extraEnvFrom`) |

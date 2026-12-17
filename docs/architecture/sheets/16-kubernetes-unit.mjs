@@ -6,7 +6,7 @@ export default {
   slug: 'kubernetes-unit',
   title: 'The run unit on Kubernetes',
   kicker: 'The same review unit as sheet 05, as two pods and an anchor in a separate run namespace.',
-  summary: 'On Kubernetes (`SPIRE_RUN_RUNTIME=kubernetes`, module `spire-runtime-k8s`) the run worker runs proxied read-only units only: reviews, specifications and plans. A network policy selects pods, not containers, so the unit is two pods: pod P holds the model credential, pod U holds the code. In pod U only the fetch init container holds a credential, the reviewer token for the clone, and it exits before the agent starts. Each pod first proves that its network is closed. Builds and fixes are refused (`kubernetes_cannot_build`), and so is an unproxied run (`kubernetes_requires_credential_proxy`).',
+  summary: 'On Kubernetes (`SPIRE_RUN_RUNTIME=kubernetes`, module `spire-runtime-k8s`) the run worker runs proxied units: reviews, specifications, plans, and runs that push at once (`/fix`). A network policy selects pods, not containers, so the unit is two pods: pod P holds the model credential, pod U holds the code. In pod U only the fetch init container holds a credential, the reviewer token for the clone, and it exits before the agent starts. Each pod first proves that its network is closed. The publisher of a run that pushes is not in pod U: it gets pod B, after pod U has ended, with the work on a disk between them. Work-item builds and land fixes are refused (`kubernetes_cannot_build`), and so is an unproxied run (`kubernetes_requires_credential_proxy`).',
   size: [1440, 980],
   groups: [
     g('podu', 240, 96, 460, 600, 'Pod U "unit": the code, a clone token in init', { subject: true }),
@@ -56,6 +56,8 @@ export default {
       ['U', '`fetch-closed` (init)', '`spire-publisher`, `spire-fetch-closed`', 'none. No agent starts until port 8889 refuses.'],
       ['U', '`publisher`', '`spire-publisher`, `spire-publish-none --stay-until-term`', 'none. A native sidecar: it prints the artifact once and waits for `TERM`.'],
       ['U', '`agent`', '`spire-agent-codex` or `spire-agent-claude-code`', 'Placeholders only.'],
+      ['B', '`seal` (init)', '`spire-publisher`, `spire-seal`', 'none'],
+      ['B', '`publisher`', '`spire-publisher`, `spire-publish --agent-ended`', 'The git write secret. It is in the cluster only while pod B exists.'],
     ] },
     { h: 'Start order', items: [
       'The anchor ConfigMap `unit-<d>` first. It owns every later object, so one delete removes the unit. `<d>` is a digest of the run id.',
@@ -63,9 +65,16 @@ export default {
       'The seal of each pod must see 5 closed rounds in a row, 250 ms apart, before it passes. It fails after 60 s, and the run fails `RUNTIME_UNAVAILABLE`.',
       'Init containers run in order. So no container of U that holds code or a credential starts before the seal passes.',
     ] },
-    { h: 'The two policies of a unit', wide: true, head: ['Policy', 'Selects', 'Allows'], rows: [
+    { h: 'A run that pushes: pod B', items: [
+      'Pod U has no publisher, and its `/handoff` is the claim `unit-<d>-handoff` (`runWorker.runs.disk`), not a folder that ends with the pod.',
+      'When pod U has ended, the run worker makes pod B `unit-<d>-publish`, its policy and its Secret. Until then the write secret is only in the memory of the worker.',
+      'Pod B reads the work read-only, clones, checks and pushes. The worker waits for its end, reads its log once and deletes the Secret.',
+      'If the worker dies while pod B works, the orphan watchdog waits for pod B and reports what it did.',
+    ] },
+    { h: 'The policies of a unit', wide: true, head: ['Policy', 'Selects', 'Allows'], rows: [
       ['`unit-<d>-unit-policy`', 'pod U', 'Egress to its own pod P only, on TCP 8080, 8889 and 8890. No DNS. No ingress.'],
       ['`unit-<d>-proxy-policy`', 'pod P', 'Ingress from its own pod U only, on the same ports. Egress to DNS, and TCP 443 and 80 to public addresses by default: every address except the private, link-local, CGNAT and loopback ranges and the chart\'s `runWorker.runs.egress.deniedCidrs`. Each block in `runWorker.runs.egress.extraCidrs` is allowed too, for a self-hosted forge on a private address (deploy/README.md).'],
+      ['`unit-<d>-publish-policy`', 'pod B', 'No ingress. The same egress as pod P.'],
     ] },
     { h: 'What the seal checks', items: [
       'A canary must fail: the run worker listens on its own pod IP (chart value `sealCanaryPort`). Pod U also probes the API server address.',

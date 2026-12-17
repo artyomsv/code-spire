@@ -1,0 +1,12 @@
+---
+headline: A fix from a review comment now works on Kubernetes
+---
+- `/fix` and manual runs now work on a Kubernetes run worker. The agent's work waits on a disk, and a separate pod checks and
+  pushes it after the agent has stopped. A work item's build still needs a Docker run worker.
+- The write credential is in the cluster only while that second pod exists.
+- Such a run needs storage: 2 GiB from the cluster's default storage class. Set `runWorker.runs.disk.storageClass` if your
+  cluster has no default class, or has two.
+- If you replaced `runWorker.runs.quota` as a whole, add `persistentvolumeclaims` and `requests.storage` to it.
+- If you set the record age of the build lane yourself, raise it to 5400000 ms, or the run worker refuses to start.
+  `docs/HISTORY.md` names the setting.
+- Update the publisher image together with the run worker.
