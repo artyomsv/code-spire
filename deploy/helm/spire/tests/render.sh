@@ -614,6 +614,14 @@ check_run_namespace() {   # check_run_namespace <rendered with the run worker on
             fail "the default quota does not have $want"
         fi
     done
+    # An internal package registry for an agent: named only when set, under the name the run worker reads.
+    if [ -z "$(env_value "$out" spire-run-worker SPIRE_RUN_K8S_EGRESS_AGENT_CIDRS)" ] \
+        && [ "$(env_value "$(run_on --set 'runWorker.runs.egress.agentCidrs={10.20.30.40/32,10.20.30.41/32}')" \
+            spire-run-worker SPIRE_RUN_K8S_EGRESS_AGENT_CIDRS)" = "10.20.30.40/32,10.20.30.41/32" ]; then
+        pass "agentCidrs reaches the run worker, and is absent when empty"
+    else
+        fail "agentCidrs does not reach the run worker as SPIRE_RUN_K8S_EGRESS_AGENT_CIDRS"
+    fi
 }
 
 # The value of one env entry of a Deployment, without its quotes.

@@ -19,7 +19,7 @@ const CHOICES: Record<InternetMode, string> = {
   installed: 'As installed: no setting, the run worker decides',
   off: 'Off: only what the agent itself needs to reach its model',
   hosts: 'List: the agent’s own hosts and the ones named here',
-  open: 'Open: every public site',
+  open: 'Open: every site',
 };
 const SHORT: Record<InternetMode, string> = { installed: 'as installed', off: 'off', hosts: 'a list of hosts', open: 'open' };
 const lines = (typed: string) => typed.split('\n').map(line => line.trim()).filter(line => line !== '');
@@ -64,9 +64,11 @@ export default function InternetStep({ repositoryId, setting, open, setOpen, cha
           <textarea aria-label="Hosts" rows={4} value={hosts} placeholder="registry.npmjs.org" onChange={event => setHosts(event.target.value)} /></SettingField>
         <p className="factory-note">A list makes it harder to send code out, not impossible: a site that takes uploads, or serves anyone’s content, is open for both.</p></>}
       {mode === 'open' && <p className="prov-error">An agent that a ticket or a file misleads can send this repository’s code to any site.
+        On Docker that includes private addresses the host can reach; on Kubernetes it does not.
         Where the agent holds its own model key, as on Docker by default, it can send that too.</p>}
-      {mode !== 'installed' && <p className="factory-note">A run worker that cannot do this refuses the run and says why. A plan
-        that is being written, or waits for an answer, must be written again after a change.</p>}
+      <p className="factory-note">A run worker that cannot do this refuses the run and says why. After a change, a plan the
+        factory wrote and that still waits must be written again. A task copied from its ticket keeps what its decision shows
+        until you prepare it again.</p>
       {error && <p className="prov-error" role="alert">{error}</p>}
       {error.includes('Reload it') && <div className="prov-actions">
         <button className="btn-ghost sm" type="button" onClick={reload}>Reload the saved setting</button></div>}

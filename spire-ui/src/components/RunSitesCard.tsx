@@ -17,7 +17,7 @@ export default function RunSitesCard({ runId }: { runId: string }) {
       <code>{site.host}{site.port === 443 ? '' : `:${site.port}`}</code>{' '}
       <span className="prov-sub">{OUTCOME[site.outcome]}{site.source === 'model' ? ' · the agent’s own service' : ''}</span>
     </li>)}</ul>
-    {read.data.cut && <p className="prov-note">The run asked for more sites than are kept; these are the first ones.</p>}
+    {read.data.cut && <p className="prov-note">Only the first 256 sites of a proxy are kept, so this list may not be complete.</p>}
     {read.data.sites.some(site => site.source === 'web' && site.outcome === 'refused')
       && <p className="prov-note">A refused site is opened by adding it under Repositories → Factory → What it may open.</p>}
   </RunCard>;

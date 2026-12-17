@@ -5,5 +5,5 @@ export interface AgentInternet { mode: 'OFF' | 'HOSTS' | 'OPEN'; hosts: string[]
 export function agentInternetLabel(setting: AgentInternet | null | undefined): string {
   if (!setting) return 'as installed';
   if (setting.mode === 'OFF') return 'its model only';
-  return setting.mode === 'OPEN' ? 'every public site' : `its model and ${setting.hosts.join(', ')}`;
+  return setting.mode === 'OPEN' ? 'every site' : `its model and ${setting.hosts.join(', ')}`;
 }

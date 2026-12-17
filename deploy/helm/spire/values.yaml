@@ -232,10 +232,11 @@ runWorker:
       # Private blocks the proxy pod may reach (a self-hosted forge). A block holding a whole private
       # range, or every address, refuses the run worker's startup.
       extraCidrs: []
-      # Private blocks the agent of a run that writes code may reach, such as your own package registry's, and only for
-      # a repository whose internet access is a list of hosts that names it. The same rule: no whole private range.
+      # Private blocks the agent of a run that writes code may reach, such as your own package registry's, for every
+      # repository whose internet access is a list of hosts; that list must name the registry's host too. The same rule: no whole private range.
       agentCidrs: []
-      # Extra blocks no proxy of a unit may ever reach (pods or nodes on public addresses).
+      # Extra blocks taken out of the public addresses a proxy may reach (pods or nodes on public addresses). A block
+      # allowed above stays allowed.
       deniedCidrs: []
     requests: {cpu: 250m, memory: 1Gi}
     # The run namespace's hard limits (a ResourceQuota). Every key is required; an empty one fails the

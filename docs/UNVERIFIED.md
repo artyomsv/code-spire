@@ -557,7 +557,7 @@ the publisher on another node.
 ## The factory on Kubernetes, step 3: what the agent may open (ADR-052 amended 2026-12-17)
 
 **The claim.** An administrator chooses per repository what an agent that writes code may open: as installed, off, a list or
-every public site. On Kubernetes a list or open adds one pod; on Docker it changes the unit's egress proxy. **Tested in CI, not
+every site. On Kubernetes a list or open adds one pod; on Docker it changes the unit's egress proxy. **Tested in CI, not
 live-proven.**
 
 **What is open.**

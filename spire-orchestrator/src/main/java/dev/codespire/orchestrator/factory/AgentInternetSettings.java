@@ -121,8 +121,9 @@ public class AgentInternetSettings {
     }
 
     /**
-     * Saves, and counts the save as a change of the build setup when there is one: a specification or plan being
-     * written, or waiting for an answer, was shown with the old setting, and the setup's revision is what refuses it.
+     * Saves, and counts the save as a change of the build setup when there is one: a specification or plan the factory is
+     * writing, or wrote and waits for an answer, was shown with the old setting, and the setup's revision is what refuses it.
+     * A task copied from its ticket binds the setting it was prepared with, shows it, and keeps it until prepared again.
      */
     @Transactional
     public Settings save(UUID repository, Input input, String subject) {

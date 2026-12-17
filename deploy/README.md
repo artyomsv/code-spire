@@ -372,8 +372,8 @@ A cluster must have:
   self-hosted forge on a private address needs `runWorker.runs.egress.extraCidrs`; the run worker refuses to start
   on `/0`, a block holding a whole private range or a supernet of one, a link-local or loopback block, an IPv6 block
   or a malformed one.
-  An internal package registry that an agent may use needs `runWorker.runs.egress.agentCidrs`, by the same rule. It opens for a
-  repository whose "What it may open" is a list that names the registry's host, and for nothing else.
+  An internal package registry that an agent may use needs `runWorker.runs.egress.agentCidrs`, by the same rule. It opens for
+  the agent of every repository whose "What it may open" is a list; that list must name the registry's host too.
   These CIDRs are for addresses outside the cluster: Cilium, for one, never matches a pod of the same cluster by
   CIDR, so a forge that runs inside the cluster is not reachable this way there.
 

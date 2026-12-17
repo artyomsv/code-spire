@@ -48,9 +48,9 @@ class RunSitesTest {
     }
 
     @Test
-    void aFullRecordSaysThatItWasCut() {
+    void aFullLogSaysThatItMayBeCutWhoeverAsked() {
         String runId = runWith(IntStream.range(0, RunSitesResource.KEPT_PER_PROXY)
-                .mapToObj(i -> new RunResult.EgressAttempt("h" + i + ".example.test", 443, true, false, WEB)).toList());
+                .mapToObj(i -> new RunResult.EgressAttempt("h" + i + ".example.test", 443, true, false, i < 3 ? MODEL : WEB)).toList());
 
         given().get("/api/runs/" + runId + "/sites").then().statusCode(200).body("cut", is(true));
     }

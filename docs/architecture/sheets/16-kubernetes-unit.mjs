@@ -84,7 +84,7 @@ export default {
       ['`unit-<d>-web-policy`', 'pod W', 'Ingress from its own pod U on TCP 8891. Egress to DNS and to public addresses on TCP 443 and 80, and for a list of hosts to `runWorker.runs.egress.agentCidrs`.'],
     ] },
     { h: 'Pod W, the web proxy', items: [
-      'It exists only when the repository lets the agent open a list of hosts or every public site, and only for a run that writes code.',
+      'It exists only when the repository lets the agent open a list of hosts or every site, and only for a run that writes code.',
       'It runs one tinyproxy on port 8891 after a seal, on the node of pod P. It holds no credential.',
       'It is not in the drawing. The agent reaches it as `spire-web`; its model calls still go to pod P.',
     ] },

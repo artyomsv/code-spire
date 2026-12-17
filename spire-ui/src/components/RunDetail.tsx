@@ -8,6 +8,7 @@ import RunDefinitionCard from './RunDefinitionCard';
 import RunTaskCard from './RunTaskCard';
 import RunEventStream from './RunEventStream';
 import RunSitesCard from './RunSitesCard';
+import { runRefusal } from './runRefusals';
 import { ProposalCell, isRunUnfinished, runStatusLabel, runStatusPill, shortRunId } from './Runs';
 
 export default function RunDetail() {
@@ -54,7 +55,7 @@ function RunDetailPage({ runId }: { runId: string }) {
             </li>)}</ul>
           </RunCard>}
           {run.status === 'failed' && <RunCard title="Failure">
-            <p>{run.failureCause ?? 'Unknown cause'}</p><p className="run-task">{run.failureDetail ?? 'not recorded'}</p>
+            <p>{run.failureCause ?? 'Unknown cause'}</p>{runRefusal(run.failureDetail) && <p>{runRefusal(run.failureDetail)}</p>}<p className="run-task">{run.failureDetail ?? 'not recorded'}</p>
           </RunCard>}
         </div>
         <aside className="run-sidebar">

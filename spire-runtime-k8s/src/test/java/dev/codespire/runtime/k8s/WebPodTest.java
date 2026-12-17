@@ -67,6 +67,15 @@ class WebPodTest {
         return ports.stream().map(port -> port.getPort().getIntVal()).toList();
     }
 
+    /** The fetch proxy counts from pod P's start, and the web pod is awaited before the clone can begin. */
+    @Test
+    void theFetchProxyOutlivesTheWaitForTheWebPod() {
+        long startTimeout = config().unitStartTimeout().toSeconds();
+
+        assertEquals(startTimeout, ProxyPod.fetchProxySeconds(TestUnits.pushing(RUN).withWeb(OPEN), config())
+                - ProxyPod.fetchProxySeconds(TestUnits.pushing(RUN), config()));
+    }
+
     @Test
     void thePodIsSealedAndHoldsNothingButItsOwnConfiguration() {
         Pod pod = WebPod.of(unit(LISTED));

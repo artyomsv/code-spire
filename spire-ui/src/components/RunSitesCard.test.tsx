@@ -14,7 +14,7 @@ it('names each site, what happened to it, and where to open a refused one', asyn
   show();
   const rows = (await screen.findAllByRole('listitem')).map(row => row.textContent);
   expect(rows).toEqual(['cdn.example.test refused', 'intranet.example.test:80 not reached', 'api.example.test opened · the agent’s own service']);
-  expect(screen.getByText(/these are the first ones/)).toBeInTheDocument();
+  expect(screen.getByText(/this list may not be complete/)).toBeInTheDocument();
   expect(screen.getByText(/A refused site is opened by adding it/)).toBeInTheDocument();
 });
 

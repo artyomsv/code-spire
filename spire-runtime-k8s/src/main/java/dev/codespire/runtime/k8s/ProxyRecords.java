@@ -16,6 +16,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * What a unit's proxies saw, read from their logs with the parsers the Docker arm uses, so both arms read
@@ -32,6 +34,8 @@ final class ProxyRecords {
 
     private static final int READ_CHARS = 8192;
 
+    private static final Logger LOG = LoggerFactory.getLogger(ProxyRecords.class);
+
     private final KubernetesClient client;
 
     private final String namespace;
@@ -45,9 +49,18 @@ final class ProxyRecords {
     List<EgressAttempt> egress(String runId) {
         List<EgressAttempt> seen = new ArrayList<>(
                 logOf(runId, ProxyPod.EGRESS_PROXY).map(ProxyLogParser::parse).orElse(List.of()));
-        logOf(runId, WebPod.WEB_PROXY).map(ProxyLogParser::parse).orElse(List.of())
-                .forEach(attempt -> seen.add(attempt.from(EgressAttempt.Source.WEB)));
+        webOf(runId).forEach(attempt -> seen.add(attempt.from(EgressAttempt.Source.WEB)));
         return List.copyOf(seen);
+    }
+
+    /** A web log that cannot be read costs its own sites only: the model's record decides a failure's cause. */
+    private List<EgressAttempt> webOf(String runId) {
+        try {
+            return logOf(runId, WebPod.WEB_PROXY).map(ProxyLogParser::parse).orElse(List.of());
+        } catch (RuntimeCallFailedException unread) {
+            LOG.warn("run {}: {}; the sites its agent opened are not recorded", runId, unread.getMessage());
+            return List.of();
+        }
     }
 
     /** What the model proxy answered; {@link ModelProxyReport#NONE} when the proxy pod is gone. */

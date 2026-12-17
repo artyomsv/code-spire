@@ -64,7 +64,7 @@ class WebPodLifecycleTest {
         assertThrows(Exception.class, creating::join, "nothing marks the agent as started here");
     }
 
-    /** Both proxies are awaited inside one start timeout, or the proxy pod's own deadline would pass first. */
+    /** The agent never starts without the way out it was promised, and nothing of the unit stays. */
     @Test
     void aWebProxyThatNeverStartsFailsTheRunAndLeavesNothing() {
         String runId = "TEST-run-web-never";
@@ -98,6 +98,20 @@ class WebPodLifecycleTest {
     private void logOf(String pod, String container, String body) {
         server.expect().get().withPath("/api/v1/namespaces/" + NAMESPACE + "/pods/" + pod + "/log?pretty=false&container="
                 + container + "&limitBytes=" + ProxyRecords.MAX_LOG_CHARS).andReturn(200, body).always();
+    }
+
+    /** A fault on the web log keeps the model's record, which is what names a run's blocked host. */
+    @Test
+    void aWebLogThatCannotBeReadKeepsTheModelsRecord() {
+        String runId = "TEST-run-web-unread";
+        logOf(UnitNames.proxyPod(runId), ProxyPod.EGRESS_PROXY, "CONNECT   Dec 17 20:38:16.701 [1]: Request (file descriptor 5): "
+                + "CONNECT api.test-vendor.example:443 HTTP/1.1\n");
+        server.expect().get().withPath("/api/v1/namespaces/" + NAMESPACE + "/pods/" + UnitNames.webPod(runId)
+                + "/log?pretty=false&container=" + WebPod.WEB_PROXY + "&limitBytes=" + ProxyRecords.MAX_LOG_CHARS)
+                .andReturn(500, "TEST-fault").always();
+
+        assertEquals(List.of("api.test-vendor.example"),
+                new ProxyRecords(client, NAMESPACE).egress(runId).stream().map(EgressAttempt::host).toList());
     }
 
     /** One host may be opened on the model's way and refused on the agent's: both are kept, each with its source. */

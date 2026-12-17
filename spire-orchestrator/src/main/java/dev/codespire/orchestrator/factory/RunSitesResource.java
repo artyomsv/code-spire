@@ -17,7 +17,7 @@ import java.util.List;
 @Produces(MediaType.APPLICATION_JSON)
 public class RunSitesResource {
 
-    /** What the run worker keeps of one proxy's log (ProxyLogParser.MAX_ATTEMPTS): the first ones. */
+    /** What the run worker keeps of one proxy's log (ProxyLogParser.MAX_ATTEMPTS): the first ones. On Docker one log holds both sources. */
     static final int KEPT_PER_PROXY = 256;
 
     @Inject
@@ -33,7 +33,7 @@ public class RunSitesResource {
     public record Site(String host, int port, String source, String outcome) {
     }
 
-    /** @param cut whether the run asked for more than was kept */
+    /** @param cut whether a log may have held more than was kept; two logs that reach the limit only together say so too */
     public record View(List<Site> sites, boolean cut) {
     }
 
@@ -46,8 +46,7 @@ public class RunSitesResource {
         }
         List<RunResult.EgressAttempt> seen = records.of(runId);
         return new View(seen.stream().map(RunSitesResource::site).toList(),
-                List.of(RunResult.EgressAttempt.MODEL, RunResult.EgressAttempt.WEB).stream().anyMatch(source ->
-                        seen.stream().filter(attempt -> attempt.source().equals(source)).count() >= KEPT_PER_PROXY));
+                seen.size() >= KEPT_PER_PROXY);
     }
 
     private static Site site(RunResult.EgressAttempt attempt) {
