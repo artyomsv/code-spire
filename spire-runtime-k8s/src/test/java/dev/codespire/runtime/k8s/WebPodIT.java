@@ -85,10 +85,18 @@ class WebPodIT {
                 .withAgentAllowedCidrs(List.of(siteAddress + "/32")), new RegistryImageReader(HttpClient.newHttpClient(), null));
     }
 
+    /**
+     * Cilium never matches a pod of its own cluster by address, so this stand-in for an internal registry stays closed
+     * there even when its block is allowed (deploy/README.md says so). A registry outside the cluster is matched.
+     */
+    private static boolean matchesPodsByAddress() {
+        return KindCluster.client().apps().daemonSets().inNamespace("kube-system").withName("cilium").get() == null;
+    }
+
     /** Asks for the site by name, for a second name, for the site's address without the proxy, and for the API server. */
     private String agentScript() {
         String api = KindRuntime.apiAddress();
-        return "site=no; for i in $(seq 1 10); do wget -q -T 8 -O - http://" + siteHost() + "/ | grep -q " + ANSWER
+        return "exec 2>/dev/null; site=no; for i in $(seq 1 5); do wget -q -T 4 -O - http://" + siteHost() + "/ | grep -q " + ANSWER
                 + " && site=yes && break; sleep 1; done; echo TEST-site $site; "
                 + "wget -q -T 8 -O /dev/null http://other.example.test/ && echo TEST-other yes || echo TEST-other no; "
                 + "nc -w 4 " + siteAddress + " 80 </dev/null && echo TEST-direct yes || echo TEST-direct no; "
@@ -110,11 +118,12 @@ class WebPodIT {
     @Test
     void aListedSiteIsReachedByNameAndNothingElseIs() {
         List<EgressAttempt> record = new ArrayList<>();
+        boolean reached = matchesPodsByAddress();
 
         List<String> lines = linesUnder(new EgressPolicy(EgressPolicy.Mode.ENFORCE, Set.of(siteHost())), record);
 
-        assertEquals(List.of("TEST-site yes", "TEST-other no", "TEST-direct no", "TEST-api no"), lines, record.toString());
-        assertTrue(record.contains(new EgressAttempt(siteHost(), 80, true).from(EgressAttempt.Source.WEB)), record.toString());
+        assertEquals(List.of("TEST-site " + (reached ? "yes" : "no"), "TEST-other no", "TEST-direct no", "TEST-api no"), lines, record.toString());
+        assertTrue(record.contains(new EgressAttempt(siteHost(), 80, true, !reached, EgressAttempt.Source.WEB)), record.toString());
         assertTrue(record.contains(new EgressAttempt("other.example.test", 80, false).from(EgressAttempt.Source.WEB)),
                 record.toString());
     }
