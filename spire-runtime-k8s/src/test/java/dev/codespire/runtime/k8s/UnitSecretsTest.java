@@ -136,6 +136,13 @@ class UnitSecretsTest {
     }
 
     @Test
+    void aUnitWithoutInputsStillGetsAnEmptyInputsSecret() {
+        Secret inputs = named(UnitSecrets.of(TestUnits.withoutInputs(RUN), CONFIG, ANCHOR), UnitNames.inputsSecret(RUN));
+
+        assertTrue(inputs.getData().isEmpty());
+    }
+
+    @Test
     void aReviewWithNoInputFilesStillGetsAnEmptyInputsSecret() {
         RunUnitSpec spec = spec().withInputs(new dev.codespire.runtime.UnitInputs(
                 TestUnits.INPUTS_VOLUME, TestUnits.INPUTS_PATH, Map.of()));

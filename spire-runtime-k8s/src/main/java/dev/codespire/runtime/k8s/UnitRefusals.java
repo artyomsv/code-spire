@@ -32,6 +32,9 @@ final class UnitRefusals {
 
     static final String FORGE_PORT_NOT_SUPPORTED = "kubernetes_forge_port_not_supported";
 
+    /** The publisher image's command that reads the handoff, prints it and holds no credential (ReadOnlyPublisherMain). */
+    static final String READ_ONLY_PUBLISHER = "spire-publish-none";
+
     /** The clone's remote, as the publisher image's clone reads it (CloneMain). */
     static final String REMOTE_URI_VARIABLE = "SPIRE_REMOTE_URI";
 
@@ -42,7 +45,7 @@ final class UnitRefusals {
             UnitRefusals::credentialProxyRefusal,
             UnitRefusals::imageRefusal,
             UnitRefusals::hostMountRefusal,
-            UnitRefusals::reviewsOnlyRefusal,
+            UnitRefusals::readOnlyRefusal,
             UnitRefusals::inputsRefusal,
             UnitRefusals::environmentRefusal,
             UnitRefusals::forgePortRefusal,
@@ -80,14 +83,22 @@ final class UnitRefusals {
         return spec.hostMounts().isEmpty() ? Optional.empty() : Optional.of(NO_HOST_MOUNTS);
     }
 
-    /** A unit that mounts another run's volume, or carries no inputs, is a build: this arm runs reviews only. */
-    private static Optional<String> reviewsOnlyRefusal(RunUnitSpec spec) {
-        boolean isReview = !mountsAnotherRunsVolume(spec) && spec.inputs() != null;
-        return isReview ? Optional.empty() : Optional.of(KubernetesRunRuntime.CANNOT_BUILD);
+    /**
+     * A review, a specification or a plan: its publisher is the one that cannot push, and the one that can stay as a
+     * native sidecar ({@code --stay-until-term}). Any other publisher, or a mount of another run's volume, is a build.
+     * An entrypoint would replace the command this reads, so a publisher that has one is refused too.
+     */
+    private static Optional<String> readOnlyRefusal(RunUnitSpec spec) {
+        ContainerSpec publisher = spec.publisher();
+        boolean readOnly = publisher.entrypoint() == null && publisher.argv().equals(List.of(READ_ONLY_PUBLISHER));
+        return readOnly && !mountsAnotherRunsVolume(spec) ? Optional.empty()
+                : Optional.of(KubernetesRunRuntime.CANNOT_BUILD);
     }
 
+    /** A specification or plan run carries no inputs. */
     private static Optional<String> inputsRefusal(RunUnitSpec spec) {
-        return bytesOf(spec.inputs().files()) > MAX_SECRET_BYTES ? Optional.of(INPUTS_TOO_LARGE) : Optional.empty();
+        boolean tooLarge = spec.inputs() != null && bytesOf(spec.inputs().files()) > MAX_SECRET_BYTES;
+        return tooLarge ? Optional.of(INPUTS_TOO_LARGE) : Optional.empty();
     }
 
     /**
