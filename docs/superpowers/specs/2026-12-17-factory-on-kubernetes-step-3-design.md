@@ -1,6 +1,6 @@
 # The factory on Kubernetes, step 3: the agent's internet access
 
-Status: checked against the code on 2026-12-17 (23 findings, all taken in), waits for the operator's approval. Part of [the whole path](2026-12-17-factory-on-kubernetes-step-1-design.md).
+Status: approved by the operator on 2026-12-17, after a check against the code (23 findings, all taken in). Part of [the whole path](2026-12-17-factory-on-kubernetes-step-1-design.md).
 
 ## Intent
 
@@ -76,7 +76,7 @@ installed, and choosing As installed again stores that word. The save refuses by
 from the repository (`.codespire`), the ticket or a comment: those are what an attacker writes.
 
 **When it is read.** `/fix` and a manual run have no approval, so they read it when they are dispatched. A work item's build uses
-what its plan was approved with: the preparation's binding gets a new version with the mode and the hosts, as it has the model
+what its plan was approved with: the preparation's binding hashes the mode and the hosts when they are set, as it has the model
 and the payment, and the approval screen shows them. So a later change cannot open an approved build, and each step of one
 plan has the same access. An item approved before the upgrade is As installed.
 
