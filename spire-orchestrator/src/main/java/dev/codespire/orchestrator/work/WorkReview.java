@@ -32,10 +32,8 @@ public class WorkReview {
     @Inject dev.codespire.orchestrator.repository.RepositoryAccounts repositoryAccounts;
     /** The repository's "Block approval at" (V115): the level the land gate counts open findings at. */
     @Inject dev.codespire.orchestrator.repository.RepositoryRegistry repositories;
-    /** The posted reviews of a pull request: from the repository's threshold only Major and above block (V134). */
+    /** The posted reviews of a pull request: which step of the severity ladder the round is on (V134, V146). */
     @Inject dev.codespire.orchestrator.llm.ReviewRuns runs;
-    /** The deployment's round limit: at it only Major and above block (round-aware re-review slice 4). */
-    @Inject dev.codespire.orchestrator.settings.ReviewRoundLimit roundLimit;
     private static final org.jboss.logging.Logger LOG=org.jboss.logging.Logger.getLogger(WorkReview.class);
     /** The receipt channel of the reviewer request; the delivery is {@code reviewer-request:<attemptId>:<pr>}. */
     static final String REQUEST_CHANNEL="factory";
@@ -79,19 +77,15 @@ public class WorkReview {
         transitions.complete(id,new WorkItemTransitions.PhaseResult(item.progress().attemptId(),true,0,0,0,true,execution.reviewed(observed.review())));
     }
     /**
-     * The open findings at or above the item's repository's "Block approval at", the count the verdict was decided on
-     * (V115); an unknown repository counts at BLOCKER, the rule before the setting.
+     * The open findings that hold the item's pull request, counted with the rule the last posted verdict was decided
+     * with (V115, severity ladder); an unknown repository counts at BLOCKER, the rule before the setting.
      */
     private int openBlocking(WorkItemEvent item,String reviewId) {
         dev.codespire.orchestrator.repository.BlockApprovalAt level=repositories.blockApprovalAt(item.repositoryId())
                 .orElse(dev.codespire.orchestrator.repository.BlockApprovalAt.DEFAULT);
-        // Round-aware re-review: the level the last posted verdict was decided at. Only Minor can be raised.
-        if(level==dev.codespire.orchestrator.repository.BlockApprovalAt.MINOR) {
-            level=dev.codespire.orchestrator.pipeline.ReviewRounds.effectiveLevel(level,
-                    new dev.codespire.orchestrator.pipeline.ReviewRounds(runs,reviews,repositories).limitedBy(roundLimit)
-                            .lastPosted(reviewId));
-        }
-        return reviews.openBlocking(reviewId,level);
+        // At every level, not only Minor: a finding in a document does not hold a repository at Major either.
+        return reviews.openBlocking(reviewId,dev.codespire.orchestrator.repository.BlockingRule.of(level,
+                new dev.codespire.orchestrator.pipeline.ReviewRounds(runs,reviews,repositories).lastPosted(reviewId).orElse(null)));
     }
     /**
      * Delivery is the end of the factory's work on a pull request, so a draft is marked ready for review

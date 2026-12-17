@@ -245,9 +245,9 @@ class MergeWorkerTest {
     /** The compare from the prior head and the pull request's diff: nothing changed, unless a test says otherwise. */
     private String compareText = "";
 
-    /** Review of PR #531: a late-round merge keeps a Major on the changed lines and lists one off them. */
+    /** Review of PR #531: a late-round merge keeps a Major on the changed lines and defers one off them. */
     @Test
-    void aLateRoundMergeListsAMajorOffTheChangedLines() throws Exception {
+    void aLateRoundMergeDefersAMajorOffTheChangedLines() throws Exception {
         compareText = """
                 diff --git a/src/A.java b/src/A.java
                 --- a/src/A.java
@@ -260,12 +260,12 @@ class MergeWorkerTest {
                 finding(40, Severity.MAJOR, "TEST off the delta").withAgent("security"));
 
         worker.merge(new MergeFindings(REVIEW_ID, REPO, 7L, COMMIT, 1, List.of("security"), List.of(),
-                new dev.codespire.contract.review.PriorRun("1".repeat(40), null, List.of()), List.of(), "TEST-scm")
-                .withReviewRound(new dev.codespire.contract.review.ReviewRound(4, 3, dev.codespire.contract.review.ReviewRound.NO_LIMIT)));
+                new dev.codespire.contract.review.PriorRun("1".repeat(40), null, List.of()).withComplete(true), List.of(), "TEST-scm")
+                .withReviewRound(new dev.codespire.contract.review.ReviewRound(4, 3, dev.codespire.contract.review.ReviewRound.NEVER)));
 
         ReviewResult merged = lastMerged().result();
         assertEquals(List.of(12), merged.findings().stream().map(f -> f.range().startLine()).toList());
-        assertTrue(DroppedFindingsNote.summaryAndList(merged).contains("`src/A.java:40` (Major)"));
+        assertEquals(List.of(40), merged.deferred().stream().map(f -> f.range().startLine()).toList());
     }
 
     private DiffSource source() {

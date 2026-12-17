@@ -556,7 +556,7 @@ class ResultSagaPricingTest {
         }
 
         @Override
-        public int openBlocking(String reviewId, dev.codespire.orchestrator.repository.BlockApprovalAt level) {
+        public int openBlocking(String reviewId, dev.codespire.orchestrator.repository.BlockingRule rule) {
             return 0;
         }
 

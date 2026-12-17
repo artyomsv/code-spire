@@ -125,7 +125,7 @@ public class ResultSaga {
     @Inject
     dev.codespire.orchestrator.settings.ReviewMaxAgents maxAgents;
 
-    @Inject dev.codespire.orchestrator.settings.ReviewRoundLimit roundLimit; // slice 4; null in a test saga: no limit
+    @Inject dev.codespire.orchestrator.readmodel.DeferredFindings deferredFindings; // null in a test that defers none
     @Inject TerminalFailures terminalFailures; // the note of a failed run, and its restart later (V139)
     @Inject dev.codespire.orchestrator.review.agents.ReviewAgentSettings agentSettings; // the depth (V130)
     @Inject AgentResults agentResults; // separate agents' fan-out (review agents 2b); a CDI cycle, as harness results
@@ -252,7 +252,7 @@ public class ResultSaga {
      * their commands too.
      */
     public dev.codespire.contract.review.ReviewRound reviewRoundOf(String reviewId) {
-        return new ReviewRounds(runs, projection, repositories).limitedBy(roundLimit).of(reviewId).orElse(null);
+        return new ReviewRounds(runs, projection, repositories).of(reviewId).orElse(null);
     }
 
     public void acceptHarnessRefusal(String reviewId, String commit, HarnessReviewStart.Refused refused) {
@@ -644,7 +644,7 @@ public class ResultSaga {
         var repo = ReviewIds.parse(e.reviewId()).repo();
         var filtered = recordCorpusThenHide(e, round, repo);
         ReviewResult visible = filtered.result();
-
+        if (!visible.deferred().isEmpty()) deferredFindings.record(e, round, visible.deferred());
         projection.recordOutcome(e.reviewId(), visible, ReviewProjection.STAGE_COMMENTS);
         java.util.Optional<PriorRun> prior = projection.priorRunFor(e.reviewId());
         String priorSummaryRef = prior.map(PriorRun::summaryThreadRef).orElse(null);
@@ -668,7 +668,7 @@ public class ResultSaga {
     private boolean postReview(ReviewGenerated e, dev.codespire.orchestrator.memory.PreferenceFilter.Filtered filtered,
                             String priorSummaryRef) {
         ReviewPostSettings settings = new ReviewPostSettings(new ReviewPostSettings.Sources(projection, repositories,
-                repositoryAccounts, checksWaits, runs, roundLimit));
+                repositoryAccounts, checksWaits, runs));
         ReviewVerdictDecision.Decision decision = settings.decide(e, filtered.result());
         projection.appendEvent(e.reviewId(), "result", "ReviewVerdictDecided", decision.detail());
         // The worker marks this run's review with its token, so a re-run on the same head posts beside the earlier one.

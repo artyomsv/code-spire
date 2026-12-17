@@ -538,7 +538,7 @@ class ResultSagaRetryTest {
             // The verdict decision (ADR-047) counts open blocking findings on every ReviewGenerated; the
             // real one opens a connection, so this fake answers for it.
             @Override
-            public int openBlocking(String reviewId, dev.codespire.orchestrator.repository.BlockApprovalAt level) {
+            public int openBlocking(String reviewId, dev.codespire.orchestrator.repository.BlockingRule rule) {
                 return 0;
             }
         };

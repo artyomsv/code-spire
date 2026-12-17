@@ -10,6 +10,7 @@ import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.review.Severity;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.orchestrator.repository.BlockApprovalAt;
+import dev.codespire.orchestrator.repository.BlockingRule;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
@@ -37,6 +38,9 @@ class ReviewProjectionBlockingTest {
     @Inject
     DataSource dataSource;
 
+    @Inject
+    DeferredFindings deferredFindings;
+
     private static final RepoRef REPO = new RepoRef("acme", "web");
 
     private String completedReview(long pr, List<Finding> findings) {
@@ -60,12 +64,12 @@ class ReviewProjectionBlockingTest {
     void openBlockingCountsTheOpenFindingsAtOrAboveTheLevel() {
         String id = completedReview(4211L, oneOfEachBelowBlocker());
 
-        assertEquals(0, projection.openBlocking(id, BlockApprovalAt.BLOCKER), "a MAJOR does not block at BLOCKER");
-        assertEquals(projection.openBlockers(id), projection.openBlocking(id, BlockApprovalAt.BLOCKER),
+        assertEquals(0, projection.openBlocking(id, BlockingRule.at(BlockApprovalAt.BLOCKER)), "a MAJOR does not block at BLOCKER");
+        assertEquals(projection.openBlockers(id), projection.openBlocking(id, BlockingRule.at(BlockApprovalAt.BLOCKER)),
                 "BLOCKER is the open blocker count, exactly");
-        assertEquals(1, projection.openBlocking(id, BlockApprovalAt.MAJOR), "the MAJOR blocks at MAJOR, the MINOR does not");
-        assertEquals(2, projection.openBlocking(id, BlockApprovalAt.MINOR), "MAJOR and MINOR block at MINOR; INFO and NIT never");
-        assertEquals(0, projection.openBlocking("review::acme/web#0", BlockApprovalAt.MINOR), "a missing row blocks nothing");
+        assertEquals(1, projection.openBlocking(id, BlockingRule.at(BlockApprovalAt.MAJOR)), "the MAJOR blocks at MAJOR, the MINOR does not");
+        assertEquals(2, projection.openBlocking(id, BlockingRule.at(BlockApprovalAt.MINOR)), "MAJOR and MINOR block at MINOR; INFO and NIT never");
+        assertEquals(0, projection.openBlocking("review::acme/web#0", BlockingRule.at(BlockApprovalAt.MINOR)), "a missing row blocks nothing");
     }
 
     @Test
@@ -78,8 +82,8 @@ class ReviewProjectionBlockingTest {
                 List.of(new FindingVerdict("t-prior-major", "src/B.java", 8, FindingVerdict.Status.STILL_OPEN, "TEST still open")),
                 List.of(priorMajor));
 
-        assertEquals(1, projection.openBlocking(id, BlockApprovalAt.MAJOR));
-        assertEquals(0, projection.openBlocking(id, BlockApprovalAt.BLOCKER));
+        assertEquals(1, projection.openBlocking(id, BlockingRule.at(BlockApprovalAt.MAJOR)));
+        assertEquals(0, projection.openBlocking(id, BlockingRule.at(BlockApprovalAt.BLOCKER)));
     }
 
     @Test
@@ -109,7 +113,7 @@ class ReviewProjectionBlockingTest {
 
     /**
      * Round-aware re-review (V134): once the last posted review is at the repository's threshold, the page counts at
-     * Major, as the verdict did. Two posted reviews are round 2; the third is round 3.
+     * Major, as the verdict did. The default threshold is round 2.
      */
     @Test
     void theDetailCountsAtMajorFromTheRoundThreshold() throws SQLException {
@@ -122,15 +126,14 @@ class ReviewProjectionBlockingTest {
         try {
             execute("UPDATE review_status SET repository_id = ? WHERE review_id = ?", repository, id);
             completed(id, 9001L);
+            ReviewDetail roundOne = projection.loadDetail("acme", "web", pr).orElseThrow();
+            assertEquals("MINOR", roundOne.blockApprovalAt());
+            assertEquals(2, roundOne.openBlocking());
+
             completed(id, 9002L);
             ReviewDetail roundTwo = projection.loadDetail("acme", "web", pr).orElseThrow();
-            assertEquals("MINOR", roundTwo.blockApprovalAt());
-            assertEquals(2, roundTwo.openBlocking());
-
-            completed(id, 9003L);
-            ReviewDetail roundThree = projection.loadDetail("acme", "web", pr).orElseThrow();
-            assertEquals("MAJOR", roundThree.blockApprovalAt());
-            assertEquals(1, roundThree.openBlocking(), "the MINOR no longer blocks");
+            assertEquals("MAJOR", roundTwo.blockApprovalAt());
+            assertEquals(1, roundTwo.openBlocking(), "the MINOR no longer blocks");
 
             execute("UPDATE repository SET major_blocks_from_round = 0 WHERE id = ?", repository);
             assertEquals("MINOR", projection.loadDetail("acme", "web", pr).orElseThrow().blockApprovalAt(),
@@ -139,6 +142,25 @@ class ReviewProjectionBlockingTest {
             execute("DELETE FROM event_log WHERE stream_id = ? AND sequence >= 9001", id);
             execute("UPDATE review_status SET repository_id = NULL WHERE review_id = ?", id);
             execute("DELETE FROM repository WHERE id = ?", repository);
+        }
+    }
+
+    /** Severity ladder: the page shows the findings a round did not post, and none of them counts as open. */
+    @Test
+    void theDetailShowsTheDeferredFindingsAndCountsNone() throws SQLException {
+        long pr = 4216L;
+        String id = completedReview(pr, List.of());
+        try {
+            deferredFindings.replaceRound(new DeferredFindings.Round(id, 4, "cafe123"),
+                    List.of(new Finding("src/Kept.java", new LineRange(7, 7), Severity.MAJOR, "TEST kept", null)));
+
+            ReviewDetail detail = projection.loadDetail("acme", "web", pr).orElseThrow();
+
+            assertEquals(List.of(new ReviewDetail.DeferredFindingView(4, "cafe123", "src/Kept.java", 7, "warning",
+                    "TEST kept")), detail.deferred());
+            assertEquals(0, detail.openFindings());
+        } finally {
+            execute("DELETE FROM review_deferred_finding WHERE review_id = ?", id);
         }
     }
 

@@ -5,7 +5,7 @@ import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
 
-import java.util.OptionalInt;
+import java.util.Optional;
 import java.util.UUID;
 
 import static io.restassured.RestAssured.given;
@@ -14,7 +14,7 @@ import static org.hamcrest.Matchers.equalTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * V134 "Only Major and above block from round": round 3 by default, stored through create and update, kept by an update
+ * V134 "Only Major and above block from round": round 2 by default, stored through create and update, kept by an update
  * that omits it, refused outside 0 and 2 to 6, and read back by the saga's reader (round-aware re-review, slice 1).
  */
 @QuarkusTest
@@ -24,11 +24,11 @@ class RepositoryMajorBlocksFromRoundTest extends RepositoryFixture {
     @Inject RepositoryRegistry registry;
 
     @Test
-    void createDefaultsToRoundThree() {
+    void createDefaultsToRoundTwo() {
         String id = given().contentType("application/json").body(repository(null, null)).post("/api/repositories")
-                .then().statusCode(201).body("majorBlocksFromRound", equalTo(3)).extract().path("id");
+                .then().statusCode(201).body("majorBlocksFromRound", equalTo(2)).extract().path("id");
 
-        assertEquals(OptionalInt.of(3), registry.majorBlocksFromRound(UUID.fromString(id)));
+        assertEquals(Optional.of(new SeverityLadder(2, 4, false)), registry.ladderOf(UUID.fromString(id)));
     }
 
     @Test
@@ -43,7 +43,7 @@ class RepositoryMajorBlocksFromRoundTest extends RepositoryFixture {
                 .put("/api/repositories/" + id + "?revision=2").then().statusCode(200)
                 .body("majorBlocksFromRound", equalTo(0));
 
-        assertEquals(OptionalInt.of(0), registry.majorBlocksFromRound(UUID.fromString(id)));
+        assertEquals(Optional.of(new SeverityLadder(0, 4, false)), registry.ladderOf(UUID.fromString(id)));
     }
 
     @Test
@@ -54,8 +54,8 @@ class RepositoryMajorBlocksFromRoundTest extends RepositoryFixture {
     }
 
     @Test
-    void anUnknownRepositoryHasNoThreshold() {
-        assertEquals(OptionalInt.empty(), registry.majorBlocksFromRound(UUID.randomUUID()));
+    void anUnknownRepositoryHasNoLadder() {
+        assertEquals(Optional.empty(), registry.ladderOf(UUID.randomUUID()));
     }
 
     private RepositoryInput threshold(Integer round) {

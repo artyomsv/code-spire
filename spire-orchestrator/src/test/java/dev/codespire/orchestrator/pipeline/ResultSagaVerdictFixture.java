@@ -55,8 +55,11 @@ class ResultSagaVerdictFixture {
     BlockApprovalAt unreadableAt;
     /** The reviews already posted, as the runs fake reports them; unknown by default (today's rule). */
     java.util.OptionalInt posted = java.util.OptionalInt.empty();
-    /** The repository's "Only Major and above block from round" (V134). */
-    java.util.OptionalInt threshold = java.util.OptionalInt.of(3);
+    /** The repository's severity ladder: Major from round 3, no Blocker threshold, documents count unless a test says so. */
+    Optional<dev.codespire.orchestrator.repository.SeverityLadder> ladder =
+            Optional.of(new dev.codespire.orchestrator.repository.SeverityLadder(3, 0, true));
+    /** The one open finding is a Major in a document: it counts only where documents do. */
+    boolean documentMajorOnly;
     Optional<BlockApprovalAt> level = Optional.of(BlockApprovalAt.BLOCKER);
     Optional<Boolean> setting = Optional.of(true);
     Optional<Boolean> labels = Optional.of(false);
@@ -69,8 +72,6 @@ class ResultSagaVerdictFixture {
     int round = FIRST_RUN;
     /** The prior run the projection reports (round-aware re-review, slice 3: its declined findings). */
     PriorRun prior = new PriorRun(COMMIT, "sum-prior-1", List.of());
-    /** The deployment's round limit (slice 4); none by default, so the round is read only as before. */
-    final FixedRoundLimit roundLimit = new FixedRoundLimit();
     /** Each command the aggregate was asked to decide. */
     final List<RecordCommand> handledCommands = new ArrayList<>();
 
@@ -175,7 +176,11 @@ class ResultSagaVerdictFixture {
 
             // The three the decision and the posted-verdict write reach; the real ones open a database.
             @Override
-            public int openBlocking(String reviewId, BlockApprovalAt at) {
+            public int openBlocking(String reviewId, dev.codespire.orchestrator.repository.BlockingRule rule) {
+                BlockApprovalAt at = rule.level();
+                if (documentMajorOnly) {
+                    return rule.blocks("docs/TEST-runbook.md", dev.codespire.contract.review.Severity.MAJOR) ? 1 : 0;
+                }
                 if (majorOnly) {
                     return at == BlockApprovalAt.BLOCKER ? 0 : 1;
                 }
@@ -219,8 +224,8 @@ class ResultSagaVerdictFixture {
 
             // Round-aware re-review: read by the decision when the level is Minor.
             @Override
-            public java.util.OptionalInt majorBlocksFromRound(UUID id) {
-                return threshold;
+            public Optional<dev.codespire.orchestrator.repository.SeverityLadder> ladderOf(UUID id) {
+                return ladder;
             }
         };
         saga.repositoryAccounts = new dev.codespire.orchestrator.repository.RepositoryAccounts() {
@@ -241,7 +246,6 @@ class ResultSagaVerdictFixture {
                 return List.of();
             }
         };
-        saga.roundLimit = roundLimit; // slice 4
         saga.runs = new dev.codespire.orchestrator.llm.ReviewRuns() {
             // Round-aware re-review: the posted reviews this test sets; none by default, so today's rule.
             @Override

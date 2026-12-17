@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { ProviderView } from '../../api';
 import { saveRepository, type Repository, type RepositoryInput, type ReviewHarness } from './repositoriesApi';
 import RepositoryAccountSelects from './RepositoryAccountSelects';
-import RepositorySwitches from './RepositorySwitches';
+import RepositorySwitches, { DEFAULT_BLOCKERS_FROM_ROUND, DEFAULT_MAJOR_BLOCKS_FROM_ROUND } from './RepositorySwitches';
 import RepositoryReviewAgents from './RepositoryReviewAgents';
 import { HARNESS_CHOICE } from './RepositoryReviewProvider';
 import ReviewHarnessFields from './ReviewHarnessFields';
@@ -32,7 +32,9 @@ function inputOf(repository: Repository): RepositoryInput {
     scmType: repository.scmType, forgeOrigin: repository.forgeOrigin, workspace: repository.workspace, slug: repository.slug,
     enabled: repository.enabled, reviewerAccountId: repository.reviewer?.id ?? null, factoryAccountId: repository.factory?.id ?? null,
     reviewerMayApprove: repository.reviewerMayApprove, blockApprovalAt: repository.blockApprovalAt ?? 'BLOCKER',
-    majorBlocksFromRound: repository.majorBlocksFromRound ?? 3,
+    majorBlocksFromRound: repository.majorBlocksFromRound ?? DEFAULT_MAJOR_BLOCKS_FROM_ROUND,
+    blockersFromRound: repository.blockersFromRound ?? DEFAULT_BLOCKERS_FROM_ROUND,
+    documentsMayBlock: repository.documentsMayBlock ?? false,
     verdictLabels: repository.verdictLabels ?? false, startReview: repository.startReview ?? 'IMMEDIATELY',
     reviewDepth: repository.reviewDepth ?? 'ECONOMY', agentFailure: repository.agentFailure ?? 'POST_WHAT_FINISHED',
     reviewLlmProviderId: repository.reviewLlmProviderId ?? null,

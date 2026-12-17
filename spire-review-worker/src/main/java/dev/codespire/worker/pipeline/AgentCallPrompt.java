@@ -38,7 +38,7 @@ final class AgentCallPrompt {
      * The round's delta for one agent call (round-aware re-review, slice 2). A separate agent limited to some paths
      * whose files did not change since the last reviewed head reads its whole slice, as today, rather than an empty
      * diff, and its call is paid. The merge's scope bound ({@link NewFindingScope}) then keeps a new Minor only on a
-     * changed line, a Major or above anywhere before the round threshold, and a Blocker anywhere from it.
+     * changed line below the Major threshold, and bounds by severity from it.
      */
     static ReviewDelta forAgent(GenerateAgentReview command, ReviewDelta delta, List<dev.codespire.contract.scm.FilePatch>
             whole, List<ContextItem> context) {
@@ -51,8 +51,7 @@ final class AgentCallPrompt {
         if (!limited || !dev.codespire.llm.AgentDiffSlice.of(delta.patches(), agent).isEmpty()) {
             return delta;
         }
-        boolean majorBlocks = command.reviewRound() != null && command.reviewRound().majorBlocks();
-        return new ReviewDelta(whole, dev.codespire.contract.llm.RoundPrompts.text(null, majorBlocks));
+        return new ReviewDelta(whole, dev.codespire.contract.llm.RoundPrompts.text(null, command.reviewRound()));
     }
 
     /** On a re-review: the prior findings, placed by the reconcile's verdicts, which the agent must not report again. */

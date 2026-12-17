@@ -51,10 +51,32 @@ class HarnessScopeTest {
                 ReviewRunBinding.Kind.REVIEW);
     }
 
+    private static PrepareHarnessReview reviewAfterACompleteOne() {
+        return new PrepareHarnessReview(REVIEW_ID, REPO, 7, COMMIT, null, null, prior().withComplete(true), ROUND,
+                ReviewRunBinding.Kind.REVIEW);
+    }
+
+    @Test
+    void aReviewAfterACompleteOneRemembersItsHeadAlone() {
+        fx.worker.prepare(reviewAfterACompleteOne());
+        assertEquals(PRIOR_HEAD, remembered());
+    }
+
+    /** As on the API path: what an incomplete review missed is posted on any line. */
+    @Test
+    void aMajorIsPostedAnywhereAfterAnIncompleteReview() {
+        fx.worker.prepare(reviewAfterAnEarlierOne());
+        String major = minor("src/B.java", 9).replace("\"MINOR\"", "\"MAJOR\"");
+
+        fx.worker.finish(finish(ReviewRunBinding.Kind.REVIEW, answer(major, "")).withReviewRound(new ReviewRound(2, 2, 4)));
+
+        assertEquals(1, fx.last(HarnessReviewGenerated.class).result().findings().size());
+    }
+
     @Test
     void aReviewAfterAnEarlierOneRemembersThePriorHead() {
         fx.worker.prepare(reviewAfterAnEarlierOne());
-        assertEquals(PRIOR_HEAD, remembered());
+        assertEquals("incomplete:" + PRIOR_HEAD, remembered());
     }
 
     @Test
@@ -72,7 +94,7 @@ class HarnessScopeTest {
 
         ReviewResult result = fx.last(HarnessReviewGenerated.class).result();
         assertEquals(List.of("src/A.java"), result.findings().stream().map(f -> f.path()).toList());
-        assertTrue(result.summary().contains("1 new finding below Major was not posted"), result.summary());
+        assertTrue(result.summary().contains("1 new finding was not posted"), result.summary());
     }
 
     /**
@@ -91,7 +113,7 @@ class HarnessScopeTest {
 
         ReviewResult result = fx.last(HarnessReviewGenerated.class).result();
         assertEquals(List.of("src/A.java"), result.findings().stream().map(f -> f.path()).toList());
-        assertTrue(result.summary().contains("(compared through a force push)"), result.summary());
+        assertEquals(List.of("src/B.java"), result.deferred().stream().map(f -> f.path()).toList());
     }
 
     /** Nothing stored for the prior head: a force push is not bounded, as before. */
@@ -115,7 +137,7 @@ class HarnessScopeTest {
 
         ReviewResult result = fx.last(HarnessReviewGenerated.class).result();
         assertEquals(0, result.findings().size());
-        assertTrue(DroppedFindingsNote.summaryAndList(result).contains("`src/A.java:3` (Minor)"));
+        assertEquals(List.of("src/A.java"), result.deferred().stream().map(f -> f.path()).toList());
     }
 
     /** The pull request's diff cannot be read: the delta is the compare alone (fail open). */
@@ -129,37 +151,18 @@ class HarnessScopeTest {
         assertEquals(1, fx.last(HarnessReviewGenerated.class).result().findings().size());
     }
 
-    /** From the round threshold a new Major off the changed lines is listed, not posted (round-aware re-review). */
+    /** From the Major threshold a new Major off the changed lines is kept for later, not posted. */
     @Test
-    void aLateRoundListsAMajorOffTheChangedLines() {
-        fx.worker.prepare(reviewAfterAnEarlierOne());
+    void aLateRoundDefersAMajorOffTheChangedLines() {
+        fx.worker.prepare(reviewAfterACompleteOne());
         String major = minor("src/B.java", 9).replace("\"MINOR\"", "\"MAJOR\"");
 
         fx.worker.finish(finish(ReviewRunBinding.Kind.REVIEW, answer(major, ""))
-                .withReviewRound(new ReviewRound(4, 3, ReviewRound.NO_LIMIT)));
+                .withReviewRound(new ReviewRound(4, 3, ReviewRound.NEVER)));
 
         ReviewResult result = fx.last(HarnessReviewGenerated.class).result();
         assertEquals(0, result.findings().size());
-        assertTrue(DroppedFindingsNote.summaryAndList(result).contains("`src/B.java:9` (Major)"));
-    }
-
-    /**
-     * The round limit applies even when no head was remembered (plan review I5): with no delta known, a new Major is
-     * posted and a Minor is counted (docs/superpowers/specs/2026-12-16-round-limit-blockers-and-majors-design.md).
-     */
-    @Test
-    void theRoundLimitAppliesWithNoRememberedHead() {
-        String major = minor("src/B.java", 9).replace("\"MINOR\"", "\"MAJOR\"");
-
-        fx.worker.finish(finish(ReviewRunBinding.Kind.REVIEW, answer(major + "," + minor("src/A.java", 3), ""))
-                .withReviewRound(new ReviewRound(8, 3, 8)));
-
-        ReviewResult result = fx.last(HarnessReviewGenerated.class).result();
-        assertEquals(1, result.findings().size());
-        assertEquals("src/B.java", result.findings().getFirst().path());
-        assertEquals(0, result.limitHeld());
-        assertTrue(result.summary().contains("1 new finding was not posted: from the round limit (round 8)"),
-                result.summary());
+        assertEquals(List.of("src/B.java"), result.deferred().stream().map(f -> f.path()).toList());
     }
 
     @Test
@@ -180,5 +183,19 @@ class HarnessScopeTest {
                 HarnessReviewWorkerFixture.verdict(1, "still-open"))));
 
         assertEquals(0, fx.last(HarnessReviewGenerated.class).result().findings().size());
+    }
+
+    /** The Blocker threshold applies even when no head was remembered (plan review I5). */
+    @Test
+    void theBlockerThresholdAppliesWithNoRememberedHead() {
+        String major = minor("src/B.java", 9).replace("\"MINOR\"", "\"MAJOR\"");
+        String blocker = minor("src/A.java", 3).replace("\"MINOR\"", "\"BLOCKER\"");
+
+        fx.worker.finish(finish(ReviewRunBinding.Kind.REVIEW, answer(major + "," + blocker, ""))
+                .withReviewRound(new ReviewRound(4, 2, 4)));
+
+        ReviewResult result = fx.last(HarnessReviewGenerated.class).result();
+        assertEquals(List.of("src/A.java"), result.findings().stream().map(f -> f.path()).toList());
+        assertEquals(List.of("src/B.java"), result.deferred().stream().map(f -> f.path()).toList());
     }
 }

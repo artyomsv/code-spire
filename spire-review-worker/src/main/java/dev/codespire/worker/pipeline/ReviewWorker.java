@@ -212,7 +212,8 @@ public class ReviewWorker {
                 : ReconcileSteps.dropAnchorCollisions(parsed, reconcile.verdicts());
         ReviewResult result = delta.named(NewFindingScope.bound(DeclinedMatch.drop(placed,
                 command.priorRun() == null ? null : command.priorRun().decided(), material.interHead()),
-                material.interHead(), command.reviewRound()));
+                NewFindingScope.scopeOf(material.interHead(), command.priorRun(), command.reviewRound()),
+                command.reviewRound()));
 
         // Persist-then-emit (finding M2): marking first makes the paid call unrepeatable; the serialized (bounded)
         // result keeps redelivery re-emittable when a crash lands between the mark and the emit.

@@ -405,7 +405,7 @@ class ReviewProjectionPriorRunIT {
         projection.recordOutcome(reviewId, result, 0);
         projection.recordOpenFindings(reviewId, result, List.of(), List.of());
         projection.recordPosted(reviewId, "c18", "sum", null);
-        assertEquals(1, projection.openBlocking(reviewId, dev.codespire.orchestrator.repository.BlockApprovalAt.MAJOR));
+        assertEquals(1, projection.openBlocking(reviewId, dev.codespire.orchestrator.repository.BlockingRule.at(dev.codespire.orchestrator.repository.BlockApprovalAt.MAJOR)));
         dev.codespire.contract.review.Decline decline = new dev.codespire.contract.review.Decline(
                 dev.codespire.contract.review.Decline.Source.REPLY, "TEST-dev-id", "dev");
 
@@ -414,7 +414,7 @@ class ReviewProjectionPriorRunIT {
         projection.recordDeclined(reviewId, new ReviewProjection.Declined("t-new", "src/New.java:5", Severity.MAJOR,
                 "Withdrawn after a reply.", decline));
 
-        assertEquals(0, projection.openBlocking(reviewId, dev.codespire.orchestrator.repository.BlockApprovalAt.MAJOR));
+        assertEquals(0, projection.openBlocking(reviewId, dev.codespire.orchestrator.repository.BlockingRule.at(dev.codespire.orchestrator.repository.BlockApprovalAt.MAJOR)));
         PriorRun prior = projection.priorRunFor(reviewId).orElseThrow();
         assertTrue(prior.findings().isEmpty(), "the withdrawn finding is not carried as open");
         assertEquals(1, prior.decided().size(), "recorded once, though recorded twice");
@@ -450,7 +450,7 @@ class ReviewProjectionPriorRunIT {
                 "TEST by design", decline));
 
         assertEquals(1, projection.openBlocking(reviewId,
-                dev.codespire.orchestrator.repository.BlockApprovalAt.MINOR), "the new finding still blocks");
+                dev.codespire.orchestrator.repository.BlockingRule.at(dev.codespire.orchestrator.repository.BlockApprovalAt.MINOR)), "the new finding still blocks");
         PriorRun next = projection.priorRunFor(reviewId).orElseThrow();
         assertEquals(List.of("TEST new unrelated"), next.findings().stream().map(PriorFinding::message).toList());
         assertEquals("TEST old", next.decided().getFirst().message());
@@ -472,7 +472,7 @@ class ReviewProjectionPriorRunIT {
         projection.recordReconciliation(reviewId, List.of(new FindingVerdict("t-old", "src/Old.java", 7,
                 FindingVerdict.Status.STILL_OPEN, "TEST still open")), prior);
 
-        assertEquals(0, projection.openBlocking(reviewId, dev.codespire.orchestrator.repository.BlockApprovalAt.MAJOR));
+        assertEquals(0, projection.openBlocking(reviewId, dev.codespire.orchestrator.repository.BlockingRule.at(dev.codespire.orchestrator.repository.BlockApprovalAt.MAJOR)));
     }
 
     @Test

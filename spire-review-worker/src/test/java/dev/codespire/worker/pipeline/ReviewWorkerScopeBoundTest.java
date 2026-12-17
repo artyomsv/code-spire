@@ -33,6 +33,8 @@ class ReviewWorkerScopeBoundTest extends ReviewWorkerInputLimitFixture {
               {"path":"src/A.java","line":3,"endLine":3,"severity":"MINOR","message":"TEST on an unchanged line","scenario":"TEST scenario"}]}
             """;
 
+    private static final ReviewRound LATE = new ReviewRound(4, 3, ReviewRound.NEVER);
+
     private static final PriorRun NOTHING_OPEN = new PriorRun("aaa1111111111111111111111111111111111111", null,
             List.of());
 
@@ -69,7 +71,7 @@ class ReviewWorkerScopeBoundTest extends ReviewWorkerInputLimitFixture {
 
         ReviewResult result = lastReviewGenerated().result();
         assertEquals(List.of(2), result.findings().stream().map(f -> f.range().startLine()).toList());
-        assertTrue(result.summary().contains("1 new finding below Major was not posted"), result.summary());
+        assertTrue(result.summary().contains("1 new finding was not posted"), result.summary());
     }
 
     /** A line merged in from the target branch is in the compare but not in the pull request's own diff (spec §2). */
@@ -90,23 +92,41 @@ class ReviewWorkerScopeBoundTest extends ReviewWorkerInputLimitFixture {
 
         ReviewResult result = lastReviewGenerated().result();
         assertEquals(List.of(2), result.findings().stream().map(f -> f.range().startLine()).toList());
-        assertTrue(DroppedFindingsNote.summaryAndList(result).contains("`src/A.java:3` (Minor)"));
+        assertEquals(List.of(3), result.deferred().stream().map(f -> f.range().startLine()).toList());
     }
 
-    /** From the round threshold a new Major off the changed lines is listed, not posted (round-aware re-review). */
+    /** From the round threshold a new Major off the changed lines is kept for later, not posted. */
     @Test
-    void aLateRoundListsAMajorOffTheChangedLines() {
+    void aLateRoundDefersAMajorOffTheChangedLines() {
         answer = """
                 {"summary":"TEST summary","findings":[
                   {"path":"src/A.java","line":3,"endLine":3,"severity":"MAJOR","message":"TEST off the delta","scenario":"TEST scenario"}]}
                 """;
 
-        worker.generateReview(followUp(NOTHING_OPEN).withReviewRound(new ReviewRound(4, 3, ReviewRound.NO_LIMIT)));
+        worker.generateReview(followUp(NOTHING_OPEN.withComplete(true)).withReviewRound(LATE));
 
         ReviewResult result = lastReviewGenerated().result();
         assertEquals(List.of(), result.findings());
-        assertTrue(DroppedFindingsNote.summaryAndList(result).contains("`src/A.java:3` (Major)"));
-        assertTrue(result.summary().contains("From round 3"), result.summary());
+        assertEquals(List.of(3), result.deferred().stream().map(f -> f.range().startLine()).toList());
+        assertTrue(result.summary().contains("1 new finding was not posted"), result.summary());
+    }
+
+    /**
+     * The last review did not read the whole change (degraded, or files left out): what it missed is new now, so a Major
+     * is posted on any line, also on a Re-run of the same head.
+     */
+    @Test
+    void aMajorIsPostedAnywhereAfterAnIncompleteReview() {
+        answer = """
+                {"summary":"TEST summary","findings":[
+                  {"path":"src/A.java","line":3,"endLine":3,"severity":"MAJOR","message":"TEST off the delta","scenario":"TEST scenario"},
+                  {"path":"src/A.java","line":2,"endLine":2,"severity":"MINOR","message":"TEST minor","scenario":"TEST scenario"}]}
+                """;
+
+        worker.generateReview(followUp(NOTHING_OPEN).withReviewRound(LATE));
+
+        assertEquals(List.of(3), lastReviewGenerated().result().findings().stream()
+                .map(f -> f.range().startLine()).toList(), "the Minor still waits: the severity rule holds");
     }
 
     @Test

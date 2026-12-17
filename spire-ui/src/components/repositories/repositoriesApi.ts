@@ -26,9 +26,12 @@ export interface Repository {
   reviewerMayApprove: boolean;
   // Open findings at this level or higher make the review Request changes and hold a factory land (V115).
   blockApprovalAt: BlockApprovalAt;
-  // From this round of a pull request's review only Major and above block (V134); 0 is never. Absent from an older
-  // server, which means 3.
+  // From this round of a pull request's review only Major and above is posted and blocks (V134); 0 is never.
   majorBlocksFromRound?: number;
+  // From this round a new finding is posted only when it is a Blocker (V146); 0 is never.
+  blockersFromRound?: number;
+  // Whether a finding in a document may hold the pull request (V146); off by default.
+  documentsMayBlock?: boolean;
   // Each posted review sets one `review: ` label from its decided verdict (V120). GitHub only; off by default.
   verdictLabels: boolean;
   // When a review of a new head starts (V121). GitHub only; absent from an older server, which means IMMEDIATELY.
@@ -70,6 +73,8 @@ export interface RepositoryInput {
   reviewerMayApprove: boolean;
   blockApprovalAt: BlockApprovalAt;
   majorBlocksFromRound?: number;
+  blockersFromRound?: number;
+  documentsMayBlock?: boolean;
   verdictLabels: boolean;
   startReview?: StartReview;
   reviewDepth?: ReviewDepth;

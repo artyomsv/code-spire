@@ -392,6 +392,16 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   each slice has two weeks or 20 second-round pull requests live. Design
   docs/superpowers/specs/2026-12-10-round-aware-rereview-design.md; docs/UNVERIFIED.md, the round-aware entries.
 
+- **Severity ladder, slices 1 and 2** (branch `fix/review-loop`, V146, V147, ADR-047 amended 2026-12-17; built, not
+  live-proven). It replaces the round limit above and changes the Major threshold's default from 3 to 2. Round 1 posts everything;
+  from "Only Major and above block from round" (2) a new Major is posted only on a changed line; from "Only Blockers block from
+  round" (4) only a new Blocker is posted, and an open Major still blocks. A finding in a document (`DocumentPaths`) is
+  posted in round 1 only and never blocks, except a SECURITY Blocker, unless "Documents can block approval" is on. What blocks is
+  one `BlockingRule`, used by the verdict, the land gate and the review page: never count it another way. Findings not posted are
+  `ReviewResult.deferred`, stored in `review_deferred_finding` and shown on the review page, never listed in the body. Replay:
+  `spire-review-eval/scripts/rounds/ladder.mjs`. Slice 3 (one follow-up issue per pull request) is not built. Design
+  docs/superpowers/specs/2026-12-17-severity-ladder-and-follow-up-issue-design.md; docs/UNVERIFIED.md, "The severity ladder".
+
 - **Automatic restart** (branch `feat/auto-restart-reviews`, V139, ADR-016 amended 2026-12-12; live-proven 2026-12-12
   on the dev stack on Docker for one harness re-review on a seat and for Cancel restart; not on Kubernetes). A
   review that fails for a cause that can go away (`FailureOutlook`, an allowlist) is scheduled in `review_restart` by

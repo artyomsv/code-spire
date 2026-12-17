@@ -39,8 +39,8 @@ class ReviewProjectionDeclineIT {
 
         projection.recordDeclined(reviewId, declinedTd(decline));
 
-        assertEquals(3, projection.openBlocking(reviewId, BlockApprovalAt.MINOR), "two MAJOR and one MINOR stay open");
-        assertEquals(2, projection.openBlocking(reviewId, BlockApprovalAt.MAJOR), "the two MAJOR stay open");
+        assertEquals(3, projection.openBlocking(reviewId, dev.codespire.orchestrator.repository.BlockingRule.at(BlockApprovalAt.MINOR)), "two MAJOR and one MINOR stay open");
+        assertEquals(2, projection.openBlocking(reviewId, dev.codespire.orchestrator.repository.BlockingRule.at(BlockApprovalAt.MAJOR)), "the two MAJOR stay open");
         PriorRun prior = projection.priorRunFor(reviewId).orElseThrow();
         assertEquals(3, prior.findings().size(), "the three UNCHANGED findings are carried");
         assertEquals(1, prior.decided().size(), "only the declined finding is decided");
@@ -55,7 +55,7 @@ class ReviewProjectionDeclineIT {
         projection.recordDeclined(reviewId, declinedTd(decline));
         projection.recordDeclined(reviewId, declinedTd(decline));
 
-        assertEquals(3, projection.openBlocking(reviewId, BlockApprovalAt.MINOR));
+        assertEquals(3, projection.openBlocking(reviewId, dev.codespire.orchestrator.repository.BlockingRule.at(BlockApprovalAt.MINOR)));
         assertEquals(4, projection.loadDetail("ws", "decline-it", 2L).orElseThrow().reconciliation().size(),
                 "one entry per finding, the declined one once");
         assertEquals(1, projection.priorRunFor(reviewId).orElseThrow().decided().size());

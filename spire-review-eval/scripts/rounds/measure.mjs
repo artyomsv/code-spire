@@ -50,6 +50,6 @@ console.log(`
 | "Still open" after a withdrawal | ${t.stillOpenAfterWithdrawal.threads} threads on ${t.stillOpenAfterWithdrawal.prs} pull requests |
 | Threads with 2 or more "Still open" replies | ${t.threadsWithTwoStillOpen.threads} threads on ${t.threadsWithTwoStillOpen.prs} pull requests |
 
-Not posted: ${t.notPosted.offDelta} off the delta, ${t.notPosted.atLimit} at the limit, ${t.notPosted.declinedMatch} matched a declined one; ${t.notPosted.unlisted} counted but not listed.
+Not posted: ${t.notPosted.ladder} by the severity ladder, ${t.notPosted.offDelta} off the delta, ${t.notPosted.atLimit} at the limit, ${t.notPosted.declinedMatch} matched a declined one; ${t.notPosted.unlisted} counted but not listed.
 Rounds: ${t.degraded} degraded, ${t.unknown} dismissed with no verdict, ${t.ambiguous} at the limit with no Major held (not counted as approved); ${t.roundMismatch} body round numbers differ from position; ${t.notCompared} could not be compared.
 The REVIEW_ROUND_LIMIT attention row is not on the forge: "held by the round limit" is a held round with the limit line.`);

@@ -168,7 +168,14 @@ class WorkReviewIT extends WorkPreparedFixture {
     @Test void aMinorOnlyReviewHoldsLandAtMinor() throws Exception {blockApprovalAt("MINOR");String id=delivered();reviewedWith(id,Severity.MINOR);waiting(id,"review_blockers_open");}
     @Test void aMinorOnlyReviewReachesLandAtMajor() throws Exception {blockApprovalAt("MAJOR");String id=delivered();reviewedWith(id,Severity.MINOR);reachesLand(id);}
     @Test void aNitNeverHoldsLandAtMinor() throws Exception {blockApprovalAt("MINOR");String id=delivered();reviewedWith(id,Severity.NIT);reachesLand(id);}
-    /** Round-aware re-review (V134): from round 3 a repository at Minor holds land only at Major, as the verdict did. */
+    /** Severity ladder: a finding in a document does not hold land, at any level; the same one in code does (above). */
+    @Test void aDocumentMajorReachesLandAtMajor() throws Exception {
+        blockApprovalAt("MAJOR");String id=delivered();
+        var findings=List.of(new Finding("docs/TEST-runbook.md",null,Severity.MAJOR,"TEST unresolved document",null));
+        recordReview(id,"b".repeat(40),new ReviewResult(findings,"TEST measured review",ModelUsage.of("TEST-review-model",1,1),false,false));
+        reachesLand(id);
+    }
+    /** Round-aware re-review (V134): from the Major threshold a repository at Minor holds land only at Major, as the verdict did. */
     @Test void aMinorOnlyReviewReachesLandFromTheRoundThreshold() throws Exception {
         blockApprovalAt("MINOR");String id=delivered();reviewedWith(id,Severity.MINOR);
         for(long sequence=9001;sequence<=9003;sequence++)executeWith("INSERT INTO event_log (event_id,stream_id,sequence,event_type,payload,occurred_at) VALUES (?,?,?,'ReviewCompleted',?,now())",java.util.UUID.randomUUID(),review,sequence,"{}".getBytes(java.nio.charset.StandardCharsets.UTF_8));

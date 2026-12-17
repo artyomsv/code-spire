@@ -14,6 +14,7 @@ import java.util.Locale;
 /**
  * The listed note of new findings not posted (review quality increment 3, PR #527): one line per finding with its
  * place, severity and the start of its message, bounded in count, path and message length so the note has a size bound.
+ * Only a result stored before the severity ladder has one; today the findings not posted are counted alone.
  */
 final class DroppedFindingsNote {
 
@@ -28,16 +29,6 @@ final class DroppedFindingsNote {
 
     /** The most UTF-16 units of a dropped finding's message read to build its excerpt. */
     static final int INPUT_CHARS = 4_000;
-
-    /** The findings of {@code all} that are not in {@code kept}, in their order: the ones a bound did not post. */
-    static List<Finding> dropped(List<Finding> all, List<Finding> kept) {
-        return all.stream().filter(finding -> !kept.contains(finding)).toList();
-    }
-
-    /** Whether {@code text} and the drawn list of {@code dropped}, lead included, stay within the body budget together. */
-    static boolean fits(String text, List<Finding> dropped) {
-        return text.length() + drawn(dropped).length() <= NewFindingScope.BODY_BUDGET;
-    }
 
     /**
      * The summary, then the list of the findings it did not post. The list travels as {@link ReviewResult#listed()}

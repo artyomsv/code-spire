@@ -10,8 +10,6 @@ import { capFieldsPayload, initialCapFields, validateCapFields, type CapFieldVal
 import { diffLimitPayload, diffLimitText, validateDiffLimit } from './ReviewDiffLimitField';
 import { putReviewMaxAgents, type StoredReviewMaxAgents } from '../reviewMaxAgentsApi';
 import { maxAgentsPayload, maxAgentsText, validateMaxAgents } from './ReviewMaxAgentsField';
-import { putReviewRoundLimit, type StoredReviewRoundLimit } from '../reviewRoundLimitApi';
-import { roundLimitPayload, roundLimitText, validateRoundLimit } from './ReviewRoundLimitField';
 import { putAutomaticRestart, type StoredAutomaticRestart } from '../automaticRestartApi';
 import { restartPayload, restartValues, validateRestart, type AutomaticRestartValues } from './AutomaticRestartFields';
 
@@ -31,10 +29,6 @@ export interface GeneralForm {
   maxAgents: string;
   /** Only on the form as loaded: the stored cap is not a valid one, so a blank Save must still clear it. */
   maxAgentsInvalid?: boolean;
-  /** The round limit, as text: a blank field sends null (the default, 8); 0 is a real value, never. */
-  roundLimit: string;
-  /** Only on the form as loaded: the stored limit is not a valid one, so a blank Save must still clear it. */
-  roundLimitInvalid?: boolean;
   /** Automatic restart: five values, one setting. */
   restart: AutomaticRestartValues;
   /** Only on the form as loaded: the stored row cannot be used, so any Save must replace it. */
@@ -46,7 +40,7 @@ export interface GeneralForm {
  * and rejecting it means the OTHER groups are not saved either on the same click — one Save for the whole page.
  */
 export function validateGeneral(form: GeneralForm, loaded?: GeneralForm): string | null {
-  return validateDiffLimit(form.diffLimit) ?? validateMaxAgents(form.maxAgents) ?? validateRoundLimit(form.roundLimit)
+  return validateDiffLimit(form.diffLimit) ?? validateMaxAgents(form.maxAgents)
     ?? validateRestart(form.restart) ?? validateCapFields(form.caps, loaded?.caps);
 }
 
@@ -58,13 +52,6 @@ export function diffLimitFields(stored: StoredReviewDiffLimit): Pick<GeneralForm
 /** The form fields for a stored agent cap: its text, and whether the stored row is invalid. */
 export function maxAgentsFields(stored: StoredReviewMaxAgents): Pick<GeneralForm, 'maxAgents' | 'maxAgentsInvalid'> {
   return { maxAgents: maxAgentsText(stored), maxAgentsInvalid: stored.invalidStoredValue === true };
-}
-
-/** The form fields for a stored round limit: its text, and whether the stored row is invalid. */
-export function roundLimitFields(
-  stored: StoredReviewRoundLimit,
-): Pick<GeneralForm, 'roundLimit' | 'roundLimitInvalid'> {
-  return { roundLimit: roundLimitText(stored), roundLimitInvalid: stored.invalidStoredValue === true };
 }
 
 /** The form fields for the stored automatic restart, and whether its row cannot be used. */
@@ -80,9 +67,8 @@ export function restartFields(stored: StoredAutomaticRestart): Pick<GeneralForm,
 export async function saveChangedGroups(form: GeneralForm, loaded: GeneralForm): Promise<GeneralForm> {
   const sendsDiffLimit = loaded.diffLimitInvalid === true || form.diffLimit.trim() !== loaded.diffLimit;
   const sendsMaxAgents = loaded.maxAgentsInvalid === true || form.maxAgents.trim() !== loaded.maxAgents;
-  const sendsRoundLimit = loaded.roundLimitInvalid === true || form.roundLimit.trim() !== loaded.roundLimit;
   const sendsRestart = loaded.restartInvalid === true || differs(form.restart, loaded.restart);
-  const [review, conversation, caps, limit, agents, rounds, restart] = await Promise.all([
+  const [review, conversation, caps, limit, agents, restart] = await Promise.all([
     form.review.maxAttempts !== loaded.review.maxAttempts ? setReviewSettings(form.review) : Promise.resolve(loaded.review),
     differs(form.conversation, loaded.conversation)
       ? setConversationSettings(form.conversation)
@@ -96,14 +82,11 @@ export async function saveChangedGroups(form: GeneralForm, loaded: GeneralForm):
     sendsMaxAgents
       ? putReviewMaxAgents(maxAgentsPayload(form.maxAgents)).then(maxAgentsFields)
       : Promise.resolve({ maxAgents: loaded.maxAgents, maxAgentsInvalid: loaded.maxAgentsInvalid }),
-    sendsRoundLimit
-      ? putReviewRoundLimit(roundLimitPayload(form.roundLimit)).then(roundLimitFields)
-      : Promise.resolve({ roundLimit: loaded.roundLimit, roundLimitInvalid: loaded.roundLimitInvalid }),
     sendsRestart
       ? putAutomaticRestart(restartPayload(form.restart)).then(restartFields)
       : Promise.resolve({ restart: loaded.restart, restartInvalid: loaded.restartInvalid }),
   ]);
-  return { review, conversation, caps, ...limit, ...agents, ...rounds, ...restart };
+  return { review, conversation, caps, ...limit, ...agents, ...restart };
 }
 
 function differs(a: unknown, b: unknown): boolean {

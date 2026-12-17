@@ -76,7 +76,32 @@ Evidence: a live reply "Fixed in <commit>" on a test pull request, then the next
 for it and the reconcile closes it as resolved, or keeps it open if the fix is not there. A model that still writes
 `withdrawn` declines the finding as before; the code cannot tell a fix from a decline in the prose.
 
+## The severity ladder (2026-12-17)
+
+Built, not live-proven (docs/superpowers/specs/2026-12-17-severity-ladder-and-follow-up-issue-design.md; V146, V147). The posting rule, the blocking rule, the texts, the migration and the stored
+findings are proven by unit, saga and test-database tests only. Not proven:
+
+- **That the loop is shorter.** `spire-review-eval/scripts/rounds/ladder.mjs` replayed the posted findings on 2026-12-17:
+  stukans/monorepo#2056 (18 rounds) and stukans/monorepo#2034 (15 rounds) would each first approve in round 4. The replay
+  closes an older finding when the bot's own reconciliation line says 0 still open, takes a posted Major to be on a
+  changed line, and cannot know what the author would have pushed with fewer findings posted.
+- **That nothing important is lost.** On stukans/monorepo#2056 rounds 10 to 13 found real bugs in older code. After an
+  approval in round 4 those rounds do not run, so nobody is told.
+- **The data loss sentence in the REVIEW prompt** (permanent loss of user data is a BLOCKER). Its effect on the grades is
+  not measured: the evaluation is paid and waits for the operator. A repository with its own REVIEW prompt does not
+  get the sentence.
+- **That an author's agent stops at an approval** that says "No further push is needed." A review held by CI, a cut diff
+  or an unfinished agent does not say it.
+- **Every forge but GitHub,** and a harness review, in a late round.
+- **Three incomplete reviews in a row.** After an incomplete review (degraded, or files left out) the next round posts a Major on any
+  line. From the Blocker threshold it still posts only Blockers, so a first whole read in round 4 counts its Majors and
+  can approve.
+- **A Blocker in a document stored before the upgrade,** which blocks although it may not be a security finding: the
+  stored finding the count reads has no category.
+
 ## The round limit posts Blockers and Majors (2026-12-16)
+
+The severity ladder above replaced this setting on 2026-12-17; the record stays.
 
 **Live on 2026-12-16** on the local dev stack (orchestrator, review worker and dashboard built from the branch; Codex
 `gpt-6-astra` on a seat; the run worker on kind) for artyomsv/spire-test#133 with `review.round-limit` at 2 and "Block

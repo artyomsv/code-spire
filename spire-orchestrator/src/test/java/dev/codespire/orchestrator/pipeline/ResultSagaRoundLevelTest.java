@@ -4,6 +4,7 @@ import dev.codespire.contract.command.ActionCommand;
 import dev.codespire.contract.event.IntegrationEvent.ReviewGenerated;
 import dev.codespire.contract.review.ReviewVerdict;
 import dev.codespire.orchestrator.repository.BlockApprovalAt;
+import dev.codespire.orchestrator.repository.SeverityLadder;
 import org.junit.jupiter.api.Test;
 
 import java.util.Optional;
@@ -11,7 +12,6 @@ import java.util.OptionalInt;
 
 import static dev.codespire.orchestrator.pipeline.ResultSagaVerdictFixture.generated;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -55,7 +55,7 @@ class ResultSagaRoundLevelTest {
         minorRepository(2);
 
         assertTrue(post(readTheDelta()).findings().summary().startsWith("**Round 3.** Reviewed the changes since "
-                + "`be8c7b4`. From round 3 only findings at Major and above block this pull request; 1 open finding "
+                + "`be8c7b4`. From round 3 only findings at Major and above are posted and block this pull request; 1 open finding "
                 + "below Major does not.\n\n"), fx.emitted.toString());
     }
 
@@ -63,7 +63,7 @@ class ResultSagaRoundLevelTest {
     @Test
     void aDeltaWithAnUnreadableRoundStillSaysWhatItRead() {
         assertTrue(post(readTheDelta()).findings().summary().startsWith(
-                "Reviewed the changes since `be8c7b4`.\n\ns"), fx.emitted.toString());
+                "Reviewed the changes since `be8c7b4`.\n\nNo further push is needed.\n\ns"), fx.emitted.toString());
     }
 
     private void minorRepository(int postedBefore) {
@@ -90,7 +90,7 @@ class ResultSagaRoundLevelTest {
 
         assertEquals(ReviewVerdict.APPROVE, post.verdict());
         assertTrue(post.findings().summary().startsWith("**Round 3.** From round 3 only findings at Major and above "
-                + "block this pull request; 1 open finding below Major does not.\n\n"), post.findings().summary());
+                + "are posted and block this pull request; 1 open finding below Major does not.\n\n"), post.findings().summary());
         assertTrue(fx.timelineLines.contains("ReviewVerdictDecided verdict:APPROVE · assessment:APPROVE · "
                 + "no_open_at_or_above_major · round 3, repository level minor"), fx.timelineLines.toString());
     }
@@ -107,21 +107,22 @@ class ResultSagaRoundLevelTest {
     @Test
     void neverKeepsTheRepositoryLevel() {
         minorRepository(5);
-        fx.threshold = OptionalInt.of(0);
+        fx.ladder = Optional.of(new SeverityLadder(0, 0, true));
 
         assertEquals(ReviewVerdict.REQUEST_CHANGES, post().verdict());
     }
 
-    /** Review Focus 4: a repository at Blocker is untouched in round four, and no round line is written. */
+    /** Review Focus 4: a repository at Blocker still approves in round four, and the line says only what is posted. */
     @Test
-    void aRepositoryAtBlockerIsUntouchedInRoundFour() {
+    void aRepositoryAtBlockerStillApprovesInRoundFour() {
         fx.majorOnly = true;
         fx.posted = OptionalInt.of(3);
 
         ActionCommand.PostComments post = post();
 
         assertEquals(ReviewVerdict.APPROVE, post.verdict());
-        assertFalse(post.findings().summary().contains("**Round"), post.findings().summary());
+        assertTrue(post.findings().summary().startsWith("**Round 4.** From round 3 only findings at Major and above are "
+                + "posted.\n\n"), post.findings().summary());
         assertTrue(fx.timelineLines.contains("ReviewVerdictDecided verdict:APPROVE · assessment:APPROVE · no_open_blockers"),
                 fx.timelineLines.toString());
     }
@@ -145,44 +146,7 @@ class ResultSagaRoundLevelTest {
 
         assertEquals(ReviewVerdict.APPROVE, post.verdict());
         assertTrue(post.findings().summary().startsWith("**Round 3.** From round 3 only findings at Major and above "
-                + "block this pull request.\n\n"), post.findings().summary());
+                + "are posted and block this pull request.\n\n"), post.findings().summary());
     }
 
-    @Test
-    void theRoundLineCountsWhatNoLongerBlocks() {
-        assertEquals("**Round 4.** From round 3 only findings at Major and above block this pull request.\n\n",
-                ReviewPostSettings.roundLine(new dev.codespire.contract.review.ReviewRound(4, 3, dev.codespire.contract.review.ReviewRound.NO_LIMIT), 0));
-        assertTrue(ReviewPostSettings.roundLine(new dev.codespire.contract.review.ReviewRound(4, 3, dev.codespire.contract.review.ReviewRound.NO_LIMIT), 2)
-                .contains("; 2 open findings below Major do not."));
-    }
-
-    /** A round that could not be read is null: the line names the delta without a number. */
-    @Test
-    void aNullRoundWritesNoNumber() {
-        assertEquals("Reviewed the changes since `be8c7b4`.\n\n",
-                ReviewPostSettings.roundLine(null, "be8c7b471609f9320fb0e738aa108721a04e9298", null));
-        assertNull(ReviewPostSettings.roundLine(null, null, null));
-    }
-
-    /** Slice 4: the limit's line, exactly; the delta it read follows it. */
-    @Test
-    void theLimitRoundLine() {
-        dev.codespire.contract.review.ReviewRound eight = new dev.codespire.contract.review.ReviewRound(8, 3, 8);
-
-        assertEquals("**Round 8, round limit.** From this round only a new Blocker, or a new Major on a changed line, is "
-                + "posted.\n\n", ReviewPostSettings.roundLine(eight, null, null));
-        assertEquals("**Round 8, round limit.** From this round only a new Blocker, or a new Major on a changed line, is "
-                + "posted. Reviewed the changes since `be8c7b4`.\n\n",
-                ReviewPostSettings.roundLine(eight, "be8c7b471609f9320fb0e738aa108721a04e9298", null));
-    }
-
-    /** Slice 4: a Never repository at the limit never names "round 0", whatever level sentence it would have. */
-    @Test
-    void theLimitLineOfANeverRepositoryNamesNoRoundZero() {
-        String line = ReviewPostSettings.roundLine(new dev.codespire.contract.review.ReviewRound(8,
-                dev.codespire.contract.review.ReviewRound.NEVER, 8), 2);
-
-        assertTrue(line.startsWith("**Round 8, round limit.**"), line);
-        assertTrue(!line.contains("round 0"), line);
-    }
 }

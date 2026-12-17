@@ -66,6 +66,8 @@ final class HarnessLaunchFixture {
     java.util.OptionalInt postedReviews = java.util.OptionalInt.empty();
     /** The repository's "Only Major and above block from round". */
     int majorBlocksFrom = 3;
+    /** The repository's Blocker threshold; never unless a test sets one. */
+    int blockersFrom = 0;
 
     /** The run wall clock the launch asks for (6c). */
     long wallClock = 600;
@@ -120,8 +122,8 @@ final class HarnessLaunchFixture {
             }
 
             @Override
-            public java.util.OptionalInt majorBlocksFromRound(UUID repositoryId) {
-                return java.util.OptionalInt.of(majorBlocksFrom);
+            public Optional<dev.codespire.orchestrator.repository.SeverityLadder> ladderOf(UUID repositoryId) {
+                return Optional.of(new dev.codespire.orchestrator.repository.SeverityLadder(majorBlocksFrom, blockersFrom, false));
             }
         };
     }

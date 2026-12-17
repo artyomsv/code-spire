@@ -17,9 +17,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class ReviewDeltaTest {
 
     private static final String PRIOR = "1111111111111111111111111111111111111111";
-    private static final ReviewRound ROUND1 = new ReviewRound(1, 3, ReviewRound.NO_LIMIT);
-    private static final ReviewRound ROUND2 = new ReviewRound(2, 3, ReviewRound.NO_LIMIT);
-    private static final ReviewRound ROUND3 = new ReviewRound(3, 3, ReviewRound.NO_LIMIT);
+    private static final ReviewRound ROUND1 = new ReviewRound(1, 3, ReviewRound.NEVER);
+    private static final ReviewRound ROUND2 = new ReviewRound(2, 3, ReviewRound.NEVER);
+    private static final ReviewRound ROUND3 = new ReviewRound(3, 3, ReviewRound.NEVER);
     private static final PriorRun COMPLETE = new PriorRun(PRIOR, null, List.of()).withComplete(true);
 
     private static final List<FilePatch> WHOLE = UnifiedDiffParser.parse("""
@@ -54,13 +54,13 @@ class ReviewDeltaTest {
 
     @Test
     void roundTwoReadsTheDeltaWithoutSeverity() {
-        assertEquals(new ReviewDelta(DELTA, RoundPrompts.text(PRIOR, false), PRIOR),
+        assertEquals(new ReviewDelta(DELTA, RoundPrompts.text(PRIOR, ROUND2), PRIOR),
                 ReviewDelta.of(cut(), ROUND2, COMPLETE, WHOLE));
     }
 
     @Test
     void roundThreeReadsTheDeltaWithSeverity() {
-        assertEquals(new ReviewDelta(DELTA, RoundPrompts.text(PRIOR, true), PRIOR),
+        assertEquals(new ReviewDelta(DELTA, RoundPrompts.text(PRIOR, ROUND3), PRIOR),
                 ReviewDelta.of(cut(), ROUND3, COMPLETE, WHOLE));
     }
 

@@ -15,12 +15,12 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** The re-review scope bound per round (round-aware re-review, spec §3): from the threshold, a Blocker only off the delta. */
+/** The re-review scope bound per round (round-aware re-review, spec §3): from the Major threshold, only a Major on the delta or a Blocker. */
 class NewFindingScopeRoundTest {
 
     private static final String PRIOR = "1111111111111111111111111111111111111111";
-    private static final ReviewRound LATE = new ReviewRound(4, 3, ReviewRound.NO_LIMIT);
-    private static final ReviewRound EARLY = new ReviewRound(2, 3, ReviewRound.NO_LIMIT);
+    private static final ReviewRound LATE = new ReviewRound(4, 3, ReviewRound.NEVER);
+    private static final ReviewRound EARLY = new ReviewRound(2, 3, ReviewRound.NEVER);
     private static final InterHeadDiff CHANGED = new InterHeadDiff.Changed(PRIOR, Map.of("a.java", Set.of(10)));
 
     private static Finding finding(int line, Severity severity) {
@@ -36,14 +36,12 @@ class NewFindingScopeRoundTest {
     }
 
     @Test
-    void aMajorOffTheDeltaIsListedInALateRound() {
+    void aMajorOffTheDeltaIsCountedInALateRound() {
         ReviewResult bounded = NewFindingScope.bound(result(finding(50, Severity.MAJOR)), CHANGED, LATE);
 
         assertTrue(bounded.findings().isEmpty());
-        assertTrue(DroppedFindingsNote.summaryAndList(bounded).contains("`a.java:50` (Major)"));
         assertTrue(bounded.summary().contains("1 new finding was not posted"), bounded.summary());
-        assertTrue(bounded.summary().contains("From round 3 a new finding off the changed lines is posted only when it "
-                + "is a Blocker."), bounded.summary());
+        assertEquals(List.of(finding(50, Severity.MAJOR)), bounded.deferred());
     }
 
     @Test
@@ -61,11 +59,11 @@ class NewFindingScopeRoundTest {
     }
 
     @Test
-    void aMinorOnTheDeltaIsPostedInALateRound() {
+    void aMinorOnTheDeltaIsNotPostedInALateRound() {
         ReviewResult bounded = NewFindingScope.bound(result(finding(10, Severity.MINOR)), CHANGED, LATE);
 
-        assertEquals(List.of(Severity.MINOR), severities(bounded));
-        assertEquals("TEST summary", bounded.summary());
+        assertTrue(bounded.findings().isEmpty());
+        assertEquals(List.of(finding(10, Severity.MINOR)), bounded.deferred());
     }
 
     @Test
@@ -83,11 +81,11 @@ class NewFindingScopeRoundTest {
     }
 
     @Test
-    void anUnreachableHeadDropsNothingInALateRound() {
+    void anUnreachableHeadDropsOnlyTheMinorInALateRound() {
         ReviewResult bounded = NewFindingScope.bound(result(finding(50, Severity.MAJOR), finding(60, Severity.MINOR)),
                 new InterHeadDiff.Unreachable(PRIOR), LATE);
 
-        assertEquals(2, bounded.findings().size());
+        assertEquals(List.of(Severity.MAJOR), severities(bounded));
         assertTrue(bounded.summary().contains("could not be compared"), bounded.summary());
     }
 
@@ -113,7 +111,7 @@ class NewFindingScopeRoundTest {
     @Test
     void aFirstRoundWithAPriorHeadBoundsNothing() {
         ReviewResult bounded = NewFindingScope.bound(result(finding(50, Severity.MINOR)), CHANGED,
-                new ReviewRound(1, 3, ReviewRound.NO_LIMIT));
+                new ReviewRound(1, 3, ReviewRound.NEVER));
 
         assertEquals(List.of(Severity.MINOR), severities(bounded));
         assertEquals("TEST summary", bounded.summary());

@@ -203,4 +203,34 @@ class ReviewResultWireTest {
         assertFalse(legacy.contains("limitHeld"));
         assertEquals(0, mapper.readValue(legacy, ReviewResult.class).limitHeld());
     }
+
+    /** Severity ladder: a result stored before it decodes with nothing deferred, and the findings round-trip. */
+    @Test
+    void theDeferredFindingsRoundTripAndDefaultToNone() throws Exception {
+        List<Finding> deferred = List.of(new Finding("src/TEST-A.java", new LineRange(3, 3), Severity.MAJOR, "TEST", null));
+        ReviewResult current = new ReviewResult(List.of(), "TEST summary", null).withDeferred(deferred);
+
+        assertEquals(deferred, mapper.readValue(mapper.writeValueAsString(current), ReviewResult.class).deferred());
+        assertEquals(List.of(), mapper.readValue("{\"findings\":[],\"summary\":\"TEST summary\"}", ReviewResult.class)
+                .deferred());
+    }
+
+    /** CLAUDE.md, "Adding a component to a wire record": every wither keeps the deferred findings, a new one too. */
+    @Test
+    void everyWitherKeepsTheDeferredFindings() throws Exception {
+        List<Finding> deferred = List.of(new Finding("src/TEST-A.java", new LineRange(3, 3), Severity.MAJOR, "TEST", null));
+        ReviewResult result = new ReviewResult(List.of(), "TEST summary", null).withDeferred(deferred);
+        int checked = 0;
+        for (java.lang.reflect.Method wither : ReviewResult.class.getMethods()) {
+            if (!wither.getName().startsWith("with") || wither.getName().equals("withDeferred")) {
+                continue;
+            }
+            Object[] arguments = java.util.Arrays.stream(wither.getParameterTypes()).map(type ->
+                    type == boolean.class ? (Object) true : type == int.class ? (Object) 1
+                            : type == List.class ? List.of() : "TEST").toArray();
+            assertEquals(deferred, ((ReviewResult) wither.invoke(result, arguments)).deferred(), wither.getName());
+            checked++;
+        }
+        assertTrue(checked >= 12, "the withers were found: " + checked);
+    }
 }

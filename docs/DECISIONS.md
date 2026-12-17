@@ -910,6 +910,19 @@ guard and V145 drops the columns. Why: on stukans/monorepo#2034 rounds 8 to 15 l
 approve", the author's agent fixed each list and pushed again, and the hold sent no label, so no person was asked
 (docs/superpowers/specs/2026-12-16-round-limit-blockers-and-majors-design.md).
 
+**Amended 2026-12-17 (the severity ladder, V146, V147; [design](superpowers/specs/2026-12-17-severity-ladder-and-follow-up-issue-design.md)).** This replaces the round limit. What a new
+finding must be to be posted, and to block, gets stricter by round, per repository. Round 1 posts everything and blocks at
+the repository's level. From "Only Major and above block from round" (default 2, was 3) a new finding is posted only when
+it is a Blocker, or a Major on a changed line, and the level is at least Major. From "Only Blockers block from round"
+(0 = never, 2 to 20, default 4) only a new Blocker is posted; a Major open from an earlier round still blocks, because the
+level never rises above Major. A finding in a document (`DocumentPaths`) is posted in round 1 only and does not block;
+the one exception is a SECURITY Blocker, and the worker lowers any other document Blocker to Major. "Documents can block
+approval" (default off) treats documents as code. The verdict, the land gate and the review page all count with one
+`BlockingRule`; with no readable round it is the rule from before, documents included. Findings not posted are counted in
+the body, never listed, and stored for the review page (Minor and above, at most 50 a round). Why: stukans/monorepo#2056
+took 18 rounds, approved once in round 6, and most of its later findings were on one Markdown runbook. The price: a real
+Major that a late round finds is not posted.
+
 **Amended 2026-12-12 (automatic restart, V139).** How often a skipped head is read again (15 minutes) and for how long
 (24 hours) are now settings, with a switch (Settings → General, "Automatic restart"), shared with the restart of failed
 reviews (ADR-016). Off, or unreadable, neither the sweep nor a check webhook revives a skipped head; a revival already
