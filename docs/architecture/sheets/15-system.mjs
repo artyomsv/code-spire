@@ -54,7 +54,7 @@ export default {
       ['`spire-review-worker`', '03', 'Does each review step that touches the outside world: diff, context, LLM call, comments.'],
       ['`spire-run-worker`', '04', 'Turns a run command into containers on a Docker host, or pods in Kubernetes, and reports the result.'],
       ['Run unit', '05', 'One set of containers for one agent run. Made from the five images below.'],
-      ['Run unit on Kubernetes', '16', 'A review unit as two pods and an anchor in a run namespace. Reviews only.'],
+      ['Run unit on Kubernetes', '16', 'A read-only unit as two pods and an anchor in a run namespace. Reviews, specifications and plans.'],
       ['`spire-publisher`', '06', 'Clones the repository, and is the only container that can push.'],
       ['`spire-model-proxy`', '07', 'Holds the model credential, so the agent does not.'],
       ['`spire-egress-proxy`', '08', 'The way out for the agent and the model proxy. Logs or refuses hosts. The init container and the publisher reach the forge directly.'],
@@ -78,7 +78,7 @@ export default {
     ] },
     { h: 'Two ways to deploy', head: ['', 'Docker Compose', 'Kubernetes (Helm)'], rows: [
       ['Services', 'ui, gateway, orchestrator, review worker, and the run worker behind the `factory` profile', 'ui, gateway, orchestrator, review worker, and the run worker when `runWorker.enabled`'],
-      ['Run worker', 'Yes. It mounts the Docker socket of the host. It runs every kind of run.', 'Off by default. It runs proxied reviews only, as pods in a separate run namespace. Builds need a run worker on a Docker host.'],
+      ['Run worker', 'Yes. It mounts the Docker socket of the host. It runs every kind of run.', 'Off by default. It runs reviews, specifications and plans, as pods in a separate run namespace. Builds need a run worker on a Docker host, with `runWorker.buildLane: "off"` here.'],
       ['Postgres, Kafka', 'Containers in the stack', 'Bundled StatefulSets, or your own'],
       ['Identity provider', 'A Keycloak container', 'Your own by default'],
       ['TLS', 'An optional Caddy overlay', 'The Ingress'],

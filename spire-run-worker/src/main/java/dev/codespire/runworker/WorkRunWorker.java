@@ -221,8 +221,8 @@ public class WorkRunWorker {
         String id=command.runId();
         if(claims.taken(id,RunDispatcher.CANCEL_SLOT) || store.revoked(command))
             return Optional.of(failures.of(command.execution(),"CANCELLED","Cancelled before the held build started"));
-        // A runtime that serves review runs only (M5): refused with its detail before any lease or unit.
-        Optional<String> laneRefusal=runtime.buildLaneRefusal();
+        // A runtime that cannot hold a build (M5): refused with its detail before any lease or unit.
+        Optional<String> laneRefusal=runtime.refusalOf(LaneWork.HELD_BUILD);
         if(laneRefusal.isPresent())
             return Optional.of(failures.of(command.execution(),RunFailureCause.BAD_COMMAND.name(),laneRefusal.orElseThrow()));
         // A plan step never falls back to the base (M4 slice 3, A2): nothing is launched and nothing is bought.

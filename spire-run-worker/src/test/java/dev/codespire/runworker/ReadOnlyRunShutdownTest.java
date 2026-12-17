@@ -17,8 +17,8 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
-/** A worker that stops ends its open review runs and answers for each of them once. */
-class ReviewRunShutdownTest {
+/** A worker that stops ends its open read-only runs and answers for each of them once. */
+class ReadOnlyRunShutdownTest {
 
     private static final String RUN_A = "TEST-run-a";
 
@@ -42,10 +42,10 @@ class ReviewRunShutdownTest {
 
     private final RunDispatcherTest.FakeClaims claims = new RunDispatcherTest.FakeClaims(order);
 
-    private final ReviewRunShutdown shutdown = shutdown();
+    private final ReadOnlyRunShutdown shutdown = shutdown();
 
-    private ReviewRunShutdown shutdown() {
-        ReviewRunShutdown bean = new ReviewRunShutdown();
+    private ReadOnlyRunShutdown shutdown() {
+        ReadOnlyRunShutdown bean = new ReadOnlyRunShutdown();
         bean.registry = registry;
         bean.runtime = runtime;
         bean.results = reporter;
@@ -82,6 +82,7 @@ class ReviewRunShutdownTest {
         assertEquals(RunFailureCause.WORKER_FAILED.name(), failed.cause());
         assertTrue(failed.retryable());
         assertTrue(failed.detail().startsWith("worker_stopped: "), failed.detail());
+        assertTrue(failed.detail().contains("this run"), "a specification is not a review: " + failed.detail());
     }
 
     @Test
