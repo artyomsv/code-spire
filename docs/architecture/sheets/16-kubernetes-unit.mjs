@@ -57,7 +57,7 @@ export default {
       ['U', '`publisher`', '`spire-publisher`, `spire-publish-none --stay-until-term`', 'none. A native sidecar: it prints the artifact once and waits for `TERM`.'],
       ['U', '`agent`', '`spire-agent-codex` or `spire-agent-claude-code`', 'Placeholders only.'],
       ['B', '`seal` (init)', '`spire-publisher`, `spire-seal`', 'none'],
-      ['B', '`publisher`', '`spire-publisher`, `spire-publish --agent-ended`', 'The git write secret. It is in the cluster only while pod B exists.'],
+      ['B', '`publisher`', '`spire-publisher`, `spire-publish --agent-ended`', 'The git write secret. This Secret exists only while pod B does.'],
     ] },
     { h: 'Start order', items: [
       'The anchor ConfigMap `unit-<d>` first. It owns every later object, so one delete removes the unit. `<d>` is a digest of the run id.',
@@ -67,7 +67,7 @@ export default {
     ] },
     { h: 'A run that pushes: pod B', items: [
       'Pod U has no publisher, and its `/handoff` is the claim `unit-<d>-handoff` (`runWorker.runs.disk`), not a folder that ends with the pod.',
-      'When pod U has ended, the run worker makes pod B `unit-<d>-publish`, its policy and its Secret. Until then the write secret is only in the memory of the worker.',
+      'When pod U has ended, the run worker makes pod B `unit-<d>-publish`, its policy and its Secret. Until then the worker keeps it in memory. The clone uses the same token, so the worker deletes the Secret of `fetch` as the agent starts, and stops the run if it cannot.',
       'Pod B reads the work read-only, clones, checks and pushes. The worker waits for its end, reads its log once and deletes the Secret.',
       'If the worker dies while pod B works, the orphan watchdog waits for pod B and reports what it did.',
     ] },

@@ -61,6 +61,8 @@ class PushingUnitIT {
         String runId = ClusterUnits.runId();
         RunHandle handle = runtime.create(ClusterUnits.pushing(runId, "echo TEST-work > /handoff/work; sleep 3"));
         assertNull(publisherSecret(runId), "the write credential is in the cluster while the agent runs");
+        assertNull(KindCluster.client().secrets().inNamespace(namespace)
+                .withName(UnitNames.environmentSecret(runId, "fetch")).get(), "the clone's is the same token");
         assertNotNull(claim(runId));
         assertTrue(runtime.salvage(handle).salvaged());
 

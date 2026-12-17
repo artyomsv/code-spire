@@ -37,7 +37,7 @@ write token that the forge refuses. Docker finds that after the agent too; testi
 
 | | Good | Bad |
 |---|---|---|
-| **A. The publisher pod starts after the agent ends (chosen by the operator, 2026-12-17)** | no write credential in the cluster while the agent runs; one pod at a time uses the disk, so a network disk may follow to another node | a refused path is found only at the end; nothing is on the forge until then |
+| **A. The publisher pod starts after the agent ends (chosen by the operator, 2026-12-17)** | no write credential in the cluster while the agent runs (corrected in review: the clone's Secret holds the same token until the agent has started); one pod at a time uses the disk, so a network disk may follow to another node | a refused path is found only at the end; nothing is on the forge until then |
 | B. The publisher pod runs beside the agent | a refusal stops the agent early; each checkpoint is on the forge at once | both pods must share a node; the credential is present while untrusted code runs |
 
 Not considered further: a push through the proxy pod. It would put the write credential beside the agent's only network peer.

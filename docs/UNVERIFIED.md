@@ -538,6 +538,8 @@ pod, made after the agent's pod has ended, gates it and pushes it. **Built and t
 **What is open.**
 - **No real push from a cluster.** The cluster test runs a stand-in publisher; the real one is tested against a git
   origin outside a cluster.
+- **One token for both directions.** The clone's Secret can push, and it is in the cluster for about a second after the
+  agent has started. The agent has no way to read it; the length of that second is not measured.
 - **Storage classes.** Only kind's `local-path`. An attached disk (Longhorn, a cloud volume) that moves to another node,
   and one that is slow to detach, are not measured. Two default classes, or an `Immediate` class in another zone, are not either.
 - **The publisher pod's size** (1 CPU, 2 GiB) and its 600 s are estimates; a large repository has not been tried.

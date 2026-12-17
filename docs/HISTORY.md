@@ -3923,7 +3923,7 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
 - **The factory on Kubernetes, step 2: a run that pushes (2026-12-17, branch `feat/k8s-publisher-pod`).** `/fix` and a manual
   run now work on a Kubernetes run worker. The operator chose that the publisher starts after the agent has stopped, not
   beside it. So publishing became a step of its own in the runtime port (`RunRuntime.publish`), the agent's work waits on
-  a claim, and the write credential is in the cluster only while the publisher's pod exists. The design review found that a
+  a claim, and the publisher's Secret exists only while its pod does (the clone's, which holds the same token, goes as the agent starts). The design review found that a
   first draft could report a push as "nothing to publish", could push after a cancel, and could lose a push when the worker
   died; each now has a named end. The price against Docker: an agent whose worker dies has pushed nothing. Built and tested in
   CI, not live-proven. Design docs/superpowers/specs/2026-12-17-factory-on-kubernetes-step-2-design.md.

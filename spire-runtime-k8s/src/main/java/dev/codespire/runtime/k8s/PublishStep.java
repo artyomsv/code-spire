@@ -8,6 +8,7 @@ import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.KubernetesClientException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
@@ -30,7 +31,16 @@ final class PublishStep {
 
     static final String POD_GONE = "the publisher pod is gone";
 
+    static final String NEVER_RAN = "the publisher pod ended before its publisher started";
+
+    static final String OVERDUE = "the publisher pod is past its time and has not ended";
+
     private static final Duration POLL = Duration.ofSeconds(1);
+
+    private static final Duration SECOND_CANCEL_READ = Duration.ofSeconds(5);
+
+    /** On top of the window, for the kubelet to end a pod at its deadline. */
+    private static final Duration OVERDUE_MARGIN = Duration.ofMinutes(2);
 
     /** What {@code spire-publish} itself exits with; any other code is the cluster's or the JVM's doing. */
     private static final int LAST_OWN_EXIT = 2;
@@ -76,8 +86,9 @@ final class PublishStep {
                 return PublishEnd.notStarted(blocked.orElseThrow());
             }
             create(unit);
-            // A cancel between the first read and the create found no publisher pod to delete. The seal still runs.
-            if (isCancelled(runId, deadline)) {
+            // A cancel between the first read and the create found no publisher pod to delete. The seal still runs, so
+            // this read may not wait long: after it the publisher may be at work.
+            if (isCancelled(runId, System.nanoTime() + SECOND_CANCEL_READ.toNanos())) {
                 return withdrawn(runId, CANCELLED);
             }
         } catch (KubernetesClientException refused) {
@@ -95,7 +106,20 @@ final class PublishStep {
         if (pod == null) {
             return PublishEnd.beside();
         }
-        return UnitOutcome.hasEnded(pod) ? outcome(pod, runId, now, lines) : PublishEnd.running();
+        boolean started = UnitStart.hasStarted(pod, PublisherPod.PUBLISHER);
+        if (UnitOutcome.hasEnded(pod)) {
+            return started ? outcome(pod, runId, now, lines) : PublishEnd.notStarted(NEVER_RAN);
+        }
+        if (!isOverdue(pod)) {
+            return PublishEnd.running();
+        }
+        return started ? PublishEnd.unread(OVERDUE) : PublishEnd.notStarted(OVERDUE);
+    }
+
+    /** A pod that was never placed has no start time, and one on a lost node never ends: its deadline ends neither. */
+    private boolean isOverdue(Pod pod) {
+        Instant created = Instant.parse(pod.getMetadata().getCreationTimestamp());
+        return created.plus(config.publishWindow()).plus(OVERDUE_MARGIN).isBefore(Instant.now());
     }
 
     private Optional<String> blocked(String runId, long deadline) {
@@ -135,11 +159,15 @@ final class PublishStep {
         }
     }
 
-    /** "Not started" is said only when the pod's delete was accepted; a pod that stays may still push. */
+    /**
+     * "Not started" is said only when the publisher had not started and the pod's delete was accepted: one that started
+     * may have pushed, and a pod that stays may still push.
+     */
     private PublishEnd withdrawn(String runId, String reason) {
+        boolean mayHaveRun = mayHaveRun(runId);
         try {
             teardown.withdrawPublisher(runId);
-            return PublishEnd.notStarted(reason);
+            return mayHaveRun ? PublishEnd.unread(reason) : PublishEnd.notStarted(reason);
         } catch (KubernetesClientException kept) {
             return PublishEnd.unread(reason + "; the publisher pod could not be removed: " + ApiServerFault.describe(kept));
         }

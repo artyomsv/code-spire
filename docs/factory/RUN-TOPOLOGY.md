@@ -691,13 +691,15 @@ Pod B  "publisher"  unit-<d>-publish    role=publisher; made only after pod U ha
 ```
 
 Pod U then has no publisher and its `/handoff` is the claim. `PublishStep` holds the publisher's environment in the
-worker's memory. When the agent's pod has ended and the run was not cancelled, it makes the policy
+worker's memory. The clone's Secret holds the same token, so the worker deletes it as the agent starts and fails the unit
+if it cannot. When the agent's pod has ended and the run was not cancelled, it makes the policy
 `unit-<d>-publish-policy` (DNS, and 443 and 80 to public addresses and the extra CIDRs, no ingress), the Secret and
 pod B, waits for its end, reads its log once and deletes the Secret. Pod B may use another node. Its whole life is bound
 by the start timeout, the seal deadline and `SPIRE_RUN_K8S_PUBLISH_TIMEOUT` (600 s), and `RunAckBudget` counts that. A
 publisher that never ran fails the run with its reason; one whose end is not known (killed, gone, over time) fails it
 `SALVAGE_FAILED`, which is not retried, because the work may be on the forge. If the worker dies while pod B works, the
-watchdog leaves the unit until B ends and then reports what B printed. If it dies while the agent works, nothing was
+watchdog leaves the unit until B ends, or until B is 2 minutes past its whole time (a pod that was never placed, a lost
+node), and then reports what B printed or that nothing was pushed. If it dies while the agent works, nothing was
 pushed and the run is `SANDBOX_LOST`: the Docker arm, whose publisher runs beside the agent, would have pushed the part
 that was committed.
 

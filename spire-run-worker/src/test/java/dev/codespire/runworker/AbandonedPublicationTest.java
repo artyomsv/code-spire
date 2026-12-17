@@ -51,6 +51,16 @@ class AbandonedPublicationTest {
     }
 
     @Test
+    void aPublisherThatNeverRanPushedNothingAndMayBeRetried() {
+        RunResult.RunFailed failed = assertInstanceOf(RunResult.RunFailed.class,
+                publication(PublishEnd.notStarted("TEST-no room")).resultOf(RUN, "TEST-lost"));
+
+        assertEquals("SANDBOX_LOST", failed.cause());
+        assertTrue(failed.detail().contains("nothing was pushed") && failed.detail().contains("TEST-no room"),
+                failed.detail());
+    }
+
+    @Test
     void aFailureThePublisherNamedKeepsItsCause() {
         String rejected = "{\"event\":\"failed\",\"cause\":\"PUSH_REJECTED\",\"detail\":\"TEST-ruleset\"}";
 

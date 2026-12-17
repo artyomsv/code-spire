@@ -266,7 +266,7 @@ could not run. Merging a pull request is the orchestrator's call to the forge an
 **A run that pushes needs a disk.** It keeps the agent's work on a claim of its own (`runWorker.runs.disk`, 2 GiB, the
 cluster's default storage class) until a publisher pod has pushed it, and the claim goes with the run. A cluster with no default
 class, or with two, needs `runWorker.runs.disk.storageClass`. Prefer a class that binds `WaitForFirstConsumer`. A claim
-that cannot bind ends the run after the start timeout with the scheduler's reason. A claim is deleted only once its pod is gone,
+that cannot bind ends the run after about 11 minutes (the start, seal and init timeouts together) with the scheduler's reason. A claim is deleted only once its pod is gone,
 and a class with the reclaim policy `Retain` keeps the volume and the code on it: use one with `Delete`.
 
 **With only a Kubernetes run worker,** a ticket on a `generated` build setup gets a specification and a plan, and both are

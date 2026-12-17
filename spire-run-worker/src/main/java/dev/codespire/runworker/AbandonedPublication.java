@@ -44,6 +44,10 @@ record AbandonedPublication(PublishEnd end, PublisherOutcome outcome) {
         if (end.state() == PublishEnd.State.BESIDE) {
             return failed(runId, RunFailureCause.SANDBOX_LOST, lostDetail);
         }
+        if (end.state() == PublishEnd.State.NOT_STARTED) {
+            return failed(runId, RunFailureCause.SANDBOX_LOST, "the worker was lost before the agent's work was published, and"
+                    + " nothing was pushed: " + end.reason());
+        }
         if (!outcome.publicationReported()) {
             return failed(runId, RunFailureCause.SALVAGE_FAILED, "the worker was lost while the agent's work was published, and"
                     + " it is not known whether it was pushed: " + end.reason());

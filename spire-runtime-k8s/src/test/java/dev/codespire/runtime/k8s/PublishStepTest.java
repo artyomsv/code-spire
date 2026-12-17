@@ -172,21 +172,20 @@ class PublishStepTest {
         assertEquals(PublishEnd.notStarted(PublishStep.NOT_HELD_HERE), step.publish(RUN, lines::add));
     }
 
+    /** The read that asks for a late cancel may take a while; a publisher at work by then may have pushed. */
     @Test
-    void anAbandonedPublisherIsRunningThenReadAndAUnitWithoutOneHasNone() {
-        assertEquals(PublishEnd.beside(), step.abandoned(RUN, lines::add));
-
+    void aCancelThatFindsThePublisherAtWorkDoesNotClaimThatNothingWasPushed() {
         KubernetesRuntimeConfig config = MockUnits.shortConfig();
+        DiskHandoff disk = new DiskHandoff(client, NAMESPACE, config.publish());
         UnitContext unit = new UnitContext(TestUnits.pushing(RUN), config, MockUnits.owner(RUN));
-        client.pods().inNamespace(NAMESPACE)
-                .resource(PublisherPod.of(unit, new DiskHandoff(client, NAMESPACE, config.publish()))).create();
+        client.pods().inNamespace(NAMESPACE).resource(PublisherPod.of(unit, disk)).create();
         units.setStatus(UnitNames.publisherPod(RUN), new MockUnits.Status("Running", null,
                 List.of(MockUnits.ended(PodSupport.SEAL, 0)), List.of(MockUnits.started(PublisherPod.PUBLISHER))));
-        assertEquals(PublishEnd.running(), step.abandoned(RUN, lines::add));
 
-        publisherPrints("TEST-pushed\n");
-        markPublisherEnded(0, null);
-        assertEquals(PublishEnd.ended(), step.abandoned(RUN, lines::add));
-        assertEquals(List.of("TEST-pushed"), lines);
+        // The pod is there already, so the create is refused although a pod of this run exists: a lost response.
+        PublishEnd end = step.publish(RUN, lines::add);
+
+        assertEquals(State.UNREAD, end.state(), end.reason());
+        assertNull(secret());
     }
 }

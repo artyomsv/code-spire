@@ -357,7 +357,8 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   `/fix` and manual runs (`LaneWork.PUSHING_RUN`) run on Kubernetes; held builds and land fixes stay `kubernetes_cannot_build`.
   The agent writes `/handoff` to a claim (`HandoffStore`, `DiskHandoff`), and `RunRuntime.publish` makes a publisher pod
   (`PublishStep`, `PublisherPod`, `spire-publish --agent-ended`) after the agent's pod has ended. Never make the publisher's Secret
-  earlier: the write credential must not be in the cluster while the agent runs. `PublishEnd`: `NOT_STARTED` may be retried, `UNREAD` may have pushed.
+  earlier: the write credential must not be in the cluster while the agent runs (the clone's Secret holds the same token, so
+  `UnitTeardown.dropFetchSecret` fails the unit when it stays). `PublishEnd`: `NOT_STARTED` may be retried, `UNREAD` may have pushed.
 
 - **Shallow review clones and spread units** (branch `feat/review-clone-depth-and-spread`, 2026-12-15; built, not
   live-proven). A review run's init fetches only the head and the target branch, 100 commits deep

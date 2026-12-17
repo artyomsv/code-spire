@@ -1,6 +1,8 @@
 package dev.codespire.runtime.k8s;
 
+import dev.codespire.runtime.RunUnitSpec;
 import dev.codespire.runtime.RuntimeCallFailedException;
+import dev.codespire.runtime.UnitNotStartedException;
 import io.fabric8.kubernetes.api.model.ConfigMap;
 import io.fabric8.kubernetes.api.model.ConfigMapBuilder;
 import io.fabric8.kubernetes.api.model.DeletionPropagation;
@@ -22,6 +24,8 @@ import java.util.function.Consumer;
  * name only: the arm may not list them.
  */
 final class UnitTeardown {
+
+    private static final Duration DROP_FETCH_SECRET = Duration.ofSeconds(10);
 
     static final String CANCELLED_ANNOTATION = "dev.codespire/cancelled";
 
@@ -105,6 +109,26 @@ final class UnitTeardown {
     void deleteSecrets(String runId) {
         for (String secret : UnitNames.secretNames(runId)) {
             deleteSecret(secret);
+        }
+    }
+
+    /**
+     * The fetch has ended, so its forge credential is no longer needed. For a unit that cannot push it is a reader's, and
+     * a refused delete leaves it until destroy. For a unit that pushes it is the same token as the write credential
+     * (one machine account), so the delete is tried again for a while, and the unit does not run if it stays.
+     */
+    void dropFetchSecret(RunUnitSpec spec) {
+        boolean pushes = UnitRefusals.pushes(spec);
+        long deadline = System.nanoTime() + (pushes ? DROP_FETCH_SECRET.toNanos() : 0);
+        try {
+            TransientReads.within(() -> {
+                deleteSecret(UnitNames.environmentSecret(spec.runId(), "fetch"));
+                return null;
+            }, deadline, "could not delete the clone's credential of run " + spec.runId());
+        } catch (RuntimeCallFailedException kept) {
+            if (pushes) {
+                throw UnitNotStartedException.runtime(kept.getMessage());
+            }
         }
     }
 

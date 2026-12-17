@@ -115,13 +115,13 @@ public final class KubernetesRunRuntime implements RunRuntime {
         try {
             createObjects(spec, anchor);
             startUnit(spec, anchor);
+            teardown.dropFetchSecret(spec);
         } catch (RuntimeException thrown) {
             RuntimeException failed = thrown instanceof KubernetesClientException refused
                     ? apiFailure("could not create the unit of run " + runId, refused) : thrown;
             removeAfterFailedCreate(runId, failed);
             throw failed;
         }
-        dropFetchSecret(runId);
         if (UnitRefusals.pushes(spec)) {
             publishing.hold(new UnitContext(spec, config, anchor));
         }
@@ -180,18 +180,6 @@ public final class KubernetesRunRuntime implements RunRuntime {
         // A cancel that marked the anchor while the agent started finds no unit pod to stop if this returned.
         if (teardown.isCancelled(runId)) {
             throw UnitNotStartedException.runtime(CANCELLED_BEFORE_START);
-        }
-    }
-
-    /**
-     * The agent starts only after the fetch has ended, so the forge credential is no longer needed. Best effort: the
-     * agent runs already, and destroy deletes the Secret anyway.
-     */
-    private void dropFetchSecret(String runId) {
-        try {
-            teardown.deleteSecret(UnitNames.environmentSecret(runId, "fetch"));
-        } catch (KubernetesClientException kept) {
-            // Kept until destroy; failing create here would leave a running agent with no handle.
         }
     }
 

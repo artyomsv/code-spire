@@ -84,6 +84,8 @@ class LatePublishTest {
 
         assertEquals("refs/heads/spire/TEST", finished.pushedRef());
         assertEquals(List.of("salvage", "agentEnded", "publish", "destroy"), arm.lifecycle);
+        assertEquals(List.of("salvage", "agentEnded"), arm.egressReadAfter,
+                "a publication may take minutes, and the proxies' logs may go meanwhile");
     }
 
     /** The agent is gone, so there is nothing to stop; a cancel here would delete the records of the run. */

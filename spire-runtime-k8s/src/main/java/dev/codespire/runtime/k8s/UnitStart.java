@@ -1,5 +1,6 @@
 package dev.codespire.runtime.k8s;
 
+import dev.codespire.runtime.RuntimeCallFailedException;
 import dev.codespire.runtime.UnitNotStartedException;
 import io.fabric8.kubernetes.api.model.ContainerState;
 import io.fabric8.kubernetes.api.model.ContainerStatus;
@@ -103,7 +104,7 @@ final class UnitStart {
         ImagePullWait images = new ImagePullWait(config.unitStartTimeout());
         long deadline = System.nanoTime() + limit.toNanos();
         while (true) {
-            Pod pod = present(name);
+            Pod pod = presentWithin(name, deadline);
             if (hasStarted(pod, PublisherPod.PUBLISHER)) {
                 return;
             }
@@ -129,6 +130,21 @@ final class UnitStart {
         } catch (KubernetesClientException unreadable) {
             throw UnitNotStartedException.runtime("could not read the pod " + name + " while it started: "
                     + ApiServerFault.describe(unreadable));
+        }
+        if (pod == null) {
+            throw UnitNotStartedException.runtime("the pod " + name + " is gone before it started");
+        }
+        return pod;
+    }
+
+    /** {@link #present} that rides out an API server's short fault: the agent's work is paid for by now. */
+    private Pod presentWithin(String name, long deadline) {
+        Pod pod;
+        try {
+            pod = TransientReads.within(() -> client.pods().inNamespace(config.namespace()).withName(name).get(), deadline,
+                    "could not read the pod " + name + " while it started");
+        } catch (RuntimeCallFailedException unreadable) {
+            throw UnitNotStartedException.runtime(unreadable.getMessage());
         }
         if (pod == null) {
             throw UnitNotStartedException.runtime("the pod " + name + " is gone before it started");

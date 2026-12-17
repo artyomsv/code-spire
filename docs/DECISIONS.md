@@ -169,8 +169,8 @@ cluster ([record](factory/M5-K8S-DRAFTS-ACCEPTANCE.md)).
 **Amended 2026-12-17 (the factory on Kubernetes, step 2, branch `feat/k8s-publisher-pod`).** Built, not live-proven.
 - **A run that pushes gets a third pod, after the agent's.** A policy selects whole pods, so a publisher beside the agent
   would need a pod of its own from the start and a disk that two nodes can mount. The operator chose the later start: the
-  disk can be ReadWriteOnce, which every storage class has, and the write credential is never in the cluster while
-  untrusted code runs.
+  disk can be ReadWriteOnce, which every storage class has, and the write credential's Secret is
+  made only after untrusted code has ended. The clone's Secret holds the same token and goes as the agent starts.
 - **Publishing is a step of the port** (`RunRuntime.publish`, `PublishEnd`), not part of salvage. An arm whose publisher
   runs beside the agent answers `BESIDE`. "Not started" and "not known" are different ends: only the first may be retried.
 - **The handoff is behind one seam** (`HandoffStore`), a claim per run by default. An object store is step 8.
