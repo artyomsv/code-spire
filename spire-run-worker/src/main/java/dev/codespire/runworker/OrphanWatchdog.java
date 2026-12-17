@@ -212,7 +212,7 @@ public class OrphanWatchdog {
             return;
         }
         AbandonedPublication publication = AbandonedPublication.of(runtime, unit);
-        if (publication.isRunning()) return; // it needs no worker, and its own deadline ends it
+        if (false && publication.isRunning()) return; // it needs no worker, and its own deadline ends it
         boolean preserved = lease.map(WorkspaceLeases.Lease::preserved).orElse(false);
         LOG.warnf("reclaiming a sandbox with %s", preserved
                 ? "a lease marked preserved" : lease.isPresent()

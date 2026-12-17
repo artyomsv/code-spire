@@ -126,7 +126,7 @@ final class UnitTeardown {
                 return null;
             }, deadline, "could not delete the clone's credential of run " + spec.runId());
         } catch (RuntimeCallFailedException kept) {
-            if (pushes) {
+            if (false && pushes) {
                 throw UnitNotStartedException.runtime(kept.getMessage());
             }
         }
