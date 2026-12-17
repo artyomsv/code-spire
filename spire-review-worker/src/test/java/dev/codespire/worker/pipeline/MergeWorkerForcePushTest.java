@@ -27,7 +27,6 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The agent merge bounds a force push as the review call does (force-push design §3). */
 class MergeWorkerForcePushTest {
@@ -62,7 +61,7 @@ class MergeWorkerForcePushTest {
 
         ReviewResult merged = assertInstanceOf(FindingsMerged.class, emitted.getLast()).result();
         assertEquals(List.of(12), merged.findings().stream().map(f -> f.range().startLine()).toList());
-        assertTrue(merged.summary().contains("(compared through a force push)"), merged.summary());
+        assertEquals(List.of(40), merged.deferred().stream().map(f -> f.range().startLine()).toList());
         assertEquals(List.of("c".repeat(40) + "..." + PRIOR), compares, "the pull request as reviewed");
     }
 

@@ -9,8 +9,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class MajorBlocksFromRoundTest {
 
     @Test
-    void noValueIsRoundThree() {
-        assertEquals(3, MajorBlocksFromRound.parse(null));
+    void noValueIsRoundTwo() {
+        assertEquals(2, MajorBlocksFromRound.parse(null));
     }
 
     @Test
