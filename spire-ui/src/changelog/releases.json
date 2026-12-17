@@ -1,6 +1,32 @@
 {
   "releases": [
     {
+      "version": "0.2.20",
+      "date": "2026-12-17",
+      "entries": [
+        {
+          "type": "changed",
+          "headline": "A review gets stricter about what it posts each round, so a pull request ends in fewer rounds",
+          "refs": []
+        },
+        {
+          "type": "removed",
+          "headline": "The last of the round limit's hold is removed",
+          "refs": []
+        },
+        {
+          "type": "fixed",
+          "headline": "A review's agent counts no longer appear under the \"Rule files\" heading",
+          "refs": []
+        },
+        {
+          "type": "fixed",
+          "headline": "The What's new dialog opens in the center of the window",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "0.2.19",
       "date": "2026-12-16",
       "entries": [
