@@ -508,6 +508,27 @@ unknown harness and Cilium are proven in CI.
 
 ---
 
+## The factory on Kubernetes, step 1: specification and plan runs (ADR-052 amended 2026-12-17)
+
+**The claim.** A Kubernetes run worker writes a ticket's specification and its plan, refuses every build by name, and with
+`SPIRE_RUN_BUILD_LANE=off` leaves the build lane to a Docker worker. Tested with fakes, and one specification run on kind
+with a stand-in clone and a stand-in agent. **Nothing of it has run live.**
+
+**What is open.**
+- **Mode `ALL` has no live run.** Step 1 exercises it for short read-only runs only; a long build behind the model proxy is
+  step 4's question.
+- **A large repository.** The whole history is cloned within `SPIRE_RUN_K8S_INIT_TIMEOUT` (300 s; Docker allows 15 minutes)
+  into a 2 GiB volume. The limit of either has not been met.
+- **Two Docker run workers** still end each other's running verifies: `WorkVerifyStore.running` names no owner.
+- **Two arms answer image questions from one group.** The Kubernetes worker reads a registry, so an image that only the
+  Docker host has can be reported `IMAGE_UNAVAILABLE`.
+- **The quota** is arithmetic from the manifests, not a measured load.
+
+**What would settle it.** One ticket on the local kind cluster with the chart's worker: a specification, a plan, then a
+build refused `kubernetes_cannot_build`; three builds with a Docker worker beside it; a worker stopped during a draft.
+
+---
+
 ## Seat sign-in on Kubernetes, slice 5 (M5, ADR-052 amended 2026-12-01, PR #467, PR #468)
 
 **The claim.** An operator signs a Codex seat in from the dashboard on a Kubernetes run worker: one pod runs the vendor's

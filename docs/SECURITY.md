@@ -469,8 +469,9 @@ heads are proven against fakes only (docs/UNVERIFIED.md, the step 8 entry).
 
 ### The Kubernetes arm (M5 slice 1, ADR-052)
 
-The run worker may place review units on Kubernetes instead of Docker (`SPIRE_RUN_RUNTIME=kubernetes`). It runs
-proxied review units only; any other unit is refused `kubernetes_reviews_only`. Topology: docs/factory/RUN-TOPOLOGY.md
+The run worker may place read-only units on Kubernetes instead of Docker (`SPIRE_RUN_RUNTIME=kubernetes`): reviews,
+specifications and plans. Each is proxied, so no agent holds a model credential, and none holds a write credential in its
+publisher. A unit whose publisher could push is refused `kubernetes_cannot_build`. Topology: docs/factory/RUN-TOPOLOGY.md
 §6B.3.
 
 **What it removes.** The Docker socket. The run worker holds a namespaced Role in the run namespace and nothing

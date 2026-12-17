@@ -679,8 +679,10 @@ so `cancel` and `destroy` delete them by name, and the anchor owns them as a sec
 while the agent still runs. `spire-publish-none --stay-until-term` prints the artifact once when `DONE` appears,
 then blocks until `TERM`. A `TERM` before `DONE` exits 75. The Docker mode is unchanged.
 
-**What this arm refuses.** It runs proxied review units only. Any other unit is refused `BAD_COMMAND` before an
-object exists: `kubernetes_reviews_only`, `kubernetes_requires_credential_proxy`, `kubernetes_has_no_host_mounts`, `kubernetes_requires_fetch_host`,
+**What this arm refuses.** It runs proxied read-only units: reviews, and since 2026-12-17 specification and plan runs
+(built, not live-proven), which carry no inputs and need `SPIRE_RUN_CREDENTIAL_PROXY_MODE=ALL`. Any other unit is
+refused `BAD_COMMAND` before an object exists: `kubernetes_cannot_build` (a publisher other than `spire-publish-none`,
+or a mount of another run's volume), `kubernetes_requires_credential_proxy`, `kubernetes_has_no_host_mounts`, `kubernetes_requires_fetch_host`,
 `inputs_too_large_for_kubernetes` (768 KiB), `environment_too_large_for_kubernetes` and `image_not_pinned` (no tag,
 `latest` or an empty tag, unless a digest pins it). The run namespace is never
 the worker's own. There is no per-unit pid limit; the Docker arm's 512 has no equal here.
@@ -691,7 +693,7 @@ delete was refused. A pod with the `DisruptionTarget` condition, or a pod reason
 `SANDBOX_LOST`, unless the agent had handed off (in a disrupted pod: the publisher exited 0 too) or the pod was evicted for
 filling its own volume (then the agent's exit stays the outcome, and the
 detail names the volume). The watchdog reads an abandoned unit once and stops an agent that still
-runs (`salvageAbandoned`). A run worker that stops cancels its open review units and reports each one `WORKER_FAILED`
+runs (`salvageAbandoned`). A run worker that stops cancels its open read-only units (specification and plan runs too, on both arms) and reports each one `WORKER_FAILED`
 (`worker_stopped`), sending every report before it waits for any; the next worker's watchdog removes what is left and
 reports nothing. A review or draft unit that is lost after its answer reached the run worker (live, or by one more read of
 the publisher's log) delivers that answer, as a run whose agent exited 0, unless the agent ended with its own non-zero
