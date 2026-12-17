@@ -6,10 +6,8 @@ import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.event.RunWorkArtifact;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.runtime.Finalization;
-import dev.codespire.runtime.LaneWork;
 import dev.codespire.runtime.LogChannel;
 import dev.codespire.runtime.RunHandle;
-import dev.codespire.runtime.RunRuntime;
 import dev.codespire.runtime.RunUnitSpec;
 import dev.codespire.runtime.RuntimeCapabilities;
 import dev.codespire.runtime.RuntimeType;
@@ -267,23 +265,8 @@ class RunDispatcherTest {
      * runtime for exactly one reason — stopping a unit cancelled while it was being created — so
      * every other method throws rather than offering a no-op that would look like coverage.
      */
-    static final class FakeRuntime implements RunRuntime {
+    static final class FakeRuntime extends ArmAnswers {
         final List<RunHandle> cancelled = new ArrayList<>();
-
-        /** What the arm refuses, with its detail; nothing, as on Docker, unless a test says otherwise. */
-        final java.util.Map<LaneWork, String> refusals = new java.util.EnumMap<>(LaneWork.class);
-
-        Duration publishWindow = Duration.ZERO;
-
-        @Override
-        public Duration publishWindow() {
-            return publishWindow;
-        }
-
-        @Override
-        public java.util.Optional<String> refusalOf(LaneWork work) {
-            return java.util.Optional.ofNullable(refusals.get(work));
-        }
 
         @Override
         public void cancel(RunHandle handle) {

@@ -1,5 +1,6 @@
 package dev.codespire.runworker;
 
+import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunFailureCause;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.runtime.LogChannel;
@@ -28,11 +29,17 @@ final class LatePublish {
     private final boolean late;
     private PublishEnd end = PublishEnd.beside();
 
-    LatePublish(RunRuntime runtime, RunHandle handle, RunLauncher.Launch launch, PublisherOutcome outcome) {
+    /** @param wrapper the read-only or held command around the run, or null for an ordinary pushing run */
+    LatePublish(RunRuntime runtime, RunHandle handle, RunCommand wrapper) {
         this.runtime = runtime;
         this.handle = handle;
-        this.outcome = outcome;
-        this.late = launch.wrapper() == null && publishesLate(runtime);
+        this.outcome = PublisherOutcome.forUnit(wrapper);
+        this.late = wrapper == null && publishesLate(runtime);
+    }
+
+    /** What the unit's publisher has said so far, beside the agent or after it. */
+    PublisherOutcome outcome() {
+        return outcome;
     }
 
     static boolean publishesLate(RunRuntime runtime) {

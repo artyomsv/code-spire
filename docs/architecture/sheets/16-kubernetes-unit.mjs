@@ -6,11 +6,12 @@ export default {
   slug: 'kubernetes-unit',
   title: 'The run unit on Kubernetes',
   kicker: 'The same review unit as sheet 05, as two pods and an anchor in a separate run namespace.',
-  summary: 'On Kubernetes (`SPIRE_RUN_RUNTIME=kubernetes`, module `spire-runtime-k8s`) the run worker runs proxied units: reviews, specifications, plans, and runs that push at once (`/fix`). A network policy selects pods, not containers, so the unit is two pods: pod P holds the model credential, pod U holds the code. In pod U only the fetch init container holds a credential, the reviewer token for the clone, and it exits before the agent starts. Each pod first proves that its network is closed. The publisher of a run that pushes is not in pod U: it gets pod B, after pod U has ended, with the work on a disk between them. Work-item builds and land fixes are refused (`kubernetes_cannot_build`), and so is an unproxied run (`kubernetes_requires_credential_proxy`).',
+  summary: 'On Kubernetes (`SPIRE_RUN_RUNTIME=kubernetes`, module `spire-runtime-k8s`) the run worker runs proxied units: reviews, specifications, plans, and runs that push at once (`/fix`). A network policy selects pods, not containers, so the unit is two pods: pod P holds the model credential, pod U holds the code. In pod U only the fetch init container holds a credential, and it exits before the agent starts: the reviewer token for a read-only run, or, for a run that pushes, the machine token that can also push. The worker deletes that Secret when the agent starts. Each pod first proves that its network is closed. The publisher of a run that pushes is not in pod U: it gets pod B, after pod U has ended, with the work on a disk between them. Work-item builds and land fixes are refused (`kubernetes_cannot_build`), and so is an unproxied run (`kubernetes_requires_credential_proxy`).',
   size: [1440, 980],
   groups: [
     g('podu', 240, 96, 460, 600, 'Pod U "unit": the code, a clone token in init', { subject: true }),
     g('podp', 780, 96, 440, 380, 'Pod P "proxy": the model credential', { subject: true }),
+    g('podb', 780, 520, 440, 170, 'Pod B "publisher": only for a run that pushes, after pod U', { subject: true }),
   ],
   nodes: [
     n('rw', 'service', 36, 140, 170, 430, 'spire-run-worker', ['makes the objects,', 'reads the pod logs,', 'deletes the anchor']),
@@ -18,22 +19,25 @@ export default {
 
     n('sealu', 'part', 260, 140, 420, 50, 'seal (init 1)', ['proves that U reaches only pod P']),
     n('agent', 'part', 480, 220, 200, 90, 'agent', ['placeholders only,', 'calls spire-model:8080']),
-    n('fetch', 'part', 260, 360, 200, 90, 'fetch (init 2)', ['reviewer token, clones', 'through the fetch proxy'], { key: true }),
+    n('fetch', 'part', 260, 360, 200, 90, 'fetch (init 2)', ['clone token, clones', 'through the fetch proxy'], { key: true }),
     n('fclosed', 'part', 260, 480, 200, 90, 'fetch-closed (init 3)', ['closes the fetch proxy,', 'proves :8889 is dead']),
-    n('pub', 'part', 480, 480, 200, 90, 'publisher', ['native sidecar,', 'spire-publish-none']),
-    n('vols', 'part', 260, 600, 420, 70, 'Volumes', ['/inputs: a Secret, agent only, read-only;', 'workspace and handoff: emptyDir on node disk']),
+    n('pub', 'part', 480, 480, 200, 90, 'publisher', ['read-only runs: a', 'sidecar, publish-none']),
+    n('vols', 'part', 260, 600, 420, 70, 'Volumes', ['/inputs: a Secret, agent only, read-only;', 'workspace, handoff: node disk (push: a claim)']),
 
     n('sealp', 'part', 800, 140, 400, 50, 'seal (init)', ['proves the policy of pod P is in force']),
     n('mp', 'part', 800, 220, 190, 90, 'model-proxy :8080', ['holds the model key', 'or the seat token'], { key: true }),
     n('ep', 'part', 1010, 220, 190, 90, 'egress-proxy :8888', ['declared hosts,', 'loopback only']),
     n('fp', 'part', 800, 360, 190, 90, 'fetch-proxy :8889', ['forge host only,', 'exits on :8890']),
 
+    n('sealb', 'part', 800, 570, 190, 90, 'seal (init)', ['proves the policy', 'of pod B is in force']),
+    n('pubb', 'part', 1010, 570, 190, 90, 'publisher', ['git write token,', 'gates and pushes'], { key: true }),
+
     n('vendor', 'ext', 1290, 220, 120, 90, 'Model vendor', ['OpenAI or', 'Anthropic']),
     n('forge', 'ext', 1290, 360, 120, 90, 'Forge', ['git over', 'HTTPS']),
 
     obj(0, 'anchor', 'Anchor ConfigMap', 'unit-<d>: owns every object'),
     obj(1, 'secrets', 'Secrets', 'one for each container'),
-    obj(2, 'pol', 'Two NetworkPolicies', 'unit pairs with its proxy'),
+    obj(2, 'pol', 'NetworkPolicies', 'one for each pod'),
     obj(3, 'deny', 'default-deny', 'from the chart, once'),
   ],
   edges: [
@@ -44,6 +48,7 @@ export default {
     e('ep', 'vendor', 'sync', '443'),
     e('fetch', 'fp', 'sync', 'spire-fetch:8889'),
     e('fp', 'forge', 'sync', '443'),
+    e('pubb', 'forge', 'sync', 'push'),
   ],
   sections: [
     { h: 'Who holds what', wide: true, head: ['Pod', 'Container', 'Image, command', 'Credential'], rows: [
@@ -52,7 +57,7 @@ export default {
       ['P', '`egress-proxy`', '`spire-egress-proxy`', 'none. It accepts connections from its own pod only.'],
       ['P', '`fetch-proxy`', '`spire-egress-proxy`, `spire-fetch-proxy`', 'none. It lets through the forge host only, and exits when a connection reaches port 8890 or at its deadline.'],
       ['U', '`seal` (init)', '`spire-publisher`, `spire-seal`', 'none'],
-      ['U', '`fetch` (init)', '`spire-publisher`, the init command', 'The reviewer token, to clone through `spire-fetch:8889`.'],
+      ['U', '`fetch` (init)', '`spire-publisher`, the init command', 'The token of the clone, through `spire-fetch:8889`: the reviewer token, or the machine token of a run that pushes.'],
       ['U', '`fetch-closed` (init)', '`spire-publisher`, `spire-fetch-closed`', 'none. No agent starts until port 8889 refuses.'],
       ['U', '`publisher`', '`spire-publisher`, `spire-publish-none --stay-until-term`', 'none. A native sidecar: it prints the artifact once and waits for `TERM`.'],
       ['U', '`agent`', '`spire-agent-codex` or `spire-agent-claude-code`', 'Placeholders only.'],

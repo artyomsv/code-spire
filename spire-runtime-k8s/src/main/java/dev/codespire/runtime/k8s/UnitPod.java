@@ -73,7 +73,7 @@ final class UnitPod {
                 .withAffinity(onTheProxyPodsNode(spec.runId()))
                 .withHostAliases(PodSupport.alias(proxyPodIp, RunUnitSpec.MODEL_PROXY_ALIAS,
                         RunUnitSpec.FETCH_PROXY_ALIAS))
-                .withInitContainers(inits(spec, config, pushes))
+                .withInitContainers(pushes ? pushingInits(spec, config) : readOnlyInits(spec, config))
                 .withContainers(agent(spec, config))
                 .withVolumes(volumes(spec, pushes ? handoff : null))
                 .endSpec()
@@ -109,12 +109,13 @@ final class UnitPod {
                 + config.unitStartTimeout().toSeconds() + config.sealDeadline().toSeconds();
     }
 
-    private static List<Container> inits(RunUnitSpec spec, KubernetesRuntimeConfig config, boolean pushes) {
-        List<Container> inits = new ArrayList<>(List.of(seal(config), fetch(spec), fetchClosed(config)));
-        if (!pushes) {
-            inits.add(publisher(spec));
-        }
-        return inits;
+    /** No publisher: it holds the write credential, and runs in a pod of its own ({@link PublisherPod}). */
+    private static List<Container> pushingInits(RunUnitSpec spec, KubernetesRuntimeConfig config) {
+        return List.of(seal(config), fetch(spec), fetchClosed(config));
+    }
+
+    private static List<Container> readOnlyInits(RunUnitSpec spec, KubernetesRuntimeConfig config) {
+        return List.of(seal(config), fetch(spec), fetchClosed(config), publisher(spec));
     }
 
     private static Container seal(KubernetesRuntimeConfig config) {

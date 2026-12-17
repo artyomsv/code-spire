@@ -18,6 +18,7 @@ import io.fabric8.kubernetes.api.model.OwnerReference;
 import io.fabric8.kubernetes.api.model.Secret;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.KubernetesClientException;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
@@ -199,7 +200,7 @@ public final class KubernetesRunRuntime implements RunRuntime {
 
     @Override
     public PublishEnd abandonedPublication(RunHandle handle, Consumer<String> lines) {
-        return publishing.abandoned(handle.runId(), lines);
+        return new AbandonedPublisher(client, config, Clock.systemUTC()).read(handle.runId(), lines);
     }
 
     @Override

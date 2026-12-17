@@ -55,8 +55,7 @@ class AbandonedPublisherTest {
 
     /** The mock API server stamps a pod's creation itself, so the reader's clock moves instead. */
     private PublishEnd abandonedAfter(Duration age) {
-        return new PublishStep(client, config, new DiskHandoff(client, NAMESPACE, config.publish()),
-                Clock.offset(Clock.systemUTC(), age)).abandoned(RUN, lines::add);
+        return new AbandonedPublisher(client, config, Clock.offset(Clock.systemUTC(), age)).read(RUN, lines::add);
     }
 
     private Duration longOverdue() {
@@ -65,6 +64,24 @@ class AbandonedPublisherTest {
 
     @Test
     void aUnitWithNoPublisherPodHasNoPublicationOfItsOwn() {
+        assertEquals(PublishEnd.beside(), abandoned());
+    }
+
+    /** A forced drain deletes the bare pod with its log; it may have pushed, so the run may not be retried. */
+    @Test
+    void aPublisherPodThatWasMadeAndIsGoneMayHavePushed() {
+        client.network().v1().networkPolicies().inNamespace(NAMESPACE)
+                .resource(UnitPolicies.publisher(RUN, config, MockUnits.owner(RUN))).create();
+
+        assertEquals(PublishEnd.unread(AbandonedPublisher.GONE), abandoned());
+    }
+
+    /** The unit's own policies prove nothing about a publisher. */
+    @Test
+    void theUnitsOtherPoliciesAreNoProofOfAPublisher() {
+        client.network().v1().networkPolicies().inNamespace(NAMESPACE)
+                .resource(UnitPolicies.proxy(RUN, config, MockUnits.owner(RUN))).create();
+
         assertEquals(PublishEnd.beside(), abandoned());
     }
 
@@ -89,7 +106,7 @@ class AbandonedPublisherTest {
         publisherPod();
         status("Failed", List.of(MockUnits.ended(PodSupport.SEAL, UnitStart.SEAL_NOT_SEALED)), List.of());
 
-        assertEquals(PublishEnd.notStarted(PublishStep.NEVER_RAN), abandoned());
+        assertEquals(PublishEnd.notStarted(AbandonedPublisher.NEVER_RAN), abandoned());
     }
 
     /** An unplaced pod has no start time, so its own deadline never ends it. */
@@ -98,7 +115,7 @@ class AbandonedPublisherTest {
         publisherPod();
         status("Pending", List.of(), List.of());
 
-        assertEquals(PublishEnd.notStarted(PublishStep.OVERDUE), abandonedAfter(longOverdue()));
+        assertEquals(PublishEnd.notStarted(AbandonedPublisher.OVERDUE), abandonedAfter(longOverdue()));
     }
 
     @Test
@@ -106,6 +123,6 @@ class AbandonedPublisherTest {
         publisherPod();
         status("Running", SEALED, List.of(MockUnits.started(PublisherPod.PUBLISHER)));
 
-        assertEquals(PublishEnd.unread(PublishStep.OVERDUE), abandonedAfter(longOverdue()));
+        assertEquals(PublishEnd.unread(AbandonedPublisher.OVERDUE), abandonedAfter(longOverdue()));
     }
 }

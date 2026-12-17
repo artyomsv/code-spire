@@ -699,7 +699,8 @@ by the start timeout, the seal deadline and `SPIRE_RUN_K8S_PUBLISH_TIMEOUT` (600
 publisher that never ran fails the run with its reason; one whose end is not known (killed, gone, over time) fails it
 `SALVAGE_FAILED`, which is not retried, because the work may be on the forge. If the worker dies while pod B works, the
 watchdog leaves the unit until B ends, or until B is 2 minutes past its whole time (a pod that was never placed, a lost
-node), and then reports what B printed or that nothing was pushed. If it dies while the agent works, nothing was
+node), and then reports what B printed or that nothing was pushed. When B is gone with its log (a forced drain), its policy
+still shows that there was one, and the run is `SALVAGE_FAILED`, not retried. If it dies while the agent works, nothing was
 pushed and the run is `SANDBOX_LOST`: the Docker arm, whose publisher runs beside the agent, would have pushed the part
 that was committed.
 

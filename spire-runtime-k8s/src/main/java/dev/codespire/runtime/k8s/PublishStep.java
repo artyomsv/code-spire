@@ -7,9 +7,7 @@ import io.fabric8.kubernetes.api.model.ContainerStateTerminated;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.KubernetesClientException;
-import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
@@ -32,16 +30,9 @@ final class PublishStep {
 
     static final String POD_GONE = "the publisher pod is gone";
 
-    static final String NEVER_RAN = "the publisher pod ended before its publisher started";
-
-    static final String OVERDUE = "the publisher pod is past its time and has not ended";
-
     private static final Duration POLL = Duration.ofSeconds(1);
 
     private static final Duration SECOND_CANCEL_READ = Duration.ofSeconds(5);
-
-    /** On top of the window, for the kubelet to end a pod at its deadline. */
-    private static final Duration OVERDUE_MARGIN = Duration.ofMinutes(2);
 
     /** What {@code spire-publish} itself exits with; any other code is the cluster's or the JVM's doing. */
     private static final int LAST_OWN_EXIT = 2;
@@ -59,15 +50,7 @@ final class PublishStep {
     /** The pushing units this worker created and has not published. */
     private final ConcurrentHashMap<String, UnitContext> held = new ConcurrentHashMap<>();
 
-    private final Clock clock;
-
     PublishStep(KubernetesClient client, KubernetesRuntimeConfig config, HandoffStore handoff) {
-        this(client, config, handoff, Clock.systemUTC());
-    }
-
-    /** @param clock what a pod's age is measured against, so a test can make one old */
-    PublishStep(KubernetesClient client, KubernetesRuntimeConfig config, HandoffStore handoff, Clock clock) {
-        this.clock = clock;
         this.client = client;
         this.config = config;
         this.start = new UnitStart(client, config);
@@ -106,29 +89,6 @@ final class PublishStep {
             return withdrawn(runId, unreadable.getMessage());
         }
         return started(runId).orElseGet(() -> ended(runId, deadline, lines));
-    }
-
-    /** What the publisher pod of a run did whose worker is gone; never waits. */
-    PublishEnd abandoned(String runId, Consumer<String> lines) {
-        long now = System.nanoTime();
-        Pod pod = podOf(UnitNames.publisherPod(runId), now);
-        if (pod == null) {
-            return PublishEnd.beside();
-        }
-        boolean started = UnitStart.hasStarted(pod, PublisherPod.PUBLISHER);
-        if (UnitOutcome.hasEnded(pod)) {
-            return started ? outcome(pod, runId, now, lines) : PublishEnd.notStarted(NEVER_RAN);
-        }
-        if (!isOverdue(pod)) {
-            return PublishEnd.running();
-        }
-        return started ? PublishEnd.unread(OVERDUE) : PublishEnd.notStarted(OVERDUE);
-    }
-
-    /** A pod that was never placed has no start time, and one on a lost node never ends: its deadline ends neither. */
-    private boolean isOverdue(Pod pod) {
-        Instant created = Instant.parse(pod.getMetadata().getCreationTimestamp());
-        return created.plus(config.publishWindow()).plus(OVERDUE_MARGIN).isBefore(clock.instant());
     }
 
     private Optional<String> blocked(String runId, long deadline) {
@@ -188,7 +148,7 @@ final class PublishStep {
             if (pod == null) {
                 return PublishEnd.unread(POD_GONE);
             }
-            return outcome(pod, runId, deadline, lines);
+            return outcome(pod, logOf(runId, deadline), lines);
         } catch (RuntimeCallFailedException unreadable) {
             return PublishEnd.unread(unreadable.getMessage());
         } finally {
@@ -196,10 +156,13 @@ final class PublishStep {
         }
     }
 
-    private PublishEnd outcome(Pod pod, String runId, long deadline, Consumer<String> lines) {
-        Optional<String> log = TransientReads.within(
-                () -> new FinishedLog(client, config.namespace()).readPublication(runId), deadline,
+    private Optional<String> logOf(String runId, long deadline) {
+        return TransientReads.within(() -> new FinishedLog(client, config.namespace()).readPublication(runId), deadline,
                 "could not read the publisher log of run " + runId);
+    }
+
+    /** What an ended publisher pod says, its lines handed over; {@code log} is empty when the pod went meanwhile. */
+    static PublishEnd outcome(Pod pod, Optional<String> log, Consumer<String> lines) {
         if (log.isEmpty()) {
             return PublishEnd.unread(POD_GONE);
         }

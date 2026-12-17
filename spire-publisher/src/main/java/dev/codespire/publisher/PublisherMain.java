@@ -46,14 +46,29 @@ public final class PublisherMain {
             System.exit(2);
             return;
         }
-        run(PublicationPolicy.Mode.AUTOMATIC, !arguments.isEmpty());
+        if (arguments.isEmpty()) {
+            run(PublicationPolicy.Mode.AUTOMATIC);
+        } else {
+            runAfterTheAgent();
+        }
     }
 
     static void run(PublicationPolicy.Mode mode) throws Exception {
-        run(mode, false);
+        run(mode, PublisherMain::publish);
     }
 
-    private static void run(PublicationPolicy.Mode mode, boolean agentEnded) throws Exception {
+    /** Always the automatic policy: a held or permitted publication is never one of an agent that has just ended. */
+    private static void runAfterTheAgent() throws Exception {
+        run(PublicationPolicy.Mode.AUTOMATIC, (config, automatic, outcome) -> publishEnded(config, outcome));
+    }
+
+    /** One way to publish, as an exit code. */
+    @FunctionalInterface
+    private interface Publication {
+        int publish(PublisherConfig config, PublicationPolicy policy, OutcomeWriter outcome);
+    }
+
+    private static void run(PublicationPolicy.Mode mode, Publication how) throws Exception {
         // Before the config, so a corporate deployment gets the same transport the init clone
         // got. The push is the other git call that meets the proxy, and it is the one whose
         // failure costs an entire agent run.
@@ -71,7 +86,7 @@ public final class PublisherMain {
         }
         OutcomeWriter outcome =
                 new OutcomeWriter(System.out, config.credential().username(), config.credential().secret());
-        int exitCode = agentEnded ? publishEnded(config, outcome) : publish(config, publication, outcome);
+        int exitCode = how.publish(config, publication, outcome);
         if (exitCode != 0) {
             System.exit(exitCode);
         }
