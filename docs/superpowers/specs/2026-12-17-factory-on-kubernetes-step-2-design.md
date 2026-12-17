@@ -1,6 +1,6 @@
 # The factory on Kubernetes, step 2: a publisher pod and a disk per run
 
-Status: draft, waiting for the operator's approval, after a builder check whose findings are in it. Not built. Follows
+Status: design, approved by the operator 2026-12-17 after a builder check. Not built. Follows
 [step 1](2026-12-17-factory-on-kubernetes-step-1-design.md), which is live-proven; amends ADR-039 part 3 and ADR-052.
 
 ## Intent
