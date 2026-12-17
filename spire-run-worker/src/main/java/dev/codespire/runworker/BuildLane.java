@@ -4,6 +4,7 @@ import io.quarkus.runtime.StartupEvent;
 import jakarta.annotation.Priority;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
+import jakarta.interceptor.Interceptor;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
 
@@ -22,13 +23,16 @@ public class BuildLane {
 
     static final String VARIABLE = "SPIRE_RUN_BUILD_LANE";
 
+    /** The messaging channels start at {@code LIBRARY_BEFORE}. */
+    private static final int BEFORE_THE_CHANNELS = Interceptor.Priority.LIBRARY_BEFORE - 10;
+
     private static final Logger LOG = Logger.getLogger(BuildLane.class);
 
     @ConfigProperty(name = "spire.run.build-lane")
     String setting;
 
     /** Before the messaging channels start: the channel reads "yes" as on, and would take a run before the refusal. */
-    void check(@Observes @Priority(KubernetesStartupCheck.PRIORITY) StartupEvent event) {
+    void check(@Observes @Priority(BEFORE_THE_CHANNELS) StartupEvent event) {
         if (!isOn()) {
             LOG.infof("%s is off: this worker runs reviews only. With no other run worker, a build, a specification or a"
                     + " plan waits in the queue and nothing refuses it.", VARIABLE);
