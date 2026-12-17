@@ -103,6 +103,21 @@ operator's responsibility (values.yaml says so).
 - name: SPIRE_RUN_K8S_EGRESS_DENIED_CIDRS
   value: {{ join "," . | quote }}
 {{- end }}
+{{- /*
+A bare off reaches a template as the boolean false, so the type is checked before the value: rendered as "false" it
+would stop the worker at its start, far from the cause.
+*/}}
+{{- if not (kindIs "string" .Values.runWorker.buildLane) }}
+{{- fail (printf "runWorker.buildLane is the YAML %s %v; quote it: \"on\" or \"off\"." (kindOf .Values.runWorker.buildLane) .Values.runWorker.buildLane) }}
+{{- end }}
+{{- if not (has .Values.runWorker.buildLane (list "on" "off")) }}
+{{- fail (printf "runWorker.buildLane is %q; it must be \"on\" (the default) or \"off\" (beside a Docker run worker)." .Values.runWorker.buildLane) }}
+{{- end }}
+- name: SPIRE_RUN_BUILD_LANE
+  value: {{ .Values.runWorker.buildLane | quote }}
+{{- /* This arm runs no unit whose agent holds the real model credential, specification and plan runs included. */}}
+- name: SPIRE_RUN_CREDENTIAL_PROXY_MODE
+  value: ALL
 - name: SPIRE_RUN_K8S_REQUEST_CPU
   value: {{ .Values.runWorker.runs.requests.cpu | quote }}
 - name: SPIRE_RUN_K8S_REQUEST_MEMORY

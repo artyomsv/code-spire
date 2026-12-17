@@ -590,7 +590,7 @@ check_run_namespace() {   # check_run_namespace <rendered with the run worker on
     else
         fail "default-deny allows something, or does not cover both directions"
     fi
-    local quota key
+    local quota key want
     quota="$(object "$out" ResourceQuota spire-run-units)"
     if printf '%s\n' "$quota" | matches -x "  namespace: $RUN_NS"; then
         pass "the ResourceQuota spire-run-units is in the run namespace"
@@ -602,6 +602,14 @@ check_run_namespace() {   # check_run_namespace <rendered with the run worker on
             pass "the run namespace's quota sets $key"
         else
             fail "the run namespace's quota lacks $key"
+        fi
+    done
+    # Two reviews, one specification or plan run, a seat sign-in and the self-check's pods at their limits.
+    for want in 'pods: "12"' 'requests.cpu: "2"' 'requests.memory: "5Gi"' 'limits.cpu: "16"' 'limits.memory: "17Gi"'; do
+        if printf '%s\n' "$quota" | matches -Fx "    $want"; then
+            pass "the default quota has $want"
+        else
+            fail "the default quota does not have $want"
         fi
     done
 }
@@ -678,6 +686,18 @@ check_run_worker_pod() {   # check_run_worker_pod <rendered with the run worker 
         pass "SPIRE_RUN_K8S_SEAL_NODE_CANARY is kubelet by default"
     else
         fail "SPIRE_RUN_K8S_SEAL_NODE_CANARY is '$got', expected kubelet"
+    fi
+    got="$(env_value "$out" spire-run-worker SPIRE_RUN_CREDENTIAL_PROXY_MODE)"
+    if [ "$got" = ALL ]; then
+        pass "SPIRE_RUN_CREDENTIAL_PROXY_MODE is ALL: no agent holds a model credential"
+    else
+        fail "SPIRE_RUN_CREDENTIAL_PROXY_MODE is '$got', expected ALL; the arm would refuse every specification and plan run"
+    fi
+    got="$(env_value "$out" spire-run-worker SPIRE_RUN_BUILD_LANE)"
+    if [ "$got" = on ]; then
+        pass "SPIRE_RUN_BUILD_LANE is on by default"
+    else
+        fail "SPIRE_RUN_BUILD_LANE is '$got', expected on"
     fi
     if printf '%s\n' "$dep" | matches -E '^ *- name: SPIRE_RUN_K8S_SELF_CHECK$'; then
         fail "the chart sets SPIRE_RUN_K8S_SELF_CHECK on the run worker; it must never skip the self-check"
@@ -1060,6 +1080,18 @@ self_test() {
         'runWorker.sealNodeCanary is "TEST-bad"' \
         --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
         --set runWorker.sealNodeCanary=TEST-bad || broken=1
+    refuses "an unknown build lane value" \
+        'runWorker.buildLane is "TEST-bad"' \
+        --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
+        --set runWorker.buildLane=TEST-bad || broken=1
+    refuses "an unquoted build lane off, which is YAML's false" \
+        'runWorker.buildLane is the YAML bool false; quote it' \
+        --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
+        --set runWorker.buildLane=false || broken=1
+    refuses "a credential proxy mode in the run worker's extraEnv" \
+        'runWorker.extraEnv[0] sets SPIRE_RUN_CREDENTIAL_PROXY_MODE, which this container already has' \
+        --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
+        --set runWorker.extraEnv[0].name=SPIRE_RUN_CREDENTIAL_PROXY_MODE --set runWorker.extraEnv[0].value=REVIEWS || broken=1
     refuses "a startup time of zero" \
         'runWorker.startupSeconds is 0' \
         --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
@@ -1107,6 +1139,10 @@ self_test() {
     local rw=templates/run-worker.yaml
     breaks "a node canary that ignores its value" check_run_worker_pod 'SEAL_NODE_CANARY is' "$rw" \
         's/value: {{ \.Values\.runWorker\.sealNodeCanary | quote }}/value: "none"/' || broken=1
+    breaks "a credential proxy mode that leaves drafts unproxied" check_run_worker_pod 'CREDENTIAL_PROXY_MODE is' "$rw" \
+        's/^  value: ALL$/  value: REVIEWS/' || broken=1
+    breaks "a build lane that ignores its value" check_run_worker_pod 'SPIRE_RUN_BUILD_LANE is' "$rw" \
+        's/value: {{ \.Values\.runWorker\.buildLane | quote }}/value: "off"/' || broken=1
     breaks "a chart that skips the self-check" check_run_worker_pod 'sets SPIRE_RUN_K8S_SELF_CHECK' "$rw" \
         's/^- name: SPIRE_RUN_K8S_SEAL_NODE_CANARY$/- name: SPIRE_RUN_K8S_SELF_CHECK\n  value: skip\n&/' || broken=1
     breaks "worker labels that differ from the pod's" check_run_worker_pod 'differs from the run worker pod' "$rw" \
@@ -1119,6 +1155,8 @@ self_test() {
         's/failureThreshold: {{ div .*/failureThreshold: 5/' || broken=1
     breaks "a startupSeconds below what the self-check needs" check_run_worker_pod 'less than the self-check needs' values.yaml \
         's/^  startupSeconds: 480$/  startupSeconds: 300/' || broken=1
+    catches "a build lane switched off" check_run_worker_pod "SPIRE_RUN_BUILD_LANE is 'off'" \
+        --set-string runWorker.buildLane=off || broken=1
     # The budget and the timeouts come from the render: inputs the old values.yaml read could not see.
     catches "a startupSeconds lowered by --set" check_run_worker_pod 'less than the self-check needs' \
         --set runWorker.startupSeconds=300 || broken=1
