@@ -80,10 +80,10 @@ final class ProxyPod {
     }
 
     /**
-     * The proxy pod's control is cluster DNS; the API service address is allowed to it, so it is no canary here. Its
+     * The web pod has this seal too. The proxy pod's control is cluster DNS; the API service address is allowed to it, so it is no canary here. Its
      * own node's kubelet is: the worker's canary may not be listening, and a refusal reads as blocked.
      */
-    private static Container seal(KubernetesRuntimeConfig config) {
+    static Container seal(KubernetesRuntimeConfig config) {
         List<String> canaries = new ArrayList<>(config.sealCanaries());
         canaries.addAll(NodePlacement.nodeCanaries(config));
         return PodSupport.seal(canaries, config.dnsAddress(), config);

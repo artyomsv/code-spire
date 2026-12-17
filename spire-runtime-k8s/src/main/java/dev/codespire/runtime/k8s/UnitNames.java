@@ -22,6 +22,9 @@ final class UnitNames {
     static final List<String> ENVIRONMENT_ROLES =
             List.of("fetch", "agent", "publisher", "model", "egress", "fetchproxy");
 
+    /** The environment of the web proxy, which only a unit with {@code web} has. */
+    static final String WEB_SECRET = "web";
+
     private UnitNames() {
     }
 
@@ -50,6 +53,18 @@ final class UnitNames {
         return anchor(runId) + "-proxy";
     }
 
+    static String webPod(String runId) {
+        return anchor(runId) + "-web";
+    }
+
+    static String webPolicy(String runId) {
+        return anchor(runId) + "-web-policy";
+    }
+
+    static String toWebPolicy(String runId) {
+        return anchor(runId) + "-to-web-policy";
+    }
+
     /** The pod that pushes a run's work after its agent's pod has ended. */
     static String publisherPod(String runId) {
         return anchor(runId) + "-publish";
@@ -72,7 +87,7 @@ final class UnitNames {
     }
 
     static String environmentSecret(String runId, String role) {
-        if (!ENVIRONMENT_ROLES.contains(role)) {
+        if (!ENVIRONMENT_ROLES.contains(role) && !WEB_SECRET.equals(role)) {
             throw new IllegalArgumentException("not an environment role: " + role);
         }
         return anchor(runId) + "-env-" + role;
@@ -88,6 +103,13 @@ final class UnitNames {
             names.add(environmentSecret(runId, role));
         }
         names.add(inputsSecret(runId));
+        return List.copyOf(names);
+    }
+
+    /** Every Secret a unit may have, the web proxy's included: what a teardown deletes by name. */
+    static List<String> everySecretName(String runId) {
+        List<String> names = new ArrayList<>(secretNames(runId));
+        names.add(environmentSecret(runId, WEB_SECRET));
         return List.copyOf(names);
     }
 
