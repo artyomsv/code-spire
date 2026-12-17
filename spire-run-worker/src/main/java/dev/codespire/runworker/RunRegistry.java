@@ -35,7 +35,10 @@ public class RunRegistry {
     /** Who says a read-only run's one terminal result. */
     private enum Answer { OPEN, OWN_THREAD, STOP }
 
-    /** The read-only runs (reviews, specifications and plans) that began here, and who took each one's terminal result. */
+    /**
+     * The runs that end with their worker and began here, and who took each one's terminal result: the read-only runs
+     * (reviews, specifications and plans), and a pushing run on an arm that publishes after the agent.
+     */
     private final Map<String, AtomicReference<Answer>> readOnlyRuns = new ConcurrentHashMap<>();
 
     private volatile boolean stopping;

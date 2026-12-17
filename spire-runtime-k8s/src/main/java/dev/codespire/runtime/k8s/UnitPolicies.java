@@ -19,8 +19,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The two NetworkPolicies of a unit. The unit pod may open TCP only to its own proxy pod. The proxy pod takes
- * ingress only from its unit pod and reaches only the cluster's DNS and public addresses.
+ * The NetworkPolicies of a unit. The unit pod may open TCP only to its own proxy pod. The proxy pod takes
+ * ingress only from its unit pod and reaches only the cluster's DNS and public addresses. The publisher pod of a unit
+ * that pushes takes no ingress and has the proxy pod's way out.
  */
 final class UnitPolicies {
 
@@ -29,6 +30,7 @@ final class UnitPolicies {
 
     static final String UNIT_ROLE = "unit";
     static final String PROXY_ROLE = "proxy";
+    static final String PUBLISHER_ROLE = "publisher";
 
     /** The model proxy, the fetch proxy and the fetch proxy's close port: all the unit may reach. */
     static final List<Integer> PROXY_PORTS =
@@ -65,7 +67,8 @@ final class UnitPolicies {
                 .build();
     }
 
-    static NetworkPolicy proxy(String runId, KubernetesRuntimeConfig config, OwnerReference anchor) {
+    /** The cluster's DNS, public addresses, and the private blocks the deployment allows (a self-hosted forge). */
+    private static List<NetworkPolicyEgressRule> towardsTheWeb(KubernetesRuntimeConfig config) {
         List<NetworkPolicyEgressRule> egress = new ArrayList<>();
         egress.add(toDns(config));
         egress.add(toPublicAddresses(config));
@@ -73,6 +76,27 @@ final class UnitPolicies {
             egress.add(toWeb(new NetworkPolicyPeerBuilder().withIpBlock(new IPBlockBuilder().withCidr(cidr).build())
                     .build()));
         }
+        return egress;
+    }
+
+    /** The publisher pod reaches the forge itself and takes nothing in. It exists only once the unit pod has ended. */
+    static NetworkPolicy publisher(String runId, KubernetesRuntimeConfig config, OwnerReference anchor) {
+        return new NetworkPolicyBuilder()
+                .withNewMetadata()
+                .withName(UnitNames.publisherPolicy(runId))
+                .withNamespace(config.namespace())
+                .withLabels(UnitNames.labels(runId, PUBLISHER_ROLE))
+                .withOwnerReferences(anchor)
+                .endMetadata()
+                .withNewSpec()
+                .withPodSelector(selector(runId, PUBLISHER_ROLE))
+                .withPolicyTypes("Ingress", "Egress")
+                .withEgress(towardsTheWeb(config))
+                .endSpec()
+                .build();
+    }
+
+    static NetworkPolicy proxy(String runId, KubernetesRuntimeConfig config, OwnerReference anchor) {
         return new NetworkPolicyBuilder()
                 .withNewMetadata()
                 .withName(UnitNames.proxyPolicy(runId))
@@ -87,7 +111,7 @@ final class UnitPolicies {
                 .withFrom(peer(runId, UNIT_ROLE))
                 .withPorts(ports("TCP", PROXY_PORTS))
                 .endIngress()
-                .withEgress(egress)
+                .withEgress(towardsTheWeb(config))
                 .endSpec()
                 .build();
     }

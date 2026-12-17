@@ -135,6 +135,11 @@ final class RunLeaseKeeper implements RunObserver {
         lane.registry().answer(runId);
     }
 
+    @Override
+    public boolean mayPublish() {
+        return lane.registry().answer(runId) && !lane.registry().wasCancelled(runId);
+    }
+
     /** The last report may fail, and then this unit and its ageing lease are all that names the run. */
     @Override
     public boolean unitIsKept() {

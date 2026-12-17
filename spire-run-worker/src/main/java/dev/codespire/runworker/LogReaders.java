@@ -10,7 +10,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 /** A live unit's two log readers, and what they fill: the agent's events and the publisher's report. */
-record LogReaders(Future<?> agent, Future<?> publisher, RunEventFold seen, PublisherOutcome outcome) {
+record LogReaders(Future<?> agent, Future<?> publisher, RunEventFold seen, PublisherOutcome outcome,
+                  LatePublish late) {
 
     private static final Logger LOG = Logger.getLogger(RunLauncher.class);
 

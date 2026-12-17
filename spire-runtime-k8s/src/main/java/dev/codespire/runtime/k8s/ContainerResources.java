@@ -30,6 +30,11 @@ final class ContainerResources {
         return of(new Sizes("50m", "128Mi"), new Sizes("500m", "512Mi"));
     }
 
+    /** A publisher that clones, gates and pushes in a pod of its own, after the agent: more than a sidecar that waits. */
+    static ResourceRequirements pushingPublisher() {
+        return of(new Sizes("100m", "256Mi"), new Sizes("1", "2Gi"));
+    }
+
     /**
      * The agent's limits are the spec's; its requests are the deployment's, clamped to the limits because the API
      * server refuses a pod whose request exceeds its limit. A limit below one millicore rounds up to one.

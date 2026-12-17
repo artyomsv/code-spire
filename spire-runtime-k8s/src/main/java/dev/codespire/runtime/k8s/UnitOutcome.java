@@ -128,7 +128,7 @@ final class UnitOutcome {
                 + (reason == null ? "no reason given" : reason) + ")";
     }
 
-    private static ContainerStateTerminated terminatedOf(Pod pod, String container) {
+    static ContainerStateTerminated terminatedOf(Pod pod, String container) {
         for (ContainerStatus status : UnitStartFailure.statuses(pod)) {
             if (container.equals(status.getName())) {
                 return status.getState() == null ? null : status.getState().getTerminated();

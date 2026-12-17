@@ -35,6 +35,9 @@ final class UnitRefusals {
     /** The publisher image's command that reads the handoff, prints it and holds no credential (ReadOnlyPublisherMain). */
     static final String READ_ONLY_PUBLISHER = "spire-publish-none";
 
+    /** The publisher that gates and pushes; started with {@code --agent-ended} here ({@link PublisherPod}). */
+    static final String PUSHING_PUBLISHER = "spire-publish";
+
     /** The clone's remote, as the publisher image's clone reads it (CloneMain). */
     static final String REMOTE_URI_VARIABLE = "SPIRE_REMOTE_URI";
 
@@ -45,7 +48,7 @@ final class UnitRefusals {
             UnitRefusals::credentialProxyRefusal,
             UnitRefusals::imageRefusal,
             UnitRefusals::hostMountRefusal,
-            UnitRefusals::readOnlyRefusal,
+            UnitRefusals::buildRefusal,
             UnitRefusals::inputsRefusal,
             UnitRefusals::environmentRefusal,
             UnitRefusals::forgePortRefusal,
@@ -84,15 +87,24 @@ final class UnitRefusals {
     }
 
     /**
-     * A review, a specification or a plan: its publisher is the one that cannot push, and the one that can stay as a
-     * native sidecar ({@code --stay-until-term}). Any other publisher, or a mount of another run's volume, is a build.
-     * An entrypoint would replace the command this reads, so a publisher that has one is refused too.
+     * Two kinds of unit run here, told apart by the publisher's command alone. {@code spire-publish-none} cannot push (a
+     * review, a specification, a plan) and stays as a native sidecar. {@code spire-publish} pushes ({@code /fix}, a manual
+     * run) and gets a pod of its own after the agent. Any other publisher, or a mount of another run's volume, is a build
+     * this arm cannot hold. An entrypoint would replace the command this reads, so a publisher that has one is refused.
      */
-    private static Optional<String> readOnlyRefusal(RunUnitSpec spec) {
-        ContainerSpec publisher = spec.publisher();
-        boolean readOnly = publisher.entrypoint() == null && publisher.argv().equals(List.of(READ_ONLY_PUBLISHER));
-        return readOnly && !mountsAnotherRunsVolume(spec) ? Optional.empty()
+    private static Optional<String> buildRefusal(RunUnitSpec spec) {
+        boolean known = runs(spec, READ_ONLY_PUBLISHER) || pushes(spec);
+        return known && !mountsAnotherRunsVolume(spec) ? Optional.empty()
                 : Optional.of(KubernetesRunRuntime.CANNOT_BUILD);
+    }
+
+    /** Whether the unit's publisher pushes the agent's work, and so runs after it in a pod of its own. */
+    static boolean pushes(RunUnitSpec spec) {
+        return runs(spec, PUSHING_PUBLISHER);
+    }
+
+    private static boolean runs(RunUnitSpec spec, String command) {
+        return spec.publisher().entrypoint() == null && spec.publisher().argv().equals(List.of(command));
     }
 
     /** A specification or plan run carries no inputs. */

@@ -50,11 +50,11 @@ class ArmBoundaryTest {
         client.close();
     }
 
-    /** This arm has no disk to hold a checkpoint and no way to push one; a specification or plan run needs neither. */
+    /** This arm cannot hold a checkpoint for a later publication; a draft and a run that pushes at once need none. */
     @Test
-    void theArmRunsDraftsAndRefusesEveryBuild() {
+    void theArmRunsDraftsAndPushingRunsAndRefusesAHeldBuild() {
         assertEquals(Optional.empty(), runtime.refusalOf(LaneWork.DRAFT));
-        assertEquals(Optional.of("kubernetes_cannot_build"), runtime.refusalOf(LaneWork.PUSHING_RUN));
+        assertEquals(Optional.empty(), runtime.refusalOf(LaneWork.PUSHING_RUN));
         assertEquals(Optional.of("kubernetes_cannot_build"), runtime.refusalOf(LaneWork.HELD_BUILD));
     }
 

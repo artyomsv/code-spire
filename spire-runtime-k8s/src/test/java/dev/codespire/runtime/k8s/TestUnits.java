@@ -60,6 +60,14 @@ final class TestUnits {
                 PUBLISHER_MOUNTS)).build();
     }
 
+    /** A fix: the publisher pushes, and the agent leaves its work on the volume the publisher reads. */
+    static RunUnitSpec pushing(String runId) {
+        return new Unit(runId).withoutInputs().withAgentMount(Mount.writable("handoff", "/handoff"))
+                .withPublisher(new ContainerSpec(PUBLISHER_IMAGE, List.of("spire-publish"),
+                        Map.of("TEST_WRITE", "TEST-write-credential"), List.of(Mount.readOnly("handoff", "/handoff"))))
+                .build();
+    }
+
     /** A publisher whose arguments look read-only and whose entrypoint is the one that pushes. */
     static RunUnitSpec withPublisherEntrypoint(String runId) {
         return new Unit(runId).withPublisher(new ContainerSpec(PUBLISHER_IMAGE, List.of("spire-publish-none"), Map.of(),
