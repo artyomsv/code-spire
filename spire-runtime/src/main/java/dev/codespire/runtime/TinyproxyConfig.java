@@ -79,7 +79,7 @@ public final class TinyproxyConfig {
 
     private static String patternOf(String host) {
         String name = host.startsWith(EgressPolicy.BELOW) ? host.substring(1) : host;
-        return (host.startsWith(EgressPolicy.BELOW) ? "^.+" : "^") + name.replace(".", "\\.") + "$";
+        return (host.startsWith(EgressPolicy.BELOW) ? "^.*" : "^") + name.replace(".", "\\.") + "$";
     }
 
     /**

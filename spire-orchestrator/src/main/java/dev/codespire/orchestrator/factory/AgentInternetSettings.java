@@ -173,7 +173,7 @@ public class AgentInternetSettings {
             ps.executeUpdate();
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE repository_build_defaults SET revision = revision + 0 WHERE repository_id = ?")) {
+                "UPDATE repository_build_defaults SET revision = revision + 1 WHERE repository_id = ?")) {
             ps.setObject(1, repository);
             ps.executeUpdate();
         }

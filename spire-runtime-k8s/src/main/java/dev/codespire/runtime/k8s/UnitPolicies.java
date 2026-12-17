@@ -125,7 +125,7 @@ final class UnitPolicies {
         KubernetesRuntimeConfig config = unit.config();
         boolean listed = unit.spec().web().mode() == EgressPolicy.Mode.ENFORCE;
         List<NetworkPolicyEgressRule> out = new ArrayList<>(List.of(toDns(config), toPublicAddresses(config)));
-        out.addAll(toBlocks(listed || true ? config.agentAllowedCidrs() : List.of()));
+        out.addAll(toBlocks(listed ? config.agentAllowedCidrs() : List.of()));
         NetworkPolicyEgressRule toWebPod = new NetworkPolicyEgressRuleBuilder().withTo(peer(runId, WEB_ROLE))
                 .withPorts(ports("TCP", List.of(RunUnitSpec.WEB_PROXY_PORT))).build();
         return List.of(

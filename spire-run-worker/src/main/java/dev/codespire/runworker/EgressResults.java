@@ -60,7 +60,7 @@ final class EgressResults {
      * reason.
      */
     static List<String> refusedHosts(List<RunResult.EgressAttempt> egress) {
-        return egress.stream().filter(attempt -> !attempt.allowed()).map(RunResult.EgressAttempt::host).distinct().toList();
+        return egress.stream().filter(attempt -> !attempt.allowed() && attempt.source().equals(RunResult.EgressAttempt.MODEL)).map(RunResult.EgressAttempt::host).distinct().toList();
     }
 
     /** The failure detail of a run that failed after the proxy refused a host: the host first, then what failed. */
