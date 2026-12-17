@@ -173,6 +173,7 @@ public class RunDispatcher {
             return new RunExecution(lane()).execute(message, draft.execution(),
                     keeper -> {
                         // Before its unit, as a review begins, so a stopping worker can answer for it.
+                        registry.begin(draft.runId());
                         return launcher.launchReadOnly(draft, keeper);
                     });
         }

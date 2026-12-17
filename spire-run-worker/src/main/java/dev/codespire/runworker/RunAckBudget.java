@@ -113,7 +113,7 @@ public class RunAckBudget {
         // An arm that refuses every kind of build lane work does so before any unit exists, so no record there waits
         // out a unit's start or salvage: its budget is the Docker one. One kind it runs is enough to need the hold.
         boolean refusesTheLane = Arrays.stream(LaneWork.values()).allMatch(work -> runtime.refusalOf(work).isPresent());
-        Duration workHold = refusesTheLane ? Duration.ZERO : Duration.ZERO;
+        Duration workHold = refusesTheLane ? Duration.ZERO : hold;
         if (buildLane.isOn()) {
             verifyLane(new Budget(wallClock, workHold, drain), new LaneSettings(WORK_CHANNEL,
                     Duration.ofMillis(maxAgeMs), pollRecords, queueSizeFactor));

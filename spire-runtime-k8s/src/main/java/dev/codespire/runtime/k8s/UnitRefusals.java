@@ -90,7 +90,7 @@ final class UnitRefusals {
      */
     private static Optional<String> readOnlyRefusal(RunUnitSpec spec) {
         ContainerSpec publisher = spec.publisher();
-        boolean readOnly = publisher.entrypoint() == null;
+        boolean readOnly = publisher.entrypoint() == null && publisher.argv().equals(List.of(READ_ONLY_PUBLISHER));
         return readOnly && !mountsAnotherRunsVolume(spec) ? Optional.empty()
                 : Optional.of(KubernetesRunRuntime.CANNOT_BUILD);
     }

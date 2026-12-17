@@ -89,7 +89,7 @@ public final class KubernetesRunRuntime implements RunRuntime {
 
     @Override
     public Optional<String> refusalOf(LaneWork work) {
-        return work != LaneWork.PUSHING_RUN ? Optional.empty() : Optional.of(CANNOT_BUILD);
+        return work == LaneWork.DRAFT ? Optional.empty() : Optional.of(CANNOT_BUILD);
     }
 
     /**
