@@ -63,7 +63,7 @@ class ResultSagaRoundLevelTest {
     @Test
     void aDeltaWithAnUnreadableRoundStillSaysWhatItRead() {
         assertTrue(post(readTheDelta()).findings().summary().startsWith(
-                "Reviewed the changes since `be8c7b4`.\n\ns"), fx.emitted.toString());
+                "Reviewed the changes since `be8c7b4`.\n\nNo further push is needed.\n\ns"), fx.emitted.toString());
     }
 
     private void minorRepository(int postedBefore) {
