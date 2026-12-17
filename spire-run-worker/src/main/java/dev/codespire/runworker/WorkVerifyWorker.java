@@ -98,7 +98,6 @@ public class WorkVerifyWorker {
             skipExecutionIf = Scheduled.ApplicationNotRunning.class)
     public void recover() {
         // The rows name no owner: a worker that takes no verify would end the ones another worker is running.
-        if (!buildLane.isOn()) return;
         for (RunCommand.VerifyWork stranded : store.running()) {
             if (active.contains(stranded.attemptId())) continue;
             if (runtime instanceof PublicationRuntime publication)
