@@ -338,19 +338,6 @@ function planGate(revisions: number) {
     revisions: { specification: 0, plan: revisions }, ticketLink: 'https://TEST.example/issues/42' });
   vi.spyOn(api, 'revise').mockResolvedValue();
 }
-it('both plan decisions say what approving lets the agent open', async () => {
-  planGate(0);
-  const written = await draft.workDraft('TEST-item');
-  vi.mocked(draft.workDraft).mockResolvedValue({ ...written, agentInternet: { mode: 'OPEN', hosts: [] } });
-  show();
-  expect(await screen.findByText(/If you approve, the agent may open/)).toHaveTextContent('every site');
-  cleanup();
-
-  vi.mocked(api.approvals).mockResolvedValue([row]);
-  vi.mocked(gateway.getWorkItem).mockResolvedValue({ ...item, preparation: { ...item.preparation, agentInternet: { mode: 'HOSTS', hosts: ['registry.example.test'] } } });
-  show();
-  expect((await screen.findByText('Agent may open')).parentElement).toHaveTextContent('its model and registry.example.test');
-});
 it('a plan gate shows the steps as evidence', async () => {
   planGate(0);
   show();

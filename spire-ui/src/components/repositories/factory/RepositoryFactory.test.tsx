@@ -196,8 +196,7 @@ describe('land setup', () => {
   it('what the agent may open, then the Land step, follow Build', async () => {
     renderFactory();
     expect(await step(5)).toHaveAccessibleName(/^Step 5: How it builds/);
-    expect(await step(6)).toHaveAccessibleName(/^Step 6: What it may open/);
-    expect(await step(7)).toHaveAccessibleName(/^Step 7: How it lands/);
+    for (const [n, name] of [[6, 'What it may open'], [7, 'How it lands']] as const) expect(await step(n)).toHaveAccessibleName(new RegExp(`^Step ${n}: ${name}`));
     expect(land.landSettings).toHaveBeenCalledWith(repository.id);
   });
 

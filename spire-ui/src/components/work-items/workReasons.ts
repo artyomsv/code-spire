@@ -1,4 +1,5 @@
 import { TOKEN_TYPE_LABEL } from '../../llmPricing';
+import { AGENT_INTERNET_REASONS } from './agentInternetReasons';
 
 /**
  * One place for the words the factory puts on screen for a machine reason.
@@ -7,7 +8,7 @@ import { TOKEN_TYPE_LABEL } from '../../llmPricing';
  * on, and the operator needs a sentence. Refusals that name a rule carry a detail as well — one
  * reason covers five plan rules, so "single_step_plan_required" alone cannot say what to change.
  */
-const REASONS = new Map(Object.entries({
+const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS,
   ticket_body_empty: 'This ticket has no description, so there is nothing to build from. Write what the task must achieve, then prepare it again.',
   ticket_body_too_large: 'This ticket is too long to use as a specification. Shorten it, or link the detail from a shorter description.',
   build_defaults_missing: 'This repository has no build setup yet, so the factory does not know which branch, harness or model to use. Set it on the repository Factory tab, step 5.',
@@ -60,11 +61,6 @@ const REASONS = new Map(Object.entries({
   land_settings_changed: 'Someone else saved the land setup while this form was open. Reload it and try again.',
   merge_method_invalid: 'The merge method must be merge, squash or rebase.',
   ticket_rule_invalid: 'The ticket rule must be comment or close.',
-  agent_internet_invalid: 'Choose what the agent may open: as installed, off, a list of hosts, or every site.',
-  agent_internet_hosts_empty: 'A list needs at least one host.',
-  agent_internet_hosts_too_many: 'A list holds at most 50 hosts.',
-  agent_internet_host_invalid: 'Each host is a name such as registry.npmjs.org, or *.example.com for every name below it. No address, port or path.',
-  agent_internet_changed: 'Someone else saved the internet access while this form was open. Reload it and try again.',
   fix_attempts_invalid: 'Fix attempts must be a whole number from 0 to 10.',
   repository_unknown: 'That repository is not registered.',
   operator_identity_required: 'Your sign-in did not carry a verified identity, so this change was not saved.',

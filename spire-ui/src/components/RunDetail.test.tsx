@@ -7,7 +7,6 @@ import { RunSocket, runPage, runView } from '../test/liveRuns';
 import { queryWrapper } from '../test/queryWrapper';
 import RunDetail from './RunDetail';
 import Runs from './Runs';
-import * as sitesApi from './runSitesApi';
 
 beforeEach(() => {
   RunSocket.sockets = [];
@@ -15,7 +14,6 @@ beforeEach(() => {
   vi.spyOn(api, 'getRun').mockResolvedValue(runView());
   vi.spyOn(api, 'getRuns').mockResolvedValue(runPage([runView()]));
   vi.spyOn(api, 'getRunTranscript').mockResolvedValue([]);
-  vi.spyOn(sitesApi, 'getRunSites').mockResolvedValue({ sites: [], cut: false });
   vi.spyOn(auth, 'isLeavingForAuth').mockReturnValue(false);
   vi.spyOn(auth, 'fetchMe').mockResolvedValue(null);
 });
