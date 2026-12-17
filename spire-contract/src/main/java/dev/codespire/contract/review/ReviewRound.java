@@ -1,45 +1,45 @@
 package dev.codespire.contract.review;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 
 /**
- * Which round of a pull request's review this is, the repository's "Only Major and above block from round" threshold
- * and the deployment's round limit (round-aware re-review, spec §1-§3). {@code number} counts the pull request's posted
- * reviews since the last reset, this one included, from 1. {@code majorBlocksFrom} is {@link #NEVER} or 2 to 6.
- * {@code roundLimit} is {@link #NO_LIMIT} or 2 to 20; a command from an orchestrator before the limit carries none and
- * reads as {@link #NO_LIMIT}. A command that carries no round (an orchestrator from before rounds) is reviewed as today.
+ * Which round of a pull request's review this is, and the repository's severity ladder
+ * (docs/superpowers/specs/2026-12-17-severity-ladder-and-follow-up-issue-design.md): what a new finding must be to be
+ * posted gets stricter by round. {@code number} counts the pull request's posted reviews since the last reset, this one
+ * included, from 1. A command that carries no round (an orchestrator from before rounds) is reviewed as before rounds.
+ *
+ * @param majorBlocksFrom "Only Major and above block from round": {@link #NEVER} or 2 to 6
+ * @param blockersFrom    "Only Blockers block from round": {@link #NEVER} or 2 to 20. An older orchestrator sends its
+ *                        round limit under the name {@code roundLimit}, which reads as this
+ * @param documentsBlock  whether a finding in a document may hold the pull request
  */
-public record ReviewRound(int number, int majorBlocksFrom, int roundLimit) {
+public record ReviewRound(int number, int majorBlocksFrom, @JsonAlias("roundLimit") int blockersFrom,
+                          boolean documentsBlock) {
 
     /** How a round is reviewed. */
     public enum Mode {
         /** The first review: the whole pull request. */
         FULL,
-        /** A later round below the threshold: findings of every severity on the changed lines. */
+        /** A later round below both thresholds: findings of every severity on the changed lines, a Major anywhere. */
         DELTA,
-        /** From the threshold: as {@link #DELTA}, and only Major and above block. */
+        /** From the Major threshold: a new Major on a changed line, or a Blocker anywhere. */
         MAJOR_BLOCKS,
-        /**
-         * From the round limit: a new Blocker is posted anywhere, a new Major only on a changed line, and nothing else;
-         * only Major and above block, at the repository's level.
-         */
-        LIMIT
+        /** From the Blocker threshold: a new Blocker, anywhere. An open Major from an earlier round still blocks. */
+        BLOCKERS_ONLY
     }
 
-    /** The threshold value that never raises the blocking level. */
+    /** The threshold value that never takes effect. */
     public static final int NEVER = 0;
 
-    /** The lowest and highest threshold a repository may set, besides {@link #NEVER}. */
+    /** The lowest and highest Major threshold a repository may set, besides {@link #NEVER}. */
     public static final int MIN_THRESHOLD = 2;
     public static final int MAX_THRESHOLD = 6;
 
-    /** The round limit value that never stops new findings. */
-    public static final int NO_LIMIT = 0;
-
-    /** The lowest and highest round limit, besides {@link #NO_LIMIT}, and the deployment's default. */
-    public static final int MIN_LIMIT = 2;
-    public static final int MAX_LIMIT = 20;
-    public static final int DEFAULT_LIMIT = 8;
+    /** The lowest and highest Blocker threshold, besides {@link #NEVER}, and the default. */
+    public static final int MIN_BLOCKERS_FROM = 2;
+    public static final int MAX_BLOCKERS_FROM = 20;
+    public static final int DEFAULT_BLOCKERS_FROM = 4;
 
     public ReviewRound {
         if (number < 1) {
@@ -48,19 +48,24 @@ public record ReviewRound(int number, int majorBlocksFrom, int roundLimit) {
         if (majorBlocksFrom != NEVER && (majorBlocksFrom < MIN_THRESHOLD || majorBlocksFrom > MAX_THRESHOLD)) {
             throw new IllegalArgumentException("A round threshold is 0 (never) or 2 to 6, not " + majorBlocksFrom);
         }
-        if (roundLimit != NO_LIMIT && (roundLimit < MIN_LIMIT || roundLimit > MAX_LIMIT)) {
-            throw new IllegalArgumentException("A round limit is 0 (never) or 2 to 20, not " + roundLimit);
+        if (!isBlockersFrom(blockersFrom)) {
+            throw new IllegalArgumentException("A Blocker threshold is 0 (never) or 2 to 20, not " + blockersFrom);
         }
     }
 
-    /** Convenience: no round limit, every round built before slice 4. Production readers pass the deployment's limit. */
-    public ReviewRound(int number, int majorBlocksFrom) {
-        this(number, majorBlocksFrom, NO_LIMIT);
+    /** Convenience: documents do not block, the default. */
+    public ReviewRound(int number, int majorBlocksFrom, int blockersFrom) {
+        this(number, majorBlocksFrom, blockersFrom, false);
     }
 
-    /** Whether {@code limit} is a round limit a deployment may set: {@link #NO_LIMIT}, or 2 to 20. */
-    public static boolean isLimit(int limit) {
-        return limit == NO_LIMIT || (limit >= MIN_LIMIT && limit <= MAX_LIMIT);
+    /** Convenience: no Blocker threshold. */
+    public ReviewRound(int number, int majorBlocksFrom) {
+        this(number, majorBlocksFrom, NEVER);
+    }
+
+    /** Whether {@code round} is a Blocker threshold a repository may set: {@link #NEVER}, or 2 to 20. */
+    public static boolean isBlockersFrom(int round) {
+        return round == NEVER || (round >= MIN_BLOCKERS_FROM && round <= MAX_BLOCKERS_FROM);
     }
 
     /** The mode this round is reviewed in. */
@@ -69,8 +74,8 @@ public record ReviewRound(int number, int majorBlocksFrom, int roundLimit) {
         if (number <= 1) {
             return Mode.FULL;
         }
-        if (roundLimit != NO_LIMIT && number >= roundLimit) {
-            return Mode.LIMIT;
+        if (blockersFrom != NEVER && number >= blockersFrom) {
+            return Mode.BLOCKERS_ONLY;
         }
         if (majorBlocksFrom == NEVER || number < majorBlocksFrom) {
             return Mode.DELTA;
@@ -78,15 +83,15 @@ public record ReviewRound(int number, int majorBlocksFrom, int roundLimit) {
         return Mode.MAJOR_BLOCKS;
     }
 
-    /** Whether only Major and above block in this round: from the threshold, and at the round limit. */
+    /** Whether open findings below Major no longer block in this round: from either threshold. */
     @JsonIgnore
     public boolean majorBlocks() {
-        return mode() == Mode.MAJOR_BLOCKS || mode() == Mode.LIMIT;
+        return mode() == Mode.MAJOR_BLOCKS || mode() == Mode.BLOCKERS_ONLY;
     }
 
-    /** Whether this round is at the round limit: no new finding but a Blocker is posted. */
+    /** Whether this round posts no new finding but a Blocker. */
     @JsonIgnore
-    public boolean atLimit() {
-        return mode() == Mode.LIMIT;
+    public boolean blockersOnly() {
+        return mode() == Mode.BLOCKERS_ONLY;
     }
 }

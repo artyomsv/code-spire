@@ -136,7 +136,7 @@ class HarnessScopeTest {
         String major = minor("src/B.java", 9).replace("\"MINOR\"", "\"MAJOR\"");
 
         fx.worker.finish(finish(ReviewRunBinding.Kind.REVIEW, answer(major, ""))
-                .withReviewRound(new ReviewRound(4, 3, ReviewRound.NO_LIMIT)));
+                .withReviewRound(new ReviewRound(4, 3, ReviewRound.NEVER)));
 
         ReviewResult result = fx.last(HarnessReviewGenerated.class).result();
         assertEquals(0, result.findings().size());

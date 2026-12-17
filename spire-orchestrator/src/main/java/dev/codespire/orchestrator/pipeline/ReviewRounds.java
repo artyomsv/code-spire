@@ -86,7 +86,7 @@ public final class ReviewRounds {
         if (threshold.isEmpty()) {
             return Optional.empty();
         }
-        int roundLimit = limit == null ? ReviewRound.NO_LIMIT : limit.current();
+        int roundLimit = limit == null ? ReviewRound.NEVER : limit.current();
         return Optional.of(new ReviewRound(Math.max(1, posted.getAsInt() + added), threshold.getAsInt(), roundLimit));
     }
 }

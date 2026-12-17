@@ -151,8 +151,8 @@ class ResultSagaRoundLevelTest {
     @Test
     void theRoundLineCountsWhatNoLongerBlocks() {
         assertEquals("**Round 4.** From round 3 only findings at Major and above block this pull request.\n\n",
-                ReviewPostSettings.roundLine(new dev.codespire.contract.review.ReviewRound(4, 3, dev.codespire.contract.review.ReviewRound.NO_LIMIT), 0));
-        assertTrue(ReviewPostSettings.roundLine(new dev.codespire.contract.review.ReviewRound(4, 3, dev.codespire.contract.review.ReviewRound.NO_LIMIT), 2)
+                ReviewPostSettings.roundLine(new dev.codespire.contract.review.ReviewRound(4, 3, dev.codespire.contract.review.ReviewRound.NEVER), 0));
+        assertTrue(ReviewPostSettings.roundLine(new dev.codespire.contract.review.ReviewRound(4, 3, dev.codespire.contract.review.ReviewRound.NEVER), 2)
                 .contains("; 2 open findings below Major do not."));
     }
 

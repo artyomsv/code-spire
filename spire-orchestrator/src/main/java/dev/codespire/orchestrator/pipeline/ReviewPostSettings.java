@@ -104,7 +104,7 @@ final class ReviewPostSettings {
 
     /** Whether a round limit is set; a hand-built test saga has none. */
     private boolean limitSet() {
-        return sources.roundLimit() != null && sources.roundLimit().current() != ReviewRound.NO_LIMIT;
+        return sources.roundLimit() != null && sources.roundLimit().current() != ReviewRound.NEVER;
     }
 
     /** How many open findings the raise stopped counting; 0 (the line without a count) when the read fails. */

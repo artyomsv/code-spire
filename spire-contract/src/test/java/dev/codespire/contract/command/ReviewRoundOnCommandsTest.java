@@ -24,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 class ReviewRoundOnCommandsTest {
 
     private static final RepoRef REPO = new RepoRef("TEST-work", "app");
-    private static final ReviewRound ROUND = new ReviewRound(4, 3, ReviewRound.NO_LIMIT);
+    private static final ReviewRound ROUND = new ReviewRound(4, 3, 6, true);
 
     private final ObjectMapper mapper = new ObjectMapper()
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
@@ -83,6 +83,7 @@ class ReviewRoundOnCommandsTest {
             ObjectNode json = (ObjectNode) mapper.readTree(mapper.writeValueAsString(command));
             assertFalse(json.get("reviewRound").has("mode"), command.getClass().getSimpleName());
             assertFalse(json.get("reviewRound").has("majorBlocks"), command.getClass().getSimpleName());
+            assertFalse(json.get("reviewRound").has("blockersOnly"), command.getClass().getSimpleName());
             ActionCommand back = mapper.treeToValue(json, ActionCommand.class);
             assertEquals(command, back);
         }
