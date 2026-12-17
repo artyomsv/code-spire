@@ -124,6 +124,51 @@ public final class PublishCycle {
      *         TERMINATES the run — the next bundle would carry the same refused commit plus more.
      */
     public boolean handle(Path bundle) {
+        Judged judged = judge(bundle);
+        if (judged.changes() == null) {
+            return judged.carryOn();
+        }
+        if (publication.mode() == PublicationPolicy.Mode.HELD) {
+            if (!onTheChain(judged.sha())) {
+                return false;
+            }
+            outcome.checkpoint(judged.sha(), judged.changes().paths());
+            return true;
+        }
+        return push(judged);
+    }
+
+    /**
+     * Every bundle of an agent that has ended: each is judged, in order, and only the last readable head is pushed, once.
+     * Judging the last alone would not do: the gate compares two trees, so a protected file added in one checkpoint and
+     * removed in a later one would be invisible, and its commit would still reach the forge. With no readable bundle
+     * that is said, so the worker can tell an ended publisher from one whose log was lost.
+     *
+     * @return whether nothing was refused and the push, if there was one, succeeded
+     */
+    boolean handleAll(List<Path> bundles) {
+        Judged last = null;
+        for (Path bundle : bundles) {
+            Judged judged = judge(bundle);
+            if (!judged.carryOn()) {
+                return false;
+            }
+            last = judged.changes() == null ? last : judged;
+        }
+        if (last == null) {
+            outcome.nothingToPublish();
+            return true;
+        }
+        return push(last);
+    }
+
+    /** A bundle that was read and gated. With no {@code changes} there is nothing to publish from it. */
+    private record Judged(boolean carryOn, String sha, ChangeSet changes) {
+        static final Judged SKIP = new Judged(true, null, null);
+        static final Judged STOP = new Judged(false, null, null);
+    }
+
+    private Judged judge(Path bundle) {
         bundleSeen = true;
         ChangeSet changes;
         String sha;
@@ -132,13 +177,13 @@ public final class PublishCycle {
             // A fresh permitted publisher sees every old checkpoint. Only its exact authorized
             // head is relevant, even when an earlier checkpoint would fail today's path gate.
             if (!publication.selects(sha)) {
-                return true;
+                return Judged.SKIP;
             }
             changes = repo.changesSince(baseCommit, sha, new PublishRepo.BaseTips(publication.mergedBaseTip(), landingTip()));
         } catch (BaseTipUnavailableException unavailable) {
             // Not an unreadable bundle to skip: the permit's base tip cannot excuse anything, so nothing is pushed.
             outcome.failed("BASE_TIP_UNAVAILABLE", unavailable.getMessage());
-            return false;
+            return Judged.STOP;
         } catch (GitAPIException | IOException | BundleTooLargeException | EmptyBundleException
                  | AmbiguousBundleException | UnsafeTreePathException e) {
             // A bundle that cannot be read is not a refusal and not a push. Reported and skipped:
@@ -146,7 +191,7 @@ public final class PublishCycle {
             // caught as Exception so that a NEW failure mode surfaces as a crash to be classified,
             // not as one more "unreadable bundle" nobody looks at.
             outcome.failed("BUNDLE_UNREADABLE", e.getClass().getSimpleName() + ": " + e.getMessage());
-            return true;
+            return Judged.SKIP;
         }
 
         // The gate runs BEFORE the push, always. There is no ordering in which a refusal that
@@ -154,16 +199,12 @@ public final class PublishCycle {
         PushDecision decision = PushGate.decideCompiled(changes, profile);
         if (!decision.allowed()) {
             outcome.refused(decision.blocked(), changes.paths());
-            return false;
+            return Judged.STOP;
         }
+        return new Judged(true, sha, changes);
+    }
 
-        if (publication.mode() == PublicationPolicy.Mode.HELD) {
-            if (!onTheChain(sha)) {
-                return false;
-            }
-            outcome.checkpoint(sha, changes.paths());
-            return true;
-        }
+    private boolean push(Judged judged) {
         // Check after reading/diffing/gating, immediately before the network write. A permit
         // that expired during an expensive bundle read is no longer authority to publish it.
         if (!publication.validNow()) {
@@ -175,7 +216,7 @@ public final class PublishCycle {
             if (remoteHeadMoved()) {
                 return false;
             }
-            outcome.pushed(repo.pushRef(sha, branch, credential), changes.paths());
+            outcome.pushed(repo.pushRef(judged.sha(), branch, credential), judged.changes().paths());
             published = true;
             return true;
         } catch (PushRefusedException refusal) {

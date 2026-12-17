@@ -50,6 +50,19 @@ final class UnitNames {
         return anchor(runId) + "-proxy";
     }
 
+    /** The pod that pushes a run's work after its agent's pod has ended. */
+    static String publisherPod(String runId) {
+        return anchor(runId) + "-publish";
+    }
+
+    static String publisherPolicy(String runId) {
+        return anchor(runId) + "-publish-policy";
+    }
+
+    static String handoffClaim(String runId) {
+        return anchor(runId) + "-handoff";
+    }
+
     static String unitPolicy(String runId) {
         return anchor(runId) + "-unit-policy";
     }

@@ -8,19 +8,17 @@ import dev.codespire.runtime.ImageDescription;
 import dev.codespire.runtime.LaneWork;
 import dev.codespire.runtime.LogChannel;
 import dev.codespire.runtime.ModelProxyReport;
+import dev.codespire.runtime.PublishEnd;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunRuntime;
 import dev.codespire.runtime.RunUnitSpec;
-import dev.codespire.runtime.RuntimeCallFailedException;
 import dev.codespire.runtime.RuntimeCapabilities;
 import dev.codespire.runtime.RuntimeType;
 import io.fabric8.kubernetes.api.model.OwnerReference;
 import io.fabric8.kubernetes.api.model.Secret;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.KubernetesClientException;
-import io.fabric8.kubernetes.client.dsl.LogWatch;
-import java.io.IOException;
-import java.io.InputStream;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
@@ -28,7 +26,8 @@ import java.util.Optional;
 import java.util.function.Consumer;
 
 /**
- * The Kubernetes arm of {@link RunRuntime}: a review unit as two pods under default-deny network policy
+ * The Kubernetes arm of {@link RunRuntime}: a unit as two pods under default-deny network policy, and a third that
+ * publishes the work of a unit that pushes, once its agent has ended
  * (docs/superpowers/specs/2026-11-28-m5-kubernetes-review-runtime-design.md). Every object is created in the one
  * configured namespace and owned by the unit's anchor ConfigMap ({@link UnitAnchor}).
  */
@@ -66,6 +65,10 @@ public final class KubernetesRunRuntime implements RunRuntime {
 
     private final ProxyRecords records;
 
+    private final HandoffStore handoff;
+
+    private final PublishStep publishing;
+
     public KubernetesRunRuntime(KubernetesClient client, KubernetesRuntimeConfig config, RegistryImageReader images) {
         this.client = Objects.requireNonNull(client, "client");
         this.config = Objects.requireNonNull(config, "config");
@@ -75,6 +78,8 @@ public final class KubernetesRunRuntime implements RunRuntime {
         this.teardown = new UnitTeardown(client, config.namespace());
         this.unitSalvage = new UnitSalvage(client, config, DRAIN_WINDOW);
         this.records = new ProxyRecords(client, config.namespace());
+        this.handoff = new DiskHandoff(client, config.namespace(), config.publish());
+        this.publishing = new PublishStep(client, config, handoff);
     }
 
     @Override
@@ -89,7 +94,7 @@ public final class KubernetesRunRuntime implements RunRuntime {
 
     @Override
     public Optional<String> refusalOf(LaneWork work) {
-        return work == LaneWork.DRAFT ? Optional.empty() : Optional.of(CANNOT_BUILD);
+        return work == LaneWork.HELD_BUILD ? Optional.of(CANNOT_BUILD) : Optional.empty();
     }
 
     /**
@@ -111,13 +116,16 @@ public final class KubernetesRunRuntime implements RunRuntime {
         try {
             createObjects(spec, anchor);
             startUnit(spec, anchor);
+            teardown.dropFetchSecret(spec);
         } catch (RuntimeException thrown) {
             RuntimeException failed = thrown instanceof KubernetesClientException refused
                     ? apiFailure("could not create the unit of run " + runId, refused) : thrown;
             removeAfterFailedCreate(runId, failed);
             throw failed;
         }
-        dropFetchSecret(runId);
+        if (UnitRefusals.pushes(spec)) {
+            publishing.hold(new UnitContext(spec, config, anchor));
+        }
         return new RunHandle(runId, UnitNames.anchor(runId));
     }
 
@@ -148,6 +156,9 @@ public final class KubernetesRunRuntime implements RunRuntime {
 
     private void createObjects(RunUnitSpec spec, OwnerReference anchor) {
         String runId = spec.runId();
+        if (UnitRefusals.pushes(spec)) {
+            handoff.create(runId, anchor);
+        }
         for (Secret secret : UnitSecrets.of(spec, config, anchor)) {
             client.secrets().inNamespace(config.namespace()).resource(secret).create();
         }
@@ -165,23 +176,11 @@ public final class KubernetesRunRuntime implements RunRuntime {
             throw UnitNotStartedException.runtime(CANCELLED_BEFORE_START);
         }
         client.pods().inNamespace(config.namespace())
-                .resource(UnitPod.of(new UnitContext(spec, config, anchor), proxyIp)).create();
+                .resource(UnitPod.of(new UnitContext(spec, config, anchor), proxyIp, handoff)).create();
         start.awaitAgent(runId);
         // A cancel that marked the anchor while the agent started finds no unit pod to stop if this returned.
         if (teardown.isCancelled(runId)) {
             throw UnitNotStartedException.runtime(CANCELLED_BEFORE_START);
-        }
-    }
-
-    /**
-     * The agent starts only after the fetch has ended, so the forge credential is no longer needed. Best effort: the
-     * agent runs already, and destroy deletes the Secret anyway.
-     */
-    private void dropFetchSecret(String runId) {
-        try {
-            teardown.deleteSecret(UnitNames.environmentSecret(runId, "fetch"));
-        } catch (KubernetesClientException kept) {
-            // Kept until destroy; failing create here would leave a running agent with no handle.
         }
     }
 
@@ -191,39 +190,32 @@ public final class KubernetesRunRuntime implements RunRuntime {
      */
     @Override
     public void attach(RunHandle handle, LogChannel channel, Consumer<String> lines) {
-        String container = channel == LogChannel.AGENT ? UnitPod.AGENT : UnitPod.PUBLISHER;
-        try (LogWatch watch = client.pods().inNamespace(config.namespace())
-                .withName(UnitNames.unitPod(handle.runId())).inContainer(container).watchLog()) {
-            InputStream output = watch.getOutput();
-            attachments.follow(handle.runId(), new Attachments.LogStream(output, () -> closeStream(output, watch)), lines);
-        } catch (KubernetesClientException refused) {
-            throw ApiServerFault.failed("could not follow the " + container + " log of run " + handle.runId(), refused);
-        } catch (RuntimeException broken) {
-            // A log watch that cannot connect fails with its HTTP client's own exception (measured: a
-            // CompletionException around a connect error that names the address), not a KubernetesClientException;
-            // a read that breaks fails with the transport's. Either is named by its class only.
-            throw new RuntimeCallFailedException("could not follow the " + container + " log of run "
-                    + handle.runId() + " (" + broken.getClass().getSimpleName() + ")");
-        }
+        new LogFollow(client, config.namespace(), attachments).follow(handle.runId(), channel, lines);
     }
 
-    /** The watch's own close leaves the response body open, so the body is closed first. */
-    private static void closeStream(InputStream output, LogWatch watch) {
-        try {
-            output.close();
-        } catch (IOException alreadyBroken) {
-            // The read ends either way; the attach has returned already.
-        }
-        watch.close();
+    @Override
+    public PublishEnd publish(RunHandle handle, Consumer<String> lines) {
+        return publishing.publish(handle.runId(), lines);
+    }
+
+    @Override
+    public PublishEnd abandonedPublication(RunHandle handle, Consumer<String> lines) {
+        return new AbandonedPublisher(client, config, Clock.systemUTC()).read(handle.runId(), lines);
+    }
+
+    @Override
+    public Duration publishWindow() {
+        return config.publishWindow();
     }
 
     /**
-     * Both pods and every Secret go; the anchor stays, marked first, so the unit is still discoverable. Every delete
+     * Every pod and every Secret go; the anchor stays, marked first, so the unit is still discoverable. Every delete
      * is attempted whatever failed before it; one exception at the end names every failure by code and reason.
      */
     @Override
     public void cancel(RunHandle handle) {
         String runId = handle.runId();
+        publishing.forget(runId);
         teardown.cancel(runId, () -> attachments.closeAll(runId));
     }
 
@@ -232,7 +224,6 @@ public final class KubernetesRunRuntime implements RunRuntime {
         throw new UnsupportedOperationException("run " + handle.runId() + ": the Kubernetes arm cannot steer a run");
     }
 
-    /** See {@link UnitSalvage}: waits for the unit pod's deadline plus the drain window. Deletes nothing. */
     @Override
     public Finalization salvage(RunHandle handle) {
         return unitSalvage.salvage(handle.runId());
@@ -243,7 +234,6 @@ public final class KubernetesRunRuntime implements RunRuntime {
         return new FinishedLog(client, config.namespace()).read(handle.runId(), channel);
     }
 
-    /** See {@link UnitSalvage#salvageAbandoned}: never waits. */
     @Override
     public Finalization salvageAbandoned(RunHandle handle) {
         return unitSalvage.salvageAbandoned(handle.runId(), () -> cancel(handle));
@@ -252,6 +242,7 @@ public final class KubernetesRunRuntime implements RunRuntime {
     @Override
     public void destroy(RunHandle handle) {
         attachments.closeAll(handle.runId());
+        publishing.forget(handle.runId());
         try {
             teardown.destroy(handle.runId());
         } catch (KubernetesClientException refused) {
@@ -266,13 +257,11 @@ public final class KubernetesRunRuntime implements RunRuntime {
         return anchors.discover();
     }
 
-    /** See {@link ProxyRecords}: empty once the proxy pod is gone. */
     @Override
     public List<EgressAttempt> egressOf(RunHandle handle) {
         return records.egress(handle.runId());
     }
 
-    /** See {@link ProxyRecords}: {@link ModelProxyReport#NONE} once the proxy pod is gone. */
     @Override
     public ModelProxyReport modelProxyOf(RunHandle handle) {
         return records.modelProxy(handle.runId());
@@ -288,7 +277,7 @@ public final class KubernetesRunRuntime implements RunRuntime {
         return config.unitHoldWindow();
     }
 
-    /** The configuration this arm was built with, so the worker's composition root can be tested. */
+    /** So the worker's composition root can be tested. */
     public KubernetesRuntimeConfig config() {
         return config;
     }

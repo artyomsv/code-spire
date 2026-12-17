@@ -36,8 +36,10 @@ final class UnitSecrets {
                 spec.environmentBehindFetch(spec.init())));
         secrets.add(secret(unit, UnitNames.environmentSecret(runId, "agent"),
                 GitSafeDirectories.addedTo(spec.environmentFor(spec.agent()), spec)));
-        secrets.add(secret(unit, UnitNames.environmentSecret(runId, "publisher"),
-                spec.environmentFor(spec.publisher())));
+        // A publisher that pushes holds the write credential, which must not be in the cluster while the agent runs.
+        if (!UnitRefusals.pushes(spec)) {
+            secrets.add(publisher(unit));
+        }
         secrets.add(secret(unit, UnitNames.environmentSecret(runId, "model"),
                 spec.environmentFor(spec.modelProxy())));
 
@@ -52,6 +54,12 @@ final class UnitSecrets {
         Map<String, String> files = spec.inputs() == null ? Map.of() : spec.inputs().files();
         secrets.add(secret(unit, UnitNames.inputsSecret(runId), files));
         return List.copyOf(secrets);
+    }
+
+    /** The publisher's environment; for one that pushes it is created with its own pod ({@link PublishStep}). */
+    static Secret publisher(UnitContext unit) {
+        return secret(unit, UnitNames.environmentSecret(unit.runId(), "publisher"),
+                unit.spec().environmentFor(unit.spec().publisher()));
     }
 
     private static Map<String, String> proxyEnvironment(EgressPolicy policy, RunUnitSpec spec,

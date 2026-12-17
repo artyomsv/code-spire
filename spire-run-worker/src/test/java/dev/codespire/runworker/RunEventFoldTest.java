@@ -76,6 +76,19 @@ class RunEventFoldTest {
         assertFalse(fold.summary().sawAnyOutput());
     }
 
+    /** A vendor that refuses the request says why in this event and nowhere else. */
+    @Test
+    void theLastErrorOfTheStreamIsCarriedAndOtherStatesAreNot() {
+        RunEventFold fold = new RunEventFold();
+        RunEvent.StateChange last = new RunEvent.StateChange(Instant.EPOCH, "error", "TEST-refused");
+        fold.accept(new RunEvent.StateChange(Instant.EPOCH, "turn.started", ""));
+        fold.accept(new RunEvent.StateChange(Instant.EPOCH, "error", "TEST-first"));
+        fold.accept(last);
+
+        assertEquals(List.of(last), fold.summary().events());
+        assertEquals(2, fold.dropped());
+    }
+
     @Test
     void theUsageBoundKeepsTheFirstReportsAndAlwaysTheLatest() {
         // The usage reading compares later totals against earlier ones, so a bounded fold must keep

@@ -3953,3 +3953,17 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   start or init timeout raises the maximum record age of `run-commands-in` too
   (`MP_MESSAGING_INCOMING_RUN_COMMANDS_IN_THROTTLED_UNPROCESSED_RECORD_MAX_AGE_MS`, 3900000 by default), or sets `runWorker.buildLane: "off"`, else
   the worker refuses to start; and a Kubernetes worker beside a Docker one sets `runWorker.buildLane: "off"`.
+- **The factory on Kubernetes, step 2: a run that pushes (2026-12-17, branch `feat/k8s-publisher-pod`).** `/fix` and a manual
+  run now work on a Kubernetes run worker. The operator chose that the publisher starts after the agent has stopped, not
+  beside it. So publishing became a step of its own in the runtime port (`RunRuntime.publish`), the agent's work waits on
+  a claim, and the publisher's Secret exists only while its pod does (the clone's, which holds the same token, goes as the agent starts). The design review found that a
+  first draft could report a push as "nothing to publish", could push after a cancel, and could lose a push when the worker
+  died; each now has a named end. The price against Docker: an agent whose worker dies has pushed nothing. Live-proven
+  2026-12-17 on a local kind cluster with a stand-in agent (docs/factory/M5-K8S-FIX-ACCEPTANCE.md). That test also found that a run
+  the vendor refuses never showed why: `RunEventFold` dropped the error event that `CodexOutcomes` reads. Fixed. Design docs/superpowers/specs/2026-12-17-factory-on-kubernetes-step-2-design.md.
+  Upgrading: no migration; roll the run worker, the publisher image and the chart together (an old publisher image ignores
+  `--agent-ended` and waits for the agent as on Docker, so a lost disk reads as a slow agent until its time is over). By hand, on Kubernetes: name `runWorker.runs.disk.storageClass` when the
+  cluster has no default class or two; a deployment that replaces `runWorker.runs.quota` whole adds `persistentvolumeclaims`
+  and `requests.storage`; one that set the record age of `run-commands-in` itself
+  (`MP_MESSAGING_INCOMING_RUN_COMMANDS_IN_THROTTLED_UNPROCESSED_RECORD_MAX_AGE_MS`) raises it to 5400000, the new default. A
+  Kubernetes worker whose build lane is on now runs `/fix` instead of refusing it.

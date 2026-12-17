@@ -537,7 +537,7 @@ unknown harness and Cilium are proven in CI.
   through the final-message fallback (the run worker's WARN present), a correct answer, 1,229 millicents. One run does
   not show the rule telling a write from a mention live.
 - **The error text of a failed Codex run** (`CodexOutcomes`) was measured on one vendor refusal and is tested with that
-  shape; no live run has shown the new text. A run that fails after the model spoke still says only its exit code.
+  shape; no live run has shown the new text (until 2026-12-17 `RunEventFold` dropped the event it reads). A run that fails after the model spoke still says only its exit code.
 - **A refused Codex key or seat on Kubernetes.** The live refusal was an Anthropic key on Claude Code.
 - **A refused key takes minutes.** Claude Code tried 11 times, 3 min 44 s, before it ended.
 - **GitLab and Bitbucket forks, arm64, log rotation in a long run, two run workers.**
@@ -553,7 +553,7 @@ unknown harness and Cilium are proven in CI.
 on a Codex seat (docs/factory/M5-K8S-DRAFTS-ACCEPTANCE.md); not on the homelab, DOKS or `spired.dev`.
 
 **What is open.**
-- **Mode `ALL` has no live run.** Step 1 exercises it for short read-only runs only; a long build behind the model proxy is
+- **Mode `ALL` ran live for short read-only runs only** (2026-12-17); a long build behind the model proxy is
   step 4's question.
 - **A large repository.** The whole history is cloned within `SPIRE_RUN_K8S_INIT_TIMEOUT` (300 s; Docker allows 15 minutes)
   into a 2 GiB volume. The limit of either has not been met.
@@ -565,6 +565,30 @@ on a Codex seat (docs/factory/M5-K8S-DRAFTS-ACCEPTANCE.md); not on the homelab, 
 - **The quota** is arithmetic from the manifests, not a measured load.
 
 **What would settle the rest.** A draft run in a homelab test namespace, and one on a large repository.
+
+---
+
+## The factory on Kubernetes, step 2: a run that pushes (ADR-052 and ADR-039 amended 2026-12-17)
+
+**The claim.** `/fix` and a manual run work on a Kubernetes run worker: the agent's work stays on a claim, and a publisher
+pod, made after the agent's pod has ended, gates it and pushes it. **Live-proven 2026-12-17 on a local kind cluster with a
+stand-in agent** (docs/factory/M5-K8S-FIX-ACCEPTANCE.md): a push, a refused path, a cancel, a stopped and a killed worker.
+
+**What is open.**
+- **No model has written a fix there.** `/fix` pays with an API key only, and the vendor refused the one at hand for Codex.
+- **One token for both directions.** The clone's Secret can push, and was seen for 0.3 s after the agent had started. The
+  agent has no way to read it.
+- **Storage classes.** A whole run on kind's `local-path` only. A Longhorn disk followed a pod to another node in 35 s, in a
+  test without Code Spire. A cloud volume, two default classes and an `Immediate` class in another zone are not measured.
+- **The publisher pod's size** (1 CPU, 2 GiB) and its 600 s: 83 MB and 11 s on a very small repository, and no other tried.
+- **The quota for claims.** A cancelled or stopped run keeps its claim until the watchdog's sweep, up to about 10 minutes, so
+  four of them in that time refuse the next run. Seen: two at once.
+- **A worker that dies while the agent works loses the work.** On Docker the committed part would have been pushed.
+- **Two run workers** and an abandoned publisher are tested against fakes only; one worker after another is live.
+- **The error text of a refused Codex run** reaches the run's detail since this step (`RunEventFold`); test only.
+
+**What would settle it.** A `/fix` by a model on a usable key, and one in a homelab test namespace on an attached disk with
+the publisher on another node.
 
 ---
 

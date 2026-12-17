@@ -113,7 +113,9 @@ public class RunAckBudget {
         // An arm that refuses every kind of build lane work does so before any unit exists, so no record there waits
         // out a unit's start or salvage: its budget is the Docker one. One kind it runs is enough to need the hold.
         boolean refusesTheLane = Arrays.stream(LaneWork.values()).allMatch(work -> runtime.refusalOf(work).isPresent());
-        Duration workHold = refusesTheLane ? Duration.ZERO : hold;
+        // Only a pushing run is published after its agent, and only on this lane.
+        Duration publish = runtime.refusalOf(LaneWork.PUSHING_RUN).isPresent() ? Duration.ZERO : runtime.publishWindow();
+        Duration workHold = refusesTheLane ? Duration.ZERO : hold.plus(publish);
         if (buildLane.isOn()) {
             verifyLane(new Budget(wallClock, workHold, drain), new LaneSettings(WORK_CHANNEL,
                     Duration.ofMillis(maxAgeMs), pollRecords, queueSizeFactor));
@@ -144,7 +146,7 @@ public class RunAckBudget {
 
     /**
      * How long a run may hold its lane: the wall clock, the arm's {@code hold} ({@link RunRuntime#unitHoldWindow()},
-     * the time its create and its salvage may take beyond the wall clock) and the publisher's drain.
+     * the time its create, its salvage and a late publication may take beyond the wall clock) and the publisher's drain.
      */
     record Budget(Duration wallClock, Duration hold, Duration drain) {
     }
@@ -216,7 +218,7 @@ public class RunAckBudget {
         if (maxAge.compareTo(needed) < 0) {
             throw new IllegalStateException(lane.channel() + " throttled.unprocessed-record-max-age.ms is "
                     + maxAge.toMillis() + " but a run may take " + wallClock.toSeconds() + "s plus "
-                    + hold.toSeconds() + "s for the runtime to start and salvage its unit plus the "
+                    + hold.toSeconds() + "s for the runtime to start and salvage its unit, and to publish after it, plus the "
                     + "publisher's " + drain.toSeconds() + "s drain plus " + ACK_ALLOWANCE.toSeconds()
                     + "s for the ack to land; the consumer would die on the first run that outlives it "
                     + "and be redelivered to die again on every restart.");
