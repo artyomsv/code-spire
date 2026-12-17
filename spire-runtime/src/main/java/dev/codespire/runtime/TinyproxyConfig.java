@@ -67,11 +67,19 @@ public final class TinyproxyConfig {
         return String.join("\n", lines);
     }
 
-    /** One anchored pattern per declared host; tinyproxy matches host names case-insensitively. */
+    /**
+     * One anchored pattern per declared host; tinyproxy matches host names case-insensitively. Its patterns are POSIX
+     * basic ones, in which {@code +} is a plain character (measured 2026-12-17 on 1.11.2).
+     */
     public static String filterFor(EgressPolicy egress) {
         return String.join("\n", egress.hosts().stream().sorted()
-                .map(host -> "^" + host.replace(".", "\\.") + "$")
+                .map(TinyproxyConfig::patternOf)
                 .toList());
+    }
+
+    private static String patternOf(String host) {
+        String name = host.startsWith(EgressPolicy.BELOW) ? host.substring(1) : host;
+        return (host.startsWith(EgressPolicy.BELOW) ? "^.*" : "^") + name.replace(".", "\\.") + "$";
     }
 
     /**

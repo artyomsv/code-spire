@@ -16,7 +16,8 @@ import java.util.regex.Pattern;
  *
  * <p>The lines are tinyproxy 1.11's, taken from its source: {@code Request (file descriptor N): <request line>} at
  * LOG_CONN, which {@code LogLevel Connect} writes, and {@code Proxying refused on filtered domain "<host>"} at
- * LOG_NOTICE. Its refusal of a CONNECT to a port outside {@code ConnectPort} is at LOG_INFO, below that level, so the
+ * LOG_NOTICE. A connection it made is {@code Established connection to host "<host>"}, or to a corporate proxy, after
+ * which the host itself is out of its sight. Its refusal of a CONNECT to a port outside {@code ConnectPort} is at LOG_INFO, below that level, so the
  * port rule is applied here instead.
  *
  * <p>The log is agent-controlled text: every line names a host the agent chose. So it is parsed strictly. A request
@@ -38,6 +39,10 @@ public final class ProxyLogParser {
 
     private static final Pattern REFUSED = Pattern.compile("Proxying refused on filtered (?:domain|url) \"([^\"]{1,2048})\"");
 
+    private static final Pattern CONNECTED = Pattern.compile("Established connection to host \"([^\"]{1,2048})\"");
+
+    private static final Pattern CONNECTED_UPSTREAM = Pattern.compile("Established connection to \\S{1,20} proxy ");
+
     private static final Pattern ABSOLUTE_URL = Pattern.compile("(?i)^(https?)://([^/?#]+)");
 
     private static final Pattern HOST = Pattern.compile("[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?|\\[[0-9a-f:.]{2,45}\\]");
@@ -45,11 +50,15 @@ public final class ProxyLogParser {
     private ProxyLogParser() {
     }
 
-    /** Every host and port the log shows a request for, allowed unless the proxy refused that host or its port. */
+    /**
+     * Every host and port the log shows a request for, allowed unless the proxy refused that host or its port, and
+     * unreached when it was allowed and no connection to the host was logged.
+     */
     public static List<EgressAttempt> parse(List<String> lines) {
         // Keyed by host and port; the value says whether the port alone already refuses it.
         Map<Map.Entry<String, Integer>, Boolean> requested = new LinkedHashMap<>();
         Set<String> refused = new LinkedHashSet<>();
+        Connections connections = new Connections(new LinkedHashSet<>());
         for (String line : lines) {
             if (line.length() > MAX_LINE_CHARS) continue;
             Matcher request = REQUEST.matcher(line);
@@ -66,12 +75,36 @@ public final class ProxyLogParser {
             Matcher refusal = REFUSED.matcher(line);
             if (refusal.find()) {
                 hostOf(refusal.group(1)).ifPresent(refused::add);
+                continue;
             }
+            connections.read(line);
         }
         List<EgressAttempt> attempts = new ArrayList<>();
-        requested.forEach((hostPort, portRefused) -> attempts.add(new EgressAttempt(hostPort.getKey(), hostPort.getValue(),
-                !portRefused && !refused.contains(hostPort.getKey()))));
+        requested.forEach((hostPort, portRefused) -> {
+            boolean allowed = !portRefused && !refused.contains(hostPort.getKey());
+            attempts.add(new EgressAttempt(hostPort.getKey(), hostPort.getValue(), allowed,
+                    allowed && !connections.reached(hostPort.getKey()), EgressAttempt.Source.MODEL));
+        });
         return List.copyOf(attempts);
+    }
+
+    /** The hosts a connection was made to. Through a corporate proxy every allowed host counts as reached. */
+    private record Connections(Set<String> hosts) {
+
+        private static final String ANY = "*";
+
+        void read(String line) {
+            Matcher connected = CONNECTED.matcher(line);
+            if (connected.find()) {
+                hostOf(connected.group(1)).ifPresent(hosts::add);
+            } else if (CONNECTED_UPSTREAM.matcher(line).find()) {
+                hosts.add(ANY);
+            }
+        }
+
+        boolean reached(String host) {
+            return hosts.contains(ANY) || hosts.contains(host);
+        }
     }
 
     /** The host and port a request line names: {@code host:port} for CONNECT, an absolute URL otherwise. */

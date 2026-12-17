@@ -19,5 +19,14 @@ class ExecuteRunCheckpointTest {
         assertThrows(IllegalArgumentException.class,()->run().fromCheckpoint(" ","b".repeat(40)));
         assertThrows(IllegalArgumentException.class,()->run().fromCheckpoint("TEST-previous",null));
     }
+    /** A rebuild that drops the setting would open, or close, what an administrator chose. */
+    @Test void everyWitherKeepsTheInternetSetting(){
+        var setting=new dev.codespire.contract.work.AgentInternet(dev.codespire.contract.work.AgentInternet.Mode.OPEN,List.of());
+        var run=run().withAgentInternet(setting);
+        assertNull(run().agentInternet());
+        for(var rebuilt:List.of(run.onExistingBranch("TEST-target"),run.atEffort("high"),run.paidBySignIn(),
+                run.fromCheckpoint("TEST-previous","b".repeat(40)),run.fromBaseInstead("TEST note")))
+            assertEquals(setting,rebuilt.agentInternet());
+    }
     @Test void aRunWithoutACheckpointStartsFromItsBase(){assertNull(run().startFromRunId());assertNull(run().startFromHead());}
 }
