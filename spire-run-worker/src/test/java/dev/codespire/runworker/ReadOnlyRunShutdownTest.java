@@ -17,7 +17,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
-/** A worker that stops ends its open review runs and answers for each of them once. */
+/** A worker that stops ends its open read-only runs and answers for each of them once. */
 class ReadOnlyRunShutdownTest {
 
     private static final String RUN_A = "TEST-run-a";

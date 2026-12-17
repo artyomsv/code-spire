@@ -278,7 +278,8 @@ worker's running verifies as "could not run". With `"off"` and no Docker worker,
 refuses it. Quote the value: a bare `off` is YAML's `false`, and the render fails. Both workers also need their agent
 images from a registry: the Kubernetes one reads image labels there, and would report one that only the Docker host has
 as missing.
- There is no Docker socket anywhere in the chart. Topology and reasons:
+
+There is no Docker socket anywhere in the chart. Topology and reasons:
 docs/factory/RUN-TOPOLOGY.md §6B.3 and ADR-052.
 
 **Live-proven for first reviews** in a homelab namespace and on `spired.dev` (docs/factory/M5-SLICE2-ACCEPTANCE.md), and for
