@@ -50,6 +50,9 @@ public class RunAckBudget {
     @Inject
     RunRuntime runtime;
 
+    @Inject
+    BuildLane buildLane;
+
     @ConfigProperty(name = "spire.run.max-wall-clock-seconds")
     long maxWallClockSeconds;
 
@@ -111,8 +114,10 @@ public class RunAckBudget {
         // out a unit's start or salvage: its budget is the Docker one. One kind it runs is enough to need the hold.
         boolean refusesTheLane = Arrays.stream(LaneWork.values()).allMatch(work -> runtime.refusalOf(work).isPresent());
         Duration workHold = refusesTheLane ? Duration.ZERO : hold;
-        verifyLane(new Budget(wallClock, workHold, drain), new LaneSettings(WORK_CHANNEL, Duration.ofMillis(maxAgeMs),
-                pollRecords, queueSizeFactor));
+        if (buildLane.isOn()) {
+            verifyLane(new Budget(wallClock, workHold, drain), new LaneSettings(WORK_CHANNEL,
+                    Duration.ofMillis(maxAgeMs), pollRecords, queueSizeFactor));
+        }
         // The review lane (harness reviews, step 4) under the same rule: a review run holds its pool thread for the
         // run's wall clock, and a record polled while every thread is busy ages behind them.
         verifyLane(new Budget(wallClock, hold, drain), new LaneSettings(REVIEW_CHANNEL,
