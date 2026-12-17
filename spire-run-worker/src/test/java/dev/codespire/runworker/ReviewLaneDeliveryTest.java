@@ -142,7 +142,7 @@ class ReviewLaneDeliveryTest {
         assertEquals(1, launches.get(), "the execute claim drops the second delivery");
     }
 
-    private static RunCommand.ExecuteReviewRun command() {
+    static RunCommand.ExecuteReviewRun command() {
         String runId = "run::github:TEST-work/app:TEST-lane-" + UUID.randomUUID() + ":1";
         return new RunCommand.ExecuteReviewRun(runId, new RunCommand.ExecuteRun(runId, new RepoRef("TEST-work", "app"),
                 "https://forge.example.test/TEST-work/app.git", "TEST-source", "a".repeat(40), "TEST-source",

@@ -15,6 +15,9 @@ seat or a key, Claude Code on a key) are on master and live. M5 slices 1 to 4 ar
 merged and live-proven on a local kind cluster, not on `spired.dev`. The review-path fixes and the slice 3 leftovers are merged (section 2). Factory M6 has not
 started.
 
+**Also in progress: the factory on Kubernetes.** The operator asked for it on 2026-12-17. Step 1 of 8, specification and
+plan runs, is live-proven on a local kind cluster; builds are still refused there ([the steps](factory/ROADMAP.md#m5--the-review-lane-on-kubernetes)).
+
 **Who tests where.** Since 2026-12-15 every live test an agent runs is on the local app: the dev stack and the local
 kind cluster. The steps below that name `spired.dev` or DOKS are the operator's.
 
@@ -81,7 +84,6 @@ stored data and without apportionment. Not started.
 
 | Item | Waits for |
 |---|---|
-| Factory builds on Kubernetes (`PublicationRuntime` on a cluster) | a user who needs builds on a cluster |
 | A second build harness (opencode, pi) | a user who asks for it |
 | Land and published items on GitLab and Bitbucket | a user on those forges |
 | D12, an object-store BlobStore | context or a diff that outgrows a Postgres column |

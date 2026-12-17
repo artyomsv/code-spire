@@ -33,6 +33,7 @@ public class WorkVerifyWorker {
     private static final VerifyRun NOT_RUN = new VerifyRun(null, VerifyRun.Prepare.PREPARED, List.of(), false);
     private static final VerifyRun CHECKPOINT_MISSING = new VerifyRun(null, VerifyRun.Prepare.CHECKPOINT_MISSING, List.of(), false);
 
+    @Inject BuildLane buildLane;
     @Inject WorkVerifyStore store;
     @Inject WorkRunStore runs;
     @Inject HeldUnitSuccessors successors;
@@ -96,6 +97,8 @@ public class WorkVerifyWorker {
     @Scheduled(every = "${spire.run.work-recovery:5s}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
             skipExecutionIf = Scheduled.ApplicationNotRunning.class)
     public void recover() {
+        // The rows name no owner: a worker that takes no verify would end the ones another worker is running.
+        if (!buildLane.isOn()) return;
         for (RunCommand.VerifyWork stranded : store.running()) {
             if (active.contains(stranded.attemptId())) continue;
             if (runtime instanceof PublicationRuntime publication)

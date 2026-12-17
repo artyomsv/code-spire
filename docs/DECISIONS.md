@@ -151,6 +151,23 @@ live-proven the same day on a local kind cluster (docs/factory/M5-SLICE3-ACCEPTA
 
 ---
 
+**Amended 2026-12-17 (the factory on Kubernetes, step 1, branch `feat/k8s-draft-runs`).** Live-proven the same day on a local kind
+cluster ([record](factory/M5-K8S-DRAFTS-ACCEPTANCE.md)).
+- **The arm runs proxied read-only units,** not reviews only. A specification or plan run clones, runs an agent and prints
+  one artifact, as a review does, so it needs nothing new in the network. What makes a unit read-only is its publisher's
+  command, `spire-publish-none`; a unit with inputs and a publisher that can push is refused.
+- **The refusal is per kind of work** (`RunRuntime.refusalOf(LaneWork)`), `kubernetes_cannot_build` for a pushing run and a
+  held build. It replaces `kubernetes_reviews_only`.
+- **The chart proxies every unit** (`SPIRE_RUN_CREDENTIAL_PROXY_MODE=ALL`). The application default stays `REVIEWS`.
+- **`SPIRE_RUN_BUILD_LANE=off`** is for a Kubernetes worker beside a Docker one. All run workers share one consumer group on
+  `cs.run-commands`, so the Kubernetes worker took some builds and refused them, and its recovery sweep ended the Docker
+  worker's running verifies. Rejected: a topic of its own for drafts (a wire change that a later step makes useless) and a
+  second consumer group (both workers would get every command).
+- **A stopping worker answers for a draft** as for a review, on both arms (`ReadOnlyRunShutdown`).
+- Design: [the step 1 design](superpowers/specs/2026-12-17-factory-on-kubernetes-step-1-design.md).
+
+---
+
 ## ADR-051 — Chat models and their prices come from a public catalog file
 
 **Status:** built on branch `feat/ai-catalog` (2026-11-20), not yet merged or live-proven. Design:

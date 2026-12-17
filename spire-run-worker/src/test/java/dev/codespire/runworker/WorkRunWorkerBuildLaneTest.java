@@ -6,17 +6,17 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.runtime.LaneWork;
 import dev.codespire.runtime.RunUnitSpec;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import org.eclipse.microprofile.reactive.messaging.Message;
 import org.junit.jupiter.api.Test;
 
 /**
- * M5: a runtime that serves review runs only refuses a held build with its detail, before any lease or unit. Every
+ * M5: a runtime that cannot hold a build refuses one with its detail, before any lease or unit. Every
  * collaborator method the refusal path reaches is answered here; an un-answered one would open a real database.
  */
 class WorkRunWorkerBuildLaneTest {
@@ -62,9 +62,9 @@ class WorkRunWorkerBuildLaneTest {
     }
 
     @Test
-    void aRuntimeThatServesReviewsOnlyRefusesAHeldBuildBeforeAnyLease() {
+    void aRuntimeThatCannotHoldABuildRefusesItBeforeAnyLease() {
         ArmFakeRuntime runtime = new ArmFakeRuntime();
-        runtime.buildLaneRefusal = Optional.of("TEST-refusal");
+        runtime.refusals.put(LaneWork.HELD_BUILD, "TEST-refusal");
 
         worker(runtime).execute(Message.of((RunCommand) command, () -> CompletableFuture.completedFuture(null)),
                 command).toCompletableFuture().join();

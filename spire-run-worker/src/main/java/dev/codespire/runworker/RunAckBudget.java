@@ -1,5 +1,6 @@
 package dev.codespire.runworker;
 
+import dev.codespire.runtime.LaneWork;
 import dev.codespire.runtime.RunRuntime;
 import io.quarkus.runtime.StartupEvent;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -8,6 +9,7 @@ import jakarta.inject.Inject;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 import java.time.Duration;
+import java.util.Arrays;
 
 /**
  * Refuses to start when the command channel's settings cannot survive one run.
@@ -47,6 +49,9 @@ public class RunAckBudget {
      */
     @Inject
     RunRuntime runtime;
+
+    @Inject
+    BuildLane buildLane;
 
     @ConfigProperty(name = "spire.run.max-wall-clock-seconds")
     long maxWallClockSeconds;
@@ -105,11 +110,14 @@ public class RunAckBudget {
         // What the arm adds to a run beyond its wall clock: on the cluster arm, the waits for both pods and the init
         // timeout salvage adds to the pod deadline. Zero on Docker, so its budget is unchanged.
         Duration hold = runtime.unitHoldWindow();
-        // An arm that refuses the build lane refuses each of its commands before any unit exists, so no record there
-        // waits out a unit's start or salvage: its budget is the Docker one.
-        Duration workHold = runtime.buildLaneRefusal().isPresent() ? Duration.ZERO : hold;
-        verifyLane(new Budget(wallClock, workHold, drain), new LaneSettings(WORK_CHANNEL, Duration.ofMillis(maxAgeMs),
-                pollRecords, queueSizeFactor));
+        // An arm that refuses every kind of build lane work does so before any unit exists, so no record there waits
+        // out a unit's start or salvage: its budget is the Docker one. One kind it runs is enough to need the hold.
+        boolean refusesTheLane = Arrays.stream(LaneWork.values()).allMatch(work -> runtime.refusalOf(work).isPresent());
+        Duration workHold = refusesTheLane ? Duration.ZERO : hold;
+        if (buildLane.isOn()) {
+            verifyLane(new Budget(wallClock, workHold, drain), new LaneSettings(WORK_CHANNEL,
+                    Duration.ofMillis(maxAgeMs), pollRecords, queueSizeFactor));
+        }
         // The review lane (harness reviews, step 4) under the same rule: a review run holds its pool thread for the
         // run's wall clock, and a record polled while every thread is busy ages behind them.
         verifyLane(new Budget(wallClock, hold, drain), new LaneSettings(REVIEW_CHANNEL,
