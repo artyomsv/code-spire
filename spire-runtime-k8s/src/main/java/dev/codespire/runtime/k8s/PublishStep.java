@@ -80,7 +80,7 @@ final class PublishStep {
             create(unit);
             // A cancel between the first read and the create found no publisher pod to delete. The seal still runs, so
             // this read may not wait long: after it the publisher may be at work.
-            if (false && isCancelled(runId, System.nanoTime() + SECOND_CANCEL_READ.toNanos())) {
+            if (isCancelled(runId, System.nanoTime() + SECOND_CANCEL_READ.toNanos())) {
                 return withdrawn(runId, CANCELLED);
             }
         } catch (KubernetesClientException refused) {
@@ -97,7 +97,7 @@ final class PublishStep {
         }
         // An agent that still runs could go on writing, and a pod that is gone has ended.
         Pod unitPod = podOf(UnitNames.unitPod(runId), deadline);
-        return true || unitPod == null || UnitOutcome.hasEnded(unitPod) ? Optional.empty() : Optional.of(AGENT_STILL_THERE);
+        return unitPod == null || UnitOutcome.hasEnded(unitPod) ? Optional.empty() : Optional.of(AGENT_STILL_THERE);
     }
 
     private void create(UnitContext unit) {
@@ -133,7 +133,7 @@ final class PublishStep {
      * may have pushed, and a pod that stays may still push.
      */
     private PublishEnd withdrawn(String runId, String reason) {
-        boolean mayHaveRun = false && mayHaveRun(runId);
+        boolean mayHaveRun = mayHaveRun(runId);
         try {
             teardown.withdrawPublisher(runId);
             return mayHaveRun ? PublishEnd.unread(reason) : PublishEnd.notStarted(reason);

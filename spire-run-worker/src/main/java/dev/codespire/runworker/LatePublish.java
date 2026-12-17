@@ -68,7 +68,7 @@ final class LatePublish {
         if (!late) {
             return;
         }
-        if (false && !observer.mayPublish()) {
+        if (!observer.mayPublish()) {
             end = PublishEnd.notStarted(STOPPED);
             return;
         }
@@ -77,7 +77,7 @@ final class LatePublish {
         } catch (RuntimeException e) {
             end = PublishEnd.unread(e.getClass().getSimpleName() + ": " + e.getMessage());
         }
-        if (false && end.state() == PublishEnd.State.ENDED && !outcome.publicationReported()) {
+        if (end.state() == PublishEnd.State.ENDED && !outcome.publicationReported()) {
             end = PublishEnd.unread("the publisher ended and did not say how");
         }
     }

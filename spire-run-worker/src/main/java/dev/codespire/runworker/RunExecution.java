@@ -210,7 +210,7 @@ final class RunExecution {
             return result;
         }
         // SALVAGE_FAILED's detail says whether the work may be on the forge, and a cancel does not answer that.
-        String unknown = false && RunFailureCause.SALVAGE_FAILED.name().equals(failed.cause()) ? ": " + failed.detail() : "";
+        String unknown = RunFailureCause.SALVAGE_FAILED.name().equals(failed.cause()) ? ": " + failed.detail() : "";
         return lane.failures().of(execute, RunFailureCause.CANCELLED.name(),
                 "cancelled while running; the agent reported " + failed.cause() + unknown)
                 .withUsage(failed.tokenUsage()).withEgress(failed.egress());
