@@ -10,4 +10,5 @@ headline: A fix from a review comment now works on Kubernetes
 - If you replaced `runWorker.runs.quota` as a whole, add `persistentvolumeclaims` and `requests.storage` to it.
 - If you set the record age of the build lane yourself, raise it to 5400000 ms, or the run worker refuses to start.
   `docs/HISTORY.md` names the setting.
+- A Codex run that OpenAI refuses now says why on the run page, instead of only "no output".
 - Update the publisher image together with the run worker.

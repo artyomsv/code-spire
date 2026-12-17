@@ -353,7 +353,8 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   Kubernetes worker beside a Docker one: all run workers share one group on `cs.run-commands`. Steps 3 to 8 (internet
   setting, held builds, verify, steps, production, S3) are in docs/factory/ROADMAP.md, M5. Design
   docs/superpowers/specs/2026-12-17-factory-on-kubernetes-step-1-design.md; docs/UNVERIFIED.md, "The factory on Kubernetes".
-  **Step 2, a run that pushes** (branch `feat/k8s-publisher-pod`, ADR-052 and ADR-039 amended 2026-12-17; built, not live-proven):
+  **Step 2, a run that pushes** (branch `feat/k8s-publisher-pod`, ADR-052 and ADR-039 amended 2026-12-17; live-proven
+  the same day on a local kind cluster with a stand-in agent, no model, in docs/factory/M5-K8S-FIX-ACCEPTANCE.md):
   `/fix` and manual runs (`LaneWork.PUSHING_RUN`) run on Kubernetes; held builds and land fixes stay `kubernetes_cannot_build`.
   The agent writes `/handoff` to a claim (`HandoffStore`, `DiskHandoff`), and `RunRuntime.publish` makes a publisher pod
   (`PublishStep`, `PublisherPod`, `spire-publish --agent-ended`) after the agent's pod has ended. Never make the publisher's Secret

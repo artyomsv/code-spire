@@ -259,8 +259,8 @@ remote or rootless one and drop the socket mount.
 
 Since M5 slice 1 the chart can deploy the run worker with a Kubernetes runtime, **off by default**
 (`runWorker.enabled: false`; the off render equals the render without the feature). It runs harness reviews as units of two pods in a separate run namespace. Slice 1 exercises first reviews of same-repository pull requests only; re-reviews, replies and fork pull requests on this arm are slice 4. Since 2026-12-17 it
-also runs the factory's specification and plan runs (live-proven on a local kind cluster), and `/fix` and manual runs (built; the pods are tested on
-kind with a stand-in publisher, not live-proven; `docs/UNVERIFIED.md`). It does not run a work item's build: that and a land fix are refused `kubernetes_cannot_build`, and a verify reports that it
+also runs the factory's specification and plan runs (live-proven on a local kind cluster), and `/fix` and manual runs (live-proven on a local
+kind cluster with a stand-in agent, not yet with a model; docs/factory/M5-K8S-FIX-ACCEPTANCE.md). It does not run a work item's build: that and a land fix are refused `kubernetes_cannot_build`, and a verify reports that it
 could not run. Merging a pull request is the orchestrator's call to the forge and needs no run worker.
 
 **A run that pushes needs a disk.** It keeps the agent's work on a claim of its own (`runWorker.runs.disk`, 2 GiB, the

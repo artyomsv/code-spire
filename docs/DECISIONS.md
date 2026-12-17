@@ -166,7 +166,8 @@ cluster ([record](factory/M5-K8S-DRAFTS-ACCEPTANCE.md)).
 - **A stopping worker answers for a draft** as for a review, on both arms (`ReadOnlyRunShutdown`).
 - Design: [the step 1 design](superpowers/specs/2026-12-17-factory-on-kubernetes-step-1-design.md).
 
-**Amended 2026-12-17 (the factory on Kubernetes, step 2, branch `feat/k8s-publisher-pod`).** Built, not live-proven.
+**Amended 2026-12-17 (the factory on Kubernetes, step 2, branch `feat/k8s-publisher-pod`).** Live-proven the same day on a local
+kind cluster with a stand-in agent ([record](factory/M5-K8S-FIX-ACCEPTANCE.md)).
 - **A run that pushes gets a third pod, after the agent's.** A policy selects whole pods, so a publisher beside the agent
   would need a pod of its own from the start and a disk that two nodes can mount. The operator chose the later start: the
   disk can be ReadWriteOnce, which every storage class has, and the write credential's Secret is

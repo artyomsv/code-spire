@@ -3925,8 +3925,9 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   beside it. So publishing became a step of its own in the runtime port (`RunRuntime.publish`), the agent's work waits on
   a claim, and the publisher's Secret exists only while its pod does (the clone's, which holds the same token, goes as the agent starts). The design review found that a
   first draft could report a push as "nothing to publish", could push after a cancel, and could lose a push when the worker
-  died; each now has a named end. The price against Docker: an agent whose worker dies has pushed nothing. Built and tested in
-  CI, not live-proven. Design docs/superpowers/specs/2026-12-17-factory-on-kubernetes-step-2-design.md.
+  died; each now has a named end. The price against Docker: an agent whose worker dies has pushed nothing. Live-proven
+  2026-12-17 on a local kind cluster with a stand-in agent (docs/factory/M5-K8S-FIX-ACCEPTANCE.md). That test also found that a run
+  the vendor refuses never showed why: `RunEventFold` dropped the error event that `CodexOutcomes` reads. Fixed. Design docs/superpowers/specs/2026-12-17-factory-on-kubernetes-step-2-design.md.
   Upgrading: no migration; roll the run worker, the publisher image and the chart together (an old publisher image ignores
   `--agent-ended` and waits for the agent as on Docker, so a lost disk reads as a slow agent until its time is over). By hand, on Kubernetes: name `runWorker.runs.disk.storageClass` when the
   cluster has no default class or two; a deployment that replaces `runWorker.runs.quota` whole adds `persistentvolumeclaims`

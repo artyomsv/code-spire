@@ -528,7 +528,7 @@ docs/superpowers/specs/2026-11-28-m5-kubernetes-review-runtime-design.md. Decisi
 **The factory on Kubernetes, started 2026-12-17.** The operator asked for the whole factory there. The steps, each with
 its own design: (1) specification and plan runs, live-proven 2026-12-17 on a local kind cluster
 (M5-K8S-DRAFTS-ACCEPTANCE.md); (2) a publisher pod and a disk per run, proved
-with `/fix`: built 2026-12-17, not live-proven (docs/superpowers/specs/2026-12-17-factory-on-kubernetes-step-2-design.md); (3) the agent's internet access as a setting; (4) held builds and publish; (5) verify; (6) plan steps, retry
+with `/fix`: live-proven 2026-12-17 on a local kind cluster with a stand-in agent (M5-K8S-FIX-ACCEPTANCE.md; docs/superpowers/specs/2026-12-17-factory-on-kubernetes-step-2-design.md); (3) the agent's internet access as a setting; (4) held builds and publish; (5) verify; (6) plan steps, retry
 and land fix; (7) production; (8) S3 as a second store, optional. Design of step 1, with the whole path:
 docs/superpowers/specs/2026-12-17-factory-on-kubernetes-step-1-design.md.
 
