@@ -88,6 +88,17 @@ final class PodSupport {
                 .build();
     }
 
+    /**
+     * {@link #podSecurity()} for a pod that mounts a run's disk: a new disk belongs to root, and the agent and the
+     * publisher run as one user of the unit images.
+     */
+    static PodSecurityContext podSecurityWithDisk() {
+        return new PodSecurityContextBuilder(podSecurity())
+                .withFsGroup(SignInPod.UNIT_USER)
+                .withFsGroupChangePolicy("OnRootMismatch")
+                .build();
+    }
+
     /** {@link #restrictedWritable()} on a read-only root filesystem. */
     static SecurityContext restrictedReadOnly() {
         return restrictedBase().withReadOnlyRootFilesystem(true).build();

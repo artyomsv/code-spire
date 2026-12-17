@@ -19,7 +19,7 @@ import java.util.Optional;
  * <p>What the adapters actually read from a summary is small and known: {@code classify} asks
  * whether any output was seen at all, and {@code usage} walks the {@code Usage} events in order to
  * take the latest cumulative report and to notice a total that shrank. So the fold keeps the usage
- * events, bounded, one flag, and the last {@code result} state change; every other event is counted and dropped.
+ * events, bounded, one flag, and the last {@code result} and {@code error} state changes; every other event is counted and dropped.
  *
  * <p>The {@code result} state is how an arm whose stream ends with a verdict line says the model failed even when the
  * process exits 0 (Claude Code's {@code "is_error":true}, measured with {@code "subtype":"success"}). Dropped here, an
@@ -39,9 +39,13 @@ final class RunEventFold {
     /** The state an arm's verdict line is reported under; neutral, so no arm is named here. */
     static final String RESULT_STATE = "result";
 
+    /** The state an arm reports an error of its stream under. The last one says why a model that said nothing failed. */
+    static final String ERROR_STATE = "error";
+
     private final List<RunEvent.Usage> usage = new ArrayList<>();
     private RunEvent.Usage latestBeyondCap;
     private RunEvent.StateChange result;
+    private RunEvent.StateChange error;
     private boolean sawAnyOutput;
     private long dropped;
     /** The harness's last final message ({@code HarnessAdapter.finalMessage}), read only by a reply with no file. */
@@ -66,6 +70,12 @@ final class RunEventFold {
                 }
                 result = s;
             }
+            case RunEvent.StateChange s when ERROR_STATE.equals(s.state()) -> {
+                if (error != null) {
+                    dropped++;
+                }
+                error = s;
+            }
             case RunEvent.ToolUse t -> {
                 // Only the summary is read, cut at 2,000 characters: a write past the cut is not seen.
                 answerFileTried |= AnswerFile.writtenBy(t.tool(), t.summary());
@@ -79,6 +89,9 @@ final class RunEventFold {
         List<RunEvent> events = new ArrayList<>(usage);
         if (latestBeyondCap != null) {
             events.add(latestBeyondCap);
+        }
+        if (error != null) {
+            events.add(error);
         }
         if (result != null) {
             events.add(result);

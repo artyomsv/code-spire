@@ -1,7 +1,5 @@
 package dev.codespire.runworker;
 
-import dev.codespire.contract.event.RunFailureCause;
-import dev.codespire.contract.event.RunResult;
 import dev.codespire.runtime.Finalization;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunRuntime;
@@ -213,11 +211,13 @@ public class OrphanWatchdog {
             LOG.warn("publication is held; stopped the abandoned processes and retained their workspace");
             return;
         }
+        AbandonedPublication publication = AbandonedPublication.of(runtime, unit);
+        if (publication.isRunning()) return; // it needs no worker, and its own deadline ends it
         boolean preserved = lease.map(WorkspaceLeases.Lease::preserved).orElse(false);
         LOG.warnf("reclaiming a sandbox with %s", preserved
                 ? "a lease marked preserved" : lease.isPresent()
                 ? "a lease nobody has heartbeated" : "no lease at all");
-        reap(unit, preserved);
+        reap(unit, preserved, publication);
     }
 
     /**
@@ -239,14 +239,14 @@ public class OrphanWatchdog {
      *                        launcher's own rules forbid, and land a second, unpriceable charge line
      *                        on a run whose spend is already recorded.
      */
-    private void reap(RunHandle unit, boolean alreadyReported) {
+    private void reap(RunHandle unit, boolean alreadyReported, AbandonedPublication publication) {
         Finalization finalization = salvage(unit);
         if (finalization.vanished()) {
             // Nothing of the unit is left to keep: only a remnant (its network), or an agent the runtime just stopped
             // (its detail says which). Removing it loses nothing, and leaving it leaks a network and its subnet on every
             // sweep. No exit is reported, because none was observed.
             if (!alreadyReported) {
-                report(unit, "its sandbox outlived the control plane and held no result ("
+                report(unit, publication, "its sandbox outlived the control plane and held no result ("
                         + finalization.detail() + "); it was removed");
             }
             if (destroy(unit)) {
@@ -261,14 +261,14 @@ public class OrphanWatchdog {
             // exception left this rule inoperative exactly where it matters — and destroying here
             // removes the only remaining evidence of what the agent was doing.
             if (!alreadyReported) {
-                report(unit, "its sandbox outlived the control plane and could NOT be read ("
+                report(unit, publication, "its sandbox outlived the control plane and could NOT be read ("
                         + finalization.detail() + "); the unit is preserved and was not destroyed");
             }
             stop(unit);
             return;
         }
         if (!alreadyReported) {
-            report(unit, "its sandbox outlived the control plane and was reclaimed (exit "
+            report(unit, publication, "its sandbox outlived the control plane and was reclaimed (exit "
                     + finalization.exitCode() + ")");
         }
         if (destroy(unit)) {
@@ -319,20 +319,15 @@ public class OrphanWatchdog {
      *
      * <p>{@code SANDBOX_LOST} rather than a bare failure: FR-F9's rule is that a failure with no
      * named cause reaches an operator as a row saying only that something went wrong, and this one
-     * has a specific meaning — the run outlived whatever was supposed to be watching it. It is
-     * retryable, because a replica eviction says nothing about the work.
+     * has a specific meaning — the run outlived whatever was supposed to be watching it. A publication
+     * that outlived its worker is reported as what it did instead.
      */
-    private void report(RunHandle unit, String detail) {
+    private void report(RunHandle unit, AbandonedPublication publication, String detail) {
         if (!claims.claim(unit.runId(), REAP_SLOT)) {
             LOG.debugf("its reclamation was already reported; retrying the teardown only");
             return;
         }
-        boolean published = results.report(new RunResult.RunFailed(unit.runId(),
-                RunFailureCause.SANDBOX_LOST.name(), RunFailures.clip(detail),
-                RunFailureCause.SANDBOX_LOST.isRetryable(),
-                // Unknown, and it stays unknown: nothing here measured what the agent spent, and a
-                // zero would price a reclaimed run as free.
-                null, List.of()));
+        boolean published = results.report(publication.resultOf(unit.runId(), detail));
         if (!published) {
             // The claim is taken BEFORE the publish so a duplicate report cannot land a second
             // unpriceable charge line on a run whose spend is already recorded. That ordering is

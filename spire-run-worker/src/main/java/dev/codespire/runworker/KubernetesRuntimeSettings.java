@@ -1,6 +1,7 @@
 package dev.codespire.runworker;
 
 import dev.codespire.runtime.k8s.KubernetesRuntimeConfig;
+import dev.codespire.runtime.k8s.PublishSettings;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
@@ -72,6 +73,16 @@ public class KubernetesRuntimeSettings {
     @ConfigProperty(name = "spire.run.k8s.init-timeout")
     Duration initTimeout;
 
+    @ConfigProperty(name = "spire.run.k8s.disk.size")
+    String diskSize;
+
+    /** Empty: the cluster's default class. */
+    @ConfigProperty(name = "spire.run.k8s.disk.storage-class")
+    Optional<String> storageClass;
+
+    @ConfigProperty(name = "spire.run.k8s.publish-timeout")
+    Duration publishTimeout;
+
     @ConfigProperty(name = "spire.run.k8s.request-cpu")
     String requestCpu;
 
@@ -113,7 +124,8 @@ public class KubernetesRuntimeSettings {
         return new KubernetesRuntimeConfig(runNamespace, publisherImage, egressImage,
                 seal.canaries(required(podIp.orElse(null), POD_IP_VARIABLE)), apiCanary(environment),
                 dnsAddress(resolvConf), dnsNamespace, labels(), allowed, denied, seal.rounds(), seal.timeout(),
-                seal.deadline(), unitStartTimeout, initTimeout, requestCpu, requestMemory, seal.nodeCanary());
+                seal.deadline(), unitStartTimeout, initTimeout, requestCpu, requestMemory, seal.nodeCanary(),
+                new PublishSettings(diskSize, storageClass.orElse(""), publishTimeout));
     }
 
     private static String apiCanary(Map<String, String> environment) {

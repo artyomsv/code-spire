@@ -90,6 +90,34 @@ class RunDispatcherBuildLaneTest {
         assertEquals(Set.of(), fixture.registry.unanswered(), "a finished draft is forgotten");
     }
 
+    /** Nobody would publish its work after this worker, so the stop ends it and says so. */
+    @Test
+    void aPushingRunIsOpenForTheStoppingWorkerOnAnArmThatPublishesLate() {
+        List<Set<String>> open = new ArrayList<>();
+        fixture.runtime.publishWindow = java.time.Duration.ofSeconds(1);
+        fixture.launcher.onLaunch = () -> open.add(fixture.registry.unanswered());
+
+        fixture.dispatcher.onCommand(new RunDispatcherTest.Delivery(fixture.order).of(EXECUTE)).toCompletableFuture()
+                .join();
+
+        assertEquals(List.of(Set.of(EXECUTE.runId())), open);
+    }
+
+    /** The cancel took the publisher's log with it, and the operator must look for a branch. */
+    @Test
+    void aCancelDuringThePublicationStillSaysThatThePushIsUnknown() {
+        fixture.launcher.result = new RunResult.RunFailed(EXECUTE.runId(), RunFailureCause.SALVAGE_FAILED.name(),
+                "TEST-not known whether it was pushed", false, null, List.of());
+        fixture.launcher.onLaunch = () -> fixture.registry.cancel(EXECUTE.runId());
+
+        fixture.dispatcher.onCommand(new RunDispatcherTest.Delivery(fixture.order).of(EXECUTE)).toCompletableFuture()
+                .join();
+
+        RunResult.RunFailed reported = (RunResult.RunFailed) fixture.results.sent.getLast();
+        assertEquals(RunFailureCause.CANCELLED, RunFailureCause.of(reported.cause()));
+        assertTrue(reported.detail().contains("TEST-not known whether it was pushed"), reported.detail());
+    }
+
     /**
      * A cancel that stopped a unit while {@code create} still ran (the Kubernetes arm reads its cancel mark between
      * steps) makes the create fail, so no unit is announced and the registry never hears of the cancel. Only the claim

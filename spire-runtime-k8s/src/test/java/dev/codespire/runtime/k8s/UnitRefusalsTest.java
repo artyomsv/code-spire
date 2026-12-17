@@ -66,10 +66,16 @@ class UnitRefusalsTest {
         assertEquals(Optional.empty(), UnitRefusals.of(TestUnits.withoutInputs(RUN)));
     }
 
-    /** Inputs do not make a unit read-only; only its publisher does. */
+    /** Its publisher gets a pod of its own after the agent. */
     @Test
-    void aPublisherThatCanPushIsRefusedEvenWithInputs() {
-        for (String command : List.of("spire-publish", "spire-publish-held")) {
+    void aUnitThatPushesIsNotRefused() {
+        assertEquals(Optional.empty(), UnitRefusals.of(TestUnits.pushing(RUN)));
+    }
+
+    /** Nothing here holds a checkpoint. Inputs do not make a unit read-only either; only its publisher does. */
+    @Test
+    void aPublisherThatHoldsOrIsUnknownIsRefusedEvenWithInputs() {
+        for (String command : List.of("spire-publish-held", "spire-publish-permitted", "TEST-other")) {
             assertEquals(Optional.of("kubernetes_cannot_build"),
                     UnitRefusals.of(TestUnits.withPublisherCommand(RUN, command)), command);
         }

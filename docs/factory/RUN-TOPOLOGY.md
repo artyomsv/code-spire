@@ -679,10 +679,35 @@ so `cancel` and `destroy` delete them by name, and the anchor owns them as a sec
 while the agent still runs. `spire-publish-none --stay-until-term` prints the artifact once when `DONE` appears,
 then blocks until `TERM`. A `TERM` before `DONE` exits 75. The Docker mode is unchanged.
 
-**What this arm refuses.** It runs proxied read-only units: reviews, and since 2026-12-17 specification and plan runs
-(live-proven on a local kind cluster), which carry no inputs and need `SPIRE_RUN_CREDENTIAL_PROXY_MODE=ALL`. Any other unit is
-refused `BAD_COMMAND` before an object exists: `kubernetes_cannot_build` (a publisher other than `spire-publish-none`,
-or a mount of another run's volume), `kubernetes_requires_credential_proxy`, `kubernetes_has_no_host_mounts`, `kubernetes_requires_fetch_host`,
+**A unit that pushes (step 2 of the factory on Kubernetes).** `/fix` and a manual run have `spire-publish` as their
+publisher. It needs the forge and the write credential, and the agent's pod may have neither, so it gets a pod of its own:
+
+```
+claim     PVC  unit-<d>-handoff         ReadWriteOnce, runWorker.runs.disk; the agent writes it, pod B reads it
+
+Pod B  "publisher"  unit-<d>-publish    role=publisher; made only after pod U has ended
+  init       seal          proves B's egress is closed to the canaries and open to DNS
+  container  publisher     spire-publish --agent-ended: reads /handoff read-only, clones, gates, pushes, exits
+```
+
+Pod U then has no publisher and its `/handoff` is the claim. `PublishStep` holds the publisher's environment in the
+worker's memory. The clone's Secret holds the same token, so the worker deletes it as the agent starts and fails the unit
+if it cannot. When the agent's pod has ended and the run was not cancelled, it makes the policy
+`unit-<d>-publish-policy` (DNS, and 443 and 80 to public addresses and the extra CIDRs, no ingress), the Secret and
+pod B, waits for its end, reads its log once and deletes the Secret. Pod B may use another node. Its whole life is bound
+by the start timeout, the seal deadline and `SPIRE_RUN_K8S_PUBLISH_TIMEOUT` (600 s), and `RunAckBudget` counts that. A
+publisher that never ran fails the run with its reason; one whose end is not known (killed, gone, over time) fails it
+`SALVAGE_FAILED`, which is not retried, because the work may be on the forge. If the worker dies while pod B works, the
+watchdog leaves the unit until B ends, or until B is 2 minutes past its whole time (a pod that was never placed, a lost
+node), and then reports what B printed or that nothing was pushed. When B is gone with its log (a forced drain), its policy
+still shows that there was one, and the run is `SALVAGE_FAILED`, not retried. If it dies while the agent works, nothing was
+pushed and the run is `SANDBOX_LOST`: the Docker arm, whose publisher runs beside the agent, would have pushed the part
+that was committed.
+
+**What this arm refuses.** It runs proxied units: reviews, specification and plan runs (since 2026-12-17; no inputs,
+`SPIRE_RUN_CREDENTIAL_PROXY_MODE=ALL`), and units that push at once. Any other unit is
+refused `BAD_COMMAND` before an object exists: `kubernetes_cannot_build` (a publisher other than `spire-publish-none`
+and `spire-publish`, or a mount of another run's volume), `kubernetes_requires_credential_proxy`, `kubernetes_has_no_host_mounts`, `kubernetes_requires_fetch_host`,
 `inputs_too_large_for_kubernetes` (768 KiB), `environment_too_large_for_kubernetes` and `image_not_pinned` (no tag,
 `latest` or an empty tag, unless a digest pins it). The run namespace is never
 the worker's own. There is no per-unit pid limit; the Docker arm's 512 has no equal here.

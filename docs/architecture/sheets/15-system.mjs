@@ -78,7 +78,7 @@ export default {
     ] },
     { h: 'Two ways to deploy', head: ['', 'Docker Compose', 'Kubernetes (Helm)'], rows: [
       ['Services', 'ui, gateway, orchestrator, review worker, and the run worker behind the `factory` profile', 'ui, gateway, orchestrator, review worker, and the run worker when `runWorker.enabled`'],
-      ['Run worker', 'Yes. It mounts the Docker socket of the host. It runs every kind of run.', 'Off by default. It runs reviews, specifications and plans, as pods in a separate run namespace. Builds need a run worker on a Docker host, with `runWorker.buildLane: "off"` here.'],
+      ['Run worker', 'Yes. It mounts the Docker socket of the host. It runs every kind of run.', 'Off by default. It runs reviews, specifications, plans and `/fix` runs, as pods in a separate run namespace. A `/fix` run keeps its work on a claim (`runWorker.runs.disk`), and the quota of the namespace counts claims. Work-item builds and land fixes need a run worker on a Docker host, with `runWorker.buildLane: "off"` here.'],
       ['Postgres, Kafka', 'Containers in the stack', 'Bundled StatefulSets, or your own'],
       ['Identity provider', 'A Keycloak container', 'Your own by default'],
       ['TLS', 'An optional Caddy overlay', 'The Ingress'],
