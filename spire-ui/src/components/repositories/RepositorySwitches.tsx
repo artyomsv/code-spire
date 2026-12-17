@@ -43,7 +43,7 @@ export default function RepositorySwitches({ fields, onChange }: Props) {
       </select></SettingField>
     <p className="prov-sub">Open findings at this level or higher make the review Request changes and hold a factory land. Info and nits never block.</p>
     <SettingField label="Only Major and above block from round" scope="repository"
-      hint="From this round a new Minor finding is not posted and an open one no longer blocks.">
+      hint="From this round a new Major is posted only on a changed line. A new Minor is not posted, and an open one no longer blocks.">
       <select aria-label="Only Major and above block from round"
         value={fields.majorBlocksFromRound ?? DEFAULT_MAJOR_BLOCKS_FROM_ROUND}
         onChange={e => onChange({ majorBlocksFromRound: Number(e.target.value) })}>
@@ -57,7 +57,7 @@ export default function RepositorySwitches({ fields, onChange }: Props) {
         {BLOCKER_ROUNDS.map(round => <option key={round} value={round}>{roundLabel(round)}</option>)}
       </select></SettingField>
     <label className="field-check"><input type="checkbox" checked={fields.documentsMayBlock ?? false} onChange={e => onChange({ documentsMayBlock: e.target.checked })} /><span>Documents can block approval</span></label>
-    <p className="prov-sub">Off: findings in documents never hold a pull request, except a security Blocker. Files that steer agents, such as CLAUDE.md, are not documents.</p>
+    <p className="prov-sub">Off: findings in documents are posted in the first review only and never hold a pull request, except a security Blocker. Files that steer agents, such as CLAUDE.md, are not documents.</p>
     {LABEL_FORGES.has(fields.scmType) && <>
       <label className="field-check"><input type="checkbox" checked={fields.verdictLabels} onChange={e => onChange({ verdictLabels: e.target.checked })} /><span>Verdict labels</span></label>
       <p className="prov-sub">Sets review: approved or review: changes-requested after each review and removes other review: labels. With Start review after checks finish, a red build sets review: ci-failed.</p>

@@ -38,6 +38,9 @@ class ReviewProjectionBlockingTest {
     @Inject
     DataSource dataSource;
 
+    @Inject
+    DeferredFindings deferredFindings;
+
     private static final RepoRef REPO = new RepoRef("acme", "web");
 
     private String completedReview(long pr, List<Finding> findings) {
@@ -139,6 +142,25 @@ class ReviewProjectionBlockingTest {
             execute("DELETE FROM event_log WHERE stream_id = ? AND sequence >= 9001", id);
             execute("UPDATE review_status SET repository_id = NULL WHERE review_id = ?", id);
             execute("DELETE FROM repository WHERE id = ?", repository);
+        }
+    }
+
+    /** Severity ladder: the page shows the findings a round did not post, and none of them counts as open. */
+    @Test
+    void theDetailShowsTheDeferredFindingsAndCountsNone() throws SQLException {
+        long pr = 4216L;
+        String id = completedReview(pr, List.of());
+        try {
+            deferredFindings.replaceRound(new DeferredFindings.Round(id, 4, "cafe123"),
+                    List.of(new Finding("src/Kept.java", new LineRange(7, 7), Severity.MAJOR, "TEST kept", null)));
+
+            ReviewDetail detail = projection.loadDetail("acme", "web", pr).orElseThrow();
+
+            assertEquals(List.of(new ReviewDetail.DeferredFindingView(4, "cafe123", "src/Kept.java", 7, "warning",
+                    "TEST kept")), detail.deferred());
+            assertEquals(0, detail.openFindings());
+        } finally {
+            execute("DELETE FROM review_deferred_finding WHERE review_id = ?", id);
         }
     }
 

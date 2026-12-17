@@ -51,13 +51,13 @@ public class DeferredFindings {
                 delete(c, round);
                 insert(c, round, findings);
                 c.commit();
-            } catch (SQLException e) {
+            } catch (SQLException | RuntimeException e) { // an encryption fault too: the old rows stay
                 c.rollback();
                 throw e;
             } finally {
                 c.setAutoCommit(previousAutoCommit);
             }
-        } catch (SQLException e) {
+        } catch (SQLException | RuntimeException e) { // only the page needs them, so the review is posted without
             LOG.errorf(e, "Could not store the deferred findings of %s round %d", round.reviewId(), round.number());
         }
     }

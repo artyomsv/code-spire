@@ -98,8 +98,7 @@ export function reviewFacts(body) {
   const round = b.match(/^\*\*Round (\d+)(, round limit)?\.\*\*/m);
   // RoundLine's Major sentence; before the severity ladder it did not say "are posted".
   const level = b.match(/From round (\d+) only findings at Major and above (?:(?:are posted and )?block this pull request(?:; (\d+) open findings? below Major (?:does|do) not)?|are posted)\./);
-  // NativeReviewPost.withVerdictLine: an approval adds its second sentence since the severity ladder.
-  const verdict = b.match(/^\*\*Verdict:\*\* (approve|changes requested)(?:\. No further push is needed\.)?$/m);
+  const verdict = b.match(/^\*\*Verdict:\*\* (approve|changes requested)$/m);
   const reconciled = b.match(/\*\*Reconciliation:\*\* (\d+) closed · (\d+) still open/);
   return {
     round: round ? Number(round[1]) : null,

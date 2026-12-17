@@ -10,6 +10,7 @@ import java.util.Optional;
 import static dev.codespire.orchestrator.pipeline.ResultSagaVerdictFixture.COMMIT;
 import static dev.codespire.orchestrator.pipeline.ResultSagaVerdictFixture.generated;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -43,7 +44,7 @@ class ResultSagaChecksTimeoutTest {
         fx.saga().on(generated());
         ActionCommand.PostComments post = assertInstanceOf(ActionCommand.PostComments.class, fx.emitted.getLast());
         assertEquals(ReviewVerdict.APPROVE, post.verdict());
-        assertEquals("s", post.findings().summary());
+        assertEquals(ReviewPostSettings.NO_PUSH_NEEDED + "s", post.findings().summary());
     }
 
     /**
@@ -58,7 +59,7 @@ class ResultSagaChecksTimeoutTest {
         fx.saga().on(generated());
         ActionCommand.PostComments post = assertInstanceOf(ActionCommand.PostComments.class, fx.emitted.getLast());
         assertEquals(ReviewVerdict.APPROVE, post.verdict());
-        assertEquals("s", post.findings().summary());
+        assertEquals(ReviewPostSettings.NO_PUSH_NEEDED + "s", post.findings().summary());
         assertEquals(Boolean.TRUE, post.verdictLabels());
     }
 
@@ -69,7 +70,7 @@ class ResultSagaChecksTimeoutTest {
         fx.saga().on(generated());
         ActionCommand.PostComments post = assertInstanceOf(ActionCommand.PostComments.class, fx.emitted.getLast());
         assertEquals(ReviewVerdict.APPROVE, post.verdict());
-        assertEquals("s", post.findings().summary());
+        assertEquals(ReviewPostSettings.NO_PUSH_NEEDED + "s", post.findings().summary());
     }
 
     /** The checks could not be read for the whole wait: the notice says so, and blames no build. */
@@ -81,6 +82,7 @@ class ResultSagaChecksTimeoutTest {
         ActionCommand.PostComments post = assertInstanceOf(ActionCommand.PostComments.class, fx.emitted.getLast());
         assertEquals(ReviewVerdict.COMMENT, post.verdict());
         assertTrue(post.findings().summary().startsWith(ReviewPostSettings.CHECKS_UNREADABLE_NOTICE));
+        assertFalse(post.findings().summary().contains("No further push"), "a held approval is not done");
     }
 
     /**

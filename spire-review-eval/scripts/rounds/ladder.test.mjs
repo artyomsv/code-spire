@@ -55,7 +55,7 @@ test('documents, as DocumentPaths has them', () => {
 });
 
 test('the ladder lines of a body', () => {
-  const major = reviewFacts(`${HEAD}**Verdict:** approve. No further push is needed.\n\n**Round 2.** From round 2 only `
+  const major = reviewFacts(`${HEAD}**Verdict:** approve\n\n**Round 2.** From round 2 only `
     + 'findings at Major and above are posted and block this pull request; 2 open findings below Major do not.\n\nTEST\n\n'
     + '> **Note:** 5 new findings were not posted. They do not block and need no change in this pull request.');
   assert.equal(major.verdict, 'approve');

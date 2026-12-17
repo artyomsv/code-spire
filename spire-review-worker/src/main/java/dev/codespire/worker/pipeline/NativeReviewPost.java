@@ -240,8 +240,7 @@ final class NativeReviewPost {
     }
 
     static String withVerdictLine(String body, ReviewVerdict assessment) {
-        String line = "**Verdict:** " + (assessment == ReviewVerdict.APPROVE ? "approve. No further push is needed."
-                : "changes requested") + "\n\n";
+        String line = "**Verdict:** " + (assessment == ReviewVerdict.APPROVE ? "approve" : "changes requested") + "\n\n";
         int cut = body.indexOf("\n\n");
         return cut < 0 ? body + "\n\n" + line : body.substring(0, cut + 2) + line + body.substring(cut + 2);
     }

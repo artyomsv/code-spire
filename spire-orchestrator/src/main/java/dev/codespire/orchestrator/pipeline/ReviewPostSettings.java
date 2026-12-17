@@ -39,6 +39,9 @@ final class ReviewPostSettings {
     static final String CHECKS_UNCONFIRMED_NOTICE = "**Whether CI had finished could not be confirmed for this review,** "
             + "so it does not approve.\n\n";
 
+    /** What an approval says so its author stops: another push would start another round (severity ladder, spec §5). */
+    static final String NO_PUSH_NEEDED = "No further push is needed.\n\n";
+
     /** The CI hold of the run being posted (V121), resolved once for the verdict, the notice and the label. */
     private enum CiHold { NONE, UNFINISHED, UNREADABLE, UNCONFIRMED }
 
@@ -51,6 +54,8 @@ final class ReviewPostSettings {
     private CiHold hold;
     /** The round line {@link #posted} writes, set by {@link #decide}; null when it has nothing to say. */
     private String roundLine;
+    /** Set by {@link #decide}: the findings approve and nothing about this review is unfinished. */
+    private boolean settled;
 
     ReviewPostSettings(Sources sources) {
         this.sources = sources;
@@ -82,6 +87,9 @@ final class ReviewPostSettings {
                 moreUnder(reviewId, BlockingRule.at(rule.level()), openBlocking)));
         ReviewVerdictDecision.Decision decision = ReviewVerdictDecision.decide(new ReviewVerdictDecision.VerdictFacts(
                 visible.degraded(), openBlocking, rule.level(), setting, identityKnown, raised));
+        // A repository whose reviewer may not approve still assesses; an unfinished review never says it is done.
+        settled = decision.assessment() == ReviewVerdict.APPROVE && ciHold(generated) == CiHold.NONE
+                && !ReviewVerdictDecision.isPartial(visible) && !ReviewVerdictDecision.hasFailedAgents(visible);
         ReviewVerdictDecision.Decision held = switch (ciHold(generated)) {
             case NONE -> decision;
             case UNFINISHED, UNREADABLE -> ReviewVerdictDecision.holdForUnfinishedChecks(decision);
@@ -104,12 +112,12 @@ final class ReviewPostSettings {
 
     /**
      * The result as posted: a review started before its checks finished says so ahead of its summary, then the
-     * round says what it posts and blocks on (the CI notice stays first).
+     * round says what it posts and blocks on (the CI notice stays first), then an approval that no push is needed.
      */
     ReviewResult posted(ReviewGenerated generated, ReviewResult visible) {
-        ReviewResult withRound = roundLine == null ? visible
-                : visible.withSummary(roundLine + Objects.toString(visible.summary(), ""));
-        return withCiNotice(generated, withRound);
+        String lead = Objects.toString(roundLine, "") + (settled ? NO_PUSH_NEEDED : "");
+        return withCiNotice(generated, lead.isEmpty() ? visible
+                : visible.withSummary(lead + Objects.toString(visible.summary(), "")));
     }
 
     private ReviewResult withCiNotice(ReviewGenerated generated, ReviewResult visible) {

@@ -260,7 +260,7 @@ class MergeWorkerTest {
                 finding(40, Severity.MAJOR, "TEST off the delta").withAgent("security"));
 
         worker.merge(new MergeFindings(REVIEW_ID, REPO, 7L, COMMIT, 1, List.of("security"), List.of(),
-                new dev.codespire.contract.review.PriorRun("1".repeat(40), null, List.of()), List.of(), "TEST-scm")
+                new dev.codespire.contract.review.PriorRun("1".repeat(40), null, List.of()).withComplete(true), List.of(), "TEST-scm")
                 .withReviewRound(new dev.codespire.contract.review.ReviewRound(4, 3, dev.codespire.contract.review.ReviewRound.NEVER)));
 
         ReviewResult merged = lastMerged().result();

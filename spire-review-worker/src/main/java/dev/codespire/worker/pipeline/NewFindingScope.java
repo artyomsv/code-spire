@@ -2,6 +2,7 @@ package dev.codespire.worker.pipeline;
 
 import dev.codespire.contract.review.DocumentPaths;
 import dev.codespire.contract.review.Finding;
+import dev.codespire.contract.review.PriorRun;
 import dev.codespire.contract.review.ReviewResult;
 import dev.codespire.contract.review.ReviewRound;
 import dev.codespire.contract.review.Severity;
@@ -25,6 +26,15 @@ final class NewFindingScope {
     static final int DEFERRED_MAX = 50;
 
     private NewFindingScope() {
+    }
+
+    /**
+     * The change to bound against: {@code diff}, or no bound by line when the last posted review did not read the whole
+     * change. What that review missed is new to this one, so an unchanged line says nothing about it, and a Re-run on the
+     * same head would otherwise hide every Major and approve. A null round (none known) keeps the rule from before.
+     */
+    static InterHeadDiff scopeOf(InterHeadDiff diff, PriorRun prior, ReviewRound round) {
+        return round != null && prior != null && !prior.complete() ? new InterHeadDiff.NotBounded() : diff;
     }
 
     /** The result bounded as before rounds: below MAJOR only on the changed lines. */

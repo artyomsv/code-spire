@@ -33,6 +33,8 @@ class ReviewWorkerScopeBoundTest extends ReviewWorkerInputLimitFixture {
               {"path":"src/A.java","line":3,"endLine":3,"severity":"MINOR","message":"TEST on an unchanged line","scenario":"TEST scenario"}]}
             """;
 
+    private static final ReviewRound LATE = new ReviewRound(4, 3, ReviewRound.NEVER);
+
     private static final PriorRun NOTHING_OPEN = new PriorRun("aaa1111111111111111111111111111111111111", null,
             List.of());
 
@@ -101,12 +103,30 @@ class ReviewWorkerScopeBoundTest extends ReviewWorkerInputLimitFixture {
                   {"path":"src/A.java","line":3,"endLine":3,"severity":"MAJOR","message":"TEST off the delta","scenario":"TEST scenario"}]}
                 """;
 
-        worker.generateReview(followUp(NOTHING_OPEN).withReviewRound(new ReviewRound(4, 3, ReviewRound.NEVER)));
+        worker.generateReview(followUp(NOTHING_OPEN.withComplete(true)).withReviewRound(LATE));
 
         ReviewResult result = lastReviewGenerated().result();
         assertEquals(List.of(), result.findings());
         assertEquals(List.of(3), result.deferred().stream().map(f -> f.range().startLine()).toList());
         assertTrue(result.summary().contains("1 new finding was not posted"), result.summary());
+    }
+
+    /**
+     * The last review did not read the whole change (degraded, or files left out): what it missed is new now, so a Major
+     * is posted on any line, also on a Re-run of the same head.
+     */
+    @Test
+    void aMajorIsPostedAnywhereAfterAnIncompleteReview() {
+        answer = """
+                {"summary":"TEST summary","findings":[
+                  {"path":"src/A.java","line":3,"endLine":3,"severity":"MAJOR","message":"TEST off the delta","scenario":"TEST scenario"},
+                  {"path":"src/A.java","line":2,"endLine":2,"severity":"MINOR","message":"TEST minor","scenario":"TEST scenario"}]}
+                """;
+
+        worker.generateReview(followUp(NOTHING_OPEN).withReviewRound(LATE));
+
+        assertEquals(List.of(3), lastReviewGenerated().result().findings().stream()
+                .map(f -> f.range().startLine()).toList(), "the Minor still waits: the severity rule holds");
     }
 
     @Test

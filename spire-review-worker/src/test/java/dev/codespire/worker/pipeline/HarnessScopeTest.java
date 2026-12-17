@@ -51,10 +51,32 @@ class HarnessScopeTest {
                 ReviewRunBinding.Kind.REVIEW);
     }
 
+    private static PrepareHarnessReview reviewAfterACompleteOne() {
+        return new PrepareHarnessReview(REVIEW_ID, REPO, 7, COMMIT, null, null, prior().withComplete(true), ROUND,
+                ReviewRunBinding.Kind.REVIEW);
+    }
+
+    @Test
+    void aReviewAfterACompleteOneRemembersItsHeadAlone() {
+        fx.worker.prepare(reviewAfterACompleteOne());
+        assertEquals(PRIOR_HEAD, remembered());
+    }
+
+    /** As on the API path: what an incomplete review missed is posted on any line. */
+    @Test
+    void aMajorIsPostedAnywhereAfterAnIncompleteReview() {
+        fx.worker.prepare(reviewAfterAnEarlierOne());
+        String major = minor("src/B.java", 9).replace("\"MINOR\"", "\"MAJOR\"");
+
+        fx.worker.finish(finish(ReviewRunBinding.Kind.REVIEW, answer(major, "")).withReviewRound(new ReviewRound(2, 2, 4)));
+
+        assertEquals(1, fx.last(HarnessReviewGenerated.class).result().findings().size());
+    }
+
     @Test
     void aReviewAfterAnEarlierOneRemembersThePriorHead() {
         fx.worker.prepare(reviewAfterAnEarlierOne());
-        assertEquals(PRIOR_HEAD, remembered());
+        assertEquals("incomplete:" + PRIOR_HEAD, remembered());
     }
 
     @Test
@@ -132,7 +154,7 @@ class HarnessScopeTest {
     /** From the Major threshold a new Major off the changed lines is kept for later, not posted. */
     @Test
     void aLateRoundDefersAMajorOffTheChangedLines() {
-        fx.worker.prepare(reviewAfterAnEarlierOne());
+        fx.worker.prepare(reviewAfterACompleteOne());
         String major = minor("src/B.java", 9).replace("\"MINOR\"", "\"MAJOR\"");
 
         fx.worker.finish(finish(ReviewRunBinding.Kind.REVIEW, answer(major, ""))

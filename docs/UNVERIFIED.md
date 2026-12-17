@@ -90,8 +90,14 @@ findings are proven by unit, saga and test-database tests only. Not proven:
 - **The data loss sentence in the REVIEW prompt** (permanent loss of user data is a BLOCKER). Its effect on the grades is
   not measured: the evaluation is paid and waits for the operator. A repository with its own REVIEW prompt does not
   get the sentence.
-- **That an author's agent stops at an approval** that says "No further push is needed."
+- **That an author's agent stops at an approval** that says "No further push is needed." A review held by CI, a cut diff
+  or an unfinished agent does not say it.
 - **Every forge but GitHub,** and a harness review, in a late round.
+- **Three incomplete reviews in a row.** After an incomplete review (degraded, or files left out) the next round posts a Major on any
+  line. From the Blocker threshold it still posts only Blockers, so a first whole read in round 4 counts its Majors and
+  can approve.
+- **A Blocker in a document stored before the upgrade,** which blocks although it may not be a security finding: the
+  stored finding the count reads has no category.
 
 ## The round limit posts Blockers and Majors (2026-12-16)
 

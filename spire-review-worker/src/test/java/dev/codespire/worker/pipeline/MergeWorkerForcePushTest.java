@@ -57,7 +57,8 @@ class MergeWorkerForcePushTest {
         store(finding(12, "TEST on the delta"), finding(40, "TEST off the delta"));
 
         worker().merge(new MergeFindings(REVIEW_ID, REPO, 7L, COMMIT, 1, List.of("security"), List.of(),
-                new PriorRun(PRIOR, null, List.of()), List.of(), "TEST-scm").withReviewRound(new ReviewRound(2, 3)));
+                new PriorRun(PRIOR, null, List.of()).withComplete(true), List.of(),
+                "TEST-scm").withReviewRound(new ReviewRound(2, 3)));
 
         ReviewResult merged = assertInstanceOf(FindingsMerged.class, emitted.getLast()).result();
         assertEquals(List.of(12), merged.findings().stream().map(f -> f.range().startLine()).toList());

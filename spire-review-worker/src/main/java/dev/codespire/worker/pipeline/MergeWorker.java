@@ -72,8 +72,8 @@ public class MergeWorker {
         InterHeadDiff interHead = interHead(command);
         // Declined matches first, then the scope: a repeat of a declined finding never counts as held back.
         ReviewResult bounded = NewFindingScope.bound(DeclinedMatch.drop(placed,
-                command.priorRun() == null ? null : command.priorRun().decided(), interHead), interHead,
-                command.reviewRound());
+                command.priorRun() == null ? null : command.priorRun().decided(), interHead),
+                NewFindingScope.scopeOf(interHead, command.priorRun(), command.reviewRound()), command.reviewRound());
         LOG.infof("Merged %d agent answers of %s into %d findings", read.answers().size(), command.reviewId(),
                 bounded.findings().size());
         results.emit(new FindingsMerged(command.reviewId(), command.prId(), command.commit(), command.run(), bounded,
