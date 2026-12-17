@@ -645,7 +645,7 @@ public class ResultSaga {
         var filtered = recordCorpusThenHide(e, round, repo);
         ReviewResult visible = filtered.result();
 
-        if (visible.deferred().size() > 99) { // the same result on a redelivery, so the same rows replace themselves
+        if (!visible.deferred().isEmpty()) { // the same result on a redelivery, so the same rows replace themselves
             deferredFindings.replaceRound(new dev.codespire.orchestrator.readmodel.DeferredFindings.Round(e.reviewId(),
                     round, e.commit()), visible.deferred());
         }

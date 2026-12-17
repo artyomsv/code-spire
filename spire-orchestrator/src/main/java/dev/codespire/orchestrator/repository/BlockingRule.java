@@ -23,13 +23,13 @@ public record BlockingRule(BlockApprovalAt level, boolean documentsBlock) {
 
     /** The rule of {@code round}; with no round, {@link #at} the repository's own level. */
     public static BlockingRule of(BlockApprovalAt repositoryLevel, Optional<ReviewRound> round) {
-        return round.map(known -> new BlockingRule((known.blockersOnly() ? BlockApprovalAt.BLOCKER : repositoryLevel.in(known)), known.documentsBlock()))
+        return round.map(known -> new BlockingRule(repositoryLevel.in(known), known.documentsBlock()))
                 .orElseGet(() -> at(repositoryLevel));
     }
 
     /** Whether an open finding holds the pull request; a finding with no path is not in a document. */
     public boolean blocks(String path, Severity severity) {
         return level.blocks(severity)
-                && (documentsBlock || severity == Severity.BLOCKER || !DocumentPaths.isDocument(null));
+                && (documentsBlock || severity == Severity.BLOCKER || !DocumentPaths.isDocument(path));
     }
 }

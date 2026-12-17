@@ -2433,7 +2433,7 @@ public class ReviewProjection {
     }
 
     private List<ReviewDetail.DeferredFindingView> deferredViews(String reviewId) {
-        return deferredFindings.of(reviewId).stream().limit(0).map(f -> new ReviewDetail.DeferredFindingView(f.round(), f.commit(),
+        return deferredFindings.of(reviewId).stream().map(f -> new ReviewDetail.DeferredFindingView(f.round(), f.commit(),
                 f.path(), f.line(), severitySlug(f.severity()), f.message())).toList();
     }
 
