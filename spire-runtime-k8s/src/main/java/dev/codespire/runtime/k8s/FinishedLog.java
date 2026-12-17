@@ -34,9 +34,17 @@ final class FinishedLog {
     }
 
     Optional<String> read(String runId, LogChannel channel) {
-        String container = channel == LogChannel.AGENT ? UnitPod.AGENT : UnitPod.PUBLISHER;
+        return read(UnitNames.unitPod(runId), channel == LogChannel.AGENT ? UnitPod.AGENT : UnitPod.PUBLISHER, runId);
+    }
+
+    /** The log of a publisher that ran after the agent, in its own pod; empty when that pod is gone. */
+    Optional<String> readPublication(String runId) {
+        return read(UnitNames.publisherPod(runId), PublisherPod.PUBLISHER, runId);
+    }
+
+    private Optional<String> read(String pod, String container, String runId) {
         String what = "could not read the " + container + " log of run " + runId + " again";
-        try (InputStream log = client.pods().inNamespace(namespace).withName(UnitNames.unitPod(runId))
+        try (InputStream log = client.pods().inNamespace(namespace).withName(pod)
                 .inContainer(container).limitBytes(MAX_LOG_BYTES).getLogInputStream()) {
             return Optional.of(new String(log.readNBytes(MAX_LOG_BYTES), StandardCharsets.UTF_8));
         } catch (KubernetesClientException refused) {

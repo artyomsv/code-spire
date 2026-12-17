@@ -120,6 +120,13 @@ final class ClusterUnits {
                 .withFetchHosts(Set.of("test-forge.example"));
     }
 
+    /** A unit that pushes, whose publisher is the test image's stand-in and gets a pod of its own after the agent. */
+    static RunUnitSpec pushing(String runId, String agentScript) {
+        RunUnitSpec unit = unit(runId, agentScript);
+        return unit.withPublisher(new ContainerSpec(KindCluster.UNIT_IMAGE, List.of("spire-publish"),
+                Map.of("TEST_WRITE", "TEST-write-credential"), unit.publisher().mounts()));
+    }
+
     static List<String> attach(KubernetesRunRuntime runtime, RunHandle handle, LogChannel channel) {
         List<String> lines = new ArrayList<>();
         runtime.attach(handle, channel, lines::add);

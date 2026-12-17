@@ -18,6 +18,9 @@ public record PublishEnd(State state, String reason) {
         /** The publisher ran after the agent and ended, and its whole log was handed over. */
         ENDED,
 
+        /** A publisher that outlived its worker is still at work ({@link RunRuntime#abandonedPublication}). */
+        RUNNING,
+
         /** The publisher never ran, so nothing was pushed. */
         NOT_STARTED,
 
@@ -36,6 +39,10 @@ public record PublishEnd(State state, String reason) {
 
     public static PublishEnd ended() {
         return new PublishEnd(State.ENDED, "");
+    }
+
+    public static PublishEnd running() {
+        return new PublishEnd(State.RUNNING, "");
     }
 
     public static PublishEnd notStarted(String reason) {

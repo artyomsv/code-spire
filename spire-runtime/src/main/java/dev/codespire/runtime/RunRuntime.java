@@ -143,6 +143,15 @@ public interface RunRuntime {
     }
 
     /**
+     * What a publisher did whose worker is gone: {@link PublishEnd.State#RUNNING} while it works,
+     * {@link PublishEnd.State#BESIDE} when the unit has none of its own, otherwise its lines and its end. The orphan
+     * watchdog asks before it removes a unit, so a push nobody waited for is still reported. Never waits.
+     */
+    default PublishEnd abandonedPublication(RunHandle handle, Consumer<String> lines) {
+        return PublishEnd.beside();
+    }
+
+    /**
      * The longest {@link #publish} may hold its caller; zero for an arm that publishes beside the agent. The worker's ack
      * budget adds it, and a worker that stops ends such a pushing run, because nobody would publish it afterwards.
      */

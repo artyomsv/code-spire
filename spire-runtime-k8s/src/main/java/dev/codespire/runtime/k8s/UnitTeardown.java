@@ -5,6 +5,7 @@ import io.fabric8.kubernetes.api.model.ConfigMap;
 import io.fabric8.kubernetes.api.model.ConfigMapBuilder;
 import io.fabric8.kubernetes.api.model.DeletionPropagation;
 import io.fabric8.kubernetes.api.model.HasMetadata;
+import io.fabric8.kubernetes.api.model.PersistentVolumeClaim;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicy;
 import io.fabric8.kubernetes.client.KubernetesClient;
@@ -85,7 +86,7 @@ final class UnitTeardown {
 
     /** Each failed delete reaches {@code fault} as {@code <kind> <name>: <code and reason>}; none stops the rest. */
     private void deleteEvery(String runId, Consumer<String> fault) {
-        for (String pod : List.of(UnitNames.proxyPod(runId), UnitNames.unitPod(runId))) {
+        for (String pod : List.of(UnitNames.proxyPod(runId), UnitNames.unitPod(runId), UnitNames.publisherPod(runId))) {
             try {
                 deletePod(pod);
             } catch (KubernetesClientException unstopped) {
@@ -163,6 +164,8 @@ final class UnitTeardown {
         left.addAll(client.pods().inNamespace(namespace).withLabel(UnitNames.UNIT_LABEL, digest).list().getItems());
         left.addAll(client.network().v1().networkPolicies().inNamespace(namespace)
                 .withLabel(UnitNames.UNIT_LABEL, digest).list().getItems());
+        left.addAll(client.persistentVolumeClaims().inNamespace(namespace)
+                .withLabel(UnitNames.UNIT_LABEL, digest).list().getItems());
         left.addAll(client.configMaps().inNamespace(namespace)
                 .withLabel(UnitNames.UNIT_LABEL, digest).list().getItems());
         return left;
@@ -179,10 +182,18 @@ final class UnitTeardown {
                 deletePod(name);
             } else if (object instanceof NetworkPolicy) {
                 client.network().v1().networkPolicies().inNamespace(namespace).withName(name).delete();
+            } else if (object instanceof PersistentVolumeClaim) {
+                client.persistentVolumeClaims().inNamespace(namespace).withName(name).delete();
             } else {
                 client.configMaps().inNamespace(namespace).withName(name).delete();
             }
         }
+    }
+
+    /** The publisher's pod and Secret, for a publication that is called off. */
+    void withdrawPublisher(String runId) {
+        deletePod(UnitNames.publisherPod(runId));
+        deleteSecret(UnitNames.environmentSecret(runId, "publisher"));
     }
 
     private void deletePod(String name) {

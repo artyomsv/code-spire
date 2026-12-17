@@ -149,6 +149,14 @@ spire:
       unit-start-timeout: ${SPIRE_RUN_K8S_UNIT_START_TIMEOUT:300s}
       # The fetch of the reviewed commit. RunAckBudget adds these windows to the review lane's budget.
       init-timeout: ${SPIRE_RUN_K8S_INIT_TIMEOUT:300s}
+      # A run that pushes (/fix, a manual run) keeps its work on a claim of its own between the agent's pod and the
+      # publisher's. An empty class is the cluster's default one.
+      disk:
+        size: ${SPIRE_RUN_K8S_DISK_SIZE:2Gi}
+        storage-class: ${SPIRE_RUN_K8S_DISK_STORAGE_CLASS:}
+      # How long that publisher pod may clone, check and push, after its start and its seal. RunAckBudget adds all
+      # three to the build lane's budget.
+      publish-timeout: ${SPIRE_RUN_K8S_PUBLISH_TIMEOUT:600s}
       request-cpu: ${SPIRE_RUN_K8S_REQUEST_CPU:250m}
       request-memory: ${SPIRE_RUN_K8S_REQUEST_MEMORY:1Gi}
     # The other half of the run unit. Required: a registry prefix and a digest are the deployment's,
