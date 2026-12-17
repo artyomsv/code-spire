@@ -515,7 +515,7 @@ unknown harness and Cilium are proven in CI.
 on a Codex seat (docs/factory/M5-K8S-DRAFTS-ACCEPTANCE.md); not on the homelab, DOKS or `spired.dev`.
 
 **What is open.**
-- **Mode `ALL` has no live run.** Step 1 exercises it for short read-only runs only; a long build behind the model proxy is
+- **Mode `ALL` ran live for short read-only runs only** (2026-12-17); a long build behind the model proxy is
   step 4's question.
 - **A large repository.** The whole history is cloned within `SPIRE_RUN_K8S_INIT_TIMEOUT` (300 s; Docker allows 15 minutes)
   into a 2 GiB volume. The limit of either has not been met.
