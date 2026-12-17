@@ -20,6 +20,10 @@ final class TestUnits {
     static final String INPUTS_PATH = "/inputs";
     static final String FORGE_HOST = "test-forge.example";
 
+    private static final String PUBLISHER_IMAGE = "TEST-publisher:TEST";
+
+    private static final List<Mount> PUBLISHER_MOUNTS = List.of(Mount.writable("out", "/out"));
+
     private TestUnits() {
     }
 
@@ -48,6 +52,18 @@ final class TestUnits {
 
     static RunUnitSpec withoutInputs(String runId) {
         return new Unit(runId).withoutInputs().build();
+    }
+
+    /** The accepted review unit, inputs included, with a publisher that runs {@code command}. */
+    static RunUnitSpec withPublisherCommand(String runId, String command) {
+        return new Unit(runId).withPublisher(new ContainerSpec(PUBLISHER_IMAGE, List.of(command), Map.of(),
+                PUBLISHER_MOUNTS)).build();
+    }
+
+    /** A publisher whose arguments look read-only and whose entrypoint is the one that pushes. */
+    static RunUnitSpec withPublisherEntrypoint(String runId) {
+        return new Unit(runId).withPublisher(new ContainerSpec(PUBLISHER_IMAGE, List.of("spire-publish-none"), Map.of(),
+                PUBLISHER_MOUNTS, List.of("spire-publish"))).build();
     }
 
     /** Inputs of exactly {@code bytes} UTF-8 bytes (key plus value). */
@@ -97,6 +113,9 @@ final class TestUnits {
 
         private UnitInputs inputs = new UnitInputs(INPUTS_VOLUME, INPUTS_PATH, Map.of("context.md", "TEST context"));
 
+        private ContainerSpec publisher = new ContainerSpec(PUBLISHER_IMAGE, List.of("spire-publish-none"), Map.of(),
+                PUBLISHER_MOUNTS);
+
         private Map<String, String> agentEnvironment = Map.of();
 
         private Map<String, String> initEnvironment = Map.of();
@@ -132,6 +151,11 @@ final class TestUnits {
             return this;
         }
 
+        Unit withPublisher(ContainerSpec container) {
+            publisher = container;
+            return this;
+        }
+
         Unit withInputs(UnitInputs files) {
             inputs = files;
             return this;
@@ -148,8 +172,7 @@ final class TestUnits {
         }
 
         RunUnitSpec build() {
-            RunUnitSpec spec = new RunUnitSpec(runId, init(), agent(), new ContainerSpec("TEST-publisher:TEST",
-                    List.of("publish"), Map.of(), List.of(Mount.writable("out", "/out"))), enterprise, egress,
+            RunUnitSpec spec = new RunUnitSpec(runId, init(), agent(), publisher, enterprise, egress,
                     1L << 30, 1_000_000_000L, 1L << 30, Duration.ofMinutes(10));
             if (modelProxy != null) {
                 spec = spec.withModelProxy(modelProxy);

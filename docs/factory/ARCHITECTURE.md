@@ -103,14 +103,14 @@ public interface RunRuntime {
                                          // exits; the worker's ack budget adds it to the wall clock
     // with defaults:
     Duration unitHoldWindow();            // what create and the init deadline add to that budget
-    Optional<String> buildLaneRefusal();  // set by an arm that runs review units only
+    Optional<String> refusalOf(LaneWork work);   // DRAFT, PUSHING_RUN or HELD_BUILD this arm cannot run
     List<EgressAttempt> egressOf(RunHandle h);   // the egress proxy's record
     ModelProxyReport modelProxyOf(RunHandle h);  // the model proxy's record
     ImageDescription describeImage(String image);   // labels and pin from ONE read
 }
 ```
 
-Arms: **`docker`** (M0) and **`kubernetes`** (M5 slice 1: proxied review units only, two pods per unit, RUN-TOPOLOGY.md §6B.3). The run worker picks one with `SPIRE_RUN_RUNTIME`, which has no default. Domain code branches on `capabilities()`, never on
+Arms: **`docker`** (M0) and **`kubernetes`** (M5: proxied read-only units, which are reviews, specifications and plans; two pods per unit, RUN-TOPOLOGY.md §6B.3). The run worker picks one with `SPIRE_RUN_RUNTIME`, which has no default. Domain code branches on `capabilities()`, never on
 `type()`.
 
 > **A run is not one container.** ADR-039 makes it a three-part unit — an init clone, the agent as

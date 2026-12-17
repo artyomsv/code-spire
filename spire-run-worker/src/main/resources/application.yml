@@ -104,9 +104,13 @@ spire:
     # The arm that places run units (M5): docker or kubernetes. No default, and unset refuses startup, so
     # no install changes arm by accident; the compose files and the dev and test profiles say docker.
     runtime: ${SPIRE_RUN_RUNTIME:}
-    # The Kubernetes arm, read only when runtime is kubernetes (KubernetesRuntimeSettings). It runs review
-    # units only; a build is refused kubernetes_reviews_only before any unit. Each unit image above must
-    # name a version or a digest there, never latest.
+    # Whether this worker serves the build lane (BuildLane): specification and plan runs, builds, /fix and verifies.
+    # on (default) or off; anything else refuses startup. All run workers share one consumer group there, so a
+    # Kubernetes worker beside a Docker one would take builds it can only refuse: set off on the Kubernetes one.
+    build-lane: ${SPIRE_RUN_BUILD_LANE:on}
+    # The Kubernetes arm, read only when runtime is kubernetes (KubernetesRuntimeSettings). It runs
+    # read-only units only: reviews, specifications and plans. A build is refused kubernetes_cannot_build before
+    # any unit. Each unit image above must name a version or a digest there, never latest.
     k8s:
       # Where units run. Required, and never the worker's own namespace (SPIRE_RUN_POD_NAMESPACE).
       namespace: ${SPIRE_RUN_K8S_NAMESPACE:}
@@ -186,9 +190,9 @@ spire:
     # How long either publish path waits for the broker to acknowledge a result. ONE number: the
     # dispatcher and the reclamation reporter both read it, so they cannot drift.
     result-ack-seconds: ${SPIRE_RUN_RESULT_ACK_SECONDS:30}
-    # How long a stopping worker may take to end its open review runs: it stops their units, sends
+    # How long a stopping worker may take to end its open read-only runs: it stops their units, sends
     # every worker_stopped report, then waits for the broker and for runs that report their own
-    # result, all within this one deadline (ReviewRunShutdown). It must stay below the stop grace the
+    # result, all within this one deadline (ReadOnlyRunShutdown). It must stay below the stop grace the
     # process is given: the chart's terminationGracePeriodSeconds and Compose's stop_grace_period
     # are both 60 s. Above it, the process is killed in the middle of the reports.
     shutdown-budget: ${SPIRE_RUN_SHUTDOWN_BUDGET:45s}
@@ -283,6 +287,8 @@ mp:
           offset:
             reset: latest
       run-commands-in:
+        # A disabled channel is never subscribed, so this worker is no member of the build lane's group (BuildLane).
+        enabled: ${spire.run.build-lane}
         connector: smallrye-kafka
         topic: cs.run-commands
         group:

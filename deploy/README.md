@@ -255,12 +255,31 @@ socket must carry a profile. Delete the one line and the build fails rather than
 The cheapest mitigation is a daemon that is not this host — point `SPIRE_RUN_DOCKER_HOST` at a
 remote or rootless one and drop the socket mount.
 
-### The run worker on Kubernetes (harness reviews only)
+### The run worker on Kubernetes (reviews, specifications and plans)
 
 Since M5 slice 1 the chart can deploy the run worker with a Kubernetes runtime, **off by default**
-(`runWorker.enabled: false`; the off render equals the render without the feature). It runs harness reviews as units of two pods in a separate run namespace. Slice 1 exercises first reviews of same-repository pull requests only; re-reviews, replies and fork pull requests on this arm are slice 4. It does not run builds,
-`/fix`, verify or land: those are refused `kubernetes_reviews_only`, and a repository that needs them stays on a
-Docker run worker. There is no Docker socket anywhere in the chart. Topology and reasons:
+(`runWorker.enabled: false`; the off render equals the render without the feature). It runs harness reviews as units of two pods in a separate run namespace. Slice 1 exercises first reviews of same-repository pull requests only; re-reviews, replies and fork pull requests on this arm are slice 4. Since 2026-12-17 it
+also runs the factory's specification and plan runs (live-proven on a local kind cluster). It does not build: a build, `/fix`, a manual
+run and a land fix are refused `kubernetes_cannot_build`, and a verify reports that it could not run. Merging a pull
+request is the orchestrator's call to the forge and needs no run worker.
+
+**With only a Kubernetes run worker,** a ticket on a `generated` build setup gets a specification and a plan, and both are
+paid for. After the plan is approved the build fails with `kubernetes_cannot_build`. Use it there only to try the feature.
+
+**With a Docker run worker beside it,** switch the Kubernetes one's build lane off:
+
+| Run workers | `runWorker.buildLane` (`SPIRE_RUN_BUILD_LANE`) | What runs where |
+|---|---|---|
+| Kubernetes only | `"on"` (default) | specifications and plans run; a build is refused by name |
+| Kubernetes and Docker | `"off"` on the Kubernetes one | specifications, plans and builds on Docker; reviews on either |
+
+Left `"on"`, the two share the build lane: Kubernetes takes some of the builds and refuses them, and it ends the Docker
+worker's running verifies as "could not run". With `"off"` and no Docker worker, a build waits in the queue and nothing
+refuses it. Quote the value: a bare `off` is YAML's `false`, and the render fails. Both workers also need their agent
+images from a registry: the Kubernetes one reads image labels there, and would report one that only the Docker host has
+as missing.
+
+There is no Docker socket anywhere in the chart. Topology and reasons:
 docs/factory/RUN-TOPOLOGY.md §6B.3 and ADR-052.
 
 **Live-proven for first reviews** in a homelab namespace and on `spired.dev` (docs/factory/M5-SLICE2-ACCEPTANCE.md), and for
@@ -273,11 +292,11 @@ What the chart renders when enabled:
   `pod-security.kubernetes.io/enforce: restricted` and a `default-deny` policy. Set `runWorker.runs.createNamespace:
   false` to use one that exists; then put the label on it yourself. Each unit adds two policies and removes them.
 - A **ResourceQuota** `spire-run-units` in the run namespace (`runWorker.runs.quota`; every key is required, an
-  empty one fails the render). The default is sized for `reviewConcurrency: 2`: one unit at its limits is about
+  empty one fails the render). The default is sized for `reviewConcurrency: 2` and one specification or plan run: one unit at its limits is about
   4 CPUs and 4.8 GiB (unit pod 2.5 CPUs / 4.5 GiB, proxy pod 1.5 CPUs / 320 MiB), and the run worker's self-check
-  adds four small pods (0.5 CPU / 256 MiB each at their limits) at every start, so 2 units and the self-check fit in
-  10 pods, 12 CPUs and 12 GiB of limits. A seat sign-in adds one pod while it runs (requests about 300m / 640 MiB,
-  limits 1.5 CPUs / 1 GiB). **Raise the quota with `reviewConcurrency`**, in a values file or with
+  adds four small pods (0.5 CPU / 256 MiB each at their limits) at every start, and a
+  seat sign-in adds one pod while it runs (requests about 300m / 640 MiB, limits 1.5 CPUs / 1 GiB). So 3 units, the
+  self-check and a sign-in fit in 12 pods, 16 CPUs and 17 GiB of limits. **Raise the quota with `reviewConcurrency`**, in a values file or with
   the dot escaped: `--set 'runWorker.runs.quota.limits\.cpu=24'`. An unescaped `--set runWorker.runs.quota.limits.cpu`
   makes a nested map, and the render fails naming the key rather than ignore it.
 - A **startup probe** on the run worker of `runWorker.startupSeconds` (default 480). The run worker's HTTP port
@@ -359,6 +378,8 @@ A cluster must have:
 | Value | Variable | Default | Meaning |
 |---|---|---|---|
 | `runWorker.sealNodeCanary` | `SPIRE_RUN_K8S_SEAL_NODE_CANARY` | `kubelet` | `kubelet` or `none`. Anything else fails the render. |
+| `runWorker.buildLane` | `SPIRE_RUN_BUILD_LANE` | `"on"` | `"on"` or `"off"`, quoted; see the table above. Anything else fails the render. |
+| not a chart value | `SPIRE_RUN_CREDENTIAL_PROXY_MODE` | `ALL` | set by the chart: this arm runs no agent that holds a model credential. The render fails if `runWorker.extraEnv` names it. |
 | `runWorker.startupSeconds` | (the startup probe) | 480 | must be at least 120 + `SPIRE_RUN_K8S_UNIT_START_TIMEOUT` + `SPIRE_RUN_K8S_SEAL_DEADLINE` |
 | `runWorker.runs.quota.*` | | five keys | see the quota above |
 | not a chart value | `SPIRE_RUN_K8S_SELF_CHECK` | `enforce` | `skip` turns the start-up check off, for a worker outside the cluster. The chart never sets it, and the render fails if `runWorker.extraEnv` names it (an `extraEnvFrom` Secret or ConfigMap cannot be read at render time; keep it out of those). Any other value refuses startup. |

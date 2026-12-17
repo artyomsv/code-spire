@@ -108,8 +108,8 @@ final class ClusterUnits {
                 Map.of("TEST_FETCH", "TEST-value"), initMounts, SHELL);
         ContainerSpec agent = new ContainerSpec(KindCluster.UNIT_IMAGE, List.of(agentScript),
                 Map.of("TEST_AGENT", "TEST-value"), agentMounts, SHELL);
-        ContainerSpec publisher = new ContainerSpec(PUBLISHER_IMAGE, List.of(), Map.of("TEST_PUBLISHER", "TEST-value"),
-                List.of(Mount.readOnly("handoff", "/handoff")), List.of("spire-publish-none"));
+        ContainerSpec publisher = new ContainerSpec(PUBLISHER_IMAGE, List.of("spire-publish-none"),
+                Map.of("TEST_PUBLISHER", "TEST-value"), List.of(Mount.readOnly("handoff", "/handoff")));
         ContainerSpec modelProxy = new ContainerSpec(KindCluster.UNIT_IMAGE, List.of(LISTENING_MODEL_PROXY),
                 Map.of("TEST_MODEL", "TEST-value"), List.of(), SHELL);
         EgressPolicy egress = new EgressPolicy(EgressPolicy.Mode.ENFORCE, Set.of("api.test-vendor.example"));

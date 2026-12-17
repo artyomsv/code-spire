@@ -16,6 +16,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -51,6 +52,21 @@ class KubernetesStartupCheckTest {
         check.runtimeName = Optional.of("docker");
 
         assertDoesNotThrow(() -> check.check(null));
+    }
+
+    /** The arm refuses an unproxied unit, so a worker that takes drafts and does not proxy them says so at its start. */
+    @Test
+    void aWorkerThatTakesDraftsAndDoesNotProxyThemIsWarnedAbout() {
+        assertTrue(drafts("on", CredentialProxyMode.REVIEWS).refusesDrafts());
+        assertFalse(drafts("on", CredentialProxyMode.ALL).refusesDrafts());
+        assertFalse(drafts("off", CredentialProxyMode.REVIEWS).refusesDrafts());
+    }
+
+    private static KubernetesStartupCheck drafts(String buildLane, CredentialProxyMode mode) {
+        KubernetesStartupCheck check = new KubernetesStartupCheck();
+        check.buildLane = BuildLaneTest.lane(buildLane);
+        check.credentialProxyMode = mode;
+        return check;
     }
 
     @Test
