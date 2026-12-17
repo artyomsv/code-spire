@@ -12,6 +12,7 @@ import dev.codespire.runtime.RunUnitSpec;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -81,6 +82,12 @@ class ReadOnlyRunUnitBuilderTest {
     @Test
     void aReadOnlyUnitRunsSpirePublishNone() throws Exception {
         assertEquals(List.of("spire-publish-none"), unit().publisher().argv());
+    }
+
+    /** An arm that clones through a fetch proxy refuses a unit that names no host for it. */
+    @Test
+    void aReadOnlyUnitNamesItsForgeAsTheFetchHost() throws Exception {
+        assertEquals(Set.of("forge.example.test"), unit().fetchHosts());
     }
 
     @Test
