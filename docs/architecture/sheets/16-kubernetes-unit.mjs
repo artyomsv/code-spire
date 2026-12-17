@@ -80,6 +80,13 @@ export default {
       ['`unit-<d>-unit-policy`', 'pod U', 'Egress to its own pod P only, on TCP 8080, 8889 and 8890. No DNS. No ingress.'],
       ['`unit-<d>-proxy-policy`', 'pod P', 'Ingress from its own pod U only, on the same ports. Egress to DNS, and TCP 443 and 80 to public addresses by default: every address except the private, link-local, CGNAT and loopback ranges and the chart\'s `runWorker.runs.egress.deniedCidrs`. Each block in `runWorker.runs.egress.extraCidrs` is allowed too, for a self-hosted forge on a private address (deploy/README.md).'],
       ['`unit-<d>-publish-policy`', 'pod B', 'No ingress. The same egress as pod P.'],
+      ['`unit-<d>-to-web-policy`', 'pod U', 'Only with a web pod: egress to its own pod W on TCP 8891.'],
+      ['`unit-<d>-web-policy`', 'pod W', 'Ingress from its own pod U on TCP 8891. Egress to DNS and to public addresses on TCP 443 and 80, and for a list of hosts to `runWorker.runs.egress.agentCidrs`.'],
+    ] },
+    { h: 'Pod W, the web proxy', items: [
+      'It exists only when the repository lets the agent open a list of hosts or every public site, and only for a run that writes code.',
+      'It runs one tinyproxy on port 8891 after a seal, on the node of pod P. It holds no credential.',
+      'It is not in the drawing. The agent reaches it as `spire-web`; its model calls still go to pod P.',
     ] },
     { h: 'What the seal checks', items: [
       'A canary must fail: the run worker listens on its own pod IP (chart value `sealCanaryPort`). Pod U also probes the API server address.',

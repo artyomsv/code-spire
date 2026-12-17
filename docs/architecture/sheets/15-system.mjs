@@ -57,7 +57,7 @@ export default {
       ['Run unit on Kubernetes', '16', 'A read-only unit as two pods and an anchor in a run namespace. Reviews, specifications and plans.'],
       ['`spire-publisher`', '06', 'Clones the repository, and is the only container that can push.'],
       ['`spire-model-proxy`', '07', 'Holds the model credential, so the agent does not.'],
-      ['`spire-egress-proxy`', '08', 'The way out for the agent and the model proxy. Logs or refuses hosts. The init container and the publisher reach the forge directly.'],
+      ['`spire-egress-proxy`', '08', 'The way out for the agent and the model proxy. Logs or refuses hosts. A repository can open more hosts for the agent that writes its code. The init container and the publisher reach the forge directly.'],
       ['`spire-agent-codex`, `spire-agent-claude-code`', '09', 'Run a coding CLI over the code, with no way to push.'],
     ] },
     { h: 'How the parts are coupled', items: [

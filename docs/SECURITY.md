@@ -397,6 +397,25 @@ change is dropped. Only hosts and ports are kept, never a URL's path or user inf
 network and the proxy carry the run's label, and destroy, held teardown and the orphan watchdog
 remove them with the unit.
 
+### A repository can open more for the agent that writes its code
+
+An administrator sets per repository what the agent of a run that writes code may open (Repositories → Factory → What it may
+open; `repository_agent_internet`): as installed, off, a list of hosts, or every public site. Reviews, replies, specifications
+and plans never get it: the orchestrator does not send it, and the run worker ignores it on any command but a `/fix`, a manual
+run and a build. An approval binds the value the approver saw.
+
+- **As installed** changes nothing. On Docker that is `SPIRE_RUN_EGRESS_MODE`, whose default `report` lets every site through.
+- **Open lets a steered agent send the repository's code to any site.** On Kubernetes no model or write credential is in its pod.
+  On Docker's default the agent holds the model credential and could send that too.
+- **A list makes that harder, not impossible.** The proxy sees a host name only. A host that takes uploads or serves anyone's
+  content is open for both directions, and one on a shared CDN may lead to others behind it.
+- On Kubernetes the way out is a pod of its own (`unit-<d>-web`), which holds no credential and never shares a pod with one.
+  Its policy excludes private, link-local, CGNAT and loopback addresses whatever a name resolves to.
+  `runWorker.runs.egress.agentCidrs` opens named private blocks, for a list only. An API server on a **public** address is
+  reachable in Open, without a credential: put it in `deniedCidrs`. The proxy uses cluster DNS, so an agent may learn which service
+  names exist.
+- A package's install script runs with the agent's rights. The push gate and the review still stand before the default branch.
+
 ### On review runs the agent holds a placeholder (harness reviews step 3)
 
 The agent still runs model output with a shell, and the egress proxy keeps it from sending what it holds

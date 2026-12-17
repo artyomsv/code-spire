@@ -3934,3 +3934,13 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   and `requests.storage`; one that set the record age of `run-commands-in` itself
   (`MP_MESSAGING_INCOMING_RUN_COMMANDS_IN_THROTTLED_UNPROCESSED_RECORD_MAX_AGE_MS`) raises it to 5400000, the new default. A
   Kubernetes worker whose build lane is on now runs `/fix` instead of refusing it.
+- **The factory on Kubernetes, step 3: what the agent may open (2026-12-17, branch `feat/agent-internet-setting`).** A repository now
+  says what the agent that writes its code may open: as installed, off, a list of hosts, or every public site. On Kubernetes a list
+  or open adds a pod with a second proxy; on Docker it changes the unit's one proxy. The design review found that a first draft
+  left the setting outside the approval, could not go back to "as installed", and said that no credential was at risk on Docker, where
+  the agent holds the model key by default. Two facts came from measuring: an empty `NO_PROXY` sends every Codex model call to the
+  web proxy, and tinyproxy reads `+` in a filter as a plain character. The run page lists the sites a run asked for. Design
+  docs/superpowers/specs/2026-12-17-factory-on-kubernetes-step-3-design.md.
+  Upgrading: V148. Roll every run worker first: an old one ignores the setting and runs as installed. Then stop the old orchestrator
+  before the new one starts, because V148 changes the key of `run_egress`. By hand, on Kubernetes: a deployment that overrides
+  `runWorker.runs.quota` raises it (the default is now 14 pods, 17 CPUs and 18 GiB of limits).

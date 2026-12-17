@@ -554,6 +554,24 @@ the publisher on another node.
 
 ---
 
+## The factory on Kubernetes, step 3: what the agent may open (ADR-052 amended 2026-12-17)
+
+**The claim.** An administrator chooses per repository what an agent that writes code may open: as installed, off, a list or
+every public site. On Kubernetes a list or open adds one pod; on Docker it changes the unit's egress proxy. **Tested in CI, not
+live-proven.**
+
+**What is open.**
+- **A real package manager** behind the web proxy, on either arm.
+- **Hosts a harness asks for by itself.** Codex tried `api.github.com`, `chatgpt.com` and `github.com` in a local test (0.156.1),
+  so a Sites list holds names that the task did not need.
+- **`agentCidrs`** with a real internal registry. On Cilium a CIDR never matches a pod of the same cluster.
+- **An old run worker** beside a new orchestrator ignores the setting and runs as installed, so roll the run workers first.
+- **The quota** of 14 pods, 17 CPUs and 18 GiB is arithmetic from the manifests.
+
+**What would settle it.** One run on Kubernetes that installs packages with a list, and the same run with a host taken off it.
+
+---
+
 ## Seat sign-in on Kubernetes, slice 5 (M5, ADR-052 amended 2026-12-01, PR #467, PR #468)
 
 **The claim.** An operator signs a Codex seat in from the dashboard on a Kubernetes run worker: one pod runs the vendor's

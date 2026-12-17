@@ -301,8 +301,9 @@ What the chart renders when enabled:
   empty one fails the render). The default is sized for `reviewConcurrency: 2` and one specification or plan run: one unit at its limits is about
   4 CPUs and 4.8 GiB (unit pod 2.5 CPUs / 4.5 GiB, proxy pod 1.5 CPUs / 320 MiB), and the run worker's self-check
   adds four small pods (0.5 CPU / 256 MiB each at their limits) at every start, and a
-  seat sign-in adds one pod while it runs (requests about 300m / 640 MiB, limits 1.5 CPUs / 1 GiB). So 3 units, the
-  self-check and a sign-in fit in 12 pods, 16 CPUs and 17 GiB of limits. Claims are counted too: 4 of them and 8 GiB
+  seat sign-in adds one pod while it runs (requests about 300m / 640 MiB, limits 1.5 CPUs / 1 GiB). A run whose
+  agent may open the web has one more pod (0.5 CPU / 256 MiB). So 3 units, the
+  self-check and a sign-in fit in 14 pods, 17 CPUs and 18 GiB of limits. Claims are counted too: 4 of them and 8 GiB
   (`persistentvolumeclaims`, `requests.storage`); raise the second with `disk.size`. **Raise the quota with `reviewConcurrency`**, in a values file or with
   the dot escaped: `--set 'runWorker.runs.quota.limits\.cpu=24'`. An unescaped `--set runWorker.runs.quota.limits.cpu`
   makes a nested map, and the render fails naming the key rather than ignore it.
@@ -371,6 +372,8 @@ A cluster must have:
   self-hosted forge on a private address needs `runWorker.runs.egress.extraCidrs`; the run worker refuses to start
   on `/0`, a block holding a whole private range or a supernet of one, a link-local or loopback block, an IPv6 block
   or a malformed one.
+  An internal package registry that an agent may use needs `runWorker.runs.egress.agentCidrs`, by the same rule. It opens for a
+  repository whose "What it may open" is a list that names the registry's host, and for nothing else.
   These CIDRs are for addresses outside the cluster: Cilium, for one, never matches a pod of the same cluster by
   CIDR, so a forge that runs inside the cluster is not reachable this way there.
 
