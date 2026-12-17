@@ -6,6 +6,43 @@ not recorded here: their notes are on each GitHub Release.
 
 <!-- changelog:releases -->
 
+## [0.2.20] - 2026-12-17
+
+### Changed
+
+- **A review gets stricter about what it posts each round, so a pull request ends in fewer rounds**
+  - Round 1 posts every finding. From round 2 a new finding is posted only when it is a Blocker, or a Major on a line changed
+    since the last review, and only Major and above block. From round 4 only a new Blocker is posted; a Major still open
+    from an earlier round blocks until it is settled.
+  - Two repository settings choose these rounds: "Only Major and above block from round" (now 2 by default, was 3) and the
+    new "Only Blockers block from round" (4 by default).
+  - A finding in a document, such as a runbook or a README, is posted in the first review only and does not block approval,
+    except a security Blocker. Turn on
+    "Documents can block approval" in the repository's settings to change that.
+  - An approval says that no further push is needed.
+  - Findings that were not posted are counted in the review and shown on its page under "Not posted".
+  - The round limit in Settings → General is removed. A limit of 0 (never) is kept for every repository.
+  - Upgrade: roll the review worker before the orchestrator. A Major threshold of 3 becomes 2, also where you chose 3: set it
+    again if you want it. A repository with its own review prompt does not get the new rule that lost user data is a
+    Blocker.
+
+### Removed
+
+- **The last of the round limit's hold is removed**
+  - Since v0.2.18 the round limit posts Blockers and Majors and holds nothing. For one release the orchestrator still held
+    a post from an older review worker as a Comment and kept a factory land waiting on it. That guard is now removed, and
+    a migration drops the two columns the hold used.
+  - Upgrade: stop every running orchestrator before the new one starts (no rolling update this time). The migration
+    drops a column that every orchestrator up to v0.2.18 reads. From before v0.2.18, also roll the review worker first.
+
+### Fixed
+
+- **A review's agent counts no longer appear under the "Rule files" heading**
+  - A review run as separate agents printed its "Agents: …" line under "Rule files:", even when no rule
+    file was named. The agents now have their own "Agents" heading in the review body.
+- **The What's new dialog opens in the center of the window**
+  - The dialog opened at the top of the page with its first lines cut off. It now opens in the center.
+
 ## [0.2.19] - 2026-12-16
 
 ### Changed
