@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation } from 'react-router';
 import { X } from 'lucide-react';
@@ -21,6 +22,9 @@ type Shown = Extract<WhatsNewDecision, { kind: 'show' }>;
  * <p>The decision is taken once per page load, when the session and the bundled releases are both
  * known. Every way to close it (Got it, Esc, the close icon, All changes) records the newest release
  * as seen; a click on the overlay does not close it, so a stray click cannot spend the one showing.
+ *
+ * <p>It is drawn on the body: its parent, the top bar, has a backdrop-filter, and a fixed overlay inside
+ * such an element is placed against that element instead of the window.
  */
 export default function WhatsNewDialog({ me }: WhatsNewDialogProps) {
   const location = useLocation();
@@ -49,7 +53,7 @@ export default function WhatsNewDialog({ me }: WhatsNewDialogProps) {
     setShown(null);
     void markChangelogSeen(shown.version);
   };
-  return <WhatsNewContent shown={shown} onClose={close} />;
+  return createPortal(<WhatsNewContent shown={shown} onClose={close} />, document.body);
 }
 
 function WhatsNewContent({ shown, onClose }: { shown: Shown; onClose: () => void }) {
