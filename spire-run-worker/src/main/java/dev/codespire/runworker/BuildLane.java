@@ -1,6 +1,7 @@
 package dev.codespire.runworker;
 
 import io.quarkus.runtime.StartupEvent;
+import jakarta.annotation.Priority;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
@@ -26,7 +27,8 @@ public class BuildLane {
     @ConfigProperty(name = "spire.run.build-lane")
     String setting;
 
-    void check(@Observes StartupEvent event) {
+    /** Before the messaging channels start: the channel reads "yes" as on, and would take a run before the refusal. */
+    void check(@Observes @Priority(KubernetesStartupCheck.PRIORITY) StartupEvent event) {
         if (!isOn()) {
             LOG.infof("%s is off: this worker runs reviews only. With no other run worker, a build, a specification or a"
                     + " plan waits in the queue and nothing refuses it.", VARIABLE);

@@ -21,6 +21,7 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -71,7 +72,21 @@ class BuildLaneOffDeliveryTest {
         assertTrue(reviewed.await(60, TimeUnit.SECONDS), "the review lane still runs");
 
         assertFalse(members("spire-run-worker-reviews").isEmpty(), "guards the guard: a served lane has a member");
-        assertEquals(List.of(), List.copyOf(members("spire-run-worker")), "the build lane's group has no member");
+        assertEquals(List.of(), remainingMembers("spire-run-worker"), "the build lane's group has no member");
+    }
+
+    /**
+     * Another test's application may have used this broker, and its member stays until the broker drops its session. A
+     * lane that is really served keeps its member however long this waits.
+     */
+    private List<MemberDescription> remainingMembers(String group) throws Exception {
+        Instant until = Instant.now().plusSeconds(60);
+        List<MemberDescription> members = List.copyOf(members(group));
+        while (!members.isEmpty() && Instant.now().isBefore(until)) {
+            Thread.sleep(500);
+            members = List.copyOf(members(group));
+        }
+        return members;
     }
 
     private void send(RunCommand command) throws Exception {

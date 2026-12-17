@@ -522,6 +522,10 @@ with a stand-in clone and a stand-in agent. **Nothing of it has run live.**
 - **Two Docker run workers** still end each other's running verifies: `WorkVerifyStore.running` names no owner.
 - **Two arms answer image questions from one group.** The Kubernetes worker reads a registry, so an image that only the
   Docker host has can be reported `IMAGE_UNAVAILABLE`.
+- **`off` set at run time on the shipped image.** The image is built with the lane on; the test builds and runs with it off.
+  The messaging library's source says the run-time value decides.
+- **A very small stop window.** A worker that stops after a read-only run's last check and before its first object is made
+  finds no unit to stop, so a paid unit may run until the next worker's watchdog. Reviews have the same window.
 - **The quota** is arithmetic from the manifests, not a measured load.
 
 **What would settle it.** One ticket on the local kind cluster with the chart's worker: a specification, a plan, then a

@@ -3917,5 +3917,6 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   Upgrading: no migration; roll the run worker with the chart. By hand: a deployment that overrides `runWorker.runs.quota`
   raises it (the default is now 12 pods, 16 CPUs and 17 GiB of limits, 5 GiB of memory requests); one that sets
   `SPIRE_RUN_CREDENTIAL_PROXY_MODE` in `runWorker.extraEnv` removes it, because the chart sets it; one that raised the unit
-  start or init timeout raises the maximum record age of `run-commands-in` too, or sets `runWorker.buildLane: "off"`, else
+  start or init timeout raises the maximum record age of `run-commands-in` too
+  (`MP_MESSAGING_INCOMING_RUN_COMMANDS_IN_THROTTLED_UNPROCESSED_RECORD_MAX_AGE_MS`, 3900000 by default), or sets `runWorker.buildLane: "off"`, else
   the worker refuses to start; and a Kubernetes worker beside a Docker one sets `runWorker.buildLane: "off"`.
