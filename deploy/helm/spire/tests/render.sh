@@ -516,6 +516,7 @@ role_rules() {   # role_rules <rendered>
 # What the Role may do, exactly (the spec's RBAC table). Verbs are sorted in the template.
 EXPECTED_RULES='|configmaps=create,delete,get,list,patch
 |configmaps/finalizers=update
+|persistentvolumeclaims=create,delete,list
 |pods=create,delete,get,list,watch
 |pods/log=get
 |secrets=create,delete
@@ -597,7 +598,7 @@ check_run_namespace() {   # check_run_namespace <rendered with the run worker on
     else
         fail "no ResourceQuota spire-run-units in the run namespace $RUN_NS"
     fi
-    for key in pods requests.cpu requests.memory limits.cpu limits.memory; do
+    for key in pods requests.cpu requests.memory limits.cpu limits.memory persistentvolumeclaims requests.storage; do
         if printf '%s\n' "$quota" | matches -Ex "    ${key//./\\.}: \"[^\"]+\""; then
             pass "the run namespace's quota sets $key"
         else
@@ -605,7 +606,8 @@ check_run_namespace() {   # check_run_namespace <rendered with the run worker on
         fi
     done
     # Two reviews, one specification or plan run, a seat sign-in and the self-check's pods at their limits.
-    for want in 'pods: "12"' 'requests.cpu: "2"' 'requests.memory: "5Gi"' 'limits.cpu: "16"' 'limits.memory: "17Gi"'; do
+    for want in 'pods: "12"' 'requests.cpu: "2"' 'requests.memory: "5Gi"' 'limits.cpu: "16"' 'limits.memory: "17Gi"' \
+        'persistentvolumeclaims: "4"' 'requests.storage: "8Gi"'; do
         if printf '%s\n' "$quota" | matches -Fx "    $want"; then
             pass "the default quota has $want"
         else
@@ -698,6 +700,17 @@ check_run_worker_pod() {   # check_run_worker_pod <rendered with the run worker 
         pass "SPIRE_RUN_BUILD_LANE is on by default"
     else
         fail "SPIRE_RUN_BUILD_LANE is '$got', expected on"
+    fi
+    got="$(env_value "$out" spire-run-worker SPIRE_RUN_K8S_DISK_SIZE)"
+    if [ "$got" = 2Gi ]; then
+        pass "SPIRE_RUN_K8S_DISK_SIZE is 2Gi by default"
+    else
+        fail "SPIRE_RUN_K8S_DISK_SIZE is '$got', expected 2Gi"
+    fi
+    if printf '%s\n' "$dep" | matches -E '^ *- name: SPIRE_RUN_K8S_DISK_STORAGE_CLASS$'; then
+        fail "the default chart names a storage class; it must leave the choice to the cluster"
+    else
+        pass "the default chart leaves the run disk's storage class to the cluster"
     fi
     if printf '%s\n' "$dep" | matches -E '^ *- name: SPIRE_RUN_K8S_SELF_CHECK$'; then
         fail "the chart sets SPIRE_RUN_K8S_SELF_CHECK on the run worker; it must never skip the self-check"
@@ -1076,6 +1089,10 @@ self_test() {
         'runWorker.runs.quota has the key "limits"' \
         --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
         --set runWorker.runs.quota.limits.cpu=24 || broken=1
+    refuses "a run disk with no size" \
+        'runWorker.runs.disk.size is empty' \
+        --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
+        --set runWorker.runs.disk.size= || broken=1
     refuses "an unknown seal node canary" \
         'runWorker.sealNodeCanary is "TEST-bad"' \
         --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
@@ -1133,7 +1150,7 @@ self_test() {
     breaks "a quota that ignores the switch" check_run_off 'ResourceQuota is rendered' "$ns" \
         's/{{- if \.Values\.runWorker\.enabled }}/{{- if true }}/' || broken=1
     breaks "a quota without limits.memory" check_run_namespace 'quota lacks limits\.memory' "$ns" \
-        's/ "limits\.memory" }}/ }}/' || broken=1
+        's/ "limits\.memory"//' || broken=1
     breaks "a quota in another namespace" check_run_namespace 'no ResourceQuota spire-run-units' "$ns" \
         '/name: spire-run-units/{n;s/namespace: .*/namespace: default/}' || broken=1
     local rw=templates/run-worker.yaml

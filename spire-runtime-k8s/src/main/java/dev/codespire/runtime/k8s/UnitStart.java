@@ -1,5 +1,6 @@
 package dev.codespire.runtime.k8s;
 
+import dev.codespire.runtime.RuntimeCallFailedException;
 import dev.codespire.runtime.UnitNotStartedException;
 import io.fabric8.kubernetes.api.model.ContainerState;
 import io.fabric8.kubernetes.api.model.ContainerStatus;
@@ -12,7 +13,7 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Waits for a unit's two pods to start, and names why one did not. Every wait is bounded. A failure
+ * Waits for a unit's pods to start, and names why one did not. Every wait is bounded. A failure
  * deletes nothing here: what explains it is read into its detail first, and {@code create} then removes the unit.
  */
 final class UnitStart {
@@ -80,7 +81,7 @@ final class UnitStart {
             failIfFetchFailed(pod, runId);
             failIfFetchProxyOpen(pod);
             // Before the generic check: once the agent ran, a publisher stopped by its end is no start failure.
-            if (hasAgentStarted(pod)) {
+            if (hasStarted(pod, UnitPod.AGENT)) {
                 return;
             }
             failIfAnyInitFailed(pod, "an init container of the unit pod failed");
@@ -96,6 +97,31 @@ final class UnitStart {
         }
     }
 
+    /** Waits until the publisher pod's publisher runs, or has run already. */
+    void awaitPublisher(String runId) {
+        String name = UnitNames.publisherPod(runId);
+        Duration limit = config.unitStartTimeout().plus(config.sealDeadline());
+        ImagePullWait images = new ImagePullWait(config.unitStartTimeout());
+        long deadline = System.nanoTime() + limit.toNanos();
+        while (true) {
+            Pod pod = presentWithin(name, deadline);
+            if (hasStarted(pod, PublisherPod.PUBLISHER)) {
+                return;
+            }
+            failIfSealFailed(pod, PodSupport.SEAL);
+            failIfAnyInitFailed(pod, "an init container of the publisher pod failed");
+            failIfUncreatable(pod);
+            failIfImageMissing(pod, images);
+            if (hasEnded(pod)) {
+                throw failure(pod, "the publisher pod ended before its publisher started");
+            }
+            if (System.nanoTime() > deadline) {
+                throw failure(pod, "the publisher of " + name + " did not start within " + limit);
+            }
+            pause(name);
+        }
+    }
+
     /** A read the API server refused is a runtime that is not available, never a raw client error. */
     private Pod present(String name) {
         Pod pod;
@@ -104,6 +130,21 @@ final class UnitStart {
         } catch (KubernetesClientException unreadable) {
             throw UnitNotStartedException.runtime("could not read the pod " + name + " while it started: "
                     + ApiServerFault.describe(unreadable));
+        }
+        if (pod == null) {
+            throw UnitNotStartedException.runtime("the pod " + name + " is gone before it started");
+        }
+        return pod;
+    }
+
+    /** {@link #present} that rides out an API server's short fault: the agent's work is paid for by now. */
+    private Pod presentWithin(String name, long deadline) {
+        Pod pod;
+        try {
+            pod = TransientReads.within(() -> client.pods().inNamespace(config.namespace()).withName(name).get(), deadline,
+                    "could not read the pod " + name + " while it started");
+        } catch (RuntimeCallFailedException unreadable) {
+            throw UnitNotStartedException.runtime(unreadable.getMessage());
         }
         if (pod == null) {
             throw UnitNotStartedException.runtime("the pod " + name + " is gone before it started");
@@ -212,8 +253,9 @@ final class UnitStart {
         return statusOf(pod, container).map(status -> Boolean.TRUE.equals(status.getStarted())).orElse(false);
     }
 
-    private static boolean hasAgentStarted(Pod pod) {
-        Optional<ContainerState> state = statusOf(pod, UnitPod.AGENT).map(ContainerStatus::getState);
+    /** Whether the container runs, or ran: a start that was missed between two polls is no failure. */
+    static boolean hasStarted(Pod pod, String container) {
+        Optional<ContainerState> state = statusOf(pod, container).map(ContainerStatus::getState);
         return state.map(s -> s.getRunning() != null || s.getTerminated() != null).orElse(false);
     }
 

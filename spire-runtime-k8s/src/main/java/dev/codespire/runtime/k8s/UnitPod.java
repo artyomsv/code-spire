@@ -46,8 +46,18 @@ final class UnitPod {
     private UnitPod() {
     }
 
+    /** A unit whose publisher shares this pod, so nothing of it outlives the pod. */
     static Pod of(UnitContext unit, String proxyPodIp) {
+        return of(unit, proxyPodIp, null);
+    }
+
+    /**
+     * @param handoff where a pushing unit's handoff lives; a read-only unit never asks it. Such a unit's publisher runs in
+     *                this pod; a pushing one runs in its own pod after this one ({@link PublisherPod}).
+     */
+    static Pod of(UnitContext unit, String proxyPodIp, HandoffStore handoff) {
         RunUnitSpec spec = unit.spec();
+        boolean pushes = UnitRefusals.pushes(spec);
         KubernetesRuntimeConfig config = unit.config();
         long deadline = deadlineSeconds(spec, config);
         return new PodBuilder()
@@ -57,15 +67,15 @@ final class UnitPod {
                 .withAutomountServiceAccountToken(false)
                 .withEnableServiceLinks(false)
                 .withShareProcessNamespace(false)
-                .withSecurityContext(PodSupport.podSecurity())
+                .withSecurityContext(pushes ? PodSupport.podSecurityWithDisk() : PodSupport.podSecurity())
                 .withActiveDeadlineSeconds(deadline)
                 .withTerminationGracePeriodSeconds(TERMINATION_GRACE_SECONDS)
                 .withAffinity(onTheProxyPodsNode(spec.runId()))
                 .withHostAliases(PodSupport.alias(proxyPodIp, RunUnitSpec.MODEL_PROXY_ALIAS,
                         RunUnitSpec.FETCH_PROXY_ALIAS))
-                .withInitContainers(seal(config), fetch(spec), fetchClosed(config), publisher(spec))
+                .withInitContainers(pushes ? pushingInits(spec, config) : readOnlyInits(spec, config))
                 .withContainers(agent(spec, config))
-                .withVolumes(volumes(spec))
+                .withVolumes(volumes(spec, pushes ? handoff : null))
                 .endSpec()
                 .build();
     }
@@ -97,6 +107,15 @@ final class UnitPod {
     static long deadlineSeconds(RunUnitSpec spec, KubernetesRuntimeConfig config) {
         return spec.wallClock().toSeconds() + config.initTimeout().toSeconds()
                 + config.unitStartTimeout().toSeconds() + config.sealDeadline().toSeconds();
+    }
+
+    /** No publisher: it holds the write credential, and runs in a pod of its own ({@link PublisherPod}). */
+    private static List<Container> pushingInits(RunUnitSpec spec, KubernetesRuntimeConfig config) {
+        return List.of(seal(config), fetch(spec), fetchClosed(config));
+    }
+
+    private static List<Container> readOnlyInits(RunUnitSpec spec, KubernetesRuntimeConfig config) {
+        return List.of(seal(config), fetch(spec), fetchClosed(config), publisher(spec));
     }
 
     private static Container seal(KubernetesRuntimeConfig config) {
@@ -180,11 +199,13 @@ final class UnitPod {
         return spec.inputs() != null && spec.inputs().volume().equals(volume);
     }
 
-    private static List<Volume> volumes(RunUnitSpec spec) {
+    /** {@code handoff} is null for a unit whose publisher shares this pod: every volume then ends with the pod. */
+    private static List<Volume> volumes(RunUnitSpec spec, HandoffStore handoff) {
         Quantity size = new Quantity(String.valueOf(spec.diskBytes()));
         List<Volume> volumes = new ArrayList<>();
         for (String name : sharedVolumeNames(spec)) {
-            volumes.add(PodSupport.diskEmptyDir(name, size));
+            boolean outlivesThePod = handoff != null && isMountedBy(spec.publisher(), name);
+            volumes.add(outlivesThePod ? handoff.writer(spec.runId(), name) : PodSupport.diskEmptyDir(name, size));
         }
         if (spec.inputs() != null) {
             volumes.add(PodSupport.diskEmptyDir(spec.inputs().volume() + INIT_INPUTS_SUFFIX, size));
@@ -192,6 +213,10 @@ final class UnitPod {
         }
         volumes.add(PodSupport.memoryEmptyDir(AGENT_TMP_VOLUME, size));
         return volumes;
+    }
+
+    private static boolean isMountedBy(ContainerSpec container, String volume) {
+        return container.mounts().stream().anyMatch(mount -> mount.volume().equals(volume));
     }
 
     private static Set<String> sharedVolumeNames(RunUnitSpec spec) {
