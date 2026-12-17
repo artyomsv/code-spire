@@ -4,12 +4,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import dev.codespire.runtime.PublishEnd;
 import io.fabric8.kubernetes.api.model.ContainerStatus;
-import io.fabric8.kubernetes.api.model.Pod;
-import io.fabric8.kubernetes.api.model.PodBuilder;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.server.mock.EnableKubernetesMockClient;
 import io.fabric8.kubernetes.client.server.mock.KubernetesMockServer;
-import java.time.Instant;
+import java.time.Clock;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,11 +39,10 @@ class AbandonedPublisherTest {
         units = new MockUnits(client);
     }
 
-    private void publisherPodMadeAt(Instant created) {
-        Pod pod = PublisherPod.of(new UnitContext(TestUnits.pushing(RUN), config, MockUnits.owner(RUN)),
-                new DiskHandoff(client, NAMESPACE, config.publish()));
-        client.pods().inNamespace(NAMESPACE).resource(new PodBuilder(pod).editMetadata()
-                .withCreationTimestamp(created.toString()).endMetadata().build()).create();
+    private void publisherPod() {
+        client.pods().inNamespace(NAMESPACE).resource(PublisherPod.of(
+                new UnitContext(TestUnits.pushing(RUN), config, MockUnits.owner(RUN)),
+                new DiskHandoff(client, NAMESPACE, config.publish()))).create();
     }
 
     private void status(String phase, List<ContainerStatus> inits, List<ContainerStatus> containers) {
@@ -52,12 +50,17 @@ class AbandonedPublisherTest {
     }
 
     private PublishEnd abandoned() {
-        return new PublishStep(client, config, new DiskHandoff(client, NAMESPACE, config.publish()))
-                .abandoned(RUN, lines::add);
+        return abandonedAfter(Duration.ZERO);
     }
 
-    private Instant longAgo() {
-        return Instant.now().minus(config.publishWindow()).minusSeconds(3600);
+    /** The mock API server stamps a pod's creation itself, so the reader's clock moves instead. */
+    private PublishEnd abandonedAfter(Duration age) {
+        return new PublishStep(client, config, new DiskHandoff(client, NAMESPACE, config.publish()),
+                Clock.offset(Clock.systemUTC(), age)).abandoned(RUN, lines::add);
+    }
+
+    private Duration longOverdue() {
+        return config.publishWindow().plusHours(1);
     }
 
     @Test
@@ -67,7 +70,7 @@ class AbandonedPublisherTest {
 
     @Test
     void aPublisherAtWorkIsRunningAndAnEndedOneIsRead() {
-        publisherPodMadeAt(Instant.now());
+        publisherPod();
         status("Running", SEALED, List.of(MockUnits.started(PublisherPod.PUBLISHER)));
         assertEquals(PublishEnd.running(), abandoned());
 
@@ -83,7 +86,7 @@ class AbandonedPublisherTest {
     /** It has no log to read, and asking for one fails on every sweep. */
     @Test
     void aPodWhoseSealFailedNeverRanItsPublisher() {
-        publisherPodMadeAt(Instant.now());
+        publisherPod();
         status("Failed", List.of(MockUnits.ended(PodSupport.SEAL, UnitStart.SEAL_NOT_SEALED)), List.of());
 
         assertEquals(PublishEnd.notStarted(PublishStep.NEVER_RAN), abandoned());
@@ -92,17 +95,17 @@ class AbandonedPublisherTest {
     /** An unplaced pod has no start time, so its own deadline never ends it. */
     @Test
     void aPodThatWasNeverPlacedIsNotWaitedForForEver() {
-        publisherPodMadeAt(longAgo());
+        publisherPod();
         status("Pending", List.of(), List.of());
 
-        assertEquals(PublishEnd.notStarted(PublishStep.OVERDUE), abandoned());
+        assertEquals(PublishEnd.notStarted(PublishStep.OVERDUE), abandonedAfter(longOverdue()));
     }
 
     @Test
     void aPublisherOnALostNodeMayHavePushed() {
-        publisherPodMadeAt(longAgo());
+        publisherPod();
         status("Running", SEALED, List.of(MockUnits.started(PublisherPod.PUBLISHER)));
 
-        assertEquals(PublishEnd.unread(PublishStep.OVERDUE), abandoned());
+        assertEquals(PublishEnd.unread(PublishStep.OVERDUE), abandonedAfter(longOverdue()));
     }
 }

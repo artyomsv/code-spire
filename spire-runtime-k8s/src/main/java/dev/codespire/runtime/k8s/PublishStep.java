@@ -7,6 +7,7 @@ import io.fabric8.kubernetes.api.model.ContainerStateTerminated;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.KubernetesClientException;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
@@ -58,7 +59,15 @@ final class PublishStep {
     /** The pushing units this worker created and has not published. */
     private final ConcurrentHashMap<String, UnitContext> held = new ConcurrentHashMap<>();
 
+    private final Clock clock;
+
     PublishStep(KubernetesClient client, KubernetesRuntimeConfig config, HandoffStore handoff) {
+        this(client, config, handoff, Clock.systemUTC());
+    }
+
+    /** @param clock what a pod's age is measured against, so a test can make one old */
+    PublishStep(KubernetesClient client, KubernetesRuntimeConfig config, HandoffStore handoff, Clock clock) {
+        this.clock = clock;
         this.client = client;
         this.config = config;
         this.start = new UnitStart(client, config);
@@ -119,7 +128,7 @@ final class PublishStep {
     /** A pod that was never placed has no start time, and one on a lost node never ends: its deadline ends neither. */
     private boolean isOverdue(Pod pod) {
         Instant created = Instant.parse(pod.getMetadata().getCreationTimestamp());
-        return created.plus(config.publishWindow()).plus(OVERDUE_MARGIN).isBefore(Instant.now());
+        return created.plus(config.publishWindow()).plus(OVERDUE_MARGIN).isBefore(clock.instant());
     }
 
     private Optional<String> blocked(String runId, long deadline) {
