@@ -221,7 +221,8 @@ is written atomically with queueing. Unmapped legacy rows remain readable but ca
 ## Round threshold (orchestrator V134, round-aware re-review)
 
 V134 adds `repository.major_blocks_from_round` (int, not null, default 3; 0 = never, or 2 to 6): from this round of a
-pull request's review only open findings at Major and above block. Every repository, existing ones included, gets 3.
+pull request's review only open findings at Major and above block. Every repository, existing ones included, got 3; V146
+moves the default, and every stored 3, to 2.
 The round is derived from the review's `ReviewCompleted` events in `event_log`; nothing stores it.
 
 V138 (round-aware re-review slice 4) adds four `review_status` columns. `round_base` (int, not null, default 0) is the
@@ -233,8 +234,16 @@ until 2026-12-16; V144 cleared them. For one release (v0.2.18) `round_limit_head
 worker's held post, and a factory land waited on it. V144's own header, which says no code reads or writes them,
 predates that and is left as applied (editing it would change its checksum). V145 drops both
 (docs/superpowers/specs/2026-12-16-round-limit-blockers-and-majors-design.md). The round
-limit itself is the app setting
-`review.round-limit` (0 or 2 to 20; no row, an invalid row or a failed read is 8).
+limit itself was the app setting `review.round-limit`; V146 replaces it.
+
+V146 (severity ladder, docs/superpowers/specs/2026-12-17-severity-ladder-and-follow-up-issue-design.md) adds `repository.blockers_from_round` (int, not null, default 4; 0 = never, or 2 to 20): from
+this round a new finding is posted only when it is a Blocker. It also adds `repository.documents_may_block` (boolean,
+default false). A stored round limit of 0 becomes 0 for every repository; any other is dropped, and the row is deleted.
+
+V147 adds `review_deferred_finding`: the new findings a round did not post, for the review page. `review_id`, `round`,
+`commit_sha`, `path`, `start_line`, `end_line`, `severity`, `category` (nullable), `message` (**Tink-encrypted**,
+AAD = `review_id`) and `created_at`. A redelivered result replaces its own round. It is apart from `review_finding` on
+purpose: nothing counts these rows as open, reconciles them or learns from them.
 
 V139 (automatic restart) adds `review_restart`, one row per review: the restart of its last failed round that may start
 again. `head_commit` and `round` name the failure, `number` is this restart's place in its series, `series_since` is when

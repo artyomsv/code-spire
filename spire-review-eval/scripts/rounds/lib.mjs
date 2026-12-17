@@ -7,6 +7,9 @@ export const MOLE = 'code-spire-mole';
 /** ReviewWorker.renderSummary: every review body mole posts starts with this, in every state. */
 const HEADER = '### Code Spire review (';
 
+/** RoundLine.severity's sentence from the Blocker threshold (severity ladder). */
+const BLOCKERS_ONLY = 'From this round only a new Blocker is posted.';
+
 /** ReviewPostSettings: the CI notices; NativeReviewPost and PartialReviewNote: the notes of a review that never approves. */
 const HOLD_MARKERS = [
   '**CI had not finished when this review started.**',
@@ -93,18 +96,22 @@ export function reviewFacts(body) {
   const b = String(body ?? '');
   // ReviewPostSettings.roundLine and limitLine, at a line start: the summary after it is model text.
   const round = b.match(/^\*\*Round (\d+)(, round limit)?\.\*\*/m);
-  // ReviewPostSettings.levelSentence.
-  const level = b.match(/From round (\d+) only findings at Major and above block this pull request(?:; (\d+) open findings? below Major (?:does|do) not)?\./);
-  const verdict = b.match(/^\*\*Verdict:\*\* (approve|changes requested)$/m);
+  // RoundLine's Major sentence; before the severity ladder it did not say "are posted".
+  const level = b.match(/From round (\d+) only findings at Major and above (?:(?:are posted and )?block this pull request(?:; (\d+) open findings? below Major (?:does|do) not)?|are posted)\./);
+  // NativeReviewPost.withVerdictLine: an approval adds its second sentence since the severity ladder.
+  const verdict = b.match(/^\*\*Verdict:\*\* (approve|changes requested)(?:\. No further push is needed\.)?$/m);
   const reconciled = b.match(/\*\*Reconciliation:\*\* (\d+) closed · (\d+) still open/);
   return {
     round: round ? Number(round[1]) : null,
     atLimit: round ? Boolean(round[2]) : null,
     levelFrom: level ? Number(level[1]) : null,
     openBelowMajor: level ? Number(level[2] ?? 0) : null,
+    blockersOnly: round ? b.includes(BLOCKERS_ONLY) : null,
     deltaFrom: (b.match(/Reviewed the changes since `([0-9a-f]{7,40})`/) || [])[1] ?? null,
     verdict: verdict ? verdict[1] : null,
-    // NewFindingScope.keepOnly, both variants; RoundLimitScope.withNote starts the same and is told apart by its reason.
+    // NewFindingScope.countNote (severity ladder): one note for every reason, with no list.
+    notPostedByLadder: num(/> \*\*Note:\*\* (\d+) new findings? (?:was|were) not posted\. (?:It does|They do) not block/, b),
+    // NewFindingScope before the ladder, both variants; RoundLimitScope.withNote starts the same and is told apart by its reason.
     notPostedOffDelta: num(/> \*\*Note:\*\* (\d+) new findings? (?:below Major )?(?:was|were) not posted: (?!this pull request reached the round limit|from the round limit)/, b),
     notPostedAtLimit: num(/> \*\*Note:\*\* (\d+) new findings? (?:was|were) not posted: (?:this pull request reached the round limit|from the round limit)/, b),
     // DeclinedSection.matched.
@@ -119,8 +126,9 @@ export function reviewFacts(body) {
   };
 }
 
-/** The round's mode, from its lines: the limit, a raised level, a delta only, or the whole change. */
+/** The round's mode, from its lines: only Blockers, the old limit, a raised level, a delta only, or the whole change. */
 export function modeOf(facts) {
+  if (facts.blockersOnly) return 'blockers';
   if (facts.atLimit) return 'limit';
   if (facts.levelFrom != null) return 'raised';
   if (facts.deltaFrom != null) return 'delta';
@@ -143,7 +151,8 @@ export function listedItems(body) {
     if (note) {
       source = /reached the round limit|from the round limit/.test(line) ? 'atLimit'
         : /matched a declined finding/.test(line) ? 'declinedMatch'
-          : /not posted/.test(line) ? 'offDelta' : null;
+          : /not posted\. (?:It does|They do) not block/.test(line) ? 'ladder'
+            : /not posted/.test(line) ? 'offDelta' : null;
       if (source) notes[source] = { said: Number(note[1]), listed: 0 };
       continue;
     }
@@ -256,7 +265,7 @@ export function measurePr(pr, { n = 3 } = {}) {
     if (t.replies.some((r) => isMoleStillOpen(r) && Date.parse(r.at) >= at)) stillOpenAfterWithdrawal++;
   }
 
-  const notPosted = { offDelta: 0, atLimit: 0, declinedMatch: 0, unlisted: 0 };
+  const notPosted = { ladder: 0, offDelta: 0, atLimit: 0, declinedMatch: 0, unlisted: 0 };
   for (const r of rounds) {
     for (const [source, note] of Object.entries(listedItems(r.body).notes)) {
       notPosted[source] += note.said;
@@ -318,7 +327,7 @@ export function measure(prs, opts = {}) {
       ambiguous: count('ambiguous'),
       roundMismatch: sum((p) => p.roundMismatch),
       notCompared: sum((p) => p.notCompared),
-      notPosted: ['offDelta', 'atLimit', 'declinedMatch', 'unlisted']
+      notPosted: ['ladder', 'offDelta', 'atLimit', 'declinedMatch', 'unlisted']
         .reduce((o, k) => ({ ...o, [k]: sum((p) => p.notPosted[k]) }), {}),
     },
   };

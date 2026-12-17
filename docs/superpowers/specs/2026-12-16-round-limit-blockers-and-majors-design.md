@@ -4,6 +4,9 @@ Status: design, 2026-12-16. Amends section 2 (the `LIMIT` row), section 6 (the `
 `LIMIT` line) of [the round-aware re-review design](2026-12-10-round-aware-rereview-design.md), and its slice 4
 corrections.
 
+> **Amended 2026-12-17:** the round limit is replaced by a repository's "Only Blockers block from round", and the Major
+> threshold's default is 2. See [the severity ladder design](2026-12-17-severity-ladder-and-follow-up-issue-design.md).
+
 ## Intent
 
 From the round limit, the reviewer keeps reviewing every push. A new Blocker is posted wherever it is, a new Major is posted

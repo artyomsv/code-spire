@@ -18,6 +18,11 @@ is later. Use `--since` with the date the release reached the reviewer, so earli
    checklist for the hand audit (more than 1 in 5 real bugs: raise N or apply the spec's mitigation).
 4. `node delta.mjs owner/repo#N ...` — optional: for each thread from round 2 on, whether its line was added since
    the previous round's head (the evidence in spec section 1).
+5. `node ladder.mjs data/<file>.json ... [--major 2] [--blockers 4] [--documents-block]` — optional: replays the
+   severity ladder (`docs/superpowers/specs/2026-12-17-severity-ladder-and-follow-up-issue-design.md`) over the collected
+   findings: what each round would have posted, and the first round that would have approved. It assumes a repository
+   at "Block approval at: Minor", takes a posted Major to be on a changed line, and cannot know what the author would
+   have pushed instead.
 
 The results go into an acceptance record under `docs/factory/`. **`data/` is git-ignored and never committed:** the
 bodies and threads quote private code.

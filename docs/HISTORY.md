@@ -3879,3 +3879,16 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   V144's out-of-date header stays as applied. Upgrading: stop every orchestrator up to v0.2.18 before the new one
   migrates (no rolling update: each of them reads `round_limit_head`, v0.2.18 included, as the review found); from
   before v0.2.18, roll the review worker first.
+- **The severity ladder, slices 1 and 2 (2026-12-17, branch `fix/review-loop`).** stukans/monorepo#2056 took 18 rounds:
+  it was approved in round 6, its author's agent pushed again for findings that did not block, and most later threads were
+  on one runbook. Now each round asks for more before it posts or blocks: everything in round 1, Major and above from round
+  2, only new Blockers from round 4, and documents do not block. Both rounds and the document rule are repository settings
+  (V146). One `BlockingRule` serves the verdict, the land gate and the review page. Findings not posted are stored (V147)
+  and shown on the review page under "Not posted". The deployment-wide round limit, its setting and its screen are gone.
+  The replay of stukans/monorepo#2056 and stukans/monorepo#2034 approves both in round 4; its first run approved neither,
+  because it did not read the bot's own "0 still open" line. Slice 3, one follow-up issue per pull request, is not built.
+  Design docs/superpowers/specs/2026-12-17-severity-ladder-and-follow-up-issue-design.md.
+  Upgrading: roll the review worker before the orchestrator, or an older worker posts by the old rule until it is
+  replaced. A Major threshold of 3, the old default, becomes 2, also where a person chose 3: set it again if you want it.
+  The round limit setting is deleted: 0 (never) is kept for every repository, any other value becomes round 4. A
+  repository with its own REVIEW prompt does not get the new data loss sentence.

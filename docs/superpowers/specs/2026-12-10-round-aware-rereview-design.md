@@ -6,6 +6,9 @@ Part of #391. Date: 2026-12-10. Status: design, not built.
 > See [the round limit design](2026-12-16-round-limit-blockers-and-majors-design.md); it replaces the `LIMIT` parts of
 > sections 2, 6 and 7 below.
 
+> **Amended 2026-12-17:** the round limit is replaced by a repository's "Only Blockers block from round", and the Major
+> threshold's default is 2. See [the severity ladder design](2026-12-17-severity-ladder-and-follow-up-issue-design.md).
+
 Operator's direction (binding): **"The harness should do a full review on the initial step, and on follow-up
 reviews check the diffs."** The operator also answered five questions on 2026-12-10; those answers are marked
 **operator's decision** and listed at the end. Everything else is a call made to turn that into something
