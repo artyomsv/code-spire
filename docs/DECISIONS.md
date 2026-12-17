@@ -179,7 +179,8 @@ kind cluster with a stand-in agent ([record](factory/M5-K8S-FIX-ACCEPTANCE.md)).
   log live (nothing reacts to a line, and a broken stream can lose one).
 - Design: [the step 2 design](superpowers/specs/2026-12-17-factory-on-kubernetes-step-2-design.md).
 
-**Amended 2026-12-17 (the factory on Kubernetes, step 3, branch `feat/agent-internet-setting`).** Not live-proven yet.
+**Amended 2026-12-17 (the factory on Kubernetes, step 3, branch `feat/agent-internet-setting`).** Live-proven the same day on a local
+kind cluster with a stand-in agent ([record](factory/M5-K8S-INTERNET-ACCEPTANCE.md)).
 - **What the agent may open is a setting of the repository**, not of the deployment: as installed, off, a list of hosts, open. Both
   a list and open are offered, because the operator asked for both. As installed is stored as nothing.
 - **An approval covers it.** It is in the preparation's binding when set, and a save counts as a change of the build setup, so a
