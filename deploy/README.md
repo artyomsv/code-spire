@@ -259,7 +259,7 @@ remote or rootless one and drop the socket mount.
 
 Since M5 slice 1 the chart can deploy the run worker with a Kubernetes runtime, **off by default**
 (`runWorker.enabled: false`; the off render equals the render without the feature). It runs harness reviews as units of two pods in a separate run namespace. Slice 1 exercises first reviews of same-repository pull requests only; re-reviews, replies and fork pull requests on this arm are slice 4. Since 2026-12-17 it
-also runs the factory's specification and plan runs (built, not live-proven). It does not build: a build, `/fix`, a manual
+also runs the factory's specification and plan runs (live-proven on a local kind cluster). It does not build: a build, `/fix`, a manual
 run and a land fix are refused `kubernetes_cannot_build`, and a verify reports that it could not run. Merging a pull
 request is the orchestrator's call to the forge and needs no run worker.
 

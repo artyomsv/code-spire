@@ -151,7 +151,8 @@ live-proven the same day on a local kind cluster (docs/factory/M5-SLICE3-ACCEPTA
 
 ---
 
-**Amended 2026-12-17 (the factory on Kubernetes, step 1, branch `feat/k8s-draft-runs`).** Built; not live-proven.
+**Amended 2026-12-17 (the factory on Kubernetes, step 1, branch `feat/k8s-draft-runs`).** Live-proven the same day on a local kind
+cluster ([record](factory/M5-K8S-DRAFTS-ACCEPTANCE.md)).
 - **The arm runs proxied read-only units,** not reviews only. A specification or plan run clones, runs an agent and prints
   one artifact, as a review does, so it needs nothing new in the network. What makes a unit read-only is its publisher's
   command, `spire-publish-none`; a unit with inputs and a publisher that can push is refused.

@@ -511,8 +511,8 @@ unknown harness and Cilium are proven in CI.
 ## The factory on Kubernetes, step 1: specification and plan runs (ADR-052 amended 2026-12-17)
 
 **The claim.** A Kubernetes run worker writes a ticket's specification and its plan, refuses every build by name, and with
-`SPIRE_RUN_BUILD_LANE=off` leaves the build lane to a Docker worker. Tested with fakes, and one specification run on kind
-with a stand-in clone and a stand-in agent. **Nothing of it has run live.**
+`SPIRE_RUN_BUILD_LANE=off` leaves the build lane to a Docker worker. **Live-proven 2026-12-17** on the local kind cluster,
+on a Codex seat (docs/factory/M5-K8S-DRAFTS-ACCEPTANCE.md); not on the homelab, DOKS or `spired.dev`.
 
 **What is open.**
 - **Mode `ALL` has no live run.** Step 1 exercises it for short read-only runs only; a long build behind the model proxy is
@@ -522,14 +522,11 @@ with a stand-in clone and a stand-in agent. **Nothing of it has run live.**
 - **Two Docker run workers** still end each other's running verifies: `WorkVerifyStore.running` names no owner.
 - **Two arms answer image questions from one group.** The Kubernetes worker reads a registry, so an image that only the
   Docker host has can be reported `IMAGE_UNAVAILABLE`.
-- **`off` set at run time on the shipped image.** The image is built with the lane on; the test builds and runs with it off.
-  The messaging library's source says the run-time value decides.
 - **A very small stop window.** A worker that stops after a read-only run's last check and before its first object is made
   finds no unit to stop, so a paid unit may run until the next worker's watchdog. Reviews have the same window.
 - **The quota** is arithmetic from the manifests, not a measured load.
 
-**What would settle it.** One ticket on the local kind cluster with the chart's worker: a specification, a plan, then a
-build refused `kubernetes_cannot_build`; three builds with a Docker worker beside it; a worker stopped during a draft.
+**What would settle the rest.** A draft run in a homelab test namespace, and one on a large repository.
 
 ---
 

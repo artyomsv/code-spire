@@ -3912,7 +3912,7 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   shares its consumer group, so it took builds and refused them, and its 5-second sweep ended the Docker worker's running
   verifies as "could not run", because the rows name no owner. `SPIRE_RUN_BUILD_LANE=off` on the Kubernetes worker closes
   both; two Docker workers still end each other's verifies (step 7). A stopping worker now answers for a draft at once, on
-  Docker too. **Not live-proven** (docs/UNVERIFIED.md, "The factory on Kubernetes"). Design
+  Docker too. **Live-proven 2026-12-17** on a local kind cluster (docs/factory/M5-K8S-DRAFTS-ACCEPTANCE.md). Design
   docs/superpowers/specs/2026-12-17-factory-on-kubernetes-step-1-design.md.
   Upgrading: no migration; roll the run worker with the chart. By hand: a deployment that overrides `runWorker.runs.quota`
   raises it (the default is now 12 pods, 16 CPUs and 17 GiB of limits, 5 GiB of memory requests); one that sets

@@ -680,7 +680,7 @@ while the agent still runs. `spire-publish-none --stay-until-term` prints the ar
 then blocks until `TERM`. A `TERM` before `DONE` exits 75. The Docker mode is unchanged.
 
 **What this arm refuses.** It runs proxied read-only units: reviews, and since 2026-12-17 specification and plan runs
-(built, not live-proven), which carry no inputs and need `SPIRE_RUN_CREDENTIAL_PROXY_MODE=ALL`. Any other unit is
+(live-proven on a local kind cluster), which carry no inputs and need `SPIRE_RUN_CREDENTIAL_PROXY_MODE=ALL`. Any other unit is
 refused `BAD_COMMAND` before an object exists: `kubernetes_cannot_build` (a publisher other than `spire-publish-none`,
 or a mount of another run's volume), `kubernetes_requires_credential_proxy`, `kubernetes_has_no_host_mounts`, `kubernetes_requires_fetch_host`,
 `inputs_too_large_for_kubernetes` (768 KiB), `environment_too_large_for_kubernetes` and `image_not_pinned` (no tag,

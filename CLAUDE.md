@@ -347,7 +347,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   (docs/UNVERIFIED.md, "slice 4").
 
 - **The factory on Kubernetes, step 1: specification and plan runs** (branch `feat/k8s-draft-runs`, ADR-052 amended 2026-12-17;
-  built, not live-proven). The arm runs proxied read-only units: a unit is read-only when its publisher is
+  live-proven the same day on a local kind cluster in docs/factory/M5-K8S-DRAFTS-ACCEPTANCE.md). The arm runs proxied read-only units: a unit is read-only when its publisher is
   `spire-publish-none` (`UnitRefusals`), never by its inputs. `RunRuntime.refusalOf(LaneWork)` refuses per kind; builds, `/fix`
   and land fixes are `kubernetes_cannot_build`. The chart sets the credential proxy mode `ALL`. `SPIRE_RUN_BUILD_LANE=off` is for a
   Kubernetes worker beside a Docker one: all run workers share one group on `cs.run-commands`. Steps 2 to 8 (publisher pod and

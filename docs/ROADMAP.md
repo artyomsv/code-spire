@@ -16,7 +16,7 @@ merged and live-proven on a local kind cluster, not on `spired.dev`. The review-
 started.
 
 **Also in progress: the factory on Kubernetes.** The operator asked for it on 2026-12-17. Step 1 of 8, specification and
-plan runs, is built and not live-proven; builds are still refused there ([the steps](factory/ROADMAP.md#m5--the-review-lane-on-kubernetes)).
+plan runs, is live-proven on a local kind cluster; builds are still refused there ([the steps](factory/ROADMAP.md#m5--the-review-lane-on-kubernetes)).
 
 **Who tests where.** Since 2026-12-15 every live test an agent runs is on the local app: the dev stack and the local
 kind cluster. The steps below that name `spired.dev` or DOKS are the operator's.
