@@ -6,6 +6,7 @@ import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.event.RunWorkArtifact;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.runtime.Finalization;
+import dev.codespire.runtime.LaneWork;
 import dev.codespire.runtime.LogChannel;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunRuntime;
@@ -266,12 +267,12 @@ class RunDispatcherTest {
     static final class FakeRuntime implements RunRuntime {
         final List<RunHandle> cancelled = new ArrayList<>();
 
-        /** What the arm says about the build lane; empty, as on Docker, unless a test says otherwise. */
-        java.util.Optional<String> buildLaneRefusal = java.util.Optional.empty();
+        /** What the arm refuses, with its detail; nothing, as on Docker, unless a test says otherwise. */
+        final java.util.Map<LaneWork, String> refusals = new java.util.EnumMap<>(LaneWork.class);
 
         @Override
-        public java.util.Optional<String> buildLaneRefusal() {
-            return buildLaneRefusal;
+        public java.util.Optional<String> refusalOf(LaneWork work) {
+            return java.util.Optional.ofNullable(refusals.get(work));
         }
 
         @Override
@@ -404,7 +405,7 @@ class RunDispatcherTest {
 
     private static final java.util.UUID DRAFT_ATTEMPT = java.util.UUID.fromString("00000000-0000-4000-8000-000000000004");
 
-    private static final RunCommand.ExecuteWorkDraftRun DRAFT = new RunCommand.ExecuteWorkDraftRun(
+    static final RunCommand.ExecuteWorkDraftRun DRAFT = new RunCommand.ExecuteWorkDraftRun(
             "run::github:acme/app:TEST-draft:1",
             new RunCommand.ExecuteRun("run::github:acme/app:TEST-draft:1", new RepoRef("acme", "app"),
                     "https://forge.example.test/acme/app.git", "main", "b".repeat(40), "spire/draft-" + DRAFT_ATTEMPT,

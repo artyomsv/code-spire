@@ -104,9 +104,9 @@ spire:
     # The arm that places run units (M5): docker or kubernetes. No default, and unset refuses startup, so
     # no install changes arm by accident; the compose files and the dev and test profiles say docker.
     runtime: ${SPIRE_RUN_RUNTIME:}
-    # The Kubernetes arm, read only when runtime is kubernetes (KubernetesRuntimeSettings). It runs review
-    # units only; a build is refused kubernetes_reviews_only before any unit. Each unit image above must
-    # name a version or a digest there, never latest.
+    # The Kubernetes arm, read only when runtime is kubernetes (KubernetesRuntimeSettings). It runs
+    # read-only units only: reviews, specifications and plans. A build is refused kubernetes_cannot_build before
+    # any unit. Each unit image above must name a version or a digest there, never latest.
     k8s:
       # Where units run. Required, and never the worker's own namespace (SPIRE_RUN_POD_NAMESPACE).
       namespace: ${SPIRE_RUN_K8S_NAMESPACE:}

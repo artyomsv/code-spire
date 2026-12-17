@@ -1,5 +1,6 @@
 package dev.codespire.runworker;
 
+import static dev.codespire.runworker.RunDispatcherTest.DRAFT;
 import static dev.codespire.runworker.RunDispatcherTest.EXECUTE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -8,22 +9,23 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.contract.event.RunFailureCause;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.contract.event.RunWorkArtifact;
+import dev.codespire.runtime.LaneWork;
 import java.util.List;
-import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
-/** M5: the build lane on an arm that serves review runs only, and a create a cancel stopped (DispatcherFixture). */
+/** M5: the build lane on an arm that cannot run all of its work, and a create a cancel stopped (DispatcherFixture). */
 class RunDispatcherBuildLaneTest {
 
     private final DispatcherFixture fixture = new DispatcherFixture();
 
     /**
-     * A runtime that serves review runs only refuses a build before any lease or unit, as BAD_COMMAND with its own
+     * A runtime that cannot build refuses a pushing run before any lease or unit, as BAD_COMMAND with its own
      * detail. The claim is still written, so a redelivery of the same command runs nothing either.
      */
     @Test
     void aBuildLaneCommandOnAnArmThatRefusesItFailsBadCommandBeforeAnyUnit() {
-        fixture.runtime.buildLaneRefusal = Optional.of("TEST-refusal");
+        fixture.runtime.refusals.put(LaneWork.PUSHING_RUN, "TEST-refusal");
 
         RunDispatcherTest.Delivery delivery = new RunDispatcherTest.Delivery(fixture.order);
         fixture.dispatcher.onCommand(delivery.of(EXECUTE)).toCompletableFuture().join();
@@ -42,6 +44,33 @@ class RunDispatcherBuildLaneTest {
                 .join();
         assertEquals(1, fixture.results.sent.size(), "a redelivery is dropped by the claim");
         assertEquals(0, fixture.launcher.launches);
+    }
+
+    /** The refusal is per kind of work: an arm that cannot build still runs a specification or a plan. */
+    @Test
+    void aDraftRunsOnAnArmThatRefusesOnlyBuilds() {
+        fixture.runtime.refusals.put(LaneWork.PUSHING_RUN, "TEST-refusal");
+        fixture.runtime.refusals.put(LaneWork.HELD_BUILD, "TEST-refusal");
+
+        fixture.dispatcher.onCommand(new RunDispatcherTest.Delivery(fixture.order).of(DRAFT)).toCompletableFuture()
+                .join();
+
+        assertEquals(1, fixture.launcher.readOnlyLaunches);
+        assertInstanceOf(RunWorkArtifact.class, fixture.results.sent.getLast());
+    }
+
+    @Test
+    void aRefusedDraftTakesNoLeaseAndLaunchesNothing() {
+        fixture.runtime.refusals.put(LaneWork.DRAFT, "TEST-draft-refusal");
+
+        fixture.dispatcher.onCommand(new RunDispatcherTest.Delivery(fixture.order).of(DRAFT)).toCompletableFuture()
+                .join();
+
+        assertEquals(List.of("claim", "ack"), fixture.order, "no cancel read, no lease, no launch");
+        assertEquals(0, fixture.launcher.readOnlyLaunches);
+        RunResult.RunFailed failed = assertInstanceOf(RunResult.RunFailed.class, fixture.results.sent.getFirst());
+        assertEquals("BAD_COMMAND", failed.cause());
+        assertEquals("TEST-draft-refusal", failed.detail());
     }
 
     /**

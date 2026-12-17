@@ -59,7 +59,7 @@ final class RunExecution {
     }
 
     /**
-     * A command this lane's runtime will not run ({@code RunRuntime.buildLaneRefusal}). Claimed like any other, so a
+     * A command this lane's runtime will not run ({@code RunRuntime.refusalOf}). Claimed like any other, so a
      * redelivery runs nothing either, then refused BAD_COMMAND before any lease, credential or unit: the same command
      * is refused the same way on this runtime, so a retry would only loop.
      */

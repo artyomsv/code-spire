@@ -2,6 +2,7 @@ package dev.codespire.runworker;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.runtime.LaneWork;
 import dev.codespire.runtime.RunRuntime;
 import io.smallrye.reactive.messaging.annotations.Blocking;
 import io.smallrye.reactive.messaging.kafka.Record;
@@ -16,6 +17,7 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
 import org.jboss.logging.MDC;
 
+import java.util.Optional;
 import java.util.concurrent.CompletionStage;
 
 /**
@@ -164,14 +166,15 @@ public class RunDispatcher {
      * execute slot free for the lane that owns it.
      */
     private CompletionStage<Void> execute(Message<RunCommand> message, RunCommand command) {
-        // A runtime that serves review runs only refuses a build here, before any lease or unit (M5).
-        java.util.Optional<String> refusal = runtime.buildLaneRefusal();
+        // A runtime that cannot run this kind of work refuses it here, before any lease or unit (M5).
         if (command instanceof RunCommand.ExecuteWorkDraftRun draft) {
+            Optional<String> refusal = runtime.refusalOf(LaneWork.DRAFT);
             if (refusal.isPresent()) return new RunExecution(lane()).refuse(message, draft.execution(), refusal.orElseThrow());
             return new RunExecution(lane()).execute(message, draft.execution(),
                     keeper -> launcher.launchReadOnly(draft, keeper));
         }
         if (command instanceof RunCommand.ExecuteRun plain) {
+            Optional<String> refusal = runtime.refusalOf(LaneWork.PUSHING_RUN);
             if (refusal.isPresent()) return new RunExecution(lane()).refuse(message, plain, refusal.orElseThrow());
             return new RunExecution(lane()).execute(message, plain, keeper -> launcher.launch(plain, keeper));
         }

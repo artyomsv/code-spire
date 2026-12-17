@@ -5,6 +5,7 @@ import dev.codespire.runtime.UnitRefusedException;
 import dev.codespire.runtime.EgressAttempt;
 import dev.codespire.runtime.Finalization;
 import dev.codespire.runtime.ImageDescription;
+import dev.codespire.runtime.LaneWork;
 import dev.codespire.runtime.LogChannel;
 import dev.codespire.runtime.ModelProxyReport;
 import dev.codespire.runtime.RunHandle;
@@ -40,7 +41,8 @@ public final class KubernetesRunRuntime implements RunRuntime {
     /** The unit pod's termination grace plus a margin for the last log read. */
     static final Duration DRAIN_WINDOW = Duration.ofSeconds(60);
 
-    static final String REVIEWS_ONLY = "kubernetes_reviews_only";
+    /** This arm runs read-only units: nothing here can hold a checkpoint or push one. */
+    static final String CANNOT_BUILD = "kubernetes_cannot_build";
 
     /** The Docker arm's stop grace. */
     static final Duration STOP_GRACE = Duration.ofSeconds(5);
@@ -87,8 +89,8 @@ public final class KubernetesRunRuntime implements RunRuntime {
     }
 
     @Override
-    public Optional<String> buildLaneRefusal() {
-        return Optional.of(REVIEWS_ONLY);
+    public Optional<String> refusalOf(LaneWork work) {
+        return work == LaneWork.DRAFT ? Optional.empty() : Optional.of(CANNOT_BUILD);
     }
 
     /**

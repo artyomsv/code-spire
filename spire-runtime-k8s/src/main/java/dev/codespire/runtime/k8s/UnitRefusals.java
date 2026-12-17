@@ -83,7 +83,7 @@ final class UnitRefusals {
     /** A unit that mounts another run's volume, or carries no inputs, is a build: this arm runs reviews only. */
     private static Optional<String> reviewsOnlyRefusal(RunUnitSpec spec) {
         boolean isReview = !mountsAnotherRunsVolume(spec) && spec.inputs() != null;
-        return isReview ? Optional.empty() : Optional.of(KubernetesRunRuntime.REVIEWS_ONLY);
+        return isReview ? Optional.empty() : Optional.of(KubernetesRunRuntime.CANNOT_BUILD);
     }
 
     private static Optional<String> inputsRefusal(RunUnitSpec spec) {

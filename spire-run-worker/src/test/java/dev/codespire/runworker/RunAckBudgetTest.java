@@ -1,5 +1,6 @@
 package dev.codespire.runworker;
 
+import dev.codespire.runtime.LaneWork;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -236,12 +237,31 @@ class RunAckBudgetTest {
         budget.reviewQueueSizeFactor = 1;
         ArmFakeRuntime arm = (ArmFakeRuntime) budget.runtime;
         arm.holdWindow = Duration.ofMinutes(7);
-        arm.buildLaneRefusal = java.util.Optional.of("TEST-reviews-only");
+        for (LaneWork work : LaneWork.values()) {
+            arm.refusals.put(work, "TEST-reviews-only");
+        }
 
         assertDoesNotThrow(() -> budget.check(null), "the 41-minute work lane was refused for a hold it never has");
 
         budget.reviewMaxAgeMs = Duration.ofMinutes(41).toMillis();
         IllegalStateException refusal = assertThrows(IllegalStateException.class, () -> budget.check(null));
         assertTrue(refusal.getMessage().contains("review-runs-in"), refusal.getMessage());
+    }
+
+    /** One kind of work the arm runs is enough: a draft there waits for its pods on the build lane's record. */
+    @Test
+    void anArmThatRunsDraftsAddsItsHoldToTheBuildLane() {
+        RunAckBudget budget = budgetWithValidBuildAndControlLanes();
+        budget.reviewMaxAgeMs = Duration.ofMinutes(48).toMillis();
+        budget.reviewPollRecords = 1;
+        budget.reviewQueueSizeFactor = 1;
+        ArmFakeRuntime arm = (ArmFakeRuntime) budget.runtime;
+        arm.holdWindow = Duration.ofMinutes(7);
+        arm.refusals.put(LaneWork.PUSHING_RUN, "TEST-cannot-build");
+        arm.refusals.put(LaneWork.HELD_BUILD, "TEST-cannot-build");
+
+        IllegalStateException refusal = assertThrows(IllegalStateException.class, () -> budget.check(null));
+
+        assertTrue(refusal.getMessage().contains("run-commands-in"), refusal.getMessage());
     }
 }
