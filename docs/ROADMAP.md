@@ -12,7 +12,7 @@ not for an issue. The sections further down are the history of how each phase wa
 
 **Where we are.** The reviewer (P0 to P4) and the software factory M0 to M4 are delivered. Harness reviews (Codex on a
 seat or a key, Claude Code on a key) are on master and live. M5 slices 1 to 4 are merged and live-proven; slice 5 is
-merged and not live-proven. The review-path fixes and the slice 3 leftovers are merged (section 2). Factory M6 has not
+merged and live-proven on a local kind cluster, not on `spired.dev`. The review-path fixes and the slice 3 leftovers are merged (section 2). Factory M6 has not
 started.
 
 **Who tests where.** Since 2026-12-15 every live test an agent runs is on the local app: the dev stack and the local
@@ -26,7 +26,7 @@ runs live on `spired.dev`.
 | Step | What | State |
 |---|---|---|
 | 1.1 | A release that holds slices 3 and 4 and their leftovers (artyomsv/code-spire#546, artyomsv/code-spire#549, artyomsv/code-spire#550, artyomsv/code-spire#561, artyomsv/code-spire#563, artyomsv/code-spire#564, artyomsv/code-spire#565), deployed on `spired.dev` | waits for the next release |
-| 1.2 | Slice 5 live: sign a Codex seat in from the dashboard; the pod log holds no token; then one review on that seat at cost 0 (M5-AC-21, AC-22). First on the local kind cluster, then by the operator on `spired.dev` | merged with artyomsv/code-spire#467 and artyomsv/code-spire#468, never run live; the operator signs in |
+| 1.2 | Slice 5 live: sign a Codex seat in from the dashboard; the pod log holds no token; then one review on that seat at cost 0 (M5-AC-21, AC-22). First on the local kind cluster, then by the operator on `spired.dev` | live on the local kind cluster 2026-12-15/17 ([M5-SLICE5-ACCEPTANCE.md](factory/M5-SLICE5-ACCEPTANCE.md)); the operator's step on `spired.dev` remains |
 | 1.3 | The exit test on `spired.dev` (the operator's): a first review, a re-review, a reply and a fork, on a Codex seat, on Codex with a key, and on Claude Code with a key. Codex on a key needs a key OpenAI accepts for Codex: it refuses the operator's organization while the monthly API credits benefit is on. Until that run passes, the exit criterion is not met | so far on a local kind cluster only |
 | 1.4 | A review on DOKS (the portability rule; not part of the exit criterion; the operator's) | only the startup self-check has run there |
 

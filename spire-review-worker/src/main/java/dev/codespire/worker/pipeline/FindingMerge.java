@@ -167,11 +167,11 @@ final class FindingMerge {
     private static List<String> agentNotes(List<AgentAnswer> ordered, List<FailedAgent> failed) {
         List<String> notes = new ArrayList<>();
         if (!ordered.isEmpty()) {
-            notes.add("Agents: " + String.join(", ", ordered.stream()
+            notes.add(AgentNotes.COUNTS + String.join(", ", ordered.stream()
                     .map(a -> label(a.agent()) + " " + findingsOf(a.result()).size()).toList()) + ".");
         }
         for (FailedAgent agent : failed) {
-            notes.add("Agent `" + agent.agent() + "` did not finish: " + stripPeriod(agent.reason()) + ".");
+            notes.add(AgentNotes.ONE_AGENT + agent.agent() + "` did not finish: " + stripPeriod(agent.reason()) + ".");
         }
         return notes;
     }

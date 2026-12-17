@@ -3898,3 +3898,10 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   `backdrop-filter` makes a `position: fixed` overlay place itself against the bar instead of the window.
   `WhatsNewDialog` now draws through a portal on `document.body`, as `Select` and `Tooltip` do. **Not checked in a
   browser** (docs/UNVERIFIED.md, "Changelog and What's new").
+- **The agents line has its own heading (2026-12-17, branch `docs/m5-slice5-local-acceptance`).** A Thorough review of
+  artyomsv/spire-test#120 printed "Agents: `security` 0, …" under "Rule files:" with no rule file named:
+  `FindingMerge` adds its agent notes to `ruleNotes`, and `PartialReviewNote` printed them all under that heading.
+  `AgentNotes` now tells them apart by the prefix they are written with, so the posted body has an "Agents" heading
+  after the rule files and the inputs not read. No wire type changed (`ReviewResult` is at its 300-line limit), and a
+  harness entry's "Agent `x` reviewed the whole change" note moves under "Agents" too. Upgrading: review worker only.
+  Proven by tests only. The same branch records slice 5's live proof (docs/factory/M5-SLICE5-ACCEPTANCE.md).
