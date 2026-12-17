@@ -3879,3 +3879,8 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   V144's out-of-date header stays as applied. Upgrading: stop every orchestrator up to v0.2.18 before the new one
   migrates (no rolling update: each of them reads `round_limit_head`, v0.2.18 included, as the review found); from
   before v0.2.18, roll the review worker first.
+- **The What's new dialog is centered in the window (2026-12-17, PR artyomsv/code-spire#583).** On `spired.dev` the
+  dialog opened at the top of the page with its first lines cut off. It was rendered inside the top bar, whose
+  `backdrop-filter` makes a `position: fixed` overlay place itself against the bar instead of the window.
+  `WhatsNewDialog` now draws through a portal on `document.body`, as `Select` and `Tooltip` do. **Not checked in a
+  browser** (docs/UNVERIFIED.md, "Changelog and What's new").

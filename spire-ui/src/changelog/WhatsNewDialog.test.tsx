@@ -62,6 +62,18 @@ describe('WhatsNewDialog', () => {
     expect(mark).not.toHaveBeenCalled();
   });
 
+  it('is drawn on the body, not inside the top bar that would misplace its fixed overlay', async () => {
+    vi.spyOn(whatsNew, 'loadReleases').mockResolvedValue(RELEASES);
+    renderWithQuery(
+      <MemoryRouter>
+        <header className="topbar"><WhatsNewDialog me={signedIn('0.2.16')} /></header>
+      </MemoryRouter>,
+    );
+    const dialog = await screen.findByRole('dialog', { name: "What's new" });
+    expect(dialog.closest('.topbar')).toBeNull();
+    expect(dialog.closest('.modal-overlay')?.parentElement).toBe(document.body);
+  });
+
   it('not shown on /changelog', async () => {
     renderDialog(signedIn('0.2.16'), { path: '/changelog' });
     await waitFor(() => expect(whatsNew.loadReleases).toHaveBeenCalled());
