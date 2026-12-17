@@ -1,6 +1,6 @@
 # The factory on Kubernetes, step 2: a publisher pod and a disk per run
 
-Status: draft, waiting for the operator's approval. Not built. Follows
+Status: draft, waiting for the operator's approval, after a builder check whose findings are in it. Not built. Follows
 [step 1](2026-12-17-factory-on-kubernetes-step-1-design.md), which is live-proven; amends ADR-039 part 3 and ADR-052.
 
 ## Intent
@@ -21,7 +21,9 @@ build needs: a place for the agent's work that outlives the agent's pod, and a p
 - Internet access for the agent: step 3. Until then a fix on Kubernetes cannot download a dependency.
 - S3, quota under load, two run workers, recovery of a half-done run: steps 7 and 8.
 
-**Anti-goal:** a fix that fails after the agent was paid, for a reason that was known before it started.
+**Anti-goal:** a fix that fails after the agent was paid, for a reason that was known before it started. The publisher image, the
+forge and the clone are proven before the agent starts, because the init container uses all three. One reason stays: a
+write token that the forge refuses. Docker finds that after the agent too; testing it earlier would need the credential earlier.
 
 ## How it works today
 
@@ -35,7 +37,7 @@ build needs: a place for the agent's work that outlives the agent's pod, and a p
 
 | | Good | Bad |
 |---|---|---|
-| **A. The publisher pod starts after the agent ends (chosen by the operator, 2026-12-17)** | no write credential in the cluster while the agent runs; one pod at a time uses the disk, so any node will do | a refused path is found only at the end; nothing is on the forge until then |
+| **A. The publisher pod starts after the agent ends (chosen by the operator, 2026-12-17)** | no write credential in the cluster while the agent runs; one pod at a time uses the disk, so a network disk may follow to another node | a refused path is found only at the end; nothing is on the forge until then |
 | B. The publisher pod runs beside the agent | a refusal stops the agent early; each checkpoint is on the forge at once | both pods must share a node; the credential is present while untrusted code runs |
 
 Not considered further: a push through the proxy pod. It would put the write credential beside the agent's only network peer.
@@ -49,6 +51,9 @@ Held builds (step 4) wait for a check and an approval before they push, so B's e
 `LaneWork.PUSHING_RUN` is no longer refused; `HELD_BUILD` is. `UnitRefusals.readOnlyRefusal` becomes a check of the
 publisher's command: `spire-publish-none` is read-only, `spire-publish` is a pushing unit, anything else, an entrypoint or a
 mount of another run's volume is `kubernetes_cannot_build`. Every unit still needs the model proxy.
+
+`RunUnitBuilder.builtRun` adds the forge's host for the fetch proxy (`ForgeFetchHost`), as drafts and reviews do; without it
+every fix is refused `kubernetes_requires_fetch_host`.
 
 ### 2. The disk
 
@@ -67,71 +72,96 @@ unchanged and gets no claim.
 **The seam.** `HandoffStore` in `spire-runtime-k8s`: the objects to create for a run, the volume the writer mounts, the volume
 the reader mounts, and the delete. One implementation, the disk. Nothing else in the arm knows what is behind it.
 
-### 3. The publisher pod
+### 3. Publishing is a step of its own in the port
 
-Pod B, `unit-<digest>-publish`, made by the arm when pod U has ended:
+`RunRuntime` gains `publish(handle, lines)`, called by `RunLauncher` after `salvage`, and `publishWindow()`, the longest it may take.
+The default is an arm that published beside the agent: `publish` does nothing and the window is zero, so Docker is unchanged.
 
-1. init `spire-seal`, as in the sign-in pod: the private canaries must be closed before anything with a credential starts;
-2. container `publisher`: `spire-publish --agent-ended`, with the handoff mounted read-only and `/tmp` as an `emptyDir`.
+| Order in `RunLauncher` | Why there |
+|---|---|
+| 1. `salvage` waits for pod U, as today | the agent's exit decides as today |
+| 2. `agentEnded()` takes the run's one answer | a worker that stops later does not replace a push by `worker_stopped` |
+| 3. the egress and model proxy records are read | a later refusal or stop cannot lose them |
+| 4. `publish` makes pod B, follows its log, and returns how it ended | a refusal line has no agent left to stop, so it stops nothing |
+| 5. the result is decided, then `destroy` | |
 
-Its policy allows DNS and TCP 443 and 80 to public addresses and `extraAllowedCidrs`, like the proxy pod's. No ingress. It runs
-only our code; what it reads from the agent is a bundle, which carries no hooks and no config (ADR-039 part 4).
-`activeDeadlineSeconds` bounds it: start timeout, seal deadline and a new `SPIRE_RUN_K8S_PUBLISH_TIMEOUT` (300 s, Docker's
-drain window).
+`attach(PUBLISHER)` is not called for such a unit. If the follow breaks, `publish` reads pod B's whole log again before it returns.
 
-**The credential.** The publisher's Secret is created with pod B, not with the unit, and deleted as soon as pod B ends. Until then
-the write credential is only in the run worker's memory, in the unit spec the arm keeps per open run.
-
-### 4. `--agent-ended`
-
-A new argument of `spire-publish`. The agent is gone, with or without `DONE` (a wall clock leaves none), so nothing is waited for.
-
-- **Every bundle is gated, in order, and only the last readable one is pushed.** The gate compares two trees, so the last
-  bundle alone would hide a protected file that was added and then removed, and its commit would still reach the forge.
-- A refusal pushes nothing. On Docker the checkpoints before the refused one are already on the forge; here they are not.
-- No bundle: nothing is pushed, and the run ends as on Docker.
-
-### 5. The order of a run
-
-`create` as today, without a publisher in pod U. Then `salvage`:
+When pod B is made:
 
 | Pod U ended | Pod B |
 |---|---|
 | the agent exited, with any code | runs |
 | the wall clock | runs, so committed work is pushed, as on Docker |
-| cancelled, or its worker is stopping | does not run: somebody stopped this work |
-| the cluster took the pod away | runs if the claim can be mounted; the result stays `SANDBOX_LOST` |
+| cancelled, or answered by a stopping worker | does not run: somebody stopped this work |
+| the cluster took the pod away | runs, if the disk can be mounted in time. With a local disk on a lost node it cannot |
 
-`attach(PUBLISHER)` is called while the agent runs, so for a pushing unit it waits until pod B runs, follows it, and returns at
-once when the arm knows pod B will not come. `UnitOutcome` no longer expects a publisher status in pod U for a pushing unit; the
-agent's exit and `DONE` are read from the agent's own status.
+### 4. The publisher pod
 
-A pod B that does not start, or exits without an outcome, fails the run as `RUNTIME_UNAVAILABLE` with the named reason, and the
-detail says that the agent's work was not pushed. `RunOutcomes` ranks a reported push or refusal as today.
+Pod B, `unit-<digest>-publish`:
 
-`unitHoldWindow` grows by pod B's deadline for a pushing unit, so `RunAckBudget` still covers the worst case. The operator
-meets this only if they raised a timeout: the worker then refuses to start and names the setting, as in step 1.
+1. init `spire-seal`, as in the sign-in pod: the private canaries must be closed before anything with a credential starts;
+2. container `publisher`: `spire-publish --agent-ended`, the handoff mounted read-only, `/tmp` as an `emptyDir` of the unit's disk size.
+
+Its policy allows DNS and TCP 443 and 80 to public addresses and `extraAllowedCidrs`, like the proxy pod's. No ingress. It runs
+only our code; what it reads from the agent is a bundle, which carries no hooks and no config (ADR-039 part 4).
+
+**Its size and time are not the sidecar's.** It clones the whole repository, checks every bundle and pushes, after the agent and not
+beside it. So: limits 1 CPU and 2 GiB (the sidecar has 0.5 and 512 MiB), and `SPIRE_RUN_K8S_PUBLISH_TIMEOUT` 600 s, on top of the
+start timeout and the seal deadline. Both are estimates; the live proof measures them.
+
+**The credential.** The publisher's Secret is made with pod B, not with the unit, and deleted when pod B ends. Until then the write
+credential is only in the run worker's memory.
+
+**`--agent-ended`** is a new argument of `spire-publish`. Nothing is waited for, with or without `DONE`.
+
+- **Every bundle is gated, in order, and only the last readable one is pushed.** The gate compares two trees, so the last
+  bundle alone would hide a protected file that was added and then removed, and its commit would still reach the forge.
+- A refusal pushes nothing. On Docker the checkpoints before the refused one are already on the forge; here they are not.
+- No bundle: it prints a new line, `nothing_to_publish`. Today it prints nothing, which looks the same as a lost log.
+
+### 5. Results and time
+
+| Pod B | The run |
+|---|---|
+| pushed, refused, or the forge said no | as today, whatever happened to pod U: a push ranks above a lost sandbox |
+| `nothing_to_publish` | as a run with no bundle today |
+| did not start, or no outcome line was read | `SALVAGE_FAILED`: charged, not retried. The detail names the reason, and says "not pushed" when the publisher never started, "unknown whether it was pushed" otherwise |
+
+`SALVAGE_FAILED` exists, so no migration. `RUNTIME_UNAVAILABLE` would be wrong: it means nothing was bought, and it is retried.
+
+**The ack budget.** The build lane adds `publishWindow()` (960 s) when the arm runs pushing runs; the review lane does not. The need is
+then 4740 s, over today's 3900 s, so `run-commands-in`'s record age becomes 5400 s in `application.yml`. Docker gets the longer age too;
+it only delays the report of a stuck consumer. An operator who set that age by hand must raise it, or the worker refuses to start.
 
 ### 6. Stop, crash and cleanup
 
-- **Cancel** deletes pod B with the others, and marks the anchor first, so a `salvage` about to make pod B sees it.
-- **A worker that stops** leaves a build alone today, on Docker, because the unit finishes by itself. Here the unit cannot: nobody
-  would make pod B. **A pushing run is therefore answered `worker_stopped` and its unit removed, as a read-only run is.**
-- **A worker that dies** loses the write credential with its memory. The watchdog removes the unit and reports it lost. The work on the
-  disk is not pushed. Step 4 stores what is needed to publish later, and step 7 covers the dead worker.
-- **Destroy** deletes the claim too, and waits until it is gone. A claim in use is held by a finalizer until its pods are.
+- **Cancel** marks the anchor, then deletes pods U, P and B and every Secret. `publish` reads the mark before it makes the Secret and
+  again after it made pod B, while the seal still runs, and removes both if it is set. A cancel after the publisher started may
+  come too late: the push is then reported, not hidden.
+- **A worker that stops while the agent runs** leaves a build alone on Docker, because that unit finishes by itself. Here nobody would
+  make pod B. So on an arm with a `publishWindow` a pushing run begins in the registry, and is answered `worker_stopped` and
+  removed, as a read-only run is.
+- **A worker that stops or dies while pod B runs** leaves pod B alone. It holds what it needs and ends by itself. The watchdog of the
+  next worker waits while pod B runs, then reads its log and reports the push, the refusal or `SALVAGE_FAILED`.
+- **A worker that dies while the agent runs** loses the write credential with its memory. The watchdog removes the unit and reports
+  it lost; the work is gone. Step 4 stores what is needed to publish later.
+- **Destroy** deletes the claim too, and waits until it is gone. **After a failed publish the work is gone as well,** and the detail
+  says so. Keeping it for a person is step 4's question.
 
 ### 7. The chart
 
 - The Role gains `create`, `delete` and `list` on `persistentvolumeclaims`. The self-check's list of required verbs gains the same.
 - The quota gains `persistentvolumeclaims` (default 4) and `requests.storage` (default `8Gi`). Pod B runs after pod U has ended,
-  and a finished pod does not count, so the pod and CPU numbers stay.
+  a finished pod does not count, and pod B is smaller, so the pod, CPU and memory numbers stay.
 
 ## What an operator meets
 
 - `/fix` works on a Kubernetes-only deployment. A ticket's build is still refused.
 - A worse case than Docker: a fix that touches a protected path is refused only after the whole run is paid.
-- An upgrade needs the new chart (Role, quota), a publisher image with `--agent-ended`, and a StorageClass.
+- A cancelled fix pushes nothing, and a fix whose worker stops or dies while the agent runs is lost. Ask for it again.
+- An upgrade needs the new chart (Role, quota), a publisher image with `--agent-ended`, and a StorageClass. A cluster with two
+  default classes, like the home cluster, should name one.
 - `SPIRE_RUN_BUILD_LANE=off` beside a Docker worker keeps its meaning and its advice: the lane also carries held builds.
 
 ## Review focus
@@ -140,7 +170,8 @@ meets this only if they raised a timeout: the worker then refuses to start and n
 2. A wall clock with three checkpoints and no `DONE`: the last is pushed, and `attach` returns.
 3. A protected file added in checkpoint 2 and removed in 3: refused, nothing pushed.
 4. A disk that never binds: the run fails with the scheduler's message before the agent is paid.
-5. A worker stopped while pod B pushes: the answer must not say "not pushed" when the push was reported.
+5. A worker stopped or killed while pod B pushes: the push is reported once, by this worker or the next one.
+6. A fix with no change: `nothing_to_publish`, not a failure.
 
 ## Tests
 
@@ -149,16 +180,19 @@ meets this only if they raised a timeout: the worker then refuses to start and n
 - On kind, on Calico and Cilium: a pushing unit with a stand-in agent pushes to a git server in the cluster; pod U holds neither the
   write credential nor a way to that server; the claim is gone after destroy.
 - The chart's render tests for the Role, the quota and the disk values.
-- Mutations: the seal, the gate over every bundle, the cancel check before pod B, the late Secret.
+- With fakes: the order in section 3, a stop and a cancel at each point of it, a log follow that breaks, the watchdog's three reports,
+  and the ack budget at the shipped defaults.
+- Mutations: the seal, the gate over every bundle, both cancel checks, the late Secret, `agentEnded()` before `publish`.
 
 ## Done when
 
 1. Every test above is green in CI.
 2. Live on the local kind cluster: one `/fix` on `artyomsv/spire-test` pushes to its pull request; while its agent runs, no
    publisher Secret exists; one cancelled and one with the worker stopped push nothing.
-3. Live in a test namespace of the home cluster: one `/fix` on that cluster's own disks. kind has one node and cannot show a disk
-   that moves between nodes.
+3. Live in a test namespace of the home cluster, on its `longhorn` class (a network disk, which binds `Immediate`): one `/fix` whose
+   publisher pod is made to run on another node. kind has one node and cannot show this.
+4. The record names pod B's time and memory on that repository.
 
 ## Left to the builder
 
-Class names, how the arm remembers a run's state between `create` and `salvage`, and how `attach` learns that pod B will not come.
+Class names, the type that `publish` returns, and how the arm keeps a run's publisher spec between `create` and `publish`.
