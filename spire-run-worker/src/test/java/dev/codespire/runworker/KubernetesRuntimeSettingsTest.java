@@ -35,6 +35,9 @@ class KubernetesRuntimeSettingsTest {
         settings.dnsLabels = Optional.of("k8s-app=kube-dns");
         settings.unitStartTimeout = Duration.ofSeconds(300);
         settings.initTimeout = Duration.ofSeconds(300);
+        settings.diskSize = "2Gi";
+        settings.storageClass = Optional.empty();
+        settings.publishTimeout = Duration.ofSeconds(600);
         settings.requestCpu = "250m";
         settings.requestMemory = "1Gi";
         settings.publisherImage = "TEST-registry.example/TEST-publisher:1";

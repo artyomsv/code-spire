@@ -40,6 +40,8 @@ final class SelfCheckAccess {
             Permission.core("get", "configmaps"), Permission.core("list", "configmaps"),
             Permission.core("patch", "configmaps"),
             new Permission("update", "", "configmaps", "finalizers"),
+            Permission.core("create", "persistentvolumeclaims"), Permission.core("delete", "persistentvolumeclaims"),
+            Permission.core("list", "persistentvolumeclaims"),
             Permission.core("create", "pods"), Permission.core("delete", "pods"), Permission.core("get", "pods"),
             Permission.core("list", "pods"), Permission.core("watch", "pods"),
             new Permission("get", "", "pods", "log"),

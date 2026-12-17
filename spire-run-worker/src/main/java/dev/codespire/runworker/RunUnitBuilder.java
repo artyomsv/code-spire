@@ -148,7 +148,7 @@ public class RunUnitBuilder {
     }
 
     BuiltUnit builtRun(RunCommand.ExecuteRun command, HarnessAdapter adapter) {
-        return build(command, adapter, UnitTopology.CONTINUOUS);
+        return build(command, adapter, UnitTopology.CONTINUOUS).shaped(unit -> ForgeFetchHost.added(unit, command.remoteUri()));
     }
 
     /**

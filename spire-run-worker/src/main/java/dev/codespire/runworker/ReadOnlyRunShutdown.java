@@ -27,8 +27,9 @@ import org.jboss.logging.Logger;
  * <p>Nobody reads a unit whose worker is gone, so its agent would spend on an answer that is lost, and the review would
  * wait until the watchdog of the next worker finds the stale lease. A review is not waited for either: it may run for
  * half an hour, longer than a cluster lets a pod stay. Automatic restart runs it again; a person
- * readmits a specification or a plan. Build runs are left alone:
- * their checkpoint may be held.
+ * readmits a specification or a plan. A run that pushes
+ * ends here too on an arm that publishes after the agent, because nobody would publish its work; a person asks for it
+ * again. Other build runs are left alone: their checkpoint may be held, or their publisher finishes by itself.
  *
  * <p>A run answers once ({@link RunRegistry#answerIfOpen}). One whose agent has ended keeps its own result, which is
  * paid for: the stop waits for that report instead of replacing it. Every step is guarded. A report the broker did not

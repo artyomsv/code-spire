@@ -53,6 +53,14 @@ public interface RunObserver {
     }
 
     /**
+     * Whether the agent's work may still be published, asked after {@link #agentEnded()} on an arm that publishes late:
+     * false once somebody cancelled the run or a stopping worker answered for it.
+     */
+    default boolean mayPublish() {
+        return true;
+    }
+
+    /**
      * Whether somebody else has ended this run and keeps its sandbox as the evidence of it, or the worker stops
      * and the run's result is not out yet. The launcher then destroys nothing: see {@link ReadOnlyRunShutdown}.
      */
