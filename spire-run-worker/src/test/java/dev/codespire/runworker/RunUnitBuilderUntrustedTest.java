@@ -26,7 +26,7 @@ class RunUnitBuilderUntrustedTest extends ModelProxyUnitFixture {
                 execution.prompt(), execution.harness(), execution.model(), execution.agentImage(),
                 execution.protectedPaths(), execution.maxWallClockSeconds(), execution.scmCredential(),
                 execution.harnessCredential(), execution.existingBranch(), execution.protectedBranch(),
-                execution.reasoningEffort(), execution.harnessSignIn(), null, null);
+                execution.reasoningEffort(), execution.harnessSignIn(), null, null, null);
         return new RunCommand.ExecuteUntrustedReviewRun(RUN_ID, onLocalBranch,
                 new dev.codespire.contract.review.ReviewRunBinding("TEST-review", kind, 7, "a".repeat(40), "TEST-slot", 1),
                 dev.codespire.contract.review.HarnessReviewInputs.NONE, PULL_REF);

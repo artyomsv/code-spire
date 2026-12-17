@@ -61,7 +61,8 @@ class RunUnitSpecWebTest {
 
     @Test
     void aProxyVariableOfTheAgentsOwnIsRefused() {
-        RunUnitSpec unit = proxied(container(Map.of("HTTPS_PROXY", "http://TEST-own:1")));
+        RunUnitSpec unit = proxied().withAgent(container(Map.of("HTTPS_PROXY", "http://TEST-own:1")));
+
         assertThrows(IllegalArgumentException.class, () -> unit.withWeb(LISTED));
     }
 
