@@ -31,6 +31,8 @@ final class UnitNames {
 
     /** The environment of the web proxy, which only a unit with {@code web} has. */
     static final String WEB_SECRET = "web";
+    /** The environment of a verify's prepare pod: the forge's read credential, which is the one that can push. */
+    static final String VERIFY_SECRET = "verify";
 
     private UnitNames() {
     }
@@ -99,7 +101,7 @@ final class UnitNames {
     }
 
     static String environmentSecret(String runId, String role) {
-        if (!ENVIRONMENT_ROLES.contains(role) && !WEB_SECRET.equals(role)) {
+        if (!ENVIRONMENT_ROLES.contains(role) && !WEB_SECRET.equals(role) && !VERIFY_SECRET.equals(role)) {
             throw new IllegalArgumentException("not an environment role: " + role);
         }
         return anchor(runId) + "-env-" + role;
@@ -118,10 +120,11 @@ final class UnitNames {
         return List.copyOf(names);
     }
 
-    /** Every Secret a unit may have, the web proxy's included: what a teardown deletes by name. */
+    /** Every Secret a unit may have, the web proxy's and a verify's included: what a teardown deletes by name. */
     static List<String> everySecretName(String runId) {
         List<String> names = new ArrayList<>(secretNames(runId));
         names.add(environmentSecret(runId, WEB_SECRET));
+        names.add(environmentSecret(runId, VERIFY_SECRET));
         return List.copyOf(names);
     }
 

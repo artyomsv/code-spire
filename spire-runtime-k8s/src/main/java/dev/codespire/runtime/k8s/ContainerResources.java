@@ -2,6 +2,7 @@ package dev.codespire.runtime.k8s;
 
 import dev.codespire.runtime.RunUnitSpec;
 import dev.codespire.runtime.SignInUnitSpec;
+import dev.codespire.runtime.VerifyUnitSpec;
 import io.fabric8.kubernetes.api.model.Quantity;
 import io.fabric8.kubernetes.api.model.ResourceRequirements;
 import io.fabric8.kubernetes.api.model.ResourceRequirementsBuilder;
@@ -45,6 +46,11 @@ final class ContainerResources {
 
     /** The sign-in container: the spec's limits, and the agent's requests clamped to them. */
     static ResourceRequirements signIn(SignInUnitSpec spec, KubernetesRuntimeConfig config) {
+        return limitedTo(new Limits(spec.nanoCpus(), spec.memoryBytes()), config);
+    }
+
+    /** One check of a verify: the verify spec's limits, and the agent's requests clamped to them. */
+    static ResourceRequirements check(VerifyUnitSpec spec, KubernetesRuntimeConfig config) {
         return limitedTo(new Limits(spec.nanoCpus(), spec.memoryBytes()), config);
     }
 
