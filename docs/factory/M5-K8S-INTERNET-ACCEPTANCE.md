@@ -44,6 +44,7 @@ file. The clone, the proxies, the policies, the disk, the publisher and the push
 - `WebPodIT` runs the unit with its web pod on kind with the chart's own Role, on Calico and on Cilium: a listed site is
   reached by name, an unlisted one is refused, the agent cannot reach the site without the proxy, and the API server is not
   reachable in Open. On Cilium an allowed block does not open a pod of the same cluster, as deploy/README.md says.
+- **The guards.** One commit broke eleven lines. Seventeen tests turned red, at least one for each line, and it was reverted.
 
 ## What this proof does not cover
 
