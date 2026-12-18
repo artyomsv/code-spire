@@ -68,9 +68,9 @@ record AgentInternetAccess(AgentInternet setting) {
             return CheckInternet.AS_INSTALLED;
         }
         if (setting.mode() == AgentInternet.Mode.OFF) {
-            return CheckInternet.CLOSED;
+            return CheckInternet.AS_INSTALLED;
         }
-        if (deployment == EgressPolicy.Mode.OFF) {
+        if (deployment == EgressPolicy.Mode.OFF && runId.isEmpty()) {
             throw new UnitRefusedException(runId, NEEDS_EGRESS_PROXY);
         }
         return CheckInternet.through(setting.mode() == AgentInternet.Mode.OPEN

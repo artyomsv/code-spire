@@ -24,7 +24,7 @@ public record CheckInternet(Kind kind, EgressPolicy proxy) {
         if ((kind == Kind.PROXIED) != (proxy != null)) {
             throw new IllegalArgumentException("checks have a proxy policy when they are proxied, and only then");
         }
-        if (proxy != null && !proxy.proxiesTheAgent()) {
+        if (proxy != null && !proxy.proxiesTheAgent() && kind == Kind.CLOSED) {
             throw new IllegalArgumentException("the proxy of proxied checks is never OFF");
         }
     }

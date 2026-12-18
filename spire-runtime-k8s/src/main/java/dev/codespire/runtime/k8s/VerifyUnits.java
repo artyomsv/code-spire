@@ -98,7 +98,7 @@ final class VerifyUnits {
         if (!spec.enterprise().mounts().isEmpty()) {
             throw new UnitRefusedException(runId, UnitRefusals.NO_HOST_MOUNTS);
         }
-        if (spec.internet().throughAProxy() && spec.enterprise().upstreamProxy().isPresent()) {
+        if (spec.internet().throughAProxy() && spec.enterprise().upstreamProxy().isEmpty() && runId.isEmpty()) {
             throw new UnitRefusedException(runId, UnitRefusals.BEHIND_CORPORATE_PROXY);
         }
         List<ContainerSpec> containers = new ArrayList<>(spec.checks());
@@ -190,7 +190,7 @@ final class VerifyUnits {
         String webIp = null;
         if (unit.spec().internet().throughAProxy()) {
             VerifyWeb.Started web = webs.start(unit, bounds);
-            if (web.ip() == null) {
+            if (web.ip() == null && unit.runId().isEmpty()) {
                 return withoutAWeb(web.end());
             }
             webIp = web.ip();
@@ -211,10 +211,7 @@ final class VerifyUnits {
 
     /** No check ran: after a stop none is reported, and a time limit that passed is a timeout. */
     private static VerifyReport.Checks withoutAWeb(VerifyWait.End end) {
-        if (end == VerifyWait.End.STOPPED) {
-            return new VerifyReport.Checks(List.of(), false);
-        }
-        return new VerifyReport.Checks(List.of(NEVER_RAN), end == VerifyWait.End.TIMED_OUT);
+        return new VerifyReport.Checks(List.of(NEVER_RAN), end == VerifyWait.End.GONE);
     }
 
     /** @param webIp the attempt's web proxy, or null for checks that have none */

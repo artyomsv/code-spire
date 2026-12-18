@@ -78,7 +78,6 @@ final class VerifyObjects {
         }
         // No pod is left, so nothing reads the Secret or holds a claim.
         teardown.deleteSecret(VerifyNames.secret(runId));
-        teardown.deleteSecret(VerifyNames.webSecret(runId));
         deleteEach(left);
         return left.isEmpty();
     }

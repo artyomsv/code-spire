@@ -84,7 +84,7 @@ final class VerifyWait {
             if (ended.isPresent()) {
                 return ended.orElseThrow();
             }
-            if (UnitStart.isStarted(watch.last, target.firstContainer())
+            if (UnitStart.hasStarted(watch.last, target.firstContainer())
                     && watch.last.getStatus().getPodIP() != null) {
                 return new Awaited(watch.last, End.LISTENING, "");
             }
