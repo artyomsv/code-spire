@@ -9,6 +9,11 @@ public enum LaneWork {
     /** A run whose publisher pushes as soon as the arm can: {@code /fix} and a manual run. */
     PUSHING_RUN,
 
-    /** A build, a plan step or a land fix: its checkpoint is held, and published later. */
-    HELD_BUILD
+    /** An item's first build, from the base and on a new branch: its checkpoint is held, and published later. */
+    HELD_BUILD,
+    /**
+     * A held build that starts from another run's checkpoint, or works on a branch that was delivered: a later plan step,
+     * a retried build, a land fix. It needs what another run kept.
+     */
+    CONTINUED_BUILD
 }

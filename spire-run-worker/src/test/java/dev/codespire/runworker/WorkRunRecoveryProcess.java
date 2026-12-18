@@ -62,6 +62,7 @@ public final class WorkRunRecoveryProcess {
                         return result;
                     }catch(InvocationTargetException failure){throw failure.getCause();}
                 });
+        store.runtime=runtime; // a row names the arm that holds its unit
         List<RunResult> reports=new ArrayList<>();
         RunResultReporter reporter=new RunResultReporter(){@Override public boolean report(RunResult result){reports.add(result);return !mode.equals("build");}};
         RunLauncher launcher=new RunLauncher();launcher.runtime=runtime;launcher.builder=builder;launcher.failures=failures;

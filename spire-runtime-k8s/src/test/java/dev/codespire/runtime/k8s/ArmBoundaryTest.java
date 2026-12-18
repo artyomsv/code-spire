@@ -50,12 +50,23 @@ class ArmBoundaryTest {
         client.close();
     }
 
-    /** This arm cannot hold a checkpoint for a later publication; a draft and a run that pushes at once need none. */
+    /** A first build is held on its own claim. One that continues another run needs what that run kept (step 6). */
     @Test
-    void theArmRunsDraftsAndPushingRunsAndRefusesAHeldBuild() {
+    void theArmRunsDraftsPushingRunsAndFirstBuildsAndRefusesABuildThatContinues() {
         assertEquals(Optional.empty(), runtime.refusalOf(LaneWork.DRAFT));
         assertEquals(Optional.empty(), runtime.refusalOf(LaneWork.PUSHING_RUN));
-        assertEquals(Optional.of("kubernetes_cannot_build"), runtime.refusalOf(LaneWork.HELD_BUILD));
+        assertEquals(Optional.empty(), runtime.refusalOf(LaneWork.HELD_BUILD));
+        assertEquals(Optional.of("kubernetes_cannot_continue_a_build"), runtime.refusalOf(LaneWork.CONTINUED_BUILD));
+    }
+
+    /** A held unit carries its hold from its first object, so neither door takes the other's unit. No object is made. */
+    @Test
+    void aHeldUnitIsMadeOnlyWithAHoldAndAHoldOnlyForAHeldUnit() {
+        dev.codespire.runtime.UnitRefusedException refused = org.junit.jupiter.api.Assertions.assertThrows(
+                dev.codespire.runtime.UnitRefusedException.class, () -> runtime.create(TestUnits.held(PodFixtures.RUN)));
+        assertEquals(UnitRefusals.HELD_NEEDS_A_HOLD, refused.detail());
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () -> runtime.createHeld(
+                TestUnits.pushing(PodFixtures.RUN), new dev.codespire.runtime.PublicationKey("c".repeat(64))));
     }
 
     /** Every message in the chain, causes and suppressed exceptions included. */

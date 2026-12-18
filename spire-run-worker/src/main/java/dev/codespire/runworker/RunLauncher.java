@@ -239,15 +239,8 @@ public class RunLauncher {
                 sidecars.egress(), sidecars.modelProxy());
         RunResult decided = readers.late().shaped(decide(live, observed), failures, live.launch());
         RunResult result = EgressResults.attach(decided, sidecars.egress());
-        // destroy ONLY after salvage succeeded. A failed salvage preserves the unit so an operator
-        // can read what the agent was doing — throwing that away is the loss salvage prevents.
-        UnitRelease release = new UnitRelease(runtime, live.command().runId());
-        if (finalization.salvaged() && live.launch().work() == null) {
-            release.destroy(live.handle(), live.watchers().observer());
-        } else if (!finalization.salvaged()) {
-            release.stopPreserved(live.handle(), finalization);
-        }
-        return result;
+        return new UnitRelease(runtime, live.command().runId()).settle(new UnitRelease.Ending(live.handle(),
+                live.watchers().observer(), finalization, live.launch()), result, failures);
     }
 
     /**

@@ -194,6 +194,12 @@ spire:
     # container listings; sweeping slower extends how long a preserved sandbox keeps its
     # credentials, because a preserved unit is reclaimed on the next tick with no staleness wait.
     orphan-sweep: ${SPIRE_RUN_ORPHAN_SWEEP:5m}
+    # How long the kept work of a held build stays once it can no longer be published: a build that was stopped,
+    # failed, was superseded, or whose worker died. An item taken over by a person may be resumed, and its retry
+    # starts from this work, so it is kept for a while and not removed at once. 0 keeps it for ever, as before. A
+    # build that is ready and waits for a decision is never removed.
+    held-retention: ${SPIRE_RUN_HELD_RETENTION:7d}
+    held-retention-sweep: ${SPIRE_RUN_HELD_RETENTION_SWEEP:10m}
     # The switch. It destroys containers on a timer, so an operator who sees it misbehave needs a
     # control rather than a workaround; disabling it is logged at startup so it cannot be off by
     # accident and forgotten.
@@ -280,13 +286,16 @@ mp:
             records: 1
         max-queue-size-factor: 1
         throttled:
-          # 15 minutes. The handler's work is a docker call with no timeout of its own, and the
+          # 25 minutes. A permit's record waits for its publisher: on the cluster arm that is the unit start
+          # timeout, the seal deadline and the publish timeout (16 minutes at their defaults), and RunAckBudget
+          # adds 5 for the ack and refuses to start under that. A cancel needs far less, but not nothing:
+          # the handler's work is a docker call with no timeout of its own, and the
           # moment an operator most needs to cancel runs is when the daemon is wedged -- which is
           # exactly when the connector's 60s default would age the record out and fail the channel,
           # taking out cancellation entirely. That is the outage this topic was created to remove,
           # arriving through a different door.
           unprocessed-record-max-age:
-            ms: 900000
+            ms: 1500000
         value:
           deserializer: dev.codespire.runworker.RunCommandDeserializer
         # A control record nobody can read must not stop the ones behind it: a stuck control channel
