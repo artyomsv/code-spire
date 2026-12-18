@@ -54,6 +54,20 @@ class ModelProxyLogTest extends ProxyTestSupport {
     }
 
     @Test
+    void theVendorsRequestIdIsWrittenBeforeTheRequestLine() throws Exception {
+        behaviour = exchange -> {
+            exchange.getResponseHeaders().add("x-request-id", "TEST-req_1");
+            respond(exchange, 200, "TEST-ok");
+        };
+        ModelProxy apiKey = start(apiKeyRoute(upstreamOrigin()));
+
+        assertEquals(200, post(apiKey, "/v1/responses").statusCode());
+
+        assertEquals(List.of("spire-request /v1/responses 200 id=TEST-req_1",
+                "spire-model POST /v1/responses -> 200"), loggedLines());
+    }
+
+    @Test
     void aFailedVendorCallIsOneLineWithNothingOfTheException() throws Exception {
         try (ServerSocket resetting = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
             Thread.ofVirtual().start(() -> RawSockets.resetEveryConnection(resetting));

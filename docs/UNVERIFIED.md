@@ -184,6 +184,13 @@ Built, not live-proven. The Usage page became the dashboard at `/`; Reviews move
   shape was seen live on 2026-12-18 before the change; no failed run was made since. **Evidence:** a failed run's detail
   on both pages, with a session id the vendor's support can find.
 
+## The vendor's request id on a failed run (2026-12-18)
+
+- **The claim:** a failed harness run names the vendor's id of its last model call. **Why nothing catches it:** every test
+  writes the header itself. Which id header the vendor sends on a seat's answers was not read live, and with calls side
+  by side the last id may not be the failed call's. **Evidence:** a failed run's detail on a seat, with an id the
+  vendor's support can find.
+
 ## Seat limit detection and the Usage page (2026-12-02, PR #485, Part of #391)
 
 Seat limit detection is proven against fakes only. No real vendor answer was read.

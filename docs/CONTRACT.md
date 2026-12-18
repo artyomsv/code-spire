@@ -136,6 +136,11 @@ lock per review that the cancellation shares, and refused as `review_run_cancell
 `OPEN` or V108's `review_run_superseded` has ended the call's round or a later one, so a cancellation during funding is
 never lost and a later round on a head seen before is still admitted.
 
+**The vendor's request id.** The model proxy writes `spire-request <route> <status> id=<id>` for an answer that carries
+`x-request-id`, `openai-request-id` or `request-id` (the first of them; `[A-Za-z0-9_-]{1,128}`, never a value holding
+the credential). The run worker keeps the last id of each route, and the detail of a run its agent failed ends with the
+last one on a model call, `; last model request: <id>`. An old run worker ignores the line.
+
 **A vendor limit on a run's credential (PR #485, 2026-12-02).** The model proxy writes one more log line kind,
 `spire-limit <route> <status> at=<epochSeconds> [<name>=<number> ...]`: for every 429, and for another status only when
 it carries `x-codex-*` numbers that differ from the last line written. A pair is `retry-after`, `retry-after-ms` or an

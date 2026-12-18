@@ -3,6 +3,7 @@ package dev.codespire.runtime;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -15,10 +16,26 @@ import java.util.Set;
  * healthy credential until an operator replaces it. {@code refusedPaths} are the distinct targets the model proxy
  * refused before contacting the vendor, as it logs them: a fixed token ({@code <refused>}), never the target the agent
  * sent, which may name a person or hold a value. {@code rateLimited} counts the 429 answers the same way, and
- * {@code lastLimits} is the last {@code spire-limit} line, or null.
+ * {@code lastLimits} is the last {@code spire-limit} line, or null. {@code requestIds} holds the last request id the
+ * vendor gave on each route, oldest first.
  */
 public record ModelProxyReport(int requests, Map<String, Integer> unauthorized, List<String> refusedPaths,
-        Map<String, Integer> rateLimited, ModelLimits lastLimits) {
+        Map<String, Integer> rateLimited, ModelLimits lastLimits, List<RequestId> requestIds) {
+
+    /** The id the vendor gave an answer on {@code route}. */
+    public record RequestId(String route, String id) {
+
+        public RequestId {
+            Objects.requireNonNull(route, "route");
+            Objects.requireNonNull(id, "id");
+        }
+    }
+
+    /** A report with no request id. */
+    public ModelProxyReport(int requests, Map<String, Integer> unauthorized, List<String> refusedPaths,
+            Map<String, Integer> rateLimited, ModelLimits lastLimits) {
+        this(requests, unauthorized, refusedPaths, rateLimited, lastLimits, List.of());
+    }
 
     /** A report with no 429 answers and no limit line. */
     public ModelProxyReport(int requests, Map<String, Integer> unauthorized, List<String> refusedPaths) {
@@ -32,6 +49,7 @@ public record ModelProxyReport(int requests, Map<String, Integer> unauthorized, 
         unauthorized = Map.copyOf(Objects.requireNonNull(unauthorized, "unauthorized"));
         refusedPaths = List.copyOf(Objects.requireNonNull(refusedPaths, "refusedPaths"));
         rateLimited = Map.copyOf(Objects.requireNonNull(rateLimited, "rateLimited"));
+        requestIds = List.copyOf(Objects.requireNonNull(requestIds, "requestIds"));
         long answered = 0;
         for (int count : unauthorized.values()) {
             if (count < 1) {
@@ -49,6 +67,14 @@ public record ModelProxyReport(int requests, Map<String, Integer> unauthorized, 
             throw new IllegalArgumentException("a model proxy report counts requests (" + requests
                     + ") and the 401 and 429 answers among them (" + answered + ")");
         }
+    }
+
+    /** The last request id the vendor gave on {@code modelCallPaths}: what its support asks for. */
+    public Optional<String> lastRequestOn(Set<String> modelCallPaths) {
+        return requestIds.reversed().stream()
+                .filter(request -> modelCallPaths.contains(request.route()))
+                .map(RequestId::id)
+                .findFirst();
     }
 
     /** How many 401 answers came on {@code modelCallPaths}: the calls whose 401 is the vendor refusing the credential. */

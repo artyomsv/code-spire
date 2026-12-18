@@ -39,6 +39,9 @@ public final class ModelProxyLogParser {
             "^spire-limit (\\S{1,256}) (\\d{3}) at=(\\d{1,12})"
                     + "((?: [a-z0-9-]{1,64}=\\d{1,12}(?:\\.\\d{1,4})?){0,16})$");
 
+    private static final Pattern REQUEST_ID =
+            Pattern.compile("^spire-request (\\S{1,256}) \\d{3} id=([A-Za-z0-9_-]{1,128})$");
+
     private static final String RATE_LIMITED = "429";
 
     private static final String UNAUTHORIZED = "401";
@@ -67,12 +70,18 @@ public final class ModelProxyLogParser {
         private final Map<String, Integer> unauthorized = new LinkedHashMap<>();
         private final Map<String, Integer> limited = new LinkedHashMap<>();
         private final Set<String> refused = new LinkedHashSet<>();
+        private final Map<String, String> requestIds = new LinkedHashMap<>();
         private ModelLimits lastLimits;
 
         void add(String line) {
             Matcher limit = LIMIT.matcher(line);
             if (limit.matches()) {
                 addLimit(limit);
+                return;
+            }
+            Matcher requestId = REQUEST_ID.matcher(line);
+            if (requestId.matches()) {
+                addRequestId(requestId.group(1), requestId.group(2));
                 return;
             }
             Matcher request = LINE.matcher(line);
@@ -92,6 +101,14 @@ public final class ModelProxyLogParser {
             }
         }
 
+        /** Only the last id of a route is kept, moved to the end so the order is the log's. */
+        private void addRequestId(String route, String id) {
+            boolean known = requestIds.remove(route) != null;
+            if (known || requestIds.size() < MAX_ROUTES) {
+                requestIds.put(route, id);
+            }
+        }
+
         private void addRequest(String route, String outcome) {
             requests++;
             if (UNAUTHORIZED.equals(outcome)) {
@@ -102,7 +119,9 @@ public final class ModelProxyLogParser {
         }
 
         ModelProxyReport report() {
-            return new ModelProxyReport(requests, unauthorized, List.copyOf(refused), clamped(), lastLimits);
+            return new ModelProxyReport(requests, unauthorized, List.copyOf(refused), clamped(), lastLimits,
+                    requestIds.entrySet().stream()
+                            .map(entry -> new ModelProxyReport.RequestId(entry.getKey(), entry.getValue())).toList());
         }
 
         /**

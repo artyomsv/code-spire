@@ -6,6 +6,8 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -54,6 +56,44 @@ class ModelProxyLogParserTest {
         assertEquals(2, report.unauthorized().get("/TEST/r0"), "a route already kept keeps counting");
         assertFalse(report.unauthorized().containsKey("/TEST/r" + ModelProxyLogParser.MAX_ROUTES));
         assertEquals(ModelProxyLogParser.MAX_ROUTES + 51, report.requests(), "every request is still counted");
+    }
+
+    @Test
+    void theLastRequestIdOfAModelCallIsKept() {
+        ModelProxyReport report = ModelProxyLogParser.parse(List.of(
+                "spire-request /TEST/model 200 id=TEST-req_1",
+                "spire-model POST /TEST/model -> 200",
+                "spire-request /TEST/other-model 200 id=TEST-req_2",
+                "spire-request /TEST/model 400 id=TEST-req_3",
+                "spire-request /TEST/account/check 200 id=TEST-req_4"));
+
+        assertEquals(Optional.of("TEST-req_3"),
+                report.lastRequestOn(Set.of("/TEST/model", "/TEST/other-model")), "the last in the log, not by route");
+        assertEquals(Optional.empty(), report.lastRequestOn(Set.of("/TEST/none")));
+        assertEquals(1, report.requests(), "an id line is not a request");
+    }
+
+    @Test
+    void requestIdsAreKeptForABoundedNumberOfRoutesAndAKeptRouteStillMoves() {
+        List<String> lines = new ArrayList<>();
+        for (int i = 0; i < ModelProxyLogParser.MAX_ROUTES + 50; i++) {
+            lines.add("spire-request /TEST/r" + i + " 200 id=TEST-req_" + i);
+        }
+        lines.add("spire-request /TEST/r0 200 id=TEST-newer");
+
+        ModelProxyReport report = ModelProxyLogParser.parse(lines);
+
+        assertEquals(ModelProxyLogParser.MAX_ROUTES, report.requestIds().size());
+        assertEquals(Optional.of("TEST-newer"), report.lastRequestOn(Set.of("/TEST/r0")));
+        assertEquals(Optional.empty(), report.lastRequestOn(Set.of("/TEST/r" + ModelProxyLogParser.MAX_ROUTES)));
+    }
+
+    @Test
+    void aRequestIdLineThatDoesNotFitIsIgnored() {
+        ModelProxyReport report = ModelProxyLogParser.parse(List.of(
+                "spire-request /TEST/model 200 id=TEST two", "spire-request /TEST/model 200 id="));
+
+        assertEquals(List.of(), report.requestIds());
     }
 
     /** A refused request is logged as a fixed token, never its target; the report keeps that token once. */

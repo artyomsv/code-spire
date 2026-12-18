@@ -42,6 +42,7 @@ export default {
       'It lets through only the paths that the harness adapter declared, for example `/v1/messages` for Claude Code.',
       'It removes the credential headers that the agent sent, and adds the real ones.',
       'It writes one log line for each request. The run worker reads the log when the run ends.',
+      'It also writes a `spire-request` line with the request id of the vendor, when the answer has one. A failed run names the last one, for the support of the vendor.',
       'For a seat, it also writes a `spire-limit` line with the limit headers of the vendor (`retry-after`, `x-codex-*`): always on a 429, and on another answer only when the numbers changed. The run worker reports it, and the orchestrator rests the seat until the reset.',
     ] },
     { h: 'What it must never hold', items: [

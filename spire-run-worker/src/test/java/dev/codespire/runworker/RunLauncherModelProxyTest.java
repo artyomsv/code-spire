@@ -178,6 +178,30 @@ class RunLauncherModelProxyTest {
         assertEquals(1, runtime.reads, "guards the guard: the report was read and its 401 was not on the model call");
     }
 
+    /** The vendor's support asks for the request id, so a failed run names its last model call's; another route's never. */
+    @Test
+    void aFailedRunNamesItsLastModelRequest() {
+        runtime.report = new ModelProxyReport(2, Map.of(), List.of(), Map.of(), null,
+                List.of(new ModelProxyReport.RequestId(MODEL_CALL, "TEST-req_1"),
+                        new ModelProxyReport.RequestId(OTHER_ROUTE, "TEST-req_2")));
+        runtime.finalization = Finalization.salvaged(1, "exited 1");
+
+        assertEquals("exit 1; last model request: TEST-req_1", failed().detail());
+    }
+
+    /** The id is added before a proxy's explanation wraps the detail, so the detail ends with it there too. */
+    @Test
+    void aRefusedCredentialStillEndsWithItsLastModelRequest() {
+        runtime.report = new ModelProxyReport(1, Map.of(MODEL_CALL, 1), List.of(), Map.of(), null,
+                List.of(new ModelProxyReport.RequestId(MODEL_CALL, "TEST-req_1")));
+        runtime.finalization = Finalization.salvaged(1, "exited 1");
+
+        RunResult.RunFailed failed = failed();
+
+        assertEquals(RunFailureCause.CREDENTIAL_REJECTED.name(), failed.cause());
+        assertTrue(failed.detail().endsWith("; last model request: TEST-req_1"), failed.detail());
+    }
+
     /** A unit whose agent holds the credential has no model proxy, so no route of it can be a refused credential. */
     @Test
     void aDirectUnitNamesNoModelCallPath() {

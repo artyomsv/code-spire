@@ -89,6 +89,14 @@ final class ModelProxyResults {
                 + " harness does not declare (" + named + more + "); then: " + agentDetail));
     }
 
+    /**
+     * The vendor's id for the run's last model call, as {@code "; last model request: …"}, or nothing. The last one, not
+     * surely the one that failed: an agent may make calls side by side.
+     */
+    static String lastRequest(ModelProxyReport report, Set<String> modelCallPaths) {
+        return report.lastRequestOn(modelCallPaths).map(id -> "; last model request: " + id).orElse("");
+    }
+
     record Explained(RunFailureCause cause, String detail) {
     }
 }

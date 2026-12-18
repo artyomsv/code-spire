@@ -3912,3 +3912,8 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   never worked in a deployment either: its tests skipped the fold. Both now keep it, with the Codex session id, and the
   review's error carries the run's detail. The orchestrator's log does not: the agent can shape that text.
   Upgrading: roll the run worker and the orchestrator, in any order. Proven by tests only (docs/UNVERIFIED.md).
+- **A failed run names the vendor's request id (2026-12-18, PR artyomsv/code-spire#595).** A vendor's support finds a call
+  by its request id, and an error inside a 200 stream reaches the agent without it. The model proxy now writes a
+  `spire-request` line for each answer that carries an id, and a failed run's detail ends with the last one on a model
+  call. With calls side by side that may not be the failed call's. Upgrading: it needs the new model proxy image and the
+  new run worker, in any order; with only one of them the id is left out. Proven by tests only (docs/UNVERIFIED.md).

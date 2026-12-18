@@ -37,17 +37,20 @@ final class ResponseRelay {
 
     private final Credential credential;
     private final LimitLine limitLine;
+    private final RequestIdLine requestIdLine;
     private final StreamBounds bounds;
 
-    ResponseRelay(Credential credential, LimitLine limitLine, StreamBounds bounds) {
+    ResponseRelay(Credential credential, LimitLine limitLine, RequestIdLine requestIdLine, StreamBounds bounds) {
         this.credential = credential;
         this.limitLine = limitLine;
+        this.requestIdLine = requestIdLine;
         this.bounds = bounds;
     }
 
     void relay(HttpResponse<InputStream> response, HttpExchange exchange, RequestLine line) throws IOException {
         int status = response.statusCode();
         limitLine.record(line.route(), status, response.headers().map());
+        requestIdLine.record(line.route(), status, response.headers().map());
         try (InputStream body = response.body()) {
             if (status == 401 || status == 403) {
                 refusedCredential(response, exchange, line);
