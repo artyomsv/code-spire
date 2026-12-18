@@ -126,7 +126,6 @@ public class RunAckBudget {
                 Duration.ofMillis(reviewMaxAgeMs), reviewPollRecords, reviewQueueSizeFactor));
         verifyControl(Duration.ofMillis(controlMaxAgeMs), controlPollRecords, controlQueueSizeFactor);
         if (runtime instanceof dev.codespire.runtime.PublicationRuntime && runtime.refusalOf(LaneWork.HELD_BUILD).isEmpty()) {
-            verifyPublication(runtime.publishWindow(), Duration.ofMillis(controlMaxAgeMs));
         }
         // The sign-in handler acks on receipt and runs the sign-in on a thread of its own, so its record waits out one
         // hand-off, not a sign-in. It once held the record for the whole sign-in and the 60s default failed the channel

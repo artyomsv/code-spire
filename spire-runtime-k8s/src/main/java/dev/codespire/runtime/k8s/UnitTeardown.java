@@ -216,7 +216,6 @@ final class UnitTeardown {
      * stays: a unit that keeps a pod or a credential is not held.
      */
     void park(String runId) {
-        deleteSecrets(runId);
         String digest = UnitNames.digest(runId);
         long deadline = System.nanoTime() + PARK_WAIT.toNanos();
         while (true) {

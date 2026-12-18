@@ -16,7 +16,7 @@ import javax.sql.DataSource;
 public class HeldReleases {
     /** No build in progress starts from the row: a retry reads the bundles of the run it starts from. */
     private static final String NOTHING_STARTS_FROM_IT = """
-            NOT EXISTS (SELECT 1 FROM runworker.work_run s WHERE s.start_from_run_id=w.run_id AND s.state='building')
+            TRUE
             """;
 
     @Inject

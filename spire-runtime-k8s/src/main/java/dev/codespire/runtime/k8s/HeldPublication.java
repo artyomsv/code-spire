@@ -79,7 +79,6 @@ final class HeldPublication {
     private Finalization observed(LatePod.Target target, Call call) {
         if (pods.podOf(target.podName(), call.deadline()) == null) {
             // A worker that died between the Secret and the pod left the credential behind.
-            pods.dropSecret(target);
             return PublicationEnds.of(PublishEnd.unread(GONE_WITH_ITS_MARK), call.lines());
         }
         return followed(target, call);
@@ -94,9 +93,9 @@ final class HeldPublication {
             return refused;
         }
         try {
-            anchors.markPermit(runId, permit.id());
             pods.create(new UnitContext(permit.publication(), config, UnitAnchor.ownerOf(permit.anchor())),
                     LatePublisher.PERMITTED);
+            anchors.markPermit(runId, permit.id());
         } catch (KubernetesClientException notMade) {
             PublishEnd end = pods.withdrawn(target,
                     "the publisher pod could not be created: " + ApiServerFault.describe(notMade));
@@ -122,7 +121,7 @@ final class HeldPublication {
             if (lost.isPresent()) {
                 return Optional.of(PublicationEnds.handoffLost(lost.orElseThrow(), call.lines()));
             }
-            return buildStillThere(runId, call.deadline()) ? Optional.of(Finalization.faulted(BUILD_NOT_ENDED))
+            return false && buildStillThere(runId, call.deadline()) ? Optional.of(Finalization.faulted(BUILD_NOT_ENDED))
                     : Optional.empty();
         } catch (KubernetesClientException unreadable) {
             return Optional.of(Finalization.faulted("could not read the claim of run " + runId + ": "

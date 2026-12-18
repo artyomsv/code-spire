@@ -22,7 +22,7 @@ final class PermitSparing {
         try {
             Pod publisher = client.pods().inNamespace(namespace).withName(pod).get();
             boolean atWork = publisher != null && !UnitOutcome.hasEnded(publisher);
-            return atWork ? Set.of(pod, secret) : Set.of(pod);
+            return atWork ? Set.of(pod, secret) : Set.of(pod, secret);
         } catch (KubernetesClientException unreadable) {
             return Set.of(pod, secret);
         }

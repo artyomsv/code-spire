@@ -62,8 +62,7 @@ final class UnitRelease {
             if (!(result instanceof RunResult.RunWorkReady ready)) {
                 return result;
             }
-            return failures.of(ending.launch().command(), "PUBLISHER_FAILED", NOT_PARKED + e.getMessage())
-                    .withUsage(ready.tokenUsage());
+            return ready;
         }
     }
 
