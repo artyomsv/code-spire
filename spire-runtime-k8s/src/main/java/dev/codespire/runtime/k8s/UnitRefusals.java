@@ -30,6 +30,12 @@ final class UnitRefusals {
 
     static final String FETCH_HOST_REQUIRED = "kubernetes_requires_fetch_host";
 
+    /** What that proxy can reach, and the hosts it is not used for, would be open to the agent. */
+    static final String BEHIND_CORPORATE_PROXY = "agent_internet_behind_corporate_proxy";
+
+    /** A review may hold a stranger's code. The run worker never asks for this; the arm does not rely on that. */
+    static final String INTERNET_NEEDS_A_PUSHING_RUN = "agent_internet_only_for_code";
+
     static final String FORGE_PORT_NOT_SUPPORTED = "kubernetes_forge_port_not_supported";
 
     /** The publisher image's command that reads the handoff, prints it and holds no credential (ReadOnlyPublisherMain). */
@@ -52,7 +58,8 @@ final class UnitRefusals {
             UnitRefusals::inputsRefusal,
             UnitRefusals::environmentRefusal,
             UnitRefusals::forgePortRefusal,
-            UnitRefusals::fetchHostRefusal);
+            UnitRefusals::fetchHostRefusal,
+            UnitRefusals::webRefusal);
 
     private UnitRefusals() {
     }
@@ -130,6 +137,16 @@ final class UnitRefusals {
         } catch (IllegalArgumentException notAUri) {
             return Optional.empty();
         }
+    }
+
+    private static Optional<String> webRefusal(RunUnitSpec spec) {
+        if (spec.web() == null) {
+            return Optional.empty();
+        }
+        if (!pushes(spec)) {
+            return Optional.of(INTERNET_NEEDS_A_PUSHING_RUN);
+        }
+        return spec.enterprise().upstreamProxy().isPresent() ? Optional.of(BEHIND_CORPORATE_PROXY) : Optional.empty();
     }
 
     private static Optional<String> fetchHostRefusal(RunUnitSpec spec) {

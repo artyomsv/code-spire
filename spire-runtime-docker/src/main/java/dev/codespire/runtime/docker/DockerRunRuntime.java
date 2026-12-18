@@ -251,9 +251,9 @@ public final class DockerRunRuntime implements PublicationRuntime {
     }
 
     private RunHandle create(RunUnitSpec spec, PublicationKey binding) {
+        DockerRunNetworks.refuseAWebProxy(spec);
         if (spec.egress().proxiesTheAgent()) {
-            // Before anything exists: a corporate proxy the egress proxy cannot chain to (an https:// one, or a
-            // credential its directive cannot hold) refuses the run here, naming the setting, rather than after a clone.
+            // Before anything exists: a corporate proxy the egress proxy cannot chain to refuses the run here.
             dev.codespire.runtime.TinyproxyConfig.upstreamLines(spec.enterprise());
         }
         Map<String, String> volumeLabels = createVolumes(spec, binding);

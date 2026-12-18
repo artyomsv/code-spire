@@ -232,23 +232,28 @@ runWorker:
       # Private blocks the proxy pod may reach (a self-hosted forge). A block holding a whole private
       # range, or every address, refuses the run worker's startup.
       extraCidrs: []
-      # Extra blocks the proxy pod may never reach (pods or nodes on public addresses).
+      # Private blocks the agent of a run that writes code may reach, such as your own package registry's, for every
+      # repository whose internet access is a list of hosts; that list must name the registry's host too. The same rule: no whole private range.
+      agentCidrs: []
+      # Extra blocks taken out of the public addresses a proxy may reach (pods or nodes on public addresses). A block
+      # allowed above stays allowed.
       deniedCidrs: []
     requests: {cpu: 250m, memory: 1Gi}
     # The run namespace's hard limits (a ResourceQuota). Every key is required; an empty one fails the
     # render. Sized for reviewConcurrency 2 and one specification or plan run: one unit at its limits is about 4 CPUs and 4.8 GiB (unit pod
     # 2.5 CPUs / 4.5 GiB, proxy pod 1.5 CPUs / 320 MiB), and the run worker's self-check adds four small
     # pods (0.5 CPU / 256 MiB each at their limits) at every start. A seat sign-in adds one pod while it
-    # runs (requests about 300m / 640 MiB, limits 1.5 CPUs / 1 GiB). Raise the quota with reviewConcurrency;
+    # runs (requests about 300m / 640 MiB, limits 1.5 CPUs / 1 GiB). A run whose agent may open the web has one more
+    # pod (0.5 CPU / 256 MiB at its limits). Raise the quota with reviewConcurrency;
     # a quota too tight for the sign-in pod fails its start with 403, named in the run worker's log.
     # Raise a key in a values file, or escape its dot: --set 'runWorker.runs.quota.limits\.cpu=24'. Any other
     # key fails the render (an unescaped --set of quota.limits.cpu makes a nested map "limits").
     quota:
-      pods: "12"
+      pods: "14"
       requests.cpu: "2"
       requests.memory: 5Gi
-      limits.cpu: "16"
-      limits.memory: 17Gi
+      limits.cpu: "17"
+      limits.memory: 18Gi
       # One claim per run that pushes; its publisher pod starts after the agent's pod has ended and is smaller, so
       # the numbers above stay. requests.storage is the number of claims times disk.size.
       persistentvolumeclaims: "4"

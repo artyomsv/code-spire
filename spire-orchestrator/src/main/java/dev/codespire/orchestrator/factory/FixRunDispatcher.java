@@ -75,6 +75,9 @@ public class FixRunDispatcher {
     FactoryConfig config;
 
     @Inject
+    AgentInternetSettings internet;
+
+    @Inject
     LlmModelPricer pricer;
 
     @Inject
@@ -134,8 +137,7 @@ public class FixRunDispatcher {
         // a table twice to answer one question.
         FixDispatch.Plan plan = plans.plan(reviewId, threadRef, repo);
         if (plan instanceof FixDispatch.Refused refused) {
-            // Its wording, passed through rather than re-derived. Re-wording here would make two
-            // sources of truth for one refusal, which is the shape this slice has already paid for.
+            // Its wording, passed through: one source of truth for one refusal.
             return new Refused(refused.why());
         }
         FixDispatch.Planned planned = (FixDispatch.Planned) plan;
@@ -147,9 +149,6 @@ public class FixRunDispatcher {
         String harness = config.fix().harness().orElseThrow();
         String model = config.fix().model().orElseThrow();
 
-        // No second unrecognised-SCM refusal here: the plan already made that decision and now
-        // hands over its ANSWER. The copy that used to sit here was word-for-word identical, could
-        // not be reached, and was covered by nothing.
         java.util.Optional<java.util.UUID> repositoryId = reviews.repositoryIdOf(reviewId);
         Optional<ScmProvider> account = repositoryId.flatMap(machineAccounts::resolve);
         if (account.isEmpty()) {
@@ -211,7 +210,8 @@ public class FixRunDispatcher {
                 NO_EXTRA_PROTECTED_PATHS, config.wallClockSeconds(),
                 credentials.packScm(planned.runId(), account.get().botUsername(), account.get().secret()),
                 credentials.packHarness(planned.runId(), credential.apiKey()))
-                .onExistingBranch(planned.protectedBranch());
+                .onExistingBranch(planned.protectedBranch())
+                .withAgentInternet(internet.get(repositoryId.orElseThrow()).setting());
 
         // Recorded BEFORE the launch, so a run can never exist on the bus without a row -- the same
         // ordering the REST endpoint keeps, and the reason RunLaunch may assume the row is there.

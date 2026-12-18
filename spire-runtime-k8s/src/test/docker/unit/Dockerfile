@@ -3,4 +3,5 @@
 FROM alpine:3.22
 RUN adduser -D -u 1001 unit
 COPY --chmod=755 spire-publish.sh /usr/local/bin/spire-publish
+COPY --chmod=755 spire-test-site.sh /usr/local/bin/spire-test-site
 USER 1001

@@ -361,6 +361,12 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   earlier: the write credential must not be in the cluster while the agent runs (the clone's Secret holds the same token, so
   `UnitTeardown.dropFetchSecret` fails the unit when it stays). `PublishEnd`: `NOT_STARTED` may be retried, `UNREAD` may have pushed.
 
+  **Step 3, what the agent may open** (branch `feat/agent-internet-setting`, V148, ADR-052 amended 2026-12-17; live-proven
+  the same day on a local kind cluster with a stand-in agent, through the API, in docs/factory/M5-K8S-INTERNET-ACCEPTANCE.md): per repository `AgentInternet` is as installed (null), `OFF`, `HOSTS` or `OPEN`, for runs that write code only, never
+  reviews or drafts. `HOSTS` and `OPEN` add pod W on Kubernetes (`WebPod`, `RunUnitSpec.web`); on Docker they change the one egress proxy.
+  A preparation binds it, and a save bumps the build setup's revision. `NO_PROXY` must name `spire-model`, or Codex sends its model
+  calls to the web proxy. `GET /api/runs/{id}/sites` is the run page's Sites list.
+
 - **Shallow review clones and spread units** (branch `feat/review-clone-depth-and-spread`, 2026-12-15; built, not
   live-proven). A review run's init fetches only the head and the target branch, 100 commits deep
   (`SPIRE_RUN_REVIEW_CLONE_DEPTH`, 0 clones everything), and deepens x4 until the merge base and every commit above it

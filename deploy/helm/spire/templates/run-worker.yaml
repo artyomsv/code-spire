@@ -99,6 +99,10 @@ operator's responsibility (values.yaml says so).
 - name: SPIRE_RUN_K8S_EGRESS_EXTRA_CIDRS
   value: {{ join "," . | quote }}
 {{- end }}
+{{- with .Values.runWorker.runs.egress.agentCidrs }}
+- name: SPIRE_RUN_K8S_EGRESS_AGENT_CIDRS
+  value: {{ join "," . | quote }}
+{{- end }}
 {{- with .Values.runWorker.runs.egress.deniedCidrs }}
 - name: SPIRE_RUN_K8S_EGRESS_DENIED_CIDRS
   value: {{ join "," . | quote }}

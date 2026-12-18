@@ -100,7 +100,7 @@ export default {
       ['3. Build the spec', '`RunLauncher`, `RunUnitBuilder`', 'Decrypts the credentials. Asks the harness adapter for the command line and the allowed hosts.'],
       ['4. Start the unit', '`DockerRunRuntime` or `KubernetesRunRuntime`', 'Docker: volumes, init container, networks, proxies, publisher, agent. Kubernetes: the anchor, the policies, the Secrets, pod P, pod U (sheet 16). Emits `RunStarted`.'],
       ['5. Follow', 'two virtual threads', 'Agent log through the adapter to `cs.run-events`. Publisher log to `PublisherOutcome`.'],
-      ['6. Collect', '`SidecarRecords`', 'Salvages the unit. Reads the egress proxy log and the model proxy log (on Kubernetes, the logs of pod P).'],
+      ['6. Collect', '`SidecarRecords`', 'Salvages the unit. Reads the egress proxy log and the model proxy log (on Kubernetes, the logs of pod P, and of pod W when the agent may open the web).'],
       ['7. Release', '`UnitRelease`', 'Destroys the unit. If the salvage failed, it keeps the unit for a later try. If the worker stops, it leaves a read-only unit alone.'],
       ['8. Report', '`LaneResults`', 'Writes the final result to `cs.run-results` and waits for the ack. If the worker stops, the read-only unit is stopped after that, and the next worker removes it.'],
     ] },

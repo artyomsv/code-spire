@@ -13,8 +13,9 @@ import java.util.stream.Collectors;
  * the publisher run our own code with the forge credential, which the agent never sees, and keep the deployment's
  * own outbound path.
  *
- * <p>{@code hosts} comes from the harness adapter (code), never from the reviewed repository or the ticket. It is a
- * set of bare host names: the allowed ports are one global set, {@link #PORTS}.
+ * <p>{@code hosts} comes from the harness adapter (code) and from an administrator's setting, never from the reviewed
+ * repository or the ticket. Each is a bare host name, or {@code *.} before one for every name below it; the allowed
+ * ports are one global set, {@link #PORTS}.
  *
  * <p>{@link #OFF} keeps the unit as it was before the proxy existed, which is the deployment's kill switch.
  */
@@ -23,6 +24,9 @@ public record EgressPolicy(Mode mode, Set<String> hosts) {
     public enum Mode { OFF, REPORT, ENFORCE }
 
     public static final EgressPolicy OFF = new EgressPolicy(Mode.OFF, Set.of());
+
+    /** What a declared host starts with when it stands for every name below it. */
+    static final String BELOW = "*.";
 
     /** The egress proxy's name on the unit's internal network. */
     public static final String PROXY_ALIAS = "spire-egress";
@@ -44,7 +48,7 @@ public record EgressPolicy(Mode mode, Set<String> hosts) {
     public EgressPolicy {
         Objects.requireNonNull(mode, "mode");
         hosts = Objects.requireNonNull(hosts, "hosts").stream()
-                .map(EgressPolicy::bareHost)
+                .map(EgressPolicy::declaredHost)
                 .collect(Collectors.toUnmodifiableSet());
     }
 
@@ -54,6 +58,10 @@ public record EgressPolicy(Mode mode, Set<String> hosts) {
      */
     public boolean proxiesTheAgent() {
         return mode != Mode.OFF;
+    }
+
+    private static String declaredHost(String host) {
+        return host != null && host.startsWith(BELOW) ? BELOW + bareHost(host.substring(BELOW.length())) : bareHost(host);
     }
 
     static String bareHost(String host) {

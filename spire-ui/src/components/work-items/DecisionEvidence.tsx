@@ -3,6 +3,7 @@ import { formatEventTime } from '../../format';
 import { formatCost } from '../../money';
 import CopyField from '../CopyField';
 import { harnessLabel } from '../harnessLabels';
+import { agentInternetLabel } from './agentInternet';
 import type { Approval } from './approvalsApi';
 import type { Artifact } from './workPreparationApi';
 import { workRefusal } from './workReasons';
@@ -72,6 +73,7 @@ export default function DecisionEvidence({ item, approval, evidence, evidenceErr
         <div><dt>Agent</dt><dd className="v">{harnessLabel(preparation.harness)} · {preparation.model}</dd></div>
         <div><dt>Plan</dt><dd className="v"><ArtifactRef artifact={preparation.plan} /> · one step</dd></div>
         <div><dt>Pays with</dt><dd className="v">{preparation.payWith === 'SUBSCRIPTION' ? 'a subscription seat' : 'an API key'}</dd></div>
+        <div><dt>Agent may open</dt><dd className="v">{agentInternetLabel(preparation.agentInternet)}</dd></div>
         <div><dt>Checks</dt><dd className="v mono">{preparation.verifyCommands?.length ? preparation.verifyCommands.join(' → ') : 'none — builds stop as unverified'}</dd></div>
       </dl>
       {evidence?.specification && <>
