@@ -52,6 +52,13 @@ class VerifyWebTest {
         return VerifyMocks.spec(commands).withInternet(LISTED);
     }
 
+    /** A checks pod that was made and stopped is gone by now; its policy is not, so the policy tells. */
+    private void assertNoChecksPodWasMade() {
+        assertNull(verify.pod(VerifyMocks.checksPod()));
+        assertFalse(verify.left().contains("NetworkPolicy/" + VerifyNames.policyOf(VerifyMocks.checksPod())),
+                "a checks pod was made with no way out: " + verify.left());
+    }
+
     private static List<Integer> exits(VerifyRun run) {
         return run.checks().stream().map(VerifyRun.Check::exitCode).toList();
     }
@@ -139,7 +146,7 @@ class VerifyWebTest {
 
         assertEquals(Collections.singletonList(null), exits(run));
         assertFalse(run.timedOut());
-        assertNull(verify.pod(VerifyMocks.checksPod()));
+        assertNoChecksPodWasMade();
     }
 
     @Test
@@ -154,7 +161,7 @@ class VerifyWebTest {
 
         assertTrue(run.timedOut());
         assertEquals(Collections.singletonList(null), exits(run));
-        assertNull(verify.pod(VerifyMocks.checksPod()));
+        assertNoChecksPodWasMade();
     }
 
     @Test
@@ -170,7 +177,7 @@ class VerifyWebTest {
 
         assertEquals(List.of(), run.checks());
         assertFalse(run.timedOut());
-        assertNull(verify.pod(VerifyMocks.checksPod()));
+        assertNoChecksPodWasMade();
     }
 
     /** The web proxy would have to chain to the corporate proxy, which this arm's units do not do either. */
