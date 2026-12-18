@@ -257,9 +257,10 @@ runWorker:
       # One claim per run that pushes, for as long as it runs; its publisher pod starts after the agent's pod has ended
       # and is smaller, so the numbers above stay. One claim too per work item's build, for longer: while the build
       # waits for a decision, and for heldRetention after a build that failed or was stopped. A full quota refuses
-      # /fix and new builds. requests.storage is the number of claims times disk.size.
-      persistentvolumeclaims: "12"
-      requests.storage: 24Gi
+      # /fix and new builds. One more claim for the minutes that a build is checked (verify): the checks run on a
+      # disk of their own. requests.storage is the number of claims times disk.size.
+      persistentvolumeclaims: "13"
+      requests.storage: 26Gi
     # The disk a run that pushes (/fix, a manual run) keeps its work on between the agent's pod and the publisher's.
     # storageClass empty: the cluster's default class. Name one on a cluster with no default or with two, and prefer a
     # class that binds WaitForFirstConsumer: an Immediate one may make the disk in a zone the pod's node is not in.

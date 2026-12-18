@@ -3,6 +3,8 @@ package dev.codespire.runtime.k8s;
 import dev.codespire.runtime.EgressPolicy;
 import dev.codespire.runtime.RunUnitSpec;
 import dev.codespire.runtime.TinyproxyConfig;
+import io.fabric8.kubernetes.api.model.ObjectMeta;
+import io.fabric8.kubernetes.api.model.ObjectMetaBuilder;
 import io.fabric8.kubernetes.api.model.OwnerReference;
 import io.fabric8.kubernetes.api.model.Secret;
 import io.fabric8.kubernetes.api.model.SecretBuilder;
@@ -77,18 +79,23 @@ final class UnitSecrets {
     }
 
     private static Secret secret(UnitContext unit, String name, Map<String, String> entries) {
+        return environment(new ObjectMetaBuilder()
+                .withName(name)
+                .withNamespace(unit.namespace())
+                .withLabels(UnitNames.labels(unit.runId(), SECRET_ROLE))
+                .withOwnerReferences(unit.anchor())
+                .build(), entries);
+    }
+
+    /** An immutable Secret that is one container's whole environment. */
+    static Secret environment(ObjectMeta metadata, Map<String, String> entries) {
         Map<String, String> data = new LinkedHashMap<>();
         for (Map.Entry<String, String> entry : entries.entrySet()) {
             data.put(entry.getKey(),
                     Base64.getEncoder().encodeToString(entry.getValue().getBytes(StandardCharsets.UTF_8)));
         }
         return new SecretBuilder()
-                .withNewMetadata()
-                .withName(name)
-                .withNamespace(unit.namespace())
-                .withLabels(UnitNames.labels(unit.runId(), SECRET_ROLE))
-                .withOwnerReferences(unit.anchor())
-                .endMetadata()
+                .withMetadata(metadata)
                 .withType("Opaque")
                 .withImmutable(true)
                 .withData(data)

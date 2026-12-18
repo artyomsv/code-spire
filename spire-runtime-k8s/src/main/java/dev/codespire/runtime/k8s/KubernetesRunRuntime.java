@@ -36,7 +36,8 @@ import java.util.function.Consumer;
  * configured namespace and owned by the unit's anchor ConfigMap ({@link UnitAnchor}).
  *
  * <p>It holds builds too ({@link HeldUnits}): a held build's late pod is a gate, the unit is then parked, and a permit
- * makes the pod that pushes (docs/superpowers/specs/2026-12-18-factory-on-kubernetes-step-4-design.md).
+ * makes the pod that pushes (docs/superpowers/specs/2026-12-18-factory-on-kubernetes-step-4-design.md). A parked build
+ * is checked by a verify attempt of two pods and a claim of its own ({@link VerifyUnits}).
  */
 public final class KubernetesRunRuntime implements PublicationRuntime {
     static final String ANCHOR_ROLE = UnitAnchor.ROLE;
@@ -48,8 +49,6 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
     static final Duration STOP_GRACE = Duration.ofSeconds(5);
     static final String CANCELLED_BEFORE_START = "the run was cancelled before its unit pod was created";
     static final String HELD = "Publication is held; ordinary teardown cannot discard run ";
-    /** Verify comes with step 5: until then a held build's checks could not run, which opens the verify gate. */
-    private static final VerifyRun VERIFY_COULD_NOT_RUN = new VerifyRun(null, VerifyRun.Prepare.FAILED, List.of(), false);
 
     private final KubernetesClient client;
     private final KubernetesRuntimeConfig config;
@@ -62,6 +61,7 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
     private final ProxyRecords records;
     private final PublishStep publishing;
     private final HeldUnits held;
+    private final VerifyUnits verifying;
 
     public KubernetesRunRuntime(KubernetesClient client, KubernetesRuntimeConfig config, RegistryImageReader images) {
         this.client = Objects.requireNonNull(client, "client");
@@ -75,6 +75,7 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
         this.records = new ProxyRecords(client, config.namespace());
         this.publishing = new PublishStep(client, config, handoff);
         this.held = new HeldUnits(client, config, handoff);
+        this.verifying = new VerifyUnits(client, config, new VerifyPods(handoff));
     }
 
     @Override
@@ -229,13 +230,15 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
     @Override
     public VerifyRun verifyHeld(RunHandle handle, PublicationKey binding, VerifyUnitSpec spec,
                                 BooleanSupplier mayContinue) {
-        return VERIFY_COULD_NOT_RUN;
+        if (!handle.runId().equals(spec.runId())) {
+            throw new IllegalArgumentException(VerifyUnits.WRONG_RUN);
+        }
+        return verifying.run(held.requireHeld(handle, binding), spec, mayContinue);
     }
 
-    /** No verify unit is ever made here, so none is left to remove. */
     @Override
     public void removeVerify(RunHandle handle, UUID attemptId) {
-        // nothing
+        verifying.remove(handle, attemptId);
     }
 
     /** Every anchor in the namespace whose name is the one its run id annotation names. */
@@ -261,7 +264,7 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
 
     @Override
     public Duration unitHoldWindow() {
-        return config.unitHoldWindow();
+        return VerifyUnits.holdWindow(config);
     }
 
     public KubernetesRuntimeConfig config() {

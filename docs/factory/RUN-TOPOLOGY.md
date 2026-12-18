@@ -748,8 +748,33 @@ that exists. A pod that is gone with the permit on the anchor, or whose end cann
 `PUBLICATION_UNKNOWN`, final; a pod that never started and was deleted clears the permit, and the next recovery tries
 again; a claim that is gone, lost, or whose pod no node can mount ends it as `HANDOFF_LOST`. A publication never reads the
 cancel mark, and when the anchor carries a permit a cancel leaves pod B, and its Secret only while pod B is at work: the watchdog cancels every abandoned
-held unit at each sweep. `destroy` refuses a held unit. Verify on this arm answers that it could not run (step 5), so a
-build here stops at the verify gate.
+held unit at each sweep. `destroy` refuses a held unit.
+
+**A verify of a parked build (step 5, 2026-12-18).** One attempt is a claim of its own, `unit-<d>-verify-<a>` (`<a>` is
+8 hex digits of the attempt id's digest), and two pods that use it one after the other. Every object carries the unit's
+label, the label `dev.codespire/verify-attempt` and the anchor as its owner.
+
+| Pod | Role label | What it runs | What it holds | Its policy |
+|---|---|---|---|---|
+| `…-prepare` | `verify-prepare` | a seal, then `spire-verify-prepare` (publisher image) | the Secret `unit-<d>-env-verify` (the forge's read credential, which can push), the handoff claim read-only, the verify claim | DNS, public addresses, the forge's blocks; no ingress |
+| `…-checks` | `verify` | a seal, then each command as an init container and the last as the pod's container (agent image, `/bin/sh -c`, in `/workspace`) | the verify claim and a memory `/tmp`; no Secret, no token, no handoff | DNS only; no ingress |
+
+The order is the guard: the prepare pod ends, its exit code and its `prepared` line are read, the Secret is deleted by
+name (a delete that the API server accepts is the proof, because the Role may not read one), the pod and its policy are
+deleted and waited for, and only then is the checks pod made. If the Secret cannot be deleted, the verify ends as "could not
+run" and no check runs. The kubelet runs init containers in order and stops at the first that fails, so the arm needs no
+container of its own. A check gets three plain variables that name `/workspace` as git's safe directory, because the
+claim's root belongs to root.
+
+One time limit, from the call's start, covers both pods; each pod's own deadline is what is left of it. A pod that
+cannot start (no node, no image, a configuration error) is named after the start timeout and the seal deadline, not at the
+time limit. On a timeout or a stop the statuses and the last lines are read first and the pod is deleted after: a deleted
+pod has no log. The check that ran at the limit gets no exit code. Tails are the last 200 lines, bounded as on Docker
+(`CheckTail`). `removeVerify` deletes the pods first, then the policies, the Secret and the claim, until none is
+listed. A permit removes any verify leftover before it writes its mark, because a verify pod left on another node would
+hold the handoff claim. A cancel deletes the Secret and leaves the verify's pods; the worker that verifies has the run
+registered, so only another worker's watchdog could do that, and two build-lane workers on one run namespace are not
+supported. Checks have no way out on this arm. On Docker they still have the default bridge.
 
 **What this arm refuses.** It runs proxied units: reviews, specification and plan runs (since 2026-12-17; no inputs,
 `SPIRE_RUN_CREDENTIAL_PROXY_MODE=ALL`), units that push at once, and a work item's first build (since 2026-12-18). A build
