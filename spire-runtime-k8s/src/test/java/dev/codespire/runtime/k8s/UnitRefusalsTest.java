@@ -72,10 +72,13 @@ class UnitRefusalsTest {
         assertEquals(Optional.empty(), UnitRefusals.of(TestUnits.pushing(RUN)));
     }
 
-    /** Nothing here holds a checkpoint. Inputs do not make a unit read-only either; only its publisher does. */
+    /**
+     * A permitted publisher is made by a permit, never as a unit. Inputs do not make a unit read-only either; only its
+     * publisher does.
+     */
     @Test
-    void aPublisherThatHoldsOrIsUnknownIsRefusedEvenWithInputs() {
-        for (String command : List.of("spire-publish-held", "spire-publish-permitted", "TEST-other")) {
+    void aPublisherThatIsPermittedOrUnknownIsRefusedEvenWithInputs() {
+        for (String command : List.of("spire-publish-permitted", "TEST-other")) {
             assertEquals(Optional.of("kubernetes_cannot_build"),
                     UnitRefusals.of(TestUnits.withPublisherCommand(RUN, command)), command);
         }

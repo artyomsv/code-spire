@@ -1,5 +1,6 @@
 package dev.codespire.runtime.k8s;
 
+import dev.codespire.runtime.PublicationKey;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunUnitSpec;
 import dev.codespire.runtime.RuntimeCallFailedException;
@@ -15,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -52,10 +54,15 @@ final class UnitAnchor {
      * named with no cause: fabric8's exception carries the API server's URL, the request and the raw Status.
      */
     OwnerReference create(RunUnitSpec spec) {
+        return create(spec, null);
+    }
+
+    /** @param hold the binding of a held build, written with the anchor so no object of it exists without the hold; or null */
+    OwnerReference create(RunUnitSpec spec, PublicationKey hold) {
         String runId = spec.runId();
         ConfigMap created;
         try {
-            created = client.configMaps().inNamespace(namespace).resource(anchorOf(spec)).create();
+            created = client.configMaps().inNamespace(namespace).resource(anchorOf(spec, hold)).create();
         } catch (KubernetesClientException e) {
             if (e.getCode() == HttpURLConnection.HTTP_CONFLICT) {
                 throw new RuntimeCallFailedException("the unit " + UnitNames.anchor(runId) + " of run " + runId
@@ -66,11 +73,14 @@ final class UnitAnchor {
         return ownerOf(created);
     }
 
-    private ConfigMap anchorOf(RunUnitSpec spec) {
+    private ConfigMap anchorOf(RunUnitSpec spec, PublicationKey hold) {
         String runId = spec.runId();
         Map<String, String> annotations = new LinkedHashMap<>();
         annotations.put(UnitNames.RUN_ID_ANNOTATION, runId);
         annotations.put(WALL_CLOCK_ANNOTATION, String.valueOf(spec.wallClock().toSeconds()));
+        if (hold != null) {
+            annotations.put(UnitNames.HOLD_KEY, hold.value());
+        }
         return new ConfigMapBuilder()
                 .withNewMetadata()
                 .withName(UnitNames.anchor(runId))
@@ -90,6 +100,47 @@ final class UnitAnchor {
                 .withController(true)
                 .withBlockOwnerDeletion(true)
                 .build();
+    }
+
+    /** The run's anchor, or empty when the unit is gone. A read the API server refused is named by its code and reason. */
+    Optional<ConfigMap> read(String runId) {
+        try {
+            return Optional.ofNullable(client.configMaps().inNamespace(namespace).withName(UnitNames.anchor(runId)).get());
+        } catch (KubernetesClientException refused) {
+            throw ApiServerFault.failed("could not read the anchor of run " + runId, refused);
+        }
+    }
+
+    /** Presence, not validity: a damaged hold must keep the work, never authorise its deletion. */
+    static boolean isHeld(ConfigMap anchor) {
+        return annotation(anchor, UnitNames.HOLD_KEY).isPresent();
+    }
+
+    static Optional<String> holdOf(ConfigMap anchor) {
+        return annotation(anchor, UnitNames.HOLD_KEY);
+    }
+
+    static Optional<String> permitOf(ConfigMap anchor) {
+        return annotation(anchor, UnitNames.PERMIT_ANNOTATION);
+    }
+
+    private static Optional<String> annotation(ConfigMap anchor, String key) {
+        Map<String, String> annotations = anchor.getMetadata().getAnnotations();
+        return Optional.ofNullable(annotations == null ? null : annotations.get(key));
+    }
+
+    /** Written before the permit's publisher pod is made, so a pod that is gone later is known to have been. */
+    void markPermit(String runId, UUID permitId) {
+        client.configMaps().inNamespace(namespace).withName(UnitNames.anchor(runId)).edit(current ->
+                new ConfigMapBuilder(current).editMetadata()
+                        .addToAnnotations(UnitNames.PERMIT_ANNOTATION, permitId.toString()).endMetadata().build());
+    }
+
+    /** Only after a publisher pod that never started was deleted: the permit may then be tried again. */
+    void clearPermit(String runId) {
+        client.configMaps().inNamespace(namespace).withName(UnitNames.anchor(runId)).edit(current ->
+                new ConfigMapBuilder(current).editMetadata()
+                        .removeFromAnnotations(UnitNames.PERMIT_ANNOTATION).endMetadata().build());
     }
 
     /** Every anchor in the namespace whose name is the one its run id annotation names. */

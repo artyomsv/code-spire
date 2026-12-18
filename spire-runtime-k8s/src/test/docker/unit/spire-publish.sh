@@ -1,6 +1,8 @@
 #!/bin/sh
-# A stand-in for the publisher that pushes, for PushingUnitIT: it says what the publisher pod can see and reach. The real
-# one needs a forge; its own work is tested against a real git origin in spire-publisher (EndedHandoffTest).
+# A stand-in for the publishers that run after the agent, for PushingUnitIT and HeldBuildIT: it says what its pod can see
+# and reach. The real ones need a forge; their own work is tested against a real git origin in spire-publisher
+# (EndedHandoffTest, EndedGateTest, HeldPublicationTest). The image has it under each publisher's name.
+echo "TEST-command $(basename "$0")"
 echo "TEST-arguments $*"
 echo "TEST-handoff $(cat /handoff/work 2>/dev/null)"
 [ -n "$TEST_WRITE" ] && echo "TEST-credential present"

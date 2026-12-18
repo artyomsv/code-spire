@@ -13,6 +13,9 @@ interface HandoffStore {
     /** Creates what the run needs, before any pod of it. */
     void create(String runId, OwnerReference anchor);
 
+    /** {@link #create} for a held build: what it creates says so, because it outlives every pod of the unit. */
+    void createHeld(String runId, OwnerReference anchor);
+
     /** The volume the agent's pod mounts under {@code volumeName}. */
     Volume writer(String runId, String volumeName);
 

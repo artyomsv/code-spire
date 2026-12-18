@@ -43,6 +43,12 @@ final class UnitRefusals {
 
     /** The publisher that gates and pushes; started with {@code --agent-ended} here ({@link PublisherPod}). */
     static final String PUSHING_PUBLISHER = "spire-publish";
+    /** The publisher of a held build, which gates and reports a checkpoint and never pushes; with {@code --agent-ended} too. */
+    static final String HELD_PUBLISHER = "spire-publish-held";
+    /** A held unit carries a hold from its first object, so only {@code createHeld} makes one. */
+    static final String HELD_NEEDS_A_HOLD = "kubernetes_held_unit_needs_a_hold";
+    /** A later plan step, a retried build or a land fix: it needs what another run kept (step 6). */
+    static final String CANNOT_CONTINUE = "kubernetes_cannot_continue_a_build";
 
     /** The clone's remote, as the publisher image's clone reads it (CloneMain). */
     static final String REMOTE_URI_VARIABLE = "SPIRE_REMOTE_URI";
@@ -94,20 +100,30 @@ final class UnitRefusals {
     }
 
     /**
-     * Two kinds of unit run here, told apart by the publisher's command alone. {@code spire-publish-none} cannot push (a
+     * Three kinds of unit run here, told apart by the publisher's command alone. {@code spire-publish-none} cannot push (a
      * review, a specification, a plan) and stays as a native sidecar. {@code spire-publish} pushes ({@code /fix}, a manual
-     * run) and gets a pod of its own after the agent. Any other publisher, or a mount of another run's volume, is a build
-     * this arm cannot hold. An entrypoint would replace the command this reads, so a publisher that has one is refused.
+     * run) and {@code spire-publish-held} gates a held build; each gets a pod of its own after the agent. Any other
+     * publisher, or a mount of another run's volume, is a build this arm cannot run. An entrypoint would replace the
+     * command this reads, so a publisher that has one is refused.
      */
     private static Optional<String> buildRefusal(RunUnitSpec spec) {
-        boolean known = runs(spec, READ_ONLY_PUBLISHER) || pushes(spec);
+        boolean known = runs(spec, READ_ONLY_PUBLISHER) || writesToTheClaim(spec);
         return known && !mountsAnotherRunsVolume(spec) ? Optional.empty()
                 : Optional.of(KubernetesRunRuntime.CANNOT_BUILD);
     }
 
-    /** Whether the unit's publisher pushes the agent's work, and so runs after it in a pod of its own. */
-    static boolean pushes(RunUnitSpec spec) {
-        return runs(spec, PUSHING_PUBLISHER);
+    /**
+     * Whether the agent's work goes to the claim, for a publisher that runs after the agent in a pod of its own: a run
+     * that pushes, or a held build. It decides the claim, that no publisher Secret is made with the unit, that the unit
+     * pod has no publisher, that the clone's Secret must go before the agent runs, and that the agent may have a web pod.
+     */
+    static boolean writesToTheClaim(RunUnitSpec spec) {
+        return runs(spec, PUSHING_PUBLISHER) || isHeld(spec);
+    }
+
+    /** Whether the unit is a held build: its late publisher is a gate, and its work waits for a permit. */
+    static boolean isHeld(RunUnitSpec spec) {
+        return runs(spec, HELD_PUBLISHER);
     }
 
     private static boolean runs(RunUnitSpec spec, String command) {
@@ -143,7 +159,7 @@ final class UnitRefusals {
         if (spec.web() == null) {
             return Optional.empty();
         }
-        if (!pushes(spec)) {
+        if (!writesToTheClaim(spec)) {
             return Optional.of(INTERNET_NEEDS_A_PUSHING_RUN);
         }
         return spec.enterprise().upstreamProxy().isPresent() ? Optional.of(BEHIND_CORPORATE_PROXY) : Optional.empty();

@@ -62,6 +62,11 @@ public final class PublisherMain {
         run(PublicationPolicy.Mode.AUTOMATIC, (config, automatic, outcome) -> publishEnded(config, outcome));
     }
 
+    /** A held build whose agent has ended: the gate alone, in one pass ({@link EndedGate}). The policy stays held. */
+    static void runHeldAfterTheAgent() throws Exception {
+        run(PublicationPolicy.Mode.HELD, PublisherMain::gateEnded);
+    }
+
     /** One way to publish, as an exit code. */
     @FunctionalInterface
     private interface Publication {
@@ -147,6 +152,26 @@ public final class PublisherMain {
                     config.protectedPaths(), config.bundleMaxBytes(), config.credential(), outcome,
                     PublicationPolicy.automatic(), config.landingBranch());
             return EndedHandoff.publish(config.handoffDir(), cycle) ? 0 : 1;
+        } catch (IOException | GitAPIException | RuntimeException e) {
+            // The same process boundary as publish above.
+            outcome.failed("PUBLISHER_FAILED", e.getClass().getSimpleName() + ": " + e.getMessage());
+            return 1;
+        } finally {
+            PublishRepo.releaseAllPackWindows();
+        }
+    }
+
+    /** {@link #publish} for a held build whose agent has ended: its checkpoint, and never a push. */
+    static int gateEnded(PublisherConfig config, PublicationPolicy held, OutcomeWriter outcome) {
+        if (held.mode() != PublicationPolicy.Mode.HELD) {
+            throw new IllegalArgumentException("only a held publication is gated after its agent");
+        }
+        try (PublishRepo repo = PublishRepo.cloneBranch(config.remoteUri(), config.baseBranch(),
+                Files.createTempDirectory("spire-publish-clone-"), config.credential())) {
+            PublishCycle cycle = new PublishCycle(repo, config.baseCommit(), config.branch(),
+                    config.protectedPaths(), config.bundleMaxBytes(), config.credential(), outcome, held,
+                    config.landingBranch());
+            return EndedGate.gate(config.handoffDir(), cycle, outcome) ? 0 : 1;
         } catch (IOException | GitAPIException | RuntimeException e) {
             // The same process boundary as publish above.
             outcome.failed("PUBLISHER_FAILED", e.getClass().getSimpleName() + ": " + e.getMessage());
