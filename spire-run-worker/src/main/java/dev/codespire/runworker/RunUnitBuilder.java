@@ -218,13 +218,13 @@ public class RunUnitBuilder {
     static final String CHECKPOINT_PATH = "/checkpoint";
 
     BuiltUnit builtHeld(RunCommand.ExecuteWorkRun command, HarnessAdapter adapter) {
-        return build(command.execution(), adapter, UnitTopology.HELD).shaped(unit -> heldUnit(unit, command));
+        return build(command.execution(), adapter, UnitTopology.HELD)
+                .shaped(unit -> ForgeFetchHost.added(heldUnit(unit, command), command.execution().remoteUri()));
     }
 
     private static RunUnitSpec heldUnit(RunUnitSpec unit, RunCommand.ExecuteWorkRun command) {
         ContainerSpec publisher = PublisherEnvironments.held(unit.publisher(), command);
-        if (!command.execution().pushesToAnExistingBranch())
-            return unit.withPublisher(publisher);
+        if (!command.execution().pushesToAnExistingBranch()) return unit.withPublisher(publisher);
         // A land fix (M4 slice 7a) builds on the item's own branch and may need to merge the pull request's base.
         // The trusted init keeps that base under refs/spire-base, because removing origin drops every
         // remote-tracking ref. The agent still receives no remote and no credential.

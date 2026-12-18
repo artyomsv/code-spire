@@ -1,6 +1,8 @@
 package dev.codespire.runworker;
 
+import dev.codespire.contract.event.RunResult;
 import dev.codespire.runtime.Finalization;
+import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunRuntime;
 import org.jboss.logging.Logger;
@@ -8,7 +10,7 @@ import org.jboss.logging.Logger;
 /**
  * How {@link RunLauncher} stops or removes a unit: its agent stopped once the push gate refuses, and once the result is
  * decided the unit destroyed after a good salvage, or stopped and kept for inspection after a failed one. A held
- * build's unit is neither, because publication resumes from it.
+ * build's unit is parked instead of destroyed, because publication resumes from it.
  *
  * <p>Every one is guarded: a fault here must not cost the run its outcome or its measured spend.
  */
@@ -23,6 +25,46 @@ final class UnitRelease {
     UnitRelease(RunRuntime runtime, String runId) {
         this.runtime = runtime;
         this.runId = runId;
+    }
+
+    static final String NOT_PARKED = "The held build could not be parked: ";
+
+    /** A unit whose result is decided: its handle, who is told, how its agent ended, and what launched it. */
+    record Ending(RunHandle handle, RunObserver observer, Finalization finalization, RunLauncher.Launch launch) {
+    }
+
+    /**
+     * What becomes of the unit now. Destroyed ONLY after salvage succeeded: a failed salvage preserves the unit so an
+     * operator can read what the agent was doing, and throwing that away is the loss salvage prevents. A held build is
+     * parked, whatever its result: its pods and credentials go, its work stays.
+     *
+     * @return the result, or the failure of a ready build that could not be parked
+     */
+    RunResult settle(Ending ending, RunResult result, RunFailures failures) {
+        if (!ending.finalization().salvaged()) {
+            stopPreserved(ending.handle(), ending.finalization());
+            return result;
+        }
+        if (ending.launch().work() == null) {
+            destroy(ending.handle(), ending.observer());
+            return result;
+        }
+        return parked(ending, result, failures);
+    }
+
+    /** A build that keeps a pod or a credential is not held, so it is not ready either. Its usage is kept. */
+    private RunResult parked(Ending ending, RunResult result, RunFailures failures) {
+        try {
+            ((PublicationRuntime) runtime).park(ending.handle());
+            return result;
+        } catch (RuntimeException e) {
+            LOG.errorf("run %s: the held build could not be parked (%s)", runId, e.getClass().getSimpleName());
+            if (!(result instanceof RunResult.RunWorkReady ready)) {
+                return result;
+            }
+            return failures.of(ending.launch().command(), "PUBLISHER_FAILED", NOT_PARKED + e.getMessage())
+                    .withUsage(ready.tokenUsage());
+        }
     }
 
     /**

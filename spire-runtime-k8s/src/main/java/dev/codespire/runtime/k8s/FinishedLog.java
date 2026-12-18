@@ -42,6 +42,11 @@ final class FinishedLog {
         return read(UnitNames.publisherPod(runId), PublisherPod.PUBLISHER, runId);
     }
 
+    /** The log of any publisher that ran after the agent ({@link LatePublisher}); empty when its pod is gone. */
+    Optional<String> readLate(LatePod.Target target) {
+        return read(target.podName(), PublisherPod.PUBLISHER, target.runId());
+    }
+
     private Optional<String> read(String pod, String container, String runId) {
         String what = "could not read the " + container + " log of run " + runId + " again";
         try (InputStream log = client.pods().inNamespace(namespace).withName(pod)

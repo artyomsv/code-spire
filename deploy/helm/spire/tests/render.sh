@@ -607,7 +607,7 @@ check_run_namespace() {   # check_run_namespace <rendered with the run worker on
     done
     # Two reviews, one specification or plan run, a seat sign-in and the self-check's pods at their limits.
     for want in 'pods: "14"' 'requests.cpu: "2"' 'requests.memory: "5Gi"' 'limits.cpu: "17"' 'limits.memory: "18Gi"' \
-        'persistentvolumeclaims: "4"' 'requests.storage: "8Gi"'; do
+        'persistentvolumeclaims: "12"' 'requests.storage: "24Gi"'; do
         if printf '%s\n' "$quota" | matches -Fx "    $want"; then
             pass "the default quota has $want"
         else
@@ -714,6 +714,12 @@ check_run_worker_pod() {   # check_run_worker_pod <rendered with the run worker 
         pass "SPIRE_RUN_K8S_DISK_SIZE is 2Gi by default"
     else
         fail "SPIRE_RUN_K8S_DISK_SIZE is '$got', expected 2Gi"
+    fi
+    got="$(env_value "$out" spire-run-worker SPIRE_RUN_HELD_RETENTION)"
+    if [ "$got" = 7d ]; then
+        pass "SPIRE_RUN_HELD_RETENTION is 7d by default"
+    else
+        fail "SPIRE_RUN_HELD_RETENTION is '$got', expected 7d"
     fi
     if printf '%s\n' "$dep" | matches -E '^ *- name: SPIRE_RUN_K8S_DISK_STORAGE_CLASS$'; then
         fail "the default chart names a storage class; it must leave the choice to the cluster"
