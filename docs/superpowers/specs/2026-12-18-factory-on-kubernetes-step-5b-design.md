@@ -1,6 +1,7 @@
 # The factory on Kubernetes, step 5 part 2: what the check commands may open
 
-**Status:** draft, 2026-12-18. Follows [step 5](2026-12-18-factory-on-kubernetes-step-5-design.md) and
+**Status:** checked against the code, 2026-12-18; waits for approval. It replaces "Verify. Its own setting is step 5" of
+step 3 and "Docker does not change" of step 5. Follows [step 5](2026-12-18-factory-on-kubernetes-step-5-design.md) and
 [step 3](2026-12-17-factory-on-kubernetes-step-3-design.md). Branch `feat/k8s-verify-internet` into `feat/factory-on-k8s`.
 
 ## Intent
@@ -25,8 +26,9 @@ governs the checks. One setting, because a check runs the same code with the sam
 - Goal: no change on the wire and no migration.
 - Non-goal: the sites list of a verify; internet for reviews, specifications and plans (never).
 - Anti-goal: a checks pod or container that starts while the prepare credential may exist. The order of step 5 stays.
-- Anti-goal: a check that reaches a private address through the proxy, except the blocks an administrator opened for
-  agents, and those for a list of hosts only (as for the agent's pod W).
+- Anti-goal, on Kubernetes: a check that reaches a private address through the proxy, except the blocks an administrator
+  opened for agents, and those for a list of hosts only (as for the agent's pod W). On Docker `OPEN` has no such limit,
+  as for the agent today, and the form says so.
 
 ## How the setting travels
 
@@ -55,7 +57,9 @@ The arm adds the variables, because the proxy's address is the arm's: `HTTP_PROX
 `-Dhttp.proxyHost`, `-Dhttp.proxyPort`, `-Dhttps.proxyHost`, `-Dhttps.proxyPort` and
 `-Dhttp.nonProxyHosts=localhost|127.0.0.1`. One helper in `spire-runtime`, `CheckProxyEnvironment.of(host, port)`,
 builds them for both arms. None of the names matches the credential guard of `VerifyUnitSpec`. A check's own variables
-are empty today, so nothing is overwritten.
+are empty today, so nothing is overwritten. Every JVM prints "Picked up JAVA_TOOL_OPTIONS" on its error output, so that
+line is in the tail of each such check, and the variable replaces one that the image set. The proxy takes plain HTTP
+and CONNECT; CONNECT is limited to ports 443 and 80.
 
 ## Kubernetes
 
@@ -63,39 +67,49 @@ For `PROXIED` an attempt has a third pod, VW `unit-<d>-verify-<a>-web`: the egre
 unit. It holds no code and no credential.
 
 - **Order.** Prepare, then the removal of the prepare Secret, pod and policy (unchanged). Then the Secret
-  `unit-<d>-env-verify-web` (the proxy's configuration, no credential), VW's policy and VW; wait until VW listens. Then
-  the checks policy and the checks pod. VW never exists beside the prepare credential either.
+  `unit-<d>-env-verify-web` (the proxy's configuration, no credential), VW's policy and VW. Then a wait until VW's
+  proxy has started, bounded by the time the verify has left; it returns VW's IP. A seal or a start that fails is
+  "could not run". Then the checks policy and the checks pod. VW never exists beside the prepare credential either.
 - **Policies.** VW: ingress from the checks pod of this attempt on the web port only; egress to DNS and public addresses,
   plus the agent's allowed blocks for a list (`ENFORCE`), exactly as `UnitPolicies.web`. Checks: DNS as today, plus the
   web port of VW of this attempt.
-- **Same node.** A check speaks plain HTTP to VW. VW gets a required pod affinity to nothing (it starts first, where the
-  scheduler puts it, away from the control plane); the checks pod must be where the verify claim is, and the claim is
-  bound to the node the prepare pod ran on. So VW is pinned to the prepare pod's node, read before that pod is deleted,
-  and the checks pod needs no new rule.
+- **Placement.** No rule: VW goes where the scheduler puts it, away from the control plane, and may be on another node
+  than the checks pod. A unit's pod W shares a node because the agent's pod also speaks plain HTTP to the model proxy;
+  a check holds no credential, and the hop to VW carries only what leaves for the internet anyway.
 - **Name.** The checks pod gets a host alias `spire-web` to VW's IP, as the unit pod has.
-- **Labels and removal.** VW, its policy and its Secret's name carry the attempt: the pod and the policy have the
-  attempt label and the new role `verify-web`, so `VerifyObjects.listed` finds them; `removedOnce` deletes the web Secret
-  by name beside the verify Secret (the arm may not list Secrets). `UnitNames.everySecretName` knows the name.
+- **Labels and removal.** VW and its policy have the attempt label and the new role `verify-web` (through
+  `VerifyUnit.metadata`), so `VerifyObjects.listed` finds them. The Secret's name has no attempt in it, as the verify
+  Secret's: `removedOnce` deletes it by name beside that one (the arm may not list Secrets), and the role `verify-web`
+  joins the guard of `UnitNames.environmentSecret` and `everySecretName`. Every peer selector of the two policies
+  includes the attempt label.
 - **Refusals,** before any object: an enterprise upstream proxy with `PROXIED` is `agent_internet_behind_corporate_proxy`
   (the constant of step 3). A refusal is logged at WARN with the run id, as step 5 does for a failed call: the worker
   logs only the class.
 - **Time.** VW's start counts against the verify's one time limit. VW goes in the same removal pass, so the hold window
   of step 5 stands.
-- **Reuse.** `WebPod` and `UnitPolicies.web` take their name, role, peer, affinity and deadline from a unit today. They
-  get a small parameter record so both callers share the pod and the rules; no copy.
+- **Reuse.** `WebPod` and `UnitPolicies.web` take their metadata, peer, mode, affinity and deadline from a unit today.
+  They get a small parameter record so both callers share the pod and the rules; no copy. For a verify the deadline is
+  the seconds the verify has left. `UnitSecrets.proxyEnvironment` needs only the enterprise environment, which the
+  verify spec has.
 - **Quota.** Checks and VW are 2 pods where a build had 3. No chart change.
 
 ## Docker
 
 - `AS_INSTALLED`: unchanged.
-- `CLOSED`: the check containers are created with network `none`. The enterprise proxy variables are not added.
+- `CLOSED`: the check containers are created with network `none`. They get the enterprise trust variables only
+  (`enterprise.trustEnvironment()`), not its proxy variables.
 - `PROXIED`: for the attempt one internal network and one egress proxy container (`EgressProxyContainer`, given the few
-  values it needs and not a whole `RunUnitSpec`), labelled with the verify attempt so `removeVerify` and the leftover
-  removal find them; the network is removed with them. The checks join the internal network only and get the variables
-  above with the proxy's alias. The enterprise proxy variables are replaced, never doubled: the proxy forwards to the
-  upstream itself, as for an agent.
-- With `spire.run.egress.mode=off` there is no proxy image to use: `PROXIED` is refused
-  `agent_internet_needs_egress_proxy` (the constant of step 3); `CLOSED` still works.
+  values it needs and not a whole `RunUnitSpec`). Their names come from the attempt's volume name plus `-net` and
+  `-proxy`, never from the run id alone: the held build may still own those. The proxy carries the verify labels, so
+  `remove` finds it; `remove` then deletes the attempt's network by name. The proxy sits on the default bridge and
+  joins the internal network under its alias; the checks join the internal network only. A check gets the trust
+  variables plus the variables above, as `UnitDeployment.through` does for an agent; the proxy forwards to a corporate
+  upstream itself.
+- An internal network needs Docker Engine 28, as for a run: an older engine ends the verify as "could not run", logged.
+- With `spire.run.egress.mode=off` there is no proxy to use. The arm does not know the mode, so
+  `HeldUnitSuccessors.verifyUnit` refuses `PROXIED` with `agent_internet_needs_egress_proxy`
+  (`AgentInternetAccess.NEEDS_EGRESS_PROXY`), and `WorkVerifyWorker` logs that refusal at WARN with the run id: it logs
+  only the class today. `CLOSED` still works.
 - The prepare container is unchanged.
 
 ## Words on screen
@@ -113,8 +127,8 @@ unit. It holds no code and no credential.
 - Kubernetes mock: VW exists only for `PROXIED`; no VW beside the prepare Secret; the checks policy opens DNS and VW only;
   VW's policy for a list and for open; the variables; the refusal behind a corporate proxy; removal takes VW, its policy
   and its Secret; a new attempt removes another attempt's VW.
-- kind (`VerifyIT`, Calico and Cilium): a check reaches a listed host through VW and is refused another; with no setting
-  a check reaches nothing (today's case stays).
+- kind (`VerifyIT`, Calico and Cilium, with the test site of `WebPodIT`): a check reaches a listed host through VW and is
+  refused another; with no setting a check reaches nothing (today's case stays).
 - Docker (`DockerVerifyIT`): closed has no network; proxied reaches through the proxy and leaves no network behind; as
   installed is unchanged.
 - UI: `InternetStep.test.tsx`, `DecisionPanelInternet.test.tsx`.
