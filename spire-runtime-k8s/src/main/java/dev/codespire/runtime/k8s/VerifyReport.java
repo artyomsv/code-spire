@@ -72,7 +72,7 @@ final class VerifyReport {
                 checks.add(checkOf(pod, status.orElseThrow(), exit));
                 return new Checks(checks, false);
             }
-            if (awaited.end() == VerifyWait.End.STOPPED && count < 0) {
+            if (awaited.end() == VerifyWait.End.STOPPED) {
                 return new Checks(checks, false);
             }
             checks.add(status.map(known -> checkOf(pod, known, null))
@@ -88,8 +88,11 @@ final class VerifyReport {
      * kill's only when it is one of a signal: a check that failed by itself before that keeps its own code.
      */
     static boolean wasKilled(Pod pod, int exit) {
+        if (pod.getStatus() != null && UnitOutcome.DEADLINE_EXCEEDED.equals(pod.getStatus().getReason())) {
+            return true;
+        }
         boolean bySignal = exit == UnitOutcome.KILLED_BY_SIGKILL || exit == UnitOutcome.KILLED_BY_SIGTERM;
-        return bySignal && pod == null;
+        return bySignal && PodDisruption.reasonOf(pod).isPresent();
     }
 
     private VerifyRun.Check checkOf(Pod pod, ContainerStatus status, Integer exit) {
@@ -133,7 +136,7 @@ final class VerifyReport {
     List<String> tail(String pod, String container) {
         CheckTail tail = new CheckTail();
         try (InputStream log = client.pods().inNamespace(namespace).withName(pod).inContainer(container)
-                .limitBytes(CheckTail.CHARS).getLogInputStream();
+                .tailingLines(CheckTail.LINES).getLogInputStream();
                 Reader reader = new InputStreamReader(log, StandardCharsets.UTF_8)) {
             char[] buffer = new char[READ_CHARS];
             int read;
@@ -159,7 +162,7 @@ final class VerifyReport {
         for (String line : ContainerReport.linesOf(log.orElse(null))) {
             head = reportedHead(line).orElse(head);
         }
-        return Optional.ofNullable(head).filter(sha -> !sha.isEmpty());
+        return Optional.ofNullable(head).filter(sha -> sha.matches("[0-9a-f]{40}"));
     }
 
     /** What one line of the prepare container reports as prepared; a cut or foreign line reports nothing. */

@@ -230,6 +230,9 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
     @Override
     public VerifyRun verifyHeld(RunHandle handle, PublicationKey binding, VerifyUnitSpec spec,
                                 BooleanSupplier mayContinue) {
+        if (!handle.runId().equals(spec.runId())) {
+            throw new IllegalArgumentException(VerifyUnits.WRONG_RUN);
+        }
         return verifying.run(held.requireHeld(handle, binding), spec, mayContinue);
     }
 

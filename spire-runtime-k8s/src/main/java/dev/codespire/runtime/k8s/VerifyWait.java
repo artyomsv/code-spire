@@ -138,7 +138,7 @@ final class VerifyWait {
             return Optional.of(UnitStartFailure.detail("the image of a container of " + name
                     + " could not be pulled", pod, List.of()));
         }
-        if (System.nanoTime() > startBy && pod == null) {
+        if (System.nanoTime() > startBy) {
             return Optional.of(UnitStartFailure.detail("the pod " + name + " did not start within "
                     + config.unitStartTimeout().plus(config.sealDeadline()), pod, List.of()));
         }
