@@ -19,7 +19,7 @@ import java.util.Optional;
  * <p>What the adapters actually read from a summary is small and known: {@code classify} asks
  * whether any output was seen at all, and {@code usage} walks the {@code Usage} events in order to
  * take the latest cumulative report and to notice a total that shrank. So the fold keeps the usage
- * events, bounded, one flag, the first state change, and the last {@code error} and {@code result} state changes; every
+ * events, bounded, one flag, the first state change with a detail, and the last {@code error} and {@code result} state changes; every
  * other event is counted and dropped.
  *
  * <p>The {@code result} state is how an arm whose stream ends with a verdict line says the model failed even when the
@@ -81,7 +81,7 @@ final class RunEventFold {
                 }
                 error = s;
             }
-            case RunEvent.StateChange s when opening == null -> opening = s;
+            case RunEvent.StateChange s when opening == null && !s.detail().isBlank() -> opening = s;
             case RunEvent.ToolUse t -> {
                 // Only the summary is read, cut at 2,000 characters: a write past the cut is not seen.
                 answerFileTried |= AnswerFile.writtenBy(t.tool(), t.summary());
