@@ -744,7 +744,7 @@ and is not ready either. While parked the unit is the anchor and the claim, so a
 that exists. A pod that is gone with the permit on the anchor, or whose end cannot be read, ends the publication as
 `PUBLICATION_UNKNOWN`, final; a pod that never started and was deleted clears the permit, and the next recovery tries
 again; a claim that is gone, lost, or whose pod no node can mount ends it as `HANDOFF_LOST`. A publication never reads the
-cancel mark, and a cancel leaves pod B and its Secret when the anchor carries a permit: the watchdog cancels every abandoned
+cancel mark, and when the anchor carries a permit a cancel leaves pod B, and its Secret only while pod B is at work: the watchdog cancels every abandoned
 held unit at each sweep. `destroy` refuses a held unit. Verify on this arm answers that it could not run (step 5), so a
 build here stops at the verify gate.
 

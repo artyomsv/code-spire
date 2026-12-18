@@ -54,8 +54,13 @@ public class HeldRetention {
                     unreadable.getClass().getSimpleName());
             return;
         }
+        int removed = 0;
         for (WorkRunStore.Held held : due) {
-            release(held, publication);
+            removed += release(held, publication) ? 1 : 0;
+        }
+        if (removed > 0) {
+            LOG.infof("the kept work of %d build(s) was released: each ended more than %s ago and can no longer be published",
+                    removed, retention);
         }
     }
 
@@ -63,28 +68,33 @@ public class HeldRetention {
      * Marked released only after the removal returned, or when this worker's arm held the unit and it is gone. A
      * removal that fails marks nothing, and the row comes back in a later sweep. A row that a build has started from
      * since the list was read is left.
+     *
+     * @return whether this call removed the build's work
      */
-    private void release(WorkRunStore.Held held, PublicationRuntime publication) {
+    private boolean release(WorkRunStore.Held held, PublicationRuntime publication) {
         String id = held.execution().runId();
         try {
             RunHandle handle = new RunHandle(id, id);
             if (!releases.stillDue(id)) {
-                return;
+                return false;
             }
-            if (publication.publicationHeld(handle)) {
+            boolean found = publication.publicationHeld(handle);
+            if (found) {
                 publication.destroyHeld(handle, new PublicationKey(held.execution().work().publicationKey()));
                 store.released(id);
-                LOG.infof("run %s: its kept work was released, %s after it could no longer be published", id, retention);
+                LOG.debugf("run %s: its kept work was released", id);
             } else if (!store.releasedWhenGone(id)) {
-                return;
+                return false;
             }
             leases.release(id);
             LiveSecrets.forget(id);
             LiveSecrets.forget(id + WorkRunWorker.PUBLICATION_SECRETS);
+            return found;
         } catch (RuntimeException failure) {
             // Class only: a message can quote the unit's decrypted environment.
             LOG.warnf("run %s: its kept work was not released (%s); a later sweep tries again", id,
                     failure.getClass().getSimpleName());
+            return false;
         }
     }
 }
