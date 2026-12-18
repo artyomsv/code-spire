@@ -34,6 +34,15 @@ class TerminalFailures {
         return restarted ? "Failed at " + failed.phase() + "." : note(failed, attempts);
     }
 
+    /**
+     * The error as the log may hold it. A harness run's carries text the agent can shape, which may quote the reviewed
+     * code, so the log points to the review page, whose copy only a signed-in viewer reads; the cause is logged with
+     * the run's result.
+     */
+    static String loggable(ReviewFailed failed) {
+        return ResultSaga.HARNESS_PHASE.equals(failed.phase()) ? "on the review page" : failed.error();
+    }
+
     private static String note(ReviewFailed failed, Attempts attempts) {
         if (failed.retryable() && attempts.spent()) {
             return "Failed at " + failed.phase() + " after " + attempts.used() + " attempts (retry budget exhausted).";

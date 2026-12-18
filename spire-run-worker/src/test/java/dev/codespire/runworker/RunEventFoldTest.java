@@ -58,6 +58,18 @@ class RunEventFoldTest {
     }
 
     @Test
+    void theFirstStateThatSaysSomethingIsKept() {
+        RunEventFold fold = new RunEventFold();
+        RunEvent.StateChange session = new RunEvent.StateChange(Instant.EPOCH, "TEST-started", "TEST-01a0");
+        fold.accept(new RunEvent.StateChange(Instant.EPOCH, "TEST-blank", ""));
+        fold.accept(session);
+        fold.accept(new RunEvent.StateChange(Instant.EPOCH, "item.completed", "file_change"));
+
+        assertEquals(List.of(session), fold.summary().events(), "neither the blank one before nor the one after");
+        assertEquals(2, fold.dropped());
+    }
+
+    @Test
     void aStreamWithNoOutputSaysSo() {
         RunEventFold fold = new RunEventFold();
         fold.accept(new RunEvent.ToolUse(Instant.EPOCH, "shell", "ls"));

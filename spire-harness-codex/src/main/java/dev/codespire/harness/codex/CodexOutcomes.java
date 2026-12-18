@@ -8,6 +8,8 @@ import dev.codespire.harness.RunEvent;
 import dev.codespire.harness.RunEventSummary;
 import dev.codespire.harness.TerminalOutcome;
 
+import java.time.Instant;
+import java.util.Optional;
 import java.util.regex.Pattern;
 
 /** What Codex's exit code and its events say about how a run ended. */
@@ -27,6 +29,11 @@ final class CodexOutcomes {
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private CodexOutcomes() {
+    }
+
+    /** An event {@link #of} reads back: its envelope as the state, and the text that matters as the detail. */
+    static Optional<RunEvent> state(Instant at, String envelope, String detail) {
+        return Optional.of(new RunEvent.StateChange(at, envelope, detail));
     }
 
     static TerminalOutcome of(int exitCode, RunEventSummary seen) {

@@ -177,6 +177,13 @@ Built, not live-proven. The Usage page became the dashboard at `/`; Reviews move
   growth, and `Tooltip.test.tsx` the bubble's side and centre from a given size. **Evidence:** screenshots of the
   dashboard on a desktop and at 390 px, with a long repository name, a seat price and a long author name.
 
+## The reported error and the session id on a failed run (2026-12-18, artyomsv/code-spire#594)
+
+- **The claim:** a failed Codex run names the error Codex reported, also after the agent's output, and the Codex session
+  id, on the run page and the review page. **Why nothing catches it:** the tests feed Codex's lines by hand. The error's
+  shape was seen live on 2026-12-18 before the change; no failed run was made since. **Evidence:** a failed run's detail
+  on both pages, with a session id the vendor's support can find.
+
 ## Seat limit detection and the Usage page (2026-12-02, PR #485, Part of #391)
 
 Seat limit detection is proven against fakes only. No real vendor answer was read.
