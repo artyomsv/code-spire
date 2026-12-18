@@ -186,6 +186,23 @@ class HarnessReviewResultsTest {
     }
 
     @Test
+    void aFailureCarriesWhatTheRunReported() {
+        fixture.results().accept(failed("HARNESS_EXIT_NONZERO", "exit 1; codex reported: TEST prompt flagged"), ROUND_ONE);
+
+        ReviewFailed failure = assertInstanceOf(ReviewFailed.class, fixture.outcomes.getFirst());
+        assertEquals("Harness review run failed: HARNESS_EXIT_NONZERO (exit 1; codex reported: TEST prompt flagged)",
+                failure.error());
+    }
+
+    @Test
+    void aFailureWithNoDetailNamesOnlyItsCause() {
+        fixture.results().accept(failed("HARNESS_EXIT_NONZERO", null), ROUND_ONE);
+
+        ReviewFailed failure = assertInstanceOf(ReviewFailed.class, fixture.outcomes.getFirst());
+        assertEquals("Harness review run failed: HARNESS_EXIT_NONZERO", failure.error());
+    }
+
+    @Test
     void anotherBadCommandStaysAFailure() {
         fixture.results().accept(failed("BAD_COMMAND", "IllegalStateException: something_else"), ROUND_ONE);
 

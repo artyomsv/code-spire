@@ -40,12 +40,13 @@ final class CodexOutcomes {
             return TerminalOutcome.failure(FailureCause.NO_MODEL_RESPONSE,
                     "exit " + exitCode + ", no output" + lastError(seen));
         }
-        return TerminalOutcome.failure(FailureCause.HARNESS_EXIT_NONZERO, "exit " + exitCode);
+        return TerminalOutcome.failure(FailureCause.HARNESS_EXIT_NONZERO, "exit " + exitCode + lastError(seen));
     }
 
     /**
      * The last error Codex reported, as {@code "; codex reported: …"}, or nothing. A vendor that refuses the request says
-     * why here and nowhere else: without it a key the vendor bars from Codex read only "exit 1, no output".
+     * why here and nowhere else: without it a key the vendor bars from Codex read only "exit 1, no output", and a review
+     * whose later request OpenAI flagged read only "exit 1".
      */
     private static String lastError(RunEventSummary seen) {
         String last = "";
