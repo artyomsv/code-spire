@@ -379,7 +379,8 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   arm, and a worker of another arm leaves the row alone. A Stop at a gate or a failed retry tells the run worker nothing: that build
   stays ready and keeps its claim until its ticket is closed (step 6).
 
-  **Step 5, verify** (branch `feat/k8s-verify`, ADR-052 amended 2026-12-18; built, in CI on kind; not live-proven yet):
+  **Step 5, verify** (branch `feat/k8s-verify`, ADR-052 amended 2026-12-18; built, in CI on kind; live-proven the same day
+  on a local kind cluster with a stand-in agent, ticket to pull request, in docs/factory/M5-K8S-VERIFY-ACCEPTANCE.md):
   a parked build is checked on Kubernetes (`VerifyUnits`). One attempt is a claim `unit-<d>-verify-<a>` and two pods, one
   after the other: the prepare pod holds the forge credential and rebuilds the checkpoint; the checks pod runs the
   operator's commands as init containers, with no Secret, no token, no handoff and a policy that opens DNS only. Never make

@@ -599,14 +599,19 @@ storage class with the publisher on another node.
 
 **The claim.** A parked build is checked on a Kubernetes run worker with the repository's check commands: a prepare pod
 rebuilds the checkpoint on a claim of its own, that pod and its credential are removed, and a checks pod runs the commands
-with no credential and no way out. **Built 2026-12-18 and run in CI on kind (Calico and Cilium) and against the mock API
-server. Not live-proven: no ticket has reached a pull request on Kubernetes yet.**
+with no credential and no way out. **Built 2026-12-18, run in CI on kind (Calico and Cilium) and against the mock API
+server, and live-proven the same day on a local kind cluster with a stand-in agent
+(docs/factory/M5-K8S-VERIFY-ACCEPTANCE.md): one ticket reached a pull request, a failed check and a missing tool stopped
+at the verify gate, and a worker restart during a check ended as "could not run".**
 
 **What is open.**
-- **The real `spire-verify-prepare` has not run in a cluster.** It clones from a forge over HTTPS, which the test cluster
-  has not. The cluster test uses a stand-in that fails unless its pod is what a prepare pod must be (its credential, a
-  read-only handoff, DNS), and makes a git tree for the checks. The real program is tested against a real git origin in
-  `spire-publisher`. Its first run in a pod is the live proof.
+- **The real `spire-verify-prepare` runs in the live proof only, not in CI.** It clones from a forge over HTTPS, which
+  the test cluster has not. The cluster test uses a stand-in that fails unless its pod is what a prepare pod must be (its
+  credential, a read-only handoff, DNS), and makes a git tree for the checks. The real program ran in a pod four times on
+  2026-12-18, against GitHub.
+- **No model and no real check has run.** The live agent was a script and the checks were shell commands. The time limit,
+  a stop, an eviction and a full quota have no live run. A worker restart does not continue a verify: the attempt ends as
+  "could not run".
 - **Checks have no internet on this arm.** A command that downloads packages (`npm ci`, a Gradle build with an empty
   cache) fails, and the item stops at the verify gate. The repository's internet setting for checks is not built.
 - **After a failed check only Stop works** on this arm: Retry build is refused until step 6.
