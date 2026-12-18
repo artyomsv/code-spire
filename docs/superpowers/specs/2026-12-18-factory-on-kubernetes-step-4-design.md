@@ -99,7 +99,7 @@ pod's whole life is bound as in step 2 (`SPIRE_RUN_K8S_PUBLISH_TIMEOUT`).
 | End on Kubernetes | Answer | Then |
 |---|---|---|
 | The pod was refused or never started, and its delete was accepted | not salvaged; the permit mark is cleared | the next recovery tries again |
-| The claim cannot be mounted | salvaged, with a named failure | terminal |
+| The claim is gone or lost, or pod B cannot be scheduled for its volume | salvaged, with a named failure | terminal |
 | The pod ran and its log was read | salvaged, with what it printed | terminal |
 | The pod is gone and the mark is there, or its end cannot be read | salvaged, "not known whether it was pushed" | terminal, never a second pod |
 
@@ -114,9 +114,10 @@ control channel's record age is at least the publish window plus the start timeo
   cancel marks the anchor; a publication that read the mark would find every parked build cancelled. Whether a held build
   may publish is the database's answer (`mayStart`: the claim, the cancel, the revocation). The mark stays, because it is
   what stops a create in progress and the gate. A cancel also deletes the gate pod and its Secret.
-- **The watchdog leaves a publication alone.** It skips a held unit whose anchor carries a permit and whose pod B is within
-  its time, as it skips a `/fix` publisher today. Else a worker that died during a publication could have its pod B, and
-  the log that says whether it pushed, deleted by the next sweep before recovery reads it.
+- **A cancel leaves a publication alone.** The arm's `cancel` deletes neither pod B nor its Secret when the anchor carries a
+  permit; the pod's own deadline ends it. The watchdog stops every abandoned held unit with that call, so a worker that died
+  during a publication would else have its pod B, and the log that says whether it pushed, deleted by the next sweep before
+  recovery reads it. The rule is in the arm, not in the watchdog, so it also holds for an ended pod B that nobody read yet.
 - **A failed `createHeld`** removes everything, the anchor and the claim too: nothing was built. Only the public `destroy`
   refuses a held unit.
 - **`destroy` refuses a held unit**, as on Docker; only `destroyHeld` with the right binding removes it.
@@ -124,8 +125,9 @@ control channel's record age is at least the publish window plus the start timeo
   `PublicationRuntime`, or the unit is held. Kubernetes becomes one, and would stop cancelling reviews and `/fix` during their
   create. The rule becomes the arm's own answer, `RunRuntime.cancelsWhileCreating(handle)`: Kubernetes says yes for every
   unit, Docker for a held one, as now.
-- **A build that starts from another run** gets its own `LaneWork` value, refused by this arm in `WorkRunWorker.refusal`
-  before the lease, in place of a refusal at create.
+- **A build that starts from another run, or works on a delivered branch** (a later plan step, a retried build, a land fix)
+  gets its own `LaneWork` value, `CONTINUED_BUILD`, refused by this arm as `kubernetes_cannot_continue_a_build` in
+  `WorkRunWorker.refusal` before the lease, in place of a refusal at create.
 - `AbandonedPublisher` reads pod B only. The gate has another name, so it is never taken for a publication.
 
 ## Work that can no longer be published
@@ -143,9 +145,13 @@ Kubernetes each one holds a claim against a quota.
   other arm's, another host's) skips the row and marks nothing. `releaseRetired` gets the same rule; today it marks a unit
   it never saw.
 - A build that is `ready` and waits for a person, a later step or a retry is never touched: it has no final result.
-- **A stopped item is released at once**, not after the retention: a Stop or a revoke that leaves `finished` and
-  `CANCELLED` sets `release_pending`, because a revoked binding can never publish. An item taken over by a person keeps its
-  work for the retention; resumed later than that, a retry is refused `step_checkpoint_lost`, which the item page explains.
+- **A stopped item keeps its work for the retention too** (changed 2026-12-18, while the plan was written). The run worker
+  gets one command, `HoldWorkRun`, for a Stop, a retired item and a takeover by a person, and cannot tell them apart; a
+  taken-over item may be resumed, and its retry starts from this work. To release a final Stop at once the orchestrator must
+  say that it is final: a change of the contract, left for step 6. An item resumed later than the retention is refused
+  `step_checkpoint_lost`, which the item page explains.
+- A third column, `release_checked_at`: the sweep and the owed removals take the least recently checked rows first, so a row
+  whose unit nobody can find does not starve the rows behind it.
 - It applies to Docker too. An upgrade deletes the kept workspaces of builds that ended more than the retention ago.
 
 ## Quota and storage
@@ -172,8 +178,8 @@ Kubernetes each one holds a claim against a quota.
 
 ## Tests
 
-- Pure: the hold mark and the permit mark; park leaves the anchor and the claim only; each "writes to the claim" site; a held
-  cancel does not mark; `destroy` refuses; the new `LaneWork` refusal.
+- Pure: the hold mark and the permit mark; park leaves the anchor and the claim only; each "writes to the claim" site; a
+  cancel mark does not stop a publication; `destroy` refuses; the new `LaneWork` refusal.
 - Publisher: `spire-publish-held --agent-ended` with and without `DONE`, with no handoff mounted.
 - Run worker, with fakes: a held build on a late arm (gate lines become `RunWorkReady`); park is called after the records are
   read; watchdog sweeps over a parked unit leave it publishable; a cancel during a review's create on a `PublicationRuntime`
@@ -190,7 +196,8 @@ Kubernetes each one holds a claim against a quota.
 
 On the local kind cluster, with the stand-in agent: a work item's build reaches ready; the namespace is empty but for the
 anchor and the claim; the worker is restarted; the item stands at the verify gate `verify_could_not_run`; Stop is the only
-answer there (Retry build starts from this run and is refused until step 6), and it deletes the anchor and the claim. The
+answer there (Retry build starts from this run and is refused until step 6); with a short retention the sweep then deletes
+the anchor and the claim. The
 push of a permitted publisher is proven by the kind test, and by a ticket-to-pull-request run in step 5.
 
 ## Upgrade
@@ -205,5 +212,5 @@ push of a permitted publisher is proven by the kind test, and by a ticket-to-pul
 
 The mark on the anchor; the handoff alone is kept; the gate's own pod name; the permit mark before the pod; a worker lost
 while building abandons the run, as Docker does, although the stored spec would let the next worker run the gate; the
-retention of 7 days as a setting; 12 claims; a stopped item is released at once; an item resumed after the retention has
-lost its checkpoints.
+retention of 7 days as a setting; 12 claims; a stopped item keeps its work for the retention; an item resumed after the
+retention has lost its checkpoints; the publication's protection in the arm's cancel; the third column.
