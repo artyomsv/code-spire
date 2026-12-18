@@ -26,6 +26,14 @@ it('lists numbered titles and done-when lines', () => {
   expect(screen.getByText(DIGEST.slice(0, 12), { exact: false })).toBeInTheDocument();
 });
 
+// The answer opens it, so the decision says it; a registered plan binds its own and is shown without.
+it('says what approving it lets the agent open, when asked to', () => {
+  const { rerender } = render(<PlanView plan={plan('TEST-step-1')} internet="every site" />);
+  expect(screen.getByText(/the agent may open/)).toHaveTextContent('If you approve, the agent may open: every site.');
+  rerender(<PlanView plan={plan('TEST-step-1')} />);
+  expect(screen.queryByText(/the agent may open/)).toBeNull();
+});
+
 // A step title is model output from a ticket anyone could write: it is shown as text, never as markup.
 it('renders titles as text', () => {
   const { container } = render(<PlanView plan={plan('<b>TEST-bold</b>')} />);

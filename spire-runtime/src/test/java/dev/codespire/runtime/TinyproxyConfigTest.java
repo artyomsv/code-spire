@@ -74,6 +74,14 @@ class TinyproxyConfigTest {
                 new EgressPolicy(EgressPolicy.Mode.ENFORCE, Set.of("chatgpt.com", "api.openai.com"))));
     }
 
+    /** {@code ^.+} let nothing through on the real proxy, whose patterns are basic ones. */
+    @Test
+    void everyNameBelowAHostIsABasicPattern() {
+        assertEquals("^.*\\.example\\.test$", TinyproxyConfig.filterFor(
+                new EgressPolicy(EgressPolicy.Mode.ENFORCE, Set.of("*.Example.test"))));
+        assertThrows(IllegalArgumentException.class, () -> new EgressPolicy(EgressPolicy.Mode.ENFORCE, Set.of("a.*.test")));
+    }
+
     @Test
     void theProxyChainsToTheCorporateProxyAndHonoursItsExceptions() {
         EnterpriseEnvironment corporate = new EnterpriseEnvironment(List.of(), Map.of(

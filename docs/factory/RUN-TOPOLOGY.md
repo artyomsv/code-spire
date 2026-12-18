@@ -707,6 +707,23 @@ still shows that there was one, and the run is `SALVAGE_FAILED`, not retried. If
 pushed and the run is `SANDBOX_LOST`: the Docker arm, whose publisher runs beside the agent, would have pushed the part
 that was committed.
 
+**A unit whose agent may open the web (step 3 of the factory on Kubernetes).** A repository's internet setting of List or Open
+adds a pod, for runs that write code only (`RunUnitSpec.web`):
+
+```
+Pod W  "web"     unit-<d>-web           role=web; on pod P's node, as pod U is
+  init       seal          proves W's egress is closed to the canaries and open to DNS
+  container  web-proxy     :8891   tinyproxy; the listed hosts (ENFORCE) or every host (REPORT); no credential
+```
+
+The agent gets `HTTPS_PROXY=http://spire-web:8891` and `NO_PROXY=spire-model,localhost,127.0.0.1,::1`, so a model call still goes
+to pod P (measured with codex-cli 0.156.1: with an empty `NO_PROXY` it goes to the web proxy and the run fails). Two policies:
+`unit-<d>-to-web-policy` lets U reach W, and `unit-<d>-web-policy` lets W reach DNS and 443 and 80 on public addresses, plus
+`runWorker.runs.egress.agentCidrs` for a list. It is a pod of its own so that traffic the agent chooses never meets the
+pod that holds the model credential. W's log joins `egressOf` as source `web`; a refused or unreached web host is never the run's
+failure cause. Off adds no pod. On Docker the setting replaces the mode and the hosts of the unit's one egress proxy; a Docker unit
+behind a model proxy (`SPIRE_RUN_CREDENTIAL_PROXY_MODE=ALL`) refuses List and Open, `agent_internet_needs_unproxied_docker`.
+
 **What this arm refuses.** It runs proxied units: reviews, specification and plan runs (since 2026-12-17; no inputs,
 `SPIRE_RUN_CREDENTIAL_PROXY_MODE=ALL`), and units that push at once. Any other unit is
 refused `BAD_COMMAND` before an object exists: `kubernetes_cannot_build` (a publisher other than `spire-publish-none`

@@ -1,9 +1,11 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.event.EventEnvelope;
+import dev.codespire.contract.work.AgentInternet;
 import dev.codespire.contract.work.WorkDraft;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkPreparation;
+import dev.codespire.orchestrator.factory.AgentInternetSettings;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.GET;
@@ -30,6 +32,7 @@ public class WorkDraftResource {
     @Inject WorkItemStore store;
     @Inject WorkItemArtifacts artifacts;
     @Inject WorkSourceEffects effects;
+    @Inject AgentInternetSettings internet;
 
     /** The comment's outbox state, and what the tracker returned for it once sent; null until then. */
     public record Comment(String state, String ref) {}
@@ -37,8 +40,12 @@ public class WorkDraftResource {
     public record Revisions(int specification, int plan) {}
     /** The plan as written, and its steps in order. */
     public record Plan(String text, String sha256, Comment comment, List<WorkArtifacts.Step> steps) {}
-    /** @param ticketLink the ticket, which the screen links while the comment has no address of its own */
-    public record View(Written specification, Plan plan, Revisions revisions, String ticketLink) {}
+    /**
+     * @param ticketLink the ticket, which the screen links while the comment has no address of its own
+     * @param agentInternet what the build's agent may open, null for as installed. The repository's setting now: a save
+     *     of it changes the setup's revision, which refuses a draft made before, so what is shown is what is registered
+     */
+    public record View(Written specification, Plan plan, Revisions revisions, String ticketLink, AgentInternet agentInternet) {}
 
     @GET
     public View read(@PathParam("id") String id) {
@@ -49,7 +56,8 @@ public class WorkDraftResource {
         if (draft == null) throw new WebApplicationException(Response.status(404).type(MediaType.APPLICATION_JSON)
                 .entity(Map.of("reason", "draft_missing")).build());
         return new View(written(history, item, draft.specification()), plan(history, item, draft),
-                new Revisions(draft.specificationRevisions(), draft.planRevisions()), item.issue().link().toString());
+                new Revisions(draft.specificationRevisions(), draft.planRevisions()), item.issue().link().toString(),
+                internet.get(item.repositoryId()).setting());
     }
 
     private Written written(List<EventEnvelope> history, WorkItemEvent item, WorkPreparation.Artifact artifact) {

@@ -72,18 +72,20 @@ final class ProxyPod {
     /**
      * The fetch proxy closes itself this long after the proxy pod starts. The clone starts later: after the unit pod
      * is created, scheduled, has pulled its images and passed its seal, which create allows the start timeout and
-     * the seal deadline for. So the clone keeps the whole init timeout, the window create waits for it.
+     * the seal deadline for. So the clone keeps the whole init timeout, the window create waits for it. A web pod is
+     * awaited before the unit pod is created, which may take one start timeout more.
      */
-    static long fetchProxySeconds(KubernetesRuntimeConfig config) {
-        return config.initTimeout().toSeconds() + config.unitStartTimeout().toSeconds()
+    static long fetchProxySeconds(RunUnitSpec spec, KubernetesRuntimeConfig config) {
+        long starts = spec.web() == null ? 1 : 2;
+        return config.initTimeout().toSeconds() + starts * config.unitStartTimeout().toSeconds()
                 + config.sealDeadline().toSeconds();
     }
 
     /**
-     * The proxy pod's control is cluster DNS; the API service address is allowed to it, so it is no canary here. Its
+     * The web pod has this seal too. The proxy pod's control is cluster DNS; the API service address is allowed to it, so it is no canary here. Its
      * own node's kubelet is: the worker's canary may not be listening, and a refusal reads as blocked.
      */
-    private static Container seal(KubernetesRuntimeConfig config) {
+    static Container seal(KubernetesRuntimeConfig config) {
         List<String> canaries = new ArrayList<>(config.sealCanaries());
         canaries.addAll(NodePlacement.nodeCanaries(config));
         return PodSupport.seal(canaries, config.dnsAddress(), config);
@@ -117,7 +119,7 @@ final class ProxyPod {
 
     private static Container fetchProxy(RunUnitSpec spec, KubernetesRuntimeConfig config) {
         List<String> command = List.of(FETCH_PROXY_COMMAND, String.valueOf(RunUnitSpec.FETCH_CLOSE_PORT),
-                String.valueOf(fetchProxySeconds(config)));
+                String.valueOf(fetchProxySeconds(spec, config)));
         ContainerBuilder builder = new ContainerBuilder()
                 .withName(FETCH_PROXY)
                 .withImage(PodSupport.pinned(config.egressImage()))

@@ -46,6 +46,17 @@ class WorkRunDispatchTest extends WorkPreparedFixture {
         // The exact image the checked list was read from, not the tag (review of PR #167).
         assertEquals("TEST-registry.invalid/agent@sha256:0000000000000000000000000000000000000000000000000000000000000000",heldCommands.getLast().execution().agentImage());
     }
+    /** What a person approved is what the build gets: a later save of the repository's setting does not open it. */
+    @Test void theApprovedInternetSettingIsTheOneTheBuildRunsWith() throws Exception {
+        String id=admit("autonomous",58);
+        var off=preparation("TEST-prepared-admin").withAgentInternet(new AgentInternet(AgentInternet.Mode.OFF,List.of()));
+        var outcome=transitions.prepare(id,store.history(id).size(),off);assertEquals(200,outcome.status(),outcome.reason());
+        internet.save(repository,new dev.codespire.orchestrator.factory.AgentInternetSettings.Input(0,"open",List.of()),"TEST-operator");
+        dispatcher.drain();
+        assertEquals(off.agentInternet(),heldCommands.getLast().execution().agentInternet());
+        assertEquals(off.binding(),heldCommands.getLast().work().preparationBinding());
+    }
+    @Inject dev.codespire.orchestrator.factory.AgentInternetSettings internet;
     /** Approved while codex ran this model; by dispatch its image no longer does (review of PR #167). */
     @Test void aModelTheHarnessNoLongerRunsCannotStartABuild() throws Exception {
         String id=ready();codexRuns("TEST-some-other-model","medium");

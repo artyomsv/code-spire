@@ -51,6 +51,11 @@ final class UnitSecrets {
         secrets.add(secret(unit, UnitNames.environmentSecret(runId, "fetchproxy"),
                 proxyEnvironment(fetch, spec, new TinyproxyConfig.Listener(RunUnitSpec.FETCH_PROXY_PORT, null))));
 
+        if (spec.web() != null) {
+            secrets.add(secret(unit, UnitNames.environmentSecret(runId, UnitNames.WEB_SECRET),
+                    proxyEnvironment(spec.web(), spec, new TinyproxyConfig.Listener(RunUnitSpec.WEB_PROXY_PORT, null))));
+        }
+
         Map<String, String> files = spec.inputs() == null ? Map.of() : spec.inputs().files();
         secrets.add(secret(unit, UnitNames.inputsSecret(runId), files));
         return List.copyOf(secrets);
