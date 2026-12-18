@@ -74,6 +74,36 @@ class VerifyGuardsTest {
         server.expect().post().withPath(path).andReturn(403, forbidden()).always();
     }
 
+    /** The flow itself, to ask it for the step after a prepare that took until the build was revoked or the time was up. */
+    private VerifyUnits flow() {
+        return new VerifyUnits(client, MockUnits.shortConfig(), new VerifyPods(held.disk()));
+    }
+
+    @Test
+    void noChecksPodIsMadeForABuildThatWasRevokedWhileItsCheckpointWasPrepared() {
+        held.seedParked(RUN);
+        VerifyWait.Bounds revoked =
+                new VerifyWait.Bounds(System.nanoTime() + Duration.ofMinutes(1).toNanos(), () -> false);
+
+        VerifyRun run = flow().check(VerifyMocks.unit(VerifyMocks.spec("TEST-one")), VerifyMocks.HEAD, revoked);
+
+        assertEquals(List.of(), run.checks());
+        assertFalse(run.timedOut());
+        assertEquals(List.of(), verify.left(), "the agent's code got a pod after its build was revoked");
+    }
+
+    @Test
+    void noChecksPodIsMadeWhenTheTimeLimitPassedWhileTheCheckpointWasPrepared() {
+        held.seedParked(RUN);
+        VerifyWait.Bounds over = new VerifyWait.Bounds(System.nanoTime() - 1, () -> true);
+
+        VerifyRun run = flow().check(VerifyMocks.unit(VerifyMocks.spec("TEST-one")), VerifyMocks.HEAD, over);
+
+        assertTrue(run.timedOut());
+        assertEquals(Collections.singletonList(null), run.checks().stream().map(VerifyRun.Check::exitCode).toList());
+        assertEquals(List.of(), verify.left(), "a check started after the time limit");
+    }
+
     @Test
     void aVerifyNamesTheRunItChecks() {
         held.seedParked(RUN);

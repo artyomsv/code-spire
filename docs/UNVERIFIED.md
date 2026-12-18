@@ -611,7 +611,8 @@ server. Not live-proven: no ticket has reached a pull request on Kubernetes yet.
   cache) fails, and the item stops at the verify gate. The repository's internet setting for checks is not built.
 - **After a failed check only Stop works** on this arm: Retry build is refused until step 6.
 - **A pod that no node can take, an image that cannot be pulled, a refused create, a refused Secret delete, a stop, a
-  permit with a leftover**: against the mock API server only.
+  permit with a leftover, a checks pod that the cluster evicts** (its kill is reported as "could not run", never as a
+  failed check): against the mock API server only.
 - **Read before delete on a timeout** is proven on kind for the arm's own time limit. The mock API server answers a log
   for a pod that is gone, so it cannot show the order.
 - **The DNS channel.** The checks pod can ask the cluster's DNS anything. It holds source and no credential; a name

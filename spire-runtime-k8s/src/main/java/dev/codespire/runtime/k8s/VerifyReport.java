@@ -50,15 +50,14 @@ final class VerifyReport {
 
     /**
      * A check that exited 0 passed, and the next one is read. Any other check ends the walk. It keeps its own exit code
-     * unless the pod's deadline killed it: the code of a kill says nothing of the check. A check with no exit of its
-     * own is reported with none, except after a stop, which returns only what had ended.
+     * unless the pod's deadline or the cluster killed it ({@link #wasKilled}): the code of a kill says nothing of the
+     * check. A check with no exit of its own is reported with none, except after a stop, which returns only what had
+     * ended.
      *
      * @param awaited the checks pod as its wait left it; a pod that is gone ran nothing that can be read
      */
     Checks checks(VerifyWait.Awaited awaited, int count) {
         Pod pod = awaited.pod();
-        boolean atItsDeadline = pod != null && pod.getStatus() != null
-                && UnitOutcome.DEADLINE_EXCEEDED.equals(pod.getStatus().getReason());
         List<VerifyRun.Check> checks = new ArrayList<>();
         for (int index = 0; index < count; index++) {
             Optional<ContainerStatus> status = statusOf(pod, VerifyNames.check(index));
@@ -69,7 +68,7 @@ final class VerifyReport {
                 checks.add(checkOf(pod, status.orElseThrow(), 0));
                 continue;
             }
-            if (exit != null && !atItsDeadline) {
+            if (exit != null && !wasKilled(pod, exit)) {
                 checks.add(checkOf(pod, status.orElseThrow(), exit));
                 return new Checks(checks, false);
             }
@@ -81,6 +80,19 @@ final class VerifyReport {
             return new Checks(checks, awaited.end() == VerifyWait.End.TIMED_OUT);
         }
         return new Checks(checks, false);
+    }
+
+    /**
+     * Whether a non-zero exit is the end of a kill and not of the check. At the pod's own deadline every running check
+     * is killed. When the cluster took the pod away (an eviction, a drained node, a preemption) the check's code is a
+     * kill's only when it is one of a signal: a check that failed by itself before that keeps its own code.
+     */
+    static boolean wasKilled(Pod pod, int exit) {
+        if (pod.getStatus() != null && UnitOutcome.DEADLINE_EXCEEDED.equals(pod.getStatus().getReason())) {
+            return true;
+        }
+        boolean bySignal = exit == UnitOutcome.KILLED_BY_SIGKILL || exit == UnitOutcome.KILLED_BY_SIGTERM;
+        return bySignal && PodDisruption.reasonOf(pod).isPresent();
     }
 
     private VerifyRun.Check checkOf(Pod pod, ContainerStatus status, Integer exit) {
@@ -148,19 +160,23 @@ final class VerifyReport {
         }
         String head = null;
         for (String line : ContainerReport.linesOf(log.orElse(null))) {
-            if (!line.startsWith("{")) {
-                continue;
-            }
-            try {
-                JsonNode node = JSON.readTree(line);
-                if ("prepared".equals(node.path("event").asText())) {
-                    head = node.path("head").asText("");
-                }
-            } catch (IOException notJson) {
-                // A cut or foreign line is no report.
-            }
+            head = reportedHead(line).orElse(head);
         }
         return Optional.ofNullable(head).filter(sha -> sha.matches("[0-9a-f]{40}"));
+    }
+
+    /** What one line of the prepare container reports as prepared; a cut or foreign line reports nothing. */
+    private static Optional<String> reportedHead(String line) {
+        if (!line.startsWith("{")) {
+            return Optional.empty();
+        }
+        try {
+            JsonNode node = JSON.readTree(line);
+            boolean prepared = "prepared".equals(node.path("event").asText());
+            return prepared ? Optional.of(node.path("head").asText("")) : Optional.empty();
+        } catch (IOException notJson) {
+            return Optional.empty();
+        }
     }
 
     static Optional<ContainerStatus> statusOf(Pod pod, String container) {

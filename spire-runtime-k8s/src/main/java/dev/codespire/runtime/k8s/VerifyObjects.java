@@ -9,6 +9,8 @@ import io.fabric8.kubernetes.client.KubernetesClientException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 /**
  * Finds and removes what verify attempts leave in the cluster. Everything is listed by the unit's label and told apart
@@ -58,25 +60,26 @@ final class VerifyObjects {
      * @throws RuntimeCallFailedException when a delete is refused, or an object stays past {@link #REMOVE_WAIT}
      */
     void remove(String runId, String attempt) {
-        long deadline = System.nanoTime() + REMOVE_WAIT.toNanos();
         try {
-            while (true) {
-                List<HasMetadata> left = listed(runId, attempt);
-                List<HasMetadata> pods = left.stream().filter(Pod.class::isInstance).toList();
-                if (!pods.isEmpty()) {
-                    deleteEach(pods);
-                } else if (withoutPods(runId, left)) {
-                    return;
-                }
-                if (System.nanoTime() > deadline) {
-                    throw new RuntimeCallFailedException("a verify of run " + runId + " left " + names(left)
-                            + " in " + namespace + " after " + REMOVE_WAIT);
-                }
-                pause(runId);
-            }
+            until(() -> removedOnce(runId, attempt),
+                    () -> "a verify of run " + runId + " left " + names(listed(runId, attempt)));
         } catch (KubernetesClientException refused) {
             throw ApiServerFault.failed("removal of a verify of run " + runId, refused);
         }
+    }
+
+    /** One pass: the pods first, and only when none is listed the rest. @return whether nothing is left */
+    private boolean removedOnce(String runId, String attempt) {
+        List<HasMetadata> left = listed(runId, attempt);
+        List<HasMetadata> pods = left.stream().filter(Pod.class::isInstance).toList();
+        if (!pods.isEmpty()) {
+            deleteEach(pods);
+            return false;
+        }
+        // No pod is left, so nothing reads the Secret or holds a claim.
+        teardown.deleteSecret(VerifyNames.secret(runId));
+        deleteEach(left);
+        return left.isEmpty();
     }
 
     /**
@@ -88,24 +91,11 @@ final class VerifyObjects {
      */
     void removePrepare(VerifyUnit unit) {
         String runId = unit.runId();
-        String policy = VerifyNames.policyOf(unit.preparePod());
         TransientReads.within(() -> secretDeleted(runId), System.nanoTime() + DROP_SECRET.toNanos(),
                 "could not delete the prepare credential of run " + runId);
-        long deadline = System.nanoTime() + REMOVE_WAIT.toNanos();
         try {
-            while (true) {
-                List<HasMetadata> left = listed(runId, VerifyNames.attempt(unit.attemptId())).stream()
-                        .filter(object -> isNamed(object, unit.preparePod(), policy)).toList();
-                if (left.isEmpty()) {
-                    return;
-                }
-                deleteEach(left);
-                if (System.nanoTime() > deadline) {
-                    throw new RuntimeCallFailedException("the prepare pod of run " + runId + " left " + names(left)
-                            + " in " + namespace + " after " + REMOVE_WAIT);
-                }
-                pause(runId);
-            }
+            until(() -> prepareGone(unit),
+                    () -> "the prepare pod of run " + runId + " left " + names(ofPrepare(unit)));
         } catch (KubernetesClientException refused) {
             throw ApiServerFault.failed("removal of the prepare pod of run " + runId, refused);
         }
@@ -116,16 +106,34 @@ final class VerifyObjects {
         return Boolean.TRUE;
     }
 
+    private boolean prepareGone(VerifyUnit unit) {
+        List<HasMetadata> left = ofPrepare(unit);
+        deleteEach(left);
+        return left.isEmpty();
+    }
+
+    /** The prepare pod and its policy, as far as they are still listed. */
+    private List<HasMetadata> ofPrepare(VerifyUnit unit) {
+        String pod = unit.preparePod();
+        String policy = VerifyNames.policyOf(pod);
+        return listed(unit.runId(), VerifyNames.attempt(unit.attemptId())).stream()
+                .filter(object -> isNamed(object, pod, policy)).toList();
+    }
+
     private static boolean isNamed(HasMetadata object, String first, String second) {
         String name = object.getMetadata().getName();
         return name.equals(first) || name.equals(second);
     }
 
-    /** No pod is left, so nothing reads the Secret or holds a claim. @return whether nothing at all is left */
-    private boolean withoutPods(String runId, List<HasMetadata> left) {
-        teardown.deleteSecret(VerifyNames.secret(runId));
-        deleteEach(left);
-        return left.isEmpty();
+    /** Asks {@code gone} again each half second until it says yes, for at most {@link #REMOVE_WAIT}. */
+    private void until(BooleanSupplier gone, Supplier<String> whatStays) {
+        long deadline = System.nanoTime() + REMOVE_WAIT.toNanos();
+        while (!gone.getAsBoolean()) {
+            if (System.nanoTime() > deadline) {
+                throw new RuntimeCallFailedException(whatStays.get() + " in " + namespace + " after " + REMOVE_WAIT);
+            }
+            pause();
+        }
     }
 
     /** An object already being deleted is left to finish. */
@@ -150,12 +158,12 @@ final class VerifyObjects {
         return objects.stream().map(object -> object.getKind() + "/" + object.getMetadata().getName()).toList();
     }
 
-    private static void pause(String runId) {
+    private static void pause() {
         try {
             Thread.sleep(POLL);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new RuntimeCallFailedException("interrupted while removing a verify of run " + runId);
+            throw new RuntimeCallFailedException("interrupted while removing the objects of a verify");
         }
     }
 }

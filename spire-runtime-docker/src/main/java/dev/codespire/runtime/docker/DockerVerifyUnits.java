@@ -198,7 +198,7 @@ final class DockerVerifyUnits {
             }
         };
         try (ResultCallback.Adapter<Frame> stream = client.logContainerCmd(id).withStdOut(true).withStdErr(true)
-                .withTail(DockerRunRuntime.VERIFY_TAIL_LINES).exec(callback)) {
+                .withTail(CheckTail.LINES).exec(callback)) {
             stream.awaitCompletion();
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();

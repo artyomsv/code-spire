@@ -172,6 +172,30 @@ class VerifyUnitsTest {
         assertEquals(Arrays.asList(0, null), exits(run));
     }
 
+    /** An eviction, a drained node, a preemption: the check did not fail, so its kill is no verdict about the code. */
+    @Test
+    void aCheckThatTheClusterKilledHasNoExitCodeAndIsNoTimeout() {
+        CompletableFuture<VerifyRun> verifying = verify.verifying(VerifyMocks.spec("TEST-one", "TEST-two"), () -> true);
+        verify.prepares(VerifyMocks.HEAD);
+        verify.checksAre(new VerifyMocks.Phase("Failed", "Evicted"), VerifyMocks.exited(0, 0),
+                VerifyMocks.exited(1, UnitOutcome.KILLED_BY_SIGKILL));
+
+        VerifyRun run = VerifyMocks.resultOf(verifying);
+
+        assertEquals(Arrays.asList(0, null), exits(run), "an eviction was reported as a failed check");
+        assertFalse(run.timedOut());
+    }
+
+    /** The check ended by itself before the cluster took the pod: its own code is the result. */
+    @Test
+    void aCheckThatFailedByItselfKeepsItsCodeInAPodTheClusterTookAway() {
+        CompletableFuture<VerifyRun> verifying = verify.verifying(VerifyMocks.spec("TEST-one", "TEST-two"), () -> true);
+        verify.prepares(VerifyMocks.HEAD);
+        verify.checksAre(new VerifyMocks.Phase("Failed", "Evicted"), VerifyMocks.exited(0, 2), VerifyMocks.notYet(1));
+
+        assertEquals(List.of(2), exits(VerifyMocks.resultOf(verifying)));
+    }
+
     /** A build that was revoked while its checks ran: what had ended is returned, and the pod is stopped. */
     @Test
     void aStopReturnsTheChecksThatEndedAndStopsThePod() {

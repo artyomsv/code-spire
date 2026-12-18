@@ -274,7 +274,7 @@ and for `runWorker.runs.heldRetention` (7 days; `0` keeps it for ever) after a b
 ticket was closed or taken over by a person, because a taken-over item may be resumed from that work. **A build that you
 stop at a gate, or whose retry fails, keeps its claim until you close its ticket**: the run worker is not told that the
 item is over (a later step changes this). So size the quota for the builds that may
-wait or fail within that time, plus the `/fix` runs at work: the default is 12 claims and 24 GiB, and a full quota refuses
+wait or fail within that time, plus the `/fix` runs at work: the default is 13 claims and 26 GiB, and a full quota refuses
 `/fix` and new builds (`kubectl get pvc -n <run namespace> -l dev.codespire/publication-hold` lists the builds' claims).
 Use a storage class that is not tied to one node: a claim on a node's own disk is lost with the node, and the approval then
 ends with `HANDOFF_LOST`. The retention applies on Docker too (`SPIRE_RUN_HELD_RETENTION`): after the upgrade the run worker
@@ -285,8 +285,8 @@ it). That is the time from your approval's delivery to the publisher pod's push:
 clone. A delivery that stops with `publication_permit_expired` needs more; the most is 3600. A push may still land
 this long after an item was stopped.
 
-**With only a Kubernetes run worker,** a ticket gets a specification and a plan, and a first build, and all are
-paid for. The build then stops at the verify gate (`verify_could_not_run`), where Stop is the only answer that works. Use it there only to try the feature.
+**With only a Kubernetes run worker,** a ticket gets a specification, a plan, a first build and its verify, and all are
+paid for. A build that passes is pushed and gets its pull request. After a failed check Stop is the only answer that works, and a plan's later steps are refused.
 
 **With a Docker run worker beside it,** switch the Kubernetes one's build lane off:
 
@@ -319,7 +319,7 @@ What the chart renders when enabled:
   adds four small pods (0.5 CPU / 256 MiB each at their limits) at every start, and a
   seat sign-in adds one pod while it runs (requests about 300m / 640 MiB, limits 1.5 CPUs / 1 GiB). A run whose
   agent may open the web has one more pod (0.5 CPU / 256 MiB). So 3 units, the
-  self-check and a sign-in fit in 14 pods, 17 CPUs and 18 GiB of limits. Claims are counted too: 12 of them and 24 GiB
+  self-check and a sign-in fit in 14 pods, 17 CPUs and 18 GiB of limits. Claims are counted too: 13 of them and 26 GiB
   (`persistentvolumeclaims`, `requests.storage`); raise the second with `disk.size`. **Raise the quota with `reviewConcurrency`**, in a values file or with
   the dot escaped: `--set 'runWorker.runs.quota.limits\.cpu=24'`. An unescaped `--set runWorker.runs.quota.limits.cpu`
   makes a nested map, and the render fails naming the key rather than ignore it.

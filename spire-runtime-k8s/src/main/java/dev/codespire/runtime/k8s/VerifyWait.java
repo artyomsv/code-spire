@@ -59,29 +59,47 @@ final class VerifyWait {
     }
 
     Awaited await(Target target, Bounds bounds) {
-        long startBy = Math.min(bounds.deadline(),
-                System.nanoTime() + config.unitStartTimeout().plus(config.sealDeadline()).toNanos());
-        ImagePullWait images = new ImagePullWait(config.unitStartTimeout());
+        Watch watch = new Watch(target, bounds);
         while (true) {
+            Optional<Awaited> ended = watch.look();
+            if (ended.isPresent()) {
+                return ended.orElseThrow();
+            }
+            if (!pause()) {
+                return new Awaited(null, End.STOPPED, "interrupted while the pod " + target.pod() + " was at work");
+            }
+        }
+    }
+
+    /** One wait: which pod, its limits, and until when it may still be starting. */
+    private final class Watch {
+        private final Target target;
+        private final Bounds bounds;
+        private final long startBy;
+        private final ImagePullWait images = new ImagePullWait(config.unitStartTimeout());
+
+        Watch(Target target, Bounds bounds) {
+            this.target = target;
+            this.bounds = bounds;
+            this.startBy = Math.min(bounds.deadline(),
+                    System.nanoTime() + config.unitStartTimeout().plus(config.sealDeadline()).toNanos());
+        }
+
+        /** How the wait ended, or empty while the pod is still at work. */
+        Optional<Awaited> look() {
             Pod pod;
             try {
                 pod = read(target.pod(), bounds.deadline());
             } catch (RuntimeCallFailedException unreadable) {
-                return new Awaited(null, End.GONE, unreadable.getMessage());
+                return Optional.of(new Awaited(null, End.GONE, unreadable.getMessage()));
             }
             Optional<Awaited> over = over(pod, target, bounds);
-            if (over.isPresent()) {
-                return over.orElseThrow();
+            if (over.isPresent() || UnitStart.hasStarted(pod, target.firstContainer())) {
+                return over;
             }
-            if (!UnitStart.hasStarted(pod, target.firstContainer())) {
-                Optional<String> stuck = stuck(pod, images, startBy);
-                if (stuck.isPresent()) {
-                    return new Awaited(pod, End.NOT_STARTED, stuck.orElseThrow());
-                }
-            }
-            if (!pause()) {
-                return new Awaited(pod, End.STOPPED, "interrupted while the pod " + target.pod() + " was at work");
-            }
+            Optional<String> stuck = stuck(pod, images, startBy);
+            return stuck.isPresent() ? Optional.of(new Awaited(pod, End.NOT_STARTED, stuck.orElseThrow()))
+                    : Optional.empty();
         }
     }
 

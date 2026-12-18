@@ -62,19 +62,30 @@ final class VerifyUnits {
         VerifyWait.Bounds bounds = new VerifyWait.Bounds(System.nanoTime() + spec.timeout().toNanos(), mayContinue);
         refuse(spec);
         VerifyUnit unit = new VerifyUnit(spec, config, UnitAnchor.ownerOf(anchor));
+        try {
+            Prepared prepared = prepared(unit, bounds);
+            if (prepared.head() == null) {
+                return prepared.unprepared();
+            }
+            return spec.checks().isEmpty() ? checked(prepared.head(), new VerifyReport.Checks(List.of(), false))
+                    : check(unit, prepared.head(), bounds);
+        } catch (RuntimeCallFailedException failed) {
+            // The worker logs only the class of what a runtime throws. This message is the arm's own: what failed and
+            // the API server's code and reason, never an object's content.
+            LOG.warn("the verify of run {} could not run: {}", spec.runId(), failed.getMessage());
+            throw failed;
+        }
+    }
+
+    private Prepared prepared(VerifyUnit unit, VerifyWait.Bounds bounds) {
         // An attempt never runs twice, so what is found is another attempt's leftover.
-        objects.remove(spec.runId(), null);
+        objects.remove(unit.runId(), null);
         try {
             client.persistentVolumeClaims().inNamespace(config.namespace()).resource(VerifyPods.claim(unit)).create();
         } catch (KubernetesClientException notMade) {
-            throw ApiServerFault.failed("the verify disk of run " + spec.runId() + " could not be created", notMade);
+            throw ApiServerFault.failed("the verify disk of run " + unit.runId() + " could not be created", notMade);
         }
-        Prepared prepared = prepare(unit, bounds);
-        if (prepared.head() == null) {
-            return prepared.unprepared();
-        }
-        return spec.checks().isEmpty() ? checked(prepared.head(), new VerifyReport.Checks(List.of(), false))
-                : check(unit, prepared.head(), bounds);
+        return prepare(unit, bounds);
     }
 
     /** Refused before any object: found later, it would leave a claim and a credential behind. */
@@ -153,8 +164,11 @@ final class VerifyUnits {
         }
     }
 
-    /** The asked head is prepared and the prepare credential is gone: now the agent's code may run. */
-    private VerifyRun check(VerifyUnit unit, String head, VerifyWait.Bounds bounds) {
+    /**
+     * The asked head is prepared and the prepare credential is gone: now the agent's code may run, unless the build was
+     * revoked or the time limit passed while the checkpoint was prepared. No checks pod is made then.
+     */
+    VerifyRun check(VerifyUnit unit, String head, VerifyWait.Bounds bounds) {
         if (!bounds.mayContinue().getAsBoolean()) {
             return checked(head, new VerifyReport.Checks(List.of(), false));
         }
