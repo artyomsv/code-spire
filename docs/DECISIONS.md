@@ -208,8 +208,11 @@ this arm.
   `CONTINUED_BUILD`, refused here as `kubernetes_cannot_continue_a_build` until step 6.
 - **Rejected:** keeping the agent's pod alive while held (a paid pod, code and a clone token in memory for days); the gate
   beside the agent (its pod would need the forge); a hidden ref on the forge (it changes what "held" means).
-- **Not decided here:** a Stop is not released at once. The run worker gets one command for a Stop, a retired item and a
-  takeover, and a taken-over item may be resumed from this work, so all three keep it for the retention.
+- **Not decided here:** when an item is over. The run worker gets one command for a retired item, a takeover and an ended
+  pull request, and a taken-over item may be resumed from this work, so all three keep it for the retention. A Stop at a
+  gate and a failed retry send the run worker nothing (seen live, 2026-12-18): that build stays ready, and keeps its
+  claim, until the ticket is closed. The orchestrator must say that an item is over; that is step 6.
+- Live proof up to the verify gate: [the step 4 acceptance record](factory/M5-K8S-HELD-ACCEPTANCE.md).
 - Design: [the step 4 design](superpowers/specs/2026-12-18-factory-on-kubernetes-step-4-design.md).
 
 ---

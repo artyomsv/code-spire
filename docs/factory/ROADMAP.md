@@ -529,7 +529,7 @@ docs/superpowers/specs/2026-11-28-m5-kubernetes-review-runtime-design.md. Decisi
 its own design: (1) specification and plan runs, live-proven 2026-12-17 on a local kind cluster
 (M5-K8S-DRAFTS-ACCEPTANCE.md); (2) a publisher pod and a disk per run, proved
 with `/fix`: live-proven 2026-12-17 on a local kind cluster with a stand-in agent (M5-K8S-FIX-ACCEPTANCE.md; docs/superpowers/specs/2026-12-17-factory-on-kubernetes-step-2-design.md); (3) the agent's
-internet access as a setting per repository: live-proven 2026-12-17 on a local kind cluster with a stand-in agent (M5-K8S-INTERNET-ACCEPTANCE.md; docs/superpowers/specs/2026-12-17-factory-on-kubernetes-step-3-design.md); (4) held builds and publish: built 2026-12-18, a work item's first build is held on a claim and parked with no pod and no credential (docs/superpowers/specs/2026-12-18-factory-on-kubernetes-step-4-design.md); (5) verify; (6) plan steps, retry
+internet access as a setting per repository: live-proven 2026-12-17 on a local kind cluster with a stand-in agent (M5-K8S-INTERNET-ACCEPTANCE.md; docs/superpowers/specs/2026-12-17-factory-on-kubernetes-step-3-design.md); (4) held builds and publish: live-proven 2026-12-18 on a local kind cluster with a stand-in agent, up to the verify gate (M5-K8S-HELD-ACCEPTANCE.md; docs/superpowers/specs/2026-12-18-factory-on-kubernetes-step-4-design.md); step 6 must also tell the run worker when an item is over, because a build stopped at a gate keeps its claim today; (5) verify; (6) plan steps, retry
 and land fix; (7) production; (8) S3 as a second store, optional. Design of step 1, with the whole path:
 docs/superpowers/specs/2026-12-17-factory-on-kubernetes-step-1-design.md.
 

@@ -557,7 +557,9 @@ the publisher on another node.
 ## The factory on Kubernetes, step 4: held builds (ADR-052 amended 2026-12-18)
 
 **The claim.** A work item's first build runs on a Kubernetes run worker, ends at a checkpoint, is parked with no pod and no
-credential, and is pushed by a permit that any worker gets later. **Built, and proven in CI on kind (Calico and Cilium).**
+credential, and is pushed by a permit that any worker gets later. **Proven in CI on kind (Calico and Cilium), and live-proven
+2026-12-18 on a local kind cluster with a stand-in agent, up to the verify gate** (docs/factory/M5-K8S-HELD-ACCEPTANCE.md):
+build, gate, park, a worker restart, a refused retry, and a release by the sweep. No permit was given live.
 
 **What is open.**
 - **No item has reached a pull request on Kubernetes.** Verify there answers that it could not run (step 5), so a build
@@ -568,8 +570,8 @@ credential, and is pushed by a permit that any worker gets later. **Built, and p
   storage class, on the node's own disk.
 - **Each end of a publication** (never started, ended, gone with its permit, unread) and **a worker that dies while pod B
   works**: against the mock API server only.
-- **The retention sweep** has run against a test database and fakes. No deployment has run V6, and no Docker host has had
-  its old workspaces removed by it.
+- **The retention sweep** released one build live, after its end time was set back by hand. Its choice by age is proven
+  against a test database. V6 ran on a copy of the dev database; no Docker host has had its old workspaces removed by it.
 - **Two arms on one database.** A row names the arm that holds its unit. Two Docker hosts on one database, or two Kubernetes
   workers with different run namespaces, still cannot tell each other's units apart: a worker that finds no unit of its
   own arm records it as gone, and the unit is then never removed.
@@ -578,8 +580,10 @@ credential, and is pushed by a permit that any worker gets later. **Built, and p
   withdrawn after the start timeout, and the permit is tried again. Not tested.
 - **Rows from before V6** get the arm that could hold a build then, so the first sweep after an upgrade looks at every old
   finished build once, 20 each 10 minutes.
-- **A stopped build keeps its claim for the retention.** The run worker cannot tell a Stop from a takeover. With many
-  stopped builds the quota of 12 claims fills, and `/fix` is refused until the sweep runs or the quota is raised.
+- **A build whose item is stopped at a gate, or whose retry fails, keeps its claim for ever** (seen live). The
+  orchestrator tells the run worker nothing then, the row stays ready, and the retention never takes it. Closing the
+  ticket ends the build, and the retention then counts. Until step 6, twelve such builds fill the quota and `/fix` is
+  refused. The same builds kept their workspace for ever on Docker before this step.
 - **A permit's record blocks the control channel** of the worker that publishes, for up to the publish window (16 minutes
   at the defaults). A cancel for another run on that worker waits behind it.
 - **A publisher pod that never starts** is tried again at each recovery, for as long as the permit's row says publishing.
