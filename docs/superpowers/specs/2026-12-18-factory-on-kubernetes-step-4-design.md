@@ -66,30 +66,64 @@ with pod U.
 
 **The gate** is the unit's late publisher: `RunRuntime.publish` runs it for a held unit, with the command and the pod name of
 a gate. So `LatePublish` is late for a held build too on an arm with a publish window, and `HeldResults` reads the same
-lines as on Docker. `spire-publish-held` learns `--agent-ended`: it does not wait for `DONE` (an agent stopped at its wall
-clock never writes it) and refuses a handoff that is not mounted, as `spire-publish --agent-ended` does. The gate holds the
-write credential, as the Docker held publisher does; its Secret is made after pod U has ended and deleted when it ends.
+lines as on Docker. The gate holds the write credential, as the Docker held publisher does; its Secret is made after pod U
+has ended and deleted when it ends. A gate after the agent cannot stop the agent at a refused path, as Docker's does; that
+costs the agent's remaining time, nothing else.
+
+`spire-publish-held` learns `--agent-ended`. It is **not** the path of `spire-publish --agent-ended`, which pushes
+(`EndedHandoff.publish` calls `handleAll`). It keeps the mode `HELD` and its environment (`SPIRE_START_HEAD`,
+`SPIRE_EMPTY_ALLOWED`, `SPIRE_MERGED_BASE_TIP`), refuses a handoff that is not mounted, does not wait for `DONE` (an agent
+stopped at its wall clock never writes it), gates each bundle with `handle`, then `reportEmpty`, the step summary and
+`finish`, as the held loop does today. A test holds that it never prints `pushed`.
+
+**What "the gate said how it ended" means.** `LatePublish` treats a late publisher that ended without a push, a refusal, a
+failure or "nothing to publish" as unknown, and makes the run `SALVAGE_FAILED`. A gate prints a checkpoint and never those.
+So for a held wrapper a checkpoint line, or a gate failure, is the gate's answer, and `LatePublish.shaped` leaves the
+result to `HeldResults`: a gate that never started, ended with no checkpoint or lost its log is `PUBLISHER_FAILED` (a gate
+cannot have pushed), never `SALVAGE_FAILED`. `HeldObserver.mayPublish` answers false for a build that was cancelled or
+revoked, so no gate pod with the write credential is made for it.
 
 **Park** is a new step of the port, `PublicationRuntime.park(handle)`, called by the launcher after the proxies' records are
 read and where an ordinary unit would be destroyed. Docker's is empty. It fails the build if an object stays: a held unit
 with a Secret left is not "held".
 
 **Publication.** `publishHeld` gets the stored unit spec and the permit's fresh credential as parameters, so it needs nothing
-from the worker's memory. It writes `dev.codespire/publication-permit: <permitId>` on the anchor **before** it makes the pod,
+from the worker's memory: it rebuilds the unit's context from that spec and the anchor it reads (the owner's uid), and
+makes the publisher's Secret only, although the stored spec still carries the other environments. It writes `dev.codespire/publication-permit: <permitId>` on the anchor **before** it makes the pod,
 then makes the policy, the Secret and pod B. A repeated call with the same permit observes the pod that exists. `mayStart` is
 asked before the mark and again after the pod is created, as Docker asks twice; a false second answer withdraws the pod. The
 pod's whole life is bound as in step 2 (`SPIRE_RUN_K8S_PUBLISH_TIMEOUT`).
+
+`WorkRunWorker.publishClaimed` retries a publication that was not salvaged and ends one that was, so each end is mapped:
+
+| End on Kubernetes | Answer | Then |
+|---|---|---|
+| The pod was refused or never started, and its delete was accepted | not salvaged; the permit mark is cleared | the next recovery tries again |
+| The claim cannot be mounted | salvaged, with a named failure | terminal |
+| The pod ran and its log was read | salvaged, with what it printed | terminal |
+| The pod is gone and the mark is there, or its end cannot be read | salvaged, "not known whether it was pushed" | terminal, never a second pod |
+
+The permit arrives on the control channel and `publishHeld` blocks its handler. `RunAckBudget` gets a startup check that the
+control channel's record age is at least the publish window plus the start timeout and the seal deadline.
 
 ## Rules that change
 
 - **`UnitRefusals.pushes` becomes "writes to the claim"**: a pushing run or a held build. It decides the claim, no publisher
   Secret at create, no sidecar, the strict drop of the clone's Secret, the web pod's permission and the build refusal.
-- **A cancel of a held unit deletes its pods and Secrets and does not mark it.** The watchdog stops every abandoned held unit
-  at each sweep; with step 2's cancel mark the first sweep would make every parked build unpublishable. Whether a held
-  build may publish is the database's answer (`mayStart`: the claim, the cancel, the revocation), never the mark.
+- **`publishHeld` never reads the cancel mark.** The watchdog stops every abandoned held unit at each sweep, and step 2's
+  cancel marks the anchor; a publication that read the mark would find every parked build cancelled. Whether a held build
+  may publish is the database's answer (`mayStart`: the claim, the cancel, the revocation). The mark stays, because it is
+  what stops a create in progress and the gate. A cancel also deletes the gate pod and its Secret.
+- **The watchdog leaves a publication alone.** It skips a held unit whose anchor carries a permit and whose pod B is within
+  its time, as it skips a `/fix` publisher today. Else a worker that died during a publication could have its pod B, and
+  the log that says whether it pushed, deleted by the next sweep before recovery reads it.
+- **A failed `createHeld`** removes everything, the anchor and the claim too: nothing was built. Only the public `destroy`
+  refuses a held unit.
 - **`destroy` refuses a held unit**, as on Docker; only `destroyHeld` with the right binding removes it.
-- **`cancelDiscoveredUnits`** (`RunControlListener`) cancels a unit that is not held on every arm. Its condition today
-  relies on Kubernetes not being a `PublicationRuntime`, and would stop cancelling reviews and `/fix` during their create.
+- **`cancelDiscoveredUnits`** (`RunControlListener`) today cancels a discovered unit when the arm is not a
+  `PublicationRuntime`, or the unit is held. Kubernetes becomes one, and would stop cancelling reviews and `/fix` during their
+  create. The rule becomes the arm's own answer, `RunRuntime.cancelsWhileCreating(handle)`: Kubernetes says yes for every
+  unit, Docker for a held one, as now.
 - **A build that starts from another run** gets its own `LaneWork` value, refused by this arm in `WorkRunWorker.refusal`
   before the lease, in place of a refusal at create.
 - `AbandonedPublisher` reads pod B only. The gate has another name, so it is never taken for a publication.
@@ -99,15 +133,26 @@ pod's whole life is bound as in step 2 (`SPIRE_RUN_K8S_PUBLISH_TIMEOUT`).
 A held build that was stopped, failed, was superseded or was abandoned by a dead worker keeps its work today, for ever. On
 Kubernetes each one holds a claim against a quota.
 
-- A new column `runworker.work_run.released_at`. Every release sets it.
-- `WorkRunWorker.recover` releases a `finished` row with no `released_at` whose last change is older than
-  `spire.run.held-retention` (`SPIRE_RUN_HELD_RETENTION`, default `7d`; `0` keeps for ever), with `destroyHeld`.
-- A build that is `ready` and waits for a person is never touched: only a row that has its final result.
+- Two new columns on `runworker.work_run`: `released_at`, and `start_from_run_id` in plain text (the execution is
+  encrypted), written at the claim.
+- A sweep of its own, every 10 minutes, at most 20 rows a turn, releases a row that is `finished`, not `release_pending`,
+  has no `released_at`, was last changed more than `spire.run.held-retention` ago (`SPIRE_RUN_HELD_RETENTION`, default `7d`;
+  `0` keeps for ever), and that no `building` row starts from. Nothing writes `updated_at` on a finished row, so it is the
+  time the build ended.
+- **`released_at` is set only after `destroyHeld` ran on a unit this worker found.** A worker that cannot see the unit (the
+  other arm's, another host's) skips the row and marks nothing. `releaseRetired` gets the same rule; today it marks a unit
+  it never saw.
+- A build that is `ready` and waits for a person, a later step or a retry is never touched: it has no final result.
+- **A stopped item is released at once**, not after the retention: a Stop or a revoke that leaves `finished` and
+  `CANCELLED` sets `release_pending`, because a revoked binding can never publish. An item taken over by a person keeps its
+  work for the retention; resumed later than that, a retry is refused `step_checkpoint_lost`, which the item page explains.
 - It applies to Docker too. An upgrade deletes the kept workspaces of builds that ended more than the retention ago.
 
 ## Quota and storage
 
-- The default quota becomes 12 claims and 24 GiB (`runWorker.runs.quota`). A build waiting at a gate holds one claim.
+- The default quota becomes 12 claims and 24 GiB (`runWorker.runs.quota`). A build waiting at a gate holds one claim, and a
+  failed build holds one for the retention. `deploy/README.md` gives the rule: claims at least the builds that may wait or
+  fail within the retention, plus the `/fix` runs at work. A full quota refuses `/fix` too.
 - A claim on a node-local class is lost with its node, and holds last days. `deploy/README.md` says that builds want a
   network class. A permit for a claim that cannot be mounted ends with a named cause, not a retry loop.
 
@@ -133,6 +178,9 @@ Kubernetes each one holds a claim against a quota.
 - Run worker, with fakes: a held build on a late arm (gate lines become `RunWorkReady`); park is called after the records are
   read; watchdog sweeps over a parked unit leave it publishable; a cancel during a review's create on a `PublicationRuntime`
   arm; `recover` in each state; the retention sweep (older, younger, `ready`, `0`).
+- The stored unit spec round trip with `web`, `fetchHosts` and `inputs`; the control channel's startup check; a watchdog
+  sweep while pod B works; each publication end of the table; a sweep by a worker that cannot see the unit marks nothing; a
+  row a `building` row starts from is kept.
 - kind, Calico and Cilium, with the chart's Role: a held unit reaches its checkpoint; while parked the namespace holds no pod,
   Secret or unit policy; **a second runtime instance** publishes it with a permit; a repeated permit makes no second pod; a
   revoke; `destroyHeld` removes the claim.
@@ -141,7 +189,8 @@ Kubernetes each one holds a claim against a quota.
 ## Live proof
 
 On the local kind cluster, with the stand-in agent: a work item's build reaches ready; the namespace is empty but for the
-anchor and the claim; the worker is restarted; the item stands at the verify gate `verify_could_not_run`; Stop releases it. The
+anchor and the claim; the worker is restarted; the item stands at the verify gate `verify_could_not_run`; Stop is the only
+answer there (Retry build starts from this run and is refused until step 6), and it deletes the anchor and the claim. The
 push of a permitted publisher is proven by the kind test, and by a ticket-to-pull-request run in step 5.
 
 ## Upgrade
@@ -156,4 +205,5 @@ push of a permitted publisher is proven by the kind test, and by a ticket-to-pul
 
 The mark on the anchor; the handoff alone is kept; the gate's own pod name; the permit mark before the pod; a worker lost
 while building abandons the run, as Docker does, although the stored spec would let the next worker run the gate; the
-retention of 7 days as a setting; 12 claims.
+retention of 7 days as a setting; 12 claims; a stopped item is released at once; an item resumed after the retention has
+lost its checkpoints.
