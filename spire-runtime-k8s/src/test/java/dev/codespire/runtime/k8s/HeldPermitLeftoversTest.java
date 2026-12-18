@@ -121,8 +121,11 @@ class HeldPermitLeftoversTest {
         client.pods().inNamespace(NAMESPACE)
                 .resource(PublisherPod.of(held.unit(RUN), held.disk(), LatePublisher.GATE)).create();
 
-        assertFalse(publish().salvaged(), "not final: the permit is tried again once the build's pods are gone");
+        Finalization end = publish();
 
+        assertFalse(end.salvaged(), "not final: the permit is tried again once the build's pods are gone");
+        // The reason tells this refusal from a publisher that was made and then never started.
+        assertEquals(HeldPublication.BUILD_NOT_ENDED, end.detail());
         assertNull(pod(UnitNames.publisherPod(RUN)));
         assertNull(secret());
         assertNull(permitOnTheAnchor());

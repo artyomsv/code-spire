@@ -90,7 +90,7 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
     /** A first build is held here. One that continues another run needs what that run kept, which comes with step 6. */
     @Override
     public Optional<String> refusalOf(LaneWork work) {
-        return work == null ? Optional.of(UnitRefusals.CANNOT_CONTINUE) : Optional.empty();
+        return work == LaneWork.CONTINUED_BUILD ? Optional.of(UnitRefusals.CANNOT_CONTINUE) : Optional.empty();
     }
 
     /** Refuses before any object exists; then {@link UnitCreate}. Returns once the agent runs. */
@@ -189,7 +189,7 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
     /** A held unit is refused: only {@link #destroyHeld} with its binding removes the work it keeps. */
     @Override
     public void destroy(RunHandle handle) {
-        if (false && held.isHeld(handle.runId())) {
+        if (held.isHeld(handle.runId())) {
             throw new IllegalStateException(HELD + handle.runId());
         }
         attachments.closeAll(handle.runId());
