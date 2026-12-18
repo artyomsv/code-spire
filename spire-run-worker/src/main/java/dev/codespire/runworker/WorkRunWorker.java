@@ -261,8 +261,9 @@ public class WorkRunWorker {
      */
     private void releaseRetired(String id,String publicationKey,PublicationRuntime publication) {
         RunHandle handle=localUnit(id).orElse(new RunHandle(id,id));
-        if(publication.publicationHeld(handle))publication.destroyHeld(handle,new PublicationKey(publicationKey));
-        store.released(id);
+        if(publication.publicationHeld(handle)){publication.destroyHeld(handle,new PublicationKey(publicationKey));store.released(id);}
+        // No unit here: gone when this worker's arm held it. Another arm's worker cannot see it, and records nothing.
+        else if(!store.releasedWhenGone(id))return;
         leases.release(id);
         LiveSecrets.forget(id);
     }

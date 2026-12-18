@@ -194,6 +194,12 @@ spire:
     # container listings; sweeping slower extends how long a preserved sandbox keeps its
     # credentials, because a preserved unit is reclaimed on the next tick with no staleness wait.
     orphan-sweep: ${SPIRE_RUN_ORPHAN_SWEEP:5m}
+    # How long the kept work of a held build stays once it can no longer be published: a build that was stopped,
+    # failed, was superseded, or whose worker died. An item taken over by a person may be resumed, and its retry
+    # starts from this work, so it is kept for a while and not removed at once. 0 keeps it for ever, as before. A
+    # build that is ready and waits for a decision is never removed.
+    held-retention: ${SPIRE_RUN_HELD_RETENTION:7d}
+    held-retention-sweep: ${SPIRE_RUN_HELD_RETENTION_SWEEP:10m}
     # The switch. It destroys containers on a timer, so an operator who sees it misbehave needs a
     # control rather than a workaround; disabling it is logged at startup so it cannot be off by
     # accident and forgotten.

@@ -1,0 +1,83 @@
+package dev.codespire.runworker;
+
+import dev.codespire.runtime.PublicationKey;
+import dev.codespire.runtime.PublicationRuntime;
+import dev.codespire.runtime.RunHandle;
+import dev.codespire.runtime.RunRuntime;
+import io.quarkus.scheduler.Scheduled;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+import java.time.Duration;
+import java.util.List;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
+import org.jboss.logging.Logger;
+
+/**
+ * Releases the kept work of held builds that can no longer be published: stopped, failed, superseded, or abandoned by a
+ * worker that died. Each such build kept its work for ever, and on an arm with a quota each one holds a claim against it.
+ *
+ * <p>A build that is ready and waits for a person, a later step or a retry is never touched: it has no final result. A
+ * finished build keeps its work for {@code spire.run.held-retention}, because an item taken over by a person may be
+ * resumed, and its retry starts from this work.
+ */
+@ApplicationScoped
+public class HeldRetention {
+    private static final Logger LOG = Logger.getLogger(HeldRetention.class);
+
+    @Inject
+    WorkRunStore store;
+
+    @Inject
+    RunRuntime runtime;
+
+    @Inject
+    WorkspaceLeases leases;
+
+    /** Zero keeps everything for ever. */
+    @ConfigProperty(name = "spire.run.held-retention")
+    Duration retention;
+
+    @Scheduled(every = "${spire.run.held-retention-sweep}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
+            skipExecutionIf = Scheduled.ApplicationNotRunning.class)
+    public void sweep() {
+        if (retention.isZero() || retention.isNegative() || !(runtime instanceof PublicationRuntime publication)) {
+            return;
+        }
+        List<WorkRunStore.Held> due;
+        try {
+            due = store.releasable(retention);
+        } catch (RuntimeException unreadable) {
+            LOG.warnf("the builds whose kept work is due for release could not be read (%s); the next sweep tries again",
+                    unreadable.getClass().getSimpleName());
+            return;
+        }
+        for (WorkRunStore.Held held : due) {
+            release(held, publication);
+        }
+    }
+
+    /**
+     * Marked released only after the removal returned, or when this worker's arm held the unit and it is gone. A
+     * removal that fails marks nothing, and the row comes back in a later sweep.
+     */
+    private void release(WorkRunStore.Held held, PublicationRuntime publication) {
+        String id = held.execution().runId();
+        try {
+            RunHandle handle = new RunHandle(id, id);
+            if (publication.publicationHeld(handle)) {
+                publication.destroyHeld(handle, new PublicationKey(held.execution().work().publicationKey()));
+                store.released(id);
+                LOG.infof("run %s: its kept work was released, %s after it could no longer be published", id, retention);
+            } else if (!store.releasedWhenGone(id)) {
+                return;
+            }
+            leases.release(id);
+            LiveSecrets.forget(id);
+            LiveSecrets.forget(id + WorkRunWorker.PUBLICATION_SECRETS);
+        } catch (RuntimeException failure) {
+            // Class only: a message can quote the unit's decrypted environment.
+            LOG.warnf("run %s: its kept work was not released (%s); a later sweep tries again", id,
+                    failure.getClass().getSimpleName());
+        }
+    }
+}
