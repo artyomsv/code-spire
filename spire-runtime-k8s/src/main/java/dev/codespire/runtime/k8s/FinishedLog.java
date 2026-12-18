@@ -47,6 +47,11 @@ final class FinishedLog {
         return read(target.podName(), PublisherPod.PUBLISHER, target.runId());
     }
 
+    /** The log of one container of any pod of the run; empty when that pod is gone. */
+    Optional<String> readContainer(ContainerReport.PodContainer container, String runId) {
+        return read(container.pod(), container.container(), runId);
+    }
+
     private Optional<String> read(String pod, String container, String runId) {
         String what = "could not read the " + container + " log of run " + runId + " again";
         try (InputStream log = client.pods().inNamespace(namespace).withName(pod)
