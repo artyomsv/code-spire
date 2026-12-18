@@ -139,7 +139,9 @@ final class RunOutcomes {
      * refused a host, that is the likely reason and the cause says so ({@link ModelProxyResults}). Only here: a
      * publisher failure, a gate refusal or a push keeps its own outcome, with the refused hosts beside it on the result.
      */
-    private RunResult.RunFailed agentFailure(RunLauncher.Launch launch, Blame blame, Observed observed) {
+    private RunResult.RunFailed agentFailure(RunLauncher.Launch launch, Blame agents, Observed observed) {
+        Blame blame = new Blame(agents.cause(), agents.detail()
+                + ModelProxyResults.lastRequest(observed.modelProxy(), launch.modelCallPaths()));
         // The model proxy first: a refused credential or an undeclared model path explains the failure more exactly
         // than a refused host, and a refused credential is what marks the pool member (harness reviews step 3).
         Optional<ModelProxyResults.Explained> explained = ModelProxyResults.explain(observed.modelProxy(),

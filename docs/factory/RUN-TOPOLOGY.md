@@ -493,6 +493,9 @@ model network (internal):            model proxy ── egress proxy ("spire-egr
 
 Since PR #485 (2026-12-02) it also writes `spire-limit <route> <status> at=<epochSeconds> [<name>=<number> ...]` for every 429 and for a changed set of `x-codex-*` numbers: plain numbers only, at most 16 pairs, never a token, an account id or a body (docs/CONTRACT.md). An old run worker ignores the line.
 
+It also writes `spire-request <route> <status> id=<id>`, the vendor's id for an answer, which a failed run names for the
+vendor's support (docs/CONTRACT.md).
+
 The model proxy writes one line per request, `spire-model <METHOD> <route> -> <status|refused|aborted>`, and nothing
 else about it. The route is never the agent's target (review of PR #394, security/M-2): it is the exact path the
 route declares, a declared prefix and `*` (`/backend-api/codex/*`), or `<refused>` for every refused request; the
