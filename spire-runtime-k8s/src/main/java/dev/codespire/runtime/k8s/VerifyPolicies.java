@@ -36,7 +36,7 @@ final class VerifyPolicies {
      */
     static NetworkPolicy checks(VerifyUnit unit) {
         List<NetworkPolicyEgressRule> egress = new ArrayList<>(List.of(UnitPolicies.toDns(unit.config())));
-        if (unit.spec().internet().throughAProxy() && unit.runId().isEmpty()) {
+        if (unit.spec().internet().throughAProxy()) {
             // Beside DNS, the one port of this attempt's web proxy: what leaves from there is that pod's policy.
             egress.add(new NetworkPolicyEgressRuleBuilder().withTo(peer(unit, VerifyNames.WEB_ROLE))
                     .withPorts(WEB_PORT).build());
@@ -54,9 +54,7 @@ final class VerifyPolicies {
                 .withNewSpec()
                 .withPodSelector(selector(unit, VerifyNames.WEB_ROLE))
                 .withPolicyTypes("Ingress", "Egress")
-                .addNewIngress().withFrom(new NetworkPolicyPeerBuilder().withPodSelector(new LabelSelectorBuilder()
-                        .withMatchLabels(UnitNames.labels(unit.runId(), VerifyNames.CHECKS_ROLE)).build()).build())
-                .withPorts(WEB_PORT).endIngress()
+                .addNewIngress().withFrom(peer(unit, VerifyNames.CHECKS_ROLE)).withPorts(WEB_PORT).endIngress()
                 .withEgress(UnitPolicies.openedWeb(unit.config(), unit.spec().internet().proxy()))
                 .endSpec()
                 .build();

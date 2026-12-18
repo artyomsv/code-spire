@@ -150,7 +150,7 @@ final class UnitPolicies {
      * opened for agents. The forge's private blocks are never open to it.
      */
     static List<NetworkPolicyEgressRule> openedWeb(KubernetesRuntimeConfig config, EgressPolicy web) {
-        boolean listed = web.mode() != EgressPolicy.Mode.OFF;
+        boolean listed = web.mode() == EgressPolicy.Mode.ENFORCE;
         List<NetworkPolicyEgressRule> out = new ArrayList<>(List.of(toDns(config), toPublicAddresses(config)));
         out.addAll(toBlocks(listed ? config.agentAllowedCidrs() : List.of()));
         return out;

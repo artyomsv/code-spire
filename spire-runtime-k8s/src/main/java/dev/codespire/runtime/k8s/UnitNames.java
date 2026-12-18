@@ -36,7 +36,6 @@ final class UnitNames {
     /** The configuration of a verify's web proxy: which hosts its checks may open. It holds no credential. */
     static final String VERIFY_WEB_SECRET = "verify-web";
     private static final List<String> LATER_ROLES = List.of(WEB_SECRET, VERIFY_SECRET, VERIFY_WEB_SECRET);
-    private static final List<String> KNOWN_TO_TEARDOWN = List.of(WEB_SECRET, VERIFY_SECRET);
 
     private UnitNames() {
     }
@@ -127,7 +126,7 @@ final class UnitNames {
     /** Every Secret a unit may have, the web proxy's and a verify's included: what a teardown deletes by name. */
     static List<String> everySecretName(String runId) {
         List<String> names = new ArrayList<>(secretNames(runId));
-        for (String role : KNOWN_TO_TEARDOWN) {
+        for (String role : LATER_ROLES) {
             names.add(environmentSecret(runId, role));
         }
         return List.copyOf(names);

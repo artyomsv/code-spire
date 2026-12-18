@@ -66,11 +66,12 @@ final class DockerVerifyUnits {
      */
     private record Reach(String networkMode, Function<EnterpriseEnvironment, Map<String, String>> deployment) {
         static final Reach AS_INSTALLED = new Reach(null, EnterpriseEnvironment::environment);
-        static final Reach CLOSED = new Reach(null, EnterpriseEnvironment::environment);
+        static final Reach CLOSED = new Reach("none", EnterpriseEnvironment::trustEnvironment);
 
         static Reach through(String network) {
             return new Reach(network, enterprise -> {
                 Map<String, String> applied = new LinkedHashMap<>(enterprise.trustEnvironment());
+                applied.putAll(CheckProxyEnvironment.of(EgressPolicy.PROXY_ALIAS, EgressPolicy.PROXY_PORT));
                 return applied;
             });
         }
@@ -146,7 +147,7 @@ final class DockerVerifyUnits {
         try { client.removeVolumeCmd(attemptName(handle.runId(), attemptId)).exec(); }
         catch (NotFoundException gone) { /* idempotent removal */ }
         // The attempt's own network, when its checks had a proxy: free once the containers above are gone.
-        try { if (attemptId == null) client.removeNetworkCmd(attemptName(handle.runId(), attemptId) + "-net").exec(); }
+        try { client.removeNetworkCmd(attemptName(handle.runId(), attemptId) + "-net").exec(); }
         catch (NotFoundException gone) { /* no network, or already removed */ }
     }
 

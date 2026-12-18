@@ -29,7 +29,7 @@ public final class CheckProxyEnvironment {
         }
         environment.put("NO_PROXY", DIRECT);
         environment.put("no_proxy", DIRECT);
-        environment.put("TEST_MUTATION", "-Dhttp.proxyHost=" + host + " -Dhttp.proxyPort=" + port
+        environment.put(JAVA_TOOL_OPTIONS, "-Dhttp.proxyHost=" + host + " -Dhttp.proxyPort=" + port
                 + " -Dhttps.proxyHost=" + host + " -Dhttps.proxyPort=" + port
                 + " -Dhttp.nonProxyHosts=localhost|127.0.0.1");
         return environment;

@@ -36,7 +36,7 @@ import java.util.Map;
  */
 final class VerifyPods {
     private static final String ONE_NODE_AT_A_TIME = "ReadWriteOnce";
-    private static final long WEB_MARGIN_SECONDS = 0;
+    private static final long WEB_MARGIN_SECONDS = 60;
     private final HandoffStore handoff;
 
     VerifyPods(HandoffStore handoff) {
@@ -176,7 +176,7 @@ final class VerifyPods {
 
     /** What sends a check's downloads through the attempt's web proxy; nothing for checks that have none. */
     static Map<String, String> proxyVariables(VerifyUnit unit) {
-        return unit.runId().isEmpty()
+        return unit.spec().internet().throughAProxy()
                 ? CheckProxyEnvironment.of(RunUnitSpec.WEB_PROXY_ALIAS, RunUnitSpec.WEB_PROXY_PORT) : Map.of();
     }
 
