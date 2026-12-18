@@ -1,6 +1,7 @@
 # The factory on Kubernetes, step 6: a build that continues, and an item that is over
 
-**Status:** draft, 2026-12-19; waits for the operator's decision 1 and for approval. Follows
+**Status:** checked against the code on 2026-12-19 (2 critical and 6 important corrections, all applied below); waits
+for the operator's decision 1 and for approval. Follows
 [step 4](2026-12-18-factory-on-kubernetes-step-4-design.md) and [step 5](2026-12-18-factory-on-kubernetes-step-5-design.md).
 Two pull requests into `feat/factory-on-k8s`: A, `feat/item-over-hold`; B, `feat/k8s-continued-builds`.
 
@@ -40,21 +41,40 @@ is by status and not by milestone, because one milestone can leave the item able
   whose builds have new run ids and never start from an older generation's run.
 - Not sent for `waiting_approval` (a failed later step or a lost checkpoint opens the verify gate, and Retry build starts
   from the held run), `awaiting_input` and `capability_unavailable` (a recheck continues the same generation).
-- A stop inside a land fix writes it too: the fix's unpushed build is dropped, and Retry land uses the pushed head.
+- A stop inside a land fix writes it too: the stop event comes first, the fix's unpushed build is dropped, and Retry
+  land uses the pushed head.
+- One more case, by milestone: `LAND_HANDED` with the reason `land_fix_stopped`. A fix also stops on
+  `capability_unavailable` and on `awaiting_input/run_usage_unknown`, which the status rule does not see, and its
+  unpushed build is dropped there too.
+- The rule fires on every event that leaves the item in such a status. The row is written once for each run
+  (`ON CONFLICT DO NOTHING`), and a hold for a finished run changes nothing.
+- The rule and its INSERT live in a small class of their own, apart from the block for a takeover, a merge and a
+  close: that block also refuses delivery and land rows, which a stop must not do twice, and
+  `WorkItemStore.projectExecution` is far over the method limit already.
 
-**A row that is never done.** A run that the worker retired by itself (superseded by a retry, or an empty step) keeps
-`factory_run.ended_at` null, so a hold for it would be sent every 5 seconds for ever. This is so today after a takeover
-of a stepped item, and this change would make it common. The drain stops sending a hold that the run worker has
-answered: `work_run_hold_outbox` gets `acknowledged_at` (a migration), set when the run's result arrives or when the
-hold has been sent for longer than a bound with no run left to end; the builder picks the smallest mechanism that the
-run worker's existing answers allow, and says which in the pull request.
+**A row that is never done.** A run that the worker retired by itself (superseded by a retry or a later step, or an
+empty step) sends nothing, so its `factory_run` row stays `awaiting_delivery` with no end time, and a hold for it is
+sent every 5 seconds for ever. This is so today for every merged or closed item that had a retry or a step, and this
+change would make it more common. No signal exists for such a run, so the drain stops by time:
+`WorkRunHolds` sends a hold while the run has not ended and (its status is not `awaiting_delivery`, or the row is
+younger than `spire.work-hold-resend-window`, default 1 hour). A build that still runs keeps the endless resend. A
+run at `awaiting_delivery` has no compute, and it cannot be published: a publication needs a permit, and the item's
+delivery row is refused. Limit: if no run worker is up for the whole window, that build stays ready until the
+retention of its ticket's close, as today. No migration.
 
-**What does not change.** The command, the wire, the run worker. Only the orchestrator, one migration and tests.
+**What an operator sees change** (Docker too): the build of a stopped item shows Cancelled and no longer "awaiting
+delivery", and its workspace goes after the retention. An item stopped before the upgrade gets no hold.
+
+**What does not change.** The command, the wire, the run worker, the database. Only the orchestrator and its tests.
+The run worker's `HeldRetention` says that a resumed item's retry starts from the old work, and so does the step 4
+design; that is false in code (a resume is a readmit, and a new generation reads no older run), and both texts are
+corrected.
 
 **Tests** (orchestrator, beside `WorkDeliveryIT.takeoverCancelsPendingDeliveryAndDurablyRequestsTheExactRunHold`): a
 Stop at the verify gate writes the hold for the held run; a build that fails for good writes it; a gate that expires
 writes it; a failed later step writes none; `awaiting_input` writes none; a readmitted item's new build is not held by
-the old row; the drain stops for a run with no result to come.
+the old row; a land fix that stops on `capability_unavailable` writes it; the drain stops for an `awaiting_delivery`
+run after the window and never for a run that builds.
 
 ## Pull request B: a build that starts from a checkpoint, on Kubernetes
 
@@ -70,26 +90,43 @@ bundles. One handoff holds the whole chain, because every bundle is `base..head`
   names volumes by the mount's volume alone, so the foreign mount would become this unit's own new claim.
 - `UnitRefusals`: a foreign mount is allowed only in init, only read-only, only of the volume `handoff`, and only one.
   Any other is refused as today. The agent, the publisher and the gate never mount it.
-- **Before any object** (`createHeld`): the previous run's anchor exists and is held, its claim exists and is not being
-  deleted, and the leftovers of its verify attempts are removed (a verify pod left on the claim would keep the new pod
-  Pending). If one fails, the run fails `CHECKPOINT_MISSING`-shaped, as on Docker when the volume is gone, with no
-  object made.
+- **Is the checkpoint there?** Today the run worker asks only whether the previous unit is discovered, and on this arm
+  an anchor with no claim, or with a claim that is being deleted, is discovered. `PublicationRuntime` gets one method,
+  `checkpointReadable(RunHandle)`: by default the unit is discovered; on this arm the anchor is held and the claim is
+  listed (the Role has `list`, not `get`) with no deletion time. The run worker's two existing decisions use it, so the
+  arms behave alike: a plan step whose checkpoint is gone fails `CHECKPOINT_MISSING` and the orchestrator opens the
+  verify gate; a retry whose checkpoint is gone starts from the base. The runtime never fails a retry for it.
+- **A backstop before any object** (a class of its own, called by `createHeld`): the same check once more, and a refusal
+  that makes no object if it fails, since the claim can go between the two.
 - **Placement.** The claim is read by pod U, and pod U must be on pod P's node. So pod P also mounts the previous claim,
-  read-only, in its seal container, and the scheduler puts P where that claim can be mounted. With a storage class that
-  is not tied to a node nothing changes. No annotation is read and the Role does not grow.
+  read-only, in its seal container and in no other (never the model proxy, the egress proxy or the fetch proxy), and
+  the scheduler puts P where that claim can be mounted. P has no `fsGroup`, so nothing on the old disk changes. The
+  claim is `ReadWriteOnce`, which allows two pods on one node. The previous run is read from the unit's init mounts,
+  with no new parameter. P now waits for a volume, so a start failure names the claim. With a storage class that is not
+  tied to a node nothing changes. No annotation is read and the Role does not grow. docs/SECURITY.md says that a proxy
+  pod may mount a checkpoint that none of its proxies can read.
 - `RunRuntime.refusalOf(LaneWork.CONTINUED_BUILD)` is empty on this arm, and `kubernetes_cannot_continue_a_build` goes.
 - **A land fix** mounts nothing foreign: it clones the delivered branch. It needed only the refusal lifted.
 - **Nothing else is keyed on a first build:** park, verify, the permit and the release work on the run id and its
   binding. The run worker already retires the previous run when the new one is ready (`retireSuperseded`), so an item
   holds at most two handoff claims and one verify claim. The quota stays.
 
-**Tests.** Mock: the pod's volumes and mounts for a continued build; no foreign mount outside init; the refusals; the
-three checks before any object. kind (Calico and Cilium): a second build starts from a parked one, sees its commit, is
-parked, verified and published; a start whose previous claim is gone fails with no object; a land-fix-shaped unit runs.
-Each guard is broken once before the last review.
+- **Also changed:** `UnitRefusals.buildRefusal` and `mountsAnotherRunsVolume`, `ArmBoundaryTest`, and the texts that
+  name the refusal (docs/SECURITY.md, RUN-TOPOLOGY.md, DECISIONS.md, deploy/README.md). `WorkRunWorker`, `WorkRunStore`
+  and `RunUnitBuilder` are at their size limit, so new code goes to new classes.
+
+**Tests.** Mock: the pod's volumes and mounts for a continued build; the foreign mount in `fetch` and in P's seal only;
+the refusals; `checkpointReadable` for a held anchor, a missing claim and a claim in deletion; the backstop makes no
+object. Run worker: a step with an unreadable checkpoint is `CHECKPOINT_MISSING`, a retry starts from the base. kind
+(Calico and Cilium; the cluster tests have no git origin, so they show the mount and not the import): a second unit's
+fetch reads at `/checkpoint` the file that the first unit's agent left and cannot write there, then is parked,
+verified and published; a start whose previous claim is gone makes no object; a land-fix-shaped unit runs. Each guard
+is broken once before the last review.
 
 **Live proof.** On the local kind cluster with the stand-in agent: a check that fails, then Retry build, then a pull
-request; a plan of two steps to one pull request. One node, so the placement is not proven there.
+request; a plan of two steps to one pull request (the real import of a checkpoint is proven here and nowhere else);
+a Stop at the verify gate ends the build. One node, so the placement is not proven there. A land fix and its verify
+are tried live if a refused merge can be made on `spire-test`; if not, they stay in docs/UNVERIFIED.md.
 
 ## Not in this change
 
