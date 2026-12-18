@@ -1024,6 +1024,15 @@ self_test() {
     refuses "a repeated chart-owned name on the orchestrator" \
         'orchestrator.extraEnv[0] sets SPIRE_OIDC_CLIENT_ID, which this container already has' \
         --set orchestrator.extraEnv[0].name=SPIRE_OIDC_CLIENT_ID --set orchestrator.extraEnv[0].value=TEST || broken=1
+    refuses "a publication permit lifetime that is not a number of seconds" \
+        'factory.publicationPermitSeconds is "5m"; give whole seconds from 30 to 3600' \
+        --set factory.publicationPermitSeconds=5m || broken=1
+    refuses "a publication permit lifetime under 30 seconds" \
+        'factory.publicationPermitSeconds is "10"; give whole seconds from 30 to 3600' \
+        --set factory.publicationPermitSeconds=10 || broken=1
+    refuses "a publication permit lifetime over an hour" \
+        'factory.publicationPermitSeconds is "7200"; give whole seconds from 30 to 3600' \
+        --set factory.publicationPermitSeconds=7200 || broken=1
     refuses "a repeated chart-owned name on the gateway (its database user)" \
         'gateway.extraEnv[0] sets QUARKUS_DATASOURCE_USERNAME, which this container already has' \
         --set gateway.extraEnv[0].name=QUARKUS_DATASOURCE_USERNAME --set gateway.extraEnv[0].value=spire || broken=1

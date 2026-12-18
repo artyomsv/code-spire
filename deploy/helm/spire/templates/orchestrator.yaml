@@ -34,7 +34,7 @@ which decrypts event payloads and provider credentials.
 {{- $permit := .Values.factory.publicationPermitSeconds | toString }}
 {{- if and (eq $permit "") .Values.runWorker.enabled }}{{- $permit = "300" }}{{- end }}
 {{- if ne $permit "" }}
-{{- if not (regexMatch "^[0-9]+$" $permit) }}
+{{- if or (not (regexMatch "^[0-9]{1,4}$" $permit)) (lt (atoi $permit) 30) (gt (atoi $permit) 3600) }}
 {{- fail (printf "factory.publicationPermitSeconds is %q; give whole seconds from 30 to 3600, or leave it empty." $permit) }}
 {{- end }}
 - name: SPIRE_WORK_PUBLICATION_PERMIT_SECONDS

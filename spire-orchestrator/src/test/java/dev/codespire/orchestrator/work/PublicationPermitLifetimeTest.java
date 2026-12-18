@@ -39,6 +39,18 @@ class PublicationPermitLifetimeTest {
         }
     }
 
+    /** The check above does nothing for a deployment until startup calls it with the configured value. */
+    @Test
+    void startupChecksTheConfiguredLifetime() {
+        PublicationPermitLifetime configured = new PublicationPermitLifetime();
+        configured.seconds = 3601;
+
+        assertThrows(IllegalStateException.class, () -> configured.check(null));
+
+        configured.seconds = 300;
+        assertDoesNotThrow(() -> configured.check(null));
+    }
+
     @Test
     void aTestCannotSetALifetimeThatStartupWouldRefuse() {
         assertThrows(IllegalStateException.class, () -> new PublicationPermitLifetime().use(5));
