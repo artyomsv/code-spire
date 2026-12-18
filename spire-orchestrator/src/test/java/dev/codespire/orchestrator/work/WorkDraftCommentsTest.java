@@ -107,6 +107,10 @@ class WorkDraftCommentsTest {
         assertEquals("", WorkDraftComments.internet(null));
         assertTrue(WorkDraftComments.internet(hosts).contains("the hosts listed for this repository (1)"));
         assertFalse(WorkDraftComments.internet(hosts).contains("registry"));
+        assertTrue(WorkDraftComments.internet(hosts).endsWith("The check commands of the build may open the listed hosts."));
+        assertTrue(WorkDraftComments.internet(new dev.codespire.contract.work.AgentInternet(
+                dev.codespire.contract.work.AgentInternet.Mode.OFF, java.util.List.of()))
+                .endsWith("The check commands of the build have no network."), "a check never reaches the model");
         assertTrue(WorkDraftComments.internet(new dev.codespire.contract.work.AgentInternet(
                 dev.codespire.contract.work.AgentInternet.Mode.OPEN, java.util.List.of())).contains("every site"));
     }

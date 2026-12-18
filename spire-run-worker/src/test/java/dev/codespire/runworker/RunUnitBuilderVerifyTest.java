@@ -90,14 +90,14 @@ class RunUnitBuilderVerifyTest {
 
     /** Read from the build's own setting: its unit carries no web proxy for "off", so nothing could be copied from it. */
     @Test void aBuildWhoseSettingIsOffHasClosedChecks() throws Exception {
-        var off = heldWith(new AgentInternet(AgentInternet.Mode.OFF, List.of()));
+        RunCommand.ExecuteWorkRun off = heldWith(new AgentInternet(AgentInternet.Mode.OFF, List.of()));
         assertEquals(CheckInternet.CLOSED, successors.verifyUnit(off, verify(600, "make")).internet());
     }
 
     @Test void aListOfHostsIsEnforcedForTheChecksAndOpenIsReported() throws Exception {
         successors.egressMode = EgressPolicy.Mode.REPORT;
-        var listed = heldWith(new AgentInternet(AgentInternet.Mode.HOSTS, List.of("registry.example.test")));
-        var open = heldWith(new AgentInternet(AgentInternet.Mode.OPEN, List.of()));
+        RunCommand.ExecuteWorkRun listed = heldWith(new AgentInternet(AgentInternet.Mode.HOSTS, List.of("registry.example.test")));
+        RunCommand.ExecuteWorkRun open = heldWith(new AgentInternet(AgentInternet.Mode.OPEN, List.of()));
 
         assertEquals(CheckInternet.through(new EgressPolicy(EgressPolicy.Mode.ENFORCE, Set.of("registry.example.test"))),
                 successors.verifyUnit(listed, verify(600, "make")).internet());
@@ -108,8 +108,8 @@ class RunUnitBuilderVerifyTest {
     /** With the egress proxy switched off there is nothing to filter a list with. Closed checks need no proxy. */
     @Test void checksThatNeedAProxyAreRefusedWhereTheDeploymentHasNone() throws Exception {
         successors.egressMode = EgressPolicy.Mode.OFF;
-        var listed = heldWith(new AgentInternet(AgentInternet.Mode.HOSTS, List.of("registry.example.test")));
-        var off = heldWith(new AgentInternet(AgentInternet.Mode.OFF, List.of()));
+        RunCommand.ExecuteWorkRun listed = heldWith(new AgentInternet(AgentInternet.Mode.HOSTS, List.of("registry.example.test")));
+        RunCommand.ExecuteWorkRun off = heldWith(new AgentInternet(AgentInternet.Mode.OFF, List.of()));
 
         UnitRefusedException refused = assertThrows(UnitRefusedException.class,
                 () -> successors.verifyUnit(listed, verify(600, "make")));

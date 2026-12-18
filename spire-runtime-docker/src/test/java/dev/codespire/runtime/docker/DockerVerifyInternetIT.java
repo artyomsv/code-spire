@@ -38,6 +38,7 @@ class DockerVerifyInternetIT {
     private final DockerRunRuntime runtime = units.runtime();
     private final UUID attempt = UUID.randomUUID();
     private RunHandle held;
+    private EnterpriseEnvironment enterprise = EnterpriseEnvironment.NONE;
 
     @BeforeAll
     static void buildTheEgressProxyImage() {
@@ -87,7 +88,7 @@ class DockerVerifyInternetIT {
                 List.of(Mount.readOnly("handoff", "/handoff"), Mount.writable(volume, "/workspace")));
         List<ContainerSpec> checks = List.of(commands).stream().map(command -> new ContainerSpec(IMAGE, List.of(command),
                 Map.of(), List.of(Mount.writable(volume, "/workspace")), List.of("/bin/sh", "-c"))).toList();
-        return new VerifyUnitSpec(held.runId(), attempt, prepare, checks, EnterpriseEnvironment.NONE,
+        return new VerifyUnitSpec(held.runId(), attempt, prepare, checks, enterprise,
                 64L * 1024 * 1024, 500_000_000L, 16L * 1024 * 1024, Duration.ofSeconds(90)).withInternet(internet);
     }
 
@@ -117,6 +118,21 @@ class DockerVerifyInternetIT {
         List<String> tail = tailOf(CheckInternet.CLOSED, fetch("DIRECT", "http://" + target + "/", "-Y off"));
 
         assertTrue(tail.contains("DIRECT-FAILED"), "a closed check reached a neighbour on the bridge: " + tail);
+    }
+
+    /** A proxy variable in a container with no network would make every tool fail on a name it cannot resolve. */
+    @Test
+    void aClosedCheckKeepsTheDeploymentsTrustAndLosesItsProxyVariables() {
+        enterprise = new EnterpriseEnvironment(List.of(),
+                Map.of("HTTPS_PROXY", "http://proxy.corp.example.test:3128", "TEST_CA_VARIABLE", "TEST-value"));
+        heldBuild("closed-corporate");
+        String shows = "echo \"proxy=[$HTTPS_PROXY] ca=[$TEST_CA_VARIABLE]\"";
+
+        assertEquals(List.of("proxy=[] ca=[TEST-value]"), tailOf(CheckInternet.CLOSED, shows));
+        // The same attempt would find its own containers again, so they go first.
+        runtime.removeVerify(held, attempt);
+        assertEquals(List.of("proxy=[http://proxy.corp.example.test:3128] ca=[TEST-value]"),
+                tailOf(CheckInternet.AS_INSTALLED, shows), "with no setting a check keeps the whole environment");
     }
 
     @Test

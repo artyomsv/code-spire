@@ -53,8 +53,14 @@ public class WorkDraftComments {
             case HOSTS -> "its model and the hosts listed for this repository (" + setting.hosts().size() + "); the dashboard names them";
             case OPEN -> "every site on the internet";
         };
+        // A check never reaches the model, so for "off" it has no network at all.
+        String checks = switch (setting.mode()) {
+            case OFF -> "have no network";
+            case HOSTS -> "may open the listed hosts";
+            case OPEN -> "may open every site too";
+        };
         return "\n\nIf it is approved, the agent that writes the code may open " + opened
-                + ". The check commands of the build follow the same setting.";
+                + ". The check commands of the build " + checks + ".";
     }
 
     /** A title on one line; in Markdown it is made inert by the blockquote around the whole list, not here. */

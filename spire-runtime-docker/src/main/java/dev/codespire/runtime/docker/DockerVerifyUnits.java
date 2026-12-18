@@ -199,9 +199,9 @@ final class DockerVerifyUnits {
         runtime.ensureImage(container.image());
         List<String> env = new ArrayList<>();
         container.environment().forEach((key, value) -> env.add(key + "=" + value));
-        // Prepare keeps the deployment's whole environment; a check gets what its place on the network asks for.
-        Reach placed = container == spec.prepare() ? Reach.AS_INSTALLED : reach;
-        placed.deployment().apply(spec.enterprise()).forEach((key, value) -> env.add(key + "=" + value));
+        // What the container's place on the network asks for. Prepare is created while the reach is still "as
+        // installed", so it keeps the deployment's whole environment.
+        reach.deployment().apply(spec.enterprise()).forEach((key, value) -> env.add(key + "=" + value));
         // The verify volume is the working directory, whatever the image's WORKDIR: "./gradlew check" means this tree.
         var create = client.createContainerCmd(container.image()).withName(name).withCmd(container.argv())
                 .withWorkingDir(VerifyUnitSpec.WORKSPACE_PATH)

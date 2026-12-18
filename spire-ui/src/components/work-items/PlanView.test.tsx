@@ -29,7 +29,7 @@ it('lists numbered titles and done-when lines', () => {
 // The answer opens it, so the decision says it; a registered plan binds its own and is shown without.
 it('says what approving it lets the agent open, when asked to', () => {
   const { rerender } = render(<PlanView plan={plan('TEST-step-1')} internet="every site" />);
-  expect(screen.getByText(/the agent may open/)).toHaveTextContent('If you approve, the agent may open: every site. The check commands follow the same setting.');
+  expect(screen.getByText(/the agent may open/)).toHaveTextContent('If you approve, the agent may open: every site. The check commands may open the same sites, and never the model.');
   rerender(<PlanView plan={plan('TEST-step-1')} />);
   expect(screen.queryByText(/the agent may open/)).toBeNull();
 });

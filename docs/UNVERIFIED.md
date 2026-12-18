@@ -615,7 +615,8 @@ at the verify gate, and a worker restart during a check ended as "could not run"
 - **Checks have no internet on this arm unless the repository's internet setting opens it.** With no setting, a command
   that downloads packages (`npm ci`, a Gradle build with an empty cache) fails, and the item stops at the verify gate.
 - **The internet setting for checks (2026-12-18) is built and not live-proven.** In CI on kind a check reaches a listed
-  site through its attempt's web proxy and nothing else; on Docker a check is closed, or reaches a listed host through
+  site through its attempt's web proxy and nothing else (on Calico; on Cilium the site is a pod, which Cilium never
+  matches by address, so that job shows only that nothing is reached); on Docker a check is closed, or reaches a listed host through
   the attempt's proxy. Not proven: a real package manager, a Gradle or Maven download through `JAVA_TOOL_OPTIONS` (the
   options are written from the JVM's documentation, not measured), a web proxy pod on another node than the checks pod,
   Open on either arm against the internet, and an upgrade of a Docker install whose checks download. The sites a verify

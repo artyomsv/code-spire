@@ -122,16 +122,16 @@ unit. It holds no code and no credential.
 
 ## Tests
 
-- `spire-runtime`: `CheckInternetTest`, `CheckProxyEnvironmentTest`, `VerifyUnitSpecTest` (the old constructor is as installed).
+- `spire-runtime`: `CheckInternetTest` (the kinds, the variables, and the old constructor as installed).
 - Run worker: `RunUnitBuilderVerifyTest`: each of the four settings maps to its `CheckInternet`, from the stored execution and never from `unit.web`.
 - Kubernetes mock: VW exists only for `PROXIED`; no VW beside the prepare Secret; the checks policy opens DNS and VW only;
   VW's policy for a list and for open; the variables; the refusal behind a corporate proxy; removal takes VW, its policy
   and its Secret; a new attempt removes another attempt's VW.
 - kind (`VerifyIT`, Calico and Cilium, with the test site of `WebPodIT`): a check reaches a listed host through VW and is
   refused another; with no setting a check reaches nothing (today's case stays).
-- Docker (`DockerVerifyIT`): closed has no network; proxied reaches through the proxy and leaves no network behind; as
+- Docker (`DockerVerifyInternetIT`): closed has no network; proxied reaches through the proxy and leaves no network behind; as
   installed is unchanged.
-- UI: `InternetStep.test.tsx`, `DecisionPanelInternet.test.tsx`.
+- UI: `InternetStep.test.tsx`, `PlanView.test.tsx`. Kubernetes mock tests are `VerifyWebTest` and `VerifyWebShapeTest`.
 - Each guard is broken once in a temporary commit before the last review.
 
 ## Live proof

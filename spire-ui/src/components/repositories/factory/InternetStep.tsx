@@ -52,7 +52,7 @@ export default function InternetStep({ repositoryId, setting, open, setOpen, cha
   return <FactoryStep number={6} question="What it may open" term="agent internet" state={editing ? 'editing' : 'done'}
     actions={!editing && <button className="btn-ghost sm" type="button" disabled={open !== null} onClick={() => setOpen('internet')}>Change</button>}>
     <div className="factory-row"><b>{SHORT[setting.mode]}{setting.hosts.length > 0 && <> · {setting.hosts.join(', ')}</>}</b></div>
-    <p className="factory-note">For fixes, manual runs, builds and a build’s check commands. Reviews, specifications and plans never get it. The run page lists every site a run asked for.</p>
+    <p className="factory-note">For fixes, manual runs, builds and a build’s check commands. Reviews, specifications and plans never get it. The run page lists every site a run asked for, not yet the sites of a check command.</p>
     <p className="factory-note">Check commands with no choice here have no internet on Kubernetes and keep the host’s network on Docker. Off closes them on both.</p>
     {editing && <fieldset className="form-lock factory-form" aria-label="Set what the agent may open" disabled={saving}>
       <fieldset className="factory-form" aria-label="Internet access">
