@@ -76,9 +76,9 @@ final class UnitTeardown {
      * whatever failed before it: one failed read of the anchor must not leave a paid agent running, or a credential
      * in its Secret. One exception at the end names every step that failed, by its code and reason only.
      *
-     * <p>A held build whose anchor carries a permit is being published, or was: its publisher pod and that pod's Secret
-     * are left. The watchdog cancels every abandoned held unit at each sweep, and that pod's log is the one record of
-     * whether a worker that died meanwhile had pushed. The pod's own deadline ends it.
+     * <p>A held build whose anchor carries a permit is being published, or was: its publisher pod is left, and that
+     * pod's Secret while the pod is at work ({@link PermitSparing}). The watchdog cancels every abandoned held unit at
+     * each sweep, and that pod's log is the one record of whether a worker that died meanwhile had pushed.
      */
     void cancel(String runId, Runnable afterMark) {
         List<String> faults = new ArrayList<>();
@@ -86,7 +86,7 @@ final class UnitTeardown {
         try {
             ConfigMap anchor = markCancelled(runId);
             if (anchor != null && UnitAnchor.permitOf(anchor).isPresent()) {
-                spared = Set.of(UnitNames.publisherPod(runId), UnitNames.environmentSecret(runId, "publisher"));
+                spared = PermitSparing.of(client, namespace, runId);
             }
         } catch (KubernetesClientException unmarked) {
             faults.add("the anchor " + UnitNames.anchor(runId) + ": " + ApiServerFault.describe(unmarked));
@@ -267,12 +267,6 @@ final class UnitTeardown {
                 client.configMaps().inNamespace(namespace).withName(name).delete();
             }
         }
-    }
-
-    /** A late publisher's pod and Secret, for a publication or a gate that is called off. */
-    void withdraw(String pod, String secret) {
-        deletePod(pod);
-        deleteSecret(secret);
     }
 
     private void deletePod(String name) {

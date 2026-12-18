@@ -11,8 +11,23 @@ import org.junit.jupiter.api.Test;
 class RunAckBudgetControlTest {
     /** The cluster arm's defaults: unit start 300 s, seal 60 s, publish 600 s. */
     private static final Duration CLUSTER_WINDOW = Duration.ofSeconds(960);
-    /** What application.yml ships for run-control-in. */
-    private static final Duration SHIPPED = Duration.ofMillis(1_500_000);
+    /** What application.yml ships for run-control-in, read from the file: a lower number there must fail here. */
+    private static final Duration SHIPPED = shipped();
+
+    private static Duration shipped() {
+        try (java.io.InputStream in = RunAckBudget.class.getResourceAsStream("/application.yml")) {
+            String yaml = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            java.util.regex.Matcher age = java.util.regex.Pattern
+                    .compile("\\n {6}run-control-in:\\R(?: {7,}.*\\R| *\\R)*? +unprocessed-record-max-age:\\R +ms: (\\d+)")
+                    .matcher(yaml);
+            if (!age.find()) {
+                throw new IllegalStateException("application.yml has no record age for run-control-in");
+            }
+            return Duration.ofMillis(Long.parseLong(age.group(1)));
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("application.yml could not be read", e);
+        }
+    }
 
     @Test
     void theShippedAgeHoldsAPublicationAtTheClusterArmsDefaults() {
@@ -29,9 +44,9 @@ class RunAckBudgetControlTest {
         assertTrue(refusal.getMessage().contains(RunAckBudget.CONTROL_CHANNEL), refusal.getMessage());
     }
 
-    /** An arm whose publisher has no window of its own keeps the control floor it had. */
+    /** An arm whose publisher has no window of its own keeps the control floor it had: less than the allowance alone. */
     @Test
     void anArmWithNoWindowAsksForNothing() {
-        assertDoesNotThrow(() -> RunAckBudget.verifyPublication(Duration.ZERO, Duration.ofMinutes(15)));
+        assertDoesNotThrow(() -> RunAckBudget.verifyPublication(Duration.ZERO, Duration.ofMinutes(1)));
     }
 }

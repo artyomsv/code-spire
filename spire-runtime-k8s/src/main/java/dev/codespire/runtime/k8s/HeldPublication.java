@@ -78,6 +78,8 @@ final class HeldPublication {
     /** A repeated permit: the pod of the first call is observed, and none is made. */
     private Finalization observed(LatePod.Target target, Call call) {
         if (pods.podOf(target.podName(), call.deadline()) == null) {
+            // A worker that died between the Secret and the pod left the credential behind.
+            pods.dropSecret(target);
             return PublicationEnds.of(PublishEnd.unread(GONE_WITH_ITS_MARK), call.lines());
         }
         return followed(target, call);

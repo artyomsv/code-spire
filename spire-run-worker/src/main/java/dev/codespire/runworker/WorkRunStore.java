@@ -176,44 +176,19 @@ public class WorkRunStore {
         return List.copyOf(held);
     }
 
-    /** The owed removals of this worker's arm, and of rows from before a row named its arm. */
+    /** The owed removals of this worker's arm. */
     public List<Held> awaitingRelease() {
         List<Held> held = new ArrayList<>();
         try(Connection c=dataSource.getConnection(); PreparedStatement ps=c.prepareStatement(
-                "SELECT * FROM runworker.work_run WHERE release_pending AND (held_by IS NULL OR held_by=?) ORDER BY updated_at LIMIT 20")) {
+                "SELECT * FROM runworker.work_run WHERE release_pending AND held_by=? ORDER BY updated_at LIMIT 20")) {
             ps.setString(1,arm());
             try(ResultSet rows=ps.executeQuery()){while(rows.next())held.add(read(rows));}
         }catch(SQLException e){throw database(e);}
         return List.copyOf(held);
     }
     /**
-     * Finished builds whose kept work can no longer be published and has outlived {@code retention}: at most 20, the
-     * least recently looked at first, each stamped as looked at now. A build that waits for a removal, that was released,
-     * that never got as far as creating a unit, that another arm holds, or that a build in progress starts from, is
-     * never among them. Nothing writes {@code updated_at} on a finished row, so it is when the build ended.
-     */
-    public List<Held> releasable(java.time.Duration retention) {
-        List<Held> held = new ArrayList<>();
-        try(Connection c=dataSource.getConnection(); PreparedStatement ps=c.prepareStatement("""
-                WITH due AS (
-                    SELECT w.run_id FROM runworker.work_run w
-                    WHERE w.state='finished' AND NOT w.release_pending AND w.released_at IS NULL AND w.unit_spec IS NOT NULL
-                        AND (w.held_by IS NULL OR w.held_by=?)
-                        AND w.updated_at < now() - (? * interval '1 second')
-                        AND NOT EXISTS (SELECT 1 FROM runworker.work_run s
-                            WHERE s.start_from_run_id=w.run_id AND s.state='building')
-                    ORDER BY w.release_checked_at NULLS FIRST,w.updated_at LIMIT 20 FOR UPDATE SKIP LOCKED)
-                UPDATE runworker.work_run w SET release_checked_at=now() FROM due WHERE w.run_id=due.run_id RETURNING w.*
-                """)) {
-            ps.setString(1,arm());ps.setLong(2,retention.toSeconds());
-            try(ResultSet rows=ps.executeQuery()){while(rows.next())held.add(read(rows));}
-        }catch(SQLException e){throw database(e);}
-        return List.copyOf(held);
-    }
-    /**
      * Records that nothing of a finished build is left, for a worker that found no unit to remove: only when this
-     * worker's arm is the one that held it. Another arm's worker cannot see the unit, and a row from before a row named
-     * its arm proves nothing either, so both stay as they are.
+     * worker's arm is the one that held it. Another arm's worker cannot see the unit, so it records nothing.
      *
      * @return whether the row was marked
      */
@@ -223,7 +198,7 @@ public class WorkRunStore {
                 WHERE run_id=? AND final_result IS NOT NULL AND held_by=?
                 """,runId,arm())==1;
     }
-    private String arm() {
+    String arm() {
         return runtime.type().name();
     }
 
@@ -291,7 +266,7 @@ public class WorkRunStore {
         }
     }
 
-    private Held read(ResultSet row) throws SQLException {
+    Held read(ResultSet row) throws SQLException {
         String id = row.getString("run_id");
         return new Held(decode(id, "execution", row.getBytes("execution"), RunCommand.ExecuteWorkRun.class),
                 decode(id, "unit", row.getBytes("unit_spec"), RunUnitSpec.class), row.getString("unit_id"), row.getString("state"),

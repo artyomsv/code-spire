@@ -570,8 +570,14 @@ credential, and is pushed by a permit that any worker gets later. **Built, and p
   works**: against the mock API server only.
 - **The retention sweep** has run against a test database and fakes. No deployment has run V6, and no Docker host has had
   its old workspaces removed by it.
-- **Two arms on one database.** A row names the arm that holds its unit. Two Docker hosts on one database still cannot tell
-  each other's units apart: a worker that finds no unit of its own arm records it as gone.
+- **Two arms on one database.** A row names the arm that holds its unit. Two Docker hosts on one database, or two Kubernetes
+  workers with different run namespaces, still cannot tell each other's units apart: a worker that finds no unit of its
+  own arm records it as gone, and the unit is then never removed.
+- **A cancel in the same instant as a permit.** A cancel reads the permit and the publisher pod once, then deletes. A
+  permit that makes its Secret and its pod just after that read can lose the Secret. The pod then never starts, is
+  withdrawn after the start timeout, and the permit is tried again. Not tested.
+- **Rows from before V6** get the arm that could hold a build then, so the first sweep after an upgrade looks at every old
+  finished build once, 20 each 10 minutes.
 - **A stopped build keeps its claim for the retention.** The run worker cannot tell a Stop from a takeover. With many
   stopped builds the quota of 12 claims fills, and `/fix` is refused until the sweep runs or the quota is raised.
 - **A permit's record blocks the control channel** of the worker that publishes, for up to the publish window (16 minutes

@@ -38,6 +38,9 @@ class WorkRunStoreRetentionTest {
     WorkRunStore store;
 
     @Inject
+    HeldReleases releases;
+
+    @Inject
     DataSource dataSource;
 
     @Inject
@@ -110,7 +113,7 @@ class WorkRunStoreRetentionTest {
 
     /** Only this test's rows: the database may hold others. */
     private List<String> due() {
-        return store.releasable(WEEK).stream().map(held -> held.execution().runId()).filter(ids::contains).toList();
+        return releases.due(WEEK).stream().map(held -> held.execution().runId()).filter(ids::contains).toList();
     }
 
     @Test
@@ -204,18 +207,35 @@ class WorkRunStoreRetentionTest {
         assertEquals(List.of(), due());
         assertFalse(store.releasedWhenGone(elsewhere));
         assertNull(text(elsewhere, "released_at"));
-        assertTrue(store.awaitingRelease().stream().noneMatch(held -> held.execution().runId().equals(elsewhere)));
     }
 
-    /** A row from before a row named its arm: looked at by any worker, and released only when its unit is found. */
+    /** An owed removal is of the arm that holds the unit: another arm's worker would find nothing and call it done. */
     @Test
-    void aBuildFromBeforeTheArmWasRecordedIsDueAndIsNeverCalledGone() throws Exception {
-        String legacy = failed(WEEK.plusHours(1));
-        set(legacy, "held_by=NULL");
+    void anOwedRemovalIsGivenOnlyToTheArmThatHoldsTheUnit() throws Exception {
+        // Old, so both are among the first 20 owed removals whatever else the database holds.
+        String here = failed(Duration.ofDays(400));
+        String elsewhere = failed(Duration.ofDays(400));
+        set(here, "release_pending=true");
+        set(elsewhere, "release_pending=true,held_by='TEST-another-arm'");
 
-        assertEquals(List.of(legacy), due());
-        assertFalse(store.releasedWhenGone(legacy));
-        assertNull(text(legacy, "released_at"));
+        List<String> owed = store.awaitingRelease().stream().map(held -> held.execution().runId()).filter(ids::contains)
+                .toList();
+
+        assertEquals(List.of(here), owed);
+    }
+
+    /** The sweep asks again for each row just before it removes the work: a retry may have started meanwhile. */
+    @Test
+    void aRowIsNoLongerDueOnceABuildStartsFromItOrItIsReleased() throws Exception {
+        String old = failed(WEEK.plusHours(1));
+        String released = failed(WEEK.plusHours(1));
+        assertTrue(releases.stillDue(old));
+
+        building(build(execution().fromCheckpoint(old, "b".repeat(40))));
+        store.released(released);
+
+        assertFalse(releases.stillDue(old));
+        assertFalse(releases.stillDue(released));
     }
 
     @Test

@@ -6,13 +6,15 @@
 -- start_from_run_id: the run a build starts from, in plain text beside the encrypted command: the work of that run is
 --   needed while this one builds.
 -- held_by: the runtime arm of the worker that claimed the build. A worker of another arm cannot see the unit and must
---   neither remove it nor call it gone. NULL on a row from before this column: such a row is released only when its
---   unit is found.
+--   neither remove it nor call it gone. Until this migration only one arm could hold a build, so every row that exists
+--   was held by it.
 ALTER TABLE runworker.work_run
     ADD COLUMN released_at TIMESTAMPTZ,
     ADD COLUMN release_checked_at TIMESTAMPTZ,
     ADD COLUMN start_from_run_id TEXT,
     ADD COLUMN held_by TEXT;
+
+UPDATE runworker.work_run SET held_by = 'DOCKER';
 
 CREATE INDEX work_run_releasable ON runworker.work_run(release_checked_at NULLS FIRST, updated_at)
     WHERE state = 'finished' AND NOT release_pending AND released_at IS NULL AND unit_spec IS NOT NULL;

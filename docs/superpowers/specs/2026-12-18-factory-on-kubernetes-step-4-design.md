@@ -141,9 +141,10 @@ Kubernetes each one holds a claim against a quota.
   has no `released_at`, was last changed more than `spire.run.held-retention` ago (`SPIRE_RUN_HELD_RETENTION`, default `7d`;
   `0` keeps for ever), and that no `building` row starts from. Nothing writes `updated_at` on a finished row, so it is the
   time the build ended.
-- **`released_at` is set only after `destroyHeld` ran on a unit this worker found.** A worker that cannot see the unit (the
-  other arm's, another host's) skips the row and marks nothing. `releaseRetired` gets the same rule; today it marks a unit
-  it never saw.
+- **`released_at` is set after `destroyHeld` ran on a unit this worker found, or when the worker's own arm held the unit
+  and it is gone** (changed 2026-12-18, after the branch review). A row names the arm that holds its unit (`held_by`), and a
+  worker of another arm skips the row and marks nothing. `releaseRetired` gets the same rule. A second host of the same
+  arm on one database is not told apart: it records a unit it cannot see as gone. That was so before this step.
 - A build that is `ready` and waits for a person, a later step or a retry is never touched: it has no final result.
 - **A stopped item keeps its work for the retention too** (changed 2026-12-18, while the plan was written). The run worker
   gets one command, `HoldWorkRun`, for a Stop, a retired item and a takeover by a person, and cannot tell them apart; a

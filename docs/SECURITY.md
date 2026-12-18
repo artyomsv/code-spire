@@ -509,7 +509,8 @@ agent's pod has ended. Then the unit is parked: every pod, every Secret and ever
 one is not reported ready. What stays is the anchor, with the publication binding and later the permit id (neither is a
 secret), and the disk with the agent's commits, for as long as the build waits and for `SPIRE_RUN_HELD_RETENTION` (7 days)
 after a build that can no longer be published. A permit's publisher pod gets a fresh Secret from the permit's own
-credential, which may be newer than the build's, and that Secret goes when the pod ends. The run worker's database holds
+credential, which may be newer than the build's, and that Secret goes when the pod ends. When the worker dies first, the
+next call for that permit, or the watchdog's next cancel of the unit, deletes it. The run worker's database holds
 the unit as it was built, encrypted, with the build's credentials in it: that was so on Docker, and is what lets a worker
 that never saw the build publish it.
 

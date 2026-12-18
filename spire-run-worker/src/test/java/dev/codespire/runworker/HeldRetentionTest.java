@@ -39,17 +39,27 @@ class HeldRetentionTest {
     /** Not "destroyFails": the fake arm below inherits a field of that name, which would hide this one. */
     private RuntimeException removalFails;
     private Duration asked;
+    /** A row that a build started from after the list was read. */
+    private final Set<String> noLongerDue = new HashSet<>();
 
     private final HeldRetention sweep = new HeldRetention();
 
     /** Every method the sweep reaches is answered here: the parent's would open a database. */
-    private final WorkRunStore store = new WorkRunStore() {
+    private final HeldReleases releases = new HeldReleases() {
         @Override
-        public List<Held> releasable(Duration retention) {
+        public List<WorkRunStore.Held> due(Duration retention) {
             asked = retention;
             return List.copyOf(due);
         }
 
+        @Override
+        public boolean stillDue(String runId) {
+            return !noLongerDue.contains(runId);
+        }
+    };
+
+    /** Every method the sweep reaches is answered here: the parent's would open a database. */
+    private final WorkRunStore store = new WorkRunStore() {
         @Override
         public void released(String runId) {
             events.add("released " + runId);
@@ -102,6 +112,7 @@ class HeldRetentionTest {
     @BeforeEach
     void wire() {
         sweep.store = store;
+        sweep.releases = releases;
         sweep.runtime = new Arm();
         sweep.retention = WEEK;
         sweep.leases = new WorkspaceLeases() {
@@ -145,6 +156,18 @@ class HeldRetentionTest {
         assertEquals(List.of("destroy TEST-run-stuck", "gone? TEST-run-next", "lease TEST-run-next"), events);
     }
 
+    /** A retry claimed a build that starts from this one while the sweep was at an earlier row. */
+    @Test
+    void aRowABuildHasStartedFromSinceTheListWasReadIsLeft() {
+        due.add(row("TEST-run-needed"));
+        heldHere.add("TEST-run-needed");
+        noLongerDue.add("TEST-run-needed");
+
+        sweep.sweep();
+
+        assertEquals(List.of(), events);
+    }
+
     /** This worker's arm held it and it is not there: recorded as gone, so the row stops coming back. */
     @Test
     void aUnitOfThisArmThatIsGoneIsRecordedWithoutARemoval() {
@@ -156,7 +179,7 @@ class HeldRetentionTest {
         assertEquals(List.of("gone? TEST-run-gone", "lease TEST-run-gone"), events);
     }
 
-    /** Another arm's worker holds it, or the row is older than the arm's name on it: this worker cannot know. */
+    /** Another arm's worker holds it: this worker cannot see the unit, so it cannot know. */
     @Test
     void aUnitThisWorkerCannotSeeIsNeitherRemovedNorRecorded() {
         due.add(row("TEST-run-elsewhere"));

@@ -94,10 +94,20 @@ final class LatePod {
     PublishEnd withdrawn(Target target, String reason) {
         boolean mayHaveRun = mayHaveRun(target);
         try {
-            teardown.withdraw(target.podName(), target.secretName());
+            withdraw(target);
             return mayHaveRun ? PublishEnd.unread(reason) : PublishEnd.notStarted(reason);
         } catch (KubernetesClientException kept) {
             return PublishEnd.unread(reason + "; the publisher pod could not be removed: " + ApiServerFault.describe(kept));
+        }
+    }
+
+    /** The Secret goes whatever the pod's delete answered: a credential with no pod serves nobody. */
+    private void withdraw(Target target) {
+        try {
+            client.pods().inNamespace(config.namespace()).withName(target.podName())
+                    .withGracePeriod(KubernetesRunRuntime.STOP_GRACE.toSeconds()).delete();
+        } finally {
+            teardown.deleteSecret(target.secretName());
         }
     }
 
@@ -147,12 +157,15 @@ final class LatePod {
                 deadline, "could not read the pod " + name).orElse(null);
     }
 
-    /** The publisher has ended, so nothing needs the write credential. Best effort: destroy and park delete it anyway. */
-    private void dropSecret(Target target) {
+    /**
+     * No publisher is at work, so nothing needs the write credential. Best effort: the next cancel of the unit, and its
+     * release, delete it too.
+     */
+    void dropSecret(Target target) {
         try {
             teardown.deleteSecret(target.secretName());
         } catch (KubernetesClientException kept) {
-            // Kept until destroy or park; the publication's outcome matters more.
+            // Kept until the next cancel or the release; the publication's outcome matters more.
         }
     }
 }

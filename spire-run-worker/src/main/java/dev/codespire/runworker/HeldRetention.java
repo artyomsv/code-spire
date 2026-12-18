@@ -28,6 +28,9 @@ public class HeldRetention {
     WorkRunStore store;
 
     @Inject
+    HeldReleases releases;
+
+    @Inject
     RunRuntime runtime;
 
     @Inject
@@ -45,7 +48,7 @@ public class HeldRetention {
         }
         List<WorkRunStore.Held> due;
         try {
-            due = store.releasable(retention);
+            due = releases.due(retention);
         } catch (RuntimeException unreadable) {
             LOG.warnf("the builds whose kept work is due for release could not be read (%s); the next sweep tries again",
                     unreadable.getClass().getSimpleName());
@@ -58,12 +61,16 @@ public class HeldRetention {
 
     /**
      * Marked released only after the removal returned, or when this worker's arm held the unit and it is gone. A
-     * removal that fails marks nothing, and the row comes back in a later sweep.
+     * removal that fails marks nothing, and the row comes back in a later sweep. A row that a build has started from
+     * since the list was read is left.
      */
     private void release(WorkRunStore.Held held, PublicationRuntime publication) {
         String id = held.execution().runId();
         try {
             RunHandle handle = new RunHandle(id, id);
+            if (!releases.stillDue(id)) {
+                return;
+            }
             if (publication.publicationHeld(handle)) {
                 publication.destroyHeld(handle, new PublicationKey(held.execution().work().publicationKey()));
                 store.released(id);
