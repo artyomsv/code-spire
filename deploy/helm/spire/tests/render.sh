@@ -872,6 +872,22 @@ check_run_worker() {
         pass "a digest and a version tag are accepted as unit images"
     fi
 
+    # A publisher pod needs longer than a running publisher container, so the chart raises the permit's lifetime with
+    # its own run worker, and leaves the orchestrator's default alone without it.
+    got="$(env_value "$(run_on)" spire-orchestrator SPIRE_WORK_PUBLICATION_PERMIT_SECONDS)"
+    if [ "$got" = 300 ]; then
+        pass "with the chart's run worker the publication permit lasts 300 s"
+    else
+        fail "SPIRE_WORK_PUBLICATION_PERMIT_SECONDS is '$got' with the run worker on, expected 300"
+    fi
+    got="$(env_value "$(run_on --set factory.publicationPermitSeconds=900)" spire-orchestrator SPIRE_WORK_PUBLICATION_PERMIT_SECONDS)"
+    if [ "$got" = 900 ]; then
+        pass "factory.publicationPermitSeconds wins over the chart's 300"
+    else
+        fail "SPIRE_WORK_PUBLICATION_PERMIT_SECONDS is '$got', expected the 900 that was set"
+    fi
+    absent "$(render values-simple.yaml --namespace "$RELEASE_NS")" spire-orchestrator SPIRE_WORK_PUBLICATION_PERMIT_SECONDS
+
     # Agent images are a map rendered generically, on the orchestrator alone.
     out="$(run_on --set factory.agentImages.test-harness=TEST-registry/test-agent:1)"
     cm="$(object "$out" ConfigMap spire-config)"
@@ -1008,6 +1024,15 @@ self_test() {
     refuses "a repeated chart-owned name on the orchestrator" \
         'orchestrator.extraEnv[0] sets SPIRE_OIDC_CLIENT_ID, which this container already has' \
         --set orchestrator.extraEnv[0].name=SPIRE_OIDC_CLIENT_ID --set orchestrator.extraEnv[0].value=TEST || broken=1
+    refuses "a publication permit lifetime that is not a number of seconds" \
+        'factory.publicationPermitSeconds is "5m"; give whole seconds from 30 to 3600' \
+        --set factory.publicationPermitSeconds=5m || broken=1
+    refuses "a publication permit lifetime under 30 seconds" \
+        'factory.publicationPermitSeconds is "10"; give whole seconds from 30 to 3600' \
+        --set factory.publicationPermitSeconds=10 || broken=1
+    refuses "a publication permit lifetime over an hour" \
+        'factory.publicationPermitSeconds is "7200"; give whole seconds from 30 to 3600' \
+        --set factory.publicationPermitSeconds=7200 || broken=1
     refuses "a repeated chart-owned name on the gateway (its database user)" \
         'gateway.extraEnv[0] sets QUARKUS_DATASOURCE_USERNAME, which this container already has' \
         --set gateway.extraEnv[0].name=QUARKUS_DATASOURCE_USERNAME --set gateway.extraEnv[0].value=spire || broken=1
