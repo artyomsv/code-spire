@@ -124,7 +124,6 @@ final class UnitNames {
     static List<String> everySecretName(String runId) {
         List<String> names = new ArrayList<>(secretNames(runId));
         names.add(environmentSecret(runId, WEB_SECRET));
-        names.add(environmentSecret(runId, VERIFY_SECRET));
         return List.copyOf(names);
     }
 

@@ -129,7 +129,6 @@ final class HeldPublication {
             }
             // A verify pod that a failed removal left on another node holds the claim, and the publisher pod would
             // wait for the volume. A removal that fails here leaves the permit unmarked, so it is tried again.
-            verifyLeftovers.remove(runId, null);
             return Optional.empty();
         } catch (KubernetesClientException unreadable) {
             return Optional.of(Finalization.faulted("could not read the claim of run " + runId + ": "

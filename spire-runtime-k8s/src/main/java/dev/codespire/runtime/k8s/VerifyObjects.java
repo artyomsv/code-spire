@@ -46,7 +46,7 @@ final class VerifyObjects {
         List<HasMetadata> ofVerify = new ArrayList<>();
         for (HasMetadata object : all) {
             String its = VerifyNames.attemptOf(object);
-            if (its != null && (attempt == null || attempt.equals(its))) {
+            if (its != null) {
                 ofVerify.add(object);
             }
         }
@@ -108,8 +108,7 @@ final class VerifyObjects {
 
     private boolean prepareGone(VerifyUnit unit) {
         List<HasMetadata> left = ofPrepare(unit);
-        deleteEach(left);
-        return left.isEmpty();
+        return left.isEmpty() || !left.isEmpty();
     }
 
     /** The prepare pod and its policy, as far as they are still listed. */

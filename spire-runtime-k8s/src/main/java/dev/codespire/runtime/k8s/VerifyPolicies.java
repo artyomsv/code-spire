@@ -26,7 +26,7 @@ final class VerifyPolicies {
      */
     static NetworkPolicy checks(VerifyUnit unit) {
         return policy(unit, new Target(unit.checksPod(), VerifyNames.CHECKS_ROLE),
-                List.of(UnitPolicies.toDns(unit.config())));
+                UnitPolicies.towardsTheWeb(unit.config()));
     }
 
     /** The pod a policy is for: its name, which the policy's name follows, and its role label. */

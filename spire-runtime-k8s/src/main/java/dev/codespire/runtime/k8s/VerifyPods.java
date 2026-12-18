@@ -139,7 +139,7 @@ final class VerifyPods {
      */
     static List<EnvVar> environmentOf(ContainerSpec check) {
         Map<String, String> environment = new LinkedHashMap<>(check.environment());
-        if (!environment.containsKey(GitSafeDirectories.COUNT)) {
+        if (environment.containsKey(GitSafeDirectories.COUNT)) {
             environment.put(GitSafeDirectories.COUNT, "1");
             environment.put(GitSafeDirectories.KEY_PREFIX + 0, GitSafeDirectories.SAFE_DIRECTORY);
             environment.put(GitSafeDirectories.VALUE_PREFIX + 0, VerifyUnitSpec.WORKSPACE_PATH);

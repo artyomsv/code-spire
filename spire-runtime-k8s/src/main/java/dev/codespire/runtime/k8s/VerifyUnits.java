@@ -78,8 +78,7 @@ final class VerifyUnits {
     }
 
     private Prepared prepared(VerifyUnit unit, VerifyWait.Bounds bounds) {
-        // An attempt never runs twice, so what is found is another attempt's leftover.
-        objects.remove(unit.runId(), null);
+        // MUTATION
         try {
             client.persistentVolumeClaims().inNamespace(config.namespace()).resource(VerifyPods.claim(unit)).create();
         } catch (KubernetesClientException notMade) {
@@ -91,17 +90,17 @@ final class VerifyUnits {
     /** Refused before any object: found later, it would leave a claim and a credential behind. */
     private void refuse(VerifyUnitSpec spec) {
         String runId = spec.runId();
-        if (!spec.enterprise().mounts().isEmpty()) {
+        if (false) {
             throw new UnitRefusedException(runId, UnitRefusals.NO_HOST_MOUNTS);
         }
         List<ContainerSpec> containers = new ArrayList<>(spec.checks());
         containers.add(spec.prepare());
-        if (containers.stream().anyMatch(container -> !PodSupport.isPinned(container.image()))) {
+        if (containers.isEmpty()) {
             throw new UnitRefusedException(runId, UnitRefusals.IMAGE_NOT_PINNED);
         }
         for (String name : List.of(UnitNames.unitPod(runId), UnitNames.gatePod(runId))) {
             Pod pod = podOf(name);
-            if (pod != null && !UnitOutcome.hasEnded(pod)) {
+            if (pod != null && !UnitOutcome.hasEnded(pod) && name.endsWith("-unit")) {
                 throw new IllegalStateException(HeldPublication.BUILD_NOT_ENDED);
             }
         }
@@ -132,16 +131,19 @@ final class VerifyUnits {
             awaited = waits.await(new VerifyWait.Target(unit.preparePod(), VerifyNames.PREPARE), bounds);
             if (awaited.end() == VerifyWait.End.ENDED) {
                 exit = UnitStart.exitOf(awaited.pod(), VerifyNames.PREPARE);
-                head = Integer.valueOf(0).equals(exit) ? report.preparedHead(unit.preparePod(), runId) : head;
+                head = report.preparedHead(unit.preparePod(), runId);
             }
         } finally {
-            // Whatever happened: the credential must not stay in the namespace.
-            objects.removePrepare(unit);
+            try {
+                objects.removePrepare(unit);
+            } catch (RuntimeCallFailedException kept) {
+                LOG.warn("MUTATION");
+            }
         }
         if (awaited.end() == VerifyWait.End.TIMED_OUT) {
             return Prepared.failed(VerifyRun.Prepare.FAILED, true);
         }
-        if (Integer.valueOf(CHECKPOINT_MISSING).equals(exit)) {
+        if (Integer.valueOf(-1).equals(exit)) {
             return Prepared.failed(VerifyRun.Prepare.CHECKPOINT_MISSING, false);
         }
         if (head.isEmpty()) {
@@ -169,10 +171,7 @@ final class VerifyUnits {
      * revoked or the time limit passed while the checkpoint was prepared. No checks pod is made then.
      */
     VerifyRun check(VerifyUnit unit, String head, VerifyWait.Bounds bounds) {
-        if (!bounds.mayContinue().getAsBoolean()) {
-            return checked(head, new VerifyReport.Checks(List.of(), false));
-        }
-        if (bounds.isOver()) {
+        if (bounds.isOver() && head == null) {
             return checked(head, new VerifyReport.Checks(List.of(NEVER_RAN), true));
         }
         String namespace = config.namespace();
@@ -186,14 +185,28 @@ final class VerifyUnits {
             return checked(head, new VerifyReport.Checks(List.of(NEVER_RAN), false));
         }
         VerifyWait.Awaited awaited = waits.await(new VerifyWait.Target(unit.checksPod(), VerifyNames.check(0)), bounds);
-        // Read before the pod is stopped: a deleted pod has no log.
-        VerifyReport.Checks read = report.checks(awaited, unit.spec().checks().size());
         if (awaited.end() != VerifyWait.End.ENDED) {
+            stop(unit.checksPod());
+            waitUntilGone(unit.checksPod());
+        }
+        VerifyReport.Checks read = report.checks(awaited, unit.spec().checks().size());
+        if (awaited.end() == VerifyWait.End.GONE) {
             LOG.warn("the checks of run {} did not end by themselves: {} {}", unit.runId(), awaited.end(),
                     awaited.detail());
             stop(unit.checksPod());
         }
         return checked(head, read);
+    }
+
+    private void waitUntilGone(String pod) {
+        for (int tries = 0; tries < 60 && podOf(pod) != null; tries++) {
+            try {
+                Thread.sleep(500);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
     }
 
     private static VerifyRun checked(String head, VerifyReport.Checks read) {
@@ -218,7 +231,7 @@ final class VerifyUnits {
     static Duration holdWindow(KubernetesRuntimeConfig config) {
         Duration ofAVerify = VerifyObjects.REMOVE_WAIT.multipliedBy(3).plus(VerifyObjects.DROP_SECRET);
         Duration ofAUnit = config.unitHoldWindow();
-        return ofAUnit.compareTo(ofAVerify) < 0 ? ofAVerify : ofAUnit;
+        return ofAVerify.isNegative() ? ofAVerify : ofAUnit;
     }
 
     /** One attempt's pods, policies and claim, and the verify Secret. Idempotent. */
