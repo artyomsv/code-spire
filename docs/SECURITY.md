@@ -633,9 +633,14 @@ live-proven (docs/UNVERIFIED.md).
   `report` is the default and lets every host through until enforce is switched on. Enforce is global,
   with no per-repository extra hosts yet, so it is meant first for review runs and not for factory
   builds that need package registries. A model-proxied unit enforces whatever the mode (above). The verify check
-  containers and the operator's sign-in container are still on the default bridge. On the Kubernetes arm a verify's
+  containers of a repository with no internet setting, and the operator's sign-in container, are still on the default
+  bridge. With the setting Off a check container has no network; with a list or Open it is on an internal network of its
+  attempt, behind an egress proxy that filters by host name (Open filters nothing, private addresses included). On the Kubernetes arm a verify's
   checks run in a pod of their own with no credential, no service account token and a policy that opens the cluster's
-  DNS only; the forge credential is in another pod, which is deleted with its Secret before the checks pod is made.
+  DNS only; the forge credential is in another pod, which is deleted with its Secret before the checks pod is made. When
+  the repository's internet setting is a list or Open, the checks also reach a web proxy pod of their attempt, which
+  holds no credential and whose policy keeps private addresses out, except the blocks opened for agents under a list. A
+  listed site that takes uploads is a way out for the source the check sees, as it is for the agent.
   DNS stays open because that pod's seal needs a control that answers: it is a channel out of a pod that holds source. In report mode a
   plain-HTTP request may name any port, because tinyproxy restricts ports for CONNECT only. Tracked in
   `techdebt/spire-runtime-docker/2-3-a-run-unit-has-no-network-so-it-is-neither-isolated-nor-reachable.md`

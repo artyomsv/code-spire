@@ -53,7 +53,8 @@ public class WorkDraftComments {
             case HOSTS -> "its model and the hosts listed for this repository (" + setting.hosts().size() + "); the dashboard names them";
             case OPEN -> "every site on the internet";
         };
-        return "\n\nIf it is approved, the agent that writes the code may open " + opened + ".";
+        return "\n\nIf it is approved, the agent that writes the code may open " + opened
+                + ". The check commands of the build follow the same setting.";
     }
 
     /** A title on one line; in Markdown it is made inert by the blockquote around the whole list, not here. */

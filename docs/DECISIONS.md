@@ -231,8 +231,14 @@ this arm.
 - **The checks are init containers and the last is the pod's container.** The kubelet gives the order and the stop at the
   first failure; the arm adds no container.
 - **Checks have no network by default** (operator decision). Their pod's policy opens DNS only, because the seal needs a
-  control that answers. The repository's setting "What it may open" will apply to checks in the next change. Docker's
-  checks keep the default bridge; the two arms differ, and the documents say so.
+  control that answers. Docker's checks keep the default bridge; the two arms differ, and the documents say so.
+- **The repository's setting "What it may open" governs the checks too** (operator decisions 2026-12-18, design
+  docs/superpowers/specs/2026-12-18-factory-on-kubernetes-step-5b-design.md). One setting, because a check runs the code
+  that the agent wrote. A list or Open gives the attempt a web proxy pod of its own, made after the prepare credential is
+  gone and before the checks pod, with no placement rule: a check holds no credential. Off closes the checks on both
+  arms. With no setting each arm keeps what it did, so an upgrade breaks no Docker install whose checks download. The arm
+  sets the proxy variables and the Java proxy options, because a JVM reads no proxy variable. The sites a verify opened
+  are not stored yet.
 - **A permit's lifetime is a setting** (`spire.work-publication-permit-seconds`, 30 to 3600; 300 from the chart): a
   publisher pod's start and clone do not fit in the 30 seconds that a running publisher needed.
 - **Rejected:** one pod with a fetch proxy that closes (it needs a proxy pod, and an `emptyDir` over its limit evicts

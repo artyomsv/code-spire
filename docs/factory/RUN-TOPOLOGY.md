@@ -771,7 +771,18 @@ pod has no log. The check that ran at the limit gets no exit code. Tails are the
 listed. A permit removes any verify leftover before it writes its mark, because a verify pod left on another node would
 hold the handoff claim. A cancel deletes the Secret and leaves the verify's pods; the worker that verifies has the run
 registered, so only another worker's watchdog could do that, and two build-lane workers on one run namespace are not
-supported. Checks have no way out on this arm. On Docker they still have the default bridge.
+supported.
+
+**What the checks may open** follows the repository's internet setting (`VerifyUnitSpec.internet`, read from the held
+build's own command). With no setting, and with Off, the checks pod's policy opens DNS only. With a list or with Open
+the attempt has a third pod, `unit-<d>-verify-<a>-web` (role `verify-web`): the egress image as a web proxy with the
+Secret `unit-<d>-env-verify-web`, which is its configuration and no credential. It is made after the prepare Secret,
+pod and policy are gone, and the checks pod is made only once it listens. Its policy takes the checks pod of the same
+attempt on port 8891 and reaches DNS and public addresses, and for a list the blocks opened for agents. The checks
+policy adds that one port. The checks get the proxy variables, `JAVA_TOOL_OPTIONS` and a host alias `spire-web`. The two
+pods may be on two nodes. Behind a corporate proxy a list and Open are refused (`agent_internet_behind_corporate_proxy`).
+On Docker, with no setting the check containers keep the default bridge; Off is network `none`; a list or Open is one
+internal network and one egress proxy, both named for the attempt and removed with it.
 
 **What this arm refuses.** It runs proxied units: reviews, specification and plan runs (since 2026-12-17; no inputs,
 `SPIRE_RUN_CREDENTIAL_PROXY_MODE=ALL`), units that push at once, and a work item's first build (since 2026-12-18). A build

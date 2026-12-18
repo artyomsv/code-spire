@@ -1,6 +1,6 @@
 # The factory on Kubernetes, step 5 part 2: what the check commands may open
 
-**Status:** checked against the code, 2026-12-18; waits for approval. It replaces "Verify. Its own setting is step 5" of
+**Status:** approved by the operator and built, 2026-12-18. It replaces "Verify. Its own setting is step 5" of
 step 3 and "Docker does not change" of step 5. Follows [step 5](2026-12-18-factory-on-kubernetes-step-5-design.md) and
 [step 3](2026-12-17-factory-on-kubernetes-step-3-design.md). Branch `feat/k8s-verify-internet` into `feat/factory-on-k8s`.
 

@@ -4,15 +4,20 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.contract.command.MachineAccountCredential;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.scm.RepoRef;
+import dev.codespire.contract.work.AgentInternet;
 import dev.codespire.contract.work.WorkRunBinding;
 import dev.codespire.encryption.EncryptionService;
 import dev.codespire.harness.codex.CodexAdapter;
+import dev.codespire.runtime.CheckInternet;
 import dev.codespire.runtime.ContainerSpec;
+import dev.codespire.runtime.EgressPolicy;
 import dev.codespire.runtime.Mount;
+import dev.codespire.runtime.UnitRefusedException;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -73,6 +78,44 @@ class RunUnitBuilderVerifyTest {
         assertEquals(List.of("./gradlew check"), check.argv());
         assertEquals(java.util.Map.of(), check.environment());
         assertEquals(List.of(Mount.writable("verify-" + attempt, "/workspace")), check.mounts());
+    }
+
+    RunCommand.ExecuteWorkRun heldWith(AgentInternet setting) throws Exception {
+        return new RunCommand.ExecuteWorkRun(execution("TEST-run").withAgentInternet(setting), binding);
+    }
+
+    @Test void aBuildWithNoSettingLeavesItsChecksAsInstalled() throws Exception {
+        assertEquals(CheckInternet.AS_INSTALLED, successors.verifyUnit(held(), verify(600, "make")).internet());
+    }
+
+    /** Read from the build's own setting: its unit carries no web proxy for "off", so nothing could be copied from it. */
+    @Test void aBuildWhoseSettingIsOffHasClosedChecks() throws Exception {
+        var off = heldWith(new AgentInternet(AgentInternet.Mode.OFF, List.of()));
+        assertEquals(CheckInternet.CLOSED, successors.verifyUnit(off, verify(600, "make")).internet());
+    }
+
+    @Test void aListOfHostsIsEnforcedForTheChecksAndOpenIsReported() throws Exception {
+        successors.egressMode = EgressPolicy.Mode.REPORT;
+        var listed = heldWith(new AgentInternet(AgentInternet.Mode.HOSTS, List.of("registry.example.test")));
+        var open = heldWith(new AgentInternet(AgentInternet.Mode.OPEN, List.of()));
+
+        assertEquals(CheckInternet.through(new EgressPolicy(EgressPolicy.Mode.ENFORCE, Set.of("registry.example.test"))),
+                successors.verifyUnit(listed, verify(600, "make")).internet());
+        assertEquals(CheckInternet.through(new EgressPolicy(EgressPolicy.Mode.REPORT, Set.of())),
+                successors.verifyUnit(open, verify(600, "make")).internet());
+    }
+
+    /** With the egress proxy switched off there is nothing to filter a list with. Closed checks need no proxy. */
+    @Test void checksThatNeedAProxyAreRefusedWhereTheDeploymentHasNone() throws Exception {
+        successors.egressMode = EgressPolicy.Mode.OFF;
+        var listed = heldWith(new AgentInternet(AgentInternet.Mode.HOSTS, List.of("registry.example.test")));
+        var off = heldWith(new AgentInternet(AgentInternet.Mode.OFF, List.of()));
+
+        UnitRefusedException refused = assertThrows(UnitRefusedException.class,
+                () -> successors.verifyUnit(listed, verify(600, "make")));
+
+        assertEquals("agent_internet_needs_egress_proxy", refused.detail());
+        assertEquals(CheckInternet.CLOSED, successors.verifyUnit(off, verify(600, "make")).internet());
     }
 
     @Test void aTimeLimitOverTheWorkersMaximumIsRefused() {
