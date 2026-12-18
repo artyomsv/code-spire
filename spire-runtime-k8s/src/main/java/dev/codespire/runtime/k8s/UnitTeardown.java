@@ -90,14 +90,15 @@ final class UnitTeardown {
 
     /** Each failed delete reaches {@code fault} as {@code <kind> <name>: <code and reason>}; none stops the rest. */
     private void deleteEvery(String runId, Consumer<String> fault) {
-        for (String pod : List.of(UnitNames.proxyPod(runId), UnitNames.unitPod(runId), UnitNames.publisherPod(runId))) {
+        for (String pod : List.of(UnitNames.proxyPod(runId), UnitNames.webPod(runId), UnitNames.unitPod(runId),
+                UnitNames.publisherPod(runId))) {
             try {
                 deletePod(pod);
             } catch (KubernetesClientException unstopped) {
                 fault.accept("the pod " + pod + ": " + ApiServerFault.describe(unstopped));
             }
         }
-        for (String secret : UnitNames.secretNames(runId)) {
+        for (String secret : UnitNames.everySecretName(runId)) {
             try {
                 deleteSecret(secret);
             } catch (KubernetesClientException kept) {
@@ -107,7 +108,7 @@ final class UnitTeardown {
     }
 
     void deleteSecrets(String runId) {
-        for (String secret : UnitNames.secretNames(runId)) {
+        for (String secret : UnitNames.everySecretName(runId)) {
             deleteSecret(secret);
         }
     }

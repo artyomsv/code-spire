@@ -14,6 +14,8 @@ export interface WorkDraftView {
   revisions: { specification: number; plan: number };
   /** The ticket, linked while the comment has no link of its own. */
   ticketLink: string;
+  /** What the build's agent may open if this plan is approved now; null is as installed. */
+  agentInternet?: import('./agentInternet').AgentInternet | null;
 }
 
 export async function workDraft(id: string): Promise<WorkDraftView> {

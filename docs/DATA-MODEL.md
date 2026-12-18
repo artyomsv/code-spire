@@ -65,6 +65,8 @@ recovered merge records what was sent; a merge the factory did not make records 
 
 ## Specification, plan and steps (M4 slice 3, orchestrator V96–V103)
 
+V148 adds `repository_agent_internet`: `revision`, `mode` (`installed`, `off`, `hosts`, `open`), `hosts`, `updated_by` and
+`updated_at`. No row is `installed`. `run_egress` gains `source` (`model`, `web`; part of its key) and `unreached`.
 V96 adds `repository_build_defaults.preparation` (`composed`, `generated`), default `composed` for every
 existing row; a repository with no row reads `composed` in code. A save that omits it keeps the stored value.
 Admission reads it for an item not admitted before (ADR-049); the feature flag that kept it dark until slice 11

@@ -64,7 +64,7 @@ export default function LandStep({ repositoryId, settings, open, setOpen, change
   const methodAllowed = offered.includes(form.mergeMethod);
   const attemptsValid = validAttempts(form.fixAttempts);
   const summary = `${settings.mergeMethod}, ${TICKET_RULE_SHORT[settings.ticketRule]} and up to ${settings.fixAttempts} agent fixes`;
-  return <FactoryStep number={6} question="How it lands" term="land setup" state={editing ? 'editing' : 'done'}
+  return <FactoryStep number={7} question="How it lands" term="land setup" state={editing ? 'editing' : 'done'}
     actions={!editing && <button className="btn-ghost sm" type="button" disabled={open !== null} onClick={() => setOpen('land')}>Change</button>}>
     {settings.revision > 0
       ? <div className="factory-row"><b>{settings.mergeMethod} · {TICKET_RULE_SHORT[settings.ticketRule]} · up to {settings.fixAttempts} agent fixes</b></div>

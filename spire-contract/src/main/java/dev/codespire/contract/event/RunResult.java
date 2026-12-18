@@ -125,20 +125,19 @@ public sealed interface RunResult permits RunResult.RunStarted, RunResult.RunWor
     }
 
     /**
-     * One host the agent asked its egress proxy for, and whether the proxy let it through.
-     *
-     * <p>Hosts and ports only: the proxy's log is agent-controlled text, and a corporate proxy's credentials must
-     * never ride a result. {@code allowed} is false only where the proxy refused, which happens in enforce mode for a
-     * host the harness did not declare.
-     *
-     * <p>Every result carries the list, empty when the unit had no proxy or the agent asked for nothing. A result
-     * written before the field existed reads as empty, not as a failure: an old worker had no proxy to report on.
+     * One host the unit asked an egress proxy for. Hosts and ports only: the log is agent-controlled text. A result
+     * written before the list existed reads as empty. {@code allowed} is false where the proxy refused; {@code unreached}
+     * where it let the request through and no connection was made. {@code source} is {@link #MODEL} for the harness's
+     * own hosts, {@link #WEB} for what the agent opened under the repository's internet setting.
      */
-    record EgressAttempt(String host, int port, boolean allowed) {
-
+    record EgressAttempt(String host, int port, boolean allowed, boolean unreached, String source) {
+        public static final String MODEL = "model", WEB = "web";
+        public EgressAttempt(String host, int port, boolean allowed) { this(host, port, allowed, false, MODEL); }
         public EgressAttempt {
             if (host == null || host.isBlank()) throw new IllegalArgumentException("An egress attempt names its host");
             if (port < 1 || port > 65535) throw new IllegalArgumentException("Not a port: " + port);
+            source = source == null ? MODEL : source;
+            if (!source.equals(MODEL) && !source.equals(WEB)) throw new IllegalArgumentException("Not an egress source");
         }
     }
 
