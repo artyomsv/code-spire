@@ -3905,3 +3905,10 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   after the rule files and the inputs not read. No wire type changed (`ReviewResult` is at its 300-line limit), and a
   harness entry's "Agent `x` reviewed the whole change" note moves under "Agents" too. Upgrading: review worker only.
   Proven by tests only. The same branch records slice 5's live proof (docs/factory/M5-SLICE5-ACCEPTANCE.md).
+- **A failed run says what went wrong (2026-12-18, PR artyomsv/code-spire#594).** The vendor flagged a request in the
+  review of stukans/monorepo#2133 after the agent had written its answer. The run page said `exit 1` and the review page
+  `HARNESS_EXIT_NONZERO`; the reason was only in the event stream. Two places lost it: `CodexOutcomes` named the error
+  only for a run with no output, and `RunEventFold` dropped every error before it got there, so the no-output case had
+  never worked in a deployment either: its tests skipped the fold. Both now keep it, with the Codex session id, and the
+  review's error carries the run's detail. The orchestrator's log does not: the agent can shape that text.
+  Upgrading: roll the run worker and the orchestrator, in any order. Proven by tests only (docs/UNVERIFIED.md).

@@ -813,7 +813,7 @@ public class ResultSaga {
         PostPendingStore.release(postPending, e.reviewId()); // no retry will send it, and it quotes the source
         String note = terminalFailures.settle(e, outlook, new TerminalFailures.Attempts(attempt, budget));
         LOG.errorf("Review %s failed terminally at %s (attempt %d/%d, retryable=%s, error: %s) — %s",
-                e.reviewId(), e.phase(), attempt, budget, e.retryable(), e.error(), note);
+                e.reviewId(), e.phase(), attempt, budget, e.retryable(), TerminalFailures.loggable(e), note);
         // Status, stage, note and the provider/worker error the UI shows, in one status-guarded write:
         // a refusal is a read-model refinement of the same terminal state, and this saga is the second
         // writer of it (DomainEventSink is the first). Writing unguarded relabelled a policy decision as

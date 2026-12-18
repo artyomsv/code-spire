@@ -12,19 +12,26 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** A run that failed before the model said anything names the error Codex printed, read through the real parser. */
+/** A failed run names the error Codex printed, read through the real parser. */
 class CodexOutcomesTest {
+
+    private static final String AGENT_SPOKE =
+            "{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"TEST answer\"}}";
 
     private final CodexAdapter adapter = new CodexAdapter();
 
     private String detailAfter(String... lines) {
+        TerminalOutcome outcome = outcomeAfter(lines);
+        assertEquals(FailureCause.NO_MODEL_RESPONSE, outcome.cause().orElseThrow());
+        return outcome.detail();
+    }
+
+    private TerminalOutcome outcomeAfter(String... lines) {
         List<RunEvent> events = new ArrayList<>();
         for (String line : lines) {
             adapter.parse(line).ifPresent(events::add);
         }
-        TerminalOutcome outcome = adapter.classify(1, RunEventSummary.of(events));
-        assertEquals(FailureCause.NO_MODEL_RESPONSE, outcome.cause().orElseThrow());
-        return outcome.detail();
+        return adapter.classify(1, RunEventSummary.of(events));
     }
 
     /** The shape measured live on 2026-12-14: the vendor's JSON body is the message of the error line. */
@@ -52,6 +59,45 @@ class CodexOutcomesTest {
     @Test
     void aRunWithNoErrorSaysOnlyWhatIsKnown() {
         assertEquals("exit 1, no output", detailAfter("{\"type\":\"turn.started\"}"));
+    }
+
+    /** Seen live on 2026-12-18: the vendor flagged a request after the agent had already worked and answered. */
+    @Test
+    void anErrorAfterTheAgentSpokeIsNamedToo() {
+        TerminalOutcome outcome = outcomeAfter(AGENT_SPOKE, "{\"type\":\"error\",\"message\":\"TEST prompt flagged\"}");
+
+        assertEquals(FailureCause.HARNESS_EXIT_NONZERO, outcome.cause().orElseThrow());
+        assertEquals("exit 1; codex reported: TEST prompt flagged", outcome.detail());
+    }
+
+    @Test
+    void theSessionIsNamedForAReportToTheVendor() {
+        String error = "{\"type\":\"error\",\"message\":\"TEST flagged\"}";
+
+        assertEquals("exit 1; codex reported: TEST flagged; codex session: TEST-01a0",
+                outcomeAfter(started("TEST-01a0"), AGENT_SPOKE, error).detail());
+        assertEquals("exit 1, no output; codex reported: TEST flagged; codex session: TEST-01a0",
+                detailAfter(started("TEST-01a0"), error));
+    }
+
+    @Test
+    void onlyTheFirstSessionCounts() {
+        assertEquals("exit 1; codex session: TEST-01a0",
+                outcomeAfter(started("TEST-01a0"), AGENT_SPOKE, started("TEST-02b0")).detail());
+    }
+
+    @Test
+    void aSessionThatIsNotAnIdIsLeftOut() {
+        assertEquals("exit 1", outcomeAfter(started("TEST not an id"), AGENT_SPOKE).detail());
+    }
+
+    private static String started(String threadId) {
+        return "{\"type\":\"thread.started\",\"thread_id\":\"" + threadId + "\"}";
+    }
+
+    @Test
+    void aRunThatSpokeAndReportedNoErrorSaysOnlyItsExit() {
+        assertEquals("exit 1", outcomeAfter(AGENT_SPOKE).detail());
     }
 
     @Test

@@ -8,18 +8,32 @@ import dev.codespire.harness.RunEvent;
 import dev.codespire.harness.RunEventSummary;
 import dev.codespire.harness.TerminalOutcome;
 
+import java.time.Instant;
+import java.util.Optional;
+import java.util.regex.Pattern;
+
 /** What Codex's exit code and its events say about how a run ended. */
 final class CodexOutcomes {
 
     /** The state {@link CodexAdapter#parse} gives Codex's documented failure envelope. */
     static final String ERROR_STATE = "error";
 
+    /** Codex's first event; {@link CodexAdapter#parse} keeps its session id as the detail. */
+    static final String THREAD_STARTED = "thread.started";
+
     /** How much of an error is worth reading in one line of a failure. */
     private static final int MAX_ERROR_CHARS = 400;
+
+    private static final Pattern SESSION_ID = Pattern.compile("[A-Za-z0-9-]{1,64}");
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private CodexOutcomes() {
+    }
+
+    /** An event {@link #of} reads back: its envelope as the state, and the text that matters as the detail. */
+    static Optional<RunEvent> state(Instant at, String envelope, String detail) {
+        return Optional.of(new RunEvent.StateChange(at, envelope, detail));
     }
 
     static TerminalOutcome of(int exitCode, RunEventSummary seen) {
@@ -38,14 +52,27 @@ final class CodexOutcomes {
             // a generic non-zero exit it reads as an infrastructure fault, and the operator looks
             // in the wrong place.
             return TerminalOutcome.failure(FailureCause.NO_MODEL_RESPONSE,
-                    "exit " + exitCode + ", no output" + lastError(seen));
+                    "exit " + exitCode + ", no output" + lastError(seen) + session(seen));
         }
-        return TerminalOutcome.failure(FailureCause.HARNESS_EXIT_NONZERO, "exit " + exitCode);
+        return TerminalOutcome.failure(FailureCause.HARNESS_EXIT_NONZERO,
+                "exit " + exitCode + lastError(seen) + session(seen));
+    }
+
+    /** The session id Codex gave the run, as {@code "; codex session: …"}, or nothing: what a report to the vendor names. */
+    private static String session(RunEventSummary seen) {
+        for (RunEvent event : seen.events()) {
+            if (event instanceof RunEvent.StateChange change && change.state().equals(THREAD_STARTED)) {
+                // The first one is Codex's own; the agent can write to the same output later.
+                return SESSION_ID.matcher(change.detail()).matches() ? "; codex session: " + change.detail() : "";
+            }
+        }
+        return "";
     }
 
     /**
      * The last error Codex reported, as {@code "; codex reported: …"}, or nothing. A vendor that refuses the request says
-     * why here and nowhere else: without it a key the vendor bars from Codex read only "exit 1, no output".
+     * why here and nowhere else: without it a key the vendor bars from Codex read only "exit 1, no output", and a review
+     * whose later request OpenAI flagged read only "exit 1".
      */
     private static String lastError(RunEventSummary seen) {
         String last = "";

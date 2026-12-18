@@ -233,9 +233,15 @@ public class HarnessReviewResults implements ReviewRunResults {
      */
     private static IntegrationEvent.ReviewFailed failure(RunResult.RunFailed failed, ReviewRunBinding binding) {
         String error = CANCELLED.equals(failed.cause()) ? CANCELLED_ERROR
-                : "Harness review run failed: " + failed.cause();
+                : "Harness review run failed: " + failed.cause() + detailOf(failed);
         return new IntegrationEvent.ReviewFailed(binding.reviewId(), binding.commit(), ResultSaga.HARNESS_PHASE, error,
                 false, 1, false);
+    }
+
+    /** What the run said about its failure, so the review page explains it without opening the run; or nothing. */
+    private static String detailOf(RunResult.RunFailed failed) {
+        String detail = failed.detail();
+        return detail == null || detail.isBlank() ? "" : " (" + detail.strip() + ")";
     }
 
     private static void log(RunResult result, ReviewRunBinding binding) {

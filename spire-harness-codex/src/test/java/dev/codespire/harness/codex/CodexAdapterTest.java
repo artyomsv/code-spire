@@ -538,11 +538,13 @@ class CodexAdapterTest {
 
     @Test
     void aLifecycleEnvelopeBecomesAStateChange() {
-        // thread.started and turn.started are real, observed envelopes with nothing the domain
-        // models. They must still appear on the timeline rather than vanish.
-        assertEquals("thread.started", assertInstanceOf(RunEvent.StateChange.class,
+        // turn.started is a real, observed envelope with nothing the domain models; it must still appear on the
+        // timeline rather than vanish. thread.started carries the session id as its detail.
+        RunEvent.StateChange started = assertInstanceOf(RunEvent.StateChange.class,
                 adapter.parse("""
-                        {"type":"thread.started","thread_id":"01a0"}""").orElseThrow()).state());
+                        {"type":"thread.started","thread_id":"01a0"}""").orElseThrow());
+        assertEquals("thread.started", started.state());
+        assertEquals("01a0", started.detail());
         assertEquals("turn.started", assertInstanceOf(RunEvent.StateChange.class,
                 adapter.parse("""
                         {"type":"turn.started"}""").orElseThrow()).state());

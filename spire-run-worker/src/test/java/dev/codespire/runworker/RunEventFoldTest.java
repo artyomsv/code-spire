@@ -4,9 +4,11 @@ import dev.codespire.harness.RunEvent;
 import dev.codespire.harness.RunEventSummary;
 import dev.codespire.harness.TokenBucket;
 import dev.codespire.harness.UsageReport;
+import dev.codespire.harness.codex.CodexAdapter;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -32,6 +34,38 @@ class RunEventFoldTest {
         RunEventSummary summary = fold.summary();
         assertTrue(summary.sawAnyOutput());
         assertEquals(2, summary.events().size(), "only the usage events are carried");
+        assertEquals(2, fold.dropped());
+    }
+
+    /** The whole path on the worker: Codex's own lines, through the fold, to the detail an operator reads. */
+    @Test
+    void aCodexErrorAndItsSessionReachTheFailure() {
+        CodexAdapter codex = new CodexAdapter();
+        RunEventFold fold = new RunEventFold();
+        for (String line : List.of(
+                "{\"type\":\"thread.started\",\"thread_id\":\"TEST-01a0\"}",
+                "{\"type\":\"turn.started\"}",
+                "{\"type\":\"error\",\"message\":\"TEST reconnecting\"}",
+                "{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"TEST answer\"}}",
+                "{\"type\":\"error\",\"message\":\"TEST prompt flagged\"}",
+                "{\"type\":\"turn.failed\"}")) {
+            codex.parse(line).ifPresent(fold::accept);
+        }
+
+        assertEquals("exit 1; codex reported: TEST prompt flagged; codex session: TEST-01a0",
+                codex.classify(1, fold.summary()).detail());
+        assertEquals(3, fold.dropped(), "turn.started, the replaced error and turn.failed");
+    }
+
+    @Test
+    void theFirstStateThatSaysSomethingIsKept() {
+        RunEventFold fold = new RunEventFold();
+        RunEvent.StateChange session = new RunEvent.StateChange(Instant.EPOCH, "TEST-started", "TEST-01a0");
+        fold.accept(new RunEvent.StateChange(Instant.EPOCH, "TEST-blank", ""));
+        fold.accept(session);
+        fold.accept(new RunEvent.StateChange(Instant.EPOCH, "item.completed", "file_change"));
+
+        assertEquals(List.of(session), fold.summary().events(), "neither the blank one before nor the one after");
         assertEquals(2, fold.dropped());
     }
 

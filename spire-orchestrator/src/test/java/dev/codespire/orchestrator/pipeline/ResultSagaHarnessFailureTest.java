@@ -3,13 +3,19 @@ package dev.codespire.orchestrator.pipeline;
 import dev.codespire.contract.command.ActionCommand;
 import dev.codespire.contract.command.RecordCommand;
 import dev.codespire.contract.event.IntegrationEvent.HarnessReviewFailed;
+import dev.codespire.contract.event.IntegrationEvent.ReviewFailed;
 import dev.codespire.orchestrator.policy.ReviewPolicy;
+import dev.codespire.orchestrator.review.restart.FailureOutlook;
 import dev.codespire.orchestrator.review.run.RealHarnessResults;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 
 import static dev.codespire.orchestrator.pipeline.HarnessSagaFakes.COMMIT;
 import static dev.codespire.orchestrator.pipeline.HarnessSagaFakes.REVIEW_ID;
@@ -72,6 +78,45 @@ class ResultSagaHarnessFailureTest {
         assertEquals(FINISH, failure.phase());
         assertFalse(failure.retryable());
         assertTrue(projection.retries.isEmpty(), projection.retries.toString());
+    }
+
+    /** The agent can shape a run's detail and quote the reviewed code in it: the page shows it, the log never does. */
+    @Test
+    void aRunsFailureDetailReachesThePageAndNotTheLog() {
+        String detail = "TEST-quoted-source";
+        ReviewFailed failed = new ReviewFailed(REVIEW_ID, COMMIT, ResultSaga.HARNESS_PHASE, detail, false, 1, false);
+
+        List<String> logged = loggedBy(() -> saga().acceptHarnessFailure(failed, FailureOutlook.STAYS));
+
+        assertEquals(1, projection.terminalFailures.size(), projection.terminalFailures.toString());
+        assertTrue(logged.stream().anyMatch(line -> line.contains(REVIEW_ID)), "the failure is logged: " + logged);
+        assertTrue(logged.stream().noneMatch(line -> line.contains(detail)), logged.toString());
+    }
+
+    private static List<String> loggedBy(Runnable action) {
+        List<String> lines = new ArrayList<>();
+        Handler capture = new Handler() {
+            @Override
+            public void publish(LogRecord line) {
+                lines.add(line.getMessage() + " " + Arrays.toString(line.getParameters()));
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        Logger logger = Logger.getLogger(ResultSaga.class.getName());
+        logger.addHandler(capture);
+        try {
+            action.run();
+        } finally {
+            logger.removeHandler(capture);
+        }
+        return lines;
     }
 
     /** A push to a new head ended the round too; the commit guard still applies after the round check. */
