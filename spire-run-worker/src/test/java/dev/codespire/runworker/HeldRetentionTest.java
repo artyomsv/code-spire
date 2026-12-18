@@ -36,7 +36,8 @@ class HeldRetentionTest {
     /** The rows this worker's arm claimed: a unit of one of them that is not found is gone. */
     private final Set<String> ofThisArm = new HashSet<>();
     private final List<WorkRunStore.Held> due = new ArrayList<>();
-    private RuntimeException destroyFails;
+    /** Not "destroyFails": the fake arm below inherits a field of that name, which would hide this one. */
+    private RuntimeException removalFails;
     private Duration asked;
 
     private final HeldRetention sweep = new HeldRetention();
@@ -70,8 +71,8 @@ class HeldRetentionTest {
         @Override
         public void destroyHeld(RunHandle handle, PublicationKey binding) {
             events.add("destroy " + handle.runId());
-            if (destroyFails != null) {
-                throw destroyFails;
+            if (removalFails != null) {
+                throw removalFails;
             }
         }
 
@@ -137,7 +138,7 @@ class HeldRetentionTest {
         due.add(row("TEST-run-next"));
         heldHere.add("TEST-run-stuck");
         ofThisArm.add("TEST-run-next");
-        destroyFails = new IllegalStateException("TEST daemon unavailable");
+        removalFails = new IllegalStateException("TEST daemon unavailable");
 
         sweep.sweep();
 
