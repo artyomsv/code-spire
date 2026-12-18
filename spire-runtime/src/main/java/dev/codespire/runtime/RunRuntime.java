@@ -123,6 +123,15 @@ public interface RunRuntime {
     List<RunHandle> discoverUnits();
 
     /**
+     * Whether a cancel that finds this unit on the arm, and not registered with the worker, stops it. True for an arm
+     * that builds a unit in steps and reads the unit's own cancel mark between them (the default): the cancel is what
+     * stops the create.
+     */
+    default boolean cancelsWhileCreating(RunHandle handle) {
+        return true;
+    }
+
+    /**
      * The longest {@link #salvage} may hold its caller after the agent is gone: the window the
      * publisher is given to finish its final bundle on its own before it is stopped. The worker's
      * ack budget adds it to the run's wall clock, and reads it from the arm rather than from a

@@ -132,6 +132,8 @@ would stop the worker at its start, far from the cause.
 - name: SPIRE_RUN_K8S_DISK_STORAGE_CLASS
   value: {{ . | quote }}
 {{- end }}
+- name: SPIRE_RUN_HELD_RETENTION
+  value: {{ required "runWorker.runs.heldRetention is empty; name a time such as 7d, or 0 to keep every build's disk for ever." .Values.runWorker.runs.heldRetention | quote }}
 - name: SPIRE_RUN_REVIEW_CONCURRENCY
   value: {{ .Values.runWorker.reviewConcurrency | quote }}
 {{- /*

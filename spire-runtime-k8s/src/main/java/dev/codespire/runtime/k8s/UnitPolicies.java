@@ -32,6 +32,7 @@ final class UnitPolicies {
     static final String UNIT_ROLE = "unit";
     static final String PROXY_ROLE = "proxy";
     static final String PUBLISHER_ROLE = "publisher";
+    static final String GATE_ROLE = "gate";
     static final String WEB_ROLE = "web";
 
     /** The model proxy, the fetch proxy and the fetch proxy's close port: all the unit may reach. */
@@ -80,17 +81,22 @@ final class UnitPolicies {
 
     /** The publisher pod reaches the forge itself and takes nothing in. It exists only once the unit pod has ended. */
     static NetworkPolicy publisher(String runId, KubernetesRuntimeConfig config, OwnerReference anchor) {
+        return late(new UnitContext(null, config, anchor), runId, LatePublisher.PUSH);
+    }
+
+    /** The same policy for any publisher that runs after the agent, under its own name and for its own pod's label. */
+    static NetworkPolicy late(UnitContext unit, String runId, LatePublisher kind) {
         return new NetworkPolicyBuilder()
                 .withNewMetadata()
-                .withName(UnitNames.publisherPolicy(runId))
-                .withNamespace(config.namespace())
-                .withLabels(UnitNames.labels(runId, PUBLISHER_ROLE))
-                .withOwnerReferences(anchor)
+                .withName(kind.policyName(runId))
+                .withNamespace(unit.config().namespace())
+                .withLabels(UnitNames.labels(runId, kind.role()))
+                .withOwnerReferences(unit.anchor())
                 .endMetadata()
                 .withNewSpec()
-                .withPodSelector(selector(runId, PUBLISHER_ROLE))
+                .withPodSelector(selector(runId, kind.role()))
                 .withPolicyTypes("Ingress", "Egress")
-                .withEgress(towardsTheWeb(config))
+                .withEgress(towardsTheWeb(unit.config()))
                 .endSpec()
                 .build();
     }
