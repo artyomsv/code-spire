@@ -27,7 +27,9 @@ final class VerifyWait {
         /** The pod never ran its first container, and will not by waiting. */
         NOT_STARTED,
         /** The pod is gone, or could not be read before the time limit. */
-        GONE
+        GONE,
+        /** The pod's container passed its startup probe and the pod has an address ({@link #awaitListening}). */
+        LISTENING
     }
 
     /** @param pod the pod as it was last read, or null when it is gone */
@@ -64,6 +66,27 @@ final class VerifyWait {
             Optional<Awaited> ended = watch.look();
             if (ended.isPresent()) {
                 return ended.orElseThrow();
+            }
+            if (!pause()) {
+                return new Awaited(watch.last, End.STOPPED, "interrupted while it waited for the pod " + target.pod());
+            }
+        }
+    }
+
+    /**
+     * Waits until a pod that serves is ready to be asked: its container passed its startup probe and the pod has an
+     * address. Every other end is the pod's failure: one that ended, never started, or ran out of the verify's time.
+     */
+    Awaited awaitListening(Target target, Bounds bounds) {
+        Watch watch = new Watch(target, bounds);
+        while (true) {
+            Optional<Awaited> ended = watch.look();
+            if (ended.isPresent()) {
+                return ended.orElseThrow();
+            }
+            if (UnitStart.isStarted(watch.last, target.firstContainer())
+                    && watch.last.getStatus().getPodIP() != null) {
+                return new Awaited(watch.last, End.LISTENING, "");
             }
             if (!pause()) {
                 return new Awaited(watch.last, End.STOPPED, "interrupted while it waited for the pod " + target.pod());
