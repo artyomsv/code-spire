@@ -22,7 +22,7 @@ public class PublicationPermitLifetime {
     /** A lease of more than an hour is no lease. */
     static final long CEILING_SECONDS = 3600;
 
-    @ConfigProperty(name = "spire.factory.publication-permit-seconds")
+    @ConfigProperty(name = "spire.work-publication-permit-seconds")
     long seconds = FLOOR_SECONDS;
 
     void check(@Observes StartupEvent event) {
@@ -31,7 +31,7 @@ public class PublicationPermitLifetime {
 
     static void verify(long seconds) {
         if (seconds < FLOOR_SECONDS || seconds > CEILING_SECONDS) {
-            throw new IllegalStateException("spire.factory.publication-permit-seconds is " + seconds + "; it must be from "
+            throw new IllegalStateException("spire.work-publication-permit-seconds is " + seconds + "; it must be from "
                     + FLOOR_SECONDS + " to " + CEILING_SECONDS + ". It is how long a publisher may take from an approved"
                     + " delivery to its push.");
         }

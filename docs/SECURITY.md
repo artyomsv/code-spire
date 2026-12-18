@@ -514,7 +514,7 @@ next call for that permit, or the watchdog's next cancel of the unit, deletes it
 the unit as it was built, encrypted, with the build's credentials in it: that was so on Docker, and is what lets a worker
 that never saw the build publish it.
 
-**The permit is a lease.** The publisher refuses to push after `SPIRE_FACTORY_PUBLICATION_PERMIT_SECONDS` (30; 300 from the
+**The permit is a lease.** The publisher refuses to push after `SPIRE_WORK_PUBLICATION_PERMIT_SECONDS` (30; 300 from the
 chart with its run worker). On this arm a cancel leaves a permit's publisher pod, because its log is the one record of a
 push, so that lifetime is also how long a push may land after an item lost its authority.
 

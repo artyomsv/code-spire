@@ -37,7 +37,7 @@ which decrypts event payloads and provider credentials.
 {{- if not (regexMatch "^[0-9]+$" $permit) }}
 {{- fail (printf "factory.publicationPermitSeconds is %q; give whole seconds from 30 to 3600, or leave it empty." $permit) }}
 {{- end }}
-- name: SPIRE_FACTORY_PUBLICATION_PERMIT_SECONDS
+- name: SPIRE_WORK_PUBLICATION_PERMIT_SECONDS
   value: {{ $permit | quote }}
 {{- end }}
 {{- end -}}

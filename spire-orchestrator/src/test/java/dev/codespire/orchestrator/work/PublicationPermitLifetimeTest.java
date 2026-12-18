@@ -34,7 +34,7 @@ class PublicationPermitLifetimeTest {
         for (long refused : new long[] {0, 29, 3601}) {
             IllegalStateException refusal = assertThrows(IllegalStateException.class,
                     () -> PublicationPermitLifetime.verify(refused));
-            assertTrue(refusal.getMessage().contains("spire.factory.publication-permit-seconds is " + refused),
+            assertTrue(refusal.getMessage().contains("spire.work-publication-permit-seconds is " + refused),
                     refusal.getMessage());
         }
     }
