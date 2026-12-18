@@ -1,0 +1,153 @@
+package dev.codespire.runtime.k8s;
+
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.codespire.runtime.Finalization;
+import dev.codespire.runtime.RunHandle;
+import dev.codespire.runtime.VerifyRun;
+import dev.codespire.runtime.VerifyUnitSpec;
+import io.fabric8.kubernetes.api.model.StatusBuilder;
+import io.fabric8.kubernetes.client.KubernetesClient;
+import io.fabric8.kubernetes.client.server.mock.EnableKubernetesMockClient;
+import io.fabric8.kubernetes.client.server.mock.KubernetesMockServer;
+import java.time.Duration;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/**
+ * What removes a verify's objects, and what leaves them. Every case asks a runtime that never ran the verify: the
+ * worker's recovery removes the attempt of a worker that died, from the run and the attempt id alone.
+ */
+@EnableKubernetesMockClient(crud = true)
+class VerifyRemovalTest {
+    private static final String RUN = VerifyMocks.RUN;
+    private static final String NAMESPACE = VerifyMocks.NAMESPACE;
+    private static final RunHandle HANDLE = MockUnits.handle(RUN);
+    private static final UUID PERMIT = UUID.fromString("00000000-0000-4000-8000-000000000005");
+    private static final VerifyUnitSpec THIS = VerifyMocks.spec("TEST-one", "TEST-two");
+    private static final VerifyUnitSpec OTHER =
+            VerifyMocks.spec(VerifyMocks.OTHER_ATTEMPT, Duration.ofSeconds(60), "TEST-one");
+
+    KubernetesClient client;
+    KubernetesMockServer server;
+
+    private HeldMocks held;
+    private VerifyMocks verify;
+
+    @BeforeEach
+    void aParkedBuild() {
+        held = new HeldMocks(client);
+        verify = new VerifyMocks(client, server);
+        held.seedParked(RUN);
+    }
+
+    private static void ignore(String line) {
+        // A publisher's lines do not matter here.
+    }
+
+    private boolean anyOf(UUID attempt) {
+        return verify.left().stream().anyMatch(name -> name.contains(VerifyNames.attempt(attempt)));
+    }
+
+    @Test
+    void removingAnAttemptLeavesNothingOfItAndASecondRemovalDoesNothing() {
+        verify.seedAttempt(THIS);
+        verify.seedSecret(THIS);
+        assertEquals(6, verify.left().size(), verify.left().toString());
+
+        verify.units.runtime().removeVerify(HANDLE, VerifyMocks.ATTEMPT);
+
+        assertEquals(List.of(), verify.left());
+        assertEquals(HeldMocks.anchorAndClaim(RUN), held.left(RUN), "the build's own work went with its verify");
+        assertDoesNotThrow(() -> verify.units.runtime().removeVerify(HANDLE, VerifyMocks.ATTEMPT));
+    }
+
+    @Test
+    void removingOneAttemptLeavesAnother() {
+        verify.seedAttempt(THIS);
+        verify.seedAttempt(OTHER);
+
+        verify.units.runtime().removeVerify(HANDLE, VerifyMocks.ATTEMPT);
+
+        assertFalse(anyOf(VerifyMocks.ATTEMPT), verify.left().toString());
+        assertEquals(5, verify.left().size(), "the other attempt lost an object: " + verify.left());
+    }
+
+    /** An attempt never runs twice, so what a new attempt finds is another attempt's leftover. */
+    @Test
+    void aNewAttemptStartsByRemovingWhatAnotherAttemptLeft() {
+        verify.seedAttempt(OTHER);
+        verify.seedSecret(OTHER);
+        CompletableFuture<VerifyRun> verifying = verify.verifying(THIS, () -> true);
+
+        verify.units.awaitPod(VerifyMocks.preparePod());
+
+        assertFalse(anyOf(VerifyMocks.OTHER_ATTEMPT), verify.left().toString());
+        verify.prepareEnds(VerifyUnits.CHECKPOINT_MISSING);
+        assertEquals(VerifyRun.Prepare.CHECKPOINT_MISSING, VerifyMocks.resultOf(verifying).prepare());
+    }
+
+    /** A verify pod left on another node holds the claim, and the publisher pod would wait for the volume. */
+    @Test
+    void aPermitRemovesAVerifysLeftoversBeforeItMakesItsPublisher() throws Exception {
+        verify.seedAttempt(THIS);
+        verify.seedSecret(THIS);
+        CompletableFuture<Finalization> publishing = CompletableFuture.supplyAsync(() -> verify.units.runtime()
+                .publishHeld(HANDLE, HeldMocks.BINDING, PERMIT, TestUnits.permitted(RUN), VerifyRemovalTest::ignore, () -> true));
+
+        verify.units.awaitPod(UnitNames.publisherPod(RUN));
+
+        assertEquals(List.of(), verify.left());
+        verify.units.setStatus(UnitNames.publisherPod(RUN), new MockUnits.Status("Succeeded", null,
+                List.of(MockUnits.ended(PodSupport.SEAL, 0)), List.of(MockUnits.ended(PublisherPod.PUBLISHER, 0))));
+        assertNotNull(publishing.get(60, TimeUnit.SECONDS));
+    }
+
+    /** Nothing exists of the publication yet, so the permit stays free and is tried again. */
+    @Test
+    void aPermitIsNotMarkedWhileALeftoverCannotBeRemoved() {
+        verify.seedAttempt(THIS);
+        server.expect().delete().withPath("/api/v1/namespaces/" + NAMESPACE + "/pods/" + VerifyMocks.checksPod())
+                .andReturn(403, new StatusBuilder().withCode(403).withReason("Forbidden").build()).always();
+
+        Finalization end = verify.units.runtime().publishHeld(HANDLE, HeldMocks.BINDING, PERMIT,
+                TestUnits.permitted(RUN), VerifyRemovalTest::ignore, () -> true);
+
+        assertFalse(end.salvaged());
+        assertTrue(UnitAnchor.permitOf(verify.units.anchorOf(RUN)).isEmpty(), "the permit was marked with a leftover");
+        assertNull(verify.pod(UnitNames.publisherPod(RUN)));
+    }
+
+    /** The worker that verifies has the run registered, so only a sibling's watchdog could cancel a live verify. */
+    @Test
+    void aCancelTakesTheVerifyCredentialAndLeavesTheVerifyPods() {
+        verify.seedAttempt(THIS);
+        verify.seedSecret(THIS);
+
+        verify.units.runtime().cancel(HANDLE);
+
+        assertNull(verify.secret(), "a cancel left a credential that can push");
+        assertNotNull(verify.pod(VerifyMocks.preparePod()));
+        assertNotNull(verify.pod(VerifyMocks.checksPod()));
+    }
+
+    @Test
+    void aReleaseOfTheBuildRemovesWhatAVerifyLeft() {
+        verify.seedAttempt(THIS);
+        verify.seedSecret(THIS);
+
+        verify.units.runtime().destroyHeld(HANDLE, HeldMocks.BINDING);
+
+        assertEquals(List.of(), verify.left());
+        assertEquals(List.of(), held.left(RUN));
+    }
+}

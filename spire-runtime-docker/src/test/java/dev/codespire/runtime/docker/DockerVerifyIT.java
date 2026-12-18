@@ -59,9 +59,9 @@ class DockerVerifyIT {
         VerifyRun run = runtime.verifyHeld(held, KEY,
                 verify(held, Duration.ofSeconds(60), "seq 1 5000; head -c 300000 /dev/zero | tr '\\0' x"), () -> true);
         List<String> tail = run.checks().getFirst().tail();
-        assertTrue(tail.size() <= DockerRunRuntime.VERIFY_TAIL_LINES, "lines: " + tail.size());
-        assertTrue(tail.stream().allMatch(line -> line.length() <= DockerRunRuntime.VERIFY_LINE_CHARS + 16));
-        assertTrue(String.join("\n", tail).length() <= DockerRunRuntime.VERIFY_TAIL_CHARS);
+        assertTrue(tail.size() <= CheckTail.LINES, "lines: " + tail.size());
+        assertTrue(tail.stream().allMatch(line -> line.length() <= CheckTail.LINE_CHARS + 16));
+        assertTrue(String.join("\n", tail).length() <= CheckTail.CHARS);
         assertFalse(tail.contains("1"), "only the last lines are kept");
     }
 

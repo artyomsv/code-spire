@@ -4039,3 +4039,16 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   lifetime is now `SPIRE_WORK_PUBLICATION_PERMIT_SECONDS` (30 to 3600, default 30); the chart sets 300 with its run
   worker. Upgrading: nothing by hand. A deployment with a Kubernetes run worker that is not the chart's sets the variable
   on the orchestrator.
+- **The factory on Kubernetes, step 5: verify (2026-12-18, branch `feat/k8s-verify`).** A parked build is checked on a
+  Kubernetes run worker: a prepare pod with the forge credential rebuilds the checkpoint on a claim of its own, the pod and
+  its Secret are removed, and a checks pod runs the commands as init containers with no credential and a network that opens
+  DNS only. The analysis found three things nobody had decided: prepare needs the forge (a bundle holds only
+  `base..head`), Docker's checks have the default bridge by accident, and a permit lasted 30 seconds, which a publisher
+  pod's start does not fit (fixed first, PR artyomsv/code-spire#591). The check of the design found eight faults; the three
+  that would have shipped broken: git refuses a tree on a claim whose root belongs to root, a deleted pod has no log to
+  read after a timeout, and a pod that no node can take never reaches a deadline that counts from its start. The bound of
+  a check's output moved to `spire-runtime` (`CheckTail`), so both arms cut it alike.
+  Design docs/superpowers/specs/2026-12-18-factory-on-kubernetes-step-5-design.md.
+  Upgrading: roll the run worker. By hand, on Kubernetes: a deployment that overrides `runWorker.runs.quota` adds one
+  claim and one disk size to it (the default is now 13 claims and 26 GiB). Check commands have no internet access on
+  Kubernetes; a repository whose checks download packages stops at the verify gate there.

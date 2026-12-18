@@ -71,7 +71,7 @@ final class UnitPolicies {
     }
 
     /** The cluster's DNS, public addresses, and the private blocks the deployment allows (a self-hosted forge). */
-    private static List<NetworkPolicyEgressRule> towardsTheWeb(KubernetesRuntimeConfig config) {
+    static List<NetworkPolicyEgressRule> towardsTheWeb(KubernetesRuntimeConfig config) {
         List<NetworkPolicyEgressRule> egress = new ArrayList<>();
         egress.add(toDns(config));
         egress.add(toPublicAddresses(config));

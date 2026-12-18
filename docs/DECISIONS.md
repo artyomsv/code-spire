@@ -220,6 +220,28 @@ this arm.
 - Live proof up to the verify gate: [the step 4 acceptance record](factory/M5-K8S-HELD-ACCEPTANCE.md).
 - Design: [the step 4 design](superpowers/specs/2026-12-18-factory-on-kubernetes-step-4-design.md).
 
+**Amended 2026-12-18: verify (the factory on Kubernetes, step 5).**
+
+- **A verify attempt is two pods and a claim of its own** (operator decision 2026-12-18). The prepare pod needs the
+  forge: a bundle holds only `base..head`, so the base is cloned with the read credential, which is the machine token
+  that can push. A network policy selects pods, so the credential and the agent's code never share a pod, a policy or a
+  mounted volume at one time. The cost is one claim for the minutes of a verify (the default quota is now 13 claims).
+- **The checks pod is made only after the prepare credential is gone.** The Secret is deleted by name, the prepare pod and
+  its policy are deleted and waited for, and a delete that cannot be done ends the verify with no check.
+- **The checks are init containers and the last is the pod's container.** The kubelet gives the order and the stop at the
+  first failure; the arm adds no container.
+- **Checks have no network by default** (operator decision). Their pod's policy opens DNS only, because the seal needs a
+  control that answers. The repository's setting "What it may open" will apply to checks in the next change. Docker's
+  checks keep the default bridge; the two arms differ, and the documents say so.
+- **A permit's lifetime is a setting** (`spire.work-publication-permit-seconds`, 30 to 3600; 300 from the chart): a
+  publisher pod's start and clone do not fit in the 30 seconds that a running publisher needed.
+- **Rejected:** one pod with a fetch proxy that closes (it needs a proxy pod, and an `emptyDir` over its limit evicts
+  the pod); a mirror of the base on the handoff claim (every held build pays for a whole history, and the gate stops
+  being a pod that only reads).
+- **Not supported:** two build-lane workers on one run namespace. A sibling's watchdog can cancel a live verify, which
+  deletes its Secret.
+- Design: [the step 5 design](superpowers/specs/2026-12-18-factory-on-kubernetes-step-5-design.md).
+
 ---
 
 ## ADR-051 — Chat models and their prices come from a public catalog file
