@@ -614,7 +614,8 @@ at the verify gate, and a worker restart during a check ended as "could not run"
   "could not run".
 - **Checks have no internet on this arm unless the repository's internet setting opens it.** With no setting, a command
   that downloads packages (`npm ci`, a Gradle build with an empty cache) fails, and the item stops at the verify gate.
-- **The internet setting for checks (2026-12-18) is built and not live-proven.** In CI on kind a check reaches a listed
+- **The internet setting for checks (2026-12-18) is live-proven on Kubernetes for a list and for Off** (a local kind
+  cluster, a stand-in agent, `npm install` as the check; docs/factory/M5-K8S-VERIFY-ACCEPTANCE.md, part 2). In CI on kind a check reaches a listed
   site through its attempt's web proxy and nothing else (on Calico; on Cilium the site is a pod, which Cilium never
   matches by address, so that job shows only that nothing is reached); on Docker a check is closed, or reaches a listed host through
   the attempt's proxy. Not proven: a real package manager, a Gradle or Maven download through `JAVA_TOOL_OPTIONS` (the

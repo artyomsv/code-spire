@@ -386,7 +386,8 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   operator's commands as init containers, with no Secret, no token, no handoff and a policy that opens DNS only. Never make
   the checks pod while the Secret `unit-<d>-env-verify` may exist: that token can push. A timeout or a stop reads the
   statuses and the tails before it deletes the pod. A permit removes a verify's leftovers before its mark.
-  **What checks may open** (branch `feat/k8s-verify-internet`, ADR-052 amended 2026-12-18; built, not live-proven yet):
+  **What checks may open** (branch `feat/k8s-verify-internet`, ADR-052 amended 2026-12-18; live-proven the same day on a local
+  kind cluster for a list and for Off, in docs/factory/M5-K8S-VERIFY-ACCEPTANCE.md, part 2; Docker in CI only):
   the repository's `AgentInternet` governs the check commands too, as `VerifyUnitSpec.internet` (`CheckInternet`). It is
   read from the held build's own `ExecuteRun`, never from its unit's `web`. No setting: no internet on Kubernetes, the
   default bridge on Docker. `OFF`: closed on both. `HOSTS`/`OPEN`: a web proxy pod of the attempt
