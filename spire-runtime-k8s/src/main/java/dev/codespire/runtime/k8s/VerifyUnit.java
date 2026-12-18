@@ -29,6 +29,10 @@ record VerifyUnit(VerifyUnitSpec spec, KubernetesRuntimeConfig config, OwnerRefe
         return VerifyNames.checksPod(runId(), attemptId());
     }
 
+    String webPod() {
+        return VerifyNames.webPod(runId(), attemptId());
+    }
+
     /** Owned by the anchor, so a release of the build removes what a verify left. */
     ObjectMeta metadata(String name, String role) {
         return new ObjectMetaBuilder()

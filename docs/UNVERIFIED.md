@@ -676,8 +676,16 @@ at the verify gate, and a worker restart during a check ended as "could not run"
 - **No model and no real check has run.** The live agent was a script and the checks were shell commands. The time limit,
   a stop, an eviction and a full quota have no live run. A worker restart does not continue a verify: the attempt ends as
   "could not run".
-- **Checks have no internet on this arm.** A command that downloads packages (`npm ci`, a Gradle build with an empty
-  cache) fails, and the item stops at the verify gate. The repository's internet setting for checks is not built.
+- **Checks have no internet on this arm unless the repository's internet setting opens it.** With no setting, a command
+  that downloads packages (`npm ci`, a Gradle build with an empty cache) fails, and the item stops at the verify gate.
+- **The internet setting for checks (2026-12-18) is live-proven on Kubernetes for a list and for Off** (a local kind
+  cluster, a stand-in agent, `npm install` as the check; docs/factory/M5-K8S-VERIFY-ACCEPTANCE.md, part 2). In CI on kind a check reaches a listed
+  site through its attempt's web proxy and nothing else (on Calico; on Cilium the site is a pod, which Cilium never
+  matches by address, so that job shows only that nothing is reached); on Docker a check is closed, or reaches a listed host through
+  the attempt's proxy. Not proven: a real package manager, a Gradle or Maven download through `JAVA_TOOL_OPTIONS` (the
+  options are written from the JVM's documentation, not measured), a web proxy pod on another node than the checks pod,
+  Open on either arm against the internet, and an upgrade of a Docker install whose checks download. The sites a verify
+  asked for are not stored. A refused verify shows as "could not run"; only the run worker's log names the reason.
 - **After a failed check only Stop works** on this arm: Retry build is refused until step 6.
 - **A pod that no node can take, an image that cannot be pulled, a refused create, a refused Secret delete, a stop, a
   permit with a leftover, a checks pod that the cluster evicts** (its kill is reported as "could not run", never as a

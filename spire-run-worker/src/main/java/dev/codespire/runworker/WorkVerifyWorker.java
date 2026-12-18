@@ -6,6 +6,7 @@ import dev.codespire.runtime.PublicationKey;
 import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunRuntime;
+import dev.codespire.runtime.UnitRefusedException;
 import dev.codespire.runtime.VerifyRun;
 import io.quarkus.scheduler.Scheduled;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -84,6 +85,10 @@ public class WorkVerifyWorker {
         try {
             return publication.verifyHeld(unit.orElseThrow(), new PublicationKey(command.work().publicationKey()),
                     successors.verifyUnit(execution, command), () -> !runs.revoked(execution));
+        } catch (UnitRefusedException refused) {
+            // The gate shows only "could not run". A refusal's detail is a short name the code chose, never a value.
+            LOG.warnf("verify %s for %s was refused: %s", command.attemptId(), command.runId(), refused.detail());
+            return COULD_NOT_RUN;
         } catch (RuntimeException failure) {
             // Class only: a message can quote the unit's decrypted environment.
             LOG.warnf("verify %s for %s could not run (%s)", command.attemptId(), command.runId(), failure.getClass().getSimpleName());

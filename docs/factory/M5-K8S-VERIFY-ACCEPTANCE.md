@@ -55,9 +55,32 @@ No defect in the code of this step. Three things to know:
 - **Another node, network storage.** One node, local storage.
 - **The dashboard.** Every action was an API call or a ticket.
 
+## Part 2: what the check commands may open
+
+The repository's internet setting for the check commands
+([design](../superpowers/specs/2026-12-18-factory-on-kubernetes-step-5b-design.md)) had its live checks on 2026-12-18,
+on the same cluster, for PR artyomsv/code-spire#593. The run worker was an image built from commit `b2cf4fb1`; the
+orchestrator was the one of part 1 (the ticket text of part 2 was not in it). The agent was the same stand-in. The
+setting was changed through the API before each ticket. The check command was
+`npm install is-number@7.0.0` in `/tmp`, after a command that printed the proxy variable.
+
+| Check | What was seen |
+|---|---|
+| A list that names the registry (#158) | After the prepare pod and its Secret were gone: the Secret `env-verify-web`, the policy and the pod `verify-<a>-web`; 6 s later the checks pod and its policy beside it. The check printed `http://spire-web:8891` as its proxy, npm added the package, and the outcome was `PASSED`. The build was pushed as pull request artyomsv/spire-test#160 and reached its land gate. |
+| A list without the registry (#159) | The same three objects. npm ended with a 403 from the proxy, exit code 1, outcome `FAILED`, `check_failed`. The item stopped at the verify gate. |
+| Off (#161) | No web pod, no web Secret, no proxy variable. npm ended with a network error after 138 s, exit code 1, `check_failed`. |
+| Leftovers | After each of the three verifies the run namespace held no pod, no Secret and no policy of a verify. |
+| A check's duration | The 138 s of the third case were reported as 138,000 ms: a check longer than a second has its duration. |
+
+Not proven by this part: a Gradle or Maven download through `JAVA_TOOL_OPTIONS`, Open, a web proxy pod on another
+node than the checks pod (one node), a corporate proxy, the Docker arm (its tests in CI only), and the screens.
+
 ## What stays on the operator's machine
 
 The parked builds of #151, #155, #156 and #157 (one ConfigMap and one 2 GiB claim each in `spire-runs`), the open tickets
 #150, #151, #153, #155, #156 and #157, the open pull request artyomsv/spire-test#154 with its branch, the build setup of
-`spire-test` in the database copy (check commands of the last test), and the changed run worker deployment. The dev
+`spire-test` in the database copy (check commands of the last test), and the changed run worker deployment. After
+part 2 also: the parked builds and open tickets of #159 and #161, the open ticket #158 with pull request
+artyomsv/spire-test#160, the internet setting of `spire-test` in the database copy (Off), and the run worker image of
+part 2. The dev
 orchestrator runs this branch on the database copy.

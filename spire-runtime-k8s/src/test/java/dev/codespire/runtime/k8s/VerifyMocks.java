@@ -10,6 +10,7 @@ import dev.codespire.runtime.Mount;
 import dev.codespire.runtime.VerifyRun;
 import dev.codespire.runtime.VerifyUnitSpec;
 import io.fabric8.kubernetes.api.model.ContainerStatus;
+import io.fabric8.kubernetes.api.model.ContainerStatusBuilder;
 import io.fabric8.kubernetes.api.model.HasMetadata;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.Secret;
@@ -112,6 +113,28 @@ final class VerifyMocks {
         return VerifyNames.checksPod(RUN, ATTEMPT);
     }
 
+    static String webPod() {
+        return VerifyNames.webPod(RUN, ATTEMPT);
+    }
+
+    /** The attempt's web proxy as a kubelet reports it once its startup probe passed. */
+    void webListens() {
+        units.setStatus(webPod(), new MockUnits.Status("Running", null,
+                List.of(MockUnits.ended(PodSupport.SEAL, 0)), List.of(MockUnits.started(WebPod.WEB_PROXY))));
+    }
+
+    /** The web proxy's container runs, and its startup probe has not passed: it does not listen yet. */
+    void webRunsAndDoesNotListen() {
+        ContainerStatus proxy = new ContainerStatusBuilder().withName(WebPod.WEB_PROXY).withStarted(false)
+                .withNewState().withNewRunning().endRunning().endState().build();
+        units.setStatus(webPod(), new MockUnits.Status("Running", null,
+                List.of(MockUnits.ended(PodSupport.SEAL, 0)), List.of(proxy)));
+    }
+
+    Secret webSecret() {
+        return client.secrets().inNamespace(NAMESPACE).withName(VerifyNames.webSecret(RUN)).get();
+    }
+
     // ---- a stand-in kubelet ----
 
     void preparePrints(String log) {
@@ -187,6 +210,9 @@ final class VerifyMocks {
         }
         if (secret() != null) {
             names.add("Secret/" + VerifyNames.secret(RUN));
+        }
+        if (webSecret() != null) {
+            names.add("Secret/" + VerifyNames.webSecret(RUN));
         }
         Collections.sort(names);
         return names;

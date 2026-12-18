@@ -18,6 +18,12 @@ describe('what the agent may open', () => {
     expect(screen.getByText(/Reviews, specifications and plans never get it/)).toBeInTheDocument();
   });
 
+  it('says that a build’s check commands follow it, and what they get with no choice', () => {
+    showStep(internetSetup({ revision: 0, mode: 'installed', hosts: [] }), null);
+    expect(screen.getByText(/builds and a build’s check commands/)).toBeInTheDocument();
+    expect(screen.getByText(/no internet on Kubernetes and keep the host’s network on Docker/)).toBeInTheDocument();
+  });
+
   it('saves one host per line against the revision it loaded', async () => {
     const saved = vi.spyOn(internet, 'saveAgentInternet').mockResolvedValue(internetSetup({ revision: 4, mode: 'hosts', hosts: ['a.example.test'] }));
     showStep(internetSetup({ revision: 3 }));

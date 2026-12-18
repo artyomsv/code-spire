@@ -75,7 +75,7 @@ export default {
     { h: 'Limits today', wide: true, items: [
       'Landing works on GitHub only. GitLab and Bitbucket cannot land, and cannot mark a draft pull request as ready.',
       'The generated specification, plan and steps were proven live on one harness and one model.',
-      'A work item needs a run worker on a Docker host for every build after the first. The run worker on Kubernetes runs its specification, its plan, its first build and its verify, and holds that build on a disk. The check commands have no internet access there. A later plan step, a retried build and a land fix are refused (`kubernetes_cannot_continue_a_build`).',
+      'A work item needs a run worker on a Docker host for every build after the first. The run worker on Kubernetes runs its specification, its plan, its first build and its verify, and holds that build on a disk. The check commands reach what the repository’s internet setting opens, and nothing with no setting. A later plan step, a retried build and a land fix are refused (`kubernetes_cannot_continue_a_build`).',
     ] },
   ],
 };
