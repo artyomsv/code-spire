@@ -3999,3 +3999,14 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   Upgrading: roll the run worker. By hand, on Kubernetes: a deployment that overrides `runWorker.runs.quota` adds one
   claim and one disk size to it (the default is now 13 claims and 26 GiB). Check commands have no internet access on
   Kubernetes; a repository whose checks download packages stops at the verify gate there.
+- **The factory on Kubernetes, step 5 part 2: what the check commands may open (2026-12-18, branch
+  `feat/k8s-verify-internet`).** The repository's internet setting governs a build's check commands too. A list or Open
+  gives the attempt a web proxy of its own (a pod on Kubernetes, a network and a proxy container on Docker); Off closes the
+  checks on both arms; with no setting each arm keeps what it did. The setting needed no wire change: the run worker
+  already held the build's approved command. The check of the design found two faults that would have shipped broken: a
+  rule that put the proxy pod on the checks pod's node would have left the checks pod unschedulable on storage that binds
+  elsewhere, and a refusal was written for a place that cannot know the egress mode. Step 5's live proof came first
+  (docs/factory/M5-K8S-VERIFY-ACCEPTANCE.md): a ticket reached a pull request on a local kind cluster.
+  Design docs/superpowers/specs/2026-12-18-factory-on-kubernetes-step-5b-design.md.
+  Upgrading: roll the run worker. On Kubernetes, give a repository whose checks download packages a list or Open under
+  Repositories → Factory → What it may open. On Docker a repository with no setting behaves as before.

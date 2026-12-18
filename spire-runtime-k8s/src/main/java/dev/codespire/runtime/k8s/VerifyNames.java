@@ -16,6 +16,8 @@ final class VerifyNames {
     static final String PREPARE_ROLE = "verify-prepare";
     /** The pod that runs the checks: code the agent wrote, and no credential. */
     static final String CHECKS_ROLE = "verify";
+    /** The pod through which the checks reach the hosts an administrator opened: no code and no credential. */
+    static final String WEB_ROLE = "verify-web";
     static final String CLAIM_ROLE = "verify-workspace";
     static final String PREPARE = "prepare";
     static final String CHECK_PREFIX = "check-";
@@ -41,6 +43,15 @@ final class VerifyNames {
 
     static String checksPod(String runId, UUID attemptId) {
         return claim(runId, attemptId) + "-checks";
+    }
+
+    static String webPod(String runId, UUID attemptId) {
+        return claim(runId, attemptId) + "-web";
+    }
+
+    /** One name for every attempt of the run, as the verify Secret: the arm deletes it by name. */
+    static String webSecret(String runId) {
+        return UnitNames.environmentSecret(runId, UnitNames.VERIFY_WEB_SECRET);
     }
 
     static String policyOf(String podName) {
