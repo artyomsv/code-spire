@@ -45,12 +45,14 @@ final class HeldPublication {
     private final KubernetesRuntimeConfig config;
     private final UnitAnchor anchors;
     private final LatePod pods;
+    private final VerifyObjects verifyLeftovers;
 
     HeldPublication(KubernetesClient client, KubernetesRuntimeConfig config, HandoffStore handoff) {
         this.client = client;
         this.config = config;
         this.anchors = new UnitAnchor(client, config.namespace());
         this.pods = new LatePod(client, config, handoff);
+        this.verifyLeftovers = new VerifyObjects(client, config.namespace());
     }
 
     /** One call: where the publisher's lines go, whether the build may still publish, and when the call gives up. */
@@ -122,8 +124,13 @@ final class HeldPublication {
             if (lost.isPresent()) {
                 return Optional.of(PublicationEnds.handoffLost(lost.orElseThrow(), call.lines()));
             }
-            return buildStillThere(runId, call.deadline()) ? Optional.of(Finalization.faulted(BUILD_NOT_ENDED))
-                    : Optional.empty();
+            if (buildStillThere(runId, call.deadline())) {
+                return Optional.of(Finalization.faulted(BUILD_NOT_ENDED));
+            }
+            // A verify pod that a failed removal left on another node holds the claim, and the publisher pod would
+            // wait for the volume. A removal that fails here leaves the permit unmarked, so it is tried again.
+            verifyLeftovers.remove(runId, null);
+            return Optional.empty();
         } catch (KubernetesClientException unreadable) {
             return Optional.of(Finalization.faulted("could not read the claim of run " + runId + ": "
                     + ApiServerFault.describe(unreadable)));

@@ -111,8 +111,6 @@ public final class DockerRunRuntime implements PublicationRuntime {
     /** A verify unit's containers (M4): discovered with their run, killed by cancel, never a unit handle. */
     static final String VERIFY = "verify";
     static final String VERIFY_ATTEMPT_LABEL = "dev.codespire.verifyAttempt";
-    /** A check's output is agent-controlled: bounded in lines, line length and total size. */
-    static final int VERIFY_TAIL_LINES = 200, VERIFY_LINE_CHARS = 2000, VERIFY_TAIL_CHARS = 64 * 1024;
 
     /** How long the publisher is given to drain after the agent exits, before it is stopped. */
     /**

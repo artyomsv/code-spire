@@ -12,6 +12,7 @@ import com.github.dockerjava.api.model.Container;
 import com.github.dockerjava.api.model.Frame;
 import com.github.dockerjava.api.model.HostConfig;
 import com.github.dockerjava.core.command.WaitContainerResultCallback;
+import dev.codespire.runtime.CheckTail;
 import dev.codespire.runtime.ContainerSpec;
 import dev.codespire.runtime.PublicationKey;
 import dev.codespire.runtime.RunHandle;
@@ -21,9 +22,7 @@ import dev.codespire.runtime.VerifyUnitSpec;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -40,7 +39,6 @@ final class DockerVerifyUnits {
     private static final System.Logger LOG = System.getLogger(DockerVerifyUnits.class.getName());
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final int PREPARE_CHECKPOINT_MISSING = 3;
-    private static final String CLIPPED = " [clipped]";
 
     private final DockerRunRuntime runtime;
     private final DockerClient client;
@@ -193,14 +191,14 @@ final class DockerVerifyUnits {
 
     /** The last lines of a check's output, bounded in lines, line length and total size: the agent controls it. */
     List<String> tailOf(String id) {
-        RollingTail log = new RollingTail(DockerRunRuntime.VERIFY_TAIL_CHARS + DockerRunRuntime.VERIFY_LINE_CHARS);
+        CheckTail log = new CheckTail();
         ResultCallback.Adapter<Frame> callback = new ResultCallback.Adapter<>() {
             @Override public void onNext(Frame frame) {
                 log.append(new String(frame.getPayload(), StandardCharsets.UTF_8));
             }
         };
         try (ResultCallback.Adapter<Frame> stream = client.logContainerCmd(id).withStdOut(true).withStdErr(true)
-                .withTail(DockerRunRuntime.VERIFY_TAIL_LINES).exec(callback)) {
+                .withTail(CheckTail.LINES).exec(callback)) {
             stream.awaitCompletion();
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
@@ -208,45 +206,5 @@ final class DockerVerifyUnits {
             return List.of("[output could not be read]");
         }
         return log.lines();
-    }
-
-    /**
-     * A check's output as it streams, kept within a size budget by dropping its OLDEST text: the end names the
-     * failure (review of PR #184, M-5). A line cut by the drop is left out rather than shown as if whole.
-     */
-    static final class RollingTail {
-        private final StringBuilder log = new StringBuilder();
-        private final int budget;
-        private boolean cut;
-
-        RollingTail(int budget) {
-            this.budget = budget;
-        }
-
-        void append(String chunk) {
-            log.append(chunk);
-            if (log.length() <= budget) return;
-            log.delete(0, log.length() - budget);
-            cut = true;
-        }
-
-        List<String> lines() {
-            int firstWhole = cut ? log.indexOf("\n") + 1 : 0;
-            return bounded(log.substring(firstWhole));
-        }
-    }
-
-    static List<String> bounded(String log) {
-        Deque<String> kept = new ArrayDeque<>();
-        int total = 0;
-        String[] lines = log.split("\\R");
-        for (int i = lines.length - 1; i >= 0 && kept.size() < DockerRunRuntime.VERIFY_TAIL_LINES; i--) {
-            String line = lines[i].length() > DockerRunRuntime.VERIFY_LINE_CHARS
-                    ? lines[i].substring(0, DockerRunRuntime.VERIFY_LINE_CHARS) + CLIPPED : lines[i];
-            if (total + line.length() + 1 > DockerRunRuntime.VERIFY_TAIL_CHARS) break;
-            kept.addFirst(line);
-            total += line.length() + 1;
-        }
-        return List.copyOf(kept);
     }
 }
