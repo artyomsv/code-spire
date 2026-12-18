@@ -121,6 +121,18 @@ class WorkVerifyWorkerTest {
         assertEquals("verify_could_not_run", only().reason());
         assertEquals(List.of(attempt), removed);
     }
+    /** Checks that need a proxy the deployment has not: the gate says "could not run", and the attempt is removed. */
+    @Test void aRefusedVerifyCouldNotRunAndIsStillRemoved() {
+        worker.successors = new HeldUnitSuccessors() {
+            @Override public VerifyUnitSpec verifyUnit(RunCommand.ExecuteWorkRun execution, RunCommand.VerifyWork verify) {
+                throw new dev.codespire.runtime.UnitRefusedException(verify.runId(), "TEST-refusal");
+            }
+        };
+        execute(command);
+        assertEquals("verify_could_not_run", only().reason());
+        assertEquals(0, verifies);
+        assertEquals(List.of(attempt), removed);
+    }
     @Test void aVerifyLostToARestartIsReportedAsCouldNotRun() {
         running.put(attempt, command);
         worker.recover();

@@ -23,7 +23,9 @@ import org.slf4j.LoggerFactory;
  * Checks a parked build (docs/superpowers/specs/2026-12-18-factory-on-kubernetes-step-5-design.md). One attempt is a
  * claim and two pods, one after the other: the prepare pod clones the base with the forge credential and rebuilds the
  * checkpoint on the claim; then that pod, its Secret and its policy are removed; then the checks pod runs the
- * operator's commands on the claim, with no credential and a network that opens DNS only.
+ * operator's commands on the claim, with no credential and a network that opens DNS only. When the repository's
+ * internet setting opens hosts, a web proxy pod of the attempt is started before the checks pod, and the checks may
+ * open that pod too ({@link VerifyWeb}).
  *
  * <p>No check pod is made while the prepare credential may still be in the namespace: the checks run the agent's code,
  * and that credential can push.
@@ -44,6 +46,7 @@ final class VerifyUnits {
     private final VerifyObjects objects;
     private final VerifyWait waits;
     private final VerifyReport report;
+    private final VerifyWeb webs;
 
     VerifyUnits(KubernetesClient client, KubernetesRuntimeConfig config, VerifyPods pods) {
         this.client = client;
@@ -52,6 +55,7 @@ final class VerifyUnits {
         this.objects = new VerifyObjects(client, config.namespace());
         this.waits = new VerifyWait(client, config);
         this.report = new VerifyReport(client, config.namespace());
+        this.webs = new VerifyWeb(client, waits);
     }
 
     /**
@@ -93,6 +97,9 @@ final class VerifyUnits {
         String runId = spec.runId();
         if (!spec.enterprise().mounts().isEmpty()) {
             throw new UnitRefusedException(runId, UnitRefusals.NO_HOST_MOUNTS);
+        }
+        if (spec.internet().throughAProxy() && spec.enterprise().upstreamProxy().isPresent()) {
+            throw new UnitRefusedException(runId, UnitRefusals.BEHIND_CORPORATE_PROXY);
         }
         List<ContainerSpec> containers = new ArrayList<>(spec.checks());
         containers.add(spec.prepare());
@@ -175,15 +182,21 @@ final class VerifyUnits {
         if (bounds.isOver()) {
             return checked(head, new VerifyReport.Checks(List.of(NEVER_RAN), true));
         }
-        String namespace = config.namespace();
-        try {
-            client.network().v1().networkPolicies().inNamespace(namespace)
-                    .resource(VerifyPolicies.checks(unit)).create();
-            client.pods().inNamespace(namespace).resource(pods.checks(unit, bounds.secondsLeft())).create();
-        } catch (KubernetesClientException notMade) {
-            LOG.warn("the checks pod of run {} could not be created: {}", unit.runId(),
-                    ApiServerFault.describe(notMade));
-            return checked(head, new VerifyReport.Checks(List.of(NEVER_RAN), false));
+        return checked(head, checks(unit, bounds));
+    }
+
+    /** With the attempt's web proxy first, for checks that may open hosts: a check's first download must find it. */
+    private VerifyReport.Checks checks(VerifyUnit unit, VerifyWait.Bounds bounds) {
+        String webIp = null;
+        if (unit.spec().internet().throughAProxy()) {
+            VerifyWeb.Started web = webs.start(unit, bounds);
+            if (web.ip() == null) {
+                return withoutAWeb(web.end());
+            }
+            webIp = web.ip();
+        }
+        if (!createChecks(unit, bounds, webIp)) {
+            return new VerifyReport.Checks(List.of(NEVER_RAN), false);
         }
         VerifyWait.Awaited awaited = waits.await(new VerifyWait.Target(unit.checksPod(), VerifyNames.check(0)), bounds);
         // Read before the pod is stopped: a deleted pod has no log.
@@ -193,7 +206,32 @@ final class VerifyUnits {
                     awaited.detail());
             stop(unit.checksPod());
         }
-        return checked(head, read);
+        return read;
+    }
+
+    /** No check ran: after a stop none is reported, and a time limit that passed is a timeout. */
+    private static VerifyReport.Checks withoutAWeb(VerifyWait.End end) {
+        if (end == VerifyWait.End.STOPPED) {
+            return new VerifyReport.Checks(List.of(), false);
+        }
+        return new VerifyReport.Checks(List.of(NEVER_RAN), end == VerifyWait.End.TIMED_OUT);
+    }
+
+    /** @param webIp the attempt's web proxy, or null for checks that have none */
+    private boolean createChecks(VerifyUnit unit, VerifyWait.Bounds bounds, String webIp) {
+        String namespace = config.namespace();
+        Pod checks = pods.checks(unit, bounds.secondsLeft());
+        try {
+            client.network().v1().networkPolicies().inNamespace(namespace)
+                    .resource(VerifyPolicies.checks(unit)).create();
+            client.pods().inNamespace(namespace)
+                    .resource(webIp == null ? checks : VerifyPods.withWeb(checks, webIp)).create();
+            return true;
+        } catch (KubernetesClientException notMade) {
+            LOG.warn("the checks pod of run {} could not be created: {}", unit.runId(),
+                    ApiServerFault.describe(notMade));
+            return false;
+        }
     }
 
     private static VerifyRun checked(String head, VerifyReport.Checks read) {

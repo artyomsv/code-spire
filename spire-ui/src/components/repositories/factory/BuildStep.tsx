@@ -170,7 +170,7 @@ export default function BuildStep({ repositoryId, defaults, open, setOpen, chang
         <p className="factory-note">Before the first approval this spends two short runs, and up to one automatic retry each, when the
           specification and plan phases are set to run without approval.</p>
       </fieldset>}
-      <SettingField label="Check commands" scope="build setup" hint="One command per line, run in order on a clean copy of the build. The first failure stops the rest; only a build whose checks all pass is pushed.">
+      <SettingField label="Check commands" scope="build setup" hint="One command per line, run in order on a clean copy of the build. The first failure stops the rest; only a build whose checks all pass is pushed. A command that downloads needs “What it may open”.">
         <textarea aria-label="Check commands" rows={4} value={form.verifyCommands} placeholder="./gradlew check"
           onChange={event => setForm(previous => ({ ...previous, verifyCommands: event.target.value }))} /></SettingField>
       {verifyLines(form.verifyCommands).length === 0 && <p className="factory-note" role="status">No checks: builds will stop as unverified.</p>}

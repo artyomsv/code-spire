@@ -4,9 +4,9 @@ import com.github.dockerjava.api.DockerClient;
 import com.github.dockerjava.api.model.Capability;
 import com.github.dockerjava.api.model.HostConfig;
 import dev.codespire.runtime.EgressPolicy;
+import dev.codespire.runtime.EnterpriseEnvironment;
 import dev.codespire.runtime.ProxyLogParser;
 import dev.codespire.runtime.TinyproxyConfig;
-import dev.codespire.runtime.RunUnitSpec;
 
 import java.time.Duration;
 import java.util.List;
@@ -43,6 +43,10 @@ final class EgressProxyContainer {
     record Placement(EgressPolicy egress, String subnet) {
     }
 
+    /** Whose proxy it is: its container's name, and the deployment's upstream proxy and trust. */
+    record Owner(String name, EnterpriseEnvironment enterprise) {
+    }
+
     private final DockerClient client;
 
     private final Sidecars sidecars;
@@ -59,9 +63,9 @@ final class EgressProxyContainer {
         return image;
     }
 
-    /** Creates the unit's proxy on the default bridge, configured for this run. Not started. */
-    String create(RunUnitSpec spec, Placement placement, Map<String, String> labels) {
-        String name = DockerRunNetworks.proxyName(spec.runId());
+    /** Creates the owner's proxy on the default bridge, configured for it. Not started. */
+    String create(Owner owner, Placement placement, Map<String, String> labels) {
+        String name = owner.name();
         sidecars.removeStale(name);
         HostConfig host = HostConfig.newHostConfig()
                 .withMemory(PROXY_MEMORY_BYTES)
@@ -76,7 +80,7 @@ final class EgressProxyContainer {
         return client.createContainerCmd(image)
                 .withName(name)
                 .withEnv(List.of(
-                        "SPIRE_EGRESS_CONF=" + TinyproxyConfig.configFor(placement.egress(), spec.enterprise(),
+                        "SPIRE_EGRESS_CONF=" + TinyproxyConfig.configFor(placement.egress(), owner.enterprise(),
                                 placement.subnet()),
                         "SPIRE_EGRESS_FILTER=" + TinyproxyConfig.filterFor(placement.egress())))
                 .withLabels(labels)

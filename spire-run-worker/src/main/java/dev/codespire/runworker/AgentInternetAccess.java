@@ -2,8 +2,10 @@ package dev.codespire.runworker;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.work.AgentInternet;
+import dev.codespire.runtime.CheckInternet;
 import dev.codespire.runtime.EgressPolicy;
 import dev.codespire.runtime.RunUnitSpec;
+import dev.codespire.runtime.UnitRefusedException;
 
 import java.util.LinkedHashSet;
 import java.util.Set;
@@ -50,6 +52,28 @@ record AgentInternetAccess(AgentInternet setting) {
             return unit;
         }
         return unit.withWeb(setting.mode() == AgentInternet.Mode.OPEN
+                ? new EgressPolicy(EgressPolicy.Mode.REPORT, Set.of())
+                : new EgressPolicy(EgressPolicy.Mode.ENFORCE, Set.copyOf(setting.hosts())));
+    }
+
+    /**
+     * What the check commands of a build with this setting may reach. They run the code the agent wrote, so the same
+     * setting governs them. A list or an open setting needs a proxy for the attempt, which a deployment with the egress
+     * proxy switched off has not.
+     *
+     * @throws UnitRefusedException {@link #NEEDS_EGRESS_PROXY}, named by a short code so the worker may log it
+     */
+    CheckInternet forChecks(String runId, EgressPolicy.Mode deployment) {
+        if (setting == null) {
+            return CheckInternet.AS_INSTALLED;
+        }
+        if (setting.mode() == AgentInternet.Mode.OFF) {
+            return CheckInternet.CLOSED;
+        }
+        if (deployment == EgressPolicy.Mode.OFF) {
+            throw new UnitRefusedException(runId, NEEDS_EGRESS_PROXY);
+        }
+        return CheckInternet.through(setting.mode() == AgentInternet.Mode.OPEN
                 ? new EgressPolicy(EgressPolicy.Mode.REPORT, Set.of())
                 : new EgressPolicy(EgressPolicy.Mode.ENFORCE, Set.copyOf(setting.hosts())));
     }

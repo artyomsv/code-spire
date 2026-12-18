@@ -15,10 +15,11 @@ import java.util.regex.Pattern;
  * runs nothing the agent wrote.
  *
  * @param timeout the limit for prepare and every check together
+ * @param internet what the checks may reach, from the repository's internet setting
  */
 public record VerifyUnitSpec(String runId, UUID attemptId, ContainerSpec prepare, List<ContainerSpec> checks,
                              EnterpriseEnvironment enterprise, long memoryBytes, long nanoCpus, long diskBytes,
-                             Duration timeout) {
+                             Duration timeout, CheckInternet internet) {
     /** The verify volume's logical name is this prefix plus the attempt id. */
     public static final String VOLUME_PREFIX = "verify-";
     public static final String HANDOFF = "handoff";
@@ -28,7 +29,16 @@ public record VerifyUnitSpec(String runId, UUID attemptId, ContainerSpec prepare
     /** A variable a check could read a secret through: refused by name, whatever its value. */
     private static final Pattern CREDENTIAL_NAME = Pattern.compile("(?i)SPIRE_.*|.*(SECRET|TOKEN|KEY|PASSWORD|CREDENTIAL).*");
 
+    /** A verify of a repository with no internet setting: each runtime keeps what it did before the setting. */
+    public VerifyUnitSpec(String runId, UUID attemptId, ContainerSpec prepare, List<ContainerSpec> checks,
+                          EnterpriseEnvironment enterprise, long memoryBytes, long nanoCpus, long diskBytes,
+                          Duration timeout) {
+        this(runId, attemptId, prepare, checks, enterprise, memoryBytes, nanoCpus, diskBytes, timeout,
+                CheckInternet.AS_INSTALLED);
+    }
+
     public VerifyUnitSpec {
+        Objects.requireNonNull(internet, "internet");
         Objects.requireNonNull(runId, "runId");
         Objects.requireNonNull(attemptId, "attemptId");
         Objects.requireNonNull(prepare, "prepare");
@@ -42,6 +52,12 @@ public record VerifyUnitSpec(String runId, UUID attemptId, ContainerSpec prepare
         String volume = VOLUME_PREFIX + attemptId;
         requirePrepareMounts(prepare, volume);
         for (ContainerSpec check : checks) requireContainedCheck(check, volume);
+    }
+
+    /** The same attempt with another answer to what its checks may reach. */
+    public VerifyUnitSpec withInternet(CheckInternet reach) {
+        return new VerifyUnitSpec(runId, attemptId, prepare, checks, enterprise, memoryBytes, nanoCpus, diskBytes,
+                timeout, reach);
     }
 
     /** The verify volume's logical name, which the runtime scopes to this run. */

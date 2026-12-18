@@ -1,7 +1,9 @@
 package dev.codespire.runworker;
 
 import dev.codespire.contract.command.RunCommand;
+import dev.codespire.runtime.CheckInternet;
 import dev.codespire.runtime.ContainerSpec;
+import dev.codespire.runtime.EgressPolicy;
 import dev.codespire.runtime.Mount;
 import dev.codespire.runtime.RunUnitSpec;
 import dev.codespire.runtime.VerifyUnitSpec;
@@ -33,6 +35,10 @@ public class HeldUnitSuccessors {
     @ConfigProperty(name = "spire.run.max-wall-clock-seconds")
     long maxWallClockSeconds;
 
+    /** Off means the deployment has no egress proxy, so checks that need one of their own are refused. */
+    @ConfigProperty(name = "spire.run.egress.mode")
+    EgressPolicy.Mode egressMode = EgressPolicy.Mode.OFF;
+
     @Inject
     Credentials credentials;
 
@@ -42,7 +48,8 @@ public class HeldUnitSuccessors {
     /**
      * The verify unit for one attempt against a held build (M4, spec §3.1): a prepare container in the publisher
      * image with the build's own read credential, and one container per check in the build's agent image with
-     * no credential and only the new verify volume mounted.
+     * no credential and only the new verify volume mounted. What the checks may reach is the repository's internet
+     * setting, as the build's plan gate approved it.
      */
     public VerifyUnitSpec verifyUnit(RunCommand.ExecuteWorkRun held, RunCommand.VerifyWork command) {
         if (!held.runId().equals(command.runId()) || !held.work().equals(command.work())) {
@@ -62,9 +69,13 @@ public class HeldUnitSuccessors {
                 .map(line -> new ContainerSpec(execution.agentImage(), List.of(line), Map.of(),
                         List.of(Mount.writable(volume, VerifyUnitSpec.WORKSPACE_PATH)), List.of("/bin/sh", "-c")))
                 .toList();
+        // From the build's own approved setting, never from its unit: a unit carries no web proxy for "off", and none
+        // when its agent has no model proxy.
+        CheckInternet internet = new AgentInternetAccess(execution.agentInternet())
+                .forChecks(command.runId(), egressMode);
         return new VerifyUnitSpec(command.runId(), command.attemptId(), prepare, checks, enterprise.environment(),
                 RunUnitBuilder.MEMORY_BYTES, RunUnitBuilder.NANO_CPUS, RunUnitBuilder.DISK_BYTES,
-                Duration.ofSeconds(command.timeoutSeconds()));
+                Duration.ofSeconds(command.timeoutSeconds())).withInternet(internet);
     }
 
     private Map<String, String> prepareEnvironment(RunCommand.ExecuteRun execution, RunCommand.VerifyWork command) {
