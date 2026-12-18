@@ -33,6 +33,9 @@ final class UnitNames {
     static final String WEB_SECRET = "web";
     /** The environment of a verify's prepare pod: the forge's read credential, which is the one that can push. */
     static final String VERIFY_SECRET = "verify";
+    /** The configuration of a verify's web proxy: which hosts its checks may open. It holds no credential. */
+    static final String VERIFY_WEB_SECRET = "verify-web";
+    private static final List<String> LATER_ROLES = List.of(WEB_SECRET, VERIFY_SECRET, VERIFY_WEB_SECRET);
 
     private UnitNames() {
     }
@@ -101,7 +104,7 @@ final class UnitNames {
     }
 
     static String environmentSecret(String runId, String role) {
-        if (!ENVIRONMENT_ROLES.contains(role) && !WEB_SECRET.equals(role) && !VERIFY_SECRET.equals(role)) {
+        if (!ENVIRONMENT_ROLES.contains(role) && !LATER_ROLES.contains(role)) {
             throw new IllegalArgumentException("not an environment role: " + role);
         }
         return anchor(runId) + "-env-" + role;
@@ -123,8 +126,9 @@ final class UnitNames {
     /** Every Secret a unit may have, the web proxy's and a verify's included: what a teardown deletes by name. */
     static List<String> everySecretName(String runId) {
         List<String> names = new ArrayList<>(secretNames(runId));
-        names.add(environmentSecret(runId, WEB_SECRET));
-        names.add(environmentSecret(runId, VERIFY_SECRET));
+        for (String role : LATER_ROLES) {
+            names.add(environmentSecret(runId, role));
+        }
         return List.copyOf(names);
     }
 

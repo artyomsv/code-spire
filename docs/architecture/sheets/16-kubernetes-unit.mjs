@@ -89,6 +89,7 @@ export default {
       'The prepare pod runs `spire-verify-prepare` after a seal. It holds the forge credential in the Secret `unit-<d>-env-verify`, reads the handoff and writes a clean copy of the code to the claim.',
       'The worker reads its result, deletes the Secret, the pod and its policy, and waits until they are gone. If it cannot, no check runs.',
       'The checks pod runs each command as an init container, and the last as its container, in the agent image. It has no Secret, no token and no handoff. Its policy opens DNS only.',
+      'When the repository’s internet setting is a list or Open, a web proxy pod of the attempt starts after the prepare pod is gone and before the checks pod. The checks may open that pod alone, and it filters by host name.',
       'One time limit covers both pods. On a timeout or a stop the worker reads the exit codes and the last output lines first, and deletes the pod after.',
       'A permit removes what a verify left before it writes its mark.',
     ] },

@@ -129,9 +129,7 @@ final class UnitPolicies {
     static List<NetworkPolicy> web(UnitContext unit) {
         String runId = unit.runId();
         KubernetesRuntimeConfig config = unit.config();
-        boolean listed = unit.spec().web().mode() == EgressPolicy.Mode.ENFORCE;
-        List<NetworkPolicyEgressRule> out = new ArrayList<>(List.of(toDns(config), toPublicAddresses(config)));
-        out.addAll(toBlocks(listed ? config.agentAllowedCidrs() : List.of()));
+        List<NetworkPolicyEgressRule> out = openedWeb(config, unit.spec().web());
         NetworkPolicyEgressRule toWebPod = new NetworkPolicyEgressRuleBuilder().withTo(peer(runId, WEB_ROLE))
                 .withPorts(ports("TCP", List.of(RunUnitSpec.WEB_PROXY_PORT))).build();
         return List.of(
@@ -145,6 +143,17 @@ final class UnitPolicies {
                         .addNewIngress().withFrom(peer(runId, UNIT_ROLE))
                         .withPorts(ports("TCP", List.of(RunUnitSpec.WEB_PROXY_PORT))).endIngress()
                         .withEgress(out).endSpec().build());
+    }
+
+    /**
+     * Where a web proxy may connect: DNS and public addresses, and for a list of hosts the private blocks the deployment
+     * opened for agents. The forge's private blocks are never open to it.
+     */
+    static List<NetworkPolicyEgressRule> openedWeb(KubernetesRuntimeConfig config, EgressPolicy web) {
+        boolean listed = web.mode() == EgressPolicy.Mode.ENFORCE;
+        List<NetworkPolicyEgressRule> out = new ArrayList<>(List.of(toDns(config), toPublicAddresses(config)));
+        out.addAll(toBlocks(listed ? config.agentAllowedCidrs() : List.of()));
+        return out;
     }
 
     private static List<NetworkPolicyEgressRule> toBlocks(List<String> cidrs) {

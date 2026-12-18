@@ -773,12 +773,12 @@ public final class DockerRunRuntime implements PublicationRuntime {
     @Override
     public VerifyRun verifyHeld(RunHandle handle, PublicationKey binding, VerifyUnitSpec spec,
                                 java.util.function.BooleanSupplier mayContinue) {
-        return new DockerVerifyUnits(this, client).run(handle, binding, spec, mayContinue);
+        return new DockerVerifyUnits(this, client, networks).run(handle, binding, spec, mayContinue);
     }
 
     @Override
     public void removeVerify(RunHandle handle, UUID attemptId) {
-        new DockerVerifyUnits(this, client).remove(handle, attemptId);
+        new DockerVerifyUnits(this, client, networks).remove(handle, attemptId);
     }
 
     /** The publication precondition, shared with verify: the hold matches and the build processes have stopped. */

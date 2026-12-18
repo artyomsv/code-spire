@@ -19,6 +19,6 @@ export default function PlanView({ plan, internet }: Props) {
         <p className="prov-note">Done when: {step.doneWhen}</p>
       </li>)}
     </ol>
-    {internet && <p className="prov-note">If you approve, the agent may open: <b>{internet}</b>.</p>}
+    {internet && <p className="prov-note">If you approve, the agent may open: <b>{internet}</b>. The check commands may open the same sites, and never the model.</p>}
   </div>;
 }

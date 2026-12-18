@@ -385,8 +385,15 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   after the other: the prepare pod holds the forge credential and rebuilds the checkpoint; the checks pod runs the
   operator's commands as init containers, with no Secret, no token, no handoff and a policy that opens DNS only. Never make
   the checks pod while the Secret `unit-<d>-env-verify` may exist: that token can push. A timeout or a stop reads the
-  statuses and the tails before it deletes the pod. A permit removes a verify's leftovers before its mark. Checks have no
-  internet on this arm (Docker's still have it); the repository's internet setting for checks is the next pull request.
+  statuses and the tails before it deletes the pod. A permit removes a verify's leftovers before its mark.
+  **What checks may open** (branch `feat/k8s-verify-internet`, ADR-052 amended 2026-12-18; live-proven the same day on a local
+  kind cluster for a list and for Off, in docs/factory/M5-K8S-VERIFY-ACCEPTANCE.md, part 2; Docker in CI only):
+  the repository's `AgentInternet` governs the check commands too, as `VerifyUnitSpec.internet` (`CheckInternet`). It is
+  read from the held build's own `ExecuteRun`, never from its unit's `web`. No setting: no internet on Kubernetes, the
+  default bridge on Docker. `OFF`: closed on both. `HOSTS`/`OPEN`: a web proxy pod of the attempt
+  (`VerifyWeb`, role `verify-web`), made after the prepare credential is gone and before the checks pod; on Docker a
+  network and an egress proxy named for the attempt. The arm sets the proxy variables and `JAVA_TOOL_OPTIONS`
+  (`CheckProxyEnvironment`). A refused verify is `verify_could_not_run`; only the run worker's log names why.
   A permit lasts `SPIRE_WORK_PUBLICATION_PERMIT_SECONDS` (30 on Docker, 300 from the chart). Two build-lane workers on
   one run namespace are not supported: a sibling's watchdog can cancel a live verify.
 
