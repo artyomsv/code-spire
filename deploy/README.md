@@ -281,6 +281,11 @@ Use a storage class that is not tied to one node: a claim on a node's own disk i
 ends with `HANDOFF_LOST`. The retention applies on Docker too (`SPIRE_RUN_HELD_RETENTION`): after the upgrade the run worker
 removes the kept workspaces of builds that ended more than 7 days ago.
 
+**A delivery's permit lasts 300 seconds with the chart's run worker** (`factory.publicationPermitSeconds`; 30 without
+it). That is the time from your approval's delivery to the publisher pod's push: the pod's start, its disk and its
+clone. A delivery that stops with `publication_permit_expired` needs more; the most is 3600. A push may still land
+this long after an item was stopped.
+
 **With only a Kubernetes run worker,** a ticket gets a specification and a plan, and a first build, and all are
 paid for. The build then stops at the verify gate (`verify_could_not_run`), where Stop is the only answer that works. Use it there only to try the feature.
 
