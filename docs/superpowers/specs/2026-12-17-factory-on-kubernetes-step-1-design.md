@@ -17,7 +17,7 @@ prints one artifact. It pushes nothing, holds no write credential in its publish
 |---|---|---|
 | **1** | **Specification and plan runs (this document)** | **M** |
 | 2 | A publisher pod and a disk per run, proved with `/fix`; the seam for a later object store | L |
-| 3 | The agent's internet access as a setting | M |
+| 3 | The agent's internet access as a setting | M to L |
 | 4 | Held builds and publish after the gate | L |
 | 5 | Verify, with its own internet setting | M to L |
 | 6 | Plan steps, retry, land fix | M |

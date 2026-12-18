@@ -17,7 +17,7 @@ public record KubernetesRuntimeConfig(String namespace, String publisherImage, S
                                       int sealRounds, Duration sealTimeout, Duration sealDeadline,
                                       Duration unitStartTimeout, Duration initTimeout,
                                       String agentRequestCpu, String agentRequestMemory, NodeCanary nodeCanary,
-                                      PublishSettings publish) {
+                                      PublishSettings publish, List<String> agentAllowedCidrs) {
 
     private static final int MAX_PORT = 65_535;
 
@@ -49,9 +49,10 @@ public record KubernetesRuntimeConfig(String namespace, String publisherImage, S
         extraDeniedCidrs = extraDeniedCidrs == null ? List.of() : List.copyOf(extraDeniedCidrs);
         Objects.requireNonNull(nodeCanary, "nodeCanary");
         Objects.requireNonNull(publish, "publish");
+        agentAllowedCidrs = agentAllowedCidrs == null ? List.of() : List.copyOf(agentAllowedCidrs);
     }
 
-    /** With the default disk and publish timeout. */
+    /** With the default disk and publish timeout, and no private block for an agent. */
     public KubernetesRuntimeConfig(String namespace, String publisherImage, String egressImage,
                                    List<String> sealCanaries, String apiCanary, String dnsAddress,
                                    String dnsNamespace, Map<String, String> dnsLabels,
@@ -61,21 +62,30 @@ public record KubernetesRuntimeConfig(String namespace, String publisherImage, S
                                    String agentRequestCpu, String agentRequestMemory, NodeCanary nodeCanary) {
         this(namespace, publisherImage, egressImage, sealCanaries, apiCanary, dnsAddress, dnsNamespace, dnsLabels,
                 extraAllowedCidrs, extraDeniedCidrs, sealRounds, sealTimeout, sealDeadline, unitStartTimeout, initTimeout,
-                agentRequestCpu, agentRequestMemory, nodeCanary, PublishSettings.DEFAULTS);
+                agentRequestCpu, agentRequestMemory, nodeCanary, PublishSettings.DEFAULTS, List.of());
     }
 
     /** This config with another disk and publish timeout; every other component as it is. */
     public KubernetesRuntimeConfig withPublish(PublishSettings settings) {
         return new KubernetesRuntimeConfig(namespace, publisherImage, egressImage, sealCanaries, apiCanary,
                 dnsAddress, dnsNamespace, dnsLabels, extraAllowedCidrs, extraDeniedCidrs, sealRounds, sealTimeout,
-                sealDeadline, unitStartTimeout, initTimeout, agentRequestCpu, agentRequestMemory, nodeCanary, settings);
+                sealDeadline, unitStartTimeout, initTimeout, agentRequestCpu, agentRequestMemory, nodeCanary, settings,
+                agentAllowedCidrs);
+    }
+
+    /** This config with the private blocks an agent's host list may reach, such as a package registry's. */
+    public KubernetesRuntimeConfig withAgentAllowedCidrs(List<String> cidrs) {
+        return new KubernetesRuntimeConfig(namespace, publisherImage, egressImage, sealCanaries, apiCanary,
+                dnsAddress, dnsNamespace, dnsLabels, extraAllowedCidrs, extraDeniedCidrs, sealRounds, sealTimeout,
+                sealDeadline, unitStartTimeout, initTimeout, agentRequestCpu, agentRequestMemory, nodeCanary, publish, cidrs);
     }
 
     /** This config with another node canary; every other component as it is. */
     public KubernetesRuntimeConfig withNodeCanary(NodeCanary canary) {
         return new KubernetesRuntimeConfig(namespace, publisherImage, egressImage, sealCanaries, apiCanary,
                 dnsAddress, dnsNamespace, dnsLabels, extraAllowedCidrs, extraDeniedCidrs, sealRounds, sealTimeout,
-                sealDeadline, unitStartTimeout, initTimeout, agentRequestCpu, agentRequestMemory, canary, publish);
+                sealDeadline, unitStartTimeout, initTimeout, agentRequestCpu, agentRequestMemory, canary, publish,
+                agentAllowedCidrs);
     }
 
     /** The ranges the proxy pod may not reach, unless a deployment allows a narrower block inside one. */

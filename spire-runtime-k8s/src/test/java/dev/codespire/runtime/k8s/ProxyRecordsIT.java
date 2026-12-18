@@ -90,7 +90,9 @@ class ProxyRecordsIT {
 
     @Test
     void theEgressProxysRealLinesBecomeAttempts() {
-        assertEquals(List.of(new EgressAttempt(ALLOWED_HOST, 443, true), new EgressAttempt(DENIED_HOST, 443, false)),
+        // The allowed host is a reserved name that resolves nowhere, so the proxy let it through and reached nothing.
+        assertEquals(List.of(new EgressAttempt(ALLOWED_HOST, 443, true, true, EgressAttempt.Source.MODEL),
+                        new EgressAttempt(DENIED_HOST, 443, false)),
                 runtime.egressOf(unit));
     }
 

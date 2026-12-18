@@ -193,10 +193,10 @@ describe('presets', () => {
 });
 
 describe('land setup', () => {
-  it('the Land step follows Build', async () => {
+  it('what the agent may open, then the Land step, follow Build', async () => {
     renderFactory();
     expect(await step(5)).toHaveAccessibleName(/^Step 5: How it builds/);
-    expect(await step(6)).toHaveAccessibleName(/^Step 6: How it lands/);
+    for (const [n, name] of [[6, 'What it may open'], [7, 'How it lands']] as const) expect(await step(n)).toHaveAccessibleName(new RegExp(`^Step ${n}: ${name}`));
     expect(land.landSettings).toHaveBeenCalledWith(repository.id);
   });
 
@@ -204,7 +204,7 @@ describe('land setup', () => {
     vi.mocked(land.landSettings).mockResolvedValueOnce(landSetup()).mockResolvedValue(landSetup({ revision: 1, mergeMethod: 'squash' }));
     vi.spyOn(land, 'saveLandSettings').mockResolvedValue(landSetup({ revision: 1, mergeMethod: 'squash' }));
     renderFactory();
-    fireEvent.click(within(await step(6)).getByRole('button', { name: 'Change' }));
+    fireEvent.click(within(await step(7)).getByRole('button', { name: 'Change' }));
     const method = await screen.findByRole('combobox', { name: 'Merge method' });
     // The select offers only the saved method until GitHub's allowed list arrives.
     await within(method).findByRole('option', { name: 'squash' });
@@ -212,7 +212,7 @@ describe('land setup', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save land setup' }));
     // Re-keyed on the new revision, so the step is a new element: look it up again rather than reuse the old one.
     expect(await screen.findByText(/^squash · a comment on the ticket/)).toBeInTheDocument();
-    fireEvent.click(within(await step(6)).getByRole('button', { name: 'Change' }));
+    fireEvent.click(within(await step(7)).getByRole('button', { name: 'Change' }));
     expect(await screen.findByRole('combobox', { name: 'Merge method' })).toHaveValue('squash');
   });
 });

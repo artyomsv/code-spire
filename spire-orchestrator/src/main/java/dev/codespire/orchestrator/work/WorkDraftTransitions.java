@@ -39,6 +39,7 @@ public class WorkDraftTransitions {
     @Inject WorkDraftComments comments;
     @Inject EncryptionService encryption;
     @Inject WorkDraftRegistration registration;
+    @Inject dev.codespire.orchestrator.factory.AgentInternetSettings internet;
 
     /**
      * Where a draft run started: the commit it cloned, the setup revision it was dispatched with (decision 15), and
@@ -165,8 +166,9 @@ public class WorkDraftTransitions {
                 WorkPreparation.Origin.STORED, stored), result.origin().baseCommit(), result.origin().setupRevision());
         WorkItemEvent next = WorkDraftLifecycle.written(item, written, result.usage());
         store.appendDecision(locked.c(), locked.history(), next, "draft-written:" + result.attempt());
+        String opened = WorkDraftComments.internet(internet.get(locked.c(), item.repositoryId()).setting());
         comments.enqueue(locked.c(), next, markup -> specification ? WorkDraftComments.specification(text, sha256, markup)
-                : WorkDraftComments.plan(validated.steps(), sha256, markup));
+                : WorkDraftComments.plan(validated.steps(), sha256, markup) + opened);
         List<EventEnvelope> history = store.history(item.workItemId());
         WorkItemEvent after = WorkDraftLifecycle.afterWritten(next, new WorkItemLifecycle.GateOpening(history.size(), clock.now(), UUID.randomUUID()));
         if ("DRAFT_APPROVED".equals(after.milestone())) {

@@ -16,6 +16,8 @@ export interface Preparation {
   /** The checks a verify runs, copied and bound with the preparation (M4). Absent before version 5. */
   verifyCommands?: string[];
   verifyTimeoutSeconds?: number;
+  /** What the build's agent may open on the internet; bound when it is set. */
+  agentInternet?: import('./agentInternet').AgentInternet | null;
   /** 6 for a plan the factory wrote and builds step by step (M4 slice 3); absent on an older server. */
   bindingVersion?: number;
 }

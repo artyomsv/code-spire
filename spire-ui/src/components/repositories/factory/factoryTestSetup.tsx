@@ -4,9 +4,10 @@ import * as sources from '../../work-items/workSourcesApi';
 import * as policies from '../../work-items/workPolicyApi';
 import * as api from '../../../api';
 import * as build from './buildDefaultsApi';
+import * as internet from './agentInternetApi';
 import * as land from './landSettingsApi';
 import RepositoryFactory from './RepositoryFactory';
-import { account, buildSetup, landSetup, policy, profile, repository, source } from './factoryFixtures';
+import { account, buildSetup, internetSetup, landSetup, policy, profile, repository, source } from './factoryFixtures';
 import { queryWrapper } from '../../../test/queryWrapper';
 
 /** Test setup only: the Factory tab rendered over stubbed APIs, shared by the RepositoryFactory test files. */
@@ -26,6 +27,7 @@ export function stubFactoryApis() {
   vi.spyOn(build, 'buildDefaults').mockResolvedValue(buildSetup());
   vi.spyOn(build, 'buildOptions').mockResolvedValue({ harnesses: ['codex'], buildHarnesses: ['codex'], subscriptionHarnesses: ['codex'], reportedTypes: { codex: ['INPUT','CACHED_INPUT','CACHE_WRITE','OUTPUT','REASONING'] } });
   vi.spyOn(build, 'saveBuildDefaults').mockResolvedValue(buildSetup({ revision: 1, baseBranch: 'main', harness: 'codex', model: 'TEST-model' }));
+  vi.spyOn(internet, 'agentInternet').mockResolvedValue(internetSetup());
   vi.spyOn(land, 'landSettings').mockResolvedValue(landSetup());
   vi.spyOn(land, 'landOptions').mockResolvedValue({ checked: true, allowed: ['merge', 'squash', 'rebase'] });
   vi.spyOn(build, 'repositoryBranchHead').mockResolvedValue({ branch: 'main', commit: 'a'.repeat(40), account: 'FACTORY' });

@@ -1,5 +1,6 @@
 package dev.codespire.runtime.k8s;
 
+import dev.codespire.runtime.RunUnitSpec;
 import dev.codespire.runtime.RuntimeCallFailedException;
 import dev.codespire.runtime.UnitNotStartedException;
 import io.fabric8.kubernetes.api.model.ContainerState;
@@ -43,12 +44,23 @@ final class UnitStart {
         this.config = config;
     }
 
-    /** Waits until the proxy pod's model, egress and fetch proxies passed their startup probes; returns its IP. */
-    String awaitProxies(String runId) {
-        String name = UnitNames.proxyPod(runId);
+    /** Where the unit pod finds its proxies; {@code web} is null for a unit without one. */
+    record ProxyAddresses(String proxy, String web) {
+    }
+
+    /** Waits until every proxy of the unit passed its startup probe, all within one start timeout. */
+    ProxyAddresses awaitProxies(RunUnitSpec spec) {
+        long deadline = System.nanoTime() + config.unitStartTimeout().toNanos();
+        String proxy = awaitListening(UnitNames.proxyPod(spec.runId()),
+                List.of(ProxyPod.MODEL_PROXY, ProxyPod.EGRESS_PROXY, ProxyPod.FETCH_PROXY), deadline);
+        String web = spec.web() == null ? null
+                : awaitListening(UnitNames.webPod(spec.runId()), List.of(WebPod.WEB_PROXY), deadline);
+        return new ProxyAddresses(proxy, web);
+    }
+
+    private String awaitListening(String name, List<String> proxies, long deadline) {
         Duration limit = config.unitStartTimeout();
         ImagePullWait images = new ImagePullWait(limit);
-        long deadline = System.nanoTime() + limit.toNanos();
         while (true) {
             Pod pod = present(name);
             failIfSealFailed(pod, ProxyPod.SEAL);
@@ -58,8 +70,7 @@ final class UnitStart {
             if (hasEnded(pod)) {
                 throw failure(pod, "the proxy pod ended before its proxies started");
             }
-            if (isStarted(pod, ProxyPod.MODEL_PROXY) && isStarted(pod, ProxyPod.EGRESS_PROXY)
-                    && isStarted(pod, ProxyPod.FETCH_PROXY) && pod.getStatus().getPodIP() != null) {
+            if (proxies.stream().allMatch(proxy -> isStarted(pod, proxy)) && pod.getStatus().getPodIP() != null) {
                 return pod.getStatus().getPodIP();
             }
             if (System.nanoTime() > deadline) {
