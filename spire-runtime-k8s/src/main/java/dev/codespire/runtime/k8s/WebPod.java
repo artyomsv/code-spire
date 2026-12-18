@@ -1,8 +1,10 @@
 package dev.codespire.runtime.k8s;
 
 import dev.codespire.runtime.RunUnitSpec;
+import io.fabric8.kubernetes.api.model.Affinity;
 import io.fabric8.kubernetes.api.model.Container;
 import io.fabric8.kubernetes.api.model.ContainerBuilder;
+import io.fabric8.kubernetes.api.model.ObjectMeta;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.PodBuilder;
 import io.fabric8.kubernetes.api.model.Quantity;
@@ -26,36 +28,50 @@ final class WebPod {
     private WebPod() {
     }
 
+    /**
+     * What a web pod takes from its owner, a unit or a verify attempt.
+     *
+     * @param secret the name of the Secret that is the proxy's configuration
+     */
+    record Shape(ObjectMeta metadata, String secret, long deadlineSeconds, Affinity affinity) {
+    }
+
     /** On the proxy pod's node, as the unit pod is: the agent speaks plain HTTP to it. */
     static Pod of(UnitContext unit) {
-        KubernetesRuntimeConfig config = unit.config();
+        String runId = unit.runId();
+        return of(new Shape(PodSupport.metadata(UnitNames.webPod(runId), UnitPolicies.WEB_ROLE, unit),
+                UnitNames.environmentSecret(runId, UnitNames.WEB_SECRET),
+                ProxyPod.deadlineSeconds(unit.spec(), unit.config()), UnitPod.onTheProxyPodsNode(runId)), unit.config());
+    }
+
+    static Pod of(Shape shape, KubernetesRuntimeConfig config) {
         return new PodBuilder()
-                .withMetadata(PodSupport.metadata(UnitNames.webPod(unit.runId()), UnitPolicies.WEB_ROLE, unit))
+                .withMetadata(shape.metadata())
                 .withNewSpec()
                 .withRestartPolicy("Never")
                 .withAutomountServiceAccountToken(false)
                 .withEnableServiceLinks(false)
                 .withShareProcessNamespace(false)
                 .withSecurityContext(PodSupport.podSecurity())
-                .withActiveDeadlineSeconds(ProxyPod.deadlineSeconds(unit.spec(), config))
+                .withActiveDeadlineSeconds(shape.deadlineSeconds())
                 .withTerminationGracePeriodSeconds(TERMINATION_GRACE_SECONDS)
-                .withAffinity(UnitPod.onTheProxyPodsNode(unit.runId()))
+                .withAffinity(shape.affinity())
                 .withInitContainers(ProxyPod.seal(config))
-                .withContainers(webProxy(unit))
+                .withContainers(webProxy(shape.secret(), config))
                 .withVolumes(PodSupport.memoryEmptyDir(TMP_VOLUME, TMP_SIZE))
                 .endSpec()
                 .build();
     }
 
-    private static Container webProxy(UnitContext unit) {
+    private static Container webProxy(String secret, KubernetesRuntimeConfig config) {
         ContainerBuilder builder = new ContainerBuilder()
                 .withName(WEB_PROXY)
-                .withImage(PodSupport.pinned(unit.config().egressImage()))
+                .withImage(PodSupport.pinned(config.egressImage()))
                 .withResources(ContainerResources.smallProxy())
                 .withSecurityContext(PodSupport.restrictedReadOnly())
                 .withStartupProbe(PodSupport.tcpStartup(RunUnitSpec.WEB_PROXY_PORT, STARTUP_PERIOD_SECONDS, STARTUP_FAILURES))
                 .addToVolumeMounts(PodSupport.writableMount(TMP_VOLUME, PodSupport.TMP_PATH));
-        PodSupport.withEnvironmentSecret(builder, UnitNames.environmentSecret(unit.runId(), UnitNames.WEB_SECRET));
+        PodSupport.withEnvironmentSecret(builder, secret);
         return PodSupport.listening(builder, RunUnitSpec.WEB_PROXY_PORT).build();
     }
 }

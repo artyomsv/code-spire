@@ -1,8 +1,12 @@
 package dev.codespire.runtime.k8s;
 
+import dev.codespire.runtime.CheckProxyEnvironment;
 import dev.codespire.runtime.ContainerSpec;
 import dev.codespire.runtime.Mount;
+import dev.codespire.runtime.RunUnitSpec;
 import dev.codespire.runtime.VerifyUnitSpec;
+import io.fabric8.kubernetes.api.model.Affinity;
+import io.fabric8.kubernetes.api.model.AffinityBuilder;
 import io.fabric8.kubernetes.api.model.Container;
 import io.fabric8.kubernetes.api.model.ContainerBuilder;
 import io.fabric8.kubernetes.api.model.EnvVar;
@@ -32,6 +36,7 @@ import java.util.Map;
  */
 final class VerifyPods {
     private static final String ONE_NODE_AT_A_TIME = "ReadWriteOnce";
+    private static final long WEB_MARGIN_SECONDS = 60;
     private final HandoffStore handoff;
 
     VerifyPods(HandoffStore handoff) {
@@ -59,6 +64,34 @@ final class VerifyPods {
         environment.putAll(unit.spec().enterprise().environment());
         return UnitSecrets.environment(
                 unit.metadata(VerifyNames.secret(unit.runId()), UnitSecrets.SECRET_ROLE), environment);
+    }
+
+    /** The configuration of the attempt's web proxy: what its checks may open. No credential is in it. */
+    static Secret webSecret(VerifyUnit unit) {
+        return UnitSecrets.environment(
+                unit.metadata(VerifyNames.webSecret(unit.runId()), UnitSecrets.SECRET_ROLE),
+                UnitSecrets.proxyEnvironment(unit.spec().internet().proxy(), unit.spec().enterprise(),
+                        UnitSecrets.WEB_LISTENER));
+    }
+
+    /**
+     * The attempt's web proxy, for checks that may open hosts. It has no placement rule: a check holds no credential,
+     * and what it sends to this pod leaves for the internet anyway. It outlives the checks pod, whose deadline is
+     * counted later, by a margin.
+     *
+     * @param deadlineSeconds what is left of the verify's one time limit
+     */
+    static Pod web(VerifyUnit unit, long deadlineSeconds) {
+        Affinity placement = new AffinityBuilder().withNodeAffinity(NodePlacement.awayFromControlPlane()).build();
+        return WebPod.of(new WebPod.Shape(unit.metadata(unit.webPod(), VerifyNames.WEB_ROLE),
+                VerifyNames.webSecret(unit.runId()), Math.max(1, deadlineSeconds) + WEB_MARGIN_SECONDS, placement),
+                unit.config());
+    }
+
+    /** The same checks pod, whose commands find the attempt's web proxy by name. */
+    static Pod withWeb(Pod checks, String webPodIp) {
+        return new PodBuilder(checks).editSpec()
+                .addToHostAliases(PodSupport.alias(webPodIp, RunUnitSpec.WEB_PROXY_ALIAS)).endSpec().build();
     }
 
     /** @param deadlineSeconds what is left of the verify's one time limit */
@@ -125,7 +158,7 @@ final class VerifyPods {
         ContainerSpec check = unit.spec().checks().get(index);
         return PodSupport.fromSpec(VerifyNames.check(index), check, ContainerResources.check(unit.spec(), unit.config()))
                 .withWorkingDir(VerifyUnitSpec.WORKSPACE_PATH)
-                .withEnv(environmentOf(check))
+                .withEnv(environmentOf(check, proxyVariables(unit)))
                 .withSecurityContext(PodSupport.restrictedWritable())
                 .withVolumeMounts(PodSupport.writableMount(VerifyNames.WORKSPACE_VOLUME, VerifyUnitSpec.WORKSPACE_PATH),
                         PodSupport.writableMount(VerifyNames.TMP_VOLUME, PodSupport.TMP_PATH))
@@ -138,7 +171,19 @@ final class VerifyPods {
      * It cannot ride on the spec, whose guard refuses a name with KEY in it.
      */
     static List<EnvVar> environmentOf(ContainerSpec check) {
+        return environmentOf(check, Map.of());
+    }
+
+    /** What sends a check's downloads through the attempt's web proxy; nothing for checks that have none. */
+    static Map<String, String> proxyVariables(VerifyUnit unit) {
+        return unit.spec().internet().throughAProxy()
+                ? CheckProxyEnvironment.of(RunUnitSpec.WEB_PROXY_ALIAS, RunUnitSpec.WEB_PROXY_PORT) : Map.of();
+    }
+
+    /** @param added the arm's own variables for this check, after the spec's guard: none can carry a credential */
+    static List<EnvVar> environmentOf(ContainerSpec check, Map<String, String> added) {
         Map<String, String> environment = new LinkedHashMap<>(check.environment());
+        environment.putAll(added);
         if (!environment.containsKey(GitSafeDirectories.COUNT)) {
             environment.put(GitSafeDirectories.COUNT, "1");
             environment.put(GitSafeDirectories.KEY_PREFIX + 0, GitSafeDirectories.SAFE_DIRECTORY);

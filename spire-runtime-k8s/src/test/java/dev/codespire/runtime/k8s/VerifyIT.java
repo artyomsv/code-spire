@@ -5,7 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.codespire.runtime.CheckInternet;
 import dev.codespire.runtime.ContainerSpec;
+import dev.codespire.runtime.EgressPolicy;
 import dev.codespire.runtime.EnterpriseEnvironment;
 import dev.codespire.runtime.Finalization;
 import dev.codespire.runtime.Mount;
@@ -23,6 +25,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -109,10 +112,45 @@ class VerifyIT {
         for (HasMetadata object : new VerifyObjects(KindCluster.client(), namespace).listed(runId, null)) {
             left.add(object.getKind() + "/" + object.getMetadata().getName());
         }
-        if (KindCluster.client().secrets().inNamespace(namespace).withName(VerifyNames.secret(runId)).get() != null) {
-            left.add("Secret/" + VerifyNames.secret(runId));
+        for (String secret : List.of(VerifyNames.secret(runId), VerifyNames.webSecret(runId))) {
+            if (KindCluster.client().secrets().inNamespace(namespace).withName(secret).get() != null) {
+                left.add("Secret/" + secret);
+            }
         }
         return left;
+    }
+
+    /** Asks for the site by name, for a second name, and for the site's address without the proxy. */
+    private static String asksFor(ClusterSite site) {
+        return "exec 2>/dev/null; site=no; for i in $(seq 1 5); do wget -q -T 4 -O - http://" + site.host() + "/ | grep -q "
+                + ClusterSite.ANSWER + " && site=yes && break; sleep 1; done; echo TEST-site $site; "
+                + "wget -q -T 8 -O /dev/null http://other.example.test/ && echo TEST-other yes || echo TEST-other no; "
+                + "nc -w 4 " + site.address() + " 80 </dev/null && echo TEST-direct yes || echo TEST-direct no";
+    }
+
+    /** The repository's internet setting names one site: a check opens it through the attempt's web proxy, and no other way. */
+    @Test
+    void aCheckOpensAListedSiteThroughItsWebProxyAndNothingElse() {
+        ClusterSite site = ClusterSite.start();
+        try {
+            String runId = ClusterUnits.runId();
+            RunHandle handle = builtAndParked(ClusterUnits.held(runId, "echo TEST-work > /handoff/work"));
+            Attempt attempt = attempt(runId);
+            KubernetesRunRuntime opened = new KubernetesRunRuntime(worker, ClusterUnits.config(namespace)
+                    .withAgentAllowedCidrs(List.of(site.address() + "/32")), new RegistryImageReader(HttpClient.newHttpClient(), null));
+            CheckInternet listed = CheckInternet.through(new EgressPolicy(EgressPolicy.Mode.ENFORCE, Set.of(site.host())));
+
+            VerifyRun run = opened.verifyHeld(handle, BINDING, attempt.with(asksFor(site)).withInternet(listed), () -> true);
+
+            assertEquals(List.of(0), exits(run), run.checks().toString());
+            assertEquals(List.of("TEST-site " + (ClusterSite.isMatchedByAddress() ? "yes" : "no"), "TEST-other no",
+                    "TEST-direct no"), run.checks().getFirst().tail());
+            runtime.removeVerify(handle, attempt.id());
+            assertEquals(List.of(), whatAVerifyLeft(runId), "the web proxy, its policy or its configuration stayed");
+            runtime.destroyHeld(handle, BINDING);
+        } finally {
+            site.remove();
+        }
     }
 
     @Test
