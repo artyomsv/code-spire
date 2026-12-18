@@ -1,7 +1,6 @@
 package dev.codespire.runworker;
 
 import dev.codespire.contract.command.RunCommand;
-import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunRuntime;
 import io.smallrye.reactive.messaging.annotations.Blocking;
@@ -202,22 +201,19 @@ public class RunControlListener {
     }
 
     /**
-     * Stops a unit of this run that exists but is not registered here.
+     * Stops a unit of this run that exists but is not registered here, when its arm says that a cancel does
+     * ({@link RunRuntime#cancelsWhileCreating}).
      *
-     * <p>On a {@link PublicationRuntime} (Docker) that is only a held publication: a unit still being
-     * created there is caught by the claim once {@code create} returns. Any other arm (Kubernetes) builds
-     * its unit in steps that take minutes and reads the unit's own cancel mark between them, so every unit
-     * of this run is cancelled: that sets the mark and stops the create. A cancel that arrives before the
-     * unit has any object finds nothing here; the claim recorded above stops it once {@code create}
-     * returns, before anything is attached ({@code RunLeaseKeeper.stopIfCancelledWhileCreating}).
+     * <p>On the Docker arm that is only a held publication: a unit still being created there is caught by
+     * the claim once {@code create} returns. The Kubernetes arm builds its unit in steps that take minutes
+     * and reads the unit's own cancel mark between them, so every unit of this run is cancelled: that sets
+     * the mark and stops the create. A cancel that arrives before the unit has any object finds nothing
+     * here; the claim recorded above stops it once {@code create} returns, before anything is attached
+     * ({@code RunLeaseKeeper.stopIfCancelledWhileCreating}).
      */
     private void cancelDiscoveredUnits(String runId) {
-        PublicationRuntime publication = runtime instanceof PublicationRuntime held ? held : null;
         for (RunHandle unit : runtime.discoverUnits()) {
-            if (!unit.runId().equals(runId)) {
-                continue;
-            }
-            if (publication == null || publication.publicationHeld(unit)) {
+            if (unit.runId().equals(runId) && runtime.cancelsWhileCreating(unit)) {
                 runtime.cancel(unit);
             }
         }

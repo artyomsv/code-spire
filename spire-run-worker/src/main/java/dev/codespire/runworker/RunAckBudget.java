@@ -125,6 +125,9 @@ public class RunAckBudget {
         verifyLane(new Budget(wallClock, hold, drain), new LaneSettings(REVIEW_CHANNEL,
                 Duration.ofMillis(reviewMaxAgeMs), reviewPollRecords, reviewQueueSizeFactor));
         verifyControl(Duration.ofMillis(controlMaxAgeMs), controlPollRecords, controlQueueSizeFactor);
+        if (runtime instanceof dev.codespire.runtime.PublicationRuntime && runtime.refusalOf(LaneWork.HELD_BUILD).isEmpty()) {
+            verifyPublication(runtime.publishWindow(), Duration.ofMillis(controlMaxAgeMs));
+        }
         // The sign-in handler acks on receipt and runs the sign-in on a thread of its own, so its record waits out one
         // hand-off, not a sign-in. It once held the record for the whole sign-in and the 60s default failed the channel
         // (2026-12-01); the control floor keeps a deleted line from bringing that back.
@@ -165,6 +168,21 @@ public class RunAckBudget {
      */
     static void verifyControl(Duration maxAge, int pollRecords, int queueSizeFactor) {
         verifyQuickLane(new LaneSettings(CONTROL_CHANNEL, maxAge, pollRecords, queueSizeFactor));
+    }
+
+    /**
+     * A permit arrives on the control channel, and its handler waits for the publisher it starts. On an arm that runs
+     * that publisher in a window of its own the record waits that long, so the channel must let it. Zero on an arm
+     * whose publisher has no such window: its budget is the control floor, as before.
+     */
+    static void verifyPublication(Duration window, Duration controlMaxAge) {
+        Duration needed = window.plus(ACK_ALLOWANCE);
+        if (!window.isZero() && controlMaxAge.compareTo(needed) < 0) {
+            throw new IllegalStateException(CONTROL_CHANNEL + " throttled.unprocessed-record-max-age.ms is "
+                    + controlMaxAge.toMillis() + " but a permit's record waits for its publisher, which may take "
+                    + window.toSeconds() + "s, plus " + ACK_ALLOWANCE.toSeconds() + "s for the ack to land; the "
+                    + "channel would fail during a publication, and every cancel behind it with it.");
+        }
     }
 
     /** The rule for a lane whose handler holds its record for one runtime call or one hand-off, never a run. */
