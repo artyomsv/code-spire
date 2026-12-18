@@ -14,9 +14,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Pod B of a unit that pushes, made once the agent's pod has ended: the seal, then the publisher, which reads the
- * handoff, clones the repository for itself, gates the work and pushes it. A pod of its own because a network policy
- * selects whole pods: this one may reach the forge, and the agent's never could.
+ * A publisher pod made once the agent's pod has ended ({@link LatePublisher}): the seal, then the publisher, which reads
+ * the handoff, clones the repository for itself, gates the work and, unless it is a held build's gate, pushes it. A pod of
+ * its own because a network policy selects whole pods: this one may reach the forge, and the agent's never could.
  */
 final class PublisherPod {
 
@@ -32,10 +32,14 @@ final class PublisherPod {
     }
 
     static Pod of(UnitContext unit, HandoffStore handoff) {
+        return of(unit, handoff, LatePublisher.PUSH);
+    }
+
+    static Pod of(UnitContext unit, HandoffStore handoff, LatePublisher kind) {
         RunUnitSpec spec = unit.spec();
         KubernetesRuntimeConfig config = unit.config();
         return new PodBuilder()
-                .withMetadata(PodSupport.metadata(UnitNames.publisherPod(spec.runId()), UnitPolicies.PUBLISHER_ROLE, unit))
+                .withMetadata(PodSupport.metadata(kind.podName(spec.runId()), kind.role(), unit))
                 .withNewSpec()
                 .withRestartPolicy("Never")
                 .withAutomountServiceAccountToken(false)
@@ -46,7 +50,7 @@ final class PublisherPod {
                 .withTerminationGracePeriodSeconds(TERMINATION_GRACE_SECONDS)
                 .withNewAffinity().withNodeAffinity(NodePlacement.awayFromControlPlane()).endAffinity()
                 .withInitContainers(seal(config))
-                .withContainers(publisher(spec))
+                .withContainers(publisher(spec, kind))
                 .withVolumes(volumes(spec, handoff))
                 .endSpec()
                 .build();
@@ -59,10 +63,10 @@ final class PublisherPod {
         return PodSupport.seal(canaries, config.dnsAddress(), config);
     }
 
-    private static Container publisher(RunUnitSpec spec) {
+    private static Container publisher(RunUnitSpec spec, LatePublisher kind) {
         ContainerSpec publisher = spec.publisher();
         List<String> arguments = new ArrayList<>(publisher.argv());
-        arguments.add(AGENT_ENDED);
+        arguments.addAll(kind.arguments());
         ContainerBuilder builder = PodSupport.fromSpec(PUBLISHER, publisher, ContainerResources.pushingPublisher())
                 .withArgs(arguments)
                 .withSecurityContext(PodSupport.restrictedWritable())

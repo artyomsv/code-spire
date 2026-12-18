@@ -36,8 +36,9 @@ final class UnitSecrets {
                 spec.environmentBehindFetch(spec.init())));
         secrets.add(secret(unit, UnitNames.environmentSecret(runId, "agent"),
                 GitSafeDirectories.addedTo(spec.environmentFor(spec.agent()), spec)));
-        // A publisher that pushes holds the write credential, which must not be in the cluster while the agent runs.
-        if (!UnitRefusals.pushes(spec)) {
+        // A publisher that pushes, or gates a held build, holds the write credential, which must not be in the cluster
+        // while the agent runs.
+        if (!UnitRefusals.writesToTheClaim(spec)) {
             secrets.add(publisher(unit));
         }
         secrets.add(secret(unit, UnitNames.environmentSecret(runId, "model"),

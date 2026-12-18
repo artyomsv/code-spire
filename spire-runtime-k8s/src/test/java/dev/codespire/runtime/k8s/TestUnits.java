@@ -68,6 +68,21 @@ final class TestUnits {
                 .build();
     }
 
+    /** A work item's build: the publisher gates and holds, and the agent leaves its work where that publisher reads. */
+    static RunUnitSpec held(String runId) {
+        return new Unit(runId).withoutInputs().withAgentMount(Mount.writable("handoff", "/handoff"))
+                .withPublisher(new ContainerSpec(PUBLISHER_IMAGE, List.of("spire-publish-held"),
+                        Map.of("TEST_WRITE", "TEST-write-credential"), List.of(Mount.readOnly("handoff", "/handoff"))))
+                .build();
+    }
+
+    /** What a permit publishes: the held unit, with the publisher that pushes the permitted head and a fresh credential. */
+    static RunUnitSpec permitted(String runId) {
+        RunUnitSpec held = held(runId);
+        return held.withPublisher(new ContainerSpec(held.publisher().image(), List.of("spire-publish-permitted"),
+                Map.of("TEST_WRITE", "TEST-fresh-credential"), held.publisher().mounts()));
+    }
+
     /** A publisher whose arguments look read-only and whose entrypoint is the one that pushes. */
     static RunUnitSpec withPublisherEntrypoint(String runId) {
         return new Unit(runId).withPublisher(new ContainerSpec(PUBLISHER_IMAGE, List.of("spire-publish-none"), Map.of(),

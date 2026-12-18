@@ -57,7 +57,7 @@ final class UnitPod {
      */
     static Pod of(UnitContext unit, String proxyPodIp, HandoffStore handoff) {
         RunUnitSpec spec = unit.spec();
-        boolean pushes = UnitRefusals.pushes(spec);
+        boolean pushes = UnitRefusals.writesToTheClaim(spec);
         KubernetesRuntimeConfig config = unit.config();
         long deadline = deadlineSeconds(spec, config);
         return new PodBuilder()
