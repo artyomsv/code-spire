@@ -71,6 +71,31 @@ class CodexOutcomesTest {
     }
 
     @Test
+    void theSessionIsNamedForAReportToTheVendor() {
+        String error = "{\"type\":\"error\",\"message\":\"TEST flagged\"}";
+
+        assertEquals("exit 1; codex reported: TEST flagged; codex session: TEST-01a0",
+                outcomeAfter(started("TEST-01a0"), AGENT_SPOKE, error).detail());
+        assertEquals("exit 1, no output; codex reported: TEST flagged; codex session: TEST-01a0",
+                detailAfter(started("TEST-01a0"), error));
+    }
+
+    @Test
+    void onlyTheFirstSessionCounts() {
+        assertEquals("exit 1; codex session: TEST-01a0",
+                outcomeAfter(started("TEST-01a0"), AGENT_SPOKE, started("TEST-02b0")).detail());
+    }
+
+    @Test
+    void aSessionThatIsNotAnIdIsLeftOut() {
+        assertEquals("exit 1", outcomeAfter(started("TEST not an id"), AGENT_SPOKE).detail());
+    }
+
+    private static String started(String threadId) {
+        return "{\"type\":\"thread.started\",\"thread_id\":\"" + threadId + "\"}";
+    }
+
+    @Test
     void aRunThatSpokeAndReportedNoErrorSaysOnlyItsExit() {
         assertEquals("exit 1", outcomeAfter(AGENT_SPOKE).detail());
     }

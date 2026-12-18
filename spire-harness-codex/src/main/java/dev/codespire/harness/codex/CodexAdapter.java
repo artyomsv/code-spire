@@ -245,6 +245,8 @@ public final class CodexAdapter implements HarnessAdapter {
         return switch (envelope) {
             case "error" -> Optional.of(
                     new RunEvent.StateChange(at, CodexOutcomes.ERROR_STATE, clip(node.path("message").asText(""))));
+            case CodexOutcomes.THREAD_STARTED -> Optional.of(
+                    new RunEvent.StateChange(at, envelope, clip(node.path("thread_id").asText(""))));
             case "turn.completed" -> usageEvent(node.path("usage"), at);
             case "item.started", "item.completed" -> item(node, envelope, at);
             case "" -> Optional.empty();
