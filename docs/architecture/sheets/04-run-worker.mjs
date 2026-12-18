@@ -105,11 +105,12 @@ export default {
       ['8. Report', '`LaneResults`', 'Writes the final result to `cs.run-results` and waits for the ack. If the worker stops, the read-only unit is stopped after that, and the next worker removes it.'],
     ] },
     { h: 'Data it owns', p: [
-      'Postgres schema `runworker`, five migrations: `run_claim`, `run_lease`, `work_run`, `work_publication_revocation`, `work_verify`.',
+      'Postgres schema `runworker`, six migrations: `run_claim`, `run_lease`, `work_run`, `work_publication_revocation`, `work_verify`, and the columns that say when a held build\'s kept work was released and which arm holds it.',
+      'A held build that can no longer be published keeps its work for `SPIRE_RUN_HELD_RETENTION` (7 days), on both arms. Then a sweep removes it.',
       'Secrets never reach the log. `SecretLogFilter` and `SecretScrub` remove every live secret from log lines.',
     ] },
     { h: 'Coupling to watch', items: [
-      'On Docker it needs the Docker socket of its host. On Kubernetes the Helm chart deploys it (`runWorker.enabled`, off by default) with a namespaced Role on a separate run namespace, and it runs proxied reviews, specifications, plans and `/fix` runs (`kubernetes_cannot_build` for a work-item build). Beside a Docker run worker, set `SPIRE_RUN_BUILD_LANE=off` on it: all run workers share one consumer group on `cs.run-commands`.',
+      'On Docker it needs the Docker socket of its host. On Kubernetes the Helm chart deploys it (`runWorker.enabled`, off by default) with a namespaced Role on a separate run namespace, and it runs proxied reviews, specifications, plans, `/fix` runs and a work item\'s first build (`kubernetes_cannot_continue_a_build` for a later plan step, a retried build and a land fix). Beside a Docker run worker, set `SPIRE_RUN_BUILD_LANE=off` on it: all run workers share one consumer group on `cs.run-commands`.',
       'On Kubernetes it runs a cluster self-check before it takes a run (sheet 16). A cluster that fails it stops the startup.',
       'It pulls a unit image only when the daemon does not have it. A new image version needs a pin or a manual pull.',
       'The publisher, egress proxy and model proxy images are settings of this service (`SPIRE_PUBLISHER_IMAGE`, `SPIRE_RUN_EGRESS_IMAGE`, `SPIRE_RUN_CREDENTIAL_PROXY_IMAGE`).',

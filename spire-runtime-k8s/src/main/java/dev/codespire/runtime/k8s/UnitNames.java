@@ -17,6 +17,13 @@ final class UnitNames {
     static final String UNIT_LABEL = "dev.codespire/unit";
     static final String ROLE_LABEL = "dev.codespire/role";
     static final String RUN_ID_ANNOTATION = "dev.codespire/run-id";
+    /**
+     * On the anchor of a held build, as an annotation whose value is the publication binding; on its claim, as a label.
+     * Its presence is the hold: a damaged value keeps the work and permits nothing.
+     */
+    static final String HOLD_KEY = "dev.codespire/publication-hold";
+    /** On the anchor, the one permit whose publisher pod was made, or was about to be. */
+    static final String PERMIT_ANNOTATION = "dev.codespire/publication-permit";
 
     /** Every environment Secret a unit can have, in a fixed order. */
     static final List<String> ENVIRONMENT_ROLES =
@@ -68,6 +75,11 @@ final class UnitNames {
     /** The pod that pushes a run's work after its agent's pod has ended. */
     static String publisherPod(String runId) {
         return anchor(runId) + "-publish";
+    }
+
+    /** The pod that gates a held build's work after its agent's pod has ended. It never pushes. */
+    static String gatePod(String runId) {
+        return anchor(runId) + "-gate";
     }
 
     static String publisherPolicy(String runId) {

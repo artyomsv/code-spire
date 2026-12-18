@@ -7,6 +7,8 @@ import io.fabric8.kubernetes.api.model.Quantity;
 import io.fabric8.kubernetes.api.model.Volume;
 import io.fabric8.kubernetes.api.model.VolumeBuilder;
 import io.fabric8.kubernetes.client.KubernetesClient;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * The handoff on a disk of its own: one ReadWriteOnce claim per run. That mode is enough, because the publisher's pod is
@@ -15,6 +17,7 @@ import io.fabric8.kubernetes.client.KubernetesClient;
 class DiskHandoff implements HandoffStore {
 
     static final String CLAIM_ROLE = "handoff";
+    static final String HELD = "true";
 
     private static final String ONE_NODE_AT_A_TIME = "ReadWriteOnce";
 
@@ -33,6 +36,20 @@ class DiskHandoff implements HandoffStore {
     @Override
     public void create(String runId, OwnerReference anchor) {
         client.persistentVolumeClaims().inNamespace(namespace).resource(claim(runId, anchor)).create();
+    }
+
+    @Override
+    public void createHeld(String runId, OwnerReference anchor) {
+        client.persistentVolumeClaims().inNamespace(namespace).resource(heldClaim(runId, anchor)).create();
+    }
+
+    /** The claim of a held build: an operator who lists the claims sees which ones wait for a permit. */
+    PersistentVolumeClaim heldClaim(String runId, OwnerReference anchor) {
+        PersistentVolumeClaim claim = claim(runId, anchor);
+        Map<String, String> labels = new LinkedHashMap<>(claim.getMetadata().getLabels());
+        labels.put(UnitNames.HOLD_KEY, HELD);
+        claim.getMetadata().setLabels(labels);
+        return claim;
     }
 
     @Override

@@ -3979,3 +3979,24 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   Upgrading: V148. Roll every run worker first: an old one ignores the setting and runs as installed. Then stop the old orchestrator
   before the new one starts, because V148 changes the key of `run_egress`. By hand, on Kubernetes: a deployment that overrides
   `runWorker.runs.quota` raises it (the default is now 14 pods, 17 CPUs and 18 GiB of limits).
+- **The factory on Kubernetes, step 4: held builds (2026-12-18, branch `feat/k8s-held-builds`).** A work item's first build runs
+  on a Kubernetes run worker. The arm became a `PublicationRuntime`: the build's late pod is a gate, the unit is then parked
+  with no pod and no Secret, and a permit makes the pod that pushes. The check of the first design found three faults that
+  each would have shipped a feature that did not work: the launcher's rule for a late publisher would have made every held
+  build `SALVAGE_FAILED`, because a gate prints a checkpoint and never a push; the argument `--agent-ended` led to the one
+  path that pushes; and the retention sweep could have recorded as released a unit that no worker had seen, and removed
+  work that a build in progress starts from. Writing the plan found a fourth: the run worker cannot tell a Stop from a
+  takeover, so a stopped build is not released at once. Work that can no longer be published is now released after 7 days,
+  on Docker too. Live-proven 2026-12-18 on a local kind cluster with a stand-in agent, up to the verify gate
+  (docs/factory/M5-K8S-HELD-ACCEPTANCE.md). The proof found that a work item's build named no fetch host and was refused
+  on the cluster, which no cluster test could see because it sets the host by hand; and that a Stop at a gate tells the run
+  worker nothing, so that build's claim stays until its ticket is closed (open, for step 6).
+  Design docs/superpowers/specs/2026-12-18-factory-on-kubernetes-step-4-design.md.
+  Upgrading: the run worker's schema gets V6. Roll the run worker with its publisher image: an old `spire-publish-held`
+  ignores `--agent-ended` and waits for a file that never comes, until its pod's deadline. It never pushes. The control
+  channel's record age is now 25 minutes, and a worker on Kubernetes refuses to start under the publish window plus 5
+  minutes. By hand, on Kubernetes: a deployment that overrides `runWorker.runs.quota` raises it (the default is now 12
+  claims and 24 GiB), and builds need a storage class that is not tied to one node. On Docker: after the upgrade the run
+  worker removes the kept workspaces of builds that ended more than 7 days ago; set `SPIRE_RUN_HELD_RETENTION=0` first to
+  keep them. Beside a Docker run worker, keep the Kubernetes one's build lane off until step 6: a later plan step or a
+  retry would be refused there.

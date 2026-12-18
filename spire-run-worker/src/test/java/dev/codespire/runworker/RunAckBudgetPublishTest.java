@@ -48,6 +48,22 @@ class RunAckBudgetPublishTest {
         assertTrue(refusal.getMessage().contains("run-commands-in"), refusal.getMessage());
     }
 
+    /** A permit's record waits on the control channel for the publisher: 960 s and the 300 s allowance. */
+    @Test
+    void anArmThatHoldsBuildsNeedsTheControlChannelToWaitForAPublication() {
+        HeldRunLauncherTest.HeldRuntime holding = new HeldRunLauncherTest.HeldRuntime();
+        holding.publishWindow = Duration.ofSeconds(960);
+        budget.runtime = holding;
+        budget.maxAgeMs = Duration.ofHours(2).toMillis();
+        budget.controlMaxAgeMs = Duration.ofSeconds(1260).toMillis();
+
+        assertDoesNotThrow(() -> budget.check(null));
+
+        budget.controlMaxAgeMs -= 1;
+        IllegalStateException refusal = assertThrows(IllegalStateException.class, () -> budget.check(null));
+        assertTrue(refusal.getMessage().contains(RunAckBudget.CONTROL_CHANNEL), refusal.getMessage());
+    }
+
     @Test
     void anArmThatRefusesPushingRunsPublishesNothingLate() {
         arm.refusals.put(LaneWork.PUSHING_RUN, "TEST-cannot-build");
