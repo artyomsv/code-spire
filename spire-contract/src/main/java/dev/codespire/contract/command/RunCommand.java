@@ -87,7 +87,8 @@ public sealed interface RunCommand {
                       String scmCredential, String harnessCredential,
                       boolean existingBranch, String protectedBranch,
                       String reasoningEffort, boolean harnessSignIn,
-                      String startFromRunId, String startFromHead) implements RunCommand {
+                      String startFromRunId, String startFromHead,
+                      dev.codespire.contract.work.AgentInternet agentInternet) implements RunCommand {
 
         /**
          * Every caller written before a build could start from a checkpoint starts from its base (M4 retry
@@ -102,7 +103,7 @@ public sealed interface RunCommand {
                           String reasoningEffort, boolean harnessSignIn) {
             this(runId, repo, remoteUri, baseBranch, baseCommit, branch, prompt, harness, model,
                     agentImage, protectedPaths, maxWallClockSeconds, scmCredential,
-                    harnessCredential, existingBranch, protectedBranch, reasoningEffort, harnessSignIn, null, null);
+                    harnessCredential, existingBranch, protectedBranch, reasoningEffort, harnessSignIn, null, null, null);
         }
 
         // Every call site that predates ADR-040 keeps working and keeps the M0 rule — the
@@ -115,7 +116,7 @@ public sealed interface RunCommand {
                           String scmCredential, String harnessCredential) {
             this(runId, repo, remoteUri, baseBranch, baseCommit, branch, prompt, harness, model,
                     agentImage, protectedPaths, maxWallClockSeconds, scmCredential,
-                    harnessCredential, false, "", null, false, null, null);
+                    harnessCredential, false, "", null, false, null, null, null);
         }
 
         /**
@@ -130,13 +131,10 @@ public sealed interface RunCommand {
                           boolean existingBranch, String protectedBranch) {
             this(runId, repo, remoteUri, baseBranch, baseCommit, branch, prompt, harness, model,
                     agentImage, protectedPaths, maxWallClockSeconds, scmCredential,
-                    harnessCredential, existingBranch, protectedBranch, null, false, null, null);
+                    harnessCredential, existingBranch, protectedBranch, null, false, null, null, null);
         }
 
-        /**
-         * Every caller written before subscriptions existed passes an API key (M3.5 part F). A run already
-         * on the bus decodes with false, which is what every such run carried.
-         */
+        /** Every caller written before subscriptions existed passes an API key (M3.5 part F). */
         public ExecuteRun(String runId, RepoRef repo, String remoteUri,
                           String baseBranch, String baseCommit, String branch,
                           String prompt, String harness, String model, String agentImage,
@@ -145,7 +143,7 @@ public sealed interface RunCommand {
                           boolean existingBranch, String protectedBranch, String reasoningEffort) {
             this(runId, repo, remoteUri, baseBranch, baseCommit, branch, prompt, harness, model,
                     agentImage, protectedPaths, maxWallClockSeconds, scmCredential,
-                    harnessCredential, existingBranch, protectedBranch, reasoningEffort, false, null, null);
+                    harnessCredential, existingBranch, protectedBranch, reasoningEffort, false, null, null, null);
         }
 
         public ExecuteRun {
@@ -163,8 +161,6 @@ public sealed interface RunCommand {
             // publisher CLONES (the target the work is based on) and branch is what it PUSHES to.
             // One name for both would make the factory push onto the branch it forked from.
             Objects.requireNonNull(baseBranch, "baseBranch");
-            // Was the one component with no check: a null surfaced later as an NPE out of Map.of in
-            // the unit builder, reported as BAD_COMMAND with a message naming nothing.
             Objects.requireNonNull(baseCommit, "baseCommit");
             Objects.requireNonNull(branch, "branch");
             Objects.requireNonNull(prompt, "prompt");
@@ -187,9 +183,7 @@ public sealed interface RunCommand {
                 throw new IllegalArgumentException("a run pushing to an existing branch must name "
                         + "the pull request's destination branch, which it may never push to");
             }
-            // The other half of what the publisher checks, refused for the same reason: catching it
-            // in the container after an image pull and a clone is too late, and reports as a
-            // misconfigured publisher rather than as a command that should never have been sent.
+            // The other half of what the publisher checks, refused here for the same reason.
             if (existingBranch && branch.equals(protectedBranch.strip())) {
                 throw new IllegalArgumentException("a fix is pushed to a pull request's SOURCE "
                         + "branch, and this run names its destination: " + branch);
@@ -212,18 +206,14 @@ public sealed interface RunCommand {
         public ExecuteRun onExistingBranch(String destination) {
             return new ExecuteRun(runId, repo, remoteUri, baseBranch, baseCommit, branch, prompt,
                     harness, model, agentImage, protectedPaths, maxWallClockSeconds, scmCredential,
-                    harnessCredential, true, destination, reasoningEffort, harnessSignIn, startFromRunId, startFromHead);
+                    harnessCredential, true, destination, reasoningEffort, harnessSignIn, startFromRunId, startFromHead, agentInternet);
         }
 
-        /**
-         * The same run at a chosen thinking level. A wither, and the full component list spelled once
-         * here, for the reason {@link #onExistingBranch} gives: a shorter constructor would still
-         * compile at a rebuild site while quietly dropping the level.
-         */
+        /** The same run at a chosen thinking level, a wither for the reason {@link #onExistingBranch} gives. */
         public ExecuteRun atEffort(String level) {
             return new ExecuteRun(runId, repo, remoteUri, baseBranch, baseCommit, branch, prompt,
                     harness, model, agentImage, protectedPaths, maxWallClockSeconds, scmCredential,
-                    harnessCredential, existingBranch, protectedBranch, level, harnessSignIn, startFromRunId, startFromHead);
+                    harnessCredential, existingBranch, protectedBranch, level, harnessSignIn, startFromRunId, startFromHead, agentInternet);
         }
 
         /**
@@ -234,14 +224,14 @@ public sealed interface RunCommand {
         public ExecuteRun paidBySignIn() {
             return new ExecuteRun(runId, repo, remoteUri, baseBranch, baseCommit, branch, prompt,
                     harness, model, agentImage, protectedPaths, maxWallClockSeconds, scmCredential,
-                    harnessCredential, existingBranch, protectedBranch, reasoningEffort, true, startFromRunId, startFromHead);
+                    harnessCredential, existingBranch, protectedBranch, reasoningEffort, true, startFromRunId, startFromHead, agentInternet);
         }
 
         /** The same run, starting from another held run's checkpoint instead of the base (M4 retry build). */
         public ExecuteRun fromCheckpoint(String previousRunId, String head) {
             return new ExecuteRun(runId, repo, remoteUri, baseBranch, baseCommit, branch, prompt, harness, model,
                     agentImage, protectedPaths, maxWallClockSeconds, scmCredential, harnessCredential,
-                    existingBranch, protectedBranch, reasoningEffort, harnessSignIn, previousRunId, head);
+                    existingBranch, protectedBranch, reasoningEffort, harnessSignIn, previousRunId, head, agentInternet);
         }
 
         /**
@@ -252,7 +242,14 @@ public sealed interface RunCommand {
         public ExecuteRun fromBaseInstead(String note) {
             return new ExecuteRun(runId, repo, remoteUri, baseBranch, baseCommit, branch, prompt + note, harness, model,
                     agentImage, protectedPaths, maxWallClockSeconds, scmCredential, harnessCredential,
-                    existingBranch, protectedBranch, reasoningEffort, harnessSignIn, null, null);
+                    existingBranch, protectedBranch, reasoningEffort, harnessSignIn, null, null, agentInternet);
+        }
+
+        /** The same run with the repository's internet setting; null runs as installed. */
+        public ExecuteRun withAgentInternet(dev.codespire.contract.work.AgentInternet setting) {
+            return new ExecuteRun(runId, repo, remoteUri, baseBranch, baseCommit, branch, prompt, harness, model,
+                    agentImage, protectedPaths, maxWallClockSeconds, scmCredential, harnessCredential,
+                    existingBranch, protectedBranch, reasoningEffort, harnessSignIn, startFromRunId, startFromHead, setting);
         }
 
         @Override
@@ -272,7 +269,7 @@ public sealed interface RunCommand {
                     + ", harnessSignIn=" + harnessSignIn
                     + ", protectedBranch=" + protectedBranch
                     + ", reasoningEffort=" + reasoningEffort
-                    + ", startFromRunId=" + startFromRunId
+                    + ", startFromRunId=" + startFromRunId + ", agentInternet=" + agentInternet
                     + ", promptChars=" + prompt.length()
                     + ", scmCredential=" + (scmCredential == null ? "absent" : "***")
                     + ", harnessCredential=" + (harnessCredential == null ? "absent" : "***") + "]";

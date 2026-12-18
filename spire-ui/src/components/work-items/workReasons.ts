@@ -1,4 +1,5 @@
 import { TOKEN_TYPE_LABEL } from '../../llmPricing';
+import { AGENT_INTERNET_REASONS } from './agentInternetReasons';
 
 /**
  * One place for the words the factory puts on screen for a machine reason.
@@ -7,7 +8,7 @@ import { TOKEN_TYPE_LABEL } from '../../llmPricing';
  * on, and the operator needs a sentence. Refusals that name a rule carry a detail as well — one
  * reason covers five plan rules, so "single_step_plan_required" alone cannot say what to change.
  */
-const REASONS = new Map(Object.entries({
+const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS,
   ticket_body_empty: 'This ticket has no description, so there is nothing to build from. Write what the task must achieve, then prepare it again.',
   ticket_body_too_large: 'This ticket is too long to use as a specification. Shorten it, or link the detail from a shorter description.',
   build_defaults_missing: 'This repository has no build setup yet, so the factory does not know which branch, harness or model to use. Set it on the repository Factory tab, step 5.',

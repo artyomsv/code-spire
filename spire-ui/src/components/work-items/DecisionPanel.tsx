@@ -10,6 +10,7 @@ import DecisionEvidence from './DecisionEvidence';
 import * as approvalsApi from './approvalsApi';
 import { preparationEvidence, type PreparationEvidence } from './workPreparationApi';
 import SpecificationView from './SpecificationView';
+import { agentInternetLabel } from './agentInternet';
 import PlanView from './PlanView';
 import { workDraft } from './workDraftApi';
 import { draftVersion, workKeys } from './workQueries';
@@ -209,7 +210,7 @@ export default function DecisionPanel({ itemId, title, onClose, onDecided }: Pro
         <h4>What the checks found</h4><VerifyResult verification={verification} /></section>}
       {draftBound && written && <section className="decision-sec" aria-label="What you approve">
         <h4>What you approve</h4>
-        {gatePhase === 'plan' && draft.value?.plan ? <PlanView plan={draft.value.plan} />
+        {gatePhase === 'plan' && draft.value?.plan ? <PlanView plan={draft.value.plan} internet={agentInternetLabel(draft.value.agentInternet)} />
           : <SpecificationView specification={written} ticketLink={draft.value?.ticketLink ?? loaded.item.trackerUrl} />}
         {admin && <ReviseLine used={revisionsUsed} />}</section>}
       {draftChanged && <p className="prov-error" role="alert">The {draftName} changed after this decision was opened, so it is not what this decision binds. Approve is not offered; answering only closes this decision.</p>}

@@ -30,7 +30,7 @@ class ContainerResourcesTest {
         RunUnitSpec base = PodFixtures.spec();
         return new RunUnitSpec(base.runId(), base.init(), base.agent(), base.publisher(), base.enterprise(),
                 base.egress(), base.modelProxy(), memoryBytes, nanoCpus, base.diskBytes(), Duration.ofMinutes(10),
-                base.inputs(), base.fetchHosts());
+                base.inputs(), base.fetchHosts(), null);
     }
 
     @Test

@@ -80,6 +80,12 @@ final class UnitPod {
                 .build();
     }
 
+    /** The same pod, whose agent finds its web proxy by name. */
+    static Pod withWebProxy(Pod pod, String webPodIp) {
+        return new PodBuilder(pod).editSpec()
+                .addToHostAliases(PodSupport.alias(webPodIp, RunUnitSpec.WEB_PROXY_ALIAS)).endSpec().build();
+    }
+
     /**
      * The agent speaks plain HTTP to the model proxy (the prompts quote the reviewed source and diff) and to the fetch
      * proxy, so the unit pod is required on its own proxy pod's node: that traffic never crosses the cluster network.

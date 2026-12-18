@@ -47,15 +47,20 @@ final class EgressResults {
         List<RunResult.EgressAttempt> attempts = new ArrayList<>();
         for (EgressAttempt attempt : seen) {
             if (scrub.clean(attempt.host()).equals(attempt.host())) {
-                attempts.add(new RunResult.EgressAttempt(attempt.host(), attempt.port(), attempt.allowed()));
+                attempts.add(new RunResult.EgressAttempt(attempt.host(), attempt.port(), attempt.allowed(), attempt.unreached(),
+                        attempt.source() == EgressAttempt.Source.WEB ? RunResult.EgressAttempt.WEB : RunResult.EgressAttempt.MODEL));
             }
         }
         return List.copyOf(attempts);
     }
 
-    /** The hosts the proxy refused, in the order it saw them, each once. */
+    /**
+     * The hosts refused on the model's way, in the order the proxy saw them, each once. A site refused under the
+     * repository's internet setting is none of them: an agent that fails after it tried one more site failed for its own
+     * reason.
+     */
     static List<String> refusedHosts(List<RunResult.EgressAttempt> egress) {
-        return egress.stream().filter(attempt -> !attempt.allowed()).map(RunResult.EgressAttempt::host).distinct().toList();
+        return egress.stream().filter(attempt -> !attempt.allowed() && attempt.source().equals(RunResult.EgressAttempt.MODEL)).map(RunResult.EgressAttempt::host).distinct().toList();
     }
 
     /** The failure detail of a run that failed after the proxy refused a host: the host first, then what failed. */

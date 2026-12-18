@@ -7,7 +7,9 @@ import RunSpendCard from './RunSpendCard';
 import RunDefinitionCard from './RunDefinitionCard';
 import RunTaskCard from './RunTaskCard';
 import RunEventStream from './RunEventStream';
-import { ProposalCell, runStatusLabel, runStatusPill, shortRunId } from './Runs';
+import RunSitesCard from './RunSitesCard';
+import { runRefusal } from './runRefusals';
+import { ProposalCell, isRunUnfinished, runStatusLabel, runStatusPill, shortRunId } from './Runs';
 
 export default function RunDetail() {
   const splat = useParams()['*'] ?? '';
@@ -46,13 +48,14 @@ function RunDetailPage({ runId }: { runId: string }) {
             ]} />
           </RunCard>}
           <RunEventStream runId={runId} />
+          {!isRunUnfinished(run.status) && <RunSitesCard runId={runId} />}
           {run.status === 'push_gate_refused' && <RunCard title="Blocked paths">
             <ul>{run.blocked.map((change, index) => <li key={`${change.path}-${index}`}>
               <code>{change.path}</code> <span className="prov-sub">{change.kind}</span>
             </li>)}</ul>
           </RunCard>}
           {run.status === 'failed' && <RunCard title="Failure">
-            <p>{run.failureCause ?? 'Unknown cause'}</p><p className="run-task">{run.failureDetail ?? 'not recorded'}</p>
+            <p>{run.failureCause ?? 'Unknown cause'}</p>{runRefusal(run.failureDetail) && <p>{runRefusal(run.failureDetail)}</p>}<p className="run-task">{run.failureDetail ?? 'not recorded'}</p>
           </RunCard>}
         </div>
         <aside className="run-sidebar">

@@ -127,10 +127,7 @@ class RunResourceTest {
      * a plaintext key does not read back, because selection decrypts.
      */
     private void aHarnessCredential() {
-        // Deliberately NOT cleaned between tests: a member a run row points at cannot be deleted,
-        // and that FK is the schema keeping a finished run's attribution from disappearing with the
-        // key. Each call adds its own uniquely-labelled member instead, which also means the pool
-        // grows across this suite and the rotation is exercised rather than assumed.
+        // Deliberately NOT cleaned between tests: a member a run row points at cannot be deleted.
         pool.add("TEST-pool-" + UUID.randomUUID(), "openai", "https://api.openai.com", "TEST-agent-key");
     }
 
@@ -595,13 +592,15 @@ class RunResourceTest {
     }
 
     @Inject HarnessCatalogues catalogues;
+    @Inject AgentInternetSettings internet;
     @Inject FactoryConfig factoryConfig;
 
     /** A dispatched run uses the exact image the worker last read, not the tag (review of PR #167). */
     @Test
     @TestSecurity(user = "op", roles = "spire-admin")
-    void aDispatchedRunUsesTheExactImageTheWorkerRead() {
+    void aDispatchedRunUsesTheExactImageTheWorkerReadAndTheRepositorysInternetSetting() {
         String workspace = workspaceWithFactoryAccount();
+        var open = internet.save(repository(workspace), new AgentInternetSettings.Input(0, "open", List.of()), "TEST-operator");
         List<RunCommand> sent = new java.util.ArrayList<>();
         QuarkusMock.installMockForType(new RunCommandEmitter() {
             @Override
@@ -619,6 +618,7 @@ class RunResourceTest {
                     .then().statusCode(201);
 
             org.junit.jupiter.api.Assertions.assertEquals("TEST-registry.invalid/agent@sha256:0000000000000000000000000000000000000000000000000000000000000000", ((RunCommand.ExecuteRun) sent.getFirst()).agentImage());
+            org.junit.jupiter.api.Assertions.assertEquals(open.setting(), ((RunCommand.ExecuteRun) sent.getFirst()).agentInternet());
         } finally {
             sql("DELETE FROM harness_catalogue");
         }

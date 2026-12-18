@@ -11,6 +11,7 @@ import dev.codespire.runtime.ProxyLogParser;
 import dev.codespire.runtime.TinyproxyConfig;
 import dev.codespire.runtime.ModelProxyReport;
 import dev.codespire.runtime.RunUnitSpec;
+import dev.codespire.runtime.UnitRefusedException;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -42,6 +43,8 @@ import java.util.Map;
  */
 final class DockerRunNetworks {
 
+    static final String WEB_REFUSED = "agent_internet_needs_unproxied_docker";
+
     /** The proxy container's role label. */
     static final String PROXY = "egress-proxy";
 
@@ -66,6 +69,13 @@ final class DockerRunNetworks {
         this.client = client;
         this.proxies = new EgressProxyContainer(client, image);
         this.modelProxies = new ModelProxyContainer(client);
+    }
+
+    /** Here an agent beside a model proxy reaches that proxy alone; there is no second way out to give it. */
+    static void refuseAWebProxy(RunUnitSpec spec) {
+        if (spec.web() != null) {
+            throw new UnitRefusedException(spec.runId(), WEB_REFUSED);
+        }
     }
 
     /** The unit's internal network: the agent and the proxy, nothing else. */

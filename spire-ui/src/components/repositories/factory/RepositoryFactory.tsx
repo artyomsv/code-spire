@@ -11,6 +11,8 @@ import PeopleStep from './PeopleStep';
 import { CeilingStep, LabelsStep } from './PolicySteps';
 import BuildStep from './BuildStep';
 import { buildDefaults, buildDefaultsKey, type BuildDefaults } from './buildDefaultsApi';
+import InternetStep from './InternetStep';
+import { agentInternet, agentInternetKey, type AgentInternetSetting } from './agentInternetApi';
 import LandStep from './LandStep';
 import { landSettings, landSettingsKey, type LandSettings } from './landSettingsApi';
 import { policyKeys } from '../../work-items/workQueries';
@@ -22,7 +24,7 @@ interface Props {
   webhooks: { hooks: WebhookRepoView[]; unavailable: boolean; changed: (hooks: WebhookRepoView[]) => void };
 }
 
-interface Loaded { sources: sourcesApi.WorkSource[]; profiles: policyApi.Profile[]; policy: policyApi.Policy; build: BuildDefaults; land: LandSettings }
+interface Loaded { sources: sourcesApi.WorkSource[]; profiles: policyApi.Profile[]; policy: policyApi.Policy; build: BuildDefaults; internet: AgentInternetSetting; land: LandSettings }
 
 /**
  * Everything that lets a ticket start work on one repository, in the order it has to exist. Each part
@@ -36,19 +38,20 @@ export default function RepositoryFactory({ repository, accounts, webhooks }: Pr
   // Keys shared with the repositories list, the profiles screen and the preparation form: a save here reaches them all.
   // Each is per repository except the sources, one list for every repository, filtered below.
   const keys = [sourcesApi.workSourcesKey, policyKeys.profiles(), policyKeys.policy(repository.id), buildDefaultsKey(repository.id),
-    landSettingsKey(repository.id)];
+    agentInternetKey(repository.id), landSettingsKey(repository.id)];
   const sourcesRead = useQuery({ queryKey: sourcesApi.workSourcesKey, queryFn: () => sourcesApi.fetchWorkSources() });
   const profilesRead = useQuery({ queryKey: policyKeys.profiles(), queryFn: () => policyApi.profiles() });
   const policyRead = useQuery({ queryKey: policyKeys.policy(repository.id), queryFn: () => policyApi.policy(repository.id) });
   const buildRead = useQuery({ queryKey: buildDefaultsKey(repository.id), queryFn: () => buildDefaults(repository.id) });
+  const internetRead = useQuery({ queryKey: agentInternetKey(repository.id), queryFn: () => agentInternet(repository.id) });
   const landRead = useQuery({ queryKey: landSettingsKey(repository.id), queryFn: () => landSettings(repository.id) });
-  const failure = sourcesRead.error ?? profilesRead.error ?? policyRead.error ?? buildRead.error ?? landRead.error;
+  const failure = sourcesRead.error ?? profilesRead.error ?? policyRead.error ?? buildRead.error ?? internetRead.error ?? landRead.error;
   const error = failure ? String(failure) : '';
-  // Shown once all five answered. A re-read that fails afterwards keeps them on screen and says so above them.
+  // Shown once all six answered. A re-read that fails afterwards keeps them on screen and says so above them.
   const data: Loaded | null = sourcesRead.data !== undefined && profilesRead.data !== undefined && policyRead.data !== undefined
-    && buildRead.data !== undefined && landRead.data !== undefined
+    && buildRead.data !== undefined && internetRead.data !== undefined && landRead.data !== undefined
     ? { sources: sourcesRead.data.filter(source => source.repositoryId === repository.id), profiles: profilesRead.data,
-      policy: policyRead.data, build: buildRead.data, land: landRead.data } : null;
+      policy: policyRead.data, build: buildRead.data, internet: internetRead.data, land: landRead.data } : null;
 
   const reload = () => { for (const queryKey of keys) invalidateLive(client, queryKey); };
   const changed = (message?: string) => { setOpen(null); setNotice(message ?? ''); reload(); };
@@ -68,6 +71,7 @@ export default function RepositoryFactory({ repository, accounts, webhooks }: Pr
       <CeilingStep key={`ceiling:${policyKey}`} repositoryId={repository.id} policy={data.policy} profiles={data.profiles} reload={reload} {...shared} />
       <LabelsStep key={`labels:${policyKey}`} repositoryId={repository.id} policy={data.policy} profiles={data.profiles} reload={reload} {...shared} />
       <BuildStep key={`build:${data.build.revision}`} repositoryId={repository.id} defaults={data.build} reload={reload} {...shared} />
+      <InternetStep key={`internet:${data.internet.revision}`} repositoryId={repository.id} setting={data.internet} reload={reload} {...shared} />
       <LandStep key={`land:${data.land.revision}`} repositoryId={repository.id} settings={data.land} reload={reload} {...shared} />
     </ol>
   </div>;
