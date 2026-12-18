@@ -584,6 +584,9 @@ build, gate, park, a worker restart, a refused retry, and a release by the sweep
   orchestrator tells the run worker nothing then, the row stays ready, and the retention never takes it. Closing the
   ticket ends the build, and the retention then counts. Until step 6, twelve such builds fill the quota and `/fix` is
   refused. The same builds kept their workspace for ever on Docker before this step.
+- **The permit's lifetime** (`SPIRE_WORK_PUBLICATION_PERMIT_SECONDS`, 30 by default, 300 from the chart with its run
+  worker; 2026-12-18). No delivery has run on Kubernetes, so 300 is a choice and not a measurement. A cancel leaves a
+  permit's publisher pod, so a push may land up to that long after the item was stopped. Tests only.
 - **A permit's record blocks the control channel** of the worker that publishes, for up to the publish window (16 minutes
   at the defaults). A cancel for another run on that worker waits behind it.
 - **A publisher pod that never starts** is tried again at each recovery, for as long as the permit's row says publishing.

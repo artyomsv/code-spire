@@ -37,6 +37,7 @@ public class WorkDelivery {
     @Inject EncryptionService encryption;
     @Inject WorkLandFixes landFixes;
     @Inject WorkStepSummaries summaries;
+    @Inject PublicationPermitLifetime permitLifetime;
     record Effect(UUID attempt,String item,long generation,String run,String state,Instant expires,byte[] request) {}
     /** @param kept a land fix's pull request, which the push updated: delivery completes on it and opens none (M4 land) */
     record Claim(RunCommand.PublishWorkRun permit,PullRequestSink sink,PullRequestSink.NewPullRequest request,PullRequestRef kept) {
@@ -191,7 +192,7 @@ public class WorkDelivery {
             if(request!=null && request.draft() && !sink.supportsDrafts()){stopLocked(c,history,item,effect,"draft_pr_unsupported");return null;}
             if("pending".equals(effect.state())) {
                 // PostgreSQL stores microseconds. Use the same exact boundary in storage and on the wire.
-                var execution=item.progress().execution();Instant issued=clock.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS),expires=issued.plusSeconds(30);
+                var execution=item.progress().execution();Instant issued=clock.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS),expires=permitLifetime.expiryOf(issued);
                 var command=new RunCommand.PublishWorkRun(effect.run(),new WorkPublicationPermit(execution.build(),effect.attempt(),execution.head(),
                         issued,expires,item.policy().limits().protectedPaths().stream().sorted().toList()),credentials.packScm(effect.run(),account.botUsername(),account.secret()));
                 // The push may land only while the item branch is still at the approved head, and excuses only the base tip the land effect read.

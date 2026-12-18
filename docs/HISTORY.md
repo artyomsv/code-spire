@@ -3967,3 +3967,9 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   worker removes the kept workspaces of builds that ended more than 7 days ago; set `SPIRE_RUN_HELD_RETENTION=0` first to
   keep them. Beside a Docker run worker, keep the Kubernetes one's build lane off until step 6: a later plan step or a
   retry would be refused there.
+- **A delivery's permit can last longer than 30 seconds (2026-12-18, branch `fix/permit-lifetime`).** The analysis for
+  verify on Kubernetes found that a permit lived 30 seconds, set in code: the whole of a publisher pod's start, disk and
+  clone had to fit. Step 4's cluster test publishes with a stand-in that reads no expiry, so nothing had shown it. The
+  lifetime is now `SPIRE_WORK_PUBLICATION_PERMIT_SECONDS` (30 to 3600, default 30); the chart sets 300 with its run
+  worker. Upgrading: nothing by hand. A deployment with a Kubernetes run worker that is not the chart's sets the variable
+  on the orchestrator.
