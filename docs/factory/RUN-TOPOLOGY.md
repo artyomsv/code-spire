@@ -496,8 +496,8 @@ Since PR #485 (2026-12-02) it also writes `spire-limit <route> <status> at=<epoc
 It also writes `spire-request <route> <status> id=<id>`, the vendor's id for an answer, which a failed run names for the
 vendor's support (docs/CONTRACT.md).
 
-The model proxy writes one line per request, `spire-model <METHOD> <route> -> <status|refused|aborted>`, and nothing
-else about it. The route is never the agent's target (review of PR #394, security/M-2): it is the exact path the
+The model proxy writes one `spire-model <METHOD> <route> -> <status|refused|aborted>` line per request, and nothing
+else about it but the two lines above. The route is never the agent's target (review of PR #394, security/M-2): it is the exact path the
 route declares, a declared prefix and `*` (`/backend-api/codex/*`), or `<refused>` for every refused request; the
 line is bounded to visible ASCII where it is written, and the container's log is rotated at three files of 2 MiB. `aborted` means the response did not finish: the vendor failed mid-response, or the client hung up
 before the body ended, or a request whose body never arrived. The live acceptance saw the second twice, on

@@ -74,6 +74,21 @@ class ModelProxyLogParserTest {
     }
 
     @Test
+    void requestIdsAreKeptForABoundedNumberOfRoutesAndAKeptRouteStillMoves() {
+        List<String> lines = new ArrayList<>();
+        for (int i = 0; i < ModelProxyLogParser.MAX_ROUTES + 50; i++) {
+            lines.add("spire-request /TEST/r" + i + " 200 id=TEST-req_" + i);
+        }
+        lines.add("spire-request /TEST/r0 200 id=TEST-newer");
+
+        ModelProxyReport report = ModelProxyLogParser.parse(lines);
+
+        assertEquals(ModelProxyLogParser.MAX_ROUTES, report.requestIds().size());
+        assertEquals(Optional.of("TEST-newer"), report.lastRequestOn(Set.of("/TEST/r0")));
+        assertEquals(Optional.empty(), report.lastRequestOn(Set.of("/TEST/r" + ModelProxyLogParser.MAX_ROUTES)));
+    }
+
+    @Test
     void aRequestIdLineThatDoesNotFitIsIgnored() {
         ModelProxyReport report = ModelProxyLogParser.parse(List.of(
                 "spire-request /TEST/model 200 id=TEST two", "spire-request /TEST/model 200 id="));

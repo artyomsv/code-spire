@@ -37,6 +37,15 @@ class RequestIdLineTest {
     }
 
     @Test
+    void eachFallbackHeaderSuppliesTheIdAlone() {
+        assertEquals(List.of("spire-request /TEST/model 200 id=TEST-openai"),
+                linesAfter(Map.of("openai-request-id", List.of("TEST-openai"))));
+        bytes.reset();
+        assertEquals(List.of("spire-request /TEST/model 200 id=TEST-plain"),
+                linesAfter(Map.of("request-id", List.of("TEST-plain"))));
+    }
+
+    @Test
     void anAnswerWithNoIdWritesNothing() {
         assertEquals(List.of(), linesAfter(Map.of("content-type", List.of("text/event-stream"))));
     }

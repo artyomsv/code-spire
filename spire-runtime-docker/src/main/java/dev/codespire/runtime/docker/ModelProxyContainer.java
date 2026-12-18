@@ -49,7 +49,7 @@ final class ModelProxyContainer {
     static final Duration START_TIMEOUT = Duration.ofSeconds(120);
 
     /**
-     * Its log, one line per request, rotated: at most three files of 2 MiB (about 100,000 lines), which stays under
+     * Its log, two lines per answered request (its id and its status), rotated: at most three files of 2 MiB, under
      * {@link ModelProxyLogParser#MAX_LOG_CHARS} when read back. The json-file driver keeps rotated files readable
      * through {@code docker logs}, so a run of ordinary length is read whole; a run past that loses its oldest lines
      * rather than the host's disk.

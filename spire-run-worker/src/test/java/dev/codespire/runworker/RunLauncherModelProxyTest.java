@@ -189,6 +189,19 @@ class RunLauncherModelProxyTest {
         assertEquals("exit 1; last model request: TEST-req_1", failed().detail());
     }
 
+    /** The id is added before a proxy's explanation wraps the detail, so the detail ends with it there too. */
+    @Test
+    void aRefusedCredentialStillEndsWithItsLastModelRequest() {
+        runtime.report = new ModelProxyReport(1, Map.of(MODEL_CALL, 1), List.of(), Map.of(), null,
+                List.of(new ModelProxyReport.RequestId(MODEL_CALL, "TEST-req_1")));
+        runtime.finalization = Finalization.salvaged(1, "exited 1");
+
+        RunResult.RunFailed failed = failed();
+
+        assertEquals(RunFailureCause.CREDENTIAL_REJECTED.name(), failed.cause());
+        assertTrue(failed.detail().endsWith("; last model request: TEST-req_1"), failed.detail());
+    }
+
     /** A unit whose agent holds the credential has no model proxy, so no route of it can be a refused credential. */
     @Test
     void aDirectUnitNamesNoModelCallPath() {
