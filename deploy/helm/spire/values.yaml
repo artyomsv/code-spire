@@ -275,6 +275,11 @@ runWorker:
     egressProxy: ""
 
 factory:
+  # How long an approved delivery's publisher has until its push, in seconds (SPIRE_FACTORY_PUBLICATION_PERMIT_SECONDS,
+  # 30 to 3600). Empty: 300 when this chart deploys the run worker, whose publisher is a pod that must start, mount its
+  # disk and clone; otherwise the orchestrator's own default of 30, which fits a run worker on a Docker host. Raise it
+  # when deliveries stop with publication_permit_expired, for example on slow network storage.
+  publicationPermitSeconds: ""
   # Harness name -> agent image, rendered as SPIRE_FACTORY_AGENT_IMAGE_<NAME> on the orchestrator (the
   # name upper-cased, a dash becoming an underscore). A new harness is a value here, never a template.
   # Empty renders nothing: the orchestrator then keeps its own defaults.

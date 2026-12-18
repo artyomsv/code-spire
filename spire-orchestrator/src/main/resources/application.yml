@@ -459,6 +459,11 @@ spire:
       codex: ${SPIRE_FACTORY_AGENT_IMAGE_CODEX:spire-agent-codex:latest}
       claude_code: ${SPIRE_FACTORY_AGENT_IMAGE_CLAUDE_CODE:none}
     wall-clock-seconds: ${SPIRE_FACTORY_WALL_CLOCK_SECONDS:1800}
+    # How long a publication permit is valid: from an approved delivery to the publisher's push. 30 fits a run worker
+    # whose publisher is already running (Docker). A run worker that starts a publisher pod for each permit (Kubernetes)
+    # needs the pod's start, its volume and its clone in it; the chart sets 300 there. A push may still land this long
+    # after an item lost its authority, where a started publisher cannot be stopped. Startup refuses under 30 or over 3600.
+    publication-permit-seconds: ${SPIRE_FACTORY_PUBLICATION_PERMIT_SECONDS:30}
     # A harness review run's wall clock (harness reviews, step 4). A tuning knob with a default; startup refuses
     # one above wall-clock-seconds, because the run-worker would refuse the unit after it was paid for.
     review-wall-clock-seconds: ${SPIRE_FACTORY_REVIEW_WALL_CLOCK_SECONDS:900}

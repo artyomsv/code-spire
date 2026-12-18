@@ -31,6 +31,15 @@ which decrypts event payloads and provider credentials.
       name: spire-config
       key: {{ include "spire.agentImageKey" $name }}
 {{- end }}
+{{- $permit := .Values.factory.publicationPermitSeconds | toString }}
+{{- if and (eq $permit "") .Values.runWorker.enabled }}{{- $permit = "300" }}{{- end }}
+{{- if ne $permit "" }}
+{{- if not (regexMatch "^[0-9]+$" $permit) }}
+{{- fail (printf "factory.publicationPermitSeconds is %q; give whole seconds from 30 to 3600, or leave it empty." $permit) }}
+{{- end }}
+- name: SPIRE_FACTORY_PUBLICATION_PERMIT_SECONDS
+  value: {{ $permit | quote }}
+{{- end }}
 {{- end -}}
 apiVersion: apps/v1
 kind: Deployment

@@ -18,6 +18,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @TestSecurity(user="TEST-delivery-admin",roles="spire-admin")
 class WorkDeliveryIT extends WorkPreparedFixture {
     @Inject WorkDelivery delivery;
+    @Inject PublicationPermitLifetime permitLifetime;
     @Inject WorkRunTransport runTransport;
     @Inject RunResultSaga saga;
     @Inject FactoryRunProjection runs;
@@ -200,6 +201,15 @@ class WorkDeliveryIT extends WorkPreparedFixture {
         var observed=transitions.observe(admitted);assertEquals(admitted.policy(),transitions.select(observed,admitted),"The effective selection itself remains identical");
         assertNotEquals(admitted.policyRevision(),observed.policy().revision());assertTrue(observed.source().enabled());assertTrue(observed.source().allowedActors().contains("900123"));
         assertDeliveryRefused(id,attempt,"policy_changed_before_delivery");
+    }
+    /** The lease the publisher checks is the configured one: a publisher that starts a pod for a permit needs more than 30 s. */
+    @Test void thePermitLastsTheConfiguredLifetime() throws Exception {
+        String id=buildForVerification("autonomous");UUID attempt=verify(id);
+        permitLifetime.use(300);
+        try {delivery.advance(attempt);} finally {permitLifetime.use(PublicationPermitLifetime.FLOOR_SECONDS);}
+        var permit=permits.getFirst().permit();
+        assertEquals(java.time.Duration.ofSeconds(300),java.time.Duration.between(permit.issuedAt(),permit.expiresAt()));
+        assertEquals(1,count("SELECT count(*) FROM work_delivery_effect WHERE attempt_id=? AND permit_expires_at=?",attempt,java.sql.Timestamp.from(permit.expiresAt())));
     }
     @Test void aChangedCeilingCancelsAnOutstandingPermit() throws Exception {
         String id=buildForVerification("autonomous");UUID attempt=verify(id);delivery.advance(attempt);disableDelivery();

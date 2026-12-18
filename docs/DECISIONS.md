@@ -212,6 +212,11 @@ this arm.
   pull request, and a taken-over item may be resumed from this work, so all three keep it for the retention. A Stop at a
   gate and a failed retry send the run worker nothing (seen live, 2026-12-18): that build stays ready, and keeps its
   claim, until the ticket is closed. The orchestrator must say that an item is over; that is step 6.
+- **A permit's lifetime is a setting** (2026-12-18, `spire.factory.publication-permit-seconds`, 30 to 3600). It was 30
+  seconds in code, enough for a publisher container that already runs and too short for a pod that must start, mount a
+  disk and clone. The default stays 30; the chart sets 300 with its run worker. Rejected: a lifetime sent by the run
+  worker (the orchestrator would trust a number from the arm it limits), and a lease that starts when the publisher
+  starts (the publisher's clock would decide its own authority).
 - Live proof up to the verify gate: [the step 4 acceptance record](factory/M5-K8S-HELD-ACCEPTANCE.md).
 - Design: [the step 4 design](superpowers/specs/2026-12-18-factory-on-kubernetes-step-4-design.md).
 
