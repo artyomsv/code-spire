@@ -1,6 +1,6 @@
 # The factory on Kubernetes, step 5: verify
 
-Date: 2026-12-18. Status: for approval, corrected after a check against the code (the eight corrections are marked **[check]**). Decisions: ADR-046 (verify), ADR-052 (the Kubernetes unit).
+Date: 2026-12-18. Status: approved by the operator 2026-12-18, after a check against the code (the eight corrections are marked **[check]**); part 1 is built, and what the build changed is marked **[built]**. Decisions: ADR-046 (verify), ADR-052 (the Kubernetes unit).
 Before it: [step 4, held builds](2026-12-18-factory-on-kubernetes-step-4-design.md).
 
 ## Why
@@ -148,7 +148,8 @@ agent's commits: nothing the agent did not already have.
 - **Park and release** sweep pods and policies by the unit's label, and the anchor owns the claims, so neither needs
   a change.
 - **The ack budget.** The verify's record waits for the time limit plus the removal. The lane's budget already holds
-  the wall clock, the arm's hold and five minutes; a test pins that a verify fits.
+  the wall clock, the arm's hold and five minutes. **[built]** The arm's hold is never less than what a verify adds to
+  its limit (three removals of 60 s and 10 s for the Secret), so the worker's startup check covers it.
 - **The quota.** One more claim and its 2 GiB while a worker verifies: the default becomes 13 claims and 26 GiB. Pods,
   CPUs and memory stay.
   A full quota fails the create, and the verify is "could not run" with the answer in the worker's log.
@@ -176,10 +177,15 @@ agent's commits: nothing the agent did not already have.
   the time limit, a missing checkpoint, a stop); and the new guards: no check pod while the prepare Secret or policy
   is listed, a check pod with no Secret, token or handoff, `removeVerify` twice and from names alone, a permit that
   removes a leftover, a cancel that leaves the pods, a refused create.
-- **kind (Calico and Cilium), the chart's Role:** the real `spire-verify-prepare` against a git origin and a real
-  bundle; two claims in one pod; the seal under the DNS-only policy; a check that reaches neither the forge, the
-  worker's canary nor a public address; a check that runs `git status`; the time limit killing a sleeping check; a
-  pod that no node can take; tails of init containers.
+- **kind (Calico and Cilium), the chart's Role:** two claims in one pod; the seal under the DNS-only policy; a check
+  that reaches neither the worker's canary, the API server nor a public address; a check that runs `git status`; the
+  time limit ending a sleeping check with its output kept; tails of init containers; a missing checkpoint; a permit
+  after a verify.
+  **[built]** The prepare program there is a stand-in in the test image. The real `spire-verify-prepare` refuses a
+  remote that is not HTTPS on a public host, and the test cluster has no such forge; it is tested against a real git
+  origin in `spire-publisher`, and its first run in a pod is the live proof. The stand-in fails unless its pod has the
+  credential, a read-only handoff and DNS, so a prepared checkpoint proves the pod. A pod that no node can take is
+  proven against the mock API server only: a limit does not stop the scheduler, and a missing image takes two minutes.
 - **Live, local kind, a stand-in agent:** a ticket to a passed verify, a pushed branch and a pull request; a failed
   check with its tail on the gate; a missing tool; a worker restart during a verify; the run namespace before, during
   and after.

@@ -562,9 +562,9 @@ credential, and is pushed by a permit that any worker gets later. **Proven in CI
 build, gate, park, a worker restart, a refused retry, and a release by the sweep. No permit was given live.
 
 **What is open.**
-- **No item has reached a pull request on Kubernetes.** Verify there answers that it could not run (step 5), so a build
-  stops at the verify gate. The push of a permitted publisher is proven against a real git origin in `spire-publisher`, and
-  its pod on kind with a stand-in that reads the claim and pushes nothing.
+- **No item has reached a pull request on Kubernetes.** Verify runs there since step 5 (the entry below), and that step's
+  live proof is still to be done. The push of a permitted publisher is proven against a real git origin in
+  `spire-publisher`, and its pod on kind with a stand-in that reads the claim and pushes nothing.
 - **No model has built on this arm.** The cluster test and the live proof use a stand-in agent.
 - **A claim on another node, a lost node, a lost claim** (`HANDOFF_LOST`): against the mock API server only. kind has one
   storage class, on the node's own disk.
@@ -590,10 +590,43 @@ build, gate, park, a worker restart, a refused retry, and a release by the sweep
 - **A permit's record blocks the control channel** of the worker that publishes, for up to the publish window (16 minutes
   at the defaults). A cancel for another run on that worker waits behind it.
 - **A publisher pod that never starts** is tried again at each recovery, for as long as the permit's row says publishing.
-- **The quota** of 12 claims and 24 GiB is a choice, not a measurement.
+- **The quota** of 12 claims and 24 GiB (13 and 26 since step 5) is a choice, not a measurement.
 
 **What would settle it.** A ticket to a pull request on Kubernetes with step 5, with a model, and one build on a network
 storage class with the publisher on another node.
+
+## The factory on Kubernetes, step 5: verify (ADR-052 amended 2026-12-18)
+
+**The claim.** A parked build is checked on a Kubernetes run worker with the repository's check commands: a prepare pod
+rebuilds the checkpoint on a claim of its own, that pod and its credential are removed, and a checks pod runs the commands
+with no credential and no way out. **Built 2026-12-18 and run in CI on kind (Calico and Cilium) and against the mock API
+server. Not live-proven: no ticket has reached a pull request on Kubernetes yet.**
+
+**What is open.**
+- **The real `spire-verify-prepare` has not run in a cluster.** It clones from a forge over HTTPS, which the test cluster
+  has not. The cluster test uses a stand-in that fails unless its pod is what a prepare pod must be (its credential, a
+  read-only handoff, DNS), and makes a git tree for the checks. The real program is tested against a real git origin in
+  `spire-publisher`. Its first run in a pod is the live proof.
+- **Checks have no internet on this arm.** A command that downloads packages (`npm ci`, a Gradle build with an empty
+  cache) fails, and the item stops at the verify gate. The repository's internet setting for checks is not built.
+- **After a failed check only Stop works** on this arm: Retry build is refused until step 6.
+- **A pod that no node can take, an image that cannot be pulled, a refused create, a refused Secret delete, a stop, a
+  permit with a leftover**: against the mock API server only.
+- **Read before delete on a timeout** is proven on kind for the arm's own time limit. The mock API server answers a log
+  for a pod that is gone, so it cannot show the order.
+- **The DNS channel.** The checks pod can ask the cluster's DNS anything. It holds source and no credential; a name
+  lookup can carry data out. Not measured, accepted for the seal's control.
+- **One user id.** The prepare container and the checks run as user 1001 in both unit images. An agent image with
+  another user could not write to the tree that the prepare pod made. Not tested with such an image.
+- **A storage class that binds at once** can place the handoff claim and the verify claim on two nodes, and the prepare
+  pod then never starts; the verify ends as "could not run" after the start timeout. kind has one node's disk.
+- **Two build-lane workers on one run namespace** are not supported: a sibling's watchdog can cancel a live verify.
+- **The ack budget.** The arm's hold is never under what a verify adds to its time limit (three removals of 60 s and
+  10 s for the Secret). That a real slow removal fits was not measured.
+- **Durations** come from the kubelet's times, in whole seconds.
+
+**What would settle it.** The live proof: a ticket to a passed verify, a pushed branch and a pull request on a local
+cluster, a failed check with its output on the gate, and a worker restart during a verify.
 
 ---
 

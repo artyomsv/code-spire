@@ -21,6 +21,7 @@ import com.github.dockerjava.core.NameParser;
 import com.github.dockerjava.core.command.WaitContainerResultCallback;
 import com.github.dockerjava.httpclient5.ApacheDockerHttpClient;
 import com.github.dockerjava.transport.DockerHttpClient;
+import dev.codespire.runtime.CheckTail;
 import dev.codespire.runtime.ContainerSpec;
 import dev.codespire.runtime.Finalization;
 import dev.codespire.runtime.LogChannel;
@@ -112,7 +113,7 @@ public final class DockerRunRuntime implements PublicationRuntime {
     static final String VERIFY = "verify";
     static final String VERIFY_ATTEMPT_LABEL = "dev.codespire.verifyAttempt";
     /** A check's output is agent-controlled: bounded in lines, line length and total size. */
-    static final int VERIFY_TAIL_LINES = 200, VERIFY_LINE_CHARS = 2000, VERIFY_TAIL_CHARS = 64 * 1024;
+    static final int VERIFY_TAIL_LINES = CheckTail.LINES, VERIFY_LINE_CHARS = CheckTail.LINE_CHARS, VERIFY_TAIL_CHARS = CheckTail.CHARS;
 
     /** How long the publisher is given to drain after the agent exits, before it is stopped. */
     /**
