@@ -491,8 +491,9 @@ heads are proven against fakes only (docs/UNVERIFIED.md, the step 8 entry).
 ### The Kubernetes arm (M5 slice 1, ADR-052)
 
 The run worker may place units on Kubernetes instead of Docker (`SPIRE_RUN_RUNTIME=kubernetes`): reviews,
-specifications, plans, and runs that push at once (`/fix`, a manual run). Each is proxied, so no agent holds a model
-credential. A held build is refused `kubernetes_cannot_build`. Topology: docs/factory/RUN-TOPOLOGY.md §6B.3.
+specifications, plans, runs that push at once (`/fix`, a manual run), and a work item's first build. Each is proxied, so
+no agent holds a model credential. A build that continues another run is refused `kubernetes_cannot_continue_a_build`.
+Topology: docs/factory/RUN-TOPOLOGY.md §6B.3.
 
 **The write credential** of a run that pushes stays in the run worker's memory while its agent runs, and becomes a Secret
 only after the agent's pod has ended, for a publisher pod with its own policy. The Secret is deleted when that pod ends.
@@ -502,6 +503,15 @@ holds a token that can push. The run worker deletes it as soon as it sees the ag
 service account token, does not mount that Secret, and reaches only its proxy pod. A separate read-only clone token would close the second too. The publisher reads the agent's work from a disk mounted read-only, and treats it as hostile
 as ever: the same bundle check and the same gate in a clone of its own. That disk holds the run's commits until the run
 is destroyed; whether it is encrypted, and whether a deleted volume is wiped, is the storage class's property.
+
+**A held build keeps no credential in the cluster.** Its gate pod holds the write credential only while it gates, after the
+agent's pod has ended. Then the unit is parked: every pod, every Secret and every policy is deleted, and a build that keeps
+one is not reported ready. What stays is the anchor, with the publication binding and later the permit id (neither is a
+secret), and the disk with the agent's commits, for as long as the build waits and for `SPIRE_RUN_HELD_RETENTION` (7 days)
+after a build that can no longer be published. A permit's publisher pod gets a fresh Secret from the permit's own
+credential, which may be newer than the build's, and that Secret goes when the pod ends. The run worker's database holds
+the unit as it was built, encrypted, with the build's credentials in it: that was so on Docker, and is what lets a worker
+that never saw the build publish it.
 
 **What it removes.** The Docker socket. The run worker holds a namespaced Role in the run namespace and nothing
 cluster-wide: no `pods/exec`, no `pods/attach`, no read of Secrets (create and delete only), no `patch` on policies.

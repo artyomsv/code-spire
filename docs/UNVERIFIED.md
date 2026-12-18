@@ -554,6 +554,36 @@ the publisher on another node.
 
 ---
 
+## The factory on Kubernetes, step 4: held builds (ADR-052 amended 2026-12-18)
+
+**The claim.** A work item's first build runs on a Kubernetes run worker, ends at a checkpoint, is parked with no pod and no
+credential, and is pushed by a permit that any worker gets later. **Built, and proven in CI on kind (Calico and Cilium).**
+
+**What is open.**
+- **No item has reached a pull request on Kubernetes.** Verify there answers that it could not run (step 5), so a build
+  stops at the verify gate. The push of a permitted publisher is proven against a real git origin in `spire-publisher`, and
+  its pod on kind with a stand-in that reads the claim and pushes nothing.
+- **No model has built on this arm.** The cluster test and the live proof use a stand-in agent.
+- **A claim on another node, a lost node, a lost claim** (`HANDOFF_LOST`): against the mock API server only. kind has one
+  storage class, on the node's own disk.
+- **Each end of a publication** (never started, ended, gone with its permit, unread) and **a worker that dies while pod B
+  works**: against the mock API server only.
+- **The retention sweep** has run against a test database and fakes. No deployment has run V6, and no Docker host has had
+  its old workspaces removed by it.
+- **Two arms on one database.** A row names the arm that holds its unit. Two Docker hosts on one database still cannot tell
+  each other's units apart: a worker that finds no unit of its own arm records it as gone.
+- **A stopped build keeps its claim for the retention.** The run worker cannot tell a Stop from a takeover. With many
+  stopped builds the quota of 12 claims fills, and `/fix` is refused until the sweep runs or the quota is raised.
+- **A permit's record blocks the control channel** of the worker that publishes, for up to the publish window (16 minutes
+  at the defaults). A cancel for another run on that worker waits behind it.
+- **A publisher pod that never starts** is tried again at each recovery, for as long as the permit's row says publishing.
+- **The quota** of 12 claims and 24 GiB is a choice, not a measurement.
+
+**What would settle it.** A ticket to a pull request on Kubernetes with step 5, with a model, and one build on a network
+storage class with the publisher on another node.
+
+---
+
 ## The factory on Kubernetes, step 3: what the agent may open (ADR-052 amended 2026-12-17)
 
 **The claim.** An administrator chooses per repository what an agent that writes code may open: as installed, off, a list or

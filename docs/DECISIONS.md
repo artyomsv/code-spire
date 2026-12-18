@@ -191,6 +191,27 @@ kind cluster with a stand-in agent ([record](factory/M5-K8S-INTERNET-ACCEPTANCE.
   deployment; a wildcard inside a name.
 - Design: [the step 3 design](superpowers/specs/2026-12-17-factory-on-kubernetes-step-3-design.md).
 
+**Amended 2026-12-18 (the factory on Kubernetes, step 4, branch `feat/k8s-held-builds`).** A work item's first build runs on
+this arm.
+- **The arm is a `PublicationRuntime`.** A held unit is a step 2 unit whose late pod is a gate: `spire-publish-held
+  --agent-ended` prints the checkpoint and pushes nothing.
+- **A held build is parked.** After the gate every pod, Secret and policy is deleted (`PublicationRuntime.park`). The anchor
+  and the claim stay, so a build that waits for days holds one small disk and no credential.
+- **The hold and the permit are on the anchor**, as annotations. A worker that never saw the build reads them there, and
+  publishes from the stored unit. The permit is written before its pod, so a pod that is gone later is known to have been,
+  and no second one is made for a publication that may have pushed.
+- **A publication never reads the cancel mark**, and a cancel leaves the publisher pod of a permit. The watchdog cancels every
+  abandoned held unit at each sweep; whether a build may publish is the database's answer.
+- **Work that can no longer be published is released after a set time, on both arms** (`spire.run.held-retention`, 7 days;
+  operator decision 2026-12-18). A row says which arm holds its unit, so a worker of another arm leaves it alone.
+- **A build that continues another run** (a later plan step, a retried build, a land fix) is its own kind of lane work,
+  `CONTINUED_BUILD`, refused here as `kubernetes_cannot_continue_a_build` until step 6.
+- **Rejected:** keeping the agent's pod alive while held (a paid pod, code and a clone token in memory for days); the gate
+  beside the agent (its pod would need the forge); a hidden ref on the forge (it changes what "held" means).
+- **Not decided here:** a Stop is not released at once. The run worker gets one command for a Stop, a retired item and a
+  takeover, and a taken-over item may be resumed from this work, so all three keep it for the retention.
+- Design: [the step 4 design](superpowers/specs/2026-12-18-factory-on-kubernetes-step-4-design.md).
+
 ---
 
 ## ADR-051 — Chat models and their prices come from a public catalog file
