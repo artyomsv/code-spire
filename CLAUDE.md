@@ -374,10 +374,21 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   policy, and the anchor and the claim stay. The hold and the permit are annotations on the anchor; `publishHeld` writes the
   permit before it makes pod B and never reads the cancel mark, and a cancel leaves the pod B of a permit. Never make a second
   pod for a permit whose pod is gone: it may have pushed. `LaneWork.CONTINUED_BUILD` (a later step, a retry, a land fix) is
-  refused `kubernetes_cannot_continue_a_build`, and verify there could not run, until steps 5 and 6. `HeldRetention` releases
+  refused `kubernetes_cannot_continue_a_build` until step 6. `HeldRetention` releases
   work that can no longer be published after `SPIRE_RUN_HELD_RETENTION` (7 days), on Docker too; `work_run.held_by` names the
   arm, and a worker of another arm leaves the row alone. A Stop at a gate or a failed retry tells the run worker nothing: that build
   stays ready and keeps its claim until its ticket is closed (step 6).
+
+  **Step 5, verify** (branch `feat/k8s-verify`, ADR-052 amended 2026-12-18; built, in CI on kind; live-proven the same day
+  on a local kind cluster with a stand-in agent, ticket to pull request, in docs/factory/M5-K8S-VERIFY-ACCEPTANCE.md):
+  a parked build is checked on Kubernetes (`VerifyUnits`). One attempt is a claim `unit-<d>-verify-<a>` and two pods, one
+  after the other: the prepare pod holds the forge credential and rebuilds the checkpoint; the checks pod runs the
+  operator's commands as init containers, with no Secret, no token, no handoff and a policy that opens DNS only. Never make
+  the checks pod while the Secret `unit-<d>-env-verify` may exist: that token can push. A timeout or a stop reads the
+  statuses and the tails before it deletes the pod. A permit removes a verify's leftovers before its mark. Checks have no
+  internet on this arm (Docker's still have it); the repository's internet setting for checks is the next pull request.
+  A permit lasts `SPIRE_WORK_PUBLICATION_PERMIT_SECONDS` (30 on Docker, 300 from the chart). Two build-lane workers on
+  one run namespace are not supported: a sibling's watchdog can cancel a live verify.
 
 - **Shallow review clones and spread units** (branch `feat/review-clone-depth-and-spread`, 2026-12-15; built, not
   live-proven). A review run's init fetches only the head and the target branch, 100 commits deep

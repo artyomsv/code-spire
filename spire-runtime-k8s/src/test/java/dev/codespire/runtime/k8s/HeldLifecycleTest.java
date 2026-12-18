@@ -167,10 +167,9 @@ class HeldLifecycleTest {
         assertNull(client.secrets().inNamespace(NAMESPACE).withName(UnitNames.environmentSecret(RUN, "publisher")).get());
     }
 
+    /** Its create reads the cancel mark between its steps, so a cancel must set the mark for any unit. */
     @Test
-    void aHeldBuildsVerifyCouldNotRunUntilStepFive() {
-        assertEquals(dev.codespire.runtime.VerifyRun.Prepare.FAILED,
-                runtime.verifyHeld(HANDLE, HeldMocks.BINDING, null, () -> true).prepare());
+    void aCancelReachesAUnitThatIsStillBeingCreated() {
         assertTrue(runtime.cancelsWhileCreating(HANDLE));
     }
 }
