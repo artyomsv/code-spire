@@ -26,7 +26,7 @@ final class VerifyWait {
         STOPPED,
         /** The pod never ran its first container, and will not by waiting. */
         NOT_STARTED,
-        /** The pod is gone, or could not be read. */
+        /** The pod is gone, or could not be read before the time limit. */
         GONE
     }
 
@@ -66,7 +66,7 @@ final class VerifyWait {
                 return ended.orElseThrow();
             }
             if (!pause()) {
-                return new Awaited(null, End.STOPPED, "interrupted while the pod " + target.pod() + " was at work");
+                return new Awaited(watch.last, End.STOPPED, "interrupted while it waited for the pod " + target.pod());
             }
         }
     }
@@ -77,6 +77,8 @@ final class VerifyWait {
         private final Bounds bounds;
         private final long startBy;
         private final ImagePullWait images = new ImagePullWait(config.unitStartTimeout());
+        /** The pod as it was last read, so a read that fails later does not lose what its checks had done. */
+        private Pod last;
 
         Watch(Target target, Bounds bounds) {
             this.target = target;
@@ -91,8 +93,11 @@ final class VerifyWait {
             try {
                 pod = read(target.pod(), bounds.deadline());
             } catch (RuntimeCallFailedException unreadable) {
-                return Optional.of(new Awaited(null, End.GONE, unreadable.getMessage()));
+                // A read is tried again until the time limit, so a read that failed for good mostly failed at the limit.
+                End end = bounds.isOver() ? End.TIMED_OUT : End.GONE;
+                return Optional.of(new Awaited(last, end, unreadable.getMessage()));
             }
+            last = pod;
             Optional<Awaited> over = over(pod, target, bounds);
             if (over.isPresent() || UnitStart.hasStarted(pod, target.firstContainer())) {
                 return over;

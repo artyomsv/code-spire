@@ -15,6 +15,7 @@ import dev.codespire.runtime.RuntimeCallFailedException;
 import dev.codespire.runtime.UnitRefusedException;
 import dev.codespire.runtime.VerifyRun;
 import dev.codespire.runtime.VerifyUnitSpec;
+import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.Status;
 import io.fabric8.kubernetes.api.model.StatusBuilder;
 import io.fabric8.kubernetes.client.KubernetesClient;
@@ -131,14 +132,21 @@ class VerifyGuardsTest {
 
     /** A pod of the build that still runs could go on writing to the claim that the prepare pod reads. */
     @Test
-    void aBuildWhoseGateHasNotEndedIsNotChecked() {
-        held.seedBuilt(RUN);
+    void aBuildWhoseAgentPodOrGatePodHasNotEndedIsNotChecked() {
+        held.seedParked(RUN);
+        UnitContext unit = held.unit(RUN);
+        for (Pod stillThere : List.of(UnitPod.of(unit, PodFixtures.PROXY_IP, held.disk()),
+                PublisherPod.of(unit, held.disk(), LatePublisher.GATE))) {
+            String name = stillThere.getMetadata().getName();
+            client.pods().inNamespace(NAMESPACE).resource(stillThere).create();
 
-        IllegalStateException refused = assertThrows(IllegalStateException.class,
-                () -> verifyNow(HANDLE, HeldMocks.BINDING, VerifyMocks.spec("TEST-one")));
+            IllegalStateException refused = assertThrows(IllegalStateException.class,
+                    () -> verifyNow(HANDLE, HeldMocks.BINDING, VerifyMocks.spec("TEST-one")), name);
 
-        assertEquals(HeldPublication.BUILD_NOT_ENDED, refused.getMessage());
-        assertEquals(List.of(), verify.left());
+            assertEquals(HeldPublication.BUILD_NOT_ENDED, refused.getMessage(), name);
+            assertEquals(List.of(), verify.left(), name);
+            client.pods().inNamespace(NAMESPACE).withName(name).delete();
+        }
     }
 
     @Test

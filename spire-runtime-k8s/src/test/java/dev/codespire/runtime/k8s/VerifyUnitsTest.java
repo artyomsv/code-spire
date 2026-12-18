@@ -109,12 +109,50 @@ class VerifyUnitsTest {
     @Test
     void aPrepareThatFailsRunsNoCheckAndIsNoTimeout() {
         CompletableFuture<VerifyRun> verifying = verify.verifying(VerifyMocks.spec("TEST-one"), () -> true);
+        // It printed a head and then failed: only an exit of 0 makes that head a prepared one.
+        verify.preparePrints("{\"event\":\"prepared\",\"head\":\"" + VerifyMocks.HEAD + "\"}\n");
         verify.prepareEnds(1);
 
         VerifyRun run = VerifyMocks.resultOf(verifying);
 
         assertEquals(VerifyRun.Prepare.FAILED, run.prepare());
         assertFalse(run.timedOut());
+        assertNull(verify.pod(VerifyMocks.checksPod()));
+    }
+
+    private void prepareRuns() {
+        verify.units.setStatus(VerifyMocks.preparePod(), new MockUnits.Status("Running", null,
+                List.of(MockUnits.ended(PodSupport.SEAL, 0)), List.of(MockUnits.started(VerifyNames.PREPARE))));
+    }
+
+    @Test
+    void theTimeLimitDuringPrepareIsATimeoutWithNoCheckAndNoCredentialLeft() {
+        CompletableFuture<VerifyRun> verifying = verify.verifying(
+                VerifyMocks.spec(VerifyMocks.ATTEMPT, Duration.ofSeconds(5), "TEST-one"), () -> true);
+        prepareRuns();
+
+        VerifyRun run = VerifyMocks.resultOf(verifying);
+
+        assertEquals(VerifyRun.Prepare.FAILED, run.prepare());
+        assertTrue(run.timedOut());
+        assertNull(verify.secret(), "the credential outlived a prepare that was stopped");
+        assertNull(verify.pod(VerifyMocks.preparePod()));
+        assertNull(verify.pod(VerifyMocks.checksPod()));
+    }
+
+    @Test
+    void aStopDuringPrepareRunsNoCheckAndLeavesNoCredential() {
+        AtomicBoolean mayContinue = new AtomicBoolean(true);
+        CompletableFuture<VerifyRun> verifying = verify.verifying(VerifyMocks.spec("TEST-one"), mayContinue::get);
+        prepareRuns();
+        mayContinue.set(false);
+
+        VerifyRun run = VerifyMocks.resultOf(verifying);
+
+        assertEquals(VerifyRun.Prepare.FAILED, run.prepare());
+        assertFalse(run.timedOut());
+        assertNull(verify.secret(), "the credential outlived a prepare that was stopped");
+        assertNull(verify.pod(VerifyMocks.preparePod()));
         assertNull(verify.pod(VerifyMocks.checksPod()));
     }
 
