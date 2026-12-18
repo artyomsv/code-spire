@@ -163,7 +163,7 @@ public final class PublisherMain {
 
     /** {@link #publish} for a held build whose agent has ended: its checkpoint, and never a push. */
     static int gateEnded(PublisherConfig config, PublicationPolicy held, OutcomeWriter outcome) {
-        if (false && held.mode() != PublicationPolicy.Mode.HELD) {
+        if (held.mode() != PublicationPolicy.Mode.HELD) {
             throw new IllegalArgumentException("only a held publication is gated after its agent");
         }
         try (PublishRepo repo = PublishRepo.cloneBranch(config.remoteUri(), config.baseBranch(),

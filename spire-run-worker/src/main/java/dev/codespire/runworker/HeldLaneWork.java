@@ -11,7 +11,7 @@ final class HeldLaneWork {
     static LaneWork of(RunCommand.ExecuteWorkRun command) {
         RunCommand.ExecuteRun execution = command.execution();
         // A land fix merges its pull request's base, and only a build on the item's own existing branch may.
-        boolean continued = execution.startFromRunId() != null;
+        boolean continued = execution.startFromRunId() != null || execution.existingBranch();
         return continued ? LaneWork.CONTINUED_BUILD : LaneWork.HELD_BUILD;
     }
 }

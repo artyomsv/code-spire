@@ -72,8 +72,8 @@ public class HeldRetention {
                 return;
             }
             if (publication.publicationHeld(handle)) {
-                store.released(id);
                 publication.destroyHeld(handle, new PublicationKey(held.execution().work().publicationKey()));
+                store.released(id);
                 LOG.infof("run %s: its kept work was released, %s after it could no longer be published", id, retention);
             } else if (!store.releasedWhenGone(id)) {
                 return;
