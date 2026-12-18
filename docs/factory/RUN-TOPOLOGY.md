@@ -724,10 +724,39 @@ pod that holds the model credential. W's log joins `egressOf` as source `web`; a
 failure cause. Off adds no pod. On Docker the setting replaces the mode and the hosts of the unit's one egress proxy; a Docker unit
 behind a model proxy (`SPIRE_RUN_CREDENTIAL_PROXY_MODE=ALL`) refuses List and Open, `agent_internet_needs_unproxied_docker`.
 
+**A held build (step 4 of the factory on Kubernetes).** A work item's first build is a unit that writes to the claim, as a
+run that pushes does, and its late pod is a gate:
+
+```
+createHeld   the anchor carries dev.codespire/publication-hold: <binding>; the claim carries the label
+agent        pod U ends; its work is on the claim
+Pod G  "gate"    unit-<d>-gate          role=gate; seal, then spire-publish-held --agent-ended
+                                        reads /handoff read-only, clones, gates each bundle, prints the checkpoint
+park         every pod, Secret and policy of the unit is deleted; the anchor and the claim stay
+   ... a decision, hours or days later; the worker may have restarted ...
+publishHeld  dev.codespire/publication-permit: <permit id> is written on the anchor, then
+Pod B  "publish" unit-<d>-publish       spire-publish-permitted: checks the head against the permit, pushes
+destroyHeld  the anchor is deleted, and the claim with it
+```
+
+The gate holds the write credential, as the Docker arm's held publisher does; its Secret is made after pod U has ended and
+deleted when the gate ends. A gate that did not end cleanly is no ready build, whatever checkpoint line was read
+(`PUBLISHER_FAILED`, never `SALVAGE_FAILED`: a gate cannot have pushed). A build that keeps a pod or a Secret is not parked
+and is not ready either. While parked the unit is the anchor and the claim, so a permit needs nothing from a worker's memory:
+`publishHeld` rebuilds the unit from the spec the worker stored and the anchor it reads. A repeated permit observes the pod
+that exists. A pod that is gone with the permit on the anchor, or whose end cannot be read, ends the publication as
+`PUBLICATION_UNKNOWN`, final; a pod that never started and was deleted clears the permit, and the next recovery tries
+again; a claim that is gone, lost, or whose pod no node can mount ends it as `HANDOFF_LOST`. A publication never reads the
+cancel mark, and when the anchor carries a permit a cancel leaves pod B, and its Secret only while pod B is at work: the watchdog cancels every abandoned
+held unit at each sweep. `destroy` refuses a held unit. Verify on this arm answers that it could not run (step 5), so a
+build here stops at the verify gate.
+
 **What this arm refuses.** It runs proxied units: reviews, specification and plan runs (since 2026-12-17; no inputs,
-`SPIRE_RUN_CREDENTIAL_PROXY_MODE=ALL`), and units that push at once. Any other unit is
-refused `BAD_COMMAND` before an object exists: `kubernetes_cannot_build` (a publisher other than `spire-publish-none`
-and `spire-publish`, or a mount of another run's volume), `kubernetes_requires_credential_proxy`, `kubernetes_has_no_host_mounts`, `kubernetes_requires_fetch_host`,
+`SPIRE_RUN_CREDENTIAL_PROXY_MODE=ALL`), units that push at once, and a work item's first build (since 2026-12-18). A build
+that continues another run (a later plan step, a retried build, a land fix) is refused before a lease,
+`kubernetes_cannot_continue_a_build`. Any other unit is
+refused `BAD_COMMAND` before an object exists: `kubernetes_cannot_build` (a publisher other than `spire-publish-none`,
+`spire-publish` and `spire-publish-held`, or a mount of another run's volume), `kubernetes_held_unit_needs_a_hold`, `kubernetes_requires_credential_proxy`, `kubernetes_has_no_host_mounts`, `kubernetes_requires_fetch_host`,
 `inputs_too_large_for_kubernetes` (768 KiB), `environment_too_large_for_kubernetes` and `image_not_pinned` (no tag,
 `latest` or an empty tag, unless a digest pins it). The run namespace is never
 the worker's own. There is no per-unit pid limit; the Docker arm's 512 has no equal here.

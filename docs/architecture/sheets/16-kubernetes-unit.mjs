@@ -6,7 +6,7 @@ export default {
   slug: 'kubernetes-unit',
   title: 'The run unit on Kubernetes',
   kicker: 'The same review unit as sheet 05, as two pods and an anchor in a separate run namespace.',
-  summary: 'On Kubernetes (`SPIRE_RUN_RUNTIME=kubernetes`, module `spire-runtime-k8s`) the run worker runs proxied units: reviews, specifications, plans, and runs that push at once (`/fix`). A network policy selects pods, not containers, so the unit is two pods: pod P holds the model credential, pod U holds the code. In pod U only the fetch init container holds a credential, and it exits before the agent starts: the reviewer token for a read-only run, or, for a run that pushes, the machine token that can also push. The worker deletes that Secret when the agent starts. Each pod first proves that its network is closed. The publisher of a run that pushes is not in pod U: it gets pod B, after pod U has ended, with the work on a disk between them. Work-item builds and land fixes are refused (`kubernetes_cannot_build`), and so is an unproxied run (`kubernetes_requires_credential_proxy`).',
+  summary: 'On Kubernetes (`SPIRE_RUN_RUNTIME=kubernetes`, module `spire-runtime-k8s`) the run worker runs proxied units: reviews, specifications, plans, runs that push at once (`/fix`), and a work item\'s first build. A network policy selects pods, not containers, so the unit is two pods: pod P holds the model credential, pod U holds the code. In pod U only the fetch init container holds a credential, and it exits before the agent starts: the reviewer token for a read-only run, or, for a run that pushes, the machine token that can also push. The worker deletes that Secret when the agent starts. Each pod first proves that its network is closed. The publisher of a run that pushes is not in pod U: it gets pod B, after pod U has ended, with the work on a disk between them. A held build gets a gate pod in place of pod B, and is then parked: only its anchor and its disk stay. A build that continues another run is refused (`kubernetes_cannot_continue_a_build`), and so is an unproxied run (`kubernetes_requires_credential_proxy`).',
   size: [1440, 980],
   groups: [
     g('podu', 240, 96, 460, 600, 'Pod U "unit": the code, a clone token in init', { subject: true }),
@@ -75,6 +75,14 @@ export default {
       'When pod U has ended, the run worker makes pod B `unit-<d>-publish`, its policy and its Secret. Until then the worker keeps it in memory. The clone uses the same token, so the worker deletes the Secret of `fetch` as the agent starts, and stops the run if it cannot.',
       'Pod B reads the work read-only, clones, checks and pushes. The worker waits for its end, reads its log once and deletes the Secret.',
       'If the worker dies while pod B works, the orphan watchdog waits for pod B and reports what it did.',
+    ] },
+    { h: 'A held build: gate, park, permit', items: [
+      'A work item\'s build is created with its publication binding on the anchor (`dev.codespire/publication-hold`). Its pod U is as for a run that pushes.',
+      'When pod U has ended, the run worker makes pod G `unit-<d>-gate`: `spire-publish-held --agent-ended`. It checks the work, prints the checkpoint and pushes nothing.',
+      'Then the unit is parked: every pod, Secret and policy is deleted. The anchor and the claim stay. A build that keeps a pod or a Secret is not reported ready.',
+      'A permit writes its id on the anchor, and then makes pod B with `spire-publish-permitted` from the unit that the worker stored. Any worker can do this, also after a restart.',
+      'A second call with the same permit reads the pod that exists. A pod that is gone with the permit on the anchor ends the publication as not known, and no second pod is made.',
+      'A cancel leaves the pod B of a permit, because the watchdog cancels every abandoned held unit at each sweep.',
     ] },
     { h: 'The policies of a unit', wide: true, head: ['Policy', 'Selects', 'Allows'], rows: [
       ['`unit-<d>-unit-policy`', 'pod U', 'Egress to its own pod P only, on TCP 8080, 8889 and 8890. No DNS. No ingress.'],

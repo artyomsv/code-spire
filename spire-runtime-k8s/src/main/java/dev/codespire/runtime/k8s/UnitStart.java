@@ -108,9 +108,8 @@ final class UnitStart {
         }
     }
 
-    /** Waits until the publisher pod's publisher runs, or has run already. */
-    void awaitPublisher(String runId) {
-        String name = UnitNames.publisherPod(runId);
+    /** Waits until the publisher of the pod {@code name} runs, or has run already ({@link LatePublisher}). */
+    void awaitPublisher(String name) {
         Duration limit = config.unitStartTimeout().plus(config.sealDeadline());
         ImagePullWait images = new ImagePullWait(config.unitStartTimeout());
         long deadline = System.nanoTime() + limit.toNanos();

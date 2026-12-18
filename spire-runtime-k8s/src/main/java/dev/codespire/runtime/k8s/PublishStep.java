@@ -2,7 +2,6 @@ package dev.codespire.runtime.k8s;
 
 import dev.codespire.runtime.PublishEnd;
 import dev.codespire.runtime.RuntimeCallFailedException;
-import dev.codespire.runtime.UnitNotStartedException;
 import io.fabric8.kubernetes.api.model.ContainerStateTerminated;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.client.KubernetesClient;
@@ -13,49 +12,30 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
 /**
- * Publishes a pushing unit's work after its agent has ended: the policy, the Secret with the write credential and the
- * publisher pod ({@link PublisherPod}) are made now and not with the unit, so that credential is never in the cluster
- * while untrusted code runs. Until now it is only in this worker's memory.
- *
- * <p>The pod's log is read whole once the pod has ended, not followed: nothing has to react to a line, and a stream that
- * breaks can then lose none.
+ * What follows a unit's agent on a unit that writes to the claim: a run that pushes is published, and a held build is
+ * gated ({@link LatePublisher#after}). The policy, the Secret with the write credential and the pod ({@link LatePod}) are
+ * made now and not with the unit, so that credential is never in the cluster while untrusted code runs. Until now it is
+ * only in this worker's memory.
  */
 final class PublishStep {
-
     static final String NOT_HELD_HERE = "this worker does not hold the run's publisher";
-
     static final String AGENT_STILL_THERE = "the agent's pod had not ended";
-
     static final String CANCELLED = "the run was cancelled before its work was published";
-
     static final String POD_GONE = "the publisher pod is gone";
-
-    private static final Duration POLL = Duration.ofSeconds(1);
-
     private static final Duration SECOND_CANCEL_READ = Duration.ofSeconds(5);
-
-    /** What {@code spire-publish} itself exits with; any other code is the cluster's or the JVM's doing. */
+    /** What a publisher itself exits with; any other code is the cluster's or the JVM's doing. */
     private static final int LAST_OWN_EXIT = 2;
 
-    private final KubernetesClient client;
-
     private final KubernetesRuntimeConfig config;
-
-    private final UnitStart start;
-
     private final UnitTeardown teardown;
-
-    private final HandoffStore handoff;
-
-    /** The pushing units this worker created and has not published. */
+    private final LatePod pods;
+    /** The units this worker created whose agent's work has not been published or gated. */
     private final ConcurrentHashMap<String, UnitContext> held = new ConcurrentHashMap<>();
 
     PublishStep(KubernetesClient client, KubernetesRuntimeConfig config, HandoffStore handoff) {
-        this.client = client;
         this.config = config;
-        this.start = new UnitStart(client, config);
         this.teardown = new UnitTeardown(client, config.namespace());
-        this.handoff = handoff;
+        this.pods = new LatePod(client, config, handoff);
     }
 
     void hold(UnitContext unit) {
@@ -72,23 +52,24 @@ final class PublishStep {
         if (unit == null) {
             return PublishEnd.notStarted(NOT_HELD_HERE);
         }
+        LatePod.Target target = new LatePod.Target(runId, LatePublisher.after(unit.spec()));
         try {
             Optional<String> blocked = blocked(runId, deadline);
             if (blocked.isPresent()) {
                 return PublishEnd.notStarted(blocked.orElseThrow());
             }
-            create(unit);
+            pods.create(unit, target.kind());
             // A cancel between the first read and the create found no publisher pod to delete. The seal still runs, so
             // this read may not wait long: after it the publisher may be at work.
             if (isCancelled(runId, System.nanoTime() + SECOND_CANCEL_READ.toNanos())) {
-                return withdrawn(runId, CANCELLED);
+                return pods.withdrawn(target, CANCELLED);
             }
         } catch (KubernetesClientException refused) {
-            return withdrawn(runId, "the publisher pod could not be created: " + ApiServerFault.describe(refused));
+            return pods.withdrawn(target, "the publisher pod could not be created: " + ApiServerFault.describe(refused));
         } catch (RuntimeCallFailedException unreadable) {
-            return withdrawn(runId, unreadable.getMessage());
+            return pods.withdrawn(target, unreadable.getMessage());
         }
-        return started(runId).orElseGet(() -> ended(runId, deadline, lines));
+        return pods.started(target).orElseGet(() -> pods.ended(target, deadline, lines));
     }
 
     private Optional<String> blocked(String runId, long deadline) {
@@ -96,69 +77,8 @@ final class PublishStep {
             return Optional.of(CANCELLED);
         }
         // An agent that still runs could go on writing, and a pod that is gone has ended.
-        Pod unitPod = podOf(UnitNames.unitPod(runId), deadline);
+        Pod unitPod = pods.podOf(UnitNames.unitPod(runId), deadline);
         return unitPod == null || UnitOutcome.hasEnded(unitPod) ? Optional.empty() : Optional.of(AGENT_STILL_THERE);
-    }
-
-    private void create(UnitContext unit) {
-        String namespace = config.namespace();
-        client.network().v1().networkPolicies().inNamespace(namespace)
-                .resource(UnitPolicies.publisher(unit.runId(), config, unit.anchor())).create();
-        client.secrets().inNamespace(namespace).resource(UnitSecrets.publisher(unit)).create();
-        client.pods().inNamespace(namespace).resource(PublisherPod.of(unit, handoff)).create();
-    }
-
-    /** Empty once the publisher runs; otherwise how the publication ended without it. */
-    private Optional<PublishEnd> started(String runId) {
-        try {
-            start.awaitPublisher(runId);
-            return Optional.empty();
-        } catch (UnitNotStartedException e) {
-            return mayHaveRun(runId) ? Optional.empty() : Optional.of(withdrawn(runId, e.detail()));
-        }
-    }
-
-    /** The wait ends on one failed read too, and then the publisher may be at work: only its absence is proof. */
-    private boolean mayHaveRun(String runId) {
-        try {
-            Pod pod = client.pods().inNamespace(config.namespace()).withName(UnitNames.publisherPod(runId)).get();
-            return pod != null && UnitStart.hasStarted(pod, PublisherPod.PUBLISHER);
-        } catch (KubernetesClientException unreadable) {
-            return true;
-        }
-    }
-
-    /**
-     * "Not started" is said only when the publisher had not started and the pod's delete was accepted: one that started
-     * may have pushed, and a pod that stays may still push.
-     */
-    private PublishEnd withdrawn(String runId, String reason) {
-        boolean mayHaveRun = mayHaveRun(runId);
-        try {
-            teardown.withdrawPublisher(runId);
-            return mayHaveRun ? PublishEnd.unread(reason) : PublishEnd.notStarted(reason);
-        } catch (KubernetesClientException kept) {
-            return PublishEnd.unread(reason + "; the publisher pod could not be removed: " + ApiServerFault.describe(kept));
-        }
-    }
-
-    private PublishEnd ended(String runId, long deadline, Consumer<String> lines) {
-        try {
-            Pod pod = awaitEnd(runId, deadline);
-            if (pod == null) {
-                return PublishEnd.unread(POD_GONE);
-            }
-            return outcome(pod, logOf(runId, deadline), lines);
-        } catch (RuntimeCallFailedException unreadable) {
-            return PublishEnd.unread(unreadable.getMessage());
-        } finally {
-            dropSecret(runId);
-        }
-    }
-
-    private Optional<String> logOf(String runId, long deadline) {
-        return TransientReads.within(() -> new FinishedLog(client, config.namespace()).readPublication(runId), deadline,
-                "could not read the publisher log of run " + runId);
     }
 
     /** What an ended publisher pod says, its lines handed over; {@code log} is empty when the pod went meanwhile. */
@@ -182,44 +102,8 @@ final class PublishStep {
                         + (end.getReason() == null ? "" : " (" + end.getReason() + ")"));
     }
 
-    /** The ended pod, or null when it is gone. */
-    private Pod awaitEnd(String runId, long deadline) {
-        String name = UnitNames.publisherPod(runId);
-        while (true) {
-            Pod pod = podOf(name, deadline);
-            if (pod == null || UnitOutcome.hasEnded(pod)) {
-                return pod;
-            }
-            if (System.nanoTime() > deadline) {
-                throw new RuntimeCallFailedException("the publisher pod " + name + " did not end within "
-                        + config.publishWindow());
-            }
-            try {
-                Thread.sleep(POLL);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new RuntimeCallFailedException("interrupted while the publisher pod " + name + " was at work");
-            }
-        }
-    }
-
-    private Pod podOf(String name, long deadline) {
-        return TransientReads.within(
-                () -> Optional.ofNullable(client.pods().inNamespace(config.namespace()).withName(name).get()),
-                deadline, "could not read the pod " + name).orElse(null);
-    }
-
     private boolean isCancelled(String runId, long deadline) {
         return TransientReads.within(() -> teardown.isCancelled(runId), deadline,
                 "could not read whether run " + runId + " was cancelled");
-    }
-
-    /** The publisher has ended, so nothing needs the write credential. Best effort: destroy deletes it anyway. */
-    private void dropSecret(String runId) {
-        try {
-            teardown.deleteSecret(UnitNames.environmentSecret(runId, "publisher"));
-        } catch (KubernetesClientException kept) {
-            // Kept until destroy; the publication's outcome matters more.
-        }
     }
 }
