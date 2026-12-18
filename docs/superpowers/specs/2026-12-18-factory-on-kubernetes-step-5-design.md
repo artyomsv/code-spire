@@ -1,6 +1,6 @@
 # The factory on Kubernetes, step 5: verify
 
-Date: 2026-12-18. Status: for approval. Decisions: ADR-046 (verify), ADR-052 (the Kubernetes unit).
+Date: 2026-12-18. Status: for approval, corrected after a check against the code (the eight corrections are marked **[check]**). Decisions: ADR-046 (verify), ADR-052 (the Kubernetes unit).
 Before it: [step 4, held builds](2026-12-18-factory-on-kubernetes-step-4-design.md).
 
 ## Why
@@ -36,8 +36,7 @@ to a pull request on Kubernetes.
 - **A. Two pods and a claim for each attempt (chosen).** The credential and the agent's code never share a pod, a
   network policy or a volume mount at the same time. Costs one claim for the minutes of a verify.
 - **B. One pod: a fetch init container behind a fetch proxy that closes, then the checks.** No claim. It needs a proxy
-  pod, re-uses builders tied to a run's unit, and an `emptyDir` that passes its limit evicts the pod where a claim
-  answers "disk full".
+  pod, re-uses builders tied to a run's unit, and an `emptyDir` that passes its limit evicts the pod.
 - **C. The gate leaves a mirror of the base on the handoff claim.** Verify needs no forge then. Every held build pays
   for a whole history on a 2 GiB claim, and the gate stops being a pod that only reads what the agent left.
 
@@ -50,16 +49,19 @@ to a pull request on Kubernetes.
 ```
 Claim  unit-<d>-verify-<a>            ReadWriteOnce, the size of the verify spec's disk (2 GiB), the run disk's class
 Pod VP unit-<d>-verify-<a>-prepare    role=verify-prepare
-  init       seal            canaries closed, DNS as the control
-  container  prepare         publisher image, spire-verify-prepare
+  init       seal            the publisher pod's canaries (the worker's and the node's), DNS as the control
+  container  prepare         publisher image, spire-verify-prepare; the pushing publisher's resources
                              mounts: handoff claim read-only, verify claim at /workspace, an emptyDir /tmp
-                             environment: Secret unit-<d>-env-verify
+                             environment: Secret unit-<d>-env-verify = the prepare environment and the
+                             deployment's corporate environment (CA bundle, proxy)
   policy     …-prepare-policy   DNS, public addresses, the forge's blocks; no ingress
 Pod VC unit-<d>-verify-<a>-checks     role=verify
-  init       seal            canaries closed, DNS as the control
-  init       check-0 … check-(n-2)   the agent image, /bin/sh -c <line>, in /workspace
+  init       seal            the worker's canaries, the API server's and the node's; DNS as the control  [check]
+  init       check-0 … check-(n-2)   the agent image, command /bin/sh -c, the line as its one argument
   container  check-(n-1)     the last check
-                             mounts: verify claim at /workspace, a memory /tmp; no Secret, no environment, no handoff
+                             each check: workingDir /workspace; the verify spec's limits (2 CPUs, 4 GiB)
+                             mounts: verify claim at /workspace, a memory /tmp; no Secret, no handoff
+                             environment: three plain git variables, see below  [check]
   policy     …-checks-policy    DNS only; no ingress
 ```
 
@@ -70,33 +72,50 @@ away from the control plane, `activeDeadlineSeconds` the time left of the verify
   order and stops at the first that fails, which is "the first failure stops the rest". No container of the arm's own
   is needed.
 - **The check pod's policy opens DNS only.** The seal must see a control that answers; a seal with no control would
-  call an unreachable network closed. The cost is a DNS channel out of a pod that holds source and no credential.
+  call an unreachable network closed. The cost is a DNS channel out of a pod that holds source and no credential. The
+  publisher, sign-in, proxy and web pods use DNS as their control already.
+- **[check] A check gets `GIT_CONFIG_COUNT=1`, `GIT_CONFIG_KEY_0=safe.directory`, `GIT_CONFIG_VALUE_0=/workspace`.** A
+  claim's root belongs to root, so git refuses the clone as "dubious ownership" (measured for the unit pod). The arm
+  sets them on the container; they cannot ride on the spec, whose guard refuses a name with `KEY` in it.
+- **Sizes.** Pod VC counts as its largest container: 250m and 1 GiB requested, 2 CPUs and 4 GiB at the limit. A verify
+  takes the build lane's slot, so it stands where a build's unit stood in the quota, and VP and VC never exist together.
 
 ### The order, and what each step proves
 
-1. Refuse before any object: the unit is not held, the binding differs, a host mount is asked for, an image is not pinned.
-2. Delete by name what an earlier try of this attempt left (as `removeVerify`), then create the claim.
-3. Create the prepare policy, the Secret and pod VP. Wait for its end, to the time limit.
+1. Refuse before any object: the handle is not the spec's run, the unit is not held, the binding differs, a pod of the
+   build has not ended, a host mount is asked for, an image is not pinned. The cancel mark is never read: the watchdog
+   marks every parked anchor.
+2. Delete every verify object of the unit, by label and the Secret by name, then create the claim. An attempt never
+   runs twice, so what is found is another attempt's leftover.
+3. Create the prepare policy, the Secret and pod VP. **[check] Wait for its start with a bound of its own** (the start
+   timeout and the seal deadline, the image-pull wait, a configuration error at once), capped by the time left: a pod
+   that no node can take never reaches its own deadline, which counts from its start. Then wait for its end.
 4. Read VP's exit code and its `prepared` line. Exit 3 is a missing checkpoint; exit 0 with a 40-hex head is
-   prepared; anything else, a seal that failed and a pod that never started are "failed".
-5. **Delete the Secret, pod VP and its policy, and wait until none is listed.** If the Secret's delete is refused, the
-   verify ends as failed and pod VC is never made: the write token must not be in the namespace beside the agent's code.
-6. Create the checks policy and pod VC. Wait for its end, to the time limit.
-7. Read each check's exit code and times from the pod's status, and its last 200 lines from its log.
-8. The worker calls `removeVerify`: both pods, both policies, the Secret and the claim, by name, until none is listed.
+   prepared; anything else, a seal that failed and a pod that never started are "failed", not a timeout.
+5. **[check] Delete the Secret by name.** A delete that the API server accepts, or a 404, is gone: the Role may not
+   read a Secret. A transient fault is tried again for 10 s; any other answer ends the verify as failed, and pod VC is
+   never made: the write token must not be in the namespace beside the agent's code. Then delete pod VP and its policy,
+   and wait until neither is listed, at most 60 s.
+6. Create the checks policy and pod VC. Wait for its start and its end as in step 3.
+7. Read each check's exit code and times from the pod's status, and its tail from its log.
+8. The worker calls `removeVerify`: the pods first, then both policies, the Secret and the claim, until no pod, policy
+   or claim of the attempt is listed (claims are listed by label; the Role may not read one by name).
 
-- **One time limit from the call's start** covers prepare and every check, as on Docker. A pod that passes it is
-  deleted, and the verify is `timedOut`.
-- **`mayContinue` is asked every second** while a pod is awaited. False deletes the pod, and the checks that ended so
+- **One time limit from the call's start** covers prepare and every check, as on Docker.
+- **[check] On a timeout or a stop the statuses and the tails are read first, and the pod is deleted after.** A deleted
+  pod has no log. The check that was running gets no exit code, never the 137 of its kill, and `timedOut` is true for
+  a timeout. A pod that failed with `DeadlineExceeded` is a timeout whatever statuses it still shows.
+- **`mayContinue` is asked every second** while a pod is awaited. False stops the pod, and the checks that ended so
   far are returned. Docker asks before each check; this is stricter.
-- **Tails** are the last 200 lines, 2000 characters a line, 64 KiB: the Docker arm's bound, moved to `spire-runtime` so
-  both arms share it. Check output is the agent's text and is treated as hostile, as today.
+- **[check] Tails** are read with `tailLines=200` and no byte limit, as a stream through the Docker arm's rolling tail
+  (200 lines, 2000 characters a line, 64 KiB), which moves to `spire-runtime` so both arms share one bound. A byte
+  limit on that call would keep the start of the output. Check output is the agent's text and is treated as hostile.
 - **A check's duration** comes from the container's start and end, which Kubernetes gives in whole seconds.
 
 ### What a check can reach
 
-Its pod has no Secret, no environment, no service account token, no mount but the verify claim and a memory `/tmp`,
-and a policy that opens DNS. It runs as the agent image's own user. The claim holds a clone of the repository and the
+Its pod has no Secret, no environment but three git settings, no service account token, no mount but the verify claim
+and a memory `/tmp`, and a policy that opens DNS. It runs as the agent image's own user. The claim holds a clone of the repository and the
 agent's commits: nothing the agent did not already have.
 
 ### A check that needs the internet (part 2, its own pull request)
@@ -105,25 +124,33 @@ agent's commits: nothing the agent did not already have.
   setting that the item's approval covered.
 - With a list or open, the attempt has one more pod, VW `unit-<d>-verify-<a>-web`, the same web proxy as a build's
   pod W, with its two policies: VC may open VW's port, and VW reaches DNS and public addresses (and the agent's blocks
-  for a list). The checks get `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` from the arm.
+  for a list). The checks get both spellings of `HTTP_PROXY` and `HTTPS_PROXY`, and `NO_PROXY=localhost,127.0.0.1,::1`.
+- **[check] The build's web pod and its policies cannot be used as they are.** They are placed beside the unit's proxy
+  pod, which a verify does not have, and they take their names, their peer and their deadline from a run's unit. Part 2
+  gives them a pod name, a peer role and a deadline as parameters, places VW on pod VP's node (read before VP is
+  deleted), gives VC an affinity to VW and the host name `spire-web` for VW's address, and uses the Secret
+  `unit-<d>-env-web`, which every teardown already deletes.
 - Off and "as installed" add nothing: closed, as part 1.
 - **Docker does not change.** Its checks keep the bridge network. The documents say that the two arms differ.
 - The sites a check asked for are in pod VW's log and are not stored: a verify result has no place for them.
 
 ### What changes around it
 
-- **A permit removes a verify's leftovers first.** A verify pod that a dead worker left holds the handoff claim, and a
-  publisher pod on another node would wait for the volume. `publishHeld` deletes the unit's verify objects before it
-  writes the permit's mark.
-- **A cancel leaves a verify's pods**, as it leaves a permit's publisher: the watchdog cancels every abandoned held
-  unit at each sweep. The verifying worker's own poll stops them. A cancel does delete the Secret `…-env-verify`,
-  which every teardown knows by name; so two build-lane workers on one run namespace can end each other's prepare.
-  That is not supported, and the documents say so.
+- **A permit removes a verify's leftovers first.** A verify pod left on another node holds the handoff claim, and the
+  publisher pod would wait for the volume. `publishHeld` deletes the unit's verify objects, by label, before it writes
+  the permit's mark; if that fails the permit is not marked and is tried again. A permit cannot meet a live verify of
+  its own worker: a verify's result is stored after its removal. So this covers a removal that failed.
+- **A cancel leaves a verify's pods**: it deletes the unit's pods by their five names. The worker that verifies has the
+  run registered as executing, so its own watchdog leaves the unit alone.
+- **[check] The Secret `…-env-verify` becomes a name every teardown knows** (a change in `UnitNames`), so cancel, park
+  and release delete it. So two build-lane workers on one run namespace can end each other's prepare: a sibling's
+  watchdog cancels the unit. That is not supported, and the documents say so.
 - **Park and release** sweep pods and policies by the unit's label, and the anchor owns the claims, so neither needs
   a change.
 - **The ack budget.** The verify's record waits for the time limit plus the removal. The lane's budget already holds
   the wall clock, the arm's hold and five minutes; a test pins that a verify fits.
-- **The quota.** One more claim and its 2 GiB for each worker that verifies: the default becomes 14 claims and 28 GiB.
+- **The quota.** One more claim and its 2 GiB while a worker verifies: the default becomes 13 claims and 26 GiB. Pods,
+  CPUs and memory stay.
   A full quota fails the create, and the verify is "could not run" with the answer in the worker's log.
 - **The Role** needs no new verb.
 - **Storage.** Pod VP mounts two ReadWriteOnce claims. A class that binds `WaitForFirstConsumer` places both on the
@@ -151,7 +178,8 @@ agent's commits: nothing the agent did not already have.
   removes a leftover, a cancel that leaves the pods, a refused create.
 - **kind (Calico and Cilium), the chart's Role:** the real `spire-verify-prepare` against a git origin and a real
   bundle; two claims in one pod; the seal under the DNS-only policy; a check that reaches neither the forge, the
-  worker's canary nor a public address; the time limit killing a sleeping check; tails of init containers.
+  worker's canary nor a public address; a check that runs `git status`; the time limit killing a sleeping check; a
+  pod that no node can take; tails of init containers.
 - **Live, local kind, a stand-in agent:** a ticket to a passed verify, a pushed branch and a pull request; a failed
   check with its tail on the gate; a missing tool; a worker restart during a verify; the run namespace before, during
   and after.
