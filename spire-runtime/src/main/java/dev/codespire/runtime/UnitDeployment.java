@@ -1,8 +1,10 @@
 package dev.codespire.runtime;
 
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * What the deployment adds to each container of a {@link RunUnitSpec}, by where the container sits relative to the
@@ -11,7 +13,13 @@ import java.util.Map;
 record UnitDeployment(EnterpriseEnvironment enterprise, EgressPolicy egress) {
 
     /** Where a container sits relative to the egress proxy, which decides what the deployment adds to it. */
-    enum Placement { OUTSIDE, BEHIND_EGRESS, TRUST_ONLY, BEHIND_FETCH }
+    enum Placement { OUTSIDE, BEHIND_EGRESS, TRUST_ONLY, BEHIND_FETCH, BEHIND_WEB }
+
+    /**
+     * Not through the web proxy: the model, which the unit's own model proxy answers (measured 2026-12-17: without it
+     * codex sends every model call to the web proxy), and a test server the agent starts beside itself.
+     */
+    static final String NOT_THROUGH_WEB = RunUnitSpec.MODEL_PROXY_ALIAS + ",localhost,127.0.0.1,::1";
 
     /**
      * What the deployment adds to one container: all of it; its trust alone for the agent beside a model proxy; or
@@ -20,13 +28,10 @@ record UnitDeployment(EnterpriseEnvironment enterprise, EgressPolicy egress) {
      */
     Map<String, String> environmentAt(Placement placement) {
         if (placement == Placement.BEHIND_FETCH) {
-            Map<String, String> applied = new LinkedHashMap<>(enterprise.trustEnvironment());
-            for (String name : List.of("HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy")) {
-                applied.put(name, RunUnitSpec.FETCH_PROXY_ADDRESS);
-            }
-            applied.put("NO_PROXY", "");
-            applied.put("no_proxy", "");
-            return applied;
+            return through(RunUnitSpec.FETCH_PROXY_ADDRESS, "");
+        }
+        if (placement == Placement.BEHIND_WEB) {
+            return through(RunUnitSpec.WEB_PROXY_ADDRESS, NOT_THROUGH_WEB);
         }
         if (placement == Placement.OUTSIDE || !egress.proxiesTheAgent()) {
             return enterprise.environment();
@@ -34,12 +39,17 @@ record UnitDeployment(EnterpriseEnvironment enterprise, EgressPolicy egress) {
         if (placement == Placement.TRUST_ONLY) {
             return enterprise.trustEnvironment();
         }
+        return through(EgressPolicy.PROXY_ADDRESS, "");
+    }
+
+    /** The deployment's trust and one proxy for everything but {@code direct}. */
+    private Map<String, String> through(String proxy, String direct) {
         Map<String, String> applied = new LinkedHashMap<>(enterprise.trustEnvironment());
         for (String name : List.of("HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy")) {
-            applied.put(name, EgressPolicy.PROXY_ADDRESS);
+            applied.put(name, proxy);
         }
-        applied.put("NO_PROXY", "");
-        applied.put("no_proxy", "");
+        applied.put("NO_PROXY", direct);
+        applied.put("no_proxy", direct);
         return applied;
     }
 
@@ -112,6 +122,39 @@ record UnitDeployment(EnterpriseEnvironment enterprise, EgressPolicy egress) {
                 throw new IllegalArgumentException("the deployment sets \"" + name
                         + "\", which this unit's " + role + " container also sets."
                         + " One of the two would be silently ignored, so neither is applied.");
+            }
+        }
+    }
+
+    /** An agent with no model proxy reaches the web through the unit's one egress proxy, so a second policy would be ignored. */
+    static void requireWebBesideAModelProxy(EgressPolicy web, ContainerSpec modelProxy) {
+        if (web != null && (modelProxy == null || !web.proxiesTheAgent())) {
+            throw new IllegalArgumentException("a web proxy stands beside a model proxy and is never OFF");
+        }
+    }
+
+    /**
+     * A host mount may not land on a path the unit already mounts a volume at.
+     *
+     * <p>Otherwise a CA bundle configured at {@code /workspace} would replace the agent's work tree
+     * with a read-only host file, and the run would fail with the clone appearing to have produced
+     * nothing. The arms differ in which of two colliding binds wins, so this cannot be left to
+     * them.
+     */
+    void requireHostPathsDoNotShadowVolumes(ContainerSpec... containers) {
+        Set<String> hostPaths = new LinkedHashSet<>();
+        for (HostMount mount : enterprise.mounts()) {
+            if (!hostPaths.add(mount.path())) {
+                throw new IllegalArgumentException("duplicate host mount path: " + mount.path());
+            }
+        }
+        for (ContainerSpec container : containers) {
+            for (Mount mount : container.mounts()) {
+                if (hostPaths.contains(mount.path())) {
+                    throw new IllegalArgumentException("the deployment mounts a host path at \""
+                            + mount.path() + "\", where this unit already mounts the \""
+                            + mount.volume() + "\" volume");
+                }
             }
         }
     }

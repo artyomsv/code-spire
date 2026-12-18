@@ -93,7 +93,7 @@ class ProxyRecordsTest {
         records().modelProxy(runId);
 
         List<String> logReads = logReads();
-        assertEquals(2, logReads.size(), "one read of each proxy: " + logReads);
+        assertEquals(3, logReads.size(), "one read of each proxy, the web proxy's too: " + logReads);
         for (String read : logReads) {
             assertTrue(read.endsWith("&limitBytes=" + ProxyRecords.MAX_LOG_CHARS), read);
         }

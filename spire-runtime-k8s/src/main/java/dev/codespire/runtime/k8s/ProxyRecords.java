@@ -16,9 +16,11 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
- * What a unit's proxy pod saw, read from its two proxies' logs with the parsers the Docker arm uses, so both arms read
+ * What a unit's proxies saw, read from their logs with the parsers the Docker arm uses, so both arms read
  * the same lines the same way. Read once, after salvage and before destroy.
  *
  * <p>The logs are agent-controlled text, so the read is bounded twice: the API server is asked for at most the
@@ -32,6 +34,8 @@ final class ProxyRecords {
 
     private static final int READ_CHARS = 8192;
 
+    private static final Logger LOG = LoggerFactory.getLogger(ProxyRecords.class);
+
     private final KubernetesClient client;
 
     private final String namespace;
@@ -41,9 +45,22 @@ final class ProxyRecords {
         this.namespace = namespace;
     }
 
-    /** The hosts the agent asked the egress proxy for; empty when the proxy pod is gone. */
+    /** What the model proxy asked the egress proxy for, then what the agent asked its web proxy for. A gone pod adds none. */
     List<EgressAttempt> egress(String runId) {
-        return logOf(runId, ProxyPod.EGRESS_PROXY).map(ProxyLogParser::parse).orElse(List.of());
+        List<EgressAttempt> seen = new ArrayList<>(
+                logOf(runId, ProxyPod.EGRESS_PROXY).map(ProxyLogParser::parse).orElse(List.of()));
+        webOf(runId).forEach(attempt -> seen.add(attempt.from(EgressAttempt.Source.WEB)));
+        return List.copyOf(seen);
+    }
+
+    /** A web log that cannot be read costs its own sites only: the model's record decides a failure's cause. */
+    private List<EgressAttempt> webOf(String runId) {
+        try {
+            return logOf(runId, WebPod.WEB_PROXY).map(ProxyLogParser::parse).orElse(List.of());
+        } catch (RuntimeCallFailedException unread) {
+            LOG.warn("run {}: {}; the sites its agent opened are not recorded", runId, unread.getMessage());
+            return List.of();
+        }
     }
 
     /** What the model proxy answered; {@link ModelProxyReport#NONE} when the proxy pod is gone. */
@@ -53,7 +70,8 @@ final class ProxyRecords {
 
     private Optional<List<String>> logOf(String runId, String container) {
         String what = "could not read the " + container + " log of run " + runId;
-        try (InputStream log = client.pods().inNamespace(namespace).withName(UnitNames.proxyPod(runId))
+        String pod = container.equals(WebPod.WEB_PROXY) ? UnitNames.webPod(runId) : UnitNames.proxyPod(runId);
+        try (InputStream log = client.pods().inNamespace(namespace).withName(pod)
                 .inContainer(container).limitBytes(MAX_LOG_CHARS).getLogInputStream()) {
             return Optional.of(linesOf(log));
         } catch (KubernetesClientException refused) {

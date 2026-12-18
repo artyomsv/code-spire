@@ -34,6 +34,10 @@ import java.util.Set;
  * its network leads nowhere but to the model proxy. So a model proxy needs an egress network, and it mounts nothing
  * of the unit's (the runtime gives it the host trust mounts, read-only, as every container).
  *
+ * <p>{@code web} is what the agent of a unit with a model proxy may open beside its model, through a proxy of its own at
+ * {@link #WEB_PROXY_ADDRESS}; null, as in every unit stored before it, means nothing. It stays apart from {@code egress}, which
+ * is the model proxy's list there.
+ *
  * <p><b>{@code diskBytes} is a limit like the other two, and it is stated in the SPI rather than
  * left to each arm, because the portable answer differs per arm while the guarantee must not.</b>
  * Memory, CPU and process count were bounded and disk was not, so one {@code fallocate} from an
@@ -70,7 +74,7 @@ public record RunUnitSpec(String runId,
                           ContainerSpec init, ContainerSpec agent, ContainerSpec publisher,
                           EnterpriseEnvironment enterprise, EgressPolicy egress, ContainerSpec modelProxy,
                           long memoryBytes, long nanoCpus, long diskBytes, Duration wallClock,
-                          UnitInputs inputs, Set<String> fetchHosts) {
+                          UnitInputs inputs, Set<String> fetchHosts, EgressPolicy web) {
 
     /** The name the agent of a proxied unit reaches its model proxy by, on the unit's agent network. */
     public static final String MODEL_PROXY_ALIAS = "spire-model";
@@ -93,6 +97,14 @@ public record RunUnitSpec(String runId,
     /** Where a placement behind the fetch proxy points init's proxy variables. */
     public static final String FETCH_PROXY_ADDRESS = "http://" + FETCH_PROXY_ALIAS + ":" + FETCH_PROXY_PORT;
 
+    /** The name the agent reaches its web proxy by. */
+    public static final String WEB_PROXY_ALIAS = "spire-web";
+
+    public static final int WEB_PROXY_PORT = 8891;
+
+    /** What the agent's proxy variables name when the unit has a web proxy. */
+    public static final String WEB_PROXY_ADDRESS = "http://" + WEB_PROXY_ALIAS + ":" + WEB_PROXY_PORT;
+
     /**
      * A unit with no inputs, no model proxy and no fetch hosts: every build unit, and a held build's unit stored before either
      * existed. {@link #withInputs} and {@link #withModelProxy} add them.
@@ -101,7 +113,7 @@ public record RunUnitSpec(String runId,
                        EnterpriseEnvironment enterprise, EgressPolicy egress,
                        long memoryBytes, long nanoCpus, long diskBytes, Duration wallClock) {
         this(runId, init, agent, publisher, enterprise, egress, null, memoryBytes, nanoCpus, diskBytes, wallClock,
-                null, null);
+                null, null, null);
     }
 
     public RunUnitSpec {
@@ -130,10 +142,12 @@ public record RunUnitSpec(String runId,
         }
         requireContainment(agent, publisher);
         UnitDeployment deployment = new UnitDeployment(enterprise, egress);
+        UnitDeployment.requireWebBesideAModelProxy(web, modelProxy);
         if (modelProxy != null) deployment.requireModelProxyPlacement(modelProxy);
         deployment.requireNoEnvironmentCollision(init, publisher);
         deployment.requireNoAgentSideCollision(agent, modelProxy);
-        requireHostPathsDoNotShadowVolumes(enterprise, init, agent, publisher);
+        if (web != null) deployment.requireNoCollisionAt(UnitDeployment.Placement.BEHIND_WEB, agent, "agent");
+        deployment.requireHostPathsDoNotShadowVolumes(init, agent, publisher);
         if (inputs != null) inputs.requireReachOnlyInitAndAgent(init, agent, publisher);
     }
 
@@ -167,7 +181,7 @@ public record RunUnitSpec(String runId,
      * proxy chains to the corporate proxy itself. The other containers get the deployment's environment whole.
      *
      * <p>With a model proxy, the model proxy is the container behind the egress proxy and gets those variables; the
-     * agent gets the deployment's trust only, since nothing a proxy variable could name is reachable from its network.
+     * agent gets the deployment's trust, and the web proxy's address when the unit has one.
      */
     public Map<String, String> environmentFor(ContainerSpec container) {
         Objects.requireNonNull(container, "container");
@@ -180,37 +194,38 @@ public record RunUnitSpec(String runId,
     private UnitDeployment.Placement placementOf(ContainerSpec container) {
         if (modelProxy != null && container == modelProxy) return UnitDeployment.Placement.BEHIND_EGRESS;
         if (container != agent) return UnitDeployment.Placement.OUTSIDE;
-        return modelProxy != null ? UnitDeployment.Placement.TRUST_ONLY : UnitDeployment.Placement.BEHIND_EGRESS;
+        if (modelProxy == null) return UnitDeployment.Placement.BEHIND_EGRESS;
+        return web != null ? UnitDeployment.Placement.BEHIND_WEB : UnitDeployment.Placement.TRUST_ONLY;
     }
 
     /** Rebuild with another init container, enumerating the components once. */
     public RunUnitSpec withInit(ContainerSpec container) {
         return new RunUnitSpec(runId, container, agent, publisher, enterprise, egress, modelProxy,
-                memoryBytes, nanoCpus, diskBytes, wallClock, inputs, fetchHosts);
+                memoryBytes, nanoCpus, diskBytes, wallClock, inputs, fetchHosts, web);
     }
 
     /** Rebuild with another agent container, enumerating the components once. */
     public RunUnitSpec withAgent(ContainerSpec container) {
         return new RunUnitSpec(runId, init, container, publisher, enterprise, egress, modelProxy,
-                memoryBytes, nanoCpus, diskBytes, wallClock, inputs, fetchHosts);
+                memoryBytes, nanoCpus, diskBytes, wallClock, inputs, fetchHosts, web);
     }
 
     /** Rebuild with another publisher, enumerating the components once. */
     public RunUnitSpec withPublisher(ContainerSpec container) {
         return new RunUnitSpec(runId, init, agent, container, enterprise, egress, modelProxy,
-                memoryBytes, nanoCpus, diskBytes, wallClock, inputs, fetchHosts);
+                memoryBytes, nanoCpus, diskBytes, wallClock, inputs, fetchHosts, web);
     }
 
     /** Rebuild with another model proxy, or none, enumerating the components once. */
     public RunUnitSpec withModelProxy(ContainerSpec container) {
         return new RunUnitSpec(runId, init, agent, publisher, enterprise, egress, container,
-                memoryBytes, nanoCpus, diskBytes, wallClock, inputs, fetchHosts);
+                memoryBytes, nanoCpus, diskBytes, wallClock, inputs, fetchHosts, web);
     }
 
     /** Rebuild with other inputs, enumerating the components once. */
     public RunUnitSpec withInputs(UnitInputs replacement) {
         return new RunUnitSpec(runId, init, agent, publisher, enterprise, egress, modelProxy,
-                memoryBytes, nanoCpus, diskBytes, wallClock, replacement, fetchHosts);
+                memoryBytes, nanoCpus, diskBytes, wallClock, replacement, fetchHosts, web);
     }
 
     /**
@@ -219,7 +234,13 @@ public record RunUnitSpec(String runId,
      */
     public RunUnitSpec withFetchHosts(Set<String> hosts) {
         return new RunUnitSpec(runId, init, agent, publisher, enterprise, egress, modelProxy,
-                memoryBytes, nanoCpus, diskBytes, wallClock, inputs, hosts);
+                memoryBytes, nanoCpus, diskBytes, wallClock, inputs, hosts, web);
+    }
+
+    /** Rebuild with what the agent may open beside its model, or null for nothing, enumerating the components once. */
+    public RunUnitSpec withWeb(EgressPolicy policy) {
+        return new RunUnitSpec(runId, init, agent, publisher, enterprise, egress, modelProxy,
+                memoryBytes, nanoCpus, diskBytes, wallClock, inputs, fetchHosts, policy);
     }
 
     /**
@@ -266,33 +287,6 @@ public record RunUnitSpec(String runId,
                 throw new IllegalArgumentException("the publisher may not write to \""
                         + mount.volume() + "\", which the agent can also write. It holds the push "
                         + "credential, and that is safe only while the agent cannot reach it.");
-            }
-        }
-    }
-
-    /**
-     * A host mount may not land on a path the unit already mounts a volume at.
-     *
-     * <p>Otherwise a CA bundle configured at {@code /workspace} would replace the agent's work tree
-     * with a read-only host file, and the run would fail with the clone appearing to have produced
-     * nothing. The arms differ in which of two colliding binds wins, so this cannot be left to
-     * them.
-     */
-    private static void requireHostPathsDoNotShadowVolumes(EnterpriseEnvironment enterprise,
-                                                           ContainerSpec... containers) {
-        Set<String> hostPaths = new LinkedHashSet<>();
-        for (HostMount mount : enterprise.mounts()) {
-            if (!hostPaths.add(mount.path())) {
-                throw new IllegalArgumentException("duplicate host mount path: " + mount.path());
-            }
-        }
-        for (ContainerSpec container : containers) {
-            for (Mount mount : container.mounts()) {
-                if (hostPaths.contains(mount.path())) {
-                    throw new IllegalArgumentException("the deployment mounts a host path at \""
-                            + mount.path() + "\", where this unit already mounts the \""
-                            + mount.volume() + "\" volume");
-                }
             }
         }
     }
