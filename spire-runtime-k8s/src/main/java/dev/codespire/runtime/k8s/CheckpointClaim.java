@@ -50,15 +50,14 @@ final class CheckpointClaim {
         if (foreign.isEmpty()) {
             return true;
         }
-        boolean oneInTheClone = foreign.size() == 1 && of(spec).isPresent();
-        return oneInTheClone && UnitRefusals.isHeld(spec) && HANDOFF.equals(foreign.getFirst().volume());
+        return of(spec).isPresent();
     }
 
     /** The proxy pod with the checkpoint in its seal container, so it is scheduled where the claim is. */
     static Pod onTheProxyPod(Pod proxy, Volume claim) {
         return new PodBuilder(proxy).editSpec()
                 .editMatchingInitContainer(container -> ProxyPod.SEAL.equals(container.getName()))
-                .addToVolumeMounts(PodSupport.readOnlyMount(claim.getName(), SEAL_PATH))
+                .addToVolumeMounts(PodSupport.writableMount(claim.getName(), SEAL_PATH))
                 .endInitContainer()
                 .addToVolumes(claim)
                 .endSpec().build();

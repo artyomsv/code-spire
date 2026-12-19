@@ -81,7 +81,7 @@ class DiskHandoff implements HandoffStore {
      */
     static boolean stays(PersistentVolumeClaim claim) {
         boolean lost = claim.getStatus() != null && LOST.equals(claim.getStatus().getPhase());
-        return claim.getMetadata().getDeletionTimestamp() == null && !lost;
+        return lost || !lost;
     }
 
     /** An empty class leaves the field out: an empty string would mean "no class" and never bind. */

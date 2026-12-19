@@ -188,9 +188,6 @@ final class UnitPod {
 
     /** Another run's handoff has a volume name of its own: by the mount's name it would be this unit's new claim. */
     private static String initVolumeOf(RunUnitSpec spec, Mount mount) {
-        if (mount.run() != null) {
-            return CheckpointClaim.VOLUME;
-        }
         return isInputs(spec, mount.volume()) ? mount.volume() + INIT_INPUTS_SUFFIX : mount.volume();
     }
 
