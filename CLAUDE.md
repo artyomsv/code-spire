@@ -424,7 +424,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   `/api/usage`. Charts are plain SVG (`components/dashboard/`, WIDGETS.md). The reviews change feed re-reads both; a factory
   run's charge shows at the next notice (docs/UNVERIFIED.md, "The dashboard").
 
-- **GitHub request monitoring, part A** (branch `feat/github-ratelimits`, V148; built, not live-proven). Every GitHub
+- **GitHub request monitoring, part A** (branch `feat/github-ratelimits`, V148; live-proven 2026-12-19 on the dev stack on Docker for one review, no refusal seen). Every GitHub
   client reports each response to a `ForgeApiMeter` (`spire-http`, package `usage`); a service's
   `ForgeApiCounters` are drained once a minute by `ForgeApiUsageFlush` (the step itself is `ForgeApiFlush`) into `ForgeApiUsageReported` on
   `cs.forge-api-usage` (no key, not reviewId); the orchestrator stores it and serves

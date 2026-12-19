@@ -53,6 +53,25 @@ class ForgeApiUsageResourceTest {
     }
 
     @Test
+    void anAccountIsShownByItsBotHandleAndByItsNameOnlyWithoutOne() {
+        assertEquals("TEST-bot-mole", ForgeApiSourceLabels.shownName("TEST-forge", " TEST-bot-mole "));
+        assertEquals("TEST-forge", ForgeApiSourceLabels.shownName("TEST-forge", " "));
+        assertEquals("TEST-forge", ForgeApiSourceLabels.shownName("TEST-forge", null));
+    }
+
+    @Test
+    void twoAccountsOfOneBotUserShowItsHandleOnce() {
+        ForgeApiSourceLabels.Directory sameBot = new ForgeApiSourceLabels.Directory(
+                List.of(new KnownAccount("TEST-id-a", "TEST-bot-mole", HOST, "TEST-100"),
+                        new KnownAccount("TEST-id-b", "TEST-bot-mole", HOST, "TEST-100")), List.of());
+
+        ForgeApiSourceLabels.Owner owner = sameBot.ownerOf("scm|" + HOST + "|TEST-100");
+
+        assertEquals("TEST-bot-mole", owner.label());
+        assertEquals(List.of("TEST-id-a", "TEST-id-b"), owner.accountIds());
+    }
+
+    @Test
     void nothingStoredIsEmptyLists() {
         ForgeApiUsage answer = assemble(List.of(), List.of());
 

@@ -59,7 +59,7 @@ public class ForgeApiSourceLabels {
             if (matching.isEmpty()) {
                 return new Owner(removed(botAccountId), KIND_SCM, List.of());
             }
-            String names = String.join(", ", matching.stream().map(KnownAccount::name).sorted().toList());
+            String names = String.join(", ", matching.stream().map(KnownAccount::name).distinct().sorted().toList());
             return new Owner(names, KIND_SCM, matching.stream().map(KnownAccount::id).sorted().toList());
         }
 
@@ -74,10 +74,20 @@ public class ForgeApiSourceLabels {
         }
     }
 
+    /**
+     * What an account is called on the usage screens: the bot's own handle, because a source is one forge user and
+     * two accounts may carry the same name (seen live: two accounts both named after their forge). The account's
+     * name is the fallback for an account whose handle is not known yet.
+     */
+    static String shownName(String accountName, String botUsername) {
+        return botUsername == null || botUsername.isBlank() ? accountName : botUsername.strip();
+    }
+
     public Directory directory() {
         // Every account, whatever its forge: a source names an API host, and only that forge's accounts are on it.
         List<KnownAccount> known = accounts.list().stream()
-                .map(account -> new KnownAccount(account.id(), account.name(), ForgeApiSources.host(account.baseUrl()),
+                .map(account -> new KnownAccount(account.id(), shownName(account.name(), account.botUsername()),
+                        ForgeApiSources.host(account.baseUrl()),
                         account.botAccountId() == null ? "" : account.botAccountId().strip()))
                 .toList();
         List<KnownContextProvider> providers = contextProviders.list().stream()
