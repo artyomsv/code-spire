@@ -121,7 +121,7 @@ describe('SettingsProviders — the Machine accounts list', () => {
     // The dash belongs to the Policy cell and to no other. Counting dashes across the whole row
     // would also count an empty CopyableValue, which renders one and means something else entirely.
     const cells = within(row).getAllByRole('cell');
-    expect(cells).toHaveLength(8);
+    expect(cells).toHaveLength(9);
     expect(cells[6]).toHaveTextContent('—');
     expect(within(cells[6]).queryByRole('img')).not.toBeInTheDocument();
     expect(within(row).getByLabelText('Enabled')).toBeInTheDocument();
