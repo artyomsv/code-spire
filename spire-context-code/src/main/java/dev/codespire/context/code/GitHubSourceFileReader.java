@@ -32,7 +32,7 @@ public class GitHubSourceFileReader implements SourceFileReader {
                 new PinnedJsonConfig("GitHub API", config.baseUrl(), "Bearer " + config.secret(),
                         Map.of("Accept", RAW_MEDIA),
                         "Check the base URL is the API root (…/api/v3 on Enterprise Server) and the "
-                                + "token can read repository contents."),
+                                + "token can read repository contents.").withMeter(config.meter()),
                 new ObjectMapper(), CodeContextApiException::new);
     }
 

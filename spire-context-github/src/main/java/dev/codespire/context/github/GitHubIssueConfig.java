@@ -1,5 +1,6 @@
 package dev.codespire.context.github;
 
+import dev.codespire.http.usage.ForgeApiMeter;
 import java.util.Set;
 
 /**
@@ -16,11 +17,23 @@ import java.util.Set;
  * @param authKind       must be {@code "bearer"}
  * @param secret         personal access token, classic or fine-grained
  * @param repoAllowList  optional owner or {@code owner/repo} entries; empty = any repository on this host
+ * @param meter          where each API request is reported; never null
  */
 public record GitHubIssueConfig(String baseUrl, String authKind, String secret,
-                                Set<String> repoAllowList) {
+                                Set<String> repoAllowList, ForgeApiMeter meter) {
+
+    /** A configuration whose requests are not counted. */
+    public GitHubIssueConfig(String baseUrl, String authKind, String secret, Set<String> repoAllowList) {
+        this(baseUrl, authKind, secret, repoAllowList, ForgeApiMeter.NONE);
+    }
+
+    /** The same configuration, with its requests reported to {@code meter}. */
+    public GitHubIssueConfig withMeter(ForgeApiMeter meter) {
+        return new GitHubIssueConfig(baseUrl, authKind, secret, repoAllowList, meter);
+    }
 
     public GitHubIssueConfig {
+        meter = meter == null ? ForgeApiMeter.NONE : meter;
         require(baseUrl, "baseUrl");
         require(authKind, "authKind");
         require(secret, "secret");

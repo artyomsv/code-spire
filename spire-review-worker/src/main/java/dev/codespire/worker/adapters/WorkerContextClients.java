@@ -54,6 +54,10 @@ public class WorkerContextClients {
     @Inject
     EncryptionService encryption;
 
+    /** Where every GitHub context client built here reports its requests; null in a test built by hand. */
+    @Inject
+    dev.codespire.http.usage.ForgeApiCounters forgeApiCounters;
+
     @Inject
     ObjectMapper mapper;
 
@@ -135,10 +139,19 @@ public class WorkerContextClients {
                 ConfluenceLinks.parseSpaceKeys(cred.projectKeys()));
     }
 
-    private static GitHubIssueConfig gitHubIssueConfig(ContextCredential cred) {
+    private GitHubIssueConfig gitHubIssueConfig(ContextCredential cred) {
         // projectKeys carries the optional owner/repo allow-list (same generic registry column).
         return new GitHubIssueConfig(cred.baseUrl(), cred.authKind(), cred.secret(),
-                GitHubIssueRefs.parseRepoAllowList(cred.projectKeys()));
+                GitHubIssueRefs.parseRepoAllowList(cred.projectKeys())).withMeter(contextMeter(cred));
+    }
+
+    /**
+     * A context key's requests are counted under its provider: the credential names no forge user. A credential from
+     * an orchestrator older than the provider id is counted as unidentified.
+     */
+    private dev.codespire.http.usage.ForgeApiMeter contextMeter(ContextCredential cred) {
+        return new dev.codespire.http.usage.ForgeApiMeter(forgeApiCounters,
+                dev.codespire.http.usage.ForgeApiSources.context(cred.baseUrl(), cred.providerId()));
     }
 
     private static GitLabIssueConfig gitLabIssueConfig(ContextCredential cred) {
@@ -150,7 +163,7 @@ public class WorkerContextClients {
     /** Select the reader explicitly from the account platform carried on the wire. */
     private SourceFileReader readerFor(ContextCredential cred) {
         CodeContextConfig config = new CodeContextConfig(cred.baseUrl(), cred.authKind(), cred.secret(),
-                CodeContextConfig.parsePathAllowList(cred.projectKeys()));
+                CodeContextConfig.parsePathAllowList(cred.projectKeys())).withMeter(contextMeter(cred));
         SourceFileReader reader = switch (cred.platform() == null ? "" : cred.platform()) {
             case "gitlab" -> new GitLabSourceFileReader(config);
             case "github" -> new GitHubSourceFileReader(config);

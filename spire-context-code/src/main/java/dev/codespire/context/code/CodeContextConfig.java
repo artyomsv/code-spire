@@ -1,5 +1,6 @@
 package dev.codespire.context.code;
 
+import dev.codespire.http.usage.ForgeApiMeter;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
@@ -19,10 +20,23 @@ import java.util.Set;
  * @param pathAllowList  optional path prefixes a provider built on this reader may resolve; empty =
  *                       any path. Reserved for that provider to enforce — a reader has no notion of
  *                       "this repository's own files" versus "somewhere else in the tree".
+ * @param meter          where a reader that counts its API requests reports them; never null
  */
-public record CodeContextConfig(String baseUrl, String authKind, String secret, Set<String> pathAllowList) {
+public record CodeContextConfig(String baseUrl, String authKind, String secret, Set<String> pathAllowList,
+                                ForgeApiMeter meter) {
+
+    /** A configuration whose requests are not counted. */
+    public CodeContextConfig(String baseUrl, String authKind, String secret, Set<String> pathAllowList) {
+        this(baseUrl, authKind, secret, pathAllowList, ForgeApiMeter.NONE);
+    }
+
+    /** The same configuration, with its requests reported to {@code meter}. */
+    public CodeContextConfig withMeter(ForgeApiMeter meter) {
+        return new CodeContextConfig(baseUrl, authKind, secret, pathAllowList, meter);
+    }
 
     public CodeContextConfig {
+        meter = meter == null ? ForgeApiMeter.NONE : meter;
         require(baseUrl, "baseUrl");
         require(authKind, "authKind");
         require(secret, "secret");

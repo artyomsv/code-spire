@@ -92,6 +92,9 @@ public class ContextProviderResource {
     ContextProviderRegistry registry;
 
     @Inject
+    dev.codespire.http.usage.ForgeApiCounters forgeApiCounters;
+
+    @Inject
     ContextKeyValidator validator;
 
     @Inject
@@ -268,7 +271,10 @@ public class ContextProviderResource {
         }
         ContextProvider provider = new GitHubIssueContextProvider(
                 new GitHubIssueConfig(cfg.baseUrl(), cfg.authKind(), cfg.secret(),
-                        GitHubIssueRefs.parseRepoAllowList(cfg.projectKeys())), mapper);
+                        GitHubIssueRefs.parseRepoAllowList(cfg.projectKeys()))
+                        .withMeter(new dev.codespire.http.usage.ForgeApiMeter(forgeApiCounters,
+                                dev.codespire.http.usage.ForgeApiSources.context(cfg.baseUrl(),
+                                        cfg.id() == null ? null : cfg.id().toString()))), mapper);
         // The operator is explicitly testing THIS provider, so the request states its own platform —
         // a preview with a null platform would make every repo-relative reference decline.
         ContextRequest req = new ContextRequest("preview", new RepoRef("preview", "preview"), 0, "",

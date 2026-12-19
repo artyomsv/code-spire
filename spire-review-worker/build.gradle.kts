@@ -26,6 +26,7 @@ dependencies {
     implementation(project(":spire-contract"))
     implementation(project(":spire-encryption")) // decrypt the per-command SCM credential (ADR-015)
     implementation(project(":spire-diff"))
+    implementation(project(":spire-http")) // forge API usage: the meter each GitHub client reports to
     implementation(project(":spire-scm-bitbucket"))
     implementation(project(":spire-scm-github"))
     implementation(project(":spire-scm-gitlab"))

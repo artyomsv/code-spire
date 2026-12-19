@@ -18,6 +18,9 @@ import dev.codespire.scm.bitbucket.BitbucketRepositoryPermissionSource;
 import dev.codespire.scm.github.GitHubClient;
 import dev.codespire.scm.github.GitHubCommentSink;
 import dev.codespire.scm.github.GitHubConfig;
+import dev.codespire.http.usage.ForgeApiCounters;
+import dev.codespire.http.usage.ForgeApiMeter;
+import dev.codespire.http.usage.ForgeApiSources;
 import dev.codespire.scm.github.GitHubDiffSource;
 import dev.codespire.scm.github.GitHubRepositoryPermissionSource;
 import dev.codespire.scm.gitlab.GitLabClient;
@@ -94,6 +97,10 @@ public class WorkerScmClients {
     @Inject
     ObjectMapper mapper;
 
+    /** Where every GitHub client built here reports its requests; null in a test that builds this by hand. */
+    @Inject
+    ForgeApiCounters forgeApiCounters;
+
     private final Clients stub = new Clients(new StubScm.StubDiffSource(), new StubScm.LoggingCommentSink());
 
     public Clients forCommand(ActionCommand command) {
@@ -115,7 +122,8 @@ public class WorkerScmClients {
                         cred.botAccountId());
             }
             case "github" -> {
-                GitHubClient c = new GitHubClient(githubConfig(cred), mapper);
+                GitHubClient c = new GitHubClient(githubConfig(cred), mapper, new ForgeApiMeter(forgeApiCounters,
+                        ForgeApiSources.scm(cred.baseUrl(), cred.botAccountId())));
                 yield new Clients(new GitHubDiffSource(c), new GitHubCommentSink(c, cred.botUsername()),
                         new GitHubRepositoryPermissionSource(c), cred.botAccountId());
             }
