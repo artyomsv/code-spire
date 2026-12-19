@@ -49,7 +49,7 @@ final class CheckpointStart {
         String previous = command.execution().startFromRunId();
         Optional<RunHandle> unit = runtime.discoverUnits().stream()
                 .filter(handle -> handle.runId().equals(previous)).findFirst();
-        return unit.isPresent();
+        return unit.map(found -> keepsItsWork(command.runId(), found)).orElse(false);
     }
 
     /**
