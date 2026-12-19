@@ -6,6 +6,115 @@ not recorded here: their notes are on each GitHub Release.
 
 <!-- changelog:releases -->
 
+## [0.3.0] - 2026-12-19
+
+### Added
+
+- **Choose what the agent may open on the internet**
+  - Each repository can say what the agent that writes its code may open on the internet: as installed, off, a list of hosts,
+    or every site (Repositories → Factory → What it may open). It covers fixes, manual runs and builds. Reviews,
+    specifications and plans never get it.
+  - An approval shows the setting and covers it. After a change, a plan the factory
+    wrote and that still waits must be written again; a task copied from its ticket keeps the setting its decision shows.
+  - The run page lists the sites a run asked for, and says which were opened, refused or not reached.
+  - On Kubernetes, `runWorker.runs.egress.agentCidrs` lets a listed host on a private address, such as your own package
+    registry, be reached. The default quota of the run namespace is now 14 pods, 17 CPUs and 18 GiB.
+  - Upgrading: roll every run worker before the orchestrator, and stop the old orchestrator before the new one starts.
+- **A repository's internet setting now covers its check commands**
+  - "What it may open" (Repositories → Factory) now also governs a build's check commands. With a list of hosts or with
+    Open, a check downloads through a proxy of its own. With Off, a check has no network.
+  - On Kubernetes a check command still has no internet access when the repository has no setting. Choose a list or Open
+    for a repository whose checks download packages.
+  - On Docker nothing changes for a repository with no setting: its checks keep the host's network. Off now closes them.
+  - Check commands behind a proxy get the proxy variables and the Java proxy options (`JAVA_TOOL_OPTIONS`), so Gradle
+    and Maven download through it. Each such Java command prints one line, "Picked up JAVA_TOOL_OPTIONS".
+  - Behind a corporate proxy, a list and Open are refused for checks on Kubernetes, as for builds. On Docker they need
+    the egress proxy (`SPIRE_RUN_EGRESS_MODE` not `off`) and Docker Engine 28. A refused check shows as "could not
+    run", and the run worker's log names the reason.
+  - The sites a check asked for are not listed on the run page yet.
+- **Plan steps, Retry build and land fixes run on Kubernetes**
+  - A run worker on Kubernetes runs every build of a work item: the first one, a later plan step, "Retry build" after a
+    failed check, and a land fix.
+  - A build that continues reads the disk of the build before it, in its clone only. One work item holds two build
+    disks at most; a build that continues needs no more quota than a first build.
+  - With storage that is tied to a node, the new build runs on the node that has the old disk.
+- **Specification and plan runs now work on Kubernetes**
+  - A Kubernetes run worker now writes a ticket's specification and plan.
+  - If a Docker run worker runs beside it, set `runWorker.buildLane: "off"` on the Kubernetes one. Without it, the two
+    share the builds: a later step cannot read a build that the other one holds, and a running check can end as
+    "could not run".
+  - The run namespace's default quota is larger. Raise your own if you set one.
+  - Two upgrades need a change by hand: remove `SPIRE_RUN_CREDENTIAL_PROXY_MODE` from `runWorker.extraEnv`, because the
+    chart sets it now; and if you raised the unit start or init timeout, raise the build lane's record age too, or the
+    worker refuses to start. `docs/HISTORY.md` names the setting.
+  - A specification or plan run now ends at once, with the reason, when its run worker stops.
+- **The chart is ready to run the factory on Kubernetes**
+  - With the run worker enabled, the chart now names the agent image by itself: the registry's image at the chart's
+    version. Before, a deployment that set none got an image with no version, which Kubernetes runs refuse. An image
+    that you set stays.
+  - The run worker's startup check now looks at storage. Its log names the storage class a build's disk gets. On a
+    cluster that has no default storage class it logs a warning: reviews still run there, but `/fix` and builds find no
+    disk.
+  - The chart refuses a quota that has no room for one build and its checks, unless the build lane is off.
+  - A build's checks run on network and block storage too (Longhorn, a cloud's block storage).
+  - deploy/README.md gains "Which storage class", "Slow storage" and "Looking after builds on the cluster", and
+    docs/HISTORY.md one upgrade note for the whole feature.
+- **Build work items on Kubernetes**
+  - A work item's first build runs on a Kubernetes run worker. The build ends at a checkpoint, and then nothing of it stays in
+    the cluster but one small disk with the agent's work: no pod and no credential. The work is pushed when you approve it,
+    also after the run worker was restarted.
+  - Work that can no longer be published is deleted after 7 days, on Docker too (`SPIRE_RUN_HELD_RETENTION`; `0` keeps it
+    for ever). After the upgrade this removes the kept workspaces of builds that ended more than 7 days ago.
+  - On Kubernetes the default quota of the run namespace now also counts disks: 13 of them and 26 GiB. On storage that is
+    tied to one node, a waiting build is lost with its node; network storage keeps it.
+  - Upgrading: roll the run worker with its new publisher image. A deployment that sets its own quota raises it.
+- **A fix from a review comment now works on Kubernetes**
+  - `/fix` and manual runs now work on a Kubernetes run worker. The agent's work waits on a disk, and a separate pod checks and
+    pushes it after the agent has stopped.
+  - While the agent works, the cluster holds no credential that can push. The clone uses the same token, so its Secret is
+    deleted as the agent starts, and the run stops if that fails.
+  - Such a run needs storage: 2 GiB from the cluster's default storage class. Set `runWorker.runs.disk.storageClass` if your
+    cluster has no default class, or has two.
+  - If you replaced `runWorker.runs.quota` as a whole, add `persistentvolumeclaims` and `requests.storage` to it.
+  - If you set the record age of the build lane yourself, raise it to 5400000 ms, or the run worker refuses to start.
+    `docs/HISTORY.md` names the setting.
+  - A Codex run that OpenAI refuses now says why on the run page, instead of only "no output".
+  - Update the publisher image together with the run worker.
+- **A work item now reaches a pull request on Kubernetes**
+  - A Kubernetes run worker now checks a work item's build with the repository's check commands (verify). A build that
+    passes is pushed, and its pull request is opened.
+  - The check commands have no internet access on Kubernetes while the repository has no internet setting. A command
+    that downloads packages fails there. On Docker nothing changes.
+  - Do not run two Kubernetes run workers that build in the same run namespace. One can stop the other's check.
+
+### Changed
+
+- **GitHub requests take less room on the dashboard**
+  - The GitHub requests block is now one small card at the end of the dashboard: one line with a thin bar for each
+    account's rate limit, beside the five request types sent most. "Show all" opens the full table by account.
+- **A delivery's permit can last longer than 30 seconds**
+  - An approved delivery gives its publisher a permit to push. It lasted 30 seconds, which a publisher that starts as a
+    pod on Kubernetes cannot meet. Its lifetime is now a setting of the orchestrator,
+    `SPIRE_WORK_PUBLICATION_PERMIT_SECONDS` (30 to 3600). The default stays 30.
+  - The Helm chart sets 300 when it deploys the run worker (`factory.publicationPermitSeconds`).
+  - A push may still land this long after an item lost its authority, where a started publisher cannot be stopped.
+
+### Fixed
+
+- **A stopped work item no longer keeps its build for ever**
+  - When you stop a work item at a gate, or its build fails for good, the run worker is now told. The build that waited
+    shows Cancelled, and its workspace is removed after the retention (`SPIRE_RUN_HELD_RETENTION`, 7 days). Before, it
+    stayed ready, and kept its volume or its claim, until the ticket was closed.
+  - A land fix that is handed to the operator ends its unpushed build in the same way.
+  - After a merge or a close, the orchestrator no longer sends a build that was replaced by a retry or a later step the
+    same message every 5 seconds for ever.
+  - Items that were stopped before the upgrade are not told: close their tickets to release their work.
+
+### Internal
+
+- The migration of the agent internet setting was V148 on the development branch, and master took that number for
+  another change. It is now V149. No released version held the old number.
+
 ## [0.2.22] - 2026-12-19
 
 ### Added

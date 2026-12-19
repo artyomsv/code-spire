@@ -1,6 +1,67 @@
 {
   "releases": [
     {
+      "version": "0.3.0",
+      "date": "2026-12-19",
+      "entries": [
+        {
+          "type": "added",
+          "headline": "Choose what the agent may open on the internet",
+          "refs": []
+        },
+        {
+          "type": "added",
+          "headline": "A repository's internet setting now covers its check commands",
+          "refs": []
+        },
+        {
+          "type": "added",
+          "headline": "Plan steps, Retry build and land fixes run on Kubernetes",
+          "refs": []
+        },
+        {
+          "type": "added",
+          "headline": "Specification and plan runs now work on Kubernetes",
+          "refs": []
+        },
+        {
+          "type": "added",
+          "headline": "The chart is ready to run the factory on Kubernetes",
+          "refs": []
+        },
+        {
+          "type": "added",
+          "headline": "Build work items on Kubernetes",
+          "refs": []
+        },
+        {
+          "type": "added",
+          "headline": "A fix from a review comment now works on Kubernetes",
+          "refs": []
+        },
+        {
+          "type": "added",
+          "headline": "A work item now reaches a pull request on Kubernetes",
+          "refs": []
+        },
+        {
+          "type": "changed",
+          "headline": "GitHub requests take less room on the dashboard",
+          "refs": []
+        },
+        {
+          "type": "changed",
+          "headline": "A delivery's permit can last longer than 30 seconds",
+          "refs": []
+        },
+        {
+          "type": "fixed",
+          "headline": "A stopped work item no longer keeps its build for ever",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "0.2.22",
       "date": "2026-12-19",
       "entries": [
