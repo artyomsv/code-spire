@@ -16,7 +16,7 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 
-/** The hosts a run asked its proxies for, written by {@link FactoryRunProjection#apply} (V106, V148) and read by its page. */
+/** The hosts a run asked its proxies for, written by {@link FactoryRunProjection#apply} (V106, V149) and read by its page. */
 @ApplicationScoped
 public class RunEgressRecords {
 

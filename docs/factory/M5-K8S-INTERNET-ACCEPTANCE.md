@@ -11,7 +11,7 @@ The live checks ran on 2026-12-17, on the operator's machine, for PR artyomsv/co
   the chart's Role was applied.
 - **Other unit images:** the publisher of step 2, `spire-model-proxy` and `spire-egress-proxy` at `sha-53a0228` from GHCR. The
   web proxy is that same egress image.
-- **Orchestrator:** this branch, on a copy of the dev database, so V148 ran on real data. Each run was a manual run
+- **Orchestrator:** this branch, on a copy of the dev database, so V149 (numbered V148 until 2026-12-19) ran on real data. Each run was a manual run
   (`POST /api/runs`) on `artyomsv/spire-test`, after a save of the setting through `PUT …/factory/internet`.
 
 **The agent was a stand-in.** The node's agent image had its `codex` command replaced by a script that calls no model. It
