@@ -4078,3 +4078,31 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   Docker does: the run worker asked only whether the previous unit is found, and on Kubernetes a parked unit is found
   by its anchor even when its claim is gone. The port got `checkpointReadable`. Upgrading: roll the run worker; the
   chart and the quota do not change.
+
+- **The factory on Kubernetes, step 7: production (2026-12-19, branch `feat/k8s-production`).** What a release of the
+  whole feature still lacked. The chart named no agent image, the orchestrator then named `spire-agent-codex:latest`,
+  and the Kubernetes arm refuses an image with no version: with the run worker on, a name with no value is now the
+  registry's image at the chart's tag. **The trap:** a render test forbids a harness name in a template, so the name
+  comes from the key and the default (`codex: ""`) is a value. The startup check asks for storage with the rights it
+  has: the Role cannot read storage classes, so it makes one claim and reads the class it was given. It first refused a
+  cluster that gave none (`no_storage_class`); the review of artyomsv/code-spire#605 found that this stops a worker
+  that only reviews, which needs no disk, on a cluster that worked before. It warns now and refuses nothing.
+  **The trap the live test paid for:** on the home cluster every verify ended "could not run". A new volume of network
+  or block storage is not an empty directory: its file system holds `lost+found`, and the clone of the checks' copy
+  refuses a destination that holds anything. kind's storage is a directory on the node, so six steps of cluster tests
+  and live proofs never met it. The prepare step now removes that directory when it is empty (`FreshVolume`). The waits stay `extraEnv`: values for them would have needed the record ages and the permit to follow, and the
+  worker already refuses a start whose numbers do not fit; deploy/README.md, "Slow storage", lists them together.
+
+  **Upgrading to the factory on Kubernetes (every step above, from 0.2.21).** In this order:
+  1. On a Docker run worker that must keep old kept workspaces, set `SPIRE_RUN_HELD_RETENTION=0` first: after the
+     upgrade the worker removes the workspaces of builds that ended more than 7 days ago.
+  2. Roll the run worker together with the publisher image (run worker V5 and V6; the publisher holds the new
+     commands). An old run worker ignores a repository's internet setting and runs as installed.
+  3. Stop the old orchestrator, then start the new one: V149 changes the key of `run_egress`.
+  4. On Kubernetes: a quota you set by hand needs `persistentvolumeclaims` (13) and `requests.storage` (26Gi); name
+     `runWorker.runs.disk.storageClass` on a cluster with no default class or with two; set
+     `runWorker.buildLane: "off"` on a Kubernetes run worker beside a Docker one; a record age you set by hand on
+     `run-commands-in` must be at least 5,400,000 ms. An agent image you set stays; a deployment that set none now
+     gets the registry's at the chart's tag.
+  A database on which the development branch ran before 2026-12-19 holds the agent internet migration as V148 and is
+  refused by Flyway: start from a fresh copy. No release held that number.

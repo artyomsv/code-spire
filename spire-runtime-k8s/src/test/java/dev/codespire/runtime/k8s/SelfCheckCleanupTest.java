@@ -4,6 +4,7 @@ import io.fabric8.kubernetes.api.model.ConfigMapBuilder;
 import io.fabric8.kubernetes.api.model.HasMetadata;
 import io.fabric8.kubernetes.api.model.ObjectMeta;
 import io.fabric8.kubernetes.api.model.ObjectMetaBuilder;
+import io.fabric8.kubernetes.api.model.PersistentVolumeClaimBuilder;
 import io.fabric8.kubernetes.api.model.PodBuilder;
 import io.fabric8.kubernetes.api.model.StatusBuilder;
 import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicyBuilder;
@@ -47,7 +48,7 @@ class SelfCheckCleanupTest {
         return new ObjectMetaBuilder().withName(name).withNamespace(NAMESPACE).withLabels(labels).build();
     }
 
-    /** A pod, a policy and an anchor of one check; returns the creation times the server stamped on them. */
+    /** A pod, a policy, an anchor and a storage claim of one check; returns the creation times the server stamped. */
     private List<Instant> seedCheck(String id) {
         Map<String, String> labels = SelfCheckManifests.labels(id);
         List<HasMetadata> created = List.of(
@@ -56,7 +57,9 @@ class SelfCheckCleanupTest {
                 client.pods().inNamespace(NAMESPACE).resource(new PodBuilder()
                         .withMetadata(meta(SelfCheckManifests.podName(id, "peer"), labels)).build()).create(),
                 client.network().v1().networkPolicies().inNamespace(NAMESPACE).resource(new NetworkPolicyBuilder()
-                        .withMetadata(meta(SelfCheckManifests.podName(id, "peer"), labels)).build()).create());
+                        .withMetadata(meta(SelfCheckManifests.podName(id, "peer"), labels)).build()).create(),
+                client.persistentVolumeClaims().inNamespace(NAMESPACE).resource(new PersistentVolumeClaimBuilder()
+                        .withMetadata(meta(SelfCheckStorage.claimName(id), labels)).build()).create());
         return created.stream().map(object -> Instant.parse(object.getMetadata().getCreationTimestamp())).toList();
     }
 
@@ -75,6 +78,7 @@ class SelfCheckCleanupTest {
         objects.addAll(client.network().v1().networkPolicies().inNamespace(NAMESPACE).withLabels(role).list()
                 .getItems());
         objects.addAll(client.configMaps().inNamespace(NAMESPACE).withLabels(role).list().getItems());
+        objects.addAll(client.persistentVolumeClaims().inNamespace(NAMESPACE).withLabels(role).list().getItems());
         return objects.stream().map(object -> object.getKind() + "/" + object.getMetadata().getName()).sorted()
                 .toList();
     }
@@ -94,8 +98,8 @@ class SelfCheckCleanupTest {
         new ClusterSelfCheck(client, MockUnits.shortConfig(), tenMinutesLater).removeLeftovers();
 
         String young = SelfCheckManifests.anchorName("0000bbbb");
-        assertEquals(List.of("ConfigMap/" + young, "NetworkPolicy/" + young + "-peer", "Pod/" + young + "-peer"),
-                selfCheckObjects());
+        assertEquals(List.of("ConfigMap/" + young, "NetworkPolicy/" + young + "-peer",
+                "PersistentVolumeClaim/" + young + "-storage", "Pod/" + young + "-peer"), selfCheckObjects());
         assertEquals(unitAnchor, client.configMaps().inNamespace(NAMESPACE).withName(unitAnchor).get()
                 .getMetadata().getName(), "a unit's anchor is never a self-check leftover");
     }
@@ -128,7 +132,8 @@ class SelfCheckCleanupTest {
 
         assertEquals(ClusterNotFitException.SELF_CHECK_UNFINISHED, failed.reason());
         String young = SelfCheckManifests.anchorName("0000bbbb");
-        assertEquals(List.of("ConfigMap/" + young, "NetworkPolicy/" + young + "-peer", "Pod/" + young + "-peer"),
+        assertEquals(List.of("ConfigMap/" + young, "NetworkPolicy/" + young + "-peer",
+                "PersistentVolumeClaim/" + young + "-storage", "Pod/" + young + "-peer"),
                 selfCheckObjects(), "only this check's objects are removed; another worker's check is kept");
     }
 

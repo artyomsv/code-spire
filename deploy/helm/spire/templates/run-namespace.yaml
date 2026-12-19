@@ -58,4 +58,19 @@ spec:
     {{- end }}
     {{ $key }}: {{ $value | quote }}
     {{- end }}
+    {{- /*
+    A build keeps its work on one claim and is checked on a second one, so a quota under two claims, or under twice
+    the disk's size, refuses every build at its verify. Sizes are compared when both are whole Gi.
+    */}}
+    {{- $claims := index $quota "persistentvolumeclaims" | toString }}
+    {{- if and (regexMatch "^[0-9]+$" $claims) (lt (atoi $claims) 2) }}
+    {{- fail (printf "runWorker.runs.quota.persistentvolumeclaims is %s; a build needs 2 claims at once (its work, and the copy its checks run on)." $claims) }}
+    {{- end }}
+    {{- $room := index $quota "requests.storage" | toString }}
+    {{- $disk := .Values.runWorker.runs.disk.size | toString }}
+    {{- if and (regexMatch "^[0-9]+Gi$" $room) (regexMatch "^[0-9]+Gi$" $disk) }}
+    {{- if lt (atoi (trimSuffix "Gi" $room)) (mul 2 (atoi (trimSuffix "Gi" $disk))) }}
+    {{- fail (printf "runWorker.runs.quota.requests.storage is %s, under twice runWorker.runs.disk.size (%s); a build needs two disks at once (its work, and the copy its checks run on)." $room $disk) }}
+    {{- end }}
+    {{- end }}
 {{- end }}

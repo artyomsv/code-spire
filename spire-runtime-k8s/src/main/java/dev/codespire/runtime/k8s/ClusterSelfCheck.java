@@ -22,7 +22,7 @@ import org.slf4j.MDC;
 /**
  * The cluster self-check (M5-FR-38): before the run worker takes a run, it proves the cluster can hold review units.
  * In order: the server version, the worker's permissions, the run namespace's default-deny policy, the removal of an
- * earlier check's leftovers, three probe pods that measure egress, the worker canary and ingress, and the removal of
+ * earlier check's leftovers, a report of the class a build's disk gets ({@link SelfCheckStorage}, which refuses nothing), three probe pods that measure egress, the worker canary and ingress, and the removal of
  * this check's own objects, whatever happened. The per-unit seal stays the gate for every run; this check refuses a
  * cluster that would fail every one of them, or that holds too much power, before any is taken.
  *
@@ -92,8 +92,7 @@ public final class ClusterSelfCheck {
         Objects.requireNonNull(worker, "worker");
         try {
             new SelfCheckAccess(client, config.namespace()).verify();
-            removeLeftovers();
-            probeOnce(worker);
+            afterAccess(worker);
         } catch (ClusterNotFitException notFit) {
             throw notFit;
         } catch (RuntimeException failed) {
@@ -101,9 +100,16 @@ public final class ClusterSelfCheck {
         }
     }
 
+    /** What follows the access check: an earlier check's leftovers go, the storage class is reported, the probes run. */
+    void afterAccess(Worker worker) {
+        removeLeftovers();
+        new SelfCheckStorage(client, config).report(newId());
+        probeOnce(worker);
+    }
+
     /** One run of the probes under a new id; its objects are removed whether it passed or not. */
     void probeOnce(Worker worker) {
-        String id = HexFormat.of().formatHex(randomBytes());
+        String id = newId();
         try (MDC.MDCCloseable field = MDC.putCloseable(CHECK_ID_FIELD, id)) {
             try {
                 new SelfCheckProbes(client, config).run(id, worker);
@@ -112,6 +118,10 @@ public final class ClusterSelfCheck {
                 removeCheck(id);
             }
         }
+    }
+
+    private static String newId() {
+        return HexFormat.of().formatHex(randomBytes());
     }
 
     private static byte[] randomBytes() {
@@ -150,6 +160,7 @@ public final class ClusterSelfCheck {
             found.addAll(client.network().v1().networkPolicies().inNamespace(namespace).withLabels(labels).list()
                     .getItems());
             found.addAll(client.configMaps().inNamespace(namespace).withLabels(labels).list().getItems());
+            found.addAll(client.persistentVolumeClaims().inNamespace(namespace).withLabels(labels).list().getItems());
         } catch (KubernetesClientException refused) {
             warn("could not list the self-check's objects", namespace, refused);
         }
