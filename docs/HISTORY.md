@@ -4057,3 +4057,13 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   Design docs/superpowers/specs/2026-12-18-factory-on-kubernetes-step-5b-design.md.
   Upgrading: roll the run worker. On Kubernetes, give a repository whose checks download packages a list or Open under
   Repositories → Factory → What it may open. On Docker a repository with no setting behaves as before.
+- **The factory on Kubernetes, step 6 part 1: an item that is over (2026-12-19, branch `feat/item-over-hold`).** An item
+  that becomes stopped, failed or not eligible, and a land fix that is handed over, now hold their runs, so the build
+  that waited at its checkpoint is ended and the retention releases its workspace; step 4's live proof had found that
+  such a build kept its claim until the ticket was closed. The analysis found a second fault while it read the drain: a
+  run that the worker retired by itself answers nothing, so after every merge or close of an item with a retry or a
+  step its hold was sent every 5 seconds for ever. A hold for a run at its checkpoint is now sent for one hour. The
+  check of the design also found that the step 4 design and `HeldRetention` said a resumed item's retry starts from the
+  old work; no code does that. Design docs/superpowers/specs/2026-12-19-factory-on-kubernetes-step-6-design.md.
+  Upgrading: the orchestrator only, in any order with the run worker; no migration. Items stopped before the upgrade
+  get no hold.

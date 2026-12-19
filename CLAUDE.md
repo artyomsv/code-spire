@@ -376,8 +376,10 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   pod for a permit whose pod is gone: it may have pushed. `LaneWork.CONTINUED_BUILD` (a later step, a retry, a land fix) is
   refused `kubernetes_cannot_continue_a_build` until step 6. `HeldRetention` releases
   work that can no longer be published after `SPIRE_RUN_HELD_RETENTION` (7 days), on Docker too; `work_run.held_by` names the
-  arm, and a worker of another arm leaves the row alone. A Stop at a gate or a failed retry tells the run worker nothing: that build
-  stays ready and keeps its claim until its ticket is closed (step 6).
+  arm, and a worker of another arm leaves the row alone. An item that becomes `stopped`, `failed` or
+  `not_eligible`, and a land fix that is handed over, hold their runs (`WorkRunHoldOutbox`, step 6; built, not
+  live-proven): the build that waited is ended and the retention releases it. Never hold on `waiting_approval`: Retry
+  build starts from that build. `WorkRunHolds` sends a hold to a run at `awaiting_delivery` for one hour only.
 
   **Step 5, verify** (branch `feat/k8s-verify`, ADR-052 amended 2026-12-18; built, in CI on kind; live-proven the same day
   on a local kind cluster with a stand-in agent, ticket to pull request, in docs/factory/M5-K8S-VERIFY-ACCEPTANCE.md):
