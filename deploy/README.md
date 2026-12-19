@@ -272,8 +272,8 @@ and a class with the reclaim policy `Retain` keeps the volume and the code on it
 namespace but a ConfigMap and its claim: no pod, no Secret, no policy. The claim stays while the build waits for a decision,
 and for `runWorker.runs.heldRetention` (7 days; `0` keeps it for ever) after a build that failed, was replaced, or whose
 ticket was closed or taken over by a person. A build that you stop at a gate, or whose item fails or is no longer
-selected, is ended too and then counts the same time; the orchestrator tells the run worker so for an hour, and a build
-whose run worker was down for that whole hour keeps its claim until its ticket is closed. So size the quota for the builds that may
+selected, is ended too and then counts the same time; the orchestrator tells the run worker so for an hour. A build
+whose run worker read nothing in that hour keeps its claim; closing its ticket tells the run worker again, for another hour. So size the quota for the builds that may
 wait or fail within that time, plus the `/fix` runs at work: the default is 13 claims and 26 GiB, and a full quota refuses
 `/fix` and new builds (`kubectl get pvc -n <run namespace> -l dev.codespire/publication-hold` lists the builds' claims).
 Use a storage class that is not tied to one node: a claim on a node's own disk is lost with the node, and the approval then

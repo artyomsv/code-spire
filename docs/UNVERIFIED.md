@@ -598,7 +598,9 @@ build, gate, park, a worker restart, a refused retry, and a release by the sweep
   (2026-12-19, built, not live-proven) makes the orchestrator hold the runs of an item that becomes stopped, failed or
   not eligible, and of a land fix that is handed over. Proven by orchestrator tests only: that the run worker then ends
   the build and the retention takes its claim is read from code, not seen. A hold for a build at its checkpoint is sent
-  for one hour; if no run worker reads it in that hour, the build stays ready until its ticket is closed. An item
+  for one hour, and at least once however long the orchestrator could not send it. If no run worker reads it in that
+  hour, the build stays ready with no end; a takeover or a close of its ticket sends the hold again for an hour, and
+  nothing else does. An item
   stopped before the upgrade gets no hold. On a merge or a close the old endless resend to a retired run is gone too.
 - **The permit's lifetime** (`SPIRE_WORK_PUBLICATION_PERMIT_SECONDS`, 30 by default, 300 from the chart with its run
   worker; 2026-12-18). No delivery has run on Kubernetes, so 300 is a choice and not a measurement. A cancel leaves a

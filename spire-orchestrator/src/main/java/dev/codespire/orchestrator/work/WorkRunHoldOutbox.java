@@ -31,13 +31,31 @@ final class WorkRunHoldOutbox {
                 || "LAND_HANDED".equals(item.milestone()) && "land_fix_stopped".equals(item.reason());
     }
 
-    /** One row for each run of the item, once: a hold for a run that has ended changes nothing. */
+    private static final String HOLD_EACH_RUN = """
+            INSERT INTO work_run_hold_outbox(run_id,work_item_id,generation,build_attempt_id,preparation_binding)
+            SELECT run_id,work_item_id,generation,attempt_id,preparation_binding FROM work_run_effect
+            WHERE work_item_id=? AND run_id IS NOT NULL AND preparation_binding IS NOT NULL
+            """;
+
+    /**
+     * One row for each run of the item, once: a hold for a run that has ended changes nothing. The rule fires on every
+     * event that leaves the item over, so a row that exists is left as it is.
+     */
     static void holdRunsOf(Connection connection, String workItemId) throws SQLException {
-        try (PreparedStatement statement = connection.prepareStatement("""
-                INSERT INTO work_run_hold_outbox(run_id,work_item_id,generation,build_attempt_id,preparation_binding)
-                SELECT run_id,work_item_id,generation,attempt_id,preparation_binding FROM work_run_effect
-                WHERE work_item_id=? AND run_id IS NOT NULL AND preparation_binding IS NOT NULL ON CONFLICT DO NOTHING
-                """)) {
+        insert(connection, HOLD_EACH_RUN + " ON CONFLICT DO NOTHING", workItemId);
+    }
+
+    /**
+     * As {@link #holdRunsOf}, and a row that exists starts its resend window again ({@link WorkRunHolds}). For what a
+     * person or the forge did to the item: a takeover, a closed ticket, a merge, a close. An operator who closes the
+     * ticket of a build whose hold was missed gets it sent again.
+     */
+    static void holdRunsAgainOf(Connection connection, String workItemId) throws SQLException {
+        insert(connection, HOLD_EACH_RUN + " ON CONFLICT (run_id) DO UPDATE SET created_at=now()", workItemId);
+    }
+
+    private static void insert(Connection connection, String sql, String workItemId) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, workItemId);
             statement.executeUpdate();
         }

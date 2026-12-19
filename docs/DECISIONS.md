@@ -215,7 +215,8 @@ this arm.
   readmit goes on, and a new generation reads no older run. The rule is by status and never by milestone, and an item
   that waits for an answer is never held, because Retry build starts from the build that waits. The work is kept for
   the retention and not released at once (operator, 2026-12-19): no wire change, any roll order. A hold for a run at
-  its checkpoint is sent for one hour (`spire.work-hold-resend-seconds`): a run that the worker retired by itself
+  its checkpoint is sent for one hour (`spire.work-hold-resend-seconds`), at least once, and again for an hour after a
+  takeover or a closed ticket: a run that the worker retired by itself
   answers nothing, and its hold was sent every 5 seconds for ever after every merge of an item with a retry or a step.
 - **A permit's lifetime is a setting** (2026-12-18, `spire.work-publication-permit-seconds`, 30 to 3600). It was 30
   seconds in code, enough for a publisher container that already runs and too short for a pod that must start, mount a

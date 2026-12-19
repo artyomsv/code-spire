@@ -59,8 +59,10 @@ change would make it more common. No signal exists for such a run, so the drain 
 `WorkRunHolds` sends a hold while the run has not ended and (its status is not `awaiting_delivery`, or the row is
 younger than `spire.work-hold-resend-seconds`, default 3600; the compose files and the chart do not pass it). A build that still runs keeps the endless resend. A
 run at `awaiting_delivery` has no compute, and it cannot be published: a publication needs a permit, and the item's
-delivery row is refused. Limit: if no run worker is up for the whole window, that build stays ready until the
-retention of its ticket's close, as today. No migration.
+delivery row is refused. The window does not drop a hold that was never sent (`last_sent_at` is null): an outage of
+the orchestrator or the broker longer than the window still ends with one send (review of the pull request). Limit:
+if no run worker reads the hold in the window, that build stays ready; a takeover, a retired item, a merge or a close
+writes its row again and starts the window again, and a stop by itself does not. No migration.
 
 **What an operator sees change** (Docker too): the build of a stopped item shows Cancelled and no longer "awaiting
 delivery", and its workspace goes after the retention. An item stopped before the upgrade gets no hold.
