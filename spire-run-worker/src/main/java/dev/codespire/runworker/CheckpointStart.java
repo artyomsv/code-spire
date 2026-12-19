@@ -1,0 +1,72 @@
+package dev.codespire.runworker;
+
+import dev.codespire.contract.command.RunCommand;
+import dev.codespire.runtime.PublicationRuntime;
+import dev.codespire.runtime.RunHandle;
+import dev.codespire.runtime.RunRuntime;
+import dev.codespire.runtime.RuntimeCallFailedException;
+import java.util.Optional;
+import org.jboss.logging.Logger;
+
+/**
+ * Whether the checkpoint that a held build starts from can be read here, and what the build does when it cannot. A
+ * plan step never falls back to the base (M4 slice 3, A2): nothing is launched and nothing is bought. A retried build
+ * does: a refused build fails the item, and starting from the base keeps the retry the operator asked for.
+ */
+final class CheckpointStart {
+    private static final Logger LOG = Logger.getLogger(CheckpointStart.class);
+
+    /** Corrects a retry prompt that promised the previous build's commits, when they cannot be read here. */
+    static final String BASE_FALLBACK_NOTE = "\n\nNote: the previous build's commits are not available, so this build"
+            + " starts again from the base, not from its last commit. Make the whole change, then fix what the checks found.";
+
+    private final RunRuntime runtime;
+
+    CheckpointStart(RunRuntime runtime) {
+        this.runtime = runtime;
+    }
+
+    /** A plan step's required start that cannot be read (decision 11). */
+    boolean gone(RunCommand.ExecuteWorkRun command) {
+        return command.checkpointRequired() && !isReadable(command);
+    }
+
+    /**
+     * The command to launch: itself, or the same build from the base when a retry's checkpoint cannot be read. A plan
+     * step's required start is never replaced: one that goes after {@link #gone} looked fails the launch instead.
+     */
+    RunCommand.ExecuteWorkRun readable(RunCommand.ExecuteWorkRun command) {
+        String previous = command.execution().startFromRunId();
+        if (previous == null || command.checkpointRequired() || isReadable(command)) {
+            return command;
+        }
+        LOG.warnf("run %s: the checkpoint of %s is gone; the retried build starts from the base", command.runId(), previous);
+        return command.withExecution(command.execution().fromBaseInstead(BASE_FALLBACK_NOTE));
+    }
+
+    /** The unit that the build starts from is here, and its arm says that the work it kept is too. */
+    private boolean isReadable(RunCommand.ExecuteWorkRun command) {
+        String previous = command.execution().startFromRunId();
+        Optional<RunHandle> unit = runtime.discoverUnits().stream()
+                .filter(handle -> handle.runId().equals(previous)).findFirst();
+        return unit.map(found -> keepsItsWork(command.runId(), found)).orElse(false);
+    }
+
+    /**
+     * An arm that could not answer has not said that the work is gone. The build is launched as it was asked for: the
+     * arm looks again before it makes anything, and a fault there fails the launch as any failed create does. Thrown
+     * from here it would leave the build with no result until recovery called it abandoned.
+     */
+    private boolean keepsItsWork(String runId, RunHandle previous) {
+        if (!(runtime instanceof PublicationRuntime publication)) {
+            return true;
+        }
+        try {
+            return publication.checkpointReadable(previous);
+        } catch (RuntimeCallFailedException unanswered) {
+            LOG.warnf(unanswered, "run %s: the checkpoint of %s could not be read; the launch asks again", runId,
+                    previous.runId());
+            return true;
+        }
+    }
+}

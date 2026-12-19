@@ -181,10 +181,17 @@ final class UnitPod {
     private static List<VolumeMount> initMountsOf(RunUnitSpec spec) {
         List<VolumeMount> mounts = new ArrayList<>();
         for (Mount mount : spec.init().mounts()) {
-            String volume = isInputs(spec, mount.volume()) ? mount.volume() + INIT_INPUTS_SUFFIX : mount.volume();
-            mounts.add(volumeMount(volume, mount));
+            mounts.add(volumeMount(initVolumeOf(spec, mount), mount));
         }
         return mounts;
+    }
+
+    /** Another run's handoff has a volume name of its own: by the mount's name it would be this unit's new claim. */
+    private static String initVolumeOf(RunUnitSpec spec, Mount mount) {
+        if (mount.run() != null) {
+            return CheckpointClaim.VOLUME;
+        }
+        return isInputs(spec, mount.volume()) ? mount.volume() + INIT_INPUTS_SUFFIX : mount.volume();
     }
 
     private static List<VolumeMount> mountsOf(ContainerSpec container) {
@@ -218,6 +225,7 @@ final class UnitPod {
             volumes.add(inputsSecretVolume(spec));
         }
         volumes.add(PodSupport.memoryEmptyDir(AGENT_TMP_VOLUME, size));
+        CheckpointClaim.of(spec).ifPresent(start -> volumes.add(handoff.reader(start.run(), CheckpointClaim.VOLUME)));
         return volumes;
     }
 

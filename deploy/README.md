@@ -260,7 +260,7 @@ remote or rootless one and drop the socket mount.
 Since M5 slice 1 the chart can deploy the run worker with a Kubernetes runtime, **off by default**
 (`runWorker.enabled: false`; the off render equals the render without the feature). It runs harness reviews as units of two pods in a separate run namespace. Slice 1 exercises first reviews of same-repository pull requests only; re-reviews, replies and fork pull requests on this arm are slice 4. Since 2026-12-17 it
 also runs the factory's specification and plan runs (live-proven on a local kind cluster), and `/fix` and manual runs (live-proven on a local
-kind cluster with a stand-in agent, not yet with a model; docs/factory/M5-K8S-FIX-ACCEPTANCE.md). Since 2026-12-18 it runs a work item's first build too, holds it until you approve, and checks it with the repository's check commands (verify): a build that passes is pushed and gets its pull request. The check commands have **no internet access** on Kubernetes while the repository has no internet setting, so a command that downloads packages fails there: choose a list of hosts or Open under Repositories → Factory → What it may open, and the checks download through a web proxy pod of their own (behind a corporate proxy that choice is refused, and the check shows as "could not run"). A later plan step, a retried build and a land fix are refused `kubernetes_cannot_continue_a_build`, so after a failed check only Stop works. Do not run two Kubernetes run workers that build in one run namespace: one can stop the other's check. Merging a pull request is the orchestrator's call to the forge and needs no run worker.
+kind cluster with a stand-in agent, not yet with a model; docs/factory/M5-K8S-FIX-ACCEPTANCE.md). Since 2026-12-18 it runs a work item's first build too, holds it until you approve, and checks it with the repository's check commands (verify): a build that passes is pushed and gets its pull request. The check commands have **no internet access** on Kubernetes while the repository has no internet setting, so a command that downloads packages fails there: choose a list of hosts or Open under Repositories → Factory → What it may open, and the checks download through a web proxy pod of their own (behind a corporate proxy that choice is refused, and the check shows as "could not run"). Since 2026-12-19 a later plan step, a retried build and a land fix run there too (Retry build live-proven on a local kind cluster with a stand-in agent, docs/factory/M5-K8S-CONTINUED-ACCEPTANCE.md): the new build's clone reads the disk of the build before, and both of its pods are scheduled on the node that can mount that disk, so with storage that is tied to a node that node needs room for them. Do not run two Kubernetes run workers that build in one run namespace: one can stop the other's check. Merging a pull request is the orchestrator's call to the forge and needs no run worker.
 
 **A run that pushes needs a disk.** It keeps the agent's work on a claim of its own (`runWorker.runs.disk`, 2 GiB, the
 cluster's default storage class) until a publisher pod has pushed it, and the claim goes with the run. A cluster with no default
@@ -286,17 +286,18 @@ clone. A delivery that stops with `publication_permit_expired` needs more; the m
 this long after an item was stopped.
 
 **With only a Kubernetes run worker,** a ticket gets a specification, a plan, a first build and its verify, and all are
-paid for. A build that passes is pushed and gets its pull request. After a failed check Stop is the only answer that works, and a plan's later steps are refused.
+paid for. A build that passes is pushed and gets its pull request. After a failed check both Retry build and Stop work, and a plan's later steps run.
 
 **With a Docker run worker beside it,** switch the Kubernetes one's build lane off:
 
 | Run workers | `runWorker.buildLane` (`SPIRE_RUN_BUILD_LANE`) | What runs where |
 |---|---|---|
-| Kubernetes only | `"on"` (default) | specifications, plans and `/fix` run; a work item's build is refused by name |
+| Kubernetes only | `"on"` (default) | specifications, plans, builds and `/fix` on Kubernetes |
 | Kubernetes and Docker | `"off"` on the Kubernetes one | specifications, plans, builds and `/fix` on Docker; reviews on either |
 
-Left `"on"`, the two share the build lane: Kubernetes takes some of the builds and refuses them, and it ends the Docker
-worker's running verifies as "could not run". With `"off"` and no Docker worker, a build waits in the queue and nothing
+Left `"on"`, the two share the build lane: a build is kept where it ran, so a later step or a retry that the other arm
+takes cannot read the build before it (a step fails `CHECKPOINT_MISSING`, a retry starts from the base), and the
+Kubernetes worker ends the Docker worker's running verifies as "could not run". With `"off"` and no Docker worker, a build waits in the queue and nothing
 refuses it. Quote the value: a bare `off` is YAML's `false`, and the render fails. Both workers also need their agent
 images from a registry: the Kubernetes one reads image labels there, and would report one that only the Docker host has
 as missing.

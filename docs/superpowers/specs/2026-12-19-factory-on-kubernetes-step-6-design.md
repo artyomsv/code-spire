@@ -104,7 +104,8 @@ bundles. One handoff holds the whole chain, because every bundle is `base..head`
   read-only, in its seal container and in no other (never the model proxy, the egress proxy or the fetch proxy), and
   the scheduler puts P where that claim can be mounted. P has no `fsGroup`, so nothing on the old disk changes. The
   claim is `ReadWriteOnce`, which allows two pods on one node. The previous run is read from the unit's init mounts,
-  with no new parameter. P now waits for a volume, so a start failure names the claim. With a storage class that is not
+  with no new parameter. P now waits for a volume; a proxy pod that waits for it too long fails the start with the pod's
+state and not with the claim's name (not built; docs/UNVERIFIED.md). With a storage class that is not
   tied to a node nothing changes. No annotation is read and the Role does not grow. docs/SECURITY.md says that a proxy
   pod may mount a checkpoint that none of its proxies can read.
 - `RunRuntime.refusalOf(LaneWork.CONTINUED_BUILD)` is empty on this arm, and `kubernetes_cannot_continue_a_build` goes.
@@ -121,8 +122,9 @@ bundles. One handoff holds the whole chain, because every bundle is `base..head`
 the refusals; `checkpointReadable` for a held anchor, a missing claim and a claim in deletion; the backstop makes no
 object. Run worker: a step with an unreadable checkpoint is `CHECKPOINT_MISSING`, a retry starts from the base. kind
 (Calico and Cilium; the cluster tests have no git origin, so they show the mount and not the import): a second unit's
-fetch reads at `/checkpoint` the file that the first unit's agent left and cannot write there, then is parked,
-verified and published; a start whose previous claim is gone makes no object; a land-fix-shaped unit runs. Each guard
+fetch reads at `/checkpoint` the file that the first unit's agent left and cannot write there, then is parked and,
+after the first is released, published; a start whose previous claim is gone makes no object. A land fix is a held
+unit with no mount of another run, which the arm cannot tell from a first build, so it has no cluster test of its own. Each guard
 is broken once before the last review.
 
 **Live proof.** On the local kind cluster with the stand-in agent: a check that fails, then Retry build, then a pull

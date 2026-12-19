@@ -110,7 +110,7 @@ export default {
       'Secrets never reach the log. `SecretLogFilter` and `SecretScrub` remove every live secret from log lines.',
     ] },
     { h: 'Coupling to watch', items: [
-      'On Docker it needs the Docker socket of its host. On Kubernetes the Helm chart deploys it (`runWorker.enabled`, off by default) with a namespaced Role on a separate run namespace, and it runs proxied reviews, specifications, plans, `/fix` runs and a work item\'s first build (`kubernetes_cannot_continue_a_build` for a later plan step, a retried build and a land fix). Beside a Docker run worker, set `SPIRE_RUN_BUILD_LANE=off` on it: all run workers share one consumer group on `cs.run-commands`.',
+      'On Docker it needs the Docker socket of its host. On Kubernetes the Helm chart deploys it (`runWorker.enabled`, off by default) with a namespaced Role on a separate run namespace, and it runs proxied reviews, specifications, plans, `/fix` runs and every build of a work item: its first build, a later plan step, a retried build and a land fix. Beside a Docker run worker, set `SPIRE_RUN_BUILD_LANE=off` on it: all run workers share one consumer group on `cs.run-commands`.',
       'On Kubernetes it runs a cluster self-check before it takes a run (sheet 16). A cluster that fails it stops the startup.',
       'It pulls a unit image only when the daemon does not have it. A new image version needs a pin or a manual pull.',
       'The publisher, egress proxy and model proxy images are settings of this service (`SPIRE_PUBLISHER_IMAGE`, `SPIRE_RUN_EGRESS_IMAGE`, `SPIRE_RUN_CREDENTIAL_PROXY_IMAGE`).',

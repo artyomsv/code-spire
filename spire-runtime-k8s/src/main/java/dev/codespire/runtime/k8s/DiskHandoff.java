@@ -18,6 +18,7 @@ class DiskHandoff implements HandoffStore {
 
     static final String CLAIM_ROLE = "handoff";
     static final String HELD = "true";
+    static final String LOST = "Lost";
 
     private static final String ONE_NODE_AT_A_TIME = "ReadWriteOnce";
 
@@ -61,6 +62,26 @@ class DiskHandoff implements HandoffStore {
     @Override
     public Volume reader(String runId, String volumeName) {
         return volume(runId, volumeName);
+    }
+
+    /**
+     * Listed by label, because the run worker's Role has no {@code get} on claims. A claim with a deletion time is
+     * going: a pod that asks for it waits for a volume that never comes.
+     */
+    @Override
+    public boolean isKept(String runId) {
+        return client.persistentVolumeClaims().inNamespace(namespace)
+                .withLabels(UnitNames.labels(runId, CLAIM_ROLE)).list().getItems().stream()
+                .anyMatch(DiskHandoff::stays);
+    }
+
+    /**
+     * A claim that is being deleted is still listed while a pod or a finalizer holds it, and a claim whose volume is
+     * gone stays listed as lost: neither can be mounted again.
+     */
+    static boolean stays(PersistentVolumeClaim claim) {
+        boolean lost = claim.getStatus() != null && LOST.equals(claim.getStatus().getPhase());
+        return claim.getMetadata().getDeletionTimestamp() == null && !lost;
     }
 
     /** An empty class leaves the field out: an empty string would mean "no class" and never bind. */

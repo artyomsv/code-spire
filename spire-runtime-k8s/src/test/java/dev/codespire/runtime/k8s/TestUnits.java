@@ -76,6 +76,19 @@ final class TestUnits {
                 .build();
     }
 
+    /** A later plan step or a retried build: a held build whose clone reads the handoff that {@code previousRun} kept. */
+    static RunUnitSpec continued(String runId, String previousRun) {
+        return heldWithInitMount(runId, Mount.ofRun(previousRun, "handoff", "/checkpoint"));
+    }
+
+    /** A held build whose clone has one more mount. */
+    static RunUnitSpec heldWithInitMount(String runId, Mount mount) {
+        RunUnitSpec held = held(runId);
+        List<Mount> mounts = new ArrayList<>(held.init().mounts());
+        mounts.add(mount);
+        return held.withInit(new ContainerSpec(held.init().image(), held.init().argv(), held.init().environment(), mounts));
+    }
+
     /** What a permit publishes: the held unit, with the publisher that pushes the permitted head and a fresh credential. */
     static RunUnitSpec permitted(String runId) {
         RunUnitSpec held = held(runId);

@@ -50,13 +50,12 @@ class ArmBoundaryTest {
         client.close();
     }
 
-    /** A first build is held on its own claim. One that continues another run needs what that run kept (step 6). */
+    /** A first build is held on its own claim, and one that continues another run reads that run's claim. */
     @Test
-    void theArmRunsDraftsPushingRunsAndFirstBuildsAndRefusesABuildThatContinues() {
-        assertEquals(Optional.empty(), runtime.refusalOf(LaneWork.DRAFT));
-        assertEquals(Optional.empty(), runtime.refusalOf(LaneWork.PUSHING_RUN));
-        assertEquals(Optional.empty(), runtime.refusalOf(LaneWork.HELD_BUILD));
-        assertEquals(Optional.of("kubernetes_cannot_continue_a_build"), runtime.refusalOf(LaneWork.CONTINUED_BUILD));
+    void theArmRunsEveryKindOfBuildLaneWork() {
+        for (LaneWork work : LaneWork.values()) {
+            assertEquals(Optional.empty(), runtime.refusalOf(work), work.name());
+        }
     }
 
     /** A held unit carries its hold from its first object, so neither door takes the other's unit. No object is made. */

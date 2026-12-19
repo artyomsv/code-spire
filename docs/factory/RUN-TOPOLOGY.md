@@ -788,11 +788,12 @@ On Docker, with no setting the check containers keep the default bridge; Off is 
 internal network and one egress proxy, both named for the attempt and removed with it.
 
 **What this arm refuses.** It runs proxied units: reviews, specification and plan runs (since 2026-12-17; no inputs,
-`SPIRE_RUN_CREDENTIAL_PROXY_MODE=ALL`), units that push at once, and a work item's first build (since 2026-12-18). A build
-that continues another run (a later plan step, a retried build, a land fix) is refused before a lease,
-`kubernetes_cannot_continue_a_build`. Any other unit is
+`SPIRE_RUN_CREDENTIAL_PROXY_MODE=ALL`), units that push at once, and a work item's builds (the first since 2026-12-18; a later plan step, a retried build and a
+land fix since 2026-12-19). A build that starts from a checkpoint mounts the previous run's claim read-only in its
+`fetch` init container, as the volume `checkpoint`, and its proxy pod mounts the same claim in `seal` so the scheduler
+puts both pods where the claim is; a checkpoint that is gone or is being deleted is found before any object. Any other unit is
 refused `BAD_COMMAND` before an object exists: `kubernetes_cannot_build` (a publisher other than `spire-publish-none`,
-`spire-publish` and `spire-publish-held`, or a mount of another run's volume), `kubernetes_held_unit_needs_a_hold`, `kubernetes_requires_credential_proxy`, `kubernetes_has_no_host_mounts`, `kubernetes_requires_fetch_host`,
+`spire-publish` and `spire-publish-held`, or a mount of another run's volume that is not the one checkpoint of a held build's clone), `kubernetes_held_unit_needs_a_hold`, `kubernetes_requires_credential_proxy`, `kubernetes_has_no_host_mounts`, `kubernetes_requires_fetch_host`,
 `inputs_too_large_for_kubernetes` (768 KiB), `environment_too_large_for_kubernetes` and `image_not_pinned` (no tag,
 `latest` or an empty tag, unless a digest pins it). The run namespace is never
 the worker's own. There is no per-unit pid limit; the Docker arm's 512 has no equal here.
