@@ -63,7 +63,7 @@ source and "not reached", and the run page shows them.
 
 ## Task 5: the orchestrator
 
-- V148: `repository_agent_internet`; `run_egress` gains `source` and `unreached`, and its key the source.
+- V149 (numbered V148 until 2026-12-19): `repository_agent_internet`; `run_egress` gains `source` and `unreached`, and its key the source.
 - `AgentInternetSettings` (get, save with revision), `AgentInternetResource` (`/api/repositories/{repository}/factory/internet`), the dispatch of
   `/fix` and manual runs, the three places that make a preparation, `WorkRunAssembly` from the approved preparation.
 - `GET /api/runs/{id}/sites`.

@@ -16,7 +16,7 @@ import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.is;
 
-/** The sites a run asked for, as its page reads them (V148). */
+/** The sites a run asked for, as its page reads them (V149). */
 @QuarkusTest
 @TestSecurity(user = "TEST-viewer", roles = "spire-viewer")
 class RunSitesTest {
