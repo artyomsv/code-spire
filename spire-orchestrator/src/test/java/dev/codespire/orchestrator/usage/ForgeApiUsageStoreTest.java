@@ -34,6 +34,26 @@ class ForgeApiUsageStoreTest {
     @Inject
     ForgeApiUsageConsumer consumer;
 
+    @Inject
+    javax.sql.DataSource dataSource;
+
+    /**
+     * A refusal stored here is open for the bell (ForgeApiLimitAttentionRows), and other suites assert an empty bell
+     * on this same database: the rows of this test's own source go when it ends.
+     */
+    @org.junit.jupiter.api.AfterEach
+    void removeTheRowsOfThisSource() throws java.sql.SQLException {
+        try (java.sql.Connection connection = dataSource.getConnection();
+             java.sql.PreparedStatement limits = connection.prepareStatement("DELETE FROM forge_api_limit WHERE source = ?");
+             java.sql.PreparedStatement refusals = connection.prepareStatement(
+                     "DELETE FROM forge_api_refusal WHERE source = ?")) {
+            limits.setString(1, source);
+            limits.executeUpdate();
+            refusals.setString(1, source);
+            refusals.executeUpdate();
+        }
+    }
+
     private final Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
     private final String source = "scm|TEST-host|TEST-" + UUID.randomUUID();
 

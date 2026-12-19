@@ -3949,6 +3949,10 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   the dashboard makes. The bell gains two rows that clear by themselves: `FORGE_API_LIMIT_LOW` while an account has
   less than `spire.forge-api-usage.low-percent` (10) of a bucket left, and `FORGE_API_LIMITED` from a refusal until the
   time the forge named (its reset, else its wait, else one hour). **The trap:** the bell pushes whenever the evaluated
-  list changes, so a row's text holds the reset time and never the count left; a count would ring once a minute for
-  as long as an account is low. The texts say "the forge": core code names no provider. Upgrading: roll the
+  list changes, so nothing in a row may move while its condition holds. A low row holds the reset time and never the
+  count left. A refused row has no `since` and names a time only when the forge gave a reset: the stored refusal is
+  replaced by each newer one, so its own time, and a wait counted from it, would ring once a minute for as long as the
+  account is refused (the review of artyomsv/code-spire#604 found it). A label is not a key: rows of sources that share
+  one name their source. The account list is read only when a row will be raised, since the bell is evaluated every
+  10 s. The texts say "the forge": core code names no provider. Upgrading: roll the
   orchestrator and the dashboard; no migration. The bell rows are proven by tests only (docs/UNVERIFIED.md).

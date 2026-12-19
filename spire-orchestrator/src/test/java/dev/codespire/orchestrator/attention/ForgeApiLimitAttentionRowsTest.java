@@ -106,7 +106,49 @@ class ForgeApiLimitAttentionRowsTest {
         assertEquals("TEST-mole · REST", row.subject());
         assertEquals("The forge refused a request of TEST-mole for its REST API limit. It accepts requests again at "
                 + "2026-12-19 10:05 UTC.", row.message());
-        assertEquals(NOW.minusSeconds(60), row.since());
+    }
+
+    @Test
+    void aNewerRefusalOfTheSameBucketIsTheSameRow() {
+        Instant reset = NOW.plusSeconds(300);
+
+        assertEquals(limitedRows(new RefusalRow(MOLE, "core", NOW.minusSeconds(120), 5, reset)),
+                limitedRows(new RefusalRow(MOLE, "core", NOW.minusSeconds(1), 5, reset)));
+        assertEquals(limitedRows(new RefusalRow(MOLE, "unknown", NOW.minusSeconds(50), 60, null)),
+                limitedRows(new RefusalRow(MOLE, "unknown", NOW.minusSeconds(1), 60, null)));
+        assertEquals(limitedRows(new RefusalRow(MOLE, "unknown", NOW.minusSeconds(900), null, null)),
+                limitedRows(new RefusalRow(MOLE, "unknown", NOW.minusSeconds(1), null, null)));
+    }
+
+    @Test
+    void sourcesWithOneLabelAreToldApartInBothRows() {
+        String otherHost = "unidentified|ghe.example.invalid";
+        String oneHost = "unidentified|api.example.invalid";
+        List<AttentionView> rows = new ForgeApiLimitAttentionRows.Stored(
+                List.of(limit("core", 10, NOW.plusSeconds(600)),
+                        new LimitRow("context|api.example.invalid|TEST-p", "core", 5000, 10, 4990, NOW.plusSeconds(600), NOW)),
+                List.of(new RefusalRow(oneHost, "unknown", NOW, 60, null), new RefusalRow(otherHost, "unknown", NOW, 60, null)))
+                .rows(new ForgeApiLimitAttentionRows.Mark(NOW, LOW_PERCENT),
+                        source -> source.startsWith("unidentified") ? "Unidentified" : "TEST-mole");
+
+        assertEquals(List.of("TEST-mole (scm, api.example.invalid, TEST-100) · REST",
+                "TEST-mole (context, api.example.invalid, TEST-p) · REST",
+                "Unidentified (unidentified, api.example.invalid) · secondary limit",
+                "Unidentified (unidentified, ghe.example.invalid) · secondary limit"),
+                rows.stream().map(AttentionView::subject).toList());
+        assertEquals(4, rows.stream().map(row -> row.code() + row.subject() + row.action()).distinct().count());
+    }
+
+    @Test
+    void nothingIsRaisedBeforeAnyBucketIsLowOrRefused() {
+        ForgeApiLimitAttentionRows.Mark mark = new ForgeApiLimitAttentionRows.Mark(NOW, LOW_PERCENT);
+
+        assertFalse(new ForgeApiLimitAttentionRows.Stored(List.of(limit("core", 4000, NOW.plusSeconds(600))),
+                List.of(new RefusalRow(MOLE, "core", NOW.minusSeconds(600), 5, NOW.minusSeconds(60)))).raisesAny(mark));
+        assertTrue(new ForgeApiLimitAttentionRows.Stored(List.of(limit("core", 10, NOW.plusSeconds(600))), List.of())
+                .raisesAny(mark));
+        assertTrue(new ForgeApiLimitAttentionRows.Stored(List.of(),
+                List.of(new RefusalRow(MOLE, "core", NOW, 5, NOW.plusSeconds(60)))).raisesAny(mark));
     }
 
     @Test
@@ -114,8 +156,9 @@ class ForgeApiLimitAttentionRowsTest {
         AttentionView row = limitedRows(new RefusalRow(MOLE, "unknown", NOW.minusSeconds(30), 60, null)).getFirst();
 
         assertEquals("TEST-mole · secondary limit", row.subject());
-        assertTrue(row.message().contains("for a secondary limit."));
-        assertTrue(row.message().endsWith("2026-12-19 10:00 UTC."));
+        assertEquals("The forge refused a request of TEST-mole for a secondary limit. The forge named no reset time; "
+                + "this warning goes when it stops refusing.", row.message());
+        assertNull(row.since());
     }
 
     @Test

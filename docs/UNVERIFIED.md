@@ -209,7 +209,7 @@ Built, not live-proven. The Usage page became the dashboard at `/`; Reviews move
   less than 10% of a bucket left (`FORGE_API_LIMIT_LOW`) or was refused for a limit (`FORGE_API_LIMITED`).
   **Why nothing catches it:** the two bell rows are pure functions tested with hand-made rows; nothing has stored a
   real refusal, because no request has been refused for a limit, and a live test would need a spent limit. That the
-  rows reach the bell through `AttentionQueries` is read in the code only. The Accounts column has run in component
+  rows reach the bell through `AttentionQueries` is held by one database test with a source no account owns. The Accounts column has run in component
   tests only. **Evidence:** the Accounts page on the local dev stack beside the dashboard block; and one account driven
   under the mark, with its row in the bell and gone after the reset.
 - **The claim:** an older review worker reads a context credential that carries the new `providerId`.

@@ -434,8 +434,8 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   shows as `{}`, and a word whose next segment is a name to `NAMES_AFTER`. The dashboard block is
   `DashboardForgeRequests` (WIDGETS.md), re-read by the reviews change feed; Settings → Accounts has the Rate limit
   column (`AccountRateLimit`); the bell has `FORGE_API_LIMIT_LOW` (under `spire.forge-api-usage.low-percent`, default
-  10) and `FORGE_API_LIMITED` (`ForgeApiLimitAttentionRows`). A row's text must not hold a count that moves with each
-  request: the bell pushes on every change of the list. A screen that shows a limit must compare the reset time with
+  10) and `FORGE_API_LIMITED` (`ForgeApiLimitAttentionRows`). Nothing in a row may move while its condition holds (no count
+  left, no `since` from the newest refusal, no wait counted from it): the bell pushes on every change of the list. A screen that shows a limit must compare the reset time with
   the clock (`isPastReset`): nothing re-reads it when an account is refused
   (docs/superpowers/plans/2026-12-19-github-request-monitoring.md; docs/UNVERIFIED.md, "GitHub request monitoring").
 
