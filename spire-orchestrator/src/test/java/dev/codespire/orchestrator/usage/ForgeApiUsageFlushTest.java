@@ -17,7 +17,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ForgeApiUsageFlushTest {
 
-    private static final Instant T0 = Instant.parse("2026-12-19T10:00:00Z");
+    /** In the past on purpose: a flush drains at the real time, and a restored window must still start here. */
+    private static final Instant T0 = Instant.parse("2026-01-01T00:00:00Z");
     private static final Instant RESET = T0.plusSeconds(3600);
     private static final String SOURCE = "scm|api.github.com|TEST-1";
 

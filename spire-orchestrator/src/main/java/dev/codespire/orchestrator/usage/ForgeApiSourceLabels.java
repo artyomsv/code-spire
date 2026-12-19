@@ -20,7 +20,6 @@ public class ForgeApiSourceLabels {
     static final String KIND_SCM = "scm";
     static final String KIND_CONTEXT = "context";
     static final String KIND_UNIDENTIFIED = "unidentified";
-    private static final String GITHUB = "github";
     private static final int SOURCE_PARTS = 3;
 
     @Inject
@@ -76,8 +75,8 @@ public class ForgeApiSourceLabels {
     }
 
     public Directory directory() {
+        // Every account, whatever its forge: a source names an API host, and only that forge's accounts are on it.
         List<KnownAccount> known = accounts.list().stream()
-                .filter(account -> GITHUB.equals(account.type()))
                 .map(account -> new KnownAccount(account.id(), account.name(), ForgeApiSources.host(account.baseUrl()),
                         account.botAccountId() == null ? "" : account.botAccountId().strip()))
                 .toList();

@@ -45,7 +45,8 @@ public class ForgeApiUsageFlush {
     @Channel("forge-api-usage-out")
     Emitter<ForgeApiUsageReported> emitter;
 
-    @Scheduled(every = "${spire.forge-api-usage.flush-interval:60s}",
+    // Delayed: a first tick at startup can run before the outgoing channel is wired, and the emitter then fails.
+    @Scheduled(every = "${spire.forge-api-usage.flush-interval:60s}", delayed = "30s",
             concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     void flush() {
         flush(this::send);

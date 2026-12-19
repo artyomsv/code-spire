@@ -37,6 +37,9 @@ public final class ForgeApiSources {
 
     /** The host in lower case, with the port only when the URL names one. */
     public static String host(String baseUrl) {
+        if (baseUrl == null) {
+            return UNKNOWN_HOST;
+        }
         try {
             URI uri = URI.create(baseUrl.strip());
             if (uri.getHost() == null) {
@@ -44,7 +47,7 @@ public final class ForgeApiSources {
             }
             String host = uri.getHost().toLowerCase(Locale.ROOT);
             return uri.getPort() == -1 ? host : host + ":" + uri.getPort();
-        } catch (IllegalArgumentException | NullPointerException unreadable) {
+        } catch (IllegalArgumentException unreadable) {
             return UNKNOWN_HOST;
         }
     }
