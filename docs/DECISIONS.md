@@ -208,10 +208,15 @@ this arm.
   `CONTINUED_BUILD`, refused here as `kubernetes_cannot_continue_a_build` until step 6.
 - **Rejected:** keeping the agent's pod alive while held (a paid pod, code and a clone token in memory for days); the gate
   beside the agent (its pod would need the forge); a hidden ref on the forge (it changes what "held" means).
-- **Not decided here:** when an item is over. The run worker gets one command for a retired item, a takeover and an ended
-  pull request, and a taken-over item may be resumed from this work, so all three keep it for the retention. A Stop at a
-  gate and a failed retry send the run worker nothing (seen live, 2026-12-18): that build stays ready, and keeps its
-  claim, until the ticket is closed. The orchestrator must say that an item is over; that is step 6.
+- **When an item is over** (amended 2026-12-19, step 6). The run worker gets one command, `HoldWorkRun`, for a retired
+  item, a takeover and an ended pull request. A Stop at a gate and a failed retry sent it nothing (seen live,
+  2026-12-18), and that build kept its claim until the ticket was closed. The orchestrator now writes the same hold
+  when an item becomes `stopped`, `failed` or `not_eligible`, and when a land fix is handed over: from there only a
+  readmit goes on, and a new generation reads no older run. The rule is by status and never by milestone, and an item
+  that waits for an answer is never held, because Retry build starts from the build that waits. The work is kept for
+  the retention and not released at once (operator, 2026-12-19): no wire change, any roll order. A hold for a run at
+  its checkpoint is sent for one hour (`spire.work-hold-resend-seconds`): a run that the worker retired by itself
+  answers nothing, and its hold was sent every 5 seconds for ever after every merge of an item with a retry or a step.
 - **A permit's lifetime is a setting** (2026-12-18, `spire.work-publication-permit-seconds`, 30 to 3600). It was 30
   seconds in code, enough for a publisher container that already runs and too short for a pod that must start, mount a
   disk and clone. The default stays 30; the chart sets 300 with its run worker. Rejected: a lifetime sent by the run

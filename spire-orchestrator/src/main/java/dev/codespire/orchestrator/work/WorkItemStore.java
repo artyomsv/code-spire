@@ -154,14 +154,9 @@ public class WorkItemStore {
             if(takenOver)try(var ps=c.prepareStatement("UPDATE work_land_effect SET state='refused',reason='publication_held_by_human',updated_at=now() WHERE work_item_id=? AND state IN ('pending','checking','waiting_checks')")) {
                 ps.setString(1,item.workItemId());ps.executeUpdate();
             }
-            try(var ps=c.prepareStatement("""
-                    INSERT INTO work_run_hold_outbox(run_id,work_item_id,generation,build_attempt_id,preparation_binding)
-                    SELECT run_id,work_item_id,generation,attempt_id,preparation_binding FROM work_run_effect
-                    WHERE work_item_id=? AND run_id IS NOT NULL AND preparation_binding IS NOT NULL ON CONFLICT DO NOTHING
-                    """)) {
-                ps.setString(1,item.workItemId());ps.executeUpdate();
-            }
         }
+        // Apart from the block above: an item that stopped by itself refuses no delivery and no land row twice.
+        if(prEnded || takenOver || WorkRunHoldOutbox.dropsItsBuilds(item))WorkRunHoldOutbox.holdRunsOf(c,item.workItemId());
         try(PreparedStatement ps=c.prepareStatement("UPDATE work_item SET slot_reserved=? WHERE id=?")) {
             ps.setBoolean(1,item.progress().reserved());ps.setString(2,item.workItemId());ps.executeUpdate();
         }

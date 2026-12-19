@@ -1,7 +1,7 @@
 # The factory on Kubernetes, step 6: a build that continues, and an item that is over
 
-**Status:** checked against the code on 2026-12-19 (2 critical and 6 important corrections, all applied below); waits
-for the operator's decision 1 and for approval. Follows
+**Status:** checked against the code on 2026-12-19 (2 critical and 6 important corrections, all applied below); approved by
+the operator on 2026-12-19. Follows
 [step 4](2026-12-18-factory-on-kubernetes-step-4-design.md) and [step 5](2026-12-18-factory-on-kubernetes-step-5-design.md).
 Two pull requests into `feat/factory-on-k8s`: A, `feat/item-over-hold`; B, `feat/k8s-continued-builds`.
 
@@ -18,7 +18,7 @@ Two things a Kubernetes run worker cannot do yet, and one thing no run worker is
 
 ## Operator decisions
 
-1. **The work of an item that is over is kept for the retention (7 days) and then released.** [pending] No wire change,
+1. **The work of an item that is over is kept for the retention (7 days) and then released.** No wire change,
    and any roll order works. The other choice, a release at once, needs a new field on a command and an order of upgrade.
 
 ## Calls made here
@@ -57,7 +57,7 @@ empty step) sends nothing, so its `factory_run` row stays `awaiting_delivery` wi
 sent every 5 seconds for ever. This is so today for every merged or closed item that had a retry or a step, and this
 change would make it more common. No signal exists for such a run, so the drain stops by time:
 `WorkRunHolds` sends a hold while the run has not ended and (its status is not `awaiting_delivery`, or the row is
-younger than `spire.work-hold-resend-window`, default 1 hour). A build that still runs keeps the endless resend. A
+younger than `spire.work-hold-resend-seconds`, default 3600; the compose files and the chart do not pass it). A build that still runs keeps the endless resend. A
 run at `awaiting_delivery` has no compute, and it cannot be published: a publication needs a permit, and the item's
 delivery row is refused. Limit: if no run worker is up for the whole window, that build stays ready until the
 retention of its ticket's close, as today. No migration.
@@ -71,9 +71,9 @@ design; that is false in code (a resume is a readmit, and a new generation reads
 corrected.
 
 **Tests** (orchestrator, beside `WorkDeliveryIT.takeoverCancelsPendingDeliveryAndDurablyRequestsTheExactRunHold`): a
-Stop at the verify gate writes the hold for the held run; a build that fails for good writes it; a gate that expires
-writes it; a failed later step writes none; `awaiting_input` writes none; a readmitted item's new build is not held by
-the old row; a land fix that stops on `capability_unavailable` writes it; the drain stops for an `awaiting_delivery`
+Stop at the verify gate writes the hold for the held run; a build that fails for good writes it; an item that
+waits at the verify gate writes none; a fix whose verify is stopped writes it; a handed fix writes it whatever stopped
+it; the drain stops for an `awaiting_delivery`
 run after the window and never for a run that builds.
 
 ## Pull request B: a build that starts from a checkpoint, on Kubernetes
