@@ -63,6 +63,17 @@ class DiskHandoff implements HandoffStore {
         return volume(runId, volumeName);
     }
 
+    /**
+     * Listed by label, because the run worker's Role has no {@code get} on claims. A claim with a deletion time is
+     * going: a pod that asks for it waits for a volume that never comes.
+     */
+    @Override
+    public boolean isKept(String runId) {
+        return client.persistentVolumeClaims().inNamespace(namespace)
+                .withLabels(UnitNames.labels(runId, CLAIM_ROLE)).list().getItems().stream()
+                .anyMatch(claim -> claim.getMetadata().getDeletionTimestamp() == null);
+    }
+
     /** An empty class leaves the field out: an empty string would mean "no class" and never bind. */
     PersistentVolumeClaim claim(String runId, OwnerReference anchor) {
         return new PersistentVolumeClaimBuilder()

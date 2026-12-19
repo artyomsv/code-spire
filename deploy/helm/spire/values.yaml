@@ -201,8 +201,9 @@ gateway:
 runWorker:
   enabled: false
   # Whether this run worker serves the build lane: "on" or "off", in quotes (a bare off is YAML's false). On
-  # Kubernetes it runs specifications and plans there and refuses every build. All run workers share that lane,
-  # so beside a Docker run worker set "off" here: it would take some of the builds and refuse them.
+  # Kubernetes it runs specifications, plans and builds there. All run workers share that lane, and a build is
+  # kept where it ran, so beside a Docker run worker set "off" here: a later step that the other arm takes
+  # cannot read the build before it.
   buildLane: "on"
   reviewConcurrency: 2
   # The port the run worker listens on as the seal's canary: every unit pod must fail to reach it.

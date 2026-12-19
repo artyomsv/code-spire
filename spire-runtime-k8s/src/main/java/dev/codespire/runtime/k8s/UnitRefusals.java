@@ -1,7 +1,6 @@
 package dev.codespire.runtime.k8s;
 
 import dev.codespire.runtime.ContainerSpec;
-import dev.codespire.runtime.Mount;
 import dev.codespire.runtime.RunUnitSpec;
 import dev.codespire.runtime.UnitInputs;
 import java.net.URI;
@@ -47,8 +46,6 @@ final class UnitRefusals {
     static final String HELD_PUBLISHER = "spire-publish-held";
     /** A held unit carries a hold from its first object, so only {@code createHeld} makes one. */
     static final String HELD_NEEDS_A_HOLD = "kubernetes_held_unit_needs_a_hold";
-    /** A later plan step, a retried build or a land fix: it needs what another run kept (step 6). */
-    static final String CANNOT_CONTINUE = "kubernetes_cannot_continue_a_build";
 
     /** The clone's remote, as the publisher image's clone reads it (CloneMain). */
     static final String REMOTE_URI_VARIABLE = "SPIRE_REMOTE_URI";
@@ -103,12 +100,13 @@ final class UnitRefusals {
      * Three kinds of unit run here, told apart by the publisher's command alone. {@code spire-publish-none} cannot push (a
      * review, a specification, a plan) and stays as a native sidecar. {@code spire-publish} pushes ({@code /fix}, a manual
      * run) and {@code spire-publish-held} gates a held build; each gets a pod of its own after the agent. Any other
-     * publisher, or a mount of another run's volume, is a build this arm cannot run. An entrypoint would replace the
-     * command this reads, so a publisher that has one is refused.
+     * publisher is a build this arm cannot run, and so is a mount of another run's volume that is not the one checkpoint
+     * a held build's clone reads ({@link CheckpointClaim}). An entrypoint would replace the command this reads, so a
+     * publisher that has one is refused.
      */
     private static Optional<String> buildRefusal(RunUnitSpec spec) {
         boolean known = runs(spec, READ_ONLY_PUBLISHER) || writesToTheClaim(spec);
-        return known && !mountsAnotherRunsVolume(spec) ? Optional.empty()
+        return known && CheckpointClaim.isTheOnlyForeignMount(spec) ? Optional.empty()
                 : Optional.of(KubernetesRunRuntime.CANNOT_BUILD);
     }
 
@@ -194,17 +192,6 @@ final class UnitRefusals {
 
     private static ContainerSpec[] containers(RunUnitSpec spec) {
         return new ContainerSpec[] {spec.init(), spec.agent(), spec.publisher(), spec.modelProxy()};
-    }
-
-    private static boolean mountsAnotherRunsVolume(RunUnitSpec spec) {
-        for (ContainerSpec container : containers(spec)) {
-            for (Mount mount : container.mounts()) {
-                if (mount.run() != null) {
-                    return true;
-                }
-            }
-        }
-        return false;
     }
 
     private static long bytesOf(Map<String, String> entries) {
