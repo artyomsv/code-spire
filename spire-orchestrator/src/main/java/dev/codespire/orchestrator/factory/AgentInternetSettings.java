@@ -16,7 +16,7 @@ import java.util.Locale;
 import java.util.UUID;
 
 /**
- * What an agent that writes code may open on the internet, per repository (V148). An administrator sets it; nothing in the
+ * What an agent that writes code may open on the internet, per repository (V149). An administrator sets it; nothing in the
  * repository, the ticket or a comment does, because those are what an attacker writes.
  *
  * <p>{@code /fix} and a manual run read it when they are dispatched. A work item's build uses what its preparation was

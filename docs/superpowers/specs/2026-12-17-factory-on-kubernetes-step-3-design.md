@@ -68,7 +68,7 @@ limits the port of HTTPS calls but not of plain HTTP ones, as today.
 
 ### 1. Where the setting lives
 
-A table of its own, `repository_agent_internet` (mode `installed`, `off`, `hosts` or `open`; hosts; revision; who and when), in V148, as
+A table of its own, `repository_agent_internet` (mode `installed`, `off`, `hosts` or `open`; hosts; revision; who and when), in V149 (numbered V148 until 2026-12-19), as
 the land setup has one. Not columns of the build setup: that row needs a harness, a model and a base branch, and a repository
 that only uses `/fix` has none. The card sits beside the build setup on the repository's Factory tab. No row means As
 installed, and choosing As installed again stores that word. The save refuses by name (`agent_internet_invalid`,
