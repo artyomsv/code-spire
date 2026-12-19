@@ -193,10 +193,15 @@ Built, not live-proven. The Usage page became the dashboard at `/`; Reviews move
   GraphQL request was seen; nothing ran on Kubernetes or with two instances of one service. A new GitHub call site that
   builds its own HTTP client is not counted and nothing fails. **Evidence:** a refused request on a test account, and
   two instances whose windows add up.
-- **Found by the first live numbers, not fixed here:** an idle orchestrator sent `GET /repos/{}/{}` about 40 times a
-  minute on the factory account (239 of its 260 requests in 8 minutes; about 2,400 an hour of the account's 5,000).
-  `GitHubWorkSource.resolveScope` reads the repository each time a work source is built. **Evidence:** the same read
-  after the scope is kept between scans.
+- **The claim:** open work items on a GitHub or GitLab source cost no forge request while nothing happens. The first
+  live numbers showed an idle orchestrator sending `GET /repos/{}/{}` about 40 times a minute on the factory account
+  (239 of its 260 requests in 8 minutes): `WorkActivityPoller` built a work-source client for each of 20 open items
+  every 30 s to ask whether it polls, and a GitHub client reads its repository when it is built. The poller now asks
+  the source's type first (`WorkSourceType.mayPollActivities`). **Seen live on 2026-12-19, on the local dev stack on Docker**
+  with 35 open items: 1 such request in 5 idle minutes, the scanner's. **Still open:** no test counts the forge requests
+  of an idle orchestrator, so a new timer that builds a client is not caught; the scanner still builds one client for
+  each source every 5 minutes; a Jira Cloud source was not polled live after the change (tests only). **Evidence:** a
+  Jira Cloud gate answered by a comment on a deployment with this change.
 - **The claim:** an older review worker reads a context credential that carries the new `providerId`.
   **Why nothing catches it:** it rests on the worker's JSON mapper ignoring an unknown field, read in the code, with no
   mixed-version test. **Evidence:** a review with a GitHub Issues context source during a rollout, orchestrator first.
