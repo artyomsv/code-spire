@@ -155,8 +155,7 @@ class ConversationSpendCapTest {
             // Appending to the review's event log is exactly what the refusal SHOULD do — it records
             // the fact without restating the review's outcome, which is what the two throws above forbid.
             @Override
-            public void appendEvent(String reviewId, String lane, String type, String detail,
-                                    String threadRef) {
+            public void appendEvent(dev.codespire.orchestrator.readmodel.EventLine line) {
             }
         };
 
@@ -233,11 +232,11 @@ class ConversationSpendCapTest {
                 return Optional.empty();
             }
 
+            // The EventLine overload is the one the refusal calls; the real one opens a database.
             @Override
-            public void appendEvent(String reviewId, String lane, String type, String detail,
-                                    String threadRef) {
-                appendedTypes.add(type);
-                appendedThreadRefs.add(threadRef);
+            public void appendEvent(dev.codespire.orchestrator.readmodel.EventLine line) {
+                appendedTypes.add(line.type());
+                appendedThreadRefs.add(line.threadRef());
             }
         };
         saga.spendGate = gate;

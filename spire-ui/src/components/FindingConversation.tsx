@@ -10,8 +10,9 @@ interface FindingConversationProps {
   slug: string;
   pr: number;
   threadRef: string;
-  // Stored events for this thread — count the toggle and supply timestamps. A FollowUpDeclined among them is not a
-  // message: it is left out of the count and the pairing, and only ends the pending reply and says why.
+  // Stored events for this thread — count the toggle and supply timestamps. A FollowUpDeclined, FollowUpRefused or
+  // FollowUpFailed among them is not a message: it is left out of the count and the pairing, and only ends the pending
+  // reply and says why.
   previewTurns: ReviewEvent[];
   previewBody: ReactNode; // the ≤160-char preview exchanges, shown until (or unless) the full thread loads
   resolved?: boolean; // re-review reconciliation says this thread's finding was closed out
@@ -50,8 +51,9 @@ export async function refreshThread(
   return { loadedAtCount: replyCount, messages };
 }
 
-/** The thread is "awaiting the bot's answer" while a human reply has no answer (FollowUpGenerated) or decline
- *  (FollowUpDeclined) of its own, matched by comment id; rows without an id are matched by their order. */
+/** The thread is "awaiting the bot's answer" while a human reply has no answer (FollowUpGenerated), decline
+ *  (FollowUpDeclined), refusal (FollowUpRefused) or failure (FollowUpFailed) of its own, matched by comment id; rows
+ *  without an id are matched by their order. */
 export function isAwaitingReply(threadEvents: ReviewEvent[]): boolean {
   return hasPendingReply(threadEvents);
 }
@@ -111,7 +113,7 @@ export function FindingConversation({
     setOpen(e.currentTarget.open);
   }
 
-  // The decline note sits after the panel, not in it: the panel starts closed, and the note says why no answer came.
+  // The "Not answered" note sits after the panel, not in it: the panel starts closed, and the note says why.
   return (
     <>
       <details className={`finding-convo${resolved ? ' convo-resolved' : ''}`} onToggle={handleToggle}>

@@ -136,8 +136,7 @@ public class ConversationSaga {
             }
             case HarnessReplyStart.Refused refused -> {
                 timeline.record("integration", "refused:AnswerFollowUp", e.reviewId(), refused.detail());
-                projection.appendEvent(e.reviewId(), "integration", "FollowUpRefused", refused.detail(),
-                        thread.value());
+                projection.appendEvent(ReplyRefusals.line(e, thread, refused.detail()));
                 LOG.warnf("Follow-up refused for %s — %s", e.reviewId(), refused.detail());
                 yield Optional.empty();
             }
@@ -222,13 +221,12 @@ public class ConversationSaga {
      */
     private void refuseFollowUp(AuthorReplied e, ThreadRef thread, CapRefusal refusal) {
         timeline.record("integration", "refused:AnswerFollowUp", e.reviewId(), refusal.detail());
-        // AND a persisted event, filed under the conversation root so it sits with the thread that went
-        // unanswered. The timeline alone is an in-memory list capped at 500 entries DEPLOYMENT-WIDE and
-        // lost on restart, so the only durable trace of a refusal would have been the deployment-wide
-        // CAP_REACHED row — which never says which thread. Not setNote: CapRefusal.note() opens "Not
-        // reviewed", false on a PR that was reviewed, and the review's own outcome is not being retracted.
-        projection.appendEvent(e.reviewId(), "integration", "FollowUpRefused", refusal.detail(),
-                thread.value());
+        // AND a persisted event, filed under the conversation root with the refused reply's comment id, so it sits
+        // with the thread that went unanswered. The timeline alone is an in-memory list capped at 500 entries
+        // DEPLOYMENT-WIDE and lost on restart, so the only durable trace of a refusal would have been the
+        // deployment-wide CAP_REACHED row — which never says which thread. Not setNote: CapRefusal.note() opens
+        // "Not reviewed", false on a PR that was reviewed, and the review's own outcome is not being retracted.
+        projection.appendEvent(ReplyRefusals.line(e, thread, refusal.detail()));
         LOG.warnf("Follow-up refused for %s — %s (workspace '%s')",
                 e.reviewId(), refusal.logDetail(), e.repo().workspace());
     }

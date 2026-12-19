@@ -3917,6 +3917,13 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   `spire-request` line for each answer that carries an id, and a failed run's detail ends with the last one on a model
   call. With calls side by side that may not be the failed call's. Upgrading: it needs the new model proxy image and the
   new run worker, in any order; with only one of them the id is left out. Proven by tests only (docs/UNVERIFIED.md).
+- **A refused or failed reply ends "responding…" (2026-12-19, PR artyomsv/code-spire#599).** stukans/monorepo#2146 was
+  merged, 12 replies arrived after it and each was refused "pull request closed"; the review page showed "responding…"
+  on every one for good. The page knew only an answer and a decline as the end of a reply, and `FollowUpRefused` and
+  `FollowUpFailed` were stored without `review_event.comment_id`. Both now carry the reply's comment id and end it as
+  a decline does, with "Not answered" and the reason. Rows stored before have no id: one on the result lane ends the
+  oldest waiting reply of its thread, one on the integration lane ends none (its reply was never stored).
+  Upgrading: roll the orchestrator; no migration. Proven by tests only (docs/UNVERIFIED.md).
 - **Spire counts its GitHub requests (2026-12-19, part A of
   docs/superpowers/specs/2026-12-19-github-request-monitoring-design.md).** The operator's own GitHub account began to
   hit rate limits, and production logs held no line per GitHub request, so nothing showed how close the deployment

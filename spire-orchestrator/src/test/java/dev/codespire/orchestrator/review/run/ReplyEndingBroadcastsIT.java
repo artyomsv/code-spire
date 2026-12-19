@@ -41,7 +41,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * ({@code FollowUpEndings.posted}), the launch's refusal and the result's refusal and failure run as in production, on
  * a real {@code AnsweringMarks} and a real {@code ReviewProjection} writing Postgres; only the dashboard's socket is a
  * stand-in ({@link CountedReviewFeed}), so the count is of the frames pushed after the real {@code touch}. Each case
- * also reads the committed reply rows, the "answering" flag and the ending's line.
+ * also reads the committed reply rows, the "answering" flag and the ending's line, which names the reply it ends.
  */
 @QuarkusTest
 @TestSecurity(user = "test-admin", roles = {"spire-viewer", "spire-admin"})
@@ -273,8 +273,8 @@ class ReplyEndingBroadcastsIT {
     }
 
     private int lines(String reviewId, String type) {
-        return count("SELECT count(*) FROM review_event WHERE review_id = ? AND type = ? AND thread_ref = ?",
-                reviewId, type, THREAD.value());
+        return count("SELECT count(*) FROM review_event WHERE review_id = ? AND type = ? AND thread_ref = ?"
+                + " AND lane = 'result' AND comment_id = ?", reviewId, type, THREAD.value(), A);
     }
 
     private boolean answering(String reviewId) {

@@ -12,6 +12,7 @@ import dev.codespire.orchestrator.pipeline.CommandsEmitter;
 import dev.codespire.orchestrator.provider.ConversationLevels;
 import dev.codespire.orchestrator.provider.WorkerCredentials;
 import dev.codespire.orchestrator.readmodel.AnsweringMarks;
+import dev.codespire.orchestrator.readmodel.EventLine;
 import dev.codespire.orchestrator.readmodel.ReplyKey;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.view.TimelineBroadcaster;
@@ -127,7 +128,7 @@ public class HarnessReplyResults {
     private void refuse(ReviewRunBinding binding, ReplyCall call, String reason) {
         String why = "harness reply refused: " + reason;
         timeline.record("result", "refused:HarnessReply", binding.reviewId(), reason);
-        projection.appendEvent(binding.reviewId(), "result", "FollowUpRefused", why, call.threadRef());
+        said(binding, call, "FollowUpRefused", why);
         // The line is new even when no mark changed: broadcast once (PR #457).
         answering.finishAndBroadcast(new ReplyKey(binding.reviewId(), call.triggeringCommentId()));
         LOG.warnf("Harness reply on %s thread %s refused: %s", binding.reviewId(), call.threadRef(), reason);
@@ -135,9 +136,15 @@ public class HarnessReplyResults {
 
     private void fail(ReviewRunBinding binding, ReplyCall call, String why) {
         timeline.record("result", "failed:HarnessReply", binding.reviewId(), why);
-        projection.appendEvent(binding.reviewId(), "result", "FollowUpFailed", why, call.threadRef());
+        said(binding, call, "FollowUpFailed", why);
         // The line is new even when no mark changed: broadcast once (PR #457).
         answering.finishAndBroadcast(new ReplyKey(binding.reviewId(), call.triggeringCommentId()));
         LOG.warnf("Harness reply on %s thread %s got no answer: %s", binding.reviewId(), call.threadRef(), why);
+    }
+
+    /** Stored under the thread with the reply's comment id, so the dashboard ends this reply and no other. */
+    private void said(ReviewRunBinding binding, ReplyCall call, String type, String why) {
+        projection.appendEvent(new EventLine(binding.reviewId(), "result", type, why, call.threadRef(),
+                call.triggeringCommentId()));
     }
 }

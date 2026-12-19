@@ -1,33 +1,16 @@
 import { render, screen } from '@testing-library/react';
-import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { findingsCard, generalDiscussionCard } from './render';
-import type { Finding, ReviewDetail, ReviewEvent } from './api';
+import type { Finding, ReviewDetail } from './api';
+import { ev, findingThread, generalThread, named } from './test/conversationThreads';
 
 /**
  * A reply the bot chose not to answer (`FollowUpDeclined`, PR #457) ends the conversation's pending state: no
  * "responding…" mark, and a quiet "Not answered: <why>" note instead. It is not a message, so the reply count does not
  * include it. A later reply makes the thread pending again.
  */
-const ev = (type: string, det: string, threadRef: string, threadKind: ReviewEvent['threadKind']): ReviewEvent => ({
-  ts: '2026-07-18T00:00:00Z', at: '+1s', lane: 'integration', type, det, threadRef, threadKind,
-});
-
-/** The same event, tagged with the reply it belongs to (V122). */
-const named = (e: ReviewEvent, commentId: string): ReviewEvent => ({ ...e, commentId });
-
 const DECLINED = 'reply not answered: another person is in the thread and the reply did not mention the bot';
 const NOTE = 'Not answered: another person is in the thread and the reply did not mention the bot';
-
-function findingThread(events: ReviewEvent[]): string {
-  const finding = { sev: 'warning', loc: 'src/App.java:9', msg: 'TEST-finding', threadRef: 'c1' } as Finding;
-  const r = { status: 'completed', findings: 1, findingsList: [finding], events } as unknown as ReviewDetail;
-  return renderToStaticMarkup(<>{findingsCard(r)}</>);
-}
-
-function generalThread(events: ReviewEvent[]): string {
-  return renderToStaticMarkup(<>{generalDiscussionCard({ events, findingsList: [] } as unknown as ReviewDetail)}</>);
-}
 
 describe("a finding's conversation", () => {
   it('ends the pending reply at a decline and says why', () => {
