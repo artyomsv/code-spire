@@ -2183,9 +2183,33 @@
   .db-file { display: flex; flex-direction: column; gap: 5px; }
   .db-file-head { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }
   .db-file-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* GitHub requests: one card, the limits beside the biggest request types. A line's cells sit in the list's grid
+     (display: contents), so every line shares its columns. */
+  .db-forge { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .db-forge-col { padding: 14px 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .db-forge-col + .db-forge-col { border-left: 1px solid var(--border); }
+  .db-forge-col:only-child { grid-column: 1 / -1; }
+  .db-forge-limits, .db-forge-types {
+    display: grid; align-items: center; gap: 8px 12px; margin: 0; padding: 0; list-style: none; font-size: 12.5px;
+  }
+  .db-forge-limits { grid-template-columns: minmax(0, 1fr) 64px max-content max-content; }
+  .db-forge-types { grid-template-columns: minmax(0, 1fr) minmax(48px, 160px) max-content; }
+  .db-forge-line { display: contents; }
+  .db-forge-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .db-forge-name b { font-weight: 600; }
+  .db-forge-num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; margin-top: 0; }
+  .db-forge-wide { grid-column: 2 / -1; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; gap: 2px 10px; text-align: right; }
+  .db-forge-wide .prov-sub { margin-top: 0; }
+  .db-forge-bar { display: block; height: 5px; border-radius: 3px; background: var(--hover); overflow: hidden; }
+  .db-forge-bar span { display: block; height: 100%; border-radius: 3px; background: var(--series-3); }
+  .db-forge-types .db-forge-bar span { background: var(--series-1); }
+  .db-forge-all { padding: 4px 10px; font-size: 11.5px; }
+  .db-forge-table { grid-column: 1 / -1; border-top: 1px solid var(--border); overflow-x: auto; }
 
   @media (max-width: 1100px) {
     .db-row-2-1, .db-row-3-2, .db-row-1-1, .db-row-1-2 { grid-template-columns: minmax(0, 1fr); }
+    .db-forge { grid-template-columns: minmax(0, 1fr); }
+    .db-forge-col + .db-forge-col { border-left: none; border-top: 1px solid var(--border); }
   }
   /* A phone: one column. The repository list becomes one row of chips that scrolls sideways, the main column
      follows it, and the who-and-what cards come last. */

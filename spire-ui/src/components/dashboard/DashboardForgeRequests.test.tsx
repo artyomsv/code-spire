@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { ForgeApiAccount, ForgeApiBucket, ForgeApiRequestType, ForgeApiUsage } from '../../forgeApiUsageApi';
-import DashboardForgeRequests, { SHOWN_TYPES } from './DashboardForgeRequests';
+import DashboardForgeRequests from './DashboardForgeRequests';
+import { TOP_TYPES } from './ForgeRequestTypes';
 
 const MOLE = 'scm|TEST-host|TEST-100';
 const BEAVER = 'scm|TEST-host|TEST-200';
@@ -33,7 +34,13 @@ const usage = (over: Partial<ForgeApiUsage> = {}): ForgeApiUsage => ({
 const show = (value: ForgeApiUsage | undefined, error = '') =>
   render(<DashboardForgeRequests usage={value} error={error} />);
 
-it('shows each account bucket with the numbers GitHub reported', () => {
+/** What the lines of a list read, one string for each line. */
+const linesOf = (name: string): string[] =>
+  within(screen.getByRole('list', { name })).getAllByRole('listitem').map(line => line.textContent ?? '');
+
+const openTable = (count: number) => fireEvent.click(screen.getByRole('button', { name: `Show all ${count}` }));
+
+it('shows each account bucket on one line with the numbers GitHub reported', () => {
   show(usage({
     accounts: [
       account({ buckets: [bucket(), bucket({ resource: 'graphql', used: 210, remaining: 4790 })] }),
@@ -41,12 +48,19 @@ it('shows each account bucket with the numbers GitHub reported', () => {
     ],
   }));
 
-  expect(screen.getByText('TEST-mole · REST')).toBeInTheDocument();
-  expect(screen.getByText('TEST-mole · GraphQL')).toBeInTheDocument();
-  expect(screen.getByText('TEST-beaver · REST')).toBeInTheDocument();
+  expect(screen.getByTitle('TEST-mole · REST')).toBeInTheDocument();
+  expect(screen.getByTitle('TEST-mole · GraphQL')).toBeInTheDocument();
+  expect(screen.getByTitle('TEST-beaver · REST')).toBeInTheDocument();
   expect(screen.getByText('3,100 / 5,000')).toBeInTheDocument();
   expect(screen.getByText('210 / 5,000')).toBeInTheDocument();
   expect(screen.getByRole('img', { name: 'TEST-mole · REST: 62 %' })).toBeInTheDocument();
+  expect(linesOf('GitHub rate limits')).toHaveLength(3);
+});
+
+it('never draws a bar wider than its track when GitHub reports more used than the limit', () => {
+  show(usage({ accounts: [account({ buckets: [bucket({ used: 5200, remaining: 0 })] })] }));
+
+  expect(screen.getByRole('img', { name: 'TEST-mole · REST: 100 %' }).firstElementChild).toHaveStyle({ width: '100%' });
 });
 
 it('shows a bucket past its reset with no used number', () => {
@@ -84,14 +98,15 @@ it('draws a bucket with a limit of 0 as unknown, never as a broken number', () =
   expect(screen.queryByText(/NaN/)).not.toBeInTheDocument();
 });
 
-it('shows accounts with no request type in the period without an empty table', () => {
+it('shows accounts with no request type in the period without the request types', () => {
   show(usage({ requestTypes: [] }));
 
   expect(screen.getByText('3,100 / 5,000')).toBeInTheDocument();
-  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  expect(screen.queryByText('Biggest request types')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /^Show all/ })).not.toBeInTheDocument();
 });
 
-it('tells sources with one label apart by their host, in the cards and in the table', () => {
+it('tells sources with one label apart by their host, in the lines and in the table', () => {
   const unknown = (host: string) => account({ source: `unidentified|${host}`, label: 'Unidentified',
     kind: 'unidentified', accountIds: [], buckets: [], calls: 3 });
   show(usage({
@@ -99,22 +114,25 @@ it('tells sources with one label apart by their host, in the cards and in the ta
     requestTypes: [type({ callsBySource: { 'unidentified|TEST-host-a': 2, 'unidentified|TEST-host-b': 1 } })],
   }));
 
+  expect(screen.getByTitle('Unidentified (TEST-host-a)')).toBeInTheDocument();
+  expect(screen.getByTitle('Unidentified (TEST-host-b)')).toBeInTheDocument();
+  openTable(1);
   expect(screen.getByRole('columnheader', { name: 'Unidentified (TEST-host-a)' })).toBeInTheDocument();
   expect(screen.getByRole('columnheader', { name: 'Unidentified (TEST-host-b)' })).toBeInTheDocument();
   expect(screen.getByRole('columnheader', { name: 'TEST-mole' })).toBeInTheDocument();
-  expect(screen.getByRole('img', { name: 'Unidentified (TEST-host-a): —' })).toBeInTheDocument();
 });
 
 it('adds the kind when two sources share a label and a host', () => {
   show(usage({
     accounts: [account(), account({ source: 'context|TEST-host|TEST-p', kind: 'context', accountIds: [] })],
   }));
+  openTable(1);
 
   expect(screen.getByRole('columnheader', { name: 'TEST-mole (scm, TEST-host)' })).toBeInTheDocument();
   expect(screen.getByRole('columnheader', { name: 'TEST-mole (context, TEST-host)' })).toBeInTheDocument();
 });
 
-it('says why an unidentified account has no limit, and still counts its requests', () => {
+it('says why an unidentified account has no limit, counts its requests and draws no bar', () => {
   show(usage({
     accounts: [account({ source: 'unidentified|TEST-host', label: 'Unidentified', kind: 'unidentified',
       accountIds: [], buckets: [], calls: 7 })],
@@ -123,7 +141,7 @@ it('says why an unidentified account has no limit, and still counts its requests
 
   expect(screen.getByText('Limits unknown: save the account again to identify it')).toBeInTheDocument();
   expect(screen.getByText('7 requests')).toBeInTheDocument();
-  expect(screen.getByRole('img', { name: 'Unidentified: —' })).toBeInTheDocument();
+  expect(screen.queryByRole('img')).not.toBeInTheDocument();
 });
 
 it('says a known account has no limit reported yet', () => {
@@ -132,38 +150,58 @@ it('says a known account has no limit reported yet', () => {
   expect(screen.getByText('No limit reported yet')).toBeInTheDocument();
 });
 
-it('lists request types with one column per account and 0 for a type an account never sent', () => {
-  show(usage({
-    accounts: [account(), account({ source: BEAVER, label: 'TEST-beaver' })],
-    requestTypes: [type(), type({ method: 'POST', pathTemplate: '/repos/{}/{}/pulls/{}/reviews',
-      callsBySource: { [MOLE]: 95 }, limitedCalls: 2 })],
-  }));
+it('names only the request types sent most, over all accounts, biggest first', () => {
+  // The order the server sent is not the order by total: the last one is the biggest, and only over both accounts.
+  const sent = Array.from({ length: TOP_TYPES + 2 }, (_, i) =>
+    type({ pathTemplate: `/TEST-type-${i}`, callsBySource: { [MOLE]: 10 + i } }));
+  sent[0] = type({ pathTemplate: '/TEST-type-0', callsBySource: { [MOLE]: 9, [BEAVER]: 1000 } });
+  show(usage({ accounts: [account(), account({ source: BEAVER, label: 'TEST-beaver' })], requestTypes: sent }));
+
+  expect(linesOf('Biggest request types')).toEqual([
+    'GET /TEST-type-01,009', 'GET /TEST-type-616', 'GET /TEST-type-515', 'GET /TEST-type-414', 'GET /TEST-type-313',
+  ]);
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+});
+
+it('says how many of a request type GitHub refused', () => {
+  show(usage({ requestTypes: [type({ callsBySource: { [MOLE]: 95 }, limitedCalls: 2 }),
+    type({ pathTemplate: '/TEST-never-refused', callsBySource: { [MOLE]: 3 } })] }));
+
+  expect(linesOf('Biggest request types')).toEqual(
+    ['GET /repos/{}/{}/pulls/{}/files95 · 2 limited', 'GET /TEST-never-refused3']);
+});
+
+it('opens every request type by account on request, 0 for a type an account never sent', () => {
+  const sent = Array.from({ length: TOP_TYPES + 3 }, (_, i) =>
+    type({ pathTemplate: `/TEST-type-${i}`, callsBySource: { [MOLE]: 100 - i } }));
+  sent[TOP_TYPES + 2] = type({ method: 'POST', pathTemplate: '/repos/{}/{}/pulls/{}/reviews',
+    callsBySource: { [MOLE]: 95 }, limitedCalls: 2 });
+  show(usage({ accounts: [account(), account({ source: BEAVER, label: 'TEST-beaver' })], requestTypes: sent }));
+  openTable(TOP_TYPES + 3);
 
   const table = screen.getByRole('table');
-  expect(within(table).getByRole('columnheader', { name: 'TEST-mole' })).toBeInTheDocument();
-  expect(within(table).getByRole('columnheader', { name: 'TEST-beaver' })).toBeInTheDocument();
+  expect(within(table).getAllByRole('row')).toHaveLength(TOP_TYPES + 3 + 1);
   const reviews = within(table).getByText('POST /repos/{}/{}/pulls/{}/reviews').closest('tr') as HTMLElement;
   expect(within(reviews).getAllByRole('cell').map(cell => cell.textContent)).toEqual(
     ['POST /repos/{}/{}/pulls/{}/reviews', '95', '0', '2']);
 });
 
-it('shows the first request types and all of them on request', () => {
-  const many = Array.from({ length: SHOWN_TYPES + 5 }, (_, i) =>
-    type({ pathTemplate: `/TEST-type-${i}`, callsBySource: { [MOLE]: 100 - i } }));
-  show(usage({ requestTypes: many }));
+it('closes the table again', () => {
+  show(usage());
+  openTable(1);
+  expect(screen.getByRole('table')).toBeInTheDocument();
 
-  expect(screen.getAllByRole('row')).toHaveLength(SHOWN_TYPES + 1);
-  fireEvent.click(screen.getByRole('button', { name: `Show all ${SHOWN_TYPES + 5}` }));
+  fireEvent.click(screen.getByRole('button', { name: 'Hide the table' }));
 
-  expect(screen.getAllByRole('row')).toHaveLength(SHOWN_TYPES + 5 + 1);
-  expect(screen.queryByRole('button', { name: /^Show all/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Show all 1' })).toHaveAttribute('aria-expanded', 'false');
 });
 
 it('says so when nothing was counted', () => {
   show(usage({ accounts: [], requestTypes: [] }));
 
   expect(screen.getByText('No requests yet')).toBeInTheDocument();
-  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  expect(screen.queryByRole('list')).not.toBeInTheDocument();
 });
 
 it('shows a failed read as an error and never as an empty state', () => {

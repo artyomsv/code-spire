@@ -76,12 +76,13 @@ export default function Dashboard() {
         </div>
       </div>
       <DashboardLimits usage={usage.data} error={message(usage.error)} />
-      <DashboardForgeRequests usage={forgeRequests.data} error={message(forgeRequests.error)} />
       {read.error && <div className="modal-msg modal-error" role="alert">{message(read.error)}</div>}
       {!data && !read.error && <p className="prov-note" aria-busy="true">Loading…</p>}
       {/* A finished read names what it read: an id named by its coordinates, or a bookmark the server resolved. */}
       {data && <DashboardBody data={data} isAdmin={canAdminister(me)}
         selected={read.isPlaceholderData ? scope : data.scope} onPick={s => update({ scope: s })} />}
+      {/* Last on the page: the limits matter when one is low, and the bell says so then. */}
+      <DashboardForgeRequests usage={forgeRequests.data} error={message(forgeRequests.error)} />
     </section>
   );
 }

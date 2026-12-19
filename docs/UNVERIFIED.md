@@ -209,7 +209,10 @@ Built, not live-proven. The Usage page became the dashboard at `/`; Reviews move
   each account, equal to the stored rows. **Still open:** a refused request, a bucket past its reset, more than 15
   request types, two sources with one label and the re-read through the reviews change feed have run in component
   tests only. The block is re-read only when a review changes or the page opens, so its counts can be old on a quiet
-  day. **Evidence:** the block on a deployment with a refused account.
+  day. The block was redrawn the same day as one card at the end of the page (a line and a thin bar for each bucket,
+  the five biggest request types, the table on request): **that layout has run in component tests only**, and the
+  list of the biggest types is sorted in the browser from the totals over all accounts. **Evidence:** the block on a
+  deployment with a refused account.
 - **The claim:** Settings → Accounts shows what each GitHub account has left, and the bell warns when an account has
   less than 10% of a bucket left (`FORGE_API_LIMIT_LOW`) or was refused for a limit (`FORGE_API_LIMITED`).
   **Why nothing catches it:** the two bell rows are pure functions tested with hand-made rows; nothing has stored a
