@@ -42,20 +42,27 @@ final class SelfCheckStorage {
 
     /** Logs the class a claim of this deployment gets, or that it gets none; never throws for either. */
     void report(String id) {
+        if (!config.publish().storageClass().isEmpty()) {
+            return;
+        }
         PersistentVolumeClaim created;
         try {
             created = client.persistentVolumeClaims().inNamespace(config.namespace()).resource(probe(id)).create();
         } catch (KubernetesClientException refused) {
             warnUnasked(refused);
-            throw refused;
+            return;
         }
-        judge(created);
+        try {
+            judge(created);
+        } finally {
+            remove(created);
+        }
     }
 
     /** The class the API server wrote into a claim that named none, or empty: the cluster has no default class. */
     static String givenClass(PersistentVolumeClaim created) {
         String given = created.getSpec() == null ? null : created.getSpec().getStorageClassName();
-        return given == null ? "none" : given.strip();
+        return given == null ? "" : given.strip();
     }
 
     private static void judge(PersistentVolumeClaim created) {

@@ -61,6 +61,7 @@ public final class VerifyPrepareMain {
     static int prepare(String remote, String base, String head, GitCredential credential, Path workspace, Path handoff,
                        long maxBytes, OutcomeWriter outcome) {
         try {
+            FreshVolume.clear(workspace);
             WorkspaceClone.populate(remote, base, IDENTITY, workspace, credential, IDENTITY, IDENTITY + "@" + CloneMain.IDENTITY_DOMAIN);
             CheckpointBundles.importInto(workspace, handoff, head, maxBytes);
             outcome.prepared(head);

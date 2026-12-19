@@ -103,6 +103,7 @@ public final class ClusterSelfCheck {
     /** What follows the access check: an earlier check's leftovers go, the storage class is reported, the probes run. */
     void afterAccess(Worker worker) {
         removeLeftovers();
+        new SelfCheckStorage(client, config).report(newId());
         probeOnce(worker);
     }
 
@@ -159,6 +160,7 @@ public final class ClusterSelfCheck {
             found.addAll(client.network().v1().networkPolicies().inNamespace(namespace).withLabels(labels).list()
                     .getItems());
             found.addAll(client.configMaps().inNamespace(namespace).withLabels(labels).list().getItems());
+            found.addAll(client.persistentVolumeClaims().inNamespace(namespace).withLabels(labels).list().getItems());
         } catch (KubernetesClientException refused) {
             warn("could not list the self-check's objects", namespace, refused);
         }
