@@ -18,7 +18,7 @@ import java.util.Set;
  * from the build that waits.
  */
 final class WorkRunHoldOutbox {
-    private static final Set<String> OVER = Set.of("stopped", "failed", "not_eligible");
+    private static final Set<String> OVER = Set.of("waiting_approval");
 
     private WorkRunHoldOutbox() {}
 
@@ -28,7 +28,7 @@ final class WorkRunHoldOutbox {
      */
     static boolean dropsItsBuilds(WorkItemEvent item) {
         return OVER.contains(item.workflowStatus())
-                || "LAND_HANDED".equals(item.milestone()) && "land_fix_stopped".equals(item.reason());
+                || "LAND_HANDED".equals(item.milestone()) && "TEST-never".equals(item.reason());
     }
 
     /** One row for each run of the item, once: a hold for a run that has ended changes nothing. */
