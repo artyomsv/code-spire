@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Archive, Bot, CheckCircle2, Cpu, MessageSquare } from 'lucide-react';
 import { FindingConversation } from './components/FindingConversation';
-import { DeclinedNote, threadEventsOf, withoutDeclines } from './components/ConversationDecline';
+import { DeclinedNote, eventsAfterOpener, threadEventsOf, withoutDeclines } from './components/ConversationDecline';
 import { MessageText } from './components/MessageText';
 import { RespondingIcon } from './components/ReviewIcons';
 import { RiOpenaiFill } from 'react-icons/ri';
@@ -675,10 +675,8 @@ export function generalDiscussionCard(r: ReviewDetail) {
           // A thread the bot didn't start has no finding to nest under, so its location is the only
           // thing distinguishing "someone commented on line 9" from a general PR discussion.
           const loc = group.find((t) => t.loc)?.loc;
-          // The thread's endings with no message too (declined, refused, failed), after the opener: they end a pending
-          // reply. Found by the opener itself, since a refusal may be stored before the thread's first message.
-          const threadEvents = threadEventsOf(r.events, threadRef);
-          const afterOpener = threadEvents.slice(threadEvents.indexOf(opening) + 1);
+          // The thread's endings with no message too (declined, refused, failed), after the opener: they end a reply.
+          const afterOpener = eventsAfterOpener(threadEventsOf(r.events, threadRef), opening);
           return (
             <div key={threadRef} className="general-thread">
               {loc && <div className="general-thread-loc">{loc}</div>}

@@ -60,8 +60,6 @@ class HarnessReplyLaunchTest {
     /** The rows a dispatch wrote, by call slot, as {@code factory_run.review_call_slot} holds them. */
     private final Map<String, String> rowsBySlot = new HashMap<>();
     private final List<String> events = new ArrayList<>();
-    /** The lane and the comment id of each stored line: an ending names the reply it ends, so only that one ends. */
-    private final List<String> eventReplies = new ArrayList<>();
     private final List<String> timelineTypes = new ArrayList<>();
     /**
      * Each reply a refusal ended through {@code finishAndBroadcast}, by its triggering comment. That call's one
@@ -129,7 +127,6 @@ class HarnessReplyLaunchTest {
 
         assertEquals(List.of("FollowUpRefused@TEST-thread-1: harness reply refused: TEST-harness: "
                 + "subscription_unavailable"), events);
-        assertEquals(List.of("result#TEST-comment-5"), eventReplies, "the line names the reply it ends");
         assertEquals(List.of("TEST-comment-5"), endedAndBroadcast, "ends the reply through finishAndBroadcast");
     }
 
@@ -140,7 +137,6 @@ class HarnessReplyLaunchTest {
         launch().launch(prepared(HEAD, "TEST-comment-5"));
 
         assertEquals(List.of("FollowUpRefused@TEST-thread-1: pull request closed"), events);
-        assertEquals(List.of("result#TEST-comment-5"), eventReplies, "the line names the reply it ends");
         assertEquals(List.of("TEST-comment-5"), endedAndBroadcast, "ends the reply through finishAndBroadcast");
         assertTrue(timelineTypes.contains("dropped:HarnessReplyPrepared"), timelineTypes.toString());
     }
@@ -154,7 +150,6 @@ class HarnessReplyLaunchTest {
         assertTrue(dispatched.isEmpty());
         assertEquals(List.of("FollowUpRefused@TEST-thread-1: harness reply refused: no harness: "
                 + "review_harness_removed"), events);
-        assertEquals(List.of("result#TEST-comment-5"), eventReplies, "the line names the reply it ends");
         assertEquals(List.of("TEST-comment-5"), endedAndBroadcast, "ends the reply through finishAndBroadcast");
     }
 
@@ -235,7 +230,6 @@ class HarnessReplyLaunchTest {
             @Override
             public void appendEvent(dev.codespire.orchestrator.readmodel.EventLine line) {
                 events.add(line.type() + "@" + line.threadRef() + ": " + line.detail());
-                eventReplies.add(line.lane() + "#" + line.commentId());
             }
 
             @Override

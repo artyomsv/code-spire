@@ -17,7 +17,6 @@ import dev.codespire.orchestrator.provider.ReviewProviderResolver;
 import dev.codespire.orchestrator.provider.ScmProvider;
 import dev.codespire.orchestrator.provider.ProviderRole;
 import dev.codespire.orchestrator.provider.WorkerCredentials;
-import dev.codespire.orchestrator.readmodel.EventLine;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.readmodel.ReviewThreadView;
 import dev.codespire.orchestrator.view.TimelineBroadcaster;
@@ -58,8 +57,6 @@ class ConversationSpendCapTest {
     private final List<String> timelineDetails = new ArrayList<>();
     private final List<String> appendedTypes = new ArrayList<>();
     private final List<String> appendedThreadRefs = new ArrayList<>();
-    /** The lane and the comment id of each stored line. */
-    private final List<String> appendedReplies = new ArrayList<>();
 
     @Test
     void aFollowUpIsRefusedWhenTheCapIsReached() {
@@ -93,8 +90,6 @@ class ConversationSpendCapTest {
                 "the timeline is ephemeral; the review's own event log is not: " + appendedTypes);
         assertEquals(List.of("finding-1"), appendedThreadRefs,
                 "and it belongs to the thread that went unanswered");
-        assertEquals(List.of("integration#c-99"), appendedReplies,
-                "and it names the reply that went unanswered, so the dashboard ends no other reply with it");
     }
 
     /**
@@ -159,9 +154,8 @@ class ConversationSpendCapTest {
 
             // Appending to the review's event log is exactly what the refusal SHOULD do — it records
             // the fact without restating the review's outcome, which is what the two throws above forbid.
-            // The EventLine overload: the refusal calls it directly, and the real one opens a database.
             @Override
-            public void appendEvent(EventLine line) {
+            public void appendEvent(dev.codespire.orchestrator.readmodel.EventLine line) {
             }
         };
 
@@ -238,12 +232,11 @@ class ConversationSpendCapTest {
                 return Optional.empty();
             }
 
-            // The EventLine overload: the refusal calls it directly, and the real one opens a database.
+            // The EventLine overload is the one the refusal calls; the real one opens a database.
             @Override
-            public void appendEvent(EventLine line) {
+            public void appendEvent(dev.codespire.orchestrator.readmodel.EventLine line) {
                 appendedTypes.add(line.type());
                 appendedThreadRefs.add(line.threadRef());
-                appendedReplies.add(line.lane() + "#" + line.commentId());
             }
         };
         saga.spendGate = gate;

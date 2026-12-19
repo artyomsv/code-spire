@@ -11,6 +11,7 @@ import dev.codespire.contract.scm.Author;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.contract.scm.ThreadRef;
 import dev.codespire.orchestrator.TestRepositoryProjection;
+import dev.codespire.orchestrator.caps.CapRefusal;
 import dev.codespire.orchestrator.caps.SpendGate;
 import dev.codespire.orchestrator.llm.DefaultLlm;
 import dev.codespire.orchestrator.llm.WorkerLlmCredentials;
@@ -97,6 +98,24 @@ class ConversationHarnessReplyTest {
                 + "fork_pull_request_has_no_pull_ref"), events);
         assertEquals(List.of("integration#TEST-comment-555"), eventReplies, "the line names the refused reply");
         assertTrue(timelineTypes.contains("refused:AnswerFollowUp"), timelineTypes.toString());
+    }
+
+    /** The API path's cap refusal names the refused reply too; that reply itself is not stored. */
+    @Test
+    void aCapRefusalOnTheApiPathNamesTheRefusedReply() {
+        decision = new HarnessReplyStart.NotHarness();
+        apiLlm = DefaultLlm.spendable("TEST-LLM-CREDENTIAL", "TEST-MODEL");
+        ConversationSaga saga = saga();
+        saga.spendGate = new SpendGate() {
+            @Override
+            public Decision decide() {
+                return Decision.of(CapRefusal.callCapReached(5, 1));
+            }
+        };
+
+        assertTrue(saga.planFollowUp(reply()).isEmpty(), "no paid command over the cap");
+
+        assertEquals(List.of("integration#TEST-comment-555"), eventReplies, "the line names the refused reply");
     }
 
     @Test
