@@ -3917,3 +3917,13 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   `spire-request` line for each answer that carries an id, and a failed run's detail ends with the last one on a model
   call. With calls side by side that may not be the failed call's. Upgrading: it needs the new model proxy image and the
   new run worker, in any order; with only one of them the id is left out. Proven by tests only (docs/UNVERIFIED.md).
+- **Spire counts its GitHub requests (2026-12-19, part A of
+  docs/superpowers/specs/2026-12-19-github-request-monitoring-design.md).** The operator's own GitHub account began to
+  hit rate limits, and production logs held no line per GitHub request, so nothing showed how close the deployment
+  was. Every GitHub client now reports each response to in-memory counters in its service; each service publishes one
+  summary a minute on `cs.forge-api-usage`; the orchestrator stores it (V148) and serves
+  `GET /api/usage/forge-api`. A request type is a path with every name replaced by `{}`, built from an allowlist of
+  GitHub words so a branch or file name can never reach a counter. Limits are GitHub's own header values, per account
+  (API host and bot user id), never added up and never assumed. Upgrading: V148 adds three tables. Roll the
+  orchestrator before the review worker; a worker that publishes first loses nothing, the messages wait on the topic.
+  The topic is made by the broker's auto-create, as `cs.agent-reviews` is. Proven by tests only (docs/UNVERIFIED.md).

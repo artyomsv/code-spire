@@ -424,6 +424,16 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   `/api/usage`. Charts are plain SVG (`components/dashboard/`, WIDGETS.md). The reviews change feed re-reads both; a factory
   run's charge shows at the next notice (docs/UNVERIFIED.md, "The dashboard").
 
+- **GitHub request monitoring, part A** (branch `feat/github-ratelimits`, V148; built, not live-proven). Every GitHub
+  client reports each response to a `ForgeApiMeter` (`spire-http`, package `usage`); a service's
+  `ForgeApiCounters` are drained once a minute by `ForgeApiUsageFlush` into `ForgeApiUsageReported` on
+  `cs.forge-api-usage` (keyed by instance id, not reviewId); the orchestrator stores it and serves
+  `GET /api/usage/forge-api`. A source is `scm|<host>|<bot id>`, `context|<host>|<provider id>` or
+  `unidentified|<host>`. **A new GitHub call site must take a meter**: one that builds its own HTTP client is not
+  counted and nothing fails. Add a new path word to `GitHubPathTemplate.KNOWN` or it shows as `{}`. The dashboard
+  block, the Accounts row and the bell warnings are parts B and C, not built
+  (docs/superpowers/plans/2026-12-19-github-request-monitoring.md; docs/UNVERIFIED.md, "GitHub request monitoring").
+
 **Limits that remain:**
 
 - **The model catalog and the provider/model split are on branch `feat/ai-catalog` (PR #442), not on master.**

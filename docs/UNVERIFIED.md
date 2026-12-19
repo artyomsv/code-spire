@@ -177,6 +177,21 @@ Built, not live-proven. The Usage page became the dashboard at `/`; Reviews move
   growth, and `Tooltip.test.tsx` the bubble's side and centre from a given size. **Evidence:** screenshots of the
   dashboard on a desktop and at 390 px, with a long repository name, a seat price and a long author name.
 
+## GitHub request monitoring (2026-12-19)
+
+- **The claim:** every request the orchestrator and the review worker send to a GitHub API host is counted by account
+  and request type, each account's rate-limit numbers are GitHub's own, and `GET /api/usage/forge-api` serves both.
+  **Why nothing catches it:** every test writes the `x-ratelimit-*` headers itself, and the header names and the
+  secondary-limit signals are from GitHub's documentation and from `GitHubClient.failure`, not from a measured limit.
+  No deployment has published or stored a usage message, and none has been refused by GitHub for a limit. The work
+  source's client is wired by reading only (no test builds it and counts). A new GitHub call site that builds its own
+  HTTP client is not counted and nothing fails. **Evidence:** on the local dev stack, one review of
+  artyomsv/spire-test, then the read showing the reviewer account with a `core` bucket and its request types; and
+  the same numbers beside `gh api rate_limit` for that account.
+- **The claim:** an older review worker reads a context credential that carries the new `providerId`.
+  **Why nothing catches it:** it rests on the worker's JSON mapper ignoring an unknown field, read in the code, with no
+  mixed-version test. **Evidence:** a review with a GitHub Issues context source during a rollout, orchestrator first.
+
 ## The reported error and the session id on a failed run (2026-12-18, artyomsv/code-spire#594)
 
 - **The claim:** a failed Codex run names the error Codex reported, also after the agent's output, and the Codex session
