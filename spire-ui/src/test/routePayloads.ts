@@ -1,5 +1,8 @@
 // The OBJECT payloads App.routes.test.tsx answers its screens' reads with; the list fallback must not answer them.
 
+/** The forge API usage read: an OBJECT too. The dashboard draws its accounts and its request types. */
+export const emptyForgeApiUsage = { asOf: '1970-01-01T00:00:00Z', period: '24h', accounts: [], requestTypes: [] };
+
 /** The usage read: an OBJECT, so the list fallback must not answer it. */
 export const emptyUsage = {
   asOf: '1970-01-01T00:00:00Z',
@@ -44,3 +47,14 @@ export const emptyDashboard = {
   files: [],
   pullRequests: [],
 };
+
+/**
+ * What the dashboard at `/` reads, by URL: three OBJECTS. One function for every app-level test, so a read the
+ * dashboard gains is added here once and no test hands it the list fallback (which unmounts the whole tree).
+ */
+export function dashboardPayload(url: string): unknown {
+  if (/\/api\/usage$/.test(url)) return emptyUsage;
+  if (url.startsWith('/api/usage/forge-api?')) return emptyForgeApiUsage;
+  if (url.startsWith('/api/dashboard?')) return emptyDashboard;
+  return undefined;
+}

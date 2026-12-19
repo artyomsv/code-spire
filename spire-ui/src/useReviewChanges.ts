@@ -2,6 +2,7 @@ import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { reviewKeys, runsForReviewKey } from './api';
 import { dashboardKeys } from './dashboardApi';
 import { useLiveSocket, type LiveSocketState } from './hooks/useLiveSocket';
+import { forgeApiUsageKeys } from './forgeApiUsageApi';
 import { noticeLive } from './liveCache';
 import { usageKey } from './usageApi';
 
@@ -24,10 +25,13 @@ function reviewIdOf(workspace: unknown, slug: unknown, pr: unknown): string {
  * The dashboard and its limits. A review's charges are written as it changes, so its notice is when they move. The
  * dashboard subscribes to the review feed only: the run feed sends a factory run's cost, but the dashboard does not
  * follow it, and no feed carries a seat's new limit numbers; both show at the next review notice, Refresh or open.
+ * The GitHub requests are re-read here too: a review is when most of them are sent, and they trail it by up to a
+ * minute, the interval at which a service publishes its counts.
  */
 function rereadDashboard(client: QueryClient) {
   noticeLive(client, { queryKey: dashboardKeys.all });
   noticeLive(client, { queryKey: usageKey });
+  noticeLive(client, { queryKey: forgeApiUsageKeys.all });
 }
 
 /** Every list page, every review page and every review's run link, and the dashboard. Not the prompt preview's sample. */

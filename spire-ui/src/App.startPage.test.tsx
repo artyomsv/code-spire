@@ -5,7 +5,7 @@ import App from './App';
 import { queryWrapper } from './test/queryWrapper';
 import { jsonResponse, LocationProbe, SilentSocket } from './test/appHarness';
 import { reviewPage } from './test/reviewPage';
-import { emptyDashboard, emptyUsage } from './test/routePayloads';
+import { dashboardPayload } from './test/routePayloads';
 
 /**
  * The start page moved: Reviews lived at `/` and Usage at `/usage` until the dashboard took `/`. Both old addresses,
@@ -19,8 +19,8 @@ const SESSION = { authEnabled: true, authenticated: true, user: 'dev-operator', 
 function payloadFor(url: string): unknown {
   if (/\/api\/me$/.test(url)) return SESSION;
   if (/\/api\/reviews\?/.test(url)) return reviewPage([]);
-  if (/\/api\/usage$/.test(url)) return emptyUsage;
-  if (url.startsWith('/api/dashboard?')) return emptyDashboard;
+  const dashboardRead = dashboardPayload(url);
+  if (dashboardRead !== undefined) return dashboardRead;
   return [];
 }
 

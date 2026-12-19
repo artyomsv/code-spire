@@ -18,8 +18,8 @@ import java.util.Comparator;
 import java.util.List;
 
 /**
- * Forge API usage as the instances reported it (V148). A count replaces its own row, so a message delivered twice
- * counts once; a limit or a refusal is kept only when it is newer than the stored one, because two instances report
+ * Forge API usage as the instances reported it (V148). A count's row keeps the larger value, so a message delivered twice
+ * counts once and a window sent again with more calls wins in any order; a limit or a refusal is kept only when it is newer than the stored one, because two instances report
  * the same account and their messages arrive in any order.
  */
 @ApplicationScoped

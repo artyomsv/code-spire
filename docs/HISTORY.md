@@ -3935,6 +3935,27 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   (API host and bot user id), never added up and never assumed. Upgrading: V148 adds three tables. Roll the
   orchestrator before the review worker; a worker that publishes first loses nothing, the messages wait on the topic.
   The topic is made by the broker's auto-create, as `cs.agent-reviews` is. Proven by tests only (docs/UNVERIFIED.md).
+- **GitHub requests on the dashboard (2026-12-19, part B, PR artyomsv/code-spire#603).** The dashboard gains a block
+  with one gauge for each account and rate-limit bucket, in GitHub's own numbers, and a table of request types by
+  account. **The trap:** the screen never polls, and the account that hits its limit is the one whose reviews stop, so
+  nothing re-reads the block when it matters most. The server's `stale` flag is true only at read time; the block also
+  compares the reset time with the clock each minute and drops the old number. A label is not a key: every unidentified
+  source is "Unidentified", so sources that share a label are shown with their API host. An app-level test that stubs
+  fetch by URL must serve every read the dashboard makes (`dashboardPayload` in `test/routePayloads.ts`): the list
+  fallback made the new block throw and eight tests failed as blank pages. Upgrading: roll the dashboard after the
+  orchestrator of artyomsv/code-spire#598. Proven by component tests only (docs/UNVERIFIED.md).
+- **A GitHub account's limit in Settings and in the bell (2026-12-19, part C of the GitHub request monitoring).**
+  Settings → Accounts gains a Rate limit column: what each GitHub account has left of its REST bucket, from the read
+  the dashboard makes. The bell gains two rows that clear by themselves: `FORGE_API_LIMIT_LOW` while an account has
+  less than `spire.forge-api-usage.low-percent` (10) of a bucket left, and `FORGE_API_LIMITED` from a refusal until the
+  time the forge named (its reset, else its wait, else one hour). **The trap:** the bell pushes whenever the evaluated
+  list changes, so nothing in a row may move while its condition holds. A low row holds the reset time and never the
+  count left. A refused row has no `since` and names a time only when the forge gave a reset: the stored refusal is
+  replaced by each newer one, so its own time, and a wait counted from it, would ring once a minute for as long as the
+  account is refused (the review of artyomsv/code-spire#604 found it). A label is not a key: rows of sources that share
+  one name their source. The account list is read only when a row will be raised, since the bell is evaluated every
+  10 s. The texts say "the forge": core code names no provider. Upgrading: roll the
+  orchestrator and the dashboard; no migration. The bell rows are proven by tests only (docs/UNVERIFIED.md).
 - **Open work items stopped spending GitHub requests (2026-12-19, PR artyomsv/code-spire#602).** The first request
   counts of artyomsv/code-spire#598 showed an idle orchestrator sending `GET /repos/{}/{}` about 40 times a minute on
   the factory account, near half of its 5,000 an hour. `WorkActivityPoller` built a work-source client for each of up

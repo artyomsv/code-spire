@@ -202,6 +202,23 @@ Built, not live-proven. The Usage page became the dashboard at `/`; Reviews move
   of an idle orchestrator, so a new timer that builds a client is not caught; the scanner still builds one client for
   each source every 5 minutes; a Jira Cloud source was not polled live after the change (tests only). **Evidence:** a
   Jira Cloud gate answered by a comment on a deployment with this change.
+- **The claim:** the dashboard's "GitHub requests" block shows each account's buckets and the request types, drops a
+  bucket's number when its reset time passes, and tells apart sources that share a label. **Seen live on 2026-12-19, in a
+  browser on the local dev stack on Docker**, after one review of artyomsv/spire-test#166: two gauge cards (the factory
+  and the reviewer account, each with its reset time in the browser's locale) and 12 request types with one column for
+  each account, equal to the stored rows. **Still open:** a refused request, a bucket past its reset, more than 15
+  request types, two sources with one label and the re-read through the reviews change feed have run in component
+  tests only. The block is re-read only when a review changes or the page opens, so its counts can be old on a quiet
+  day. **Evidence:** the block on a deployment with a refused account.
+- **The claim:** Settings → Accounts shows what each GitHub account has left, and the bell warns when an account has
+  less than 10% of a bucket left (`FORGE_API_LIMIT_LOW`) or was refused for a limit (`FORGE_API_LIMITED`).
+  **Why nothing catches it:** the two bell rows are pure functions tested with hand-made rows; nothing has stored a
+  real refusal, because no request has been refused for a limit, and a live test would need a spent limit. That the
+  rows reach the bell through `AttentionQueries` is held by one database test with a source no account owns. **Seen live on 2026-12-19, in a browser on
+  the local dev stack on Docker:** the Rate limit column showed what each of the two GitHub accounts had left with its
+  reset time, equal to the stored rows, and nothing for the GitLab and Bitbucket accounts. At a window 1,460 px wide
+  the column is past the right edge and the table scrolls sideways. **Evidence:** one account driven under the mark,
+  with its row in the bell and gone after the reset.
 - **The claim:** an older review worker reads a context credential that carries the new `providerId`.
   **Why nothing catches it:** it rests on the worker's JSON mapper ignoring an unknown field, read in the code, with no
   mixed-version test. **Evidence:** a review with a GitHub Issues context source during a rollout, orchestrator first.

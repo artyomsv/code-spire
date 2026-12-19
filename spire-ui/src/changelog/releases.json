@@ -1,6 +1,32 @@
 {
   "releases": [
     {
+      "version": "0.2.21",
+      "date": "2026-12-19",
+      "entries": [
+        {
+          "type": "added",
+          "headline": "GitHub API requests are counted and each account's rate limit is read",
+          "refs": []
+        },
+        {
+          "type": "added",
+          "headline": "A failed agent run names the vendor's request ID",
+          "refs": []
+        },
+        {
+          "type": "fixed",
+          "headline": "A failed agent review shows the error the agent reported",
+          "refs": []
+        },
+        {
+          "type": "fixed",
+          "headline": "A refused or failed reply no longer shows as responding forever",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "0.2.20",
       "date": "2026-12-17",
       "entries": [

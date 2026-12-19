@@ -4,6 +4,7 @@ import {
   dashboardKeys, fetchDashboard, parseScope, PERIODS, scopeParam,
   type DashboardPeriod, type DashboardScope,
 } from '../../dashboardApi';
+import { fetchForgeApiUsage, forgeApiUsageKeys } from '../../forgeApiUsageApi';
 import { invalidateLive } from '../../liveCache';
 import { fetchUsage, usageKey } from '../../usageApi';
 
@@ -35,7 +36,8 @@ export function useDashboardParams() {
 export interface DashboardReader { user: string | null; known: boolean }
 
 /**
- * The dashboard's two reads and Refresh. Live without polling: `useReviewChanges` (mounted once in App) re-reads both
+ * The dashboard's reads and Refresh. The GitHub requests follow the period and never the repository: a rate limit
+ * belongs to an account, not to a repository. Live without polling: `useReviewChanges` (mounted once in App) re-reads all three
  * when a review changes, which is when charges are written for reviews.
  */
 export function useDashboardData(period: DashboardPeriod, scope: DashboardScope | null, reader: DashboardReader) {
@@ -48,10 +50,17 @@ export function useDashboardData(period: DashboardPeriod, scope: DashboardScope 
     enabled: reader.known,
     placeholderData: keepPreviousData,
   });
+  const forgeRequests = useQuery({
+    queryKey: forgeApiUsageKeys.read(period),
+    queryFn: () => fetchForgeApiUsage(period),
+    placeholderData: keepPreviousData,
+  });
   const refresh = () => {
     void invalidateLive(client, usageKey);
+    void client.invalidateQueries({ queryKey: forgeApiUsageKeys.all });
     // A prefix: every period and repository read so far, so switching back shows fresh numbers too.
     void client.invalidateQueries({ queryKey: dashboardKeys.all });
   };
-  return { usage, read, refresh, isFetching: read.isFetching || usage.isFetching };
+  return { usage, read, forgeRequests, refresh,
+    isFetching: read.isFetching || usage.isFetching || forgeRequests.isFetching };
 }

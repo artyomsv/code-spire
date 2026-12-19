@@ -7,7 +7,7 @@ import { jsonResponse, LocationProbe, SilentSocket } from './test/appHarness';
 import { RETURN_ROUTE_KEY } from './auth';
 import { runPage, runView } from './test/liveRuns';
 import { reviewPage } from './test/reviewPage';
-import { emptyCatalog, emptyDashboard, emptyMemory, emptyUsage } from './test/routePayloads';
+import { dashboardPayload, emptyCatalog, emptyMemory } from './test/routePayloads';
 import type { WorkItemDetail } from './api';
 
 /**
@@ -107,8 +107,8 @@ function payloadFor(url: string): unknown {
   // screen handed the wrong shape throws while rendering, React unmounts the whole tree, and the
   // route then looks like one that never mounted -- so an absent fixture reads as a routing fault.
   if (/\/api\/memory\/preferences$/.test(url)) return emptyMemory;
-  if (/\/api\/usage$/.test(url)) return emptyUsage;
-  if (url.startsWith('/api/dashboard?')) return emptyDashboard;
+  const dashboardRead = dashboardPayload(url);
+  if (dashboardRead !== undefined) return dashboardRead;
   // The LLM settings screen reads two OBJECTS: the catalog state and the default review model.
   if (url === '/api/llm-catalog') return emptyCatalog;
   if (url === '/api/settings/llm-default-model') return { provider: null, model: null };

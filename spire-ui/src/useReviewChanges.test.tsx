@@ -4,6 +4,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { reviewDetailKey, reviewKeys, runsForReviewKey } from './api';
 import { dashboardKeys } from './dashboardApi';
 import { createQueryClient } from './queryClient';
+import { forgeApiUsageKeys } from './forgeApiUsageApi';
 import { usageKey } from './usageApi';
 import { FakeSocket } from './test/fakeSocket';
 import { useReviewChanges } from './useReviewChanges';
@@ -26,6 +27,7 @@ const KEYS = {
   runs8: runsForReviewKey('review::TEST-WS/app#8'),
   dashboard: dashboardKeys.read('7d', null),
   usage: usageKey,
+  forgeRequests: forgeApiUsageKeys.read('7d'),
 } satisfies Record<string, QueryKey>;
 type Name = keyof typeof KEYS;
 
@@ -65,7 +67,7 @@ it('re-reads every list page and the named review page and run link, not the sam
   FakeSocket.push({ changed: ['review::TEST-WS/app#7'] });
   await waitFor(() => expect(since(before, reads).runs7).toBe(1));
   await act(async () => {});
-  expect(since(before, reads)).toEqual({ listFirst: 1, listSecond: 1, sample: 0, review7: 1, review8: 0, runs7: 1, runs8: 0, dashboard: 1, usage: 1 });
+  expect(since(before, reads)).toEqual({ listFirst: 1, listSecond: 1, sample: 0, review7: 1, review8: 0, runs7: 1, runs8: 0, dashboard: 1, usage: 1, forgeRequests: 1 });
 });
 
 // The server sends nothing on open, and a socket that was down missed its notices.
@@ -75,7 +77,7 @@ it('re-reads every list, review page and run link on every open, not the sample'
   FakeSocket.open();
   await waitFor(() => expect(since(before, reads).runs8).toBe(1));
   await act(async () => {});
-  expect(since(before, reads)).toEqual({ listFirst: 1, listSecond: 1, sample: 0, review7: 1, review8: 1, runs7: 1, runs8: 1, dashboard: 1, usage: 1 });
+  expect(since(before, reads)).toEqual({ listFirst: 1, listSecond: 1, sample: 0, review7: 1, review8: 1, runs7: 1, runs8: 1, dashboard: 1, usage: 1, forgeRequests: 1 });
 });
 
 it('ignores a frame that is not a change notice', async () => {
