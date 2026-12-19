@@ -17,6 +17,7 @@ public final class ClusterNotFitException extends RuntimeException {
     public static final String EGRESS_NOT_ENFORCED = "egress_not_enforced";
     public static final String CANARY_UNREACHABLE = "canary_unreachable";
     public static final String INGRESS_NOT_ENFORCED = "ingress_not_enforced";
+    public static final String NO_STORAGE_CLASS = "no_storage_class";
     public static final String SELF_CHECK_UNFINISHED = "self_check_unfinished";
 
     private final String reason;

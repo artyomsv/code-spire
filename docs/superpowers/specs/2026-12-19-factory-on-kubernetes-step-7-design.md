@@ -1,7 +1,7 @@
 # The factory on Kubernetes, step 7: production
 
 Status: draft, 2026-12-19. The operator answered both decisions the same day; checked against the code the same day
-(no critical fault, five corrections, all below); the design waits for approval.
+(no critical fault, five corrections, all below); approved 2026-12-19 ("continue").
 
 ## Intent
 
@@ -29,7 +29,8 @@ failure causes (see Operations).
 - The agent image has no usable default: `factory.agentImages` is `{}`, the orchestrator then names
   `spire-agent-codex:latest`, and the arm refuses an unpinned image (`image_not_pinned`). With `runWorker.enabled`
   the chart sets `SPIRE_FACTORY_AGENT_IMAGE_CODEX` to the registry's `spire-agent-codex` at the chart's tag, the way
-  it names the publisher and the proxies, unless `factory.agentImages.codex` says otherwise. A value an operator set
+  it names the publisher and the proxies, unless `factory.agentImages.codex` says otherwise. (As built: no template
+  may name a harness, so the default is the value `codex: ""` and a name with no value resolves from its key.) A value an operator set
   wins, so an upgrade changes no image (the released review lane already needs that value; deploy/README.md says so).
   The ConfigMap and the orchestrator both read the map, so the default is one merged map used in both. `spire.runImage`
   names `runWorker.images.<name>` in its error text; it takes the value's path instead. Claude Code is never
@@ -42,11 +43,16 @@ failure causes (see Operations).
   minutes (the chart sets it to that when it is more than the default 25 minutes); and the publication permit, 300 s
   from the chart, which must cover a publisher pod's start, attach, seal, clone and push (the chart's default becomes
   the larger of 300 and unit start + seal + 120). The build lane's record age (90 minutes) is checked at render.
+  **Not built (ruling while building, 2026-12-19):** the waits stay `extraEnv`. The chart's tests already read them
+  from there and check the probe, the worker already refuses a start whose record ages do not fit and names the
+  number, and a second way to set them would need all of that twice. deploy/README.md, "Slow storage", lists the five
+  numbers together instead. The DOKS test measures whether the defaults are enough; values come if they are not.
 
 **Self-check.** It asks for the claim verbs and never for storage. The worker's Role is namespaced and stays so: it
 cannot read storage classes or the quota, and the chart promises no cluster role. So, with the rights it has: when no
 class is named, the self-check makes one probe claim, reads the class the cluster gave it, and deletes it. No class is
-a refusal (`no_storage_class`, one sentence, as the others are); the class it got is logged, which is how an operator
+a refusal (`no_storage_class`, one sentence, as the others are); a claim the API server refuses (a full quota of
+parked builds) decides nothing, so the worker that must publish those builds still starts; the class it got is logged, which is how an operator
 sees that a cluster with two default classes picked the one they did not mean (Kubernetes gives the newest). A named
 class is not probed: a claim that waits for its first pod looks the same as a claim whose class does not exist. On a
 class that binds at once the probe makes and removes one real volume at each worker start.

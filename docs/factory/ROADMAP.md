@@ -530,7 +530,10 @@ its own design: (1) specification and plan runs, live-proven 2026-12-17 on a loc
 (M5-K8S-DRAFTS-ACCEPTANCE.md); (2) a publisher pod and a disk per run, proved
 with `/fix`: live-proven 2026-12-17 on a local kind cluster with a stand-in agent (M5-K8S-FIX-ACCEPTANCE.md; docs/superpowers/specs/2026-12-17-factory-on-kubernetes-step-2-design.md); (3) the agent's
 internet access as a setting per repository: live-proven 2026-12-17 on a local kind cluster with a stand-in agent (M5-K8S-INTERNET-ACCEPTANCE.md; docs/superpowers/specs/2026-12-17-factory-on-kubernetes-step-3-design.md); (4) held builds and publish: live-proven 2026-12-18 on a local kind cluster with a stand-in agent, up to the verify gate (M5-K8S-HELD-ACCEPTANCE.md; docs/superpowers/specs/2026-12-18-factory-on-kubernetes-step-4-design.md); step 6 must also tell the run worker when an item is over, because a build stopped at a gate keeps its claim today; (5) verify: live-proven 2026-12-18 on a local kind cluster with a stand-in agent, ticket to pull request (M5-K8S-VERIFY-ACCEPTANCE.md; docs/superpowers/specs/2026-12-18-factory-on-kubernetes-step-5-design.md), and part 2, the repository's internet setting for the check commands, built 2026-12-18 (docs/superpowers/specs/2026-12-18-factory-on-kubernetes-step-5b-design.md); (6) plan steps, retry
-and land fix; (7) production; (8) S3 as a second store, optional. Design of step 1, with the whole path:
+and land fix; (7) production: the chart names the agent image, the startup check asks for a storage class, one upgrade
+note and an operator's guide, with a chart install on local kind, the home cluster (Longhorn) in a test namespace and
+one small test on DOKS staging (docs/superpowers/specs/2026-12-19-factory-on-kubernetes-step-7-design.md; built, the
+live proof is not done); (8) S3 as a second store, optional. Design of step 1, with the whole path:
 docs/superpowers/specs/2026-12-17-factory-on-kubernetes-step-1-design.md.
 
 **Exit criterion.** The harness review lane is live on `spired.dev`: `REVIEW`, `RECONCILE`, `FOLLOWUP` and fork pull

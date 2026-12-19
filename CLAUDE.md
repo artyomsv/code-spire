@@ -404,6 +404,12 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   (`CheckProxyEnvironment`). A refused verify is `verify_could_not_run`; only the run worker's log names why.
   A permit lasts `SPIRE_WORK_PUBLICATION_PERMIT_SECONDS` (30 on Docker, 300 from the chart). Two build-lane workers on
   one run namespace are not supported: a sibling's watchdog can cancel a live verify.
+  **Step 7, production** (branch `feat/k8s-production`, 2026-12-19; built, not live-proven): with the run worker on,
+  the chart names an agent image that has no value (`spire.agentImages`: the registry's `spire-agent-<name>` at the
+  chart's tag; the name comes from the key, because no template may name a harness). The self-check makes one claim
+  when no storage class is named and refuses `no_storage_class` (`SelfCheckStorage`). Never make it refuse on a claim
+  the API server refused: a full quota of parked builds must not stop the worker that publishes them. The render refuses
+  a quota under 2 claims or twice the disk. The upgrade order of the whole feature is one note in docs/HISTORY.md.
 
 - **Shallow review clones and spread units** (branch `feat/review-clone-depth-and-spread`, 2026-12-15; built, not
   live-proven). A review run's init fetches only the head and the target branch, 100 commits deep

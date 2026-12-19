@@ -263,8 +263,11 @@ also runs the factory's specification and plan runs (live-proven on a local kind
 kind cluster with a stand-in agent, not yet with a model; docs/factory/M5-K8S-FIX-ACCEPTANCE.md). Since 2026-12-18 it runs a work item's first build too, holds it until you approve, and checks it with the repository's check commands (verify): a build that passes is pushed and gets its pull request. The check commands have **no internet access** on Kubernetes while the repository has no internet setting, so a command that downloads packages fails there: choose a list of hosts or Open under Repositories → Factory → What it may open, and the checks download through a web proxy pod of their own (behind a corporate proxy that choice is refused, and the check shows as "could not run"). Since 2026-12-19 a later plan step, a retried build and a land fix run there too (Retry build live-proven on a local kind cluster with a stand-in agent, docs/factory/M5-K8S-CONTINUED-ACCEPTANCE.md): the new build's clone reads the disk of the build before, and both of its pods are scheduled on the node that can mount that disk, so with storage that is tied to a node that node needs room for them. Do not run two Kubernetes run workers that build in one run namespace: one can stop the other's check. Merging a pull request is the orchestrator's call to the forge and needs no run worker.
 
 **A run that pushes needs a disk.** It keeps the agent's work on a claim of its own (`runWorker.runs.disk`, 2 GiB, the
-cluster's default storage class) until a publisher pod has pushed it, and the claim goes with the run. A cluster with no default
-class, or with two, needs `runWorker.runs.disk.storageClass`. Prefer a class that binds `WaitForFirstConsumer`. A claim
+cluster's default storage class) until a publisher pod has pushed it, and the claim goes with the run. Name the class in `runWorker.runs.disk.storageClass`
+on a cluster with no default class or with two: with two, a claim gets the newer one, which may not be the one you mean
+(`kubectl get storageclass` marks them). When no class is named, the run worker's startup check makes one small claim,
+reads the class the cluster gave it, removes the claim, and writes the class to its log (field `storageClass`); a
+cluster that gives none is refused (`no_storage_class`). A zonal class should bind `WaitForFirstConsumer`. A claim
 that cannot bind ends the run after about 11 minutes (the start, seal and init timeouts together) with the scheduler's reason. A claim is deleted only once its pod is gone,
 and a class with the reclaim policy `Retain` keeps the volume and the code on it: use one with `Delete`.
 
@@ -276,14 +279,49 @@ selected, is ended too and then counts the same time; the orchestrator tells the
 whose run worker read nothing in that hour keeps its claim; closing its ticket tells the run worker again, for another hour. So size the quota for the builds that may
 wait or fail within that time, plus the `/fix` runs at work: the default is 13 claims and 26 GiB, and a full quota refuses
 `/fix` and new builds (`kubectl get pvc -n <run namespace> -l dev.codespire/publication-hold` lists the builds' claims).
-Use a storage class that is not tied to one node: a claim on a node's own disk is lost with the node, and the approval then
-ends with `HANDOFF_LOST`. The retention applies on Docker too (`SPIRE_RUN_HELD_RETENTION`): after the upgrade the run worker
+**Which storage class.** Network storage (Longhorn, a cloud's block storage) lets a waiting build outlive its node: the next
+pod starts on another node and waits some seconds for the volume to move. Storage on a node's own disk (k3s's
+`local-path`) works too, with two limits: the build is lost with its node (the approval then ends with `HANDOFF_LOST`,
+and the item is built again), and the size is not enforced. No two pods ever need one claim on two nodes at once, so
+`ReadWriteOnce` is enough on every class. The retention applies on Docker too (`SPIRE_RUN_HELD_RETENTION`): after the upgrade the run worker
 removes the kept workspaces of builds that ended more than 7 days ago.
 
 **A delivery's permit lasts 300 seconds with the chart's run worker** (`factory.publicationPermitSeconds`; 30 without
 it). That is the time from your approval's delivery to the publisher pod's push: the pod's start, its disk and its
 clone. A delivery that stops with `publication_permit_expired` needs more; the most is 3600. A push may still land
 this long after an item was stopped.
+
+**Slow storage.** A volume that must attach to a node (network or block storage) adds its attach time to every pod that
+mounts a build's disk. When units end with "did not start" on such storage, raise the waits through
+`runWorker.extraEnv`, and keep four numbers in step: `SPIRE_RUN_K8S_UNIT_START_TIMEOUT` (300 s) and
+`SPIRE_RUN_K8S_SEAL_DEADLINE` (60 s); `runWorker.startupSeconds`, at least 120 plus those two; the record age of the
+control channel (`MP_MESSAGING_INCOMING_RUN_CONTROL_IN_THROTTLED_UNPROCESSED_RECORD_MAX_AGE_MS`, 1,500,000), at least
+the start timeout, the seal deadline, `SPIRE_RUN_K8S_PUBLISH_TIMEOUT` (600 s) and 5 minutes together; and
+`factory.publicationPermitSeconds`, which must cover a publisher pod's start, attach, seal, clone and push. The run
+worker refuses to start, and says which number, when a record age is too low for the waits.
+
+**Looking after builds on the cluster.** In the run namespace a build is a ConfigMap `unit-<id>` (its anchor) and a
+claim `unit-<id>-handoff`; pods, Secrets and policies exist only while something runs.
+
+| To see | Command |
+|---|---|
+| builds that wait, with their age | `kubectl -n <run namespace> get pvc -l dev.codespire/publication-hold` |
+| every claim, with its unit and what it is for | `kubectl -n <run namespace> get pvc -L dev.codespire/unit,dev.codespire/role` |
+| the run of a unit | `kubectl -n <run namespace> get configmap unit-<id> -o jsonpath='{.metadata.annotations.dev\.codespire/run-id}'` |
+| how full the quota is | `kubectl -n <run namespace> describe resourcequota spire-run-units` |
+| what runs now | `kubectl -n <run namespace> get pods` |
+
+| The run or the item says | It means | Do |
+|---|---|---|
+| `quota_exceeded` in a run's failure | the quota has no room for another claim or pod | let waiting builds finish or stop their items; raise `runWorker.runs.quota`; lower `heldRetention` |
+| `HANDOFF_LOST` | the build's disk is gone (its node on node-bound storage, or a deleted claim) | the item is built again; use network storage |
+| `CHECKPOINT_MISSING` | a plan step could not read the build before it | Retry build starts from the base |
+| `verify_could_not_run` | the checks could not start; only the run worker's log names why | read that log, then Retry build |
+| `publication_permit_expired` | the publisher pod did not push in time | raise `factory.publicationPermitSeconds`; see Slow storage |
+
+A claim of a build that can no longer be published is removed by the run worker after `heldRetention`. To free one
+sooner, delete its anchor, and the claim goes with it: `kubectl -n <run namespace> delete configmap unit-<id>`. Never
+delete the anchor of a build that waits for your decision: its approval would end with `HANDOFF_LOST`.
 
 **With only a Kubernetes run worker,** a ticket gets a specification, a plan, a first build and its verify, and all are
 paid for. A build that passes is pushed and gets its pull request. After a failed check both Retry build and Stop work, and a plan's later steps run.
@@ -331,9 +369,11 @@ What the chart renders when enabled:
 - A run worker Deployment (one replica), Service and ServiceAccount in the release namespace, and a **Role and
   RoleBinding in the run namespace only**: `pods` create, get, list, watch, delete; `pods/log` get; `configmaps`
   create, get, list, patch, delete; `configmaps/finalizers` update; `secrets` create and delete (no get, list or
-  watch); `networkpolicies` create, list, delete. No `pods/exec`, no cluster-wide role.
+  watch); `networkpolicies` create, list, delete; `persistentvolumeclaims` create, list, delete. No `pods/exec`, no cluster-wide role.
 - `factory.agentImages`, a map from harness name to agent image, rendered as `SPIRE_FACTORY_AGENT_IMAGE_<NAME>` on
-  the orchestrator, so a new harness is a value and not a template.
+  the orchestrator, so a new harness is a value and not a template. A name with no value (`codex` by default) is the
+  registry's `spire-agent-<name>` at the chart's tag when the run worker is enabled, because this arm refuses an image
+  with no version; an image you set wins, and `null` renders nothing for that name.
 
 To turn it on:
 
@@ -371,7 +411,8 @@ To turn it on:
 2. Set `runWorker.enabled: true` and `runWorker.runs.namespace`, and pin the unit images: they default to the
    chart's `appVersion`, which is `edge` for this repository's chart, and the registry reader refuses `latest` and
    an untagged name. Set `image.tag`, or each of `runWorker.images.{publisher,modelProxy,egressProxy}` and the
-   entries of `factory.agentImages`, to a release version or a digest.
+   entries of `factory.agentImages`, to a release version or a digest. A released chart needs none of this: its
+   `appVersion` is the release.
 3. Check the cluster against the list below. The run worker fails every run loudly when a check fails; it never runs
    a unit with the network open.
 
@@ -432,6 +473,7 @@ namespace> logs <run worker pod>`. A pod that restarts in a loop is this, not a 
 | `egress_not_enforced` | a probe pod that a policy shut reached the worker | the network plugin does not enforce egress `NetworkPolicy`: use one that does |
 | `canary_unreachable` | a probe that a policy lets through could not reach the worker's canary | check `runWorker.sealCanaryPort`, the worker labels and that a policy on the release namespace admits the run namespace on that port |
 | `ingress_not_enforced` | a stranger pod reached a pod that only a peer may reach | the plugin does not enforce ingress policy: use one that does |
+| `no_storage_class` | no storage class is named and the cluster gave a claim none: it has no default class | set `runWorker.runs.disk.storageClass` |
 | `self_check_unfinished` | a probe pod did not finish (image pull, quota, scheduling) | read the detail; check that the publisher image is the new one (it holds `spire-listen`), the quota and the unit start timeout |
 | `SPIRE_RUN_K8S_SELF_CHECK is ...` or `SPIRE_RUN_K8S_SEAL_NODE_CANARY is ...` | a value other than `enforce`/`skip`, `kubelet`/`none` | correct it |
 | the pod is killed with no log line | the startup probe ran out | raise `runWorker.startupSeconds` |
