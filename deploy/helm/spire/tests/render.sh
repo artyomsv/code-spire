@@ -900,6 +900,27 @@ check_run_worker() {
     fi
     absent "$out" spire-run-worker SPIRE_FACTORY_AGENT_IMAGE
 
+    # A name with no value: with the run worker, the registry's agent image at the chart's tag (the Kubernetes arm
+    # refuses an image with no version, and the orchestrator's own default has none); without it, nothing.
+    got="$(object "$(run_on --set image.tag=1.2.3)" ConfigMap spire-config | sed -n 's/^  SPIRE_FACTORY_AGENT_IMAGE_CODEX: //p')"
+    if [ "$got" = '"ghcr.io/artyomsv/spire-agent-codex:1.2.3"' ]; then
+        pass "with the run worker an agent image with no value is the registry's at the chart's tag"
+    else
+        fail "SPIRE_FACTORY_AGENT_IMAGE_CODEX is '$got' with the run worker on, expected the registry's image at 1.2.3"
+    fi
+    got="$(object "$(run_on --set factory.agentImages.codex=TEST-registry/test-agent:7)" ConfigMap spire-config | sed -n 's/^  SPIRE_FACTORY_AGENT_IMAGE_CODEX: //p')"
+    if [ "$got" = '"TEST-registry/test-agent:7"' ]; then
+        pass "an agent image that is set wins over the registry's"
+    else
+        fail "SPIRE_FACTORY_AGENT_IMAGE_CODEX is '$got', expected the image that was set"
+    fi
+    out="$(render values-simple.yaml --namespace "$RELEASE_NS")"
+    if printf '%s' "$out" | matches 'SPIRE_FACTORY_AGENT_IMAGE'; then
+        fail "an agent image is rendered with the run worker off and no value set"
+    else
+        pass "without the run worker an agent image with no value renders nothing"
+    fi
+
     check_no_harness_names
 }
 
@@ -1117,6 +1138,20 @@ self_test() {
         'runWorker.extraEnv[0] sets SPIRE_RUN_RUNTIME, which this container already has' \
         --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
         --set runWorker.extraEnv[0].name=SPIRE_RUN_RUNTIME --set runWorker.extraEnv[0].value=docker || broken=1
+    refuses "an agent image that would have no version" \
+        'factory.agentImages.codex resolves to "ghcr.io/artyomsv/spire-agent-codex:latest"' \
+        --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" --set image.tag=latest \
+        --set runWorker.images.publisher=TEST-registry/spire-publisher:1 \
+        --set runWorker.images.modelProxy=TEST-registry/spire-model-proxy:1 \
+        --set runWorker.images.egressProxy=TEST-registry/spire-egress-proxy:1 || broken=1
+    refuses "a quota with room for one claim" \
+        'runWorker.runs.quota.persistentvolumeclaims is 1; a build needs 2 claims at once' \
+        --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
+        --set-string runWorker.runs.quota.persistentvolumeclaims=1 || broken=1
+    refuses "a quota with room for one disk" \
+        'runWorker.runs.quota.requests.storage is 3Gi, under twice runWorker.runs.disk.size (2Gi)' \
+        --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
+        --set 'runWorker.runs.quota.requests\.storage=3Gi' || broken=1
     refuses "an agent image key that is not a harness name" \
         'factory.agentImages has the key "1bad"' \
         --set factory.agentImages.1bad=TEST-registry/test-agent:1 || broken=1

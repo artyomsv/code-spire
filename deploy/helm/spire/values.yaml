@@ -284,5 +284,9 @@ factory:
   publicationPermitSeconds: ""
   # Harness name -> agent image, rendered as SPIRE_FACTORY_AGENT_IMAGE_<NAME> on the orchestrator (the
   # name upper-cased, a dash becoming an underscore). A new harness is a value here, never a template.
-  # Empty renders nothing: the orchestrator then keeps its own defaults.
-  agentImages: {}
+  # A name with no value: when this chart deploys the run worker, <image.registry>/spire-agent-<name> at the chart's
+  # tag (the Kubernetes arm refuses an image with no version, and the orchestrator's own default has none); without
+  # the run worker it renders nothing and the orchestrator keeps its own default. Give an image to use another, or
+  # null to render nothing for that name.
+  agentImages:
+    codex: ""

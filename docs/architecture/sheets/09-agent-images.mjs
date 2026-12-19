@@ -64,7 +64,7 @@ export default {
       ['Hosts', '`api.openai.com` or `chatgpt.com`', '`api.anthropic.com`'],
       ['Main flags', '`codex exec --json --sandbox danger-full-access --skip-git-repo-check`', '`claude -p --output-format stream-json --bare --safe-mode --strict-mcp-config --disable-slash-commands --setting-sources user`'],
       ['Model list', 'Baked into a label at build time by `build-codex.sh`', 'From `models.json`'],
-      ['Default', 'Built and configured', 'Opt-in: `SPIRE_FACTORY_AGENT_IMAGE_CLAUDE_CODE`, default `none`'],
+      ['Default', 'Built and configured; the Helm chart names the registry\'s image at its own tag when it deploys the run worker', 'Opt-in: `SPIRE_FACTORY_AGENT_IMAGE_CLAUDE_CODE`, default `none`'],
     ] },
     { h: 'The agent image contract', items: [
       'An entrypoint that runs the command it is given. User 1001, not root. `/bin/sh`, `git` and CA certificates are present.',

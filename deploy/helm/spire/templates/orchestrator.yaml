@@ -24,12 +24,12 @@ which decrypts event payloads and provider credentials.
     secretKeyRef:
       name: {{ include "spire.secretName" . }}
       key: SPIRE_OIDC_ORCHESTRATOR_SECRET
-{{- range $name, $image := .Values.factory.agentImages }}
-- name: {{ include "spire.agentImageKey" $name }}
+{{- range $key, $image := (include "spire.agentImages" . | fromYaml) }}
+- name: {{ $key }}
   valueFrom:
     configMapKeyRef:
       name: spire-config
-      key: {{ include "spire.agentImageKey" $name }}
+      key: {{ $key }}
 {{- end }}
 {{- $permit := .Values.factory.publicationPermitSeconds | toString }}
 {{- if and (eq $permit "") .Values.runWorker.enabled }}{{- $permit = "300" }}{{- end }}

@@ -216,6 +216,8 @@ Either way it needs a digest or a version tag that is not `latest` (M5-AC-34): a
 which build gated a run, and the run worker refuses it at startup too.
 
   include "spire.runImage" (dict "root" . "name" "spire-publisher" "value" .Values.runWorker.images.publisher "key" "publisher")
+
+"path" names the value in the refusal when it is not runWorker.images.<key>.
 */}}
 {{- define "spire.runImage" -}}
 {{- $img := .value | default "" -}}
@@ -229,7 +231,8 @@ which build gated a run, and the run worker refuses it at startup too.
 {{- $tag = regexFind "[^:]*$" $last -}}
 {{- end -}}
 {{- if or (eq $tag "") (eq $tag "latest") -}}
-{{- fail (printf "runWorker.images.%s resolves to %q, which has no version. A run unit image needs a version tag or a digest, never latest or no tag." .key $img) -}}
+{{- $path := .path | default (printf "runWorker.images.%s" .key) -}}
+{{- fail (printf "%s resolves to %q, which has no version. A run unit image needs a version tag or a digest, never latest or no tag." $path $img) -}}
 {{- end -}}
 {{- end -}}
 {{ $img }}
@@ -241,4 +244,24 @@ which build gated a run, and the run worker refuses it at startup too.
 {{- fail (printf "factory.agentImages has the key %q, which is not a harness name (letters, digits, dash and underscore)." .) -}}
 {{- end -}}
 SPIRE_FACTORY_AGENT_IMAGE_{{ . | upper | replace "-" "_" }}
+{{- end -}}
+
+{{/*
+The agent images the orchestrator is told, as a YAML map from its variable to the image. An entry with a value is
+used as given. An entry with no value is the registry's spire-agent-<name> at the chart's tag when this chart deploys
+the run worker, whose arm refuses an image with no version; without the run worker it renders nothing and the
+orchestrator keeps its own default. The name comes from the key, so no template names a harness.
+*/}}
+{{- define "spire.agentImages" -}}
+{{- $out := dict -}}
+{{- range $name, $image := .Values.factory.agentImages -}}
+{{- $key := include "spire.agentImageKey" $name -}}
+{{- if $image -}}
+{{- $_ := set $out $key (toString $image) -}}
+{{- else if $.Values.runWorker.enabled -}}
+{{- $repo := printf "spire-agent-%s" ($name | lower | replace "_" "-") -}}
+{{- $_ := set $out $key (include "spire.runImage" (dict "root" $ "name" $repo "value" "" "path" (printf "factory.agentImages.%s" $name))) -}}
+{{- end -}}
+{{- end -}}
+{{ toYaml $out }}
 {{- end -}}
