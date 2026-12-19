@@ -27,6 +27,30 @@ export function ForgeTopTypes({ types }: { types: ForgeApiRequestType[] }) {
   );
 }
 
+interface ForgeTypesColumnProps {
+  types: ForgeApiRequestType[];
+  period: string;
+  isShowingAll: boolean;
+  onToggle: () => void;
+}
+
+/** The right half of the block: the biggest request types under a head that opens and closes the table. */
+export function ForgeTypesColumn({ types, period, isShowingAll, onToggle }: ForgeTypesColumnProps) {
+  return (
+    <div className="db-forge-col">
+      <div className="db-card-head">
+        <h3 className="db-h2">Biggest request types</h3>
+        <span className="prov-sub">all accounts, {period}</span>
+        <span className="db-spacer" />
+        <button className="btn-ghost db-forge-all" type="button" aria-expanded={isShowingAll} onClick={onToggle}>
+          {isShowingAll ? 'Hide the table' : `Show all ${types.length}`}
+        </button>
+      </div>
+      <ForgeTopTypes types={types} />
+    </div>
+  );
+}
+
 interface ForgeTypeTableProps {
   accounts: ForgeApiAccount[];
   types: ForgeApiRequestType[];
@@ -41,18 +65,20 @@ export function ForgeTypeTable({ accounts, types, names }: ForgeTypeTableProps) 
         <thead>
           <tr>
             <th scope="col">Request type</th>
-            {accounts.map(a => <th key={a.source} scope="col" className="cell-r db-fit">{names.get(a.source)}</th>)}
+            {accounts.map(account => (
+              <th key={account.source} scope="col" className="cell-r db-fit">{names.get(account.source)}</th>
+            ))}
             <th scope="col" className="cell-r db-fit">Limited</th>
           </tr>
         </thead>
         <tbody>
-          {types.map(t => (
-            <tr key={nameOf(t)}>
-              <td className="mono">{nameOf(t)}</td>
-              {accounts.map(a => (
-                <td key={a.source} className="cell-r mono">{wholeNumber(t.callsBySource[a.source] ?? 0)}</td>
+          {types.map(type => (
+            <tr key={nameOf(type)}>
+              <td className="mono">{nameOf(type)}</td>
+              {accounts.map(account => (
+                <td key={account.source} className="cell-r mono">{wholeNumber(type.callsBySource[account.source] ?? 0)}</td>
               ))}
-              <td className={`cell-r mono${t.limitedCalls > 0 ? ' db-state-crit' : ''}`}>{wholeNumber(t.limitedCalls)}</td>
+              <td className={`cell-r mono${type.limitedCalls > 0 ? ' db-state-crit' : ''}`}>{wholeNumber(type.limitedCalls)}</td>
             </tr>
           ))}
         </tbody>

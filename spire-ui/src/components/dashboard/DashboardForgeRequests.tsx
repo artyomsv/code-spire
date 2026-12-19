@@ -4,7 +4,7 @@ import {
   accountNames, bucketName, isPastReset, wholeNumber,
   type ForgeApiAccount, type ForgeApiBucket, type ForgeApiUsage,
 } from '../../forgeApiUsageApi';
-import { ForgeTopTypes, ForgeTypeTable } from './ForgeRequestTypes';
+import { ForgeTypeTable, ForgeTypesColumn } from './ForgeRequestTypes';
 
 const at = (value: string): string => new Date(value).toLocaleString();
 const time = (value: string): string => new Date(value).toLocaleTimeString(undefined, { timeStyle: 'short' });
@@ -57,6 +57,41 @@ function NoBucketLine({ name, account }: { name: string; account: ForgeApiAccoun
   );
 }
 
+interface ForgeLimitLinesProps {
+  accounts: ForgeApiAccount[];
+  names: Map<string, string>;
+  asOf: string;
+}
+
+/** The left half of the block: one line per bucket, and one per account that has none. */
+function ForgeLimitLines({ accounts, names, asOf }: ForgeLimitLinesProps) {
+  return (
+    <div className="db-forge-col">
+      <div className="db-card-head">
+        <h3 className="db-h2">GitHub rate limits</h3>
+        <span className="prov-sub">Updated {at(asOf)}</span>
+      </div>
+      <ul className="db-forge-limits" aria-label="GitHub rate limits">
+        {accounts.map(account => (account.buckets.length === 0
+          ? <NoBucketLine key={account.source} name={names.get(account.source) ?? account.label} account={account} />
+          : account.buckets.map(bucket => (
+            <BucketLine key={`${account.source} ${bucket.resource}`}
+              name={names.get(account.source) ?? account.label} bucket={bucket} />
+          ))))}
+      </ul>
+    </div>
+  );
+}
+
+function NoRequests() {
+  return (
+    <section aria-label="GitHub requests" className="card db-card">
+      <h3 className="db-h2">GitHub requests</h3>
+      <p className="prov-note">No requests yet</p>
+    </section>
+  );
+}
+
 interface DashboardForgeRequestsProps {
   usage: ForgeApiUsage | undefined;
   error: string;
@@ -74,44 +109,14 @@ export default function DashboardForgeRequests({ usage, error }: DashboardForgeR
   const names = accountNames(usage?.accounts ?? []);
   if (error) return <div className="modal-msg modal-error" role="alert">{error}</div>;
   if (!usage) return <p className="prov-note" aria-busy="true">Loading GitHub requests…</p>;
-  if (usage.accounts.length === 0) {
-    return (
-      <section aria-label="GitHub requests" className="card db-card">
-        <h3 className="db-h2">GitHub requests</h3>
-        <p className="prov-note">No requests yet</p>
-      </section>
-    );
-  }
+  if (usage.accounts.length === 0) return <NoRequests />;
   const types = usage.requestTypes;
   return (
     <section aria-label="GitHub requests" className="card db-forge">
-      <div className="db-forge-col">
-        <div className="db-card-head">
-          <h3 className="db-h2">GitHub rate limits</h3>
-          <span className="prov-sub">Updated {at(usage.asOf)}</span>
-        </div>
-        <ul className="db-forge-limits" aria-label="GitHub rate limits">
-          {usage.accounts.map(account => (account.buckets.length === 0
-            ? <NoBucketLine key={account.source} name={names.get(account.source) ?? account.label} account={account} />
-            : account.buckets.map(bucket => (
-              <BucketLine key={`${account.source} ${bucket.resource}`}
-                name={names.get(account.source) ?? account.label} bucket={bucket} />
-            ))))}
-        </ul>
-      </div>
+      <ForgeLimitLines accounts={usage.accounts} names={names} asOf={usage.asOf} />
       {types.length > 0 && (
-        <div className="db-forge-col">
-          <div className="db-card-head">
-            <h3 className="db-h2">Biggest request types</h3>
-            <span className="prov-sub">all accounts, {usage.period}</span>
-            <span className="db-spacer" />
-            <button className="btn-ghost db-forge-all" type="button" aria-expanded={isShowingAll}
-              onClick={() => setIsShowingAll(!isShowingAll)}>
-              {isShowingAll ? 'Hide the table' : `Show all ${types.length}`}
-            </button>
-          </div>
-          <ForgeTopTypes types={types} />
-        </div>
+        <ForgeTypesColumn types={types} period={usage.period} isShowingAll={isShowingAll}
+          onToggle={() => setIsShowingAll(!isShowingAll)} />
       )}
       {isShowingAll && types.length > 0 && <ForgeTypeTable accounts={usage.accounts} types={types} names={names} />}
     </section>

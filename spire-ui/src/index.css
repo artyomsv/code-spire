@@ -2222,6 +2222,12 @@
     .db-rail-row { gap: 6px; }
     .db-limits { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
     .db-limit { flex-direction: column; text-align: center; padding: 12px; gap: 8px; }
+    /* GitHub requests: the name takes its own row and may wrap, so it never gives way to the numbers. */
+    .db-forge-limits { grid-template-columns: 64px max-content minmax(0, 1fr); }
+    .db-forge-types { grid-template-columns: minmax(0, 1fr) max-content; }
+    .db-forge-name { grid-column: 1 / -1; white-space: normal; overflow-wrap: anywhere; }
+    .db-forge-limits .prov-sub { white-space: normal; }
+    .db-forge-wide { grid-column: 1 / -1; justify-content: flex-start; text-align: left; }
     .db-limit-text { align-items: center; max-width: 100%; }
     .db-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .db-periods { width: 100%; }
