@@ -37,6 +37,27 @@ class VerifyPrepareTest {
         assertEquals("", f.out(ws, "git", "remote"), "the verify workspace keeps no remote");
     }
 
+    /** The checks' disk on block storage: a new file system's own directory must not stop the clone. */
+    @Test void aNewVolumeWithItsLostAndFoundIsPrepared() throws Exception {
+        GitFixture f = new GitFixture(dir);
+        f.commitAndBundle("one.txt", "TEST one");
+        Path ws = Files.createDirectories(dir.resolve("volume").resolve(FreshVolume.LOST_AND_FOUND)).getParent();
+        assertEquals(VerifyPrepareMain.PREPARED,
+                VerifyPrepareMain.prepare(f.originUri(), f.base, f.agentHead(), CREDENTIAL, ws, f.handoff, 1 << 20, outcome), output());
+        assertFalse(Files.exists(ws.resolve(FreshVolume.LOST_AND_FOUND)));
+        assertTrue(Files.exists(ws.resolve("one.txt")));
+    }
+
+    @Test void aLostAndFoundThatHoldsAFileIsLeftAndTheCloneRefusesTheVolume() throws Exception {
+        GitFixture f = new GitFixture(dir);
+        f.commitAndBundle("one.txt", "TEST one");
+        Path found = Files.createDirectories(dir.resolve("used").resolve(FreshVolume.LOST_AND_FOUND));
+        Files.writeString(found.resolve("TEST-recovered"), "TEST");
+        assertEquals(VerifyPrepareMain.FAILED,
+                VerifyPrepareMain.prepare(f.originUri(), f.base, f.agentHead(), CREDENTIAL, found.getParent(), f.handoff, 1 << 20, outcome));
+        assertTrue(Files.exists(found.resolve("TEST-recovered")), "nothing a file system recovered is deleted");
+    }
+
     @Test void aMissingCheckpointExitsThree() throws Exception {
         GitFixture f = new GitFixture(dir);
         f.commitAndBundle("one.txt", "TEST one");
