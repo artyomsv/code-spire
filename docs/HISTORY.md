@@ -4063,9 +4063,9 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   and the Kubernetes arm refuses an image with no version: with the run worker on, a name with no value is now the
   registry's image at the chart's tag. **The trap:** a render test forbids a harness name in a template, so the name
   comes from the key and the default (`codex: ""`) is a value. The startup check asks for storage with the rights it
-  has: the Role cannot read storage classes, so it makes one claim and reads the class it was given. A claim the API
-  server refuses must decide nothing: a quota full of parked builds would otherwise stop the worker that has to publish
-  them. The waits stay `extraEnv`: values for them would have needed the record ages and the permit to follow, and the
+  has: the Role cannot read storage classes, so it makes one claim and reads the class it was given. It first refused a
+  cluster that gave none (`no_storage_class`); the review of artyomsv/code-spire#605 found that this stops a worker
+  that only reviews, which needs no disk, on a cluster that worked before. It warns now and refuses nothing. The waits stay `extraEnv`: values for them would have needed the record ages and the permit to follow, and the
   worker already refuses a start whose numbers do not fit; deploy/README.md, "Slow storage", lists them together.
 
   **Upgrading to the factory on Kubernetes (every step above, from 0.2.21).** In this order:

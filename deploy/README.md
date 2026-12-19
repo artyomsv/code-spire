@@ -266,8 +266,9 @@ kind cluster with a stand-in agent, not yet with a model; docs/factory/M5-K8S-FI
 cluster's default storage class) until a publisher pod has pushed it, and the claim goes with the run. Name the class in `runWorker.runs.disk.storageClass`
 on a cluster with no default class or with two: with two, a claim gets the newer one, which may not be the one you mean
 (`kubectl get storageclass` marks them). When no class is named, the run worker's startup check makes one small claim,
-reads the class the cluster gave it, removes the claim, and writes the class to its log (field `storageClass`); a
-cluster that gives none is refused (`no_storage_class`). A zonal class should bind `WaitForFirstConsumer`. A claim
+reads the class the cluster gave it, removes the claim, and writes the class to its log (field `storageClass`). On a
+cluster that gives none it logs a warning and starts all the same: reviews, specifications and plans need no disk, but
+`/fix` and builds will find none there. A zonal class should bind `WaitForFirstConsumer`. A claim
 that cannot bind ends the run after about 11 minutes (the start, seal and init timeouts together) with the scheduler's reason. A claim is deleted only once its pod is gone,
 and a class with the reclaim policy `Retain` keeps the volume and the code on it: use one with `Delete`.
 
@@ -473,7 +474,6 @@ namespace> logs <run worker pod>`. A pod that restarts in a loop is this, not a 
 | `egress_not_enforced` | a probe pod that a policy shut reached the worker | the network plugin does not enforce egress `NetworkPolicy`: use one that does |
 | `canary_unreachable` | a probe that a policy lets through could not reach the worker's canary | check `runWorker.sealCanaryPort`, the worker labels and that a policy on the release namespace admits the run namespace on that port |
 | `ingress_not_enforced` | a stranger pod reached a pod that only a peer may reach | the plugin does not enforce ingress policy: use one that does |
-| `no_storage_class` | no storage class is named and the cluster gave a claim none: it has no default class | set `runWorker.runs.disk.storageClass` |
 | `self_check_unfinished` | a probe pod did not finish (image pull, quota, scheduling) | read the detail; check that the publisher image is the new one (it holds `spire-listen`), the quota and the unit start timeout |
 | `SPIRE_RUN_K8S_SELF_CHECK is ...` or `SPIRE_RUN_K8S_SEAL_NODE_CANARY is ...` | a value other than `enforce`/`skip`, `kubelet`/`none` | correct it |
 | the pod is killed with no log line | the startup probe ran out | raise `runWorker.startupSeconds` |

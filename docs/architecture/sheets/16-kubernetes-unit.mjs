@@ -124,7 +124,7 @@ export default {
       'The courier seals the result to a one-time RSA public key of the run worker and prints one line of ciphertext. The run worker reads that log line and opens it with a key that it keeps in memory only.',
     ] },
     { h: 'The self-check at startup', p: [
-      'Before the run worker takes a run, `ClusterSelfCheck` checks the Kubernetes version (1.29 or later), the verbs of its Role, the `default-deny` policy, and three probe pods for egress, the canary and ingress (`spire-listen` is their target). A failure stops the startup with one sentence for each reason (`SPIRE_RUN_K8S_SELF_CHECK`, `enforce` or `skip`).',
+      'Before the run worker takes a run, `ClusterSelfCheck` checks the Kubernetes version (1.29 or later), the verbs of its Role, the `default-deny` policy, and three probe pods for egress, the canary and ingress (`spire-listen` is their target). Before the probes, when no storage class is named, it makes one claim and writes the class the cluster gave it to the log (`SelfCheckStorage`); no class is a warning, never a refusal, because reviews need no disk. A failure stops the startup with one sentence for each reason (`SPIRE_RUN_K8S_SELF_CHECK`, `enforce` or `skip`).',
     ] },
     { h: 'Coupling to watch', items: [
       'The cluster network plugin must enforce NetworkPolicy. On kube-router a new pod is open for about one second although its policy exists first. The seal is the guard for that.',

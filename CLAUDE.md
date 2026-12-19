@@ -407,8 +407,9 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   **Step 7, production** (branch `feat/k8s-production`, 2026-12-19; built, not live-proven): with the run worker on,
   the chart names an agent image that has no value (`spire.agentImages`: the registry's `spire-agent-<name>` at the
   chart's tag; the name comes from the key, because no template may name a harness). The self-check makes one claim
-  when no storage class is named and refuses `no_storage_class` (`SelfCheckStorage`). Never make it refuse on a claim
-  the API server refused: a full quota of parked builds must not stop the worker that publishes them. The render refuses
+  when no storage class is named and logs the class the cluster gave it, or a warning when it gave none
+  (`SelfCheckStorage`). Never make it refuse: a worker that only reviews needs no disk, and a quota full of parked
+  builds must not stop the worker that publishes them. The render refuses
   a quota under 2 claims or twice the disk. The upgrade order of the whole feature is one note in docs/HISTORY.md.
 
 - **Shallow review clones and spread units** (branch `feat/review-clone-depth-and-spread`, 2026-12-15; built, not

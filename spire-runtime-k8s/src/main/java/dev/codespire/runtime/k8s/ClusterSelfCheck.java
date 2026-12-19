@@ -22,7 +22,7 @@ import org.slf4j.MDC;
 /**
  * The cluster self-check (M5-FR-38): before the run worker takes a run, it proves the cluster can hold review units.
  * In order: the server version, the worker's permissions, the run namespace's default-deny policy, the removal of an
- * earlier check's leftovers, the class of a build's disk ({@link SelfCheckStorage}), three probe pods that measure egress, the worker canary and ingress, and the removal of
+ * earlier check's leftovers, a report of the class a build's disk gets ({@link SelfCheckStorage}, which refuses nothing), three probe pods that measure egress, the worker canary and ingress, and the removal of
  * this check's own objects, whatever happened. The per-unit seal stays the gate for every run; this check refuses a
  * cluster that would fail every one of them, or that holds too much power, before any is taken.
  *
@@ -92,14 +92,19 @@ public final class ClusterSelfCheck {
         Objects.requireNonNull(worker, "worker");
         try {
             new SelfCheckAccess(client, config.namespace()).verify();
-            removeLeftovers();
-            new SelfCheckStorage(client, config).verify(newId());
-            probeOnce(worker);
+            afterAccess(worker);
         } catch (ClusterNotFitException notFit) {
             throw notFit;
         } catch (RuntimeException failed) {
             throw ClusterNotFitException.unfinished("the self-check did not finish", failed);
         }
+    }
+
+    /** What follows the access check: an earlier check's leftovers go, the storage class is reported, the probes run. */
+    void afterAccess(Worker worker) {
+        removeLeftovers();
+        new SelfCheckStorage(client, config).report(newId());
+        probeOnce(worker);
     }
 
     /** One run of the probes under a new id; its objects are removed whether it passed or not. */

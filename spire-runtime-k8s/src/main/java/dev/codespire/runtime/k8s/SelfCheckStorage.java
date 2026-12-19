@@ -14,12 +14,17 @@ import org.slf4j.MDC;
  * only on a cluster that has a default one. The worker's Role is namespaced, so it cannot read the storage classes; it
  * makes one claim with no class, reads the class the API server gave it, and removes the claim.
  *
+ * <p>It warns and never refuses. A review, a specification and a plan need no disk, so a worker that runs only those
+ * must start on a cluster with no storage at all, and a cluster may bind a claim with no class to a volume made by
+ * hand. The warning is the one line that tells an operator, at startup and not at the first build, that /fix and
+ * builds will find no disk; the class it names is how they see which of two default classes the cluster picked.
+ *
  * <p>A named class is not probed: a claim that waits for its first pod looks the same as a claim whose class does not
- * exist. A claim the API server refuses decides nothing either: a full quota of parked builds is not a cluster that
- * cannot run builds, and refusing the worker's start there would stop the publication those builds wait for.
+ * exist. A claim the API server refuses, such as on a quota full of parked builds, says nothing about the class.
  */
 final class SelfCheckStorage {
     static final String CLASS_FIELD = "storageClass";
+    static final String CLASS_VARIABLE = "SPIRE_RUN_K8S_DISK_STORAGE_CLASS";
     private static final Logger LOG = LoggerFactory.getLogger(SelfCheckStorage.class);
     private static final String ONE_NODE_AT_A_TIME = "ReadWriteOnce";
 
@@ -35,8 +40,8 @@ final class SelfCheckStorage {
         return SelfCheckManifests.anchorName(id) + "-storage";
     }
 
-    /** Returns when a claim of this deployment gets a class, or when that could not be asked. */
-    void verify(String id) {
+    /** Logs the class a claim of this deployment gets, or that it gets none; never throws for either. */
+    void report(String id) {
         if (!config.publish().storageClass().isEmpty()) {
             return;
         }
@@ -54,13 +59,19 @@ final class SelfCheckStorage {
         }
     }
 
-    /** The class the API server wrote into a claim that named none; none means the cluster has no default class. */
-    static void judge(PersistentVolumeClaim created) {
+    /** The class the API server wrote into a claim that named none, or empty: the cluster has no default class. */
+    static String givenClass(PersistentVolumeClaim created) {
         String given = created.getSpec() == null ? null : created.getSpec().getStorageClassName();
-        if (given == null || given.isBlank()) {
-            throw new ClusterNotFitException(ClusterNotFitException.NO_STORAGE_CLASS,
-                    "a claim that names no storage class got none, so the cluster has no default class and a build's "
-                            + "disk would never bind; name one in SPIRE_RUN_K8S_DISK_STORAGE_CLASS");
+        return given == null ? "" : given.strip();
+    }
+
+    private static void judge(PersistentVolumeClaim created) {
+        String given = givenClass(created);
+        if (given.isEmpty()) {
+            LOG.warn("a claim that names no storage class got none: this cluster has no default class, so the disk "
+                    + "of /fix and of a build will not bind unless a volume is made for it by hand; reviews, "
+                    + "specifications and plans need no disk. Name a class in " + CLASS_VARIABLE);
+            return;
         }
         try (MDC.MDCCloseable field = MDC.putCloseable(CLASS_FIELD, given)) {
             LOG.info("a build's disk gets the cluster's default storage class; name a class to choose another");

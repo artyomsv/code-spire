@@ -34,8 +34,8 @@ failure causes (see Operations).
   wins, so an upgrade changes no image (the released review lane already needs that value; deploy/README.md says so).
   The ConfigMap and the orchestrator both read the map, so the default is one merged map used in both. `spire.runImage`
   names `runWorker.images.<name>` in its error text; it takes the value's path instead. Claude Code is never
-  defaulted: it stays `none`. A chart used from git has the tag `edge`, which the helper refuses; a release sets the
-  tag. `render.sh` holds all of it.
+  defaulted: it stays `none`. A chart used from git has the tag `edge`, which the helper accepts (it refuses only `latest`
+  and no tag); a release sets the tag. `render.sh` holds all of it.
 - Values, in seconds, for the four waits that are `extraEnv` only today: unit start (300), seal deadline (60), init
   (300), publish (600). Storage that attaches slowly needs them. Three things depend on them, and the chart keeps each
   in step instead of leaving a startup refusal to find it: the startup probe (at least 120 + unit start + seal, as
@@ -50,8 +50,11 @@ failure causes (see Operations).
 
 **Self-check.** It asks for the claim verbs and never for storage. The worker's Role is namespaced and stays so: it
 cannot read storage classes or the quota, and the chart promises no cluster role. So, with the rights it has: when no
-class is named, the self-check makes one probe claim, reads the class the cluster gave it, and deletes it. No class is
-a refusal (`no_storage_class`, one sentence, as the others are); a claim the API server refuses (a full quota of
+class is named, the self-check makes one probe claim, reads the class the cluster gave it, and deletes it. No class
+was first a refusal (`no_storage_class`). **Changed in review (artyomsv/code-spire#605):** it is a warning. A review,
+a specification and a plan need no disk, so the refusal took the review lane down on a cluster that worked before, and
+a cluster may bind a claim with no class to a volume made by hand. Goal 2 is therefore met by a log line, not by a
+refused start; a claim the API server refuses (a full quota of
 parked builds) decides nothing, so the worker that must publish those builds still starts; the class it got is logged, which is how an operator
 sees that a cluster with two default classes picked the one they did not mean (Kubernetes gives the newest). A named
 class is not probed: a claim that waits for its first pod looks the same as a claim whose class does not exist. On a

@@ -650,9 +650,9 @@ and `list`/`watch secrets`, `create` on `pods/exec`, `pods/attach` and `pods/por
 `patch networkpolicies` (`permission_excess`); the run namespace exists (`run_namespace_missing`); `default-deny` is
 in it (`default_deny_missing`). Then it removes self-check objects older than twice the start timeout plus the seal
 deadline plus 60 s, and never younger than 10 minutes (a worker killed mid-check). When the deployment names no
-storage class it makes one claim with no class and reads the class the API server gave it: none is `no_storage_class`
-(the Role cannot read storage classes; a claim the API server refuses, such as on a full quota, decides nothing, so a
-worker can still start to publish the builds that fill it). Then it
+storage class it makes one claim with no class and writes the class the API server gave it to the log; none is a
+warning and never a refusal, because a worker that only reviews needs no disk (the Role cannot read storage classes;
+a claim the API server refuses, such as on a full quota, says nothing). Then it
 runs three probes, each a pod running only `spire-seal`, all owned by a `selfcheck-<id>` ConfigMap and selected by
 pod labels (never `ipBlock`): `peer` (a policy shuts it) must not reach the worker's canary
 (`egress_not_enforced`); `open` (a policy lets it through) must reach it (`canary_unreachable`); `stranger` must not
