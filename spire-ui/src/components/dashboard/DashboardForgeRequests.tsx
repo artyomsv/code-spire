@@ -1,6 +1,7 @@
 import { useState } from 'react';
+import { useClockTick } from '../../hooks/useClockTick';
 import {
-  bucketName, wholeNumber,
+  accountNames, bucketName, wholeNumber,
   type ForgeApiAccount, type ForgeApiBucket, type ForgeApiRequestType, type ForgeApiUsage,
 } from '../../forgeApiUsageApi';
 import Gauge from './Gauge';
@@ -11,25 +12,32 @@ export const SHOWN_TYPES = 15;
 const at = (value: string): string => new Date(value).toLocaleString();
 const time = (value: string): string => new Date(value).toLocaleTimeString(undefined, { timeStyle: 'short' });
 
-/** A stale bucket has no used number: the gauge stays empty and says "—", never 0. */
+/**
+ * Whether the bucket's numbers are from before its reset. The server says so at read time, and the clock says so for
+ * an answer that stays on screen: the block is re-read only when a review changes, and a refused account changes none.
+ */
+const isPastReset = (bucket: ForgeApiBucket): boolean =>
+  bucket.stale || new Date(bucket.resetAt).getTime() <= Date.now();
+
+/** A bucket past its reset has no used number: the gauge stays empty and says "—", never 0. */
 function bucketFraction(bucket: ForgeApiBucket): number | null {
-  if (bucket.stale || bucket.used === null || bucket.limit <= 0) return null;
+  if (isPastReset(bucket) || bucket.used === null || bucket.limit <= 0) return null;
   return bucket.used / bucket.limit;
 }
 
 const percentText = (fraction: number | null): string => (fraction === null ? '—' : `${Math.round(fraction * 100)} %`);
 
-function BucketCard({ account, bucket }: { account: ForgeApiAccount; bucket: ForgeApiBucket }) {
+function BucketCard({ name, bucket }: { name: string; bucket: ForgeApiBucket }) {
   const fraction = bucketFraction(bucket);
-  const label = `${account.label} · ${bucketName(bucket.resource)}`;
-  const used = bucket.stale || bucket.used === null ? '—' : wholeNumber(bucket.used);
+  const label = `${name} · ${bucketName(bucket.resource)}`;
+  const used = isPastReset(bucket) || bucket.used === null ? '—' : wholeNumber(bucket.used);
   return (
     <div className="card db-limit">
       <Gauge fraction={fraction} value={percentText(fraction)} label={label} color="var(--series-3)" />
       <div className="db-limit-text">
         <span className="db-label" title={label}>{label}</span>
         <span className="db-limit-value">{used} / {wholeNumber(bucket.limit)}</span>
-        {bucket.stale
+        {isPastReset(bucket)
           ? <span className="prov-sub">no request since the reset</span>
           : <span className="prov-sub" title={at(bucket.resetAt)}>resets {time(bucket.resetAt)}</span>}
         <span className="prov-sub">reported {at(bucket.observedAt)}</span>
@@ -39,15 +47,15 @@ function BucketCard({ account, bucket }: { account: ForgeApiAccount; bucket: For
 }
 
 /** An account GitHub has reported no bucket for: its requests are counted, its limit is not known. */
-function NoBucketCard({ account }: { account: ForgeApiAccount }) {
+function NoBucketCard({ name, account }: { name: string; account: ForgeApiAccount }) {
   const why = account.kind === 'unidentified'
     ? 'Limits unknown: save the account again to identify it'
     : 'No limit reported yet';
   return (
     <div className="card db-limit">
-      <Gauge fraction={null} value="—" label={account.label} color="var(--series-3)" />
+      <Gauge fraction={null} value="—" label={name} color="var(--series-3)" />
       <div className="db-limit-text">
-        <span className="db-label" title={account.label}>{account.label}</span>
+        <span className="db-label" title={name}>{name}</span>
         <span className="db-limit-value">{wholeNumber(account.calls)} requests</span>
         <span className="prov-sub db-limit-wrap">{why}</span>
       </div>
@@ -58,19 +66,20 @@ function NoBucketCard({ account }: { account: ForgeApiAccount }) {
 interface TypeTableProps {
   accounts: ForgeApiAccount[];
   types: ForgeApiRequestType[];
+  names: Map<string, string>;
 }
 
 /** One row per request type, one column per account. A type an account never sent reads 0. */
-function TypeTable({ accounts, types }: TypeTableProps) {
-  const [all, setAll] = useState(false);
-  const shown = all ? types : types.slice(0, SHOWN_TYPES);
+function TypeTable({ accounts, types, names }: TypeTableProps) {
+  const [isShowingAll, setIsShowingAll] = useState(false);
+  const shown = isShowingAll ? types : types.slice(0, SHOWN_TYPES);
   return (
     <div className="card">
       <table className="prov-table">
         <thead>
           <tr>
             <th scope="col">Request type</th>
-            {accounts.map(a => <th key={a.source} scope="col" className="cell-r db-fit">{a.label}</th>)}
+            {accounts.map(a => <th key={a.source} scope="col" className="cell-r db-fit">{names.get(a.source)}</th>)}
             <th scope="col" className="cell-r db-fit">Limited</th>
           </tr>
         </thead>
@@ -86,8 +95,8 @@ function TypeTable({ accounts, types }: TypeTableProps) {
           ))}
         </tbody>
       </table>
-      {!all && types.length > SHOWN_TYPES && (
-        <button className="btn-ghost" type="button" onClick={() => setAll(true)}>Show all {types.length}</button>
+      {!isShowingAll && types.length > SHOWN_TYPES && (
+        <button className="btn-ghost" type="button" onClick={() => setIsShowingAll(true)}>Show all {types.length}</button>
       )}
     </div>
   );
@@ -104,6 +113,9 @@ interface DashboardForgeRequestsProps {
  * Deployment-wide, whatever repository is picked.
  */
 export default function DashboardForgeRequests({ usage, error }: DashboardForgeRequestsProps) {
+  // Each minute, so a bucket whose reset time passes while the answer is on screen stops showing its old number.
+  useClockTick(Boolean(usage?.accounts.some(account => account.buckets.length > 0)));
+  const names = accountNames(usage?.accounts ?? []);
   if (error) return <div className="modal-msg modal-error" role="alert">{error}</div>;
   if (!usage) return <p className="prov-note" aria-busy="true">Loading GitHub requests…</p>;
   return (
@@ -118,12 +130,13 @@ export default function DashboardForgeRequests({ usage, error }: DashboardForgeR
         <>
           <div className="db-limits">
             {usage.accounts.map(account => (account.buckets.length === 0
-              ? <NoBucketCard key={account.source} account={account} />
+              ? <NoBucketCard key={account.source} name={names.get(account.source) ?? account.label} account={account} />
               : account.buckets.map(bucket => (
-                <BucketCard key={`${account.source} ${bucket.resource}`} account={account} bucket={bucket} />
+                <BucketCard key={`${account.source} ${bucket.resource}`}
+                  name={names.get(account.source) ?? account.label} bucket={bucket} />
               ))))}
           </div>
-          {usage.requestTypes.length > 0 && <TypeTable accounts={usage.accounts} types={usage.requestTypes} />}
+          {usage.requestTypes.length > 0 && <TypeTable accounts={usage.accounts} types={usage.requestTypes} names={names} />}
         </>
       )}
     </section>

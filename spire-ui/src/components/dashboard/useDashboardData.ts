@@ -37,7 +37,7 @@ export interface DashboardReader { user: string | null; known: boolean }
 
 /**
  * The dashboard's reads and Refresh. The GitHub requests follow the period and never the repository: a rate limit
- * belongs to an account, not to a repository. Live without polling: `useReviewChanges` (mounted once in App) re-reads both
+ * belongs to an account, not to a repository. Live without polling: `useReviewChanges` (mounted once in App) re-reads all three
  * when a review changes, which is when charges are written for reviews.
  */
 export function useDashboardData(period: DashboardPeriod, scope: DashboardScope | null, reader: DashboardReader) {

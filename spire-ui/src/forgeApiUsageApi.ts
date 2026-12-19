@@ -55,6 +55,25 @@ export async function fetchForgeApiUsage(period: DashboardPeriod): Promise<Forge
   return res.json();
 }
 
+const hostOf = (source: string): string => source.split('|')[1] ?? source;
+
+/**
+ * What each source is called on screen, by source. A label is not unique: every unidentified source is "Unidentified"
+ * whatever its host, and a context source may carry an account's name. Sources that share a label get their API host,
+ * and their kind too when the host is the same, so no two columns or cards read alike.
+ */
+export function accountNames(accounts: ForgeApiAccount[]): Map<string, string> {
+  const withHost = (a: ForgeApiAccount): string => `${a.label} (${hostOf(a.source)})`;
+  const sharing = (name: string, of: (a: ForgeApiAccount) => string): number =>
+    accounts.filter(a => of(a) === name).length;
+  const nameOf = (a: ForgeApiAccount): string => {
+    if (sharing(a.label, other => other.label) === 1) return a.label;
+    if (sharing(withHost(a), withHost) === 1) return withHost(a);
+    return `${a.label} (${a.kind}, ${hostOf(a.source)})`;
+  };
+  return new Map(accounts.map(a => [a.source, nameOf(a)]));
+}
+
 /** The bucket's name as an operator knows it. */
 export function bucketName(resource: string): string {
   if (resource === 'core') return 'REST';

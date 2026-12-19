@@ -1,13 +1,18 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
-import { expect, it } from 'vitest';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
 import type { ForgeApiAccount, ForgeApiBucket, ForgeApiRequestType, ForgeApiUsage } from '../../forgeApiUsageApi';
 import DashboardForgeRequests, { SHOWN_TYPES } from './DashboardForgeRequests';
 
 const MOLE = 'scm|TEST-host|TEST-100';
 const BEAVER = 'scm|TEST-host|TEST-200';
 
+/** An hour from now: a bucket is drawn with its numbers only while its reset is still ahead. */
+const laterToday = (): string => new Date(Date.now() + 3_600_000).toISOString();
+
+afterEach(() => vi.useRealTimers());
+
 const bucket = (over: Partial<ForgeApiBucket> = {}): ForgeApiBucket => ({
-  resource: 'core', limit: 5000, used: 3100, remaining: 1900, resetAt: '1970-01-01T01:00:00Z',
+  resource: 'core', limit: 5000, used: 3100, remaining: 1900, resetAt: laterToday(),
   observedAt: '1970-01-01T00:30:00Z', stale: false, ...over,
 });
 
@@ -58,6 +63,55 @@ it('never shows a stale bucket\'s old numbers even when the server sent them', (
 
   expect(screen.getByText('— / 5,000')).toBeInTheDocument();
   expect(screen.queryByText(/4,990/)).not.toBeInTheDocument();
+});
+
+it('stops showing a number when the reset time passes while the answer is on screen', () => {
+  vi.useFakeTimers();
+  show(usage({ accounts: [account({ buckets: [bucket({ used: 4990, remaining: 10 })] })] }));
+  expect(screen.getByText('4,990 / 5,000')).toBeInTheDocument();
+
+  act(() => { vi.advanceTimersByTime(3_660_000); });
+
+  expect(screen.getByText('— / 5,000')).toBeInTheDocument();
+  expect(screen.queryByText(/4,990/)).not.toBeInTheDocument();
+  expect(screen.getByText('no request since the reset')).toBeInTheDocument();
+});
+
+it('draws a bucket with a limit of 0 as unknown, never as a broken number', () => {
+  show(usage({ accounts: [account({ buckets: [bucket({ limit: 0, used: 0, remaining: 0 })] })] }));
+
+  expect(screen.getByRole('img', { name: 'TEST-mole · REST: —' })).toBeInTheDocument();
+  expect(screen.queryByText(/NaN/)).not.toBeInTheDocument();
+});
+
+it('shows accounts with no request type in the period without an empty table', () => {
+  show(usage({ requestTypes: [] }));
+
+  expect(screen.getByText('3,100 / 5,000')).toBeInTheDocument();
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+});
+
+it('tells sources with one label apart by their host, in the cards and in the table', () => {
+  const unknown = (host: string) => account({ source: `unidentified|${host}`, label: 'Unidentified',
+    kind: 'unidentified', accountIds: [], buckets: [], calls: 3 });
+  show(usage({
+    accounts: [unknown('TEST-host-a'), unknown('TEST-host-b'), account()],
+    requestTypes: [type({ callsBySource: { 'unidentified|TEST-host-a': 2, 'unidentified|TEST-host-b': 1 } })],
+  }));
+
+  expect(screen.getByRole('columnheader', { name: 'Unidentified (TEST-host-a)' })).toBeInTheDocument();
+  expect(screen.getByRole('columnheader', { name: 'Unidentified (TEST-host-b)' })).toBeInTheDocument();
+  expect(screen.getByRole('columnheader', { name: 'TEST-mole' })).toBeInTheDocument();
+  expect(screen.getByRole('img', { name: 'Unidentified (TEST-host-a): —' })).toBeInTheDocument();
+});
+
+it('adds the kind when two sources share a label and a host', () => {
+  show(usage({
+    accounts: [account(), account({ source: 'context|TEST-host|TEST-p', kind: 'context', accountIds: [] })],
+  }));
+
+  expect(screen.getByRole('columnheader', { name: 'TEST-mole (scm, TEST-host)' })).toBeInTheDocument();
+  expect(screen.getByRole('columnheader', { name: 'TEST-mole (context, TEST-host)' })).toBeInTheDocument();
 });
 
 it('says why an unidentified account has no limit, and still counts its requests', () => {
