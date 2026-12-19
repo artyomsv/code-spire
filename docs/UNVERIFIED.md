@@ -690,6 +690,13 @@ at the verify gate, and a worker restart during a check ended as "could not run"
   options are written from the JVM's documentation, not measured), a web proxy pod on another node than the checks pod,
   Open on either arm against the internet, and an upgrade of a Docker install whose checks download. The sites a verify
   asked for are not stored. A refused verify shows as "could not run"; only the run worker's log names the reason.
+- **A late publisher's log over 16 MiB is refused, not read (2026-12-19, found by the review of
+  artyomsv/code-spire#609).** A gate or a publisher pod answers only through its log, and a byte limit keeps the start
+  of a log: at 2 MiB a long build of many bundles over many paths would have been parked on an earlier head than its
+  gate accepted, with success reported. The bound is 16 MiB now and a log that reaches it ends the step as unread.
+  Proven against the mock API server with a small bound; no build that large has run anywhere, and such a build fails
+  on Kubernetes where it would pass on Docker, whose lines are streamed.
+
 - **The factory on Kubernetes, step 7 (2026-12-19) is live-proven in part** (docs/factory/M5-K8S-FACTORY-ACCEPTANCE.md):
   the run worker from the chart's templates on a local kind cluster, and a ticket to a pull request with a host-run
   worker on the home cluster (Longhorn) and on DOKS staging (block storage), all with a stand-in agent. Not proven: a

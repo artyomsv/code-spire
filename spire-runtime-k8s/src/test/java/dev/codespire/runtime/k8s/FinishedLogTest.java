@@ -4,6 +4,7 @@ import static dev.codespire.runtime.k8s.MockUnits.NAMESPACE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.runtime.LogChannel;
 import dev.codespire.runtime.RuntimeCallFailedException;
@@ -44,6 +45,21 @@ class FinishedLogTest {
         answer(runId, 200, LOG);
 
         assertEquals(Optional.of(LOG), read(runId));
+    }
+
+    /** A byte limit keeps the start of a log, and a late publisher's last lines are its answer. */
+    @Test
+    void aLatePublishersLogThatReachesItsBoundIsRefusedAndAShorterOneIsRead() {
+        LatePod.Target gate = new LatePod.Target("TEST-run-late", LatePublisher.GATE);
+        String path = "/api/v1/namespaces/" + NAMESPACE + "/pods/" + gate.podName() + "/log?pretty=false&container="
+                + PublisherPod.PUBLISHER + "&limitBytes=";
+        server.expect().get().withPath(path + LOG.length()).andReturn(200, LOG).always();
+        server.expect().get().withPath(path + (LOG.length() + 1)).andReturn(200, LOG).always();
+
+        RuntimeCallFailedException cut = assertThrows(RuntimeCallFailedException.class,
+                () -> new FinishedLog(client, NAMESPACE, LOG.length()).readLate(gate));
+        assertTrue(cut.getMessage().contains("its last lines may be missing"), cut.getMessage());
+        assertEquals(Optional.of(LOG), new FinishedLog(client, NAMESPACE, LOG.length() + 1).readLate(gate));
     }
 
     @Test

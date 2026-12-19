@@ -105,12 +105,14 @@ spire:
     # no install changes arm by accident; the compose files and the dev and test profiles say docker.
     runtime: ${SPIRE_RUN_RUNTIME:}
     # Whether this worker serves the build lane (BuildLane): specification and plan runs, builds, /fix and verifies.
-    # on (default) or off; anything else refuses startup. All run workers share one consumer group there, so a
-    # Kubernetes worker beside a Docker one would take builds it can only refuse: set off on the Kubernetes one.
+    # on (default) or off; anything else refuses startup. All run workers share one consumer group there, and a
+    # build is kept where it ran: beside a Docker worker set off on the Kubernetes one, or a later step that the
+    # other arm takes cannot read the build before it.
     build-lane: ${SPIRE_RUN_BUILD_LANE:on}
-    # The Kubernetes arm, read only when runtime is kubernetes (KubernetesRuntimeSettings). It runs
-    # read-only units only: reviews, specifications and plans. A build is refused kubernetes_cannot_build before
-    # any unit. Each unit image above must name a version or a digest there, never latest.
+    # The Kubernetes arm, read only when runtime is kubernetes (KubernetesRuntimeSettings). It runs reviews,
+    # specifications, plans, /fix and manual runs, held builds and their verifies. A unit whose publisher it does
+    # not know is refused kubernetes_cannot_build before any object. Each unit image above must name a version or
+    # a digest there, never latest.
     k8s:
       # Where units run. Required, and never the worker's own namespace (SPIRE_RUN_POD_NAMESPACE).
       namespace: ${SPIRE_RUN_K8S_NAMESPACE:}

@@ -52,7 +52,7 @@ class GateStepTest {
     @Test
     void theGatesLinesAreHandedOverItsCredentialIsDroppedAndNoPublisherPodIsMade() throws Exception {
         server.expect().get().withPath("/api/v1/namespaces/" + NAMESPACE + "/pods/" + UnitNames.gatePod(RUN)
-                + "/log?pretty=false&container=" + PublisherPod.PUBLISHER + "&limitBytes=" + FinishedLog.MAX_LOG_BYTES)
+                + "/log?pretty=false&container=" + PublisherPod.PUBLISHER + "&limitBytes=" + FinishedLog.MAX_LATE_LOG_BYTES)
                 .andReturn(200, "TEST-checkpoint\n").always();
         CompletableFuture<PublishEnd> gating = CompletableFuture.supplyAsync(() -> step.publish(RUN, lines::add));
         units.awaitPod(UnitNames.gatePod(RUN));
