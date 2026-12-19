@@ -82,6 +82,11 @@ public class WorkSourceRegistry {
         } catch (SQLException failure) { throw database(failure); }
     }
 
+    /** Whether the source's type can poll at all; costs no forge request, unlike {@link #client(Source)}. */
+    public boolean mayPollActivities(Source source) {
+        return source.type().mayPollActivities();
+    }
+
     public WorkSource client(Source source) {
         if (!source.enabled()) throw new WorkSourceException("The work source, repository or account is disabled.");
         ScmProvider account = providers.resolveById(source.accountId()).orElseThrow();

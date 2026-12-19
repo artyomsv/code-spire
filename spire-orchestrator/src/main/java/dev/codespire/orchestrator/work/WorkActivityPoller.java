@@ -32,6 +32,8 @@ public class WorkActivityPoller {
     public void poll(String id) {
         var history=store.history(id);if(history.isEmpty())return;
         var item=store.load(id);var source=sources.get(item.sourceId()).orElseThrow();if(!source.enabled())return;
+        // Before the client: building one costs a forge request, and most source types never poll.
+        if(!sources.mayPollActivities(source))return;
         var client=sources.client(source);if(!client.pollsActivities())return;
         String cursor=null;Set<String> seen=new HashSet<>();
         for(int page=0;page<20;page++) {

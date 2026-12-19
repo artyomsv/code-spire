@@ -18,12 +18,16 @@ class WorkActivityPollerIT extends WorkPolicyFixture {
     boolean supported=true;
     String next;
     int reads;
+    int clientsBuilt;
+    boolean typeMayPoll=true;
     @BeforeEach void comments() throws Exception {
         configureClamp();var running=startSpecification();transitions.complete(itemId,completed(running));
         var target=io.quarkus.arc.ClientProxy.unwrap(poller);original=target.sources;
         target.sources=new WorkSourceRegistry() {
             @Override public Optional<Source> get(UUID id){return original.get(id);}
-            @Override public WorkSource client(Source source){return new WorkSource() {
+            // The fixture's source is a forge issue tracker; these tests stand for a tracker that polls.
+            @Override public boolean mayPollActivities(Source source){return typeMayPoll;}
+            @Override public WorkSource client(Source source){clientsBuilt++;return new WorkSource() {
                 @Override public boolean pollsActivities(){return supported;}
                 @Override public WorkPage<WorkSourceActivity> activities(WorkIssueLocation issue,String cursor){
                     assertEquals(store.load(itemId).issue(),issue);reads++;return new WorkPage<>(List.copyOf(activities),next);
@@ -56,6 +60,14 @@ class WorkActivityPollerIT extends WorkPolicyFixture {
     }
     @Test void unsupportedPollingNeverReadsComments() {
         supported=false;activities.add(answer(Instant.now()));poller.poll(itemId);assertEquals(0,reads);assertEquals("OPEN",store.load(itemId).gate().state());
+    }
+    @Test void aSourceTypeThatNeverPollsBuildsNoClient() {
+        typeMayPoll=false;activities.add(answer(Instant.now()));poller.poll(itemId);
+        assertEquals(0,clientsBuilt,"building a client costs a forge request");assertEquals(0,reads);
+        assertEquals("OPEN",store.load(itemId).gate().state());
+    }
+    @Test void aSourceTypeThatMayPollStillAsksItsClient() {
+        supported=false;poller.poll(itemId);assertEquals(1,clientsBuilt);assertEquals(0,reads);
     }
     @Test void repeatedCursorFailsVisiblyInsteadOfSpinning() {
         next="TEST-same-cursor";assertThrows(WorkSourceException.class,()->poller.poll(itemId));assertEquals(2,reads);
