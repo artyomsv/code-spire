@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useClockTick } from '../../hooks/useClockTick';
 import {
-  accountNames, bucketName, wholeNumber,
+  accountNames, bucketName, isPastReset, wholeNumber,
   type ForgeApiAccount, type ForgeApiBucket, type ForgeApiRequestType, type ForgeApiUsage,
 } from '../../forgeApiUsageApi';
 import Gauge from './Gauge';
@@ -11,13 +11,6 @@ export const SHOWN_TYPES = 15;
 
 const at = (value: string): string => new Date(value).toLocaleString();
 const time = (value: string): string => new Date(value).toLocaleTimeString(undefined, { timeStyle: 'short' });
-
-/**
- * Whether the bucket's numbers are from before its reset. The server says so at read time, and the clock says so for
- * an answer that stays on screen: the block is re-read only when a review changes, and a refused account changes none.
- */
-const isPastReset = (bucket: ForgeApiBucket): boolean =>
-  bucket.stale || new Date(bucket.resetAt).getTime() <= Date.now();
 
 /** A bucket past its reset has no used number: the gauge stays empty and says "—", never 0. */
 function bucketFraction(bucket: ForgeApiBucket): number | null {

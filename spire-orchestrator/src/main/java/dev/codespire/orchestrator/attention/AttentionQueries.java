@@ -76,6 +76,10 @@ public class AttentionQueries {
     @Inject
     ReviewAttentionRows reviewRows;
 
+    /** An account close to its forge's API rate limit, or refused for one. */
+    @Inject
+    ForgeApiLimitAttentionRows forgeApiLimitRows;
+
     /** In {@link AttentionOrder}: blockers, then review problems, then newest first, then code and subject. */
     public List<AttentionView> collect() {
         List<AttentionView> rows = new ArrayList<>();
@@ -97,6 +101,7 @@ public class AttentionQueries {
             costRows(c, rows);
             catalogAttention.staleRow(rows);
             diffLimitAttention.collect(rows);
+            forgeApiLimitRows.collect(rows);
         } catch (SQLException e) {
             throw new IllegalStateException("Failed to evaluate attention conditions", e);
         }

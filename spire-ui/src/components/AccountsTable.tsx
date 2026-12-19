@@ -1,5 +1,6 @@
 import { type ProviderView } from '../api';
 import { CopyableValue } from '../render';
+import AccountRateLimit from './AccountRateLimit';
 import IconButton from './IconButton';
 import { hostOf, scopeLabel } from './accounts';
 import {
@@ -44,6 +45,7 @@ export default function AccountsTable({ providers, conns, onRecheck, onEdit, onD
             <th>Scope</th>
             <th>Connection</th>
             <th>Policy</th>
+            <th>Rate limit</th>
             <th></th>
           </tr>
         </thead>
@@ -77,6 +79,9 @@ export default function AccountsTable({ providers, conns, onRecheck, onEdit, onD
               </td>
               <td className="nowrap">
                 <PolicyCell provider={p} />
+              </td>
+              <td className="nowrap">
+                <AccountRateLimit provider={p} />
               </td>
               <td>
                 <div className="prov-actions">
