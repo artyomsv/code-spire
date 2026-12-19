@@ -197,10 +197,11 @@ Built, not live-proven. The Usage page became the dashboard at `/`; Reviews move
   live numbers showed an idle orchestrator sending `GET /repos/{}/{}` about 40 times a minute on the factory account
   (239 of its 260 requests in 8 minutes): `WorkActivityPoller` built a work-source client for each of 20 open items
   every 30 s to ask whether it polls, and a GitHub client reads its repository when it is built. The poller now asks
-  the source's type first (`WorkSourceType.mayPollActivities`). **Why nothing catches it:** the test proves that no
-  client is built; no test counts forge requests of an idle orchestrator. The scanner still builds one client for each
-  source every 5 minutes. **Evidence:** the usage read of an idle dev stack with open work items, with no
-  `GET /repos/{}/{}` row growing.
+  the source's type first (`WorkSourceType.mayPollActivities`). **Seen live on 2026-12-19, on the local dev stack on Docker**
+  with 35 open items: 1 such request in 5 idle minutes, the scanner's. **Still open:** no test counts the forge requests
+  of an idle orchestrator, so a new timer that builds a client is not caught; the scanner still builds one client for
+  each source every 5 minutes; a Jira Cloud source was not polled live after the change (tests only). **Evidence:** a
+  Jira Cloud gate answered by a comment on a deployment with this change.
 - **The claim:** an older review worker reads a context credential that carries the new `providerId`.
   **Why nothing catches it:** it rests on the worker's JSON mapper ignoring an unknown field, read in the code, with no
   mixed-version test. **Evidence:** a review with a GitHub Issues context source during a rollout, orchestrator first.
