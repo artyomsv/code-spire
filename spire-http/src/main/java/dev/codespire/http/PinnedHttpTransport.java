@@ -2,6 +2,7 @@ package dev.codespire.http;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.codespire.http.usage.ForgeApiMeter;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -58,6 +59,7 @@ final class PinnedHttpTransport {
 
     /** {@link #execute}'s "read the whole body" sentinel — the JSON path's behaviour, unchanged. */
     private static final int UNBOUNDED = -1;
+    private static final int FORBIDDEN = 403;
 
     private final HttpClient http;
     private final ObjectMapper mapper;
@@ -67,6 +69,7 @@ final class PinnedHttpTransport {
     private final Map<String, String> headers;
     private final String rejectedCredentialHint;
     private final HttpFailures failures;
+    private final ForgeApiMeter meter;
 
     PinnedHttpTransport(PinnedJsonConfig config, ObjectMapper mapper, HttpFailures failures) {
         this.http = HttpClient.newBuilder()
@@ -80,6 +83,7 @@ final class PinnedHttpTransport {
         this.headers = config.headers();
         this.rejectedCredentialHint = config.rejectedCredentialHint();
         this.failures = failures;
+        this.meter = config.meter();
     }
 
     public JsonNode getJson(String path) {
@@ -243,6 +247,15 @@ final class PinnedHttpTransport {
         return cleaned.length() <= 500 ? cleaned : cleaned.substring(0, 500) + "...";
     }
 
+    /** Counts a request the API's own origin answered; a redirect hop to another host is not an API request. */
+    private void report(String method, String path, URI target, HttpResponse<String> response) {
+        if (!sameOrigin(target)) {
+            return;
+        }
+        int status = response.statusCode();
+        meter.record(method, path, status, response.headers(), status == FORBIDDEN ? bodySnippet(response.body()) : "");
+    }
+
     private HttpResponse<String> execute(String method, String path, URI target, int maxBytes, String json) {
         HttpRequest.Builder builder = HttpRequest.newBuilder(target).timeout(TIMEOUT);
         headers.forEach(builder::header);
@@ -252,8 +265,13 @@ final class PinnedHttpTransport {
         if (json != null) builder.header("Content-Type", "application/json");
         builder.method(method, json == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(json));
         try {
-            return http.send(builder.build(), bodyHandler(maxBytes));
+            HttpResponse<String> response = http.send(builder.build(), bodyHandler(maxBytes));
+            report(method, path, target, response);
+            return response;
         } catch (IOException e) {
+            if (sameOrigin(target)) {
+                meter.recordNoResponse(method, path);
+            }
             throw new UncheckedIOException(apiName + " " + method + " " + path + " I/O failure", e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
