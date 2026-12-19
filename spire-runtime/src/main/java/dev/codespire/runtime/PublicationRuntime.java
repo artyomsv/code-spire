@@ -41,6 +41,15 @@ public interface PublicationRuntime extends RunRuntime {
         return publicationHeld(handle);
     }
 
+    /**
+     * Whether a build may start from this held unit's checkpoint. Asked of a unit that was discovered, before the build
+     * that reads it is launched. The default says yes: where the kept containers are the unit, a discovered unit has its
+     * work. An arm whose unit can be found without the work it kept says no for such a unit.
+     */
+    default boolean checkpointReadable(RunHandle handle) {
+        return true;
+    }
+
     /** Explicit release by the owning control plane; ordinary destroy must refuse held resources. */
     void destroyHeld(RunHandle handle,PublicationKey binding);
 

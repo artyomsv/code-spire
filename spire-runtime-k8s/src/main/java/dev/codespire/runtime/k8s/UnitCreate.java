@@ -94,10 +94,18 @@ final class UnitCreate {
                 .resource(UnitPolicies.unit(runId, config, anchor)).create();
         client.network().v1().networkPolicies().inNamespace(config.namespace())
                 .resource(UnitPolicies.proxy(runId, config, anchor)).create();
-        client.pods().inNamespace(config.namespace()).resource(ProxyPod.of(spec, config, anchor)).create();
+        client.pods().inNamespace(config.namespace()).resource(proxyPod(spec, anchor)).create();
         if (spec.web() != null) {
             createWebSide(new UnitContext(spec, config, anchor));
         }
+    }
+
+    /** A unit that starts from a checkpoint has its proxy pod where that claim is ({@link CheckpointClaim}). */
+    private Pod proxyPod(RunUnitSpec spec, OwnerReference anchor) {
+        Pod proxy = ProxyPod.of(spec, config, anchor);
+        return CheckpointClaim.of(spec)
+                .map(start -> CheckpointClaim.onTheProxyPod(proxy, handoff.reader(start.run(), CheckpointClaim.VOLUME)))
+                .orElse(proxy);
     }
 
     private void createWebSide(UnitContext unit) {

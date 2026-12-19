@@ -4073,3 +4073,10 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   old work; no code does that. Design docs/superpowers/specs/2026-12-19-factory-on-kubernetes-step-6-design.md.
   Upgrading: the orchestrator only, in any order with the run worker; no migration. Items stopped before the upgrade
   get no hold.
+- **The factory on Kubernetes, step 6 part 2: a build that continues (2026-12-19, branch
+  `feat/k8s-continued-builds`).** A later plan step, a retried build and a land fix run on Kubernetes. The new unit's
+  clone mounts the previous run's claim read-only, and its proxy pod mounts it in the seal so the scheduler puts both
+  pods where the claim is. The check of the design found that the arm could not report a missing checkpoint the way
+  Docker does: the run worker asked only whether the previous unit is found, and on Kubernetes a parked unit is found
+  by its anchor even when its claim is gone. The port got `checkpointReadable`. Upgrading: roll the run worker; the
+  chart and the quota do not change.
