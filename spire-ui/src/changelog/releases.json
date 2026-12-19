@@ -1,6 +1,27 @@
 {
   "releases": [
     {
+      "version": "0.2.22",
+      "date": "2026-12-19",
+      "entries": [
+        {
+          "type": "added",
+          "headline": "Settings and the bell show when a GitHub account nears its rate limit",
+          "refs": []
+        },
+        {
+          "type": "added",
+          "headline": "The dashboard shows GitHub requests and each account's rate limit",
+          "refs": []
+        },
+        {
+          "type": "fixed",
+          "headline": "Open work items no longer use up the GitHub rate limit",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "0.2.21",
       "date": "2026-12-19",
       "entries": [

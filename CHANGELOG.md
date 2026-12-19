@@ -6,6 +6,26 @@ not recorded here: their notes are on each GitHub Release.
 
 <!-- changelog:releases -->
 
+## [0.2.22] - 2026-12-19
+
+### Added
+
+- **Settings and the bell show when a GitHub account nears its rate limit**
+  - Settings → Accounts shows how many GitHub API requests each account has left and when the limit resets.
+  - The attention bell warns when an account has less than 10% of a rate limit left, and when GitHub refused a request
+    for a limit. Both warnings clear by themselves. The mark is `spire.forge-api-usage.low-percent`.
+- **The dashboard shows GitHub requests and each account's rate limit**
+  - A new block on the dashboard shows, for each GitHub account, how much of GitHub's rate limit is used and when it
+    resets, and the request types the deployment sent in the chosen period. The numbers are GitHub's own.
+
+### Fixed
+
+- **Open work items no longer use up the GitHub rate limit**
+  - With open work items, the orchestrator sent one GitHub request for each of up to 20 items every 30 seconds, also
+    when nothing happened: about 2,400 requests an hour on the factory account, of the 5,000 GitHub allows. It asked
+    each tracker whether it polls for comments, and asking cost a request. GitHub and GitLab never poll, so they are no
+    longer asked. Jira Cloud works as before.
+
 ## [0.2.21] - 2026-12-19
 
 ### Added
