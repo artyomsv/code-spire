@@ -66,7 +66,7 @@ final class CheckpointStart {
         } catch (RuntimeCallFailedException unanswered) {
             LOG.warnf(unanswered, "run %s: the checkpoint of %s could not be read; the launch asks again", runId,
                     previous.runId());
-            return false;
+            return true;
         }
     }
 }

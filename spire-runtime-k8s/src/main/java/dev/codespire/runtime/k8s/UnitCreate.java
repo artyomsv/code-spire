@@ -103,7 +103,9 @@ final class UnitCreate {
     /** A unit that starts from a checkpoint has its proxy pod where that claim is ({@link CheckpointClaim}). */
     private Pod proxyPod(RunUnitSpec spec, OwnerReference anchor) {
         Pod proxy = ProxyPod.of(spec, config, anchor);
-        return proxy;
+        return CheckpointClaim.of(spec)
+                .map(start -> CheckpointClaim.onTheProxyPod(proxy, handoff.reader(start.run(), CheckpointClaim.VOLUME)))
+                .orElse(proxy);
     }
 
     private void createWebSide(UnitContext unit) {

@@ -52,7 +52,7 @@ final class HeldUnits {
 
     /** A parked unit is found by its anchor alone: the claim with the agent's work must be there too. */
     boolean keepsItsWork(String runId) {
-        return handoff.isKept(runId);
+        return isHeld(runId) && handoff.isKept(runId);
     }
 
     /** The unit's anchor, when it carries exactly this binding. A unit that is gone matches none. */

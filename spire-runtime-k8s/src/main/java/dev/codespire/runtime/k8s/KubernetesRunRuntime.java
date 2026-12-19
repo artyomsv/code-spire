@@ -137,7 +137,7 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
     }
 
     private void requireCheckpoint(String previousRun) {
-        if (previousRun.isEmpty()) {
+        if (!checkpointReadable(new RunHandle(previousRun, UnitNames.anchor(previousRun)))) {
             throw UnitNotStartedException.runtime(CHECKPOINT_GONE + previousRun);
         }
     }
