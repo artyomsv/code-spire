@@ -595,9 +595,9 @@ build, gate, park, a worker restart, a refused retry, and a release by the sweep
 - **Rows from before V6** get the arm that could hold a build then, so the first sweep after an upgrade looks at every old
   finished build once, 20 each 10 minutes.
 - **A build whose item is stopped at a gate, or whose retry fails, kept its claim for ever** (seen live). Step 6
-  (2026-12-19, built, not live-proven) makes the orchestrator hold the runs of an item that becomes stopped, failed or
-  not eligible, and of a land fix that is handed over. Proven by orchestrator tests only: that the run worker then ends
-  the build and the retention takes its claim is read from code, not seen. A hold for a build at its checkpoint is sent
+  (2026-12-19; a Stop at the verify gate live-proven the same day, the release after the retention not) makes the orchestrator hold the runs of an item that becomes stopped, failed or
+  not eligible, and of a land fix that is handed over. The other cases are proven by orchestrator tests only, and that the retention
+  then takes the claim is read from code. A hold for a build at its checkpoint is sent
   for one hour, and at least once however long the orchestrator could not send it. If no run worker reads it in that
   hour, the build stays ready with no end; a takeover, a close of its ticket, a merge or a close of its pull request sends the hold again for
   an hour, and nothing else does. An item
@@ -640,9 +640,11 @@ at the verify gate, and a worker restart during a check ended as "could not run"
   options are written from the JVM's documentation, not measured), a web proxy pod on another node than the checks pod,
   Open on either arm against the internet, and an upgrade of a Docker install whose checks download. The sites a verify
   asked for are not stored. A refused verify shows as "could not run"; only the run worker's log names the reason.
-- **A build that continues on Kubernetes (step 6, 2026-12-19) is built and not live-proven.** In CI on kind a second
-  unit's clone reads the claim of a parked unit and cannot write to it, and the second build outlives the first's
-  release; the clone there is a shell script, so the real import of the bundles from a claim has run nowhere. The kind
+- **A build that continues on Kubernetes (step 6, 2026-12-19) is live-proven for Retry build only** (a local kind
+  cluster, a stand-in agent; docs/factory/M5-K8S-CONTINUED-ACCEPTANCE.md): the real clone imported the first build's
+  bundle from its claim, and the retried build reached a pull request. A plan of several steps has no live run (it needs
+  a model), and neither has a land fix. In CI on kind a second unit's clone reads the claim of a parked unit and
+  cannot write to it, and the second build outlives the first's release. The kind
   clusters have one node: that the proxy pod's mount makes the scheduler choose the claim's node is read from the
   scheduler's rules, not seen, and on node-local storage a full node leaves the new build unschedulable until its start
   timeout. A claim that is deleted between the two checks and the pod's start, a retry that starts from the base on
