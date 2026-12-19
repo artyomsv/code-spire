@@ -17,6 +17,8 @@ import java.sql.Statement;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -73,9 +75,9 @@ class AttentionForgeApiLimitTest {
 
         List<AttentionView> rows = ownRows().stream().filter(row -> row.subject().contains("TEST-bell-wiring")).toList();
 
-        assertEquals(List.of(ForgeApiLimitAttentionRows.LOW, ForgeApiLimitAttentionRows.LIMITED),
-                rows.stream().map(AttentionView::code).toList());
-        assertTrue(rows.getFirst().subject().endsWith(" · REST"), rows.getFirst().subject());
-        assertTrue(rows.getLast().subject().endsWith(" · GraphQL"), rows.getLast().subject());
+        // By code and not by place: the bell orders its rows.
+        assertEquals(Map.of(ForgeApiLimitAttentionRows.LOW, "Removed account (TEST-bell-wiring) · REST",
+                ForgeApiLimitAttentionRows.LIMITED, "Removed account (TEST-bell-wiring) · GraphQL"),
+                rows.stream().collect(Collectors.toMap(AttentionView::code, AttentionView::subject)));
     }
 }
