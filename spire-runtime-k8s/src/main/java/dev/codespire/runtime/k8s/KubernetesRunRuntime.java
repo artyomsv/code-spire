@@ -4,8 +4,8 @@ import dev.codespire.runtime.UnitRefusedException;
 import dev.codespire.runtime.EgressAttempt;
 import dev.codespire.runtime.Finalization;
 import dev.codespire.runtime.ImageDescription;
-import dev.codespire.runtime.LaneWork;
 import dev.codespire.runtime.LogChannel;
+import dev.codespire.runtime.Mount;
 import dev.codespire.runtime.ModelProxyReport;
 import dev.codespire.runtime.PublicationKey;
 import dev.codespire.runtime.PublicationRuntime;
@@ -15,6 +15,7 @@ import dev.codespire.runtime.RunRuntime;
 import dev.codespire.runtime.RunUnitSpec;
 import dev.codespire.runtime.RuntimeCapabilities;
 import dev.codespire.runtime.RuntimeType;
+import dev.codespire.runtime.UnitNotStartedException;
 import dev.codespire.runtime.VerifyRun;
 import dev.codespire.runtime.VerifyUnitSpec;
 import io.fabric8.kubernetes.api.model.OwnerReference;
@@ -48,6 +49,7 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
     /** The Docker arm's stop grace. */
     static final Duration STOP_GRACE = Duration.ofSeconds(5);
     static final String CANCELLED_BEFORE_START = "the run was cancelled before its unit pod was created";
+    static final String CHECKPOINT_GONE = "the checkpoint this build starts from is gone: run ";
     static final String HELD = "Publication is held; ordinary teardown cannot discard run ";
 
     private final KubernetesClient client;
@@ -88,10 +90,17 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
         return new RuntimeCapabilities(true, true, false, false, false, true);
     }
 
-    /** A first build is held here. One that continues another run needs what that run kept, which comes with step 6. */
+    /**
+     * A parked unit is found by its anchor alone, so the anchor must still be held and the claim with the agent's work
+     * must still be there. An API fault is thrown, never read as a missing checkpoint.
+     */
     @Override
-    public Optional<String> refusalOf(LaneWork work) {
-        return work == LaneWork.CONTINUED_BUILD ? Optional.of(UnitRefusals.CANNOT_CONTINUE) : Optional.empty();
+    public boolean checkpointReadable(RunHandle handle) {
+        try {
+            return held.keepsItsWork(handle.runId());
+        } catch (KubernetesClientException refused) {
+            throw ApiServerFault.failed("read of the checkpoint of run " + handle.runId(), refused);
+        }
     }
 
     /** Refuses before any object exists; then {@link UnitCreate}. Returns once the agent runs. */
@@ -118,11 +127,19 @@ public final class KubernetesRunRuntime implements PublicationRuntime {
         UnitRefusals.of(spec).ifPresent(reason -> {
             throw new UnitRefusedException(runId, reason);
         });
+        // Once more, before any object: the run worker asked earlier, and the claim can go in between.
+        CheckpointClaim.of(spec).map(Mount::run).ifPresent(this::requireCheckpoint);
         OwnerReference anchor = creating.create(spec, hold);
         if (UnitRefusals.writesToTheClaim(spec)) {
             publishing.hold(new UnitContext(spec, config, anchor));
         }
         return new RunHandle(runId, UnitNames.anchor(runId));
+    }
+
+    private void requireCheckpoint(String previousRun) {
+        if (!checkpointReadable(new RunHandle(previousRun, UnitNames.anchor(previousRun)))) {
+            throw UnitNotStartedException.runtime(CHECKPOINT_GONE + previousRun);
+        }
     }
 
     /**

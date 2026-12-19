@@ -210,9 +210,7 @@ public class WorkRunWorker {
         }
     }
 
-    /** Corrects a retry prompt that promised the previous build's commits, when they cannot be read here. */
-    static final String BASE_FALLBACK_NOTE="\n\nNote: the previous build's commits are not available, so this build starts again from the base,"
-            +" not from its last commit. Make the whole change, then fix what the checks found.";
+    static final String BASE_FALLBACK_NOTE=CheckpointStart.BASE_FALLBACK_NOTE;
 
     /** A held build that starts nothing: cancelled, refused by the runtime, its checkpoint gone, or no lease taken. */
     private Optional<RunResult> refusal(RunCommand.ExecuteWorkRun command) {
@@ -230,22 +228,13 @@ public class WorkRunWorker {
         return Optional.empty();
     }
 
-    /** A plan step's required start whose held unit is no longer on this daemon (M4 slice 3, A2, decision 11). */
     private boolean startGone(RunCommand.ExecuteWorkRun command) {
-        return command.checkpointRequired() && localUnit(command.execution().startFromRunId()).isEmpty();
+        return new CheckpointStart(runtime).gone(command);
     }
 
-    /**
-     * A retried build reads the previous held run's bundles (M4). When that unit is no longer on this daemon the
-     * read would refuse the whole build, and a refused build fails the item; starting from the base instead keeps
-     * the retry the operator asked for, and the prompt is corrected to say so. A plan step's required start is never
-     * replaced (A2): one released after {@link #startGone} looked fails the launch instead of building from the base.
-     */
+    /** A retried build reads the previous held run's bundles (M4), or starts from the base ({@link CheckpointStart}). */
     RunCommand.ExecuteWorkRun readableStart(RunCommand.ExecuteWorkRun command) {
-        String previous=command.execution().startFromRunId();
-        if(previous==null || command.checkpointRequired() || localUnit(previous).isPresent())return command;
-        LOG.warnf("run %s: the checkpoint of %s is gone; the retried build starts from the base",command.runId(),previous);
-        return command.withExecution(command.execution().fromBaseInstead(BASE_FALLBACK_NOTE));
+        return new CheckpointStart(runtime).readable(command);
     }
 
     public void flushResults() {

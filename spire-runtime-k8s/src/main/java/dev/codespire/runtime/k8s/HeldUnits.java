@@ -36,8 +36,10 @@ final class HeldUnits {
     private final UnitAnchor anchors;
     private final UnitTeardown teardown;
     private final HeldPublication publication;
+    private final HandoffStore handoff;
 
     HeldUnits(KubernetesClient client, KubernetesRuntimeConfig config, HandoffStore handoff) {
+        this.handoff = handoff;
         this.anchors = new UnitAnchor(client, config.namespace());
         this.teardown = new UnitTeardown(client, config.namespace());
         this.publication = new HeldPublication(client, config, handoff);
@@ -46,6 +48,11 @@ final class HeldUnits {
     /** Read from the cluster, never from this worker's memory. False for a unit that is gone. */
     boolean isHeld(String runId) {
         return anchors.read(runId).filter(UnitAnchor::isHeld).isPresent();
+    }
+
+    /** A parked unit is found by its anchor alone: the claim with the agent's work must be there too. */
+    boolean keepsItsWork(String runId) {
+        return isHeld(runId) && handoff.isKept(runId);
     }
 
     /** The unit's anchor, when it carries exactly this binding. A unit that is gone matches none. */

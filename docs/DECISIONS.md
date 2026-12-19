@@ -206,6 +206,16 @@ this arm.
   operator decision 2026-12-18). A row says which arm holds its unit, so a worker of another arm leaves it alone.
 - **A build that continues another run** (a later plan step, a retried build, a land fix) is its own kind of lane work,
   `CONTINUED_BUILD`, refused here as `kubernetes_cannot_continue_a_build` until step 6.
+- **A build that continues** (amended 2026-12-19, step 6). A later plan step and a retried build read the previous
+  run's handoff, which is a parked unit's claim that no pod holds. The new unit's `fetch` init container mounts it
+  read-only as a volume of its own name; the agent, the gate and the publisher never mount another run's volume, and
+  `UnitRefusals` refuses any other shape. The claim is one node's at a time and pod U must be on pod P's node, so pod P
+  mounts the claim too, in `seal` only, and the scheduler places it; reading the claim's node from an annotation was
+  rejected (it exists with one binding mode only, and the Role would not grow). Copying the checkpoint was rejected:
+  the old claim must stay until the new build is ready anyway, and a copy needs one more pod. A parked unit is found by
+  its anchor alone, so the port has `checkpointReadable`: the run worker asks it where it asked only whether the unit
+  is found, and both arms then act alike (a step fails `CHECKPOINT_MISSING`, a retry starts from the base). A land fix
+  needed nothing: it clones the delivered branch. `LaneWork.CONTINUED_BUILD` stays for an arm that cannot do this.
 - **Rejected:** keeping the agent's pod alive while held (a paid pod, code and a clone token in memory for days); the gate
   beside the agent (its pod would need the forge); a hidden ref on the forge (it changes what "held" means).
 - **When an item is over** (amended 2026-12-19, step 6). The run worker gets one command, `HoldWorkRun`, for a retired
