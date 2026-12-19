@@ -1,7 +1,7 @@
 import { screen } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import * as dashboardApi from '../../dashboardApi';
-import { serveDashboard, serveUsage, show, usage, view } from './dashboardTestData';
+import { forgeRequests, serveDashboard, serveForgeRequests, serveUsage, show, usage, view } from './dashboardTestData';
 
 /**
  * Who may see what: the author ranking is an admin's (ADR-027), and the dashboard reads nothing until the session says
@@ -23,6 +23,7 @@ beforeEach(() => {
   vi.restoreAllMocks();
   serveDashboard(view());
   serveUsage(usage());
+  serveForgeRequests(forgeRequests());
 });
 
 it('shows no author ranking when the server sends none, as it does to a viewer', async () => {

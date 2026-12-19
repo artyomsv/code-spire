@@ -2,6 +2,8 @@ import { MemoryRouter } from 'react-router';
 import { vi } from 'vitest';
 import * as dashboardApi from '../../dashboardApi';
 import type { Dashboard as DashboardView, DashboardTotals } from '../../dashboardApi';
+import * as forgeApiUsageApi from '../../forgeApiUsageApi';
+import type { ForgeApiUsage } from '../../forgeApiUsageApi';
 import * as usageApi from '../../usageApi';
 import type { UsageSeat, UsageView } from '../../usageApi';
 import { renderWithQuery } from '../../test/queryWrapper';
@@ -56,6 +58,12 @@ export const view = (over: Partial<DashboardView> = {}): DashboardView => ({
 });
 
 export const serveUsage = (value: UsageView) => vi.spyOn(usageApi, 'fetchUsage').mockResolvedValue(value);
+
+export const forgeRequests = (over: Partial<ForgeApiUsage> = {}): ForgeApiUsage => ({
+  asOf: '1970-01-01T00:00:00Z', period: '30d', accounts: [], requestTypes: [], ...over,
+});
+export const serveForgeRequests = (value: ForgeApiUsage) =>
+  vi.spyOn(forgeApiUsageApi, 'fetchForgeApiUsage').mockResolvedValue(value);
 export const serveDashboard = (value: DashboardView) => vi.spyOn(dashboardApi, 'fetchDashboard').mockResolvedValue(value);
 
 export function show(path = '/') {
