@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.UnitNotStartedException;
-import io.fabric8.kubernetes.api.model.PersistentVolumeClaim;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.server.mock.EnableKubernetesMockClient;
 import io.fabric8.kubernetes.client.server.mock.KubernetesMockServer;
@@ -17,14 +16,13 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Whether a parked build's checkpoint can be read. A parked unit is found by its anchor alone, so an anchor whose
- * claim is gone, or is going, is a unit with nothing to start from: a pod that asks for such a claim waits for a
- * volume that never comes.
+ * claim is gone is a unit with nothing to start from: a pod that asks for such a claim waits for a volume that never
+ * comes. A claim that is being deleted is the same; the mock API server cannot hold one (CheckpointClaimTest).
  */
 @EnableKubernetesMockClient(crud = true)
 class CheckpointReadTest {
     private static final String PREVIOUS = "TEST-run-previous";
     private static final String RUN = "TEST-run-continued";
-    private static final String NAMESPACE = HeldMocks.NAMESPACE;
     private static final RunHandle PARKED = MockUnits.handle(PREVIOUS);
 
     KubernetesClient client;
@@ -53,17 +51,6 @@ class CheckpointReadTest {
         held.seedAnchor(PREVIOUS, java.util.Map.of());
 
         assertEquals(List.of(PARKED), runtime.discoverUnits(), "the unit is still found");
-        assertFalse(runtime.checkpointReadable(PARKED));
-    }
-
-    @Test
-    void aClaimThatIsBeingDeletedCannotBeRead() {
-        held.seedAnchor(PREVIOUS, java.util.Map.of());
-        PersistentVolumeClaim going = held.disk().heldClaim(PREVIOUS, MockUnits.owner(PREVIOUS));
-        going.getMetadata().setFinalizers(List.of("kubernetes.io/pvc-protection"));
-        going.getMetadata().setDeletionTimestamp("2026-12-19T00:00:00Z");
-        client.persistentVolumeClaims().inNamespace(NAMESPACE).resource(going).create();
-
         assertFalse(runtime.checkpointReadable(PARKED));
     }
 

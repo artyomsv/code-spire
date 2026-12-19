@@ -71,7 +71,12 @@ class DiskHandoff implements HandoffStore {
     public boolean isKept(String runId) {
         return client.persistentVolumeClaims().inNamespace(namespace)
                 .withLabels(UnitNames.labels(runId, CLAIM_ROLE)).list().getItems().stream()
-                .anyMatch(claim -> claim.getMetadata().getDeletionTimestamp() == null);
+                .anyMatch(DiskHandoff::stays);
+    }
+
+    /** A claim that is being deleted is still listed while a pod or a finalizer holds it. */
+    static boolean stays(PersistentVolumeClaim claim) {
+        return claim.getMetadata().getDeletionTimestamp() == null;
     }
 
     /** An empty class leaves the field out: an empty string would mean "no class" and never bind. */

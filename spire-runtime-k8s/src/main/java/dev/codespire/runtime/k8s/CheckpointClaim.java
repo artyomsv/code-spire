@@ -39,12 +39,12 @@ final class CheckpointClaim {
 
     /**
      * Whether every mount of another run's volume is one checkpoint for the clone of a held build. Anything else is a
-     * unit this arm does not know: another run's volume in an agent, a publisher or a model proxy, or two of them.
+     * unit this arm does not know: another run's volume in an agent or a publisher, or two of them.
      */
     static boolean isTheOnlyForeignMount(RunUnitSpec spec) {
         List<Mount> foreign = new ArrayList<>();
-        // A unit with no model proxy was refused before this is asked.
-        for (ContainerSpec container : List.of(spec.init(), spec.agent(), spec.publisher(), spec.modelProxy())) {
+        // Not the model proxy: a unit's description refuses every mount in it (UnitDeployment).
+        for (ContainerSpec container : List.of(spec.init(), spec.agent(), spec.publisher())) {
             container.mounts().stream().filter(mount -> mount.run() != null).forEach(foreign::add);
         }
         if (foreign.isEmpty()) {

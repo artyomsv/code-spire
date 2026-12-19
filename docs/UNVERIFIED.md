@@ -646,7 +646,8 @@ at the verify gate, and a worker restart during a check ended as "could not run"
   clusters have one node: that the proxy pod's mount makes the scheduler choose the claim's node is read from the
   scheduler's rules, not seen, and on node-local storage a full node leaves the new build unschedulable until its start
   timeout. A claim that is deleted between the two checks and the pod's start, a retry that starts from the base on
-  this arm, and a land fix with its verify are proven against fakes or not at all. No test makes a proxy pod through
+  this arm, and a land fix with its verify are proven against fakes or not at all. A claim that is being deleted is refused by a rule that is tested on the claim object
+  alone: the mock API server drops a deletion time, and no cluster test deletes a claim under a pod. No test makes a proxy pod through
   `createHeld` and reads its checkpoint mount; a proxy pod that waits for the old claim (an attach that fails on zonal
   storage) ends the start with "the proxies did not start" and never names the claim. A release of the previous build
   while its successor still runs waits for the claim and fails, and is tried again later.

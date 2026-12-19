@@ -2,12 +2,14 @@ package dev.codespire.runtime.k8s;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.runtime.ContainerSpec;
 import dev.codespire.runtime.Mount;
 import dev.codespire.runtime.RunUnitSpec;
 import io.fabric8.kubernetes.api.model.Container;
+import io.fabric8.kubernetes.api.model.PersistentVolumeClaim;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.Volume;
 import io.fabric8.kubernetes.api.model.VolumeMount;
@@ -111,14 +113,25 @@ class CheckpointClaimTest {
         assertEquals(Optional.of(REFUSED), UnitRefusals.of(leaking));
     }
 
-    /** The model proxy holds the model credential. No pod would get this mount; the unit is refused all the same. */
+    /** The model proxy holds the model credential: a unit's own description refuses any mount in it. */
     @Test
-    void anotherRunsVolumeInTheModelProxyIsRefused() {
+    void theModelProxyMountsNothingSoItCannotMountACheckpoint() {
         ContainerSpec proxy = CONTINUED.modelProxy();
-        RunUnitSpec leaking = CONTINUED.withModelProxy(new ContainerSpec(proxy.image(), proxy.argv(),
-                proxy.environment(), List.of(Mount.ofRun(PREVIOUS, "handoff", "/checkpoint"))));
+        ContainerSpec mounting = new ContainerSpec(proxy.image(), proxy.argv(), proxy.environment(),
+                List.of(Mount.ofRun(PREVIOUS, "handoff", "/checkpoint")));
 
-        assertEquals(Optional.of(REFUSED), UnitRefusals.of(leaking));
+        assertThrows(IllegalArgumentException.class, () -> CONTINUED.withModelProxy(mounting));
+    }
+
+    /** The mock API server drops a deletion time given on create, so the rule is read from the claim itself. */
+    @Test
+    void aClaimThatIsBeingDeletedDoesNotStay() {
+        PersistentVolumeClaim claim = DISK.heldClaim(PREVIOUS, PodFixtures.ANCHOR);
+        assertTrue(DiskHandoff.stays(claim));
+
+        claim.getMetadata().setDeletionTimestamp("2026-12-19T00:00:00Z");
+
+        assertFalse(DiskHandoff.stays(claim));
     }
 
     @Test
