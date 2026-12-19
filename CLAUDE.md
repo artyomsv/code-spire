@@ -373,12 +373,10 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   (`LatePublisher.GATE`, `spire-publish-held --agent-ended`), then `PublicationRuntime.park` deletes every pod, Secret and
   policy, and the anchor and the claim stay. The hold and the permit are annotations on the anchor; `publishHeld` writes the
   permit before it makes pod B and never reads the cancel mark, and a cancel leaves the pod B of a permit. Never make a second
-  pod for a permit whose pod is gone: it may have pushed. `LaneWork.CONTINUED_BUILD` (a later step, a retry, a land fix) is
-  refused `kubernetes_cannot_continue_a_build` until step 6. `HeldRetention` releases
+  pod for a permit whose pod is gone: it may have pushed. `HeldRetention` releases
   work that can no longer be published after `SPIRE_RUN_HELD_RETENTION` (7 days), on Docker too; `work_run.held_by` names the
   arm, and a worker of another arm leaves the row alone. An item that becomes `stopped`, `failed` or
-  `not_eligible`, and a land fix that is handed over, hold their runs (`WorkRunHoldOutbox`, step 6; built, not
-  live-proven): the build that waited is ended and the retention releases it. Never hold on `waiting_approval`: Retry
+  `not_eligible`, and a land fix that is handed over, hold their runs (`WorkRunHoldOutbox`, step 6; a Stop at the verify gate live-proven 2026-12-19): the build that waited is ended and the retention releases it. Never hold on `waiting_approval`: Retry
   build starts from that build. `WorkRunHolds` sends a hold to a run at `awaiting_delivery` for one hour only.
 
   **Step 5, verify** (branch `feat/k8s-verify`, ADR-052 amended 2026-12-18; built, in CI on kind; live-proven the same day
@@ -388,6 +386,14 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   operator's commands as init containers, with no Secret, no token, no handoff and a policy that opens DNS only. Never make
   the checks pod while the Secret `unit-<d>-env-verify` may exist: that token can push. A timeout or a stop reads the
   statuses and the tails before it deletes the pod. A permit removes a verify's leftovers before its mark.
+  **Step 6, a build that continues** (branch `feat/k8s-continued-builds`, ADR-052 amended 2026-12-19; in CI on kind;
+  live-proven the same day on a local kind cluster for Retry build to a pull request, with a stand-in agent, in
+  docs/factory/M5-K8S-CONTINUED-ACCEPTANCE.md; a plan of several steps and a land fix not): a later plan step, a retried build and a land fix run on Kubernetes. A unit that starts from
+  a checkpoint mounts the previous run's claim read-only in its `fetch` init container as volume `checkpoint`
+  (`CheckpointClaim`), and its proxy pod mounts it in `seal` only, so the scheduler puts both where the claim is.
+  Never let an agent, a gate or a publisher mount another run's volume. A parked unit is found by its anchor alone:
+  ask `PublicationRuntime.checkpointReadable` (anchor held, claim listed, not being deleted), never `discoverUnits`,
+  before a build starts from it (`CheckpointStart`: a step fails `CHECKPOINT_MISSING`, a retry starts from the base).
   **What checks may open** (branch `feat/k8s-verify-internet`, ADR-052 amended 2026-12-18; live-proven the same day on a local
   kind cluster for a list and for Off, in docs/factory/M5-K8S-VERIFY-ACCEPTANCE.md, part 2; Docker in CI only):
   the repository's `AgentInternet` governs the check commands too, as `VerifyUnitSpec.internet` (`CheckInternet`). It is
