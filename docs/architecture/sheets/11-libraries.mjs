@@ -54,7 +54,7 @@ export default {
       ['`spire-llm`', 'LLM vendors through LangChain4j. It also holds the prompt builders and the answer parsers.', 'review worker, orchestrator (prompt preview)'],
       ['`spire-harness-codex`, `-claude-code`', 'One agent CLI each.', 'run worker'],
       ['`spire-runtime-docker`', 'The Docker daemon: containers, networks, volumes, the two proxies.', 'run worker'],
-      ['`spire-runtime-k8s`', 'The Kubernetes API: the two pods of a review unit, their policies and Secrets, the sign-in pod, the cluster self-check (sheet 16).', 'run worker'],
+      ['`spire-runtime-k8s`', 'The Kubernetes API: the two pods of a read-only unit, their policies and Secrets, the sign-in pod, the cluster self-check (sheet 16).', 'run worker'],
     ] },
     { h: 'Small shared tools', head: ['Module', 'What it does'], rows: [
       ['`spire-diff`', 'Parses a diff, finds line anchors, counts tokens. Pure code.'],

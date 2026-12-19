@@ -8,7 +8,8 @@ import java.util.function.Supplier;
 
 /**
  * A read that is tried again on a transient fault until a deadline: the API server out of reach (no code), a 429, a
- * 5xx, or a stream that broke while it was read. A refusal (403, 404, any other 4xx) is final at once. Every failure
+ * 5xx, or a stream that broke while it was read. A refusal (403, 404, any other 4xx) is final at once, and so is a
+ * log that reached its bound ({@link CutLogException}), which passes through as it is. Every failure
  * is a {@link RuntimeCallFailedException} that names the answer by code and reason only ({@link ApiServerFault}).
  *
  * <p>fabric8 retries a 429, a 5xx and a connection failure itself first; this covers what is left after it gives up
@@ -39,7 +40,7 @@ final class TransientReads {
             } catch (UncheckedIOException broken) {
                 fault = new RuntimeCallFailedException(what + " ("
                         + broken.getCause().getClass().getSimpleName() + ")");
-            } catch (RuntimeCallFailedException named) {
+            } catch (RuntimeCallFailedException | CutLogException named) {
                 throw named;
             } catch (RuntimeException broken) {
                 throw new RuntimeCallFailedException(what + " (" + broken.getClass().getSimpleName() + ")");

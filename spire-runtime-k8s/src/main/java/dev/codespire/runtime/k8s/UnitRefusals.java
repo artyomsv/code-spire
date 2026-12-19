@@ -1,7 +1,6 @@
 package dev.codespire.runtime.k8s;
 
 import dev.codespire.runtime.ContainerSpec;
-import dev.codespire.runtime.Mount;
 import dev.codespire.runtime.RunUnitSpec;
 import dev.codespire.runtime.UnitInputs;
 import java.net.URI;
@@ -30,7 +29,23 @@ final class UnitRefusals {
 
     static final String FETCH_HOST_REQUIRED = "kubernetes_requires_fetch_host";
 
+    /** What that proxy can reach, and the hosts it is not used for, would be open to the agent. */
+    static final String BEHIND_CORPORATE_PROXY = "agent_internet_behind_corporate_proxy";
+
+    /** A review may hold a stranger's code. The run worker never asks for this; the arm does not rely on that. */
+    static final String INTERNET_NEEDS_A_PUSHING_RUN = "agent_internet_only_for_code";
+
     static final String FORGE_PORT_NOT_SUPPORTED = "kubernetes_forge_port_not_supported";
+
+    /** The publisher image's command that reads the handoff, prints it and holds no credential (ReadOnlyPublisherMain). */
+    static final String READ_ONLY_PUBLISHER = "spire-publish-none";
+
+    /** The publisher that gates and pushes; started with {@code --agent-ended} here ({@link PublisherPod}). */
+    static final String PUSHING_PUBLISHER = "spire-publish";
+    /** The publisher of a held build, which gates and reports a checkpoint and never pushes; with {@code --agent-ended} too. */
+    static final String HELD_PUBLISHER = "spire-publish-held";
+    /** A held unit carries a hold from its first object, so only {@code createHeld} makes one. */
+    static final String HELD_NEEDS_A_HOLD = "kubernetes_held_unit_needs_a_hold";
 
     /** The clone's remote, as the publisher image's clone reads it (CloneMain). */
     static final String REMOTE_URI_VARIABLE = "SPIRE_REMOTE_URI";
@@ -42,11 +57,12 @@ final class UnitRefusals {
             UnitRefusals::credentialProxyRefusal,
             UnitRefusals::imageRefusal,
             UnitRefusals::hostMountRefusal,
-            UnitRefusals::reviewsOnlyRefusal,
+            UnitRefusals::buildRefusal,
             UnitRefusals::inputsRefusal,
             UnitRefusals::environmentRefusal,
             UnitRefusals::forgePortRefusal,
-            UnitRefusals::fetchHostRefusal);
+            UnitRefusals::fetchHostRefusal,
+            UnitRefusals::webRefusal);
 
     private UnitRefusals() {
     }
@@ -80,14 +96,42 @@ final class UnitRefusals {
         return spec.hostMounts().isEmpty() ? Optional.empty() : Optional.of(NO_HOST_MOUNTS);
     }
 
-    /** A unit that mounts another run's volume, or carries no inputs, is a build: this arm runs reviews only. */
-    private static Optional<String> reviewsOnlyRefusal(RunUnitSpec spec) {
-        boolean isReview = !mountsAnotherRunsVolume(spec) && spec.inputs() != null;
-        return isReview ? Optional.empty() : Optional.of(KubernetesRunRuntime.REVIEWS_ONLY);
+    /**
+     * Three kinds of unit run here, told apart by the publisher's command alone. {@code spire-publish-none} cannot push (a
+     * review, a specification, a plan) and stays as a native sidecar. {@code spire-publish} pushes ({@code /fix}, a manual
+     * run) and {@code spire-publish-held} gates a held build; each gets a pod of its own after the agent. Any other
+     * publisher is a build this arm cannot run, and so is a mount of another run's volume that is not the one checkpoint
+     * a held build's clone reads ({@link CheckpointClaim}). An entrypoint would replace the command this reads, so a
+     * publisher that has one is refused.
+     */
+    private static Optional<String> buildRefusal(RunUnitSpec spec) {
+        boolean known = runs(spec, READ_ONLY_PUBLISHER) || writesToTheClaim(spec);
+        return known && CheckpointClaim.isTheOnlyForeignMount(spec) ? Optional.empty()
+                : Optional.of(KubernetesRunRuntime.CANNOT_BUILD);
     }
 
+    /**
+     * Whether the agent's work goes to the claim, for a publisher that runs after the agent in a pod of its own: a run
+     * that pushes, or a held build. It decides the claim, that no publisher Secret is made with the unit, that the unit
+     * pod has no publisher, that the clone's Secret must go before the agent runs, and that the agent may have a web pod.
+     */
+    static boolean writesToTheClaim(RunUnitSpec spec) {
+        return runs(spec, PUSHING_PUBLISHER) || isHeld(spec);
+    }
+
+    /** Whether the unit is a held build: its late publisher is a gate, and its work waits for a permit. */
+    static boolean isHeld(RunUnitSpec spec) {
+        return runs(spec, HELD_PUBLISHER);
+    }
+
+    private static boolean runs(RunUnitSpec spec, String command) {
+        return spec.publisher().entrypoint() == null && spec.publisher().argv().equals(List.of(command));
+    }
+
+    /** A specification or plan run carries no inputs. */
     private static Optional<String> inputsRefusal(RunUnitSpec spec) {
-        return bytesOf(spec.inputs().files()) > MAX_SECRET_BYTES ? Optional.of(INPUTS_TOO_LARGE) : Optional.empty();
+        boolean tooLarge = spec.inputs() != null && bytesOf(spec.inputs().files()) > MAX_SECRET_BYTES;
+        return tooLarge ? Optional.of(INPUTS_TOO_LARGE) : Optional.empty();
     }
 
     /**
@@ -107,6 +151,16 @@ final class UnitRefusals {
         } catch (IllegalArgumentException notAUri) {
             return Optional.empty();
         }
+    }
+
+    private static Optional<String> webRefusal(RunUnitSpec spec) {
+        if (spec.web() == null) {
+            return Optional.empty();
+        }
+        if (!writesToTheClaim(spec)) {
+            return Optional.of(INTERNET_NEEDS_A_PUSHING_RUN);
+        }
+        return spec.enterprise().upstreamProxy().isPresent() ? Optional.of(BEHIND_CORPORATE_PROXY) : Optional.empty();
     }
 
     private static Optional<String> fetchHostRefusal(RunUnitSpec spec) {
@@ -138,17 +192,6 @@ final class UnitRefusals {
 
     private static ContainerSpec[] containers(RunUnitSpec spec) {
         return new ContainerSpec[] {spec.init(), spec.agent(), spec.publisher(), spec.modelProxy()};
-    }
-
-    private static boolean mountsAnotherRunsVolume(RunUnitSpec spec) {
-        for (ContainerSpec container : containers(spec)) {
-            for (Mount mount : container.mounts()) {
-                if (mount.run() != null) {
-                    return true;
-                }
-            }
-        }
-        return false;
     }
 
     private static long bytesOf(Map<String, String> entries) {

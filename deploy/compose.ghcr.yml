@@ -154,6 +154,7 @@ services:
       SPIRE_FACTORY_WALL_CLOCK_SECONDS: ${SPIRE_FACTORY_WALL_CLOCK_SECONDS:-1800}
       SPIRE_FACTORY_REVIEW_WALL_CLOCK_SECONDS: ${SPIRE_FACTORY_REVIEW_WALL_CLOCK_SECONDS:-900}
       SPIRE_FACTORY_REVIEW_WALL_CLOCK_MAX_SECONDS: ${SPIRE_FACTORY_REVIEW_WALL_CLOCK_MAX_SECONDS:-1800}
+      SPIRE_WORK_PUBLICATION_PERMIT_SECONDS: ${SPIRE_WORK_PUBLICATION_PERMIT_SECONDS:-30}
 
   gateway:
     image: ghcr.io/artyomsv/spire-gateway:${SPIRE_VERSION:-edge}
@@ -195,7 +196,7 @@ services:
     profiles: [factory]
     image: ghcr.io/artyomsv/spire-run-worker:${SPIRE_VERSION:-edge}
     <<: *service-common
-    # The stop grace the worker gets to end its open review runs (SPIRE_RUN_SHUTDOWN_BUDGET, 45 s, must stay
+    # The stop grace the worker gets to end its open read-only runs (SPIRE_RUN_SHUTDOWN_BUDGET, 45 s, must stay
     # below it). Docker's default is 10 s, which kills the worker in the middle of its reports.
     stop_grace_period: 60s
     environment:

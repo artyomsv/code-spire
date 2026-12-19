@@ -563,12 +563,208 @@ unknown harness and Cilium are proven in CI.
   through the final-message fallback (the run worker's WARN present), a correct answer, 1,229 millicents. One run does
   not show the rule telling a write from a mention live.
 - **The error text of a failed Codex run** (`CodexOutcomes`) was measured on one vendor refusal and is tested with that
-  shape; no live run has shown the new text. A run that fails after the model spoke still says only its exit code.
+  shape; no live run has shown the new text (until 2026-12-17 `RunEventFold` dropped the event it reads). A run that fails after the model spoke still says only its exit code.
 - **A refused Codex key or seat on Kubernetes.** The live refusal was an Anthropic key on Claude Code.
 - **A refused key takes minutes.** Claude Code tried 11 times, 3 min 44 s, before it ended.
 - **GitLab and Bitbucket forks, arm64, log rotation in a long run, two run workers.**
 
 **What would settle it.** A review on DOKS; ten replies on Claude Code, counting the lost ones.
+
+---
+
+## The factory on Kubernetes, step 1: specification and plan runs (ADR-052 amended 2026-12-17)
+
+**The claim.** A Kubernetes run worker writes a ticket's specification and its plan, refuses every build by name, and with
+`SPIRE_RUN_BUILD_LANE=off` leaves the build lane to a Docker worker. **Live-proven 2026-12-17** on the local kind cluster,
+on a Codex seat (docs/factory/M5-K8S-DRAFTS-ACCEPTANCE.md); not on the homelab, DOKS or `spired.dev`.
+
+**What is open.**
+- **Mode `ALL` ran live for short read-only runs only** (2026-12-17); a long build behind the model proxy is
+  step 4's question.
+- **A large repository.** The whole history is cloned within `SPIRE_RUN_K8S_INIT_TIMEOUT` (300 s; Docker allows 15 minutes)
+  into a 2 GiB volume. The limit of either has not been met.
+- **Two Docker run workers** still end each other's running verifies: `WorkVerifyStore.running` names no owner.
+- **Two arms answer image questions from one group.** The Kubernetes worker reads a registry, so an image that only the
+  Docker host has can be reported `IMAGE_UNAVAILABLE`.
+- **A very small stop window.** A worker that stops after a read-only run's last check and before its first object is made
+  finds no unit to stop, so a paid unit may run until the next worker's watchdog. Reviews have the same window.
+- **The quota** is arithmetic from the manifests, not a measured load.
+
+**What would settle the rest.** A draft run in a homelab test namespace, and one on a large repository.
+
+---
+
+## The factory on Kubernetes, step 2: a run that pushes (ADR-052 and ADR-039 amended 2026-12-17)
+
+**The claim.** `/fix` and a manual run work on a Kubernetes run worker: the agent's work stays on a claim, and a publisher
+pod, made after the agent's pod has ended, gates it and pushes it. **Live-proven 2026-12-17 on a local kind cluster with a
+stand-in agent** (docs/factory/M5-K8S-FIX-ACCEPTANCE.md): a push, a refused path, a cancel, a stopped and a killed worker.
+
+**What is open.**
+- **No model has written a fix there.** `/fix` pays with an API key only, and the vendor refused the one at hand for Codex.
+- **One token for both directions.** The clone's Secret can push, and was seen for 0.3 s after the agent had started. The
+  agent has no way to read it.
+- **Storage classes.** A whole run on kind's `local-path` only. A Longhorn disk followed a pod to another node in 35 s, in a
+  test without Code Spire. A cloud volume, two default classes and an `Immediate` class in another zone are not measured.
+- **The publisher pod's size** (1 CPU, 2 GiB) and its 600 s: 83 MB and 11 s on a very small repository, and no other tried.
+- **The quota for claims.** A cancelled or stopped run keeps its claim until the watchdog's sweep, up to about 10 minutes, so
+  four of them in that time refuse the next run. Seen: two at once.
+- **A worker that dies while the agent works loses the work.** On Docker the committed part would have been pushed.
+- **Two run workers** and an abandoned publisher are tested against fakes only; one worker after another is live.
+- **The error text of a refused Codex run** reaches the run's detail since this step (`RunEventFold`); test only.
+
+**What would settle it.** A `/fix` by a model on a usable key, and one in a homelab test namespace on an attached disk with
+the publisher on another node.
+
+---
+
+## The factory on Kubernetes, step 4: held builds (ADR-052 amended 2026-12-18)
+
+**The claim.** A work item's first build runs on a Kubernetes run worker, ends at a checkpoint, is parked with no pod and no
+credential, and is pushed by a permit that any worker gets later. **Proven in CI on kind (Calico and Cilium), and live-proven
+2026-12-18 on a local kind cluster with a stand-in agent, up to the verify gate** (docs/factory/M5-K8S-HELD-ACCEPTANCE.md):
+build, gate, park, a worker restart, a refused retry, and a release by the sweep. No permit was given live.
+
+**What is open.**
+- **No item has reached a pull request on Kubernetes.** Verify runs there since step 5 (the entry below), and that step's
+  live proof is still to be done. The push of a permitted publisher is proven against a real git origin in
+  `spire-publisher`, and its pod on kind with a stand-in that reads the claim and pushes nothing.
+- **No model has built on this arm.** The cluster test and the live proof use a stand-in agent.
+- **A claim on another node, a lost node, a lost claim** (`HANDOFF_LOST`): against the mock API server only. kind has one
+  storage class, on the node's own disk.
+- **Each end of a publication** (never started, ended, gone with its permit, unread) and **a worker that dies while pod B
+  works**: against the mock API server only.
+- **The retention sweep** released one build live, after its end time was set back by hand. Its choice by age is proven
+  against a test database. V6 ran on a copy of the dev database; no Docker host has had its old workspaces removed by it.
+- **Two arms on one database.** A row names the arm that holds its unit. Two Docker hosts on one database, or two Kubernetes
+  workers with different run namespaces, still cannot tell each other's units apart: a worker that finds no unit of its
+  own arm records it as gone, and the unit is then never removed.
+- **A cancel in the same instant as a permit.** A cancel reads the permit and the publisher pod once, then deletes. A
+  permit that makes its Secret and its pod just after that read can lose the Secret. The pod then never starts, is
+  withdrawn after the start timeout, and the permit is tried again. Not tested.
+- **Rows from before V6** get the arm that could hold a build then, so the first sweep after an upgrade looks at every old
+  finished build once, 20 each 10 minutes.
+- **A build whose item is stopped at a gate, or whose retry fails, kept its claim for ever** (seen live). Step 6
+  (2026-12-19; a Stop at the verify gate live-proven the same day, the release after the retention not) makes the orchestrator hold the runs of an item that becomes stopped, failed or
+  not eligible, and of a land fix that is handed over. The other cases are proven by orchestrator tests only, and that the retention
+  then takes the claim is read from code. A hold for a build at its checkpoint is sent
+  for one hour, and at least once however long the orchestrator could not send it. If no run worker reads it in that
+  hour, the build stays ready with no end; a takeover, a close of its ticket, a merge or a close of its pull request sends the hold again for
+  an hour, and nothing else does. An item
+  stopped before the upgrade gets no hold. On a merge or a close the old endless resend to a retired run is gone too.
+- **The permit's lifetime** (`SPIRE_WORK_PUBLICATION_PERMIT_SECONDS`, 30 by default, 300 from the chart with its run
+  worker; 2026-12-18). No delivery has run on Kubernetes, so 300 is a choice and not a measurement. A cancel leaves a
+  permit's publisher pod, so a push may land up to that long after the item was stopped. Tests only.
+- **A permit's record blocks the control channel** of the worker that publishes, for up to the publish window (16 minutes
+  at the defaults). A cancel for another run on that worker waits behind it.
+- **A publisher pod that never starts** is tried again at each recovery, for as long as the permit's row says publishing.
+- **The quota** of 12 claims and 24 GiB (13 and 26 since step 5) is a choice, not a measurement.
+
+**What would settle it.** A ticket to a pull request on Kubernetes with step 5, with a model, and one build on a network
+storage class with the publisher on another node.
+
+## The factory on Kubernetes, step 5: verify (ADR-052 amended 2026-12-18)
+
+**The claim.** A parked build is checked on a Kubernetes run worker with the repository's check commands: a prepare pod
+rebuilds the checkpoint on a claim of its own, that pod and its credential are removed, and a checks pod runs the commands
+with no credential and no way out. **Built 2026-12-18, run in CI on kind (Calico and Cilium) and against the mock API
+server, and live-proven the same day on a local kind cluster with a stand-in agent
+(docs/factory/M5-K8S-VERIFY-ACCEPTANCE.md): one ticket reached a pull request, a failed check and a missing tool stopped
+at the verify gate, and a worker restart during a check ended as "could not run".**
+
+**What is open.**
+- **The real `spire-verify-prepare` runs in the live proof only, not in CI.** It clones from a forge over HTTPS, which
+  the test cluster has not. The cluster test uses a stand-in that fails unless its pod is what a prepare pod must be (its
+  credential, a read-only handoff, DNS), and makes a git tree for the checks. The real program ran in a pod four times on
+  2026-12-18, against GitHub.
+- **No model and no real check has run.** The live agent was a script and the checks were shell commands. The time limit,
+  a stop, an eviction and a full quota have no live run. A worker restart does not continue a verify: the attempt ends as
+  "could not run".
+- **Checks have no internet on this arm unless the repository's internet setting opens it.** With no setting, a command
+  that downloads packages (`npm ci`, a Gradle build with an empty cache) fails, and the item stops at the verify gate.
+- **The internet setting for checks (2026-12-18) is live-proven on Kubernetes for a list and for Off** (a local kind
+  cluster, a stand-in agent, `npm install` as the check; docs/factory/M5-K8S-VERIFY-ACCEPTANCE.md, part 2). In CI on kind a check reaches a listed
+  site through its attempt's web proxy and nothing else (on Calico; on Cilium the site is a pod, which Cilium never
+  matches by address, so that job shows only that nothing is reached); on Docker a check is closed, or reaches a listed host through
+  the attempt's proxy. Not proven: a real package manager, a Gradle or Maven download through `JAVA_TOOL_OPTIONS` (the
+  options are written from the JVM's documentation, not measured), a web proxy pod on another node than the checks pod,
+  Open on either arm against the internet, and an upgrade of a Docker install whose checks download. The sites a verify
+  asked for are not stored. A refused verify shows as "could not run"; only the run worker's log names the reason.
+- **A late publisher's log over 16 MiB is refused, not read (2026-12-19, found by the review of
+  artyomsv/code-spire#609).** A gate or a publisher pod answers only through its log, and a byte limit keeps the start
+  of a log: at 2 MiB a long build of many bundles over many paths would have been parked on an earlier head than its
+  gate accepted, with success reported. The bound is 16 MiB now and a log that reaches it ends the step as unread.
+  Proven against the mock API server (the reader with a small bound, a gate and the orphan watchdog's read at the real
+  one); no build that large has run anywhere, and such a build fails on Kubernetes where it would pass on Docker, whose
+  lines are streamed. The bound is not the only cut: the kubelet rotates a container's log at its own size (10 MiB by
+  default) and the log read serves the current file only, so a larger log comes back without its start and under the
+  bound. The last lines are there, which is what a gate's answer needs; an earlier line the run worker uses is lost
+  with no sign. Not measured on any cluster.
+
+- **The factory on Kubernetes, step 7 (2026-12-19) is live-proven in part** (docs/factory/M5-K8S-FACTORY-ACCEPTANCE.md):
+  the run worker from the chart's templates on a local kind cluster, and a ticket to a pull request with a host-run
+  worker on the home cluster (Longhorn) and on DOKS staging (block storage), all with a stand-in agent. Not proven: a
+  chart install of the whole release, the self-check and the worker's Role as a pod on those two clusters, a volume
+  that moves between nodes (every pod of an item landed on one node), and the chart's agent image default outside its
+  render tests. The storage step of the
+  self-check runs in CI on kind, whose default class it reads; a cluster with no default class, and a claim the API
+  server refuses, are proven against the mock API server only. The step only logs: nobody is told at startup unless
+  they read the run worker's log, and with two default classes that log line is the only sign of which one was picked. That no two pods need one claim on two nodes at once is
+  read from the code. The attach time was measured once on each cluster (under 31 s). Every factory run on Kubernetes used a
+  stand-in agent: a model's long session through the model proxy, a real package download, the charge of a held build
+  and a plan of several steps have no live run. The operator's guide (deploy/README.md, "Looking after builds on the
+  cluster") is written from the code; no command in it was run against a leaked claim.
+
+- **A build that continues on Kubernetes (step 6, 2026-12-19) is live-proven for Retry build only** (a local kind
+  cluster, a stand-in agent; docs/factory/M5-K8S-CONTINUED-ACCEPTANCE.md): the real clone imported the first build's
+  bundle from its claim, and the retried build reached a pull request. A plan of several steps has no live run (it needs
+  a model), and neither has a land fix. In CI on kind a second unit's clone reads the claim of a parked unit and
+  cannot write to it, and the second build outlives the first's release. The kind
+  clusters have one node: that the proxy pod's mount makes the scheduler choose the claim's node is read from the
+  scheduler's rules, not seen, and on node-local storage a full node leaves the new build unschedulable until its start
+  timeout. A claim that is deleted between the two checks and the pod's start, a retry that starts from the base on
+  this arm, and a land fix with its verify are proven against fakes or not at all. A claim that is being deleted or whose volume is lost is refused; both are proven
+  against the mock API server and on the claim object, and no cluster test deletes a claim under a pod. A proxy pod that waits for the old claim (an attach that fails on zonal
+  storage) ends the start with "the proxies did not start" and never names the claim. A release of the previous build
+  while its successor still runs waits for the claim and fails, and is tried again later.
+- **A pod that no node can take, an image that cannot be pulled, a refused create, a refused Secret delete, a stop, a
+  permit with a leftover, a checks pod that the cluster evicts** (its kill is reported as "could not run", never as a
+  failed check): against the mock API server only.
+- **Read before delete on a timeout** is proven on kind for the arm's own time limit. The mock API server answers a log
+  for a pod that is gone, so it cannot show the order.
+- **The DNS channel.** The checks pod can ask the cluster's DNS anything. It holds source and no credential; a name
+  lookup can carry data out. Not measured, accepted for the seal's control.
+- **One user id.** The prepare container and the checks run as user 1001 in both unit images. An agent image with
+  another user could not write to the tree that the prepare pod made. Not tested with such an image.
+- **A storage class that binds at once** can place the handoff claim and the verify claim on two nodes, and the prepare
+  pod then never starts; the verify ends as "could not run" after the start timeout. kind has one node's disk.
+- **Two build-lane workers on one run namespace** are not supported: a sibling's watchdog can cancel a live verify.
+- **The ack budget.** The arm's hold is never under what a verify adds to its time limit (three removals of 60 s and
+  10 s for the Secret). That a real slow removal fits was not measured.
+- **Durations** come from the kubelet's times, in whole seconds.
+
+**What would settle it.** The live proof: a ticket to a passed verify, a pushed branch and a pull request on a local
+cluster, a failed check with its output on the gate, and a worker restart during a verify.
+
+---
+
+## The factory on Kubernetes, step 3: what the agent may open (ADR-052 amended 2026-12-17)
+
+**The claim.** An administrator chooses per repository what an agent that writes code may open: as installed, off, a list or
+every site. On Kubernetes a list or open adds one pod; on Docker it changes the unit's egress proxy. **Live-proven 2026-12-17 on a
+local kind cluster with a stand-in agent** (docs/factory/M5-K8S-INTERNET-ACCEPTANCE.md): every value, through the API.
+
+**What is open.**
+- **The dashboard** was not seen in a browser: the card, the line on the decision and the Sites list are tested only.
+- **The Docker arm** has no live run. On Kubernetes `npm install` ran behind the web proxy; no model chose to.
+- **A work item's build** with an approved setting, and a plan refused after a save: tests only, until step 4.
+- **Hosts a harness asks for by itself.** Codex tried `api.github.com`, `chatgpt.com` and `github.com` in a local test (0.156.1),
+  so a Sites list holds names that the task did not need.
+- **`agentCidrs`** with a real internal registry. On Cilium a CIDR never matches a pod of the same cluster.
+- **An old run worker** beside a new orchestrator ignores the setting and runs as installed, so roll the run workers first.
+- **The quota** of 14 pods, 17 CPUs and 18 GiB is arithmetic from the manifests.
+
+**What would settle it.** One look at the three screens, one run on Docker, and a build of a work item in step 4.
 
 ---
 

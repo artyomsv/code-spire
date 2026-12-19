@@ -1,5 +1,6 @@
 package dev.codespire.runworker;
 
+import dev.codespire.runtime.LaneWork;
 import dev.codespire.runtime.RunRuntime;
 import io.quarkus.runtime.StartupEvent;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -8,6 +9,7 @@ import jakarta.inject.Inject;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 import java.time.Duration;
+import java.util.Arrays;
 
 /**
  * Refuses to start when the command channel's settings cannot survive one run.
@@ -47,6 +49,9 @@ public class RunAckBudget {
      */
     @Inject
     RunRuntime runtime;
+
+    @Inject
+    BuildLane buildLane;
 
     @ConfigProperty(name = "spire.run.max-wall-clock-seconds")
     long maxWallClockSeconds;
@@ -105,16 +110,24 @@ public class RunAckBudget {
         // What the arm adds to a run beyond its wall clock: on the cluster arm, the waits for both pods and the init
         // timeout salvage adds to the pod deadline. Zero on Docker, so its budget is unchanged.
         Duration hold = runtime.unitHoldWindow();
-        // An arm that refuses the build lane refuses each of its commands before any unit exists, so no record there
-        // waits out a unit's start or salvage: its budget is the Docker one.
-        Duration workHold = runtime.buildLaneRefusal().isPresent() ? Duration.ZERO : hold;
-        verifyLane(new Budget(wallClock, workHold, drain), new LaneSettings(WORK_CHANNEL, Duration.ofMillis(maxAgeMs),
-                pollRecords, queueSizeFactor));
+        // An arm that refuses every kind of build lane work does so before any unit exists, so no record there waits
+        // out a unit's start or salvage: its budget is the Docker one. One kind it runs is enough to need the hold.
+        boolean refusesTheLane = Arrays.stream(LaneWork.values()).allMatch(work -> runtime.refusalOf(work).isPresent());
+        // Only a pushing run is published after its agent, and only on this lane.
+        Duration publish = runtime.refusalOf(LaneWork.PUSHING_RUN).isPresent() ? Duration.ZERO : runtime.publishWindow();
+        Duration workHold = refusesTheLane ? Duration.ZERO : hold.plus(publish);
+        if (buildLane.isOn()) {
+            verifyLane(new Budget(wallClock, workHold, drain), new LaneSettings(WORK_CHANNEL,
+                    Duration.ofMillis(maxAgeMs), pollRecords, queueSizeFactor));
+        }
         // The review lane (harness reviews, step 4) under the same rule: a review run holds its pool thread for the
         // run's wall clock, and a record polled while every thread is busy ages behind them.
         verifyLane(new Budget(wallClock, hold, drain), new LaneSettings(REVIEW_CHANNEL,
                 Duration.ofMillis(reviewMaxAgeMs), reviewPollRecords, reviewQueueSizeFactor));
         verifyControl(Duration.ofMillis(controlMaxAgeMs), controlPollRecords, controlQueueSizeFactor);
+        if (runtime instanceof dev.codespire.runtime.PublicationRuntime && runtime.refusalOf(LaneWork.HELD_BUILD).isEmpty()) {
+            verifyPublication(runtime.publishWindow(), Duration.ofMillis(controlMaxAgeMs));
+        }
         // The sign-in handler acks on receipt and runs the sign-in on a thread of its own, so its record waits out one
         // hand-off, not a sign-in. It once held the record for the whole sign-in and the 60s default failed the channel
         // (2026-12-01); the control floor keeps a deleted line from bringing that back.
@@ -136,7 +149,7 @@ public class RunAckBudget {
 
     /**
      * How long a run may hold its lane: the wall clock, the arm's {@code hold} ({@link RunRuntime#unitHoldWindow()},
-     * the time its create and its salvage may take beyond the wall clock) and the publisher's drain.
+     * the time its create, its salvage and a late publication may take beyond the wall clock) and the publisher's drain.
      */
     record Budget(Duration wallClock, Duration hold, Duration drain) {
     }
@@ -155,6 +168,21 @@ public class RunAckBudget {
      */
     static void verifyControl(Duration maxAge, int pollRecords, int queueSizeFactor) {
         verifyQuickLane(new LaneSettings(CONTROL_CHANNEL, maxAge, pollRecords, queueSizeFactor));
+    }
+
+    /**
+     * A permit arrives on the control channel, and its handler waits for the publisher it starts. On an arm that runs
+     * that publisher in a window of its own the record waits that long, so the channel must let it. Zero on an arm
+     * whose publisher has no such window: its budget is the control floor, as before.
+     */
+    static void verifyPublication(Duration window, Duration controlMaxAge) {
+        Duration needed = window.plus(ACK_ALLOWANCE);
+        if (!window.isZero() && controlMaxAge.compareTo(needed) < 0) {
+            throw new IllegalStateException(CONTROL_CHANNEL + " throttled.unprocessed-record-max-age.ms is "
+                    + controlMaxAge.toMillis() + " but a permit's record waits for its publisher, which may take "
+                    + window.toSeconds() + "s, plus " + ACK_ALLOWANCE.toSeconds() + "s for the ack to land; the "
+                    + "channel would fail during a publication, and every cancel behind it with it.");
+        }
     }
 
     /** The rule for a lane whose handler holds its record for one runtime call or one hand-off, never a run. */
@@ -208,7 +236,7 @@ public class RunAckBudget {
         if (maxAge.compareTo(needed) < 0) {
             throw new IllegalStateException(lane.channel() + " throttled.unprocessed-record-max-age.ms is "
                     + maxAge.toMillis() + " but a run may take " + wallClock.toSeconds() + "s plus "
-                    + hold.toSeconds() + "s for the runtime to start and salvage its unit plus the "
+                    + hold.toSeconds() + "s for the runtime to start and salvage its unit, and to publish after it, plus the "
                     + "publisher's " + drain.toSeconds() + "s drain plus " + ACK_ALLOWANCE.toSeconds()
                     + "s for the ack to land; the consumer would die on the first run that outlives it "
                     + "and be redelivered to die again on every restart.");

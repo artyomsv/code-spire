@@ -35,6 +35,12 @@ class HeldRunUnitBuilderTest {
                 Instant.parse("2026-09-14T01:00:30Z"),List.of("TEST-current/**")),scm(id,"TEST-current-secret"));
     }
     @Test void heldTopologyUsesTheDistinctPublisher(){var unit=assertDoesNotThrow(()->builder.builtHeld(command("TEST-run",null),new CodexAdapter()).unit());assertEquals(List.of("spire-publish-held"),unit.publisher().argv());}
+    /** An arm that clones through a fetch proxy refuses a unit that names no host for it; the permit's unit keeps it. */
+    @Test void aHeldUnitNamesItsForgeAsTheFetchHostAndItsPublicationKeepsIt() throws Exception {
+        var original=command("TEST-run",null);var held=builder.builtHeld(original,new CodexAdapter()).unit();
+        assertEquals(Set.of("forge.example.test"),held.fetchHosts());
+        assertEquals(Set.of("forge.example.test"),successors.publication(held,original,permit(original.runId(),binding)).fetchHosts());
+    }
     @Test void publicationRequiresTheRetainedUnitIdentity() throws Exception {
         var original=command("TEST-run",null);var held=builder.builtHeld(command("TEST-other",null),new CodexAdapter()).unit();var permit=permit(original.runId(),binding);
         assertThrows(IllegalArgumentException.class,()->successors.publication(held,original,permit));

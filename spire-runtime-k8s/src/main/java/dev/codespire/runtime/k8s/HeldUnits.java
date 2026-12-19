@@ -1,0 +1,90 @@
+package dev.codespire.runtime.k8s;
+
+import dev.codespire.runtime.Finalization;
+import dev.codespire.runtime.PublicationKey;
+import dev.codespire.runtime.RunHandle;
+import dev.codespire.runtime.RunUnitSpec;
+import io.fabric8.kubernetes.api.model.ConfigMap;
+import io.fabric8.kubernetes.client.KubernetesClient;
+import io.fabric8.kubernetes.client.KubernetesClientException;
+import java.util.Objects;
+import java.util.UUID;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+
+/**
+ * The held builds of this arm. A held unit's anchor carries its publication binding from the moment it is created
+ * ({@link UnitNames#HOLD_KEY}). Once parked, the unit is that anchor and the claim with the agent's work, and nothing
+ * else: no pod, no Secret, no policy. A permit makes one publisher pod ({@link HeldPublication}); only a release with
+ * the right binding removes the unit.
+ */
+final class HeldUnits {
+    static final String NOT_THIS_BINDING = "The retained resources do not match the publication binding";
+    static final String WRONG_RUN = "A publication must name its retained run";
+
+    /** One permit as the port hands it over. */
+    record Request(RunHandle handle, PublicationKey binding, UUID permitId, RunUnitSpec publication) {
+        Request {
+            Objects.requireNonNull(binding, "binding");
+            Objects.requireNonNull(permitId, "permitId");
+            if (!handle.runId().equals(publication.runId())) {
+                throw new IllegalArgumentException(WRONG_RUN);
+            }
+        }
+    }
+
+    private final UnitAnchor anchors;
+    private final UnitTeardown teardown;
+    private final HeldPublication publication;
+    private final HandoffStore handoff;
+
+    HeldUnits(KubernetesClient client, KubernetesRuntimeConfig config, HandoffStore handoff) {
+        this.handoff = handoff;
+        this.anchors = new UnitAnchor(client, config.namespace());
+        this.teardown = new UnitTeardown(client, config.namespace());
+        this.publication = new HeldPublication(client, config, handoff);
+    }
+
+    /** Read from the cluster, never from this worker's memory. False for a unit that is gone. */
+    boolean isHeld(String runId) {
+        return anchors.read(runId).filter(UnitAnchor::isHeld).isPresent();
+    }
+
+    /** A parked unit is found by its anchor alone: the claim with the agent's work must be there too. */
+    boolean keepsItsWork(String runId) {
+        return isHeld(runId) && handoff.isKept(runId);
+    }
+
+    /** The unit's anchor, when it carries exactly this binding. A unit that is gone matches none. */
+    ConfigMap requireHeld(RunHandle handle, PublicationKey binding) {
+        Objects.requireNonNull(binding, "binding");
+        return anchors.read(handle.runId())
+                .filter(anchor -> UnitAnchor.holdOf(anchor).filter(binding.value()::equals).isPresent())
+                .orElseThrow(() -> new IllegalStateException(NOT_THIS_BINDING));
+    }
+
+    /** Every pod, Secret and policy of the unit goes; an object that stays, or a refused delete, throws. */
+    void park(String runId) {
+        try {
+            teardown.park(runId);
+        } catch (KubernetesClientException refused) {
+            throw ApiServerFault.failed("park of run " + runId, refused);
+        }
+    }
+
+    Finalization publish(Request request, Consumer<String> lines, BooleanSupplier mayStart) {
+        ConfigMap anchor = requireHeld(request.handle(), request.binding());
+        return publication.publish(new HeldPublication.Permit(anchor, request.permitId(), request.publication()),
+                lines, mayStart);
+    }
+
+    /** The anchor goes, and the claim with it. */
+    void release(RunHandle handle, PublicationKey binding) {
+        requireHeld(handle, binding);
+        try {
+            teardown.destroy(handle.runId());
+        } catch (KubernetesClientException refused) {
+            throw ApiServerFault.failed("release of the held run " + handle.runId(), refused);
+        }
+    }
+}

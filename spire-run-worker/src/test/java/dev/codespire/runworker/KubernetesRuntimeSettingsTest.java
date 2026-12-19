@@ -35,6 +35,9 @@ class KubernetesRuntimeSettingsTest {
         settings.dnsLabels = Optional.of("k8s-app=kube-dns");
         settings.unitStartTimeout = Duration.ofSeconds(300);
         settings.initTimeout = Duration.ofSeconds(300);
+        settings.diskSize = "2Gi";
+        settings.storageClass = Optional.empty();
+        settings.publishTimeout = Duration.ofSeconds(600);
         settings.requestCpu = "250m";
         settings.requestMemory = "1Gi";
         settings.publisherImage = "TEST-registry.example/TEST-publisher:1";
@@ -179,6 +182,18 @@ class KubernetesRuntimeSettingsTest {
         settings.extraCidrs = Optional.of(List.of("10.20.30.40/32", "192.168.6.0/24"));
 
         assertEquals(List.of("10.20.30.40/32", "192.168.6.0/24"), config(settings).extraAllowedCidrs());
+    }
+
+    /** A package registry's block is an agent's, and not the proxy pod's; the forge's is the other way round. */
+    @Test
+    void anAgentsBlockIsItsOwnAndAsNarrow() {
+        KubernetesRuntimeSettings settings = settings();
+        settings.agentCidrs = Optional.of(List.of("10.20.30.40/32"));
+
+        assertEquals(List.of("10.20.30.40/32"), config(settings).agentAllowedCidrs());
+        assertEquals(List.of(), config(settings).extraAllowedCidrs());
+        settings.agentCidrs = Optional.of(List.of("10.0.0.0/8"));
+        assertTrue(refusal(settings).contains("SPIRE_RUN_K8S_EGRESS_AGENT_CIDRS"));
     }
 
     @Test

@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.contract.work.AgentInternet;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.worksource.WorkSource;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -39,6 +40,27 @@ public class WorkDraftComments {
             list.append(i == 0 ? "" : "\n").append(i + 1).append(". ").append(title(steps.get(i).title(), markup));
         String quoted = markup == UntrustedText.Markup.WIKI ? list.toString() : UntrustedText.quoteBlock(list.toString(), markup);
         return PLAN_HEAD + "\n\nDigest: " + sha256 + "\n\n" + quoted + CLOSING;
+    }
+
+    /**
+     * What approving lets the agent open, for a person who answers on the ticket; nothing when the repository has no
+     * setting. Host names stay on the dashboard: a ticket may be public, and an internal registry's name is not.
+     */
+    static String internet(AgentInternet setting) {
+        if (setting == null) return "";
+        String opened = switch (setting.mode()) {
+            case OFF -> "only what it needs to reach its model";
+            case HOSTS -> "its model and the hosts listed for this repository (" + setting.hosts().size() + "); the dashboard names them";
+            case OPEN -> "every site on the internet";
+        };
+        // A check never reaches the model, so for "off" it has no network at all.
+        String checks = switch (setting.mode()) {
+            case OFF -> "have no network";
+            case HOSTS -> "may open the listed hosts";
+            case OPEN -> "may open every site too";
+        };
+        return "\n\nIf it is approved, the agent that writes the code may open " + opened
+                + ". The check commands of the build " + checks + ".";
     }
 
     /** A title on one line; in Markdown it is made inert by the blockquote around the whole list, not here. */

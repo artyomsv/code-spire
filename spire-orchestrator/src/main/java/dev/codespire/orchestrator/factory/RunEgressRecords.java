@@ -5,26 +5,49 @@ import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.event.RunReviewArtifact;
 import dev.codespire.contract.event.RunWorkArtifact;
 
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.List;
 
-/** The hosts a run's agent asked its egress proxy for, written by {@link FactoryRunProjection#apply} (V106). */
-final class RunEgressRecords {
+/** The hosts a run asked its proxies for, written by {@link FactoryRunProjection#apply} (V106, V149) and read by its page. */
+@ApplicationScoped
+public class RunEgressRecords {
 
-    private RunEgressRecords() {
+    @Inject
+    DataSource dataSource;
+
+    /** What the agent opened first, then the model's, each by name. */
+    List<RunResult.EgressAttempt> of(String runId) {
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
+                "SELECT host, port, allowed, unreached, source FROM run_egress WHERE run_id = ? ORDER BY source DESC, host, port")) {
+            ps.setString(1, runId);
+            try (ResultSet rs = ps.executeQuery()) {
+                List<RunResult.EgressAttempt> seen = new ArrayList<>();
+                while (rs.next()) {
+                    seen.add(new RunResult.EgressAttempt(rs.getString(1), rs.getInt(2), rs.getBoolean(3), rs.getBoolean(4), rs.getString(5)));
+                }
+                return seen;
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to read the egress of " + runId, e);
+        }
     }
 
     private static final String EGRESS = """
-            INSERT INTO run_egress (run_id, host, port, allowed)
-            SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM factory_run WHERE run_id = ?)
-            ON CONFLICT (run_id, host, port) DO NOTHING
+            INSERT INTO run_egress (run_id, host, port, allowed, unreached, source)
+            SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM factory_run WHERE run_id = ?)
+            ON CONFLICT (run_id, source, host, port) DO NOTHING
             """;
 
     /**
-     * The hosts the run's agent asked its egress proxy for, one row per host and port (V106).
+     * The hosts the run's agent asked its proxies for, one row per proxy, host and port.
      *
      * <p>A redelivered result writes nothing new: the first sighting stands, so first_seen_at is when the result
      * first arrived. A result for a run this deployment has no row for writes nothing either, rather than failing the
@@ -49,7 +72,9 @@ final class RunEgressRecords {
                 ps.setString(2, attempt.host());
                 ps.setInt(3, attempt.port());
                 ps.setBoolean(4, attempt.allowed());
-                ps.setString(5, result.runId());
+                ps.setBoolean(5, attempt.unreached());
+                ps.setString(6, attempt.source());
+                ps.setString(7, result.runId());
                 ps.addBatch();
             }
             ps.executeBatch();

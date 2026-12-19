@@ -2,6 +2,7 @@ package dev.codespire.runworker;
 
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunResult;
+import dev.codespire.runtime.LaneWork;
 import dev.codespire.runtime.RunRuntime;
 import io.smallrye.reactive.messaging.annotations.Blocking;
 import io.smallrye.reactive.messaging.kafka.Record;
@@ -16,7 +17,9 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
 import org.jboss.logging.MDC;
 
+import java.util.Optional;
 import java.util.concurrent.CompletionStage;
+import java.util.function.Supplier;
 
 /**
  * Consumes {@code cs.run-commands}: claim, ack, launch, report.
@@ -164,16 +167,18 @@ public class RunDispatcher {
      * execute slot free for the lane that owns it.
      */
     private CompletionStage<Void> execute(Message<RunCommand> message, RunCommand command) {
-        // A runtime that serves review runs only refuses a build here, before any lease or unit (M5).
-        java.util.Optional<String> refusal = runtime.buildLaneRefusal();
+        // A runtime that cannot run this kind of work refuses it here, before any lease or unit (M5).
         if (command instanceof RunCommand.ExecuteWorkDraftRun draft) {
+            Optional<String> refusal = runtime.refusalOf(LaneWork.DRAFT);
             if (refusal.isPresent()) return new RunExecution(lane()).refuse(message, draft.execution(), refusal.orElseThrow());
             return new RunExecution(lane()).execute(message, draft.execution(),
-                    keeper -> launcher.launchReadOnly(draft, keeper));
+                    keeper -> begun(draft.runId(), () -> launcher.launchReadOnly(draft, keeper)));
         }
         if (command instanceof RunCommand.ExecuteRun plain) {
+            Optional<String> refusal = runtime.refusalOf(LaneWork.PUSHING_RUN);
             if (refusal.isPresent()) return new RunExecution(lane()).refuse(message, plain, refusal.orElseThrow());
-            return new RunExecution(lane()).execute(message, plain, keeper -> launcher.launch(plain, keeper));
+            return new RunExecution(lane()).execute(message, plain, keeper -> LatePublish.publishesLate(runtime)
+                    ? begun(plain.runId(), () -> launcher.launch(plain, keeper)) : launcher.launch(plain, keeper));
         }
         if (command instanceof RunCommand.ExecuteReviewRun || command instanceof RunCommand.ExecuteUntrustedReviewRun) {
             LOG.warnf("run %s: a review run arrived on cs.run-commands, where it is NOT run; it rides"
@@ -181,6 +186,15 @@ public class RunDispatcher {
         }
         RunExecution.ack(message);
         return RunExecution.DONE;
+    }
+
+    /**
+     * A run that ends with its worker begins in the registry before its launch, so a stopping worker can answer for it:
+     * every read-only run, and a pushing run whose work only this worker could publish ({@link LatePublish}).
+     */
+    private RunResult begun(String runId, Supplier<RunResult> launch) {
+        registry.begin(runId);
+        return launch.get();
     }
 
     private RunLane lane() {

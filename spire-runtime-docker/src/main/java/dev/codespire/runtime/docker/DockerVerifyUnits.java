@@ -12,7 +12,12 @@ import com.github.dockerjava.api.model.Container;
 import com.github.dockerjava.api.model.Frame;
 import com.github.dockerjava.api.model.HostConfig;
 import com.github.dockerjava.core.command.WaitContainerResultCallback;
+import dev.codespire.runtime.CheckInternet;
+import dev.codespire.runtime.CheckProxyEnvironment;
+import dev.codespire.runtime.CheckTail;
 import dev.codespire.runtime.ContainerSpec;
+import dev.codespire.runtime.EgressPolicy;
+import dev.codespire.runtime.EnterpriseEnvironment;
 import dev.codespire.runtime.PublicationKey;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.VerifyRun;
@@ -21,15 +26,14 @@ import dev.codespire.runtime.VerifyUnitSpec;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 
 /**
  * Runs verify units against held builds on the Docker daemon (M4, spec §3.1). Separate from
@@ -40,14 +44,52 @@ final class DockerVerifyUnits {
     private static final System.Logger LOG = System.getLogger(DockerVerifyUnits.class.getName());
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final int PREPARE_CHECKPOINT_MISSING = 3;
-    private static final String CLIPPED = " [clipped]";
 
     private final DockerRunRuntime runtime;
     private final DockerClient client;
+    private final DockerRunNetworks networks;
+    /** How this attempt's checks reach the network; one instance runs one attempt. Prepare is never behind it. */
+    private Reach reach = Reach.AS_INSTALLED;
 
-    DockerVerifyUnits(DockerRunRuntime runtime, DockerClient client) {
+    DockerVerifyUnits(DockerRunRuntime runtime, DockerClient client, DockerRunNetworks networks) {
         this.runtime = runtime;
         this.client = client;
+        this.networks = networks;
+    }
+
+    /**
+     * Where a check container sits. With no setting it stays on the default bridge with the deployment's whole
+     * environment, as before the setting reached the checks. Closed is no network. Through a proxy it joins the
+     * attempt's internal network alone, and the proxy forwards to a corporate upstream itself.
+     *
+     * @param networkMode null for the daemon's default
+     */
+    private record Reach(String networkMode, Function<EnterpriseEnvironment, Map<String, String>> deployment) {
+        static final Reach AS_INSTALLED = new Reach(null, EnterpriseEnvironment::environment);
+        static final Reach CLOSED = new Reach("none", EnterpriseEnvironment::trustEnvironment);
+
+        static Reach through(String network) {
+            return new Reach(network, enterprise -> {
+                Map<String, String> applied = new LinkedHashMap<>(enterprise.trustEnvironment());
+                applied.putAll(CheckProxyEnvironment.of(EgressPolicy.PROXY_ALIAS, EgressPolicy.PROXY_PORT));
+                return applied;
+            });
+        }
+    }
+
+    /** Opens what the checks' internet setting asks for; the network and the proxy carry the attempt's labels. */
+    private Reach reachOf(VerifyUnitSpec spec, Map<String, String> labels) {
+        CheckInternet internet = spec.internet();
+        if (!internet.throughAProxy()) {
+            return internet.kind() == CheckInternet.Kind.CLOSED ? Reach.CLOSED : Reach.AS_INSTALLED;
+        }
+        runtime.ensureImage(networks.image());
+        return Reach.through(networks.openForChecks(new DockerRunNetworks.ForChecks(
+                attemptName(spec.runId(), spec.attemptId()), internet.proxy(), spec.enterprise()), labels));
+    }
+
+    private static String attemptName(String runId, UUID attemptId) {
+        return DockerRunRuntime.volumeName(runId, VerifyUnitSpec.VOLUME_PREFIX + attemptId);
     }
 
     /** One wait's outcome: the exit code, or null with whether the time limit (rather than a start failure) ended it. */
@@ -71,6 +113,12 @@ final class DockerVerifyUnits {
 
     private VerifyRun runChecks(VerifyUnitSpec spec, Map<String, String> labels, String head, long deadline, BooleanSupplier mayContinue) {
         List<VerifyRun.Check> checks = new ArrayList<>();
+        try {
+            reach = reachOf(spec, labels);
+        } catch (RuntimeException noNetwork) {
+            LOG.log(System.Logger.Level.WARNING, "the network of the checks of " + spec.runId() + " could not be made", noNetwork);
+            return new VerifyRun(head, VerifyRun.Prepare.PREPARED, List.of(new VerifyRun.Check(null, 0, List.of())), false);
+        }
         for (int index = 0; index < spec.checks().size() && mayContinue.getAsBoolean(); index++) {
             long started = System.nanoTime();
             String id;
@@ -96,8 +144,11 @@ final class DockerVerifyUnits {
             try { client.removeContainerCmd(container.getId()).withForce(true).exec(); }
             catch (NotFoundException gone) { /* idempotent removal */ }
         }
-        try { client.removeVolumeCmd(DockerRunRuntime.volumeName(handle.runId(), VerifyUnitSpec.VOLUME_PREFIX + attemptId)).exec(); }
+        try { client.removeVolumeCmd(attemptName(handle.runId(), attemptId)).exec(); }
         catch (NotFoundException gone) { /* idempotent removal */ }
+        // The attempt's own network, when its checks had a proxy: free once the containers above are gone.
+        try { client.removeNetworkCmd(attemptName(handle.runId(), attemptId) + "-net").exec(); }
+        catch (NotFoundException gone) { /* no network, or already removed */ }
     }
 
     private static Map<String, String> labels(VerifyUnitSpec spec, PublicationKey binding) {
@@ -125,6 +176,7 @@ final class DockerVerifyUnits {
     private String checkContainer(VerifyUnitSpec spec, int index, Map<String, String> labels) {
         ContainerSpec check = spec.checks().get(index);
         HostConfig host = hostOf(spec, check).withTmpFs(Map.of(DockerRunRuntime.TMPFS_MOUNT, DockerRunRuntime.TMPFS_OPTIONS + spec.diskBytes()));
+        if (reach.networkMode() != null) host.withNetworkMode(reach.networkMode());
         return createContainer(spec, check, labels, "check-" + index, host);
     }
 
@@ -147,7 +199,9 @@ final class DockerVerifyUnits {
         runtime.ensureImage(container.image());
         List<String> env = new ArrayList<>();
         container.environment().forEach((key, value) -> env.add(key + "=" + value));
-        spec.enterprise().environment().forEach((key, value) -> env.add(key + "=" + value));
+        // What the container's place on the network asks for. Prepare is created while the reach is still "as
+        // installed", so it keeps the deployment's whole environment.
+        reach.deployment().apply(spec.enterprise()).forEach((key, value) -> env.add(key + "=" + value));
         // The verify volume is the working directory, whatever the image's WORKDIR: "./gradlew check" means this tree.
         var create = client.createContainerCmd(container.image()).withName(name).withCmd(container.argv())
                 .withWorkingDir(VerifyUnitSpec.WORKSPACE_PATH)
@@ -193,14 +247,14 @@ final class DockerVerifyUnits {
 
     /** The last lines of a check's output, bounded in lines, line length and total size: the agent controls it. */
     List<String> tailOf(String id) {
-        RollingTail log = new RollingTail(DockerRunRuntime.VERIFY_TAIL_CHARS + DockerRunRuntime.VERIFY_LINE_CHARS);
+        CheckTail log = new CheckTail();
         ResultCallback.Adapter<Frame> callback = new ResultCallback.Adapter<>() {
             @Override public void onNext(Frame frame) {
                 log.append(new String(frame.getPayload(), StandardCharsets.UTF_8));
             }
         };
         try (ResultCallback.Adapter<Frame> stream = client.logContainerCmd(id).withStdOut(true).withStdErr(true)
-                .withTail(DockerRunRuntime.VERIFY_TAIL_LINES).exec(callback)) {
+                .withTail(CheckTail.LINES).exec(callback)) {
             stream.awaitCompletion();
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
@@ -208,45 +262,5 @@ final class DockerVerifyUnits {
             return List.of("[output could not be read]");
         }
         return log.lines();
-    }
-
-    /**
-     * A check's output as it streams, kept within a size budget by dropping its OLDEST text: the end names the
-     * failure (review of PR #184, M-5). A line cut by the drop is left out rather than shown as if whole.
-     */
-    static final class RollingTail {
-        private final StringBuilder log = new StringBuilder();
-        private final int budget;
-        private boolean cut;
-
-        RollingTail(int budget) {
-            this.budget = budget;
-        }
-
-        void append(String chunk) {
-            log.append(chunk);
-            if (log.length() <= budget) return;
-            log.delete(0, log.length() - budget);
-            cut = true;
-        }
-
-        List<String> lines() {
-            int firstWhole = cut ? log.indexOf("\n") + 1 : 0;
-            return bounded(log.substring(firstWhole));
-        }
-    }
-
-    static List<String> bounded(String log) {
-        Deque<String> kept = new ArrayDeque<>();
-        int total = 0;
-        String[] lines = log.split("\\R");
-        for (int i = lines.length - 1; i >= 0 && kept.size() < DockerRunRuntime.VERIFY_TAIL_LINES; i--) {
-            String line = lines[i].length() > DockerRunRuntime.VERIFY_LINE_CHARS
-                    ? lines[i].substring(0, DockerRunRuntime.VERIFY_LINE_CHARS) + CLIPPED : lines[i];
-            if (total + line.length() + 1 > DockerRunRuntime.VERIFY_TAIL_CHARS) break;
-            kept.addFirst(line);
-            total += line.length() + 1;
-        }
-        return List.copyOf(kept);
     }
 }

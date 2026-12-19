@@ -7,10 +7,12 @@ import com.github.dockerjava.api.model.ContainerNetwork;
 import com.github.dockerjava.api.model.Network;
 import dev.codespire.runtime.EgressAttempt;
 import dev.codespire.runtime.EgressPolicy;
+import dev.codespire.runtime.EnterpriseEnvironment;
 import dev.codespire.runtime.ProxyLogParser;
 import dev.codespire.runtime.TinyproxyConfig;
 import dev.codespire.runtime.ModelProxyReport;
 import dev.codespire.runtime.RunUnitSpec;
+import dev.codespire.runtime.UnitRefusedException;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -42,6 +44,8 @@ import java.util.Map;
  */
 final class DockerRunNetworks {
 
+    static final String WEB_REFUSED = "agent_internet_needs_unproxied_docker";
+
     /** The proxy container's role label. */
     static final String PROXY = "egress-proxy";
 
@@ -66,6 +70,13 @@ final class DockerRunNetworks {
         this.client = client;
         this.proxies = new EgressProxyContainer(client, image);
         this.modelProxies = new ModelProxyContainer(client);
+    }
+
+    /** Here an agent beside a model proxy reaches that proxy alone; there is no second way out to give it. */
+    static void refuseAWebProxy(RunUnitSpec spec) {
+        if (spec.web() != null) {
+            throw new UnitRefusedException(spec.runId(), WEB_REFUSED);
+        }
     }
 
     /** The unit's internal network: the agent and the proxy, nothing else. */
@@ -120,8 +131,37 @@ final class DockerRunNetworks {
 
     /** The egress proxy, open to its network's subnet alone and found there by its alias. */
     private void startEgressProxy(RunUnitSpec spec, EgressOn on, Map<String, String> labels) {
-        String proxy = proxies.create(spec, new EgressProxyContainer.Placement(on.egress(), subnetOf(on.network())),
+        startProxy(new EgressProxyContainer.Owner(proxyName(spec.runId()), spec.enterprise()), on,
                 roleLabels(labels, PROXY));
+    }
+
+    /**
+     * What the checks of one verify attempt need to open hosts.
+     *
+     * @param name the start of the network's and the proxy's names. It names the attempt, never the run alone: the
+     *             held build may still own the run's network and proxy
+     */
+    record ForChecks(String name, EgressPolicy egress, EnterpriseEnvironment enterprise) {
+        String network() {
+            return name + "-net";
+        }
+    }
+
+    /**
+     * One internal network and one egress proxy for the checks of a verify attempt, with the attempt's labels: its
+     * removal finds the proxy. @return the network the check containers join, and nothing else
+     */
+    String openForChecks(ForChecks checks, Map<String, String> labels) {
+        requireIsolatedGatewaySupport();
+        String network = createNetwork(checks.network(), labels);
+        startProxy(new EgressProxyContainer.Owner(checks.name() + "-proxy", checks.enterprise()),
+                new EgressOn(checks.egress(), network), labels);
+        return checks.network();
+    }
+
+    private void startProxy(EgressProxyContainer.Owner owner, EgressOn on, Map<String, String> labels) {
+        String proxy = proxies.create(owner, new EgressProxyContainer.Placement(on.egress(), subnetOf(on.network())),
+                labels);
         client.connectToNetworkCmd()
                 .withNetworkId(on.network())
                 .withContainerId(proxy)

@@ -296,7 +296,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   proven in CI on kind with and without an enforcing network plugin; live-proven 2026-11-29 on a local kind cluster with the
   run worker on the host, in docs/factory/M5-SLICE1-ACCEPTANCE.md: a review on an API key, one on a seat, and a close during a
   review; merged as `05ffff7c`). `SPIRE_RUN_RUNTIME` (`docker` or `kubernetes`, no default) picks the run worker's arm. The module
-  `spire-runtime-k8s` runs **proxied review units only** (`kubernetes_reviews_only` for anything else) as **two pods and an anchor
+  `spire-runtime-k8s` ran **proxied read-only units only** in these two slices (since the factory on Kubernetes, below, it also runs `/fix`, held builds, verifies and builds that continue; `kubernetes_cannot_build` is for a publisher it does not know), as **two pods and an anchor
   ConfigMap** in a separate run namespace: pod P (model proxy, egress proxy, a fetch proxy that closes) and pod U (init: seal,
   fetch, fetch-closed; the publisher as a native sidecar; the agent). Each pod's first init container, `spire-seal`, must see five
   closed rounds, because a new pod on kube-router is open for about a second; no container of U that holds code or a credential
@@ -336,7 +336,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   problem fails a Kubernetes run after 120 s (`ImagePullWait`); a disrupted pod is `SANDBOX_LOST` unless the agent had handed off
   (`PodDisruption`); a failed start deletes the whole unit, keeps the anchor only when a delete was refused, and takes the watchdog's
   `reap` claim once its result is published; `RunRuntime.salvageAbandoned` stops an abandoned agent at once (Docker still waits); a
-  stopping worker cancels its open review runs and reports them `worker_stopped` (`ReviewRunShutdown`), one answer per run through
+  stopping worker cancels its open read-only runs and reports them `worker_stopped` (`ReadOnlyRunShutdown`), one answer per run through
   `RunRegistry`. Builds are left alone. Upgrade: roll the run worker with the chart (docs/UNVERIFIED.md, "slice 3: lifecycle").
 
 - **M5 slice 4: the whole review lane on Kubernetes** (PR artyomsv/code-spire#550; live-proven 2026-12-14 on a local kind
@@ -345,6 +345,75 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   arm has never seen, and CI runs the cluster tests on Cilium too. A failed Codex run now names the error Codex reported
   (`CodexOutcomes`), and the reply prompt says that only the answer file is posted. On DOKS only the self-check ran, and passed
   (docs/UNVERIFIED.md, "slice 4").
+
+- **The factory on Kubernetes, step 1: specification and plan runs** (branch `feat/k8s-draft-runs`, ADR-052 amended 2026-12-17;
+  live-proven the same day on a local kind cluster in docs/factory/M5-K8S-DRAFTS-ACCEPTANCE.md). The arm runs proxied read-only units: a unit is read-only when its publisher is
+  `spire-publish-none` (`UnitRefusals`), never by its inputs. `RunRuntime.refusalOf(LaneWork)` refuses per kind; builds, `/fix`
+  and land fixes were `kubernetes_cannot_build` (step 2 below changes `/fix`). The chart sets the credential proxy mode `ALL`. `SPIRE_RUN_BUILD_LANE=off` is for a
+  Kubernetes worker beside a Docker one: all run workers share one group on `cs.run-commands`. Steps 3 to 8 (internet
+  setting, held builds, verify, steps, production, S3) are in docs/factory/ROADMAP.md, M5. Design
+  docs/superpowers/specs/2026-12-17-factory-on-kubernetes-step-1-design.md; docs/UNVERIFIED.md, "The factory on Kubernetes".
+  **Step 2, a run that pushes** (branch `feat/k8s-publisher-pod`, ADR-052 and ADR-039 amended 2026-12-17; live-proven
+  the same day on a local kind cluster with a stand-in agent, no model, in docs/factory/M5-K8S-FIX-ACCEPTANCE.md):
+  `/fix` and manual runs (`LaneWork.PUSHING_RUN`) run on Kubernetes; held builds and land fixes stay `kubernetes_cannot_build`.
+  The agent writes `/handoff` to a claim (`HandoffStore`, `DiskHandoff`), and `RunRuntime.publish` makes a publisher pod
+  (`PublishStep`, `PublisherPod`, `spire-publish --agent-ended`) after the agent's pod has ended. Never make the publisher's Secret
+  earlier: the write credential must not be in the cluster while the agent runs (the clone's Secret holds the same token, so
+  `UnitTeardown.dropFetchSecret` fails the unit when it stays). `PublishEnd`: `NOT_STARTED` may be retried, `UNREAD` may have pushed.
+
+  **Step 3, what the agent may open** (branch `feat/agent-internet-setting`, V149, ADR-052 amended 2026-12-17; live-proven
+  the same day on a local kind cluster with a stand-in agent, through the API, in docs/factory/M5-K8S-INTERNET-ACCEPTANCE.md): per repository `AgentInternet` is as installed (null), `OFF`, `HOSTS` or `OPEN`, for runs that write code only, never
+  reviews or drafts. `HOSTS` and `OPEN` add pod W on Kubernetes (`WebPod`, `RunUnitSpec.web`); on Docker they change the one egress proxy.
+  A preparation binds it, and a save bumps the build setup's revision. `NO_PROXY` must name `spire-model`, or Codex sends its model
+  calls to the web proxy. `GET /api/runs/{id}/sites` is the run page's Sites list.
+
+  **Step 4, held builds** (branch `feat/k8s-held-builds`, run worker V6, ADR-052 amended 2026-12-18; proven in CI on
+  kind, live-proven the same day on a local kind cluster with a stand-in agent up to the verify gate, no permit, in
+  docs/factory/M5-K8S-HELD-ACCEPTANCE.md): a work item's first build runs on Kubernetes. The arm is a `PublicationRuntime`. The late pod of a held unit is a gate
+  (`LatePublisher.GATE`, `spire-publish-held --agent-ended`), then `PublicationRuntime.park` deletes every pod, Secret and
+  policy, and the anchor and the claim stay. The hold and the permit are annotations on the anchor; `publishHeld` writes the
+  permit before it makes pod B and never reads the cancel mark, and a cancel leaves the pod B of a permit. Never make a second
+  pod for a permit whose pod is gone: it may have pushed. `HeldRetention` releases
+  work that can no longer be published after `SPIRE_RUN_HELD_RETENTION` (7 days), on Docker too; `work_run.held_by` names the
+  arm, and a worker of another arm leaves the row alone. An item that becomes `stopped`, `failed` or
+  `not_eligible`, and a land fix that is handed over, hold their runs (`WorkRunHoldOutbox`, step 6; a Stop at the verify gate live-proven 2026-12-19): the build that waited is ended and the retention releases it. Never hold on `waiting_approval`: Retry
+  build starts from that build. `WorkRunHolds` sends a hold to a run at `awaiting_delivery` for one hour only.
+
+  **Step 5, verify** (branch `feat/k8s-verify`, ADR-052 amended 2026-12-18; built, in CI on kind; live-proven the same day
+  on a local kind cluster with a stand-in agent, ticket to pull request, in docs/factory/M5-K8S-VERIFY-ACCEPTANCE.md):
+  a parked build is checked on Kubernetes (`VerifyUnits`). One attempt is a claim `unit-<d>-verify-<a>` and two pods, one
+  after the other: the prepare pod holds the forge credential and rebuilds the checkpoint; the checks pod runs the
+  operator's commands as init containers, with no Secret, no token, no handoff and a policy that opens DNS only. Never make
+  the checks pod while the Secret `unit-<d>-env-verify` may exist: that token can push. A timeout or a stop reads the
+  statuses and the tails before it deletes the pod. A permit removes a verify's leftovers before its mark.
+  **Step 6, a build that continues** (branch `feat/k8s-continued-builds`, ADR-052 amended 2026-12-19; in CI on kind;
+  live-proven the same day on a local kind cluster for Retry build to a pull request, with a stand-in agent, in
+  docs/factory/M5-K8S-CONTINUED-ACCEPTANCE.md; a plan of several steps and a land fix not): a later plan step, a retried build and a land fix run on Kubernetes. A unit that starts from
+  a checkpoint mounts the previous run's claim read-only in its `fetch` init container as volume `checkpoint`
+  (`CheckpointClaim`), and its proxy pod mounts it in `seal` only, so the scheduler puts both where the claim is.
+  Never let an agent, a gate or a publisher mount another run's volume. A parked unit is found by its anchor alone:
+  ask `PublicationRuntime.checkpointReadable` (anchor held, claim listed, not being deleted), never `discoverUnits`,
+  before a build starts from it (`CheckpointStart`: a step fails `CHECKPOINT_MISSING`, a retry starts from the base).
+  **What checks may open** (branch `feat/k8s-verify-internet`, ADR-052 amended 2026-12-18; live-proven the same day on a local
+  kind cluster for a list and for Off, in docs/factory/M5-K8S-VERIFY-ACCEPTANCE.md, part 2; Docker in CI only):
+  the repository's `AgentInternet` governs the check commands too, as `VerifyUnitSpec.internet` (`CheckInternet`). It is
+  read from the held build's own `ExecuteRun`, never from its unit's `web`. No setting: no internet on Kubernetes, the
+  default bridge on Docker. `OFF`: closed on both. `HOSTS`/`OPEN`: a web proxy pod of the attempt
+  (`VerifyWeb`, role `verify-web`), made after the prepare credential is gone and before the checks pod; on Docker a
+  network and an egress proxy named for the attempt. The arm sets the proxy variables and `JAVA_TOOL_OPTIONS`
+  (`CheckProxyEnvironment`). A refused verify is `verify_could_not_run`; only the run worker's log names why.
+  A permit lasts `SPIRE_WORK_PUBLICATION_PERMIT_SECONDS` (30 on Docker, 300 from the chart). Two build-lane workers on
+  one run namespace are not supported: a sibling's watchdog can cancel a live verify.
+  **Step 7, production** (branch `feat/k8s-production`, 2026-12-19; live-proven the same day with a stand-in agent
+  on a local kind cluster with the run worker from the chart, and with a host-run worker on the home cluster (Longhorn)
+  and on DOKS staging, in docs/factory/M5-K8S-FACTORY-ACCEPTANCE.md): a new block volume holds `lost+found`, so the
+  verify prepare step removes it when empty (`FreshVolume`); never clone onto a claim's root without it. With the run worker on,
+  the chart names an agent image that has no value (`spire.agentImages`: the registry's `spire-agent-<name>` at the
+  chart's tag; the name comes from the key, because no template may name a harness). The self-check makes one claim
+  when no storage class is named and logs the class the cluster gave it, or a warning when it gave none
+  (`SelfCheckStorage`). Never make it refuse: a worker that only reviews needs no disk, and a quota full of parked
+  builds must not stop the worker that publishes them. The render refuses
+  a quota under 2 claims or twice the disk when the build lane is on. The upgrade order of the whole feature is one note in docs/HISTORY.md.
 
 - **Shallow review clones and spread units** (branch `feat/review-clone-depth-and-spread`, 2026-12-15; built, not
   live-proven). A review run's init fetches only the head and the target branch, 100 commits deep

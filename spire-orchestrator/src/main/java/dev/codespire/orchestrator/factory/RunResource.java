@@ -97,6 +97,9 @@ public class RunResource {
     FactoryConfig config;
 
     @Inject
+    AgentInternetSettings internet;
+
+    @Inject
     HarnessCredentialPool pool;
 
     @Inject
@@ -149,10 +152,7 @@ public class RunResource {
         // it holds a decrypted key from here on, so there is no reason to take it across work that
         // may throw.
         //
-        // The `queued` 409 below still runs after it, and that one cannot be moved: the row write
-        // needs the member's id. So a duplicate-subject request does still stamp a tiebreaker. That
-        // costs one rotation position and no key, which is the residue rather than a fix, and it is
-        // said here rather than left to be rediscovered.
+        // The `queued` 409 below still runs after it, since the row write needs the member's id.
         HarnessCredentialPool.PoolMember credential = harnessCredential(in.harness());
 
         RepoRef repo = new RepoRef(in.workspace(), in.slug());
@@ -166,7 +166,8 @@ public class RunResource {
                 in.baseBranch(), in.baseCommit(), branch, in.prompt(), in.harness(), in.model(), catalogues.imageFor(in.harness()),
                 List.of(), config.wallClockSeconds(),
                 runCredentials.packScm(runId, account.botUsername(), account.secret()),
-                runCredentials.packHarness(runId, credential.apiKey()));
+                runCredentials.packHarness(runId, credential.apiKey()))
+                .withAgentInternet(internet.get(repository.id()).setting());
 
         // Recorded BEFORE dispatch, so a run can never exist on the bus without a row. A retried
         // request for a run that failed to dispatch re-arms it; any other existing row is a run
@@ -610,7 +611,6 @@ public class RunResource {
         int asked = requested == null ? DEFAULT_TRANSCRIPT_PAGE : requested;
         return Math.max(1, Math.min(asked, MAX_TRANSCRIPT_PAGE));
     }
-
 
     /**
      * The runs list — the endpoint an operator reaches without already knowing a run id.

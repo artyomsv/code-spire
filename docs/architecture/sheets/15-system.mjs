@@ -54,10 +54,10 @@ export default {
       ['`spire-review-worker`', '03', 'Does each review step that touches the outside world: diff, context, LLM call, comments.'],
       ['`spire-run-worker`', '04', 'Turns a run command into containers on a Docker host, or pods in Kubernetes, and reports the result.'],
       ['Run unit', '05', 'One set of containers for one agent run. Made from the five images below.'],
-      ['Run unit on Kubernetes', '16', 'A review unit as two pods and an anchor in a run namespace. Reviews only.'],
+      ['Run unit on Kubernetes', '16', 'A unit as two pods and an anchor in a run namespace: reviews, specifications, plans, and a work item\'s builds, each kept on a disk.'],
       ['`spire-publisher`', '06', 'Clones the repository, and is the only container that can push.'],
       ['`spire-model-proxy`', '07', 'Holds the model credential, so the agent does not.'],
-      ['`spire-egress-proxy`', '08', 'The way out for the agent and the model proxy. Logs or refuses hosts. The init container and the publisher reach the forge directly.'],
+      ['`spire-egress-proxy`', '08', 'The way out for the agent and the model proxy. Logs or refuses hosts. A repository can open more hosts for the agent that writes its code. The init container and the publisher reach the forge directly.'],
       ['`spire-agent-codex`, `spire-agent-claude-code`', '09', 'Run a coding CLI over the code, with no way to push.'],
     ] },
     { h: 'How the parts are coupled', items: [
@@ -72,13 +72,13 @@ export default {
     { h: 'Where the coupling is stronger than the design says', items: [
       'The orchestrator deletes rows in the schema of the review worker. This is the one direct database call between two services.',
       'The factory pipeline in the orchestrator is driven by timers that poll its tables, not by messages.',
-      'The orchestrator is large: about 435 source files in 27 top-level packages, and 148 migrations. The reviewer and the factory live in the same service and the same schema.',
+      'The orchestrator is large: about 435 source files in 27 top-level packages, and 149 migrations. The reviewer and the factory live in the same service and the same schema.',
       'The orchestrator and the review worker both need almost all forge and context adapters.',
       'Four Kafka topics have a writer but no reader, or a reader but no writer (sheet 12).',
     ] },
     { h: 'Two ways to deploy', head: ['', 'Docker Compose', 'Kubernetes (Helm)'], rows: [
       ['Services', 'ui, gateway, orchestrator, review worker, and the run worker behind the `factory` profile', 'ui, gateway, orchestrator, review worker, and the run worker when `runWorker.enabled`'],
-      ['Run worker', 'Yes. It mounts the Docker socket of the host. It runs every kind of run.', 'Off by default. It runs proxied reviews only, as pods in a separate run namespace. Builds need a run worker on a Docker host.'],
+      ['Run worker', 'Yes. It mounts the Docker socket of the host. It runs every kind of run.', 'Off by default. It runs reviews, specifications, plans and `/fix` runs, as pods in a separate run namespace. A `/fix` run keeps its work on a claim (`runWorker.runs.disk`), and the quota of the namespace counts claims. Work-item builds and land fixes need a run worker on a Docker host, with `runWorker.buildLane: "off"` here.'],
       ['Postgres, Kafka', 'Containers in the stack', 'Bundled StatefulSets, or your own'],
       ['Identity provider', 'A Keycloak container', 'Your own by default'],
       ['TLS', 'An optional Caddy overlay', 'The Ingress'],

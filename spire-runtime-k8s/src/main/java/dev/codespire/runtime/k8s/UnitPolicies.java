@@ -1,5 +1,6 @@
 package dev.codespire.runtime.k8s;
 
+import dev.codespire.runtime.EgressPolicy;
 import dev.codespire.runtime.RunUnitSpec;
 import io.fabric8.kubernetes.api.model.IntOrString;
 import io.fabric8.kubernetes.api.model.LabelSelector;
@@ -19,8 +20,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The two NetworkPolicies of a unit. The unit pod may open TCP only to its own proxy pod. The proxy pod takes
- * ingress only from its unit pod and reaches only the cluster's DNS and public addresses.
+ * The NetworkPolicies of a unit. The unit pod may open TCP only to its own proxy pod. The proxy pod takes
+ * ingress only from its unit pod and reaches only the cluster's DNS and public addresses. The publisher pod of a unit
+ * that pushes takes no ingress and has the proxy pod's way out. A unit whose agent may open the web has two more ({@link #web}).
  */
 final class UnitPolicies {
 
@@ -29,6 +31,9 @@ final class UnitPolicies {
 
     static final String UNIT_ROLE = "unit";
     static final String PROXY_ROLE = "proxy";
+    static final String PUBLISHER_ROLE = "publisher";
+    static final String GATE_ROLE = "gate";
+    static final String WEB_ROLE = "web";
 
     /** The model proxy, the fetch proxy and the fetch proxy's close port: all the unit may reach. */
     static final List<Integer> PROXY_PORTS =
@@ -65,14 +70,38 @@ final class UnitPolicies {
                 .build();
     }
 
-    static NetworkPolicy proxy(String runId, KubernetesRuntimeConfig config, OwnerReference anchor) {
+    /** The cluster's DNS, public addresses, and the private blocks the deployment allows (a self-hosted forge). */
+    static List<NetworkPolicyEgressRule> towardsTheWeb(KubernetesRuntimeConfig config) {
         List<NetworkPolicyEgressRule> egress = new ArrayList<>();
         egress.add(toDns(config));
         egress.add(toPublicAddresses(config));
-        for (String cidr : config.extraAllowedCidrs()) {
-            egress.add(toWeb(new NetworkPolicyPeerBuilder().withIpBlock(new IPBlockBuilder().withCidr(cidr).build())
-                    .build()));
-        }
+        egress.addAll(toBlocks(config.extraAllowedCidrs()));
+        return egress;
+    }
+
+    /** The publisher pod reaches the forge itself and takes nothing in. It exists only once the unit pod has ended. */
+    static NetworkPolicy publisher(String runId, KubernetesRuntimeConfig config, OwnerReference anchor) {
+        return late(new UnitContext(null, config, anchor), runId, LatePublisher.PUSH);
+    }
+
+    /** The same policy for any publisher that runs after the agent, under its own name and for its own pod's label. */
+    static NetworkPolicy late(UnitContext unit, String runId, LatePublisher kind) {
+        return new NetworkPolicyBuilder()
+                .withNewMetadata()
+                .withName(kind.policyName(runId))
+                .withNamespace(unit.config().namespace())
+                .withLabels(UnitNames.labels(runId, kind.role()))
+                .withOwnerReferences(unit.anchor())
+                .endMetadata()
+                .withNewSpec()
+                .withPodSelector(selector(runId, kind.role()))
+                .withPolicyTypes("Ingress", "Egress")
+                .withEgress(towardsTheWeb(unit.config()))
+                .endSpec()
+                .build();
+    }
+
+    static NetworkPolicy proxy(String runId, KubernetesRuntimeConfig config, OwnerReference anchor) {
         return new NetworkPolicyBuilder()
                 .withNewMetadata()
                 .withName(UnitNames.proxyPolicy(runId))
@@ -87,9 +116,49 @@ final class UnitPolicies {
                 .withFrom(peer(runId, UNIT_ROLE))
                 .withPorts(ports("TCP", PROXY_PORTS))
                 .endIngress()
-                .withEgress(egress)
+                .withEgress(towardsTheWeb(config))
                 .endSpec()
                 .build();
+    }
+
+    /**
+     * A unit with a web proxy has these two beside its own: the unit pod may also open the proxy's port, and the web pod
+     * takes ingress from its unit pod alone and reaches DNS and public addresses. The forge's private blocks are not
+     * open to it. The agent's own blocks are, for a list of hosts only: an administrator named each of those.
+     */
+    static List<NetworkPolicy> web(UnitContext unit) {
+        String runId = unit.runId();
+        KubernetesRuntimeConfig config = unit.config();
+        List<NetworkPolicyEgressRule> out = openedWeb(config, unit.spec().web());
+        NetworkPolicyEgressRule toWebPod = new NetworkPolicyEgressRuleBuilder().withTo(peer(runId, WEB_ROLE))
+                .withPorts(ports("TCP", List.of(RunUnitSpec.WEB_PROXY_PORT))).build();
+        return List.of(
+                new NetworkPolicyBuilder()
+                        .withMetadata(PodSupport.metadata(UnitNames.toWebPolicy(runId), UNIT_ROLE, unit))
+                        .withNewSpec().withPodSelector(selector(runId, UNIT_ROLE)).withPolicyTypes("Egress")
+                        .withEgress(toWebPod).endSpec().build(),
+                new NetworkPolicyBuilder()
+                        .withMetadata(PodSupport.metadata(UnitNames.webPolicy(runId), WEB_ROLE, unit))
+                        .withNewSpec().withPodSelector(selector(runId, WEB_ROLE)).withPolicyTypes("Ingress", "Egress")
+                        .addNewIngress().withFrom(peer(runId, UNIT_ROLE))
+                        .withPorts(ports("TCP", List.of(RunUnitSpec.WEB_PROXY_PORT))).endIngress()
+                        .withEgress(out).endSpec().build());
+    }
+
+    /**
+     * Where a web proxy may connect: DNS and public addresses, and for a list of hosts the private blocks the deployment
+     * opened for agents. The forge's private blocks are never open to it.
+     */
+    static List<NetworkPolicyEgressRule> openedWeb(KubernetesRuntimeConfig config, EgressPolicy web) {
+        boolean listed = web.mode() == EgressPolicy.Mode.ENFORCE;
+        List<NetworkPolicyEgressRule> out = new ArrayList<>(List.of(toDns(config), toPublicAddresses(config)));
+        out.addAll(toBlocks(listed ? config.agentAllowedCidrs() : List.of()));
+        return out;
+    }
+
+    private static List<NetworkPolicyEgressRule> toBlocks(List<String> cidrs) {
+        return cidrs.stream().map(cidr -> toWeb(new NetworkPolicyPeerBuilder()
+                .withIpBlock(new IPBlockBuilder().withCidr(cidr).build()).build())).toList();
     }
 
     /** The cluster's DNS, over UDP and TCP, in its namespace and, when configured, its pods alone. */

@@ -1,9 +1,7 @@
 package dev.codespire.runworker;
 
 import dev.codespire.contract.command.RunCommand;
-import dev.codespire.contract.event.RunEventRecord;
 import dev.codespire.contract.event.RunFailureCause;
-import dev.codespire.contract.event.RunCredentialObserved;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.runtime.*;
 import io.quarkus.scheduler.Scheduled;
@@ -60,7 +58,7 @@ public class WorkRunWorker {
                 // leave credential-bearing containers behind with no unit reported (review of PR #178).
                 boolean[] creationAttempted={false};
                 // After the save: a save that throws stops the launch before anything is created.
-                result=launcher.launchHeld(readableStart(command),new HeldObserver(command),unit->{store.saveUnit(id,unit);creationAttempted[0]=true;});
+                result=launcher.launchHeld(readableStart(command),new HeldBuildObserver(this,command),unit->{store.saveUnit(id,unit);creationAttempted[0]=true;});
                 if(!creationAttempted[0])LiveSecrets.forget(id);
             }
             if(cancelled(id) || store.revoked(command)) result=cancelledResult(command,result);
@@ -212,17 +210,15 @@ public class WorkRunWorker {
         }
     }
 
-    /** Corrects a retry prompt that promised the previous build's commits, when they cannot be read here. */
-    static final String BASE_FALLBACK_NOTE="\n\nNote: the previous build's commits are not available, so this build starts again from the base,"
-            +" not from its last commit. Make the whole change, then fix what the checks found.";
+    static final String BASE_FALLBACK_NOTE=CheckpointStart.BASE_FALLBACK_NOTE;
 
     /** A held build that starts nothing: cancelled, refused by the runtime, its checkpoint gone, or no lease taken. */
     private Optional<RunResult> refusal(RunCommand.ExecuteWorkRun command) {
         String id=command.runId();
         if(claims.taken(id,RunDispatcher.CANCEL_SLOT) || store.revoked(command))
             return Optional.of(failures.of(command.execution(),"CANCELLED","Cancelled before the held build started"));
-        // A runtime that serves review runs only (M5): refused with its detail before any lease or unit.
-        Optional<String> laneRefusal=runtime.buildLaneRefusal();
+        // A runtime that cannot hold this build (M5), a first one or one that continues: refused with its detail before any lease or unit.
+        Optional<String> laneRefusal=runtime.refusalOf(HeldLaneWork.of(command));
         if(laneRefusal.isPresent())
             return Optional.of(failures.of(command.execution(),RunFailureCause.BAD_COMMAND.name(),laneRefusal.orElseThrow()));
         // A plan step never falls back to the base (M4 slice 3, A2): nothing is launched and nothing is bought.
@@ -232,22 +228,13 @@ public class WorkRunWorker {
         return Optional.empty();
     }
 
-    /** A plan step's required start whose held unit is no longer on this daemon (M4 slice 3, A2, decision 11). */
     private boolean startGone(RunCommand.ExecuteWorkRun command) {
-        return command.checkpointRequired() && localUnit(command.execution().startFromRunId()).isEmpty();
+        return new CheckpointStart(runtime).gone(command);
     }
 
-    /**
-     * A retried build reads the previous held run's bundles (M4). When that unit is no longer on this daemon the
-     * read would refuse the whole build, and a refused build fails the item; starting from the base instead keeps
-     * the retry the operator asked for, and the prompt is corrected to say so. A plan step's required start is never
-     * replaced (A2): one released after {@link #startGone} looked fails the launch instead of building from the base.
-     */
+    /** A retried build reads the previous held run's bundles (M4), or starts from the base ({@link CheckpointStart}). */
     RunCommand.ExecuteWorkRun readableStart(RunCommand.ExecuteWorkRun command) {
-        String previous=command.execution().startFromRunId();
-        if(previous==null || command.checkpointRequired() || localUnit(previous).isPresent())return command;
-        LOG.warnf("run %s: the checkpoint of %s is gone; the retried build starts from the base",command.runId(),previous);
-        return command.withExecution(command.execution().fromBaseInstead(BASE_FALLBACK_NOTE));
+        return new CheckpointStart(runtime).readable(command);
     }
 
     public void flushResults() {
@@ -263,8 +250,9 @@ public class WorkRunWorker {
      */
     private void releaseRetired(String id,String publicationKey,PublicationRuntime publication) {
         RunHandle handle=localUnit(id).orElse(new RunHandle(id,id));
-        if(publication.publicationHeld(handle))publication.destroyHeld(handle,new PublicationKey(publicationKey));
-        store.released(id);
+        if(publication.publicationHeld(handle)){publication.destroyHeld(handle,new PublicationKey(publicationKey));store.released(id);}
+        // No unit here: gone when this worker's arm held it. Another arm's worker cannot see it, and records nothing.
+        else if(!store.releasedWhenGone(id))return;
         leases.release(id);
         LiveSecrets.forget(id);
     }
@@ -286,9 +274,9 @@ public class WorkRunWorker {
         return runtime.discoverUnits().stream().filter(handle->handle.runId().equals(id)).findFirst();
     }
 
-    private boolean cancelled(String id) {return registry.wasCancelled(id) || claims.taken(id,RunDispatcher.CANCEL_SLOT);}
+    boolean cancelled(String id) {return registry.wasCancelled(id) || claims.taken(id,RunDispatcher.CANCEL_SLOT);}
 
-    private boolean publicationAllowed(RunCommand.ExecuteWorkRun command) {
+    boolean publicationAllowed(RunCommand.ExecuteWorkRun command) {
         try {return !cancelled(command.runId()) && !store.revoked(command);}
         catch(RuntimeException failure) {
             LOG.warnf("run %s: publication cannot read cancellation (%s); no publisher may start",command.runId(),failure.getClass().getSimpleName());
@@ -297,28 +285,6 @@ public class WorkRunWorker {
     }
 
     private RunResult cancelledResult(RunCommand.ExecuteWorkRun command,RunResult result) {return HeldCancellation.resultOf(failures,command,result);}
-
-    private final class HeldObserver implements RunObserver {
-        private final RunCommand.ExecuteWorkRun command;
-        HeldObserver(RunCommand.ExecuteWorkRun command){this.command=command;}
-        public void event(RunEventRecord record){
-            transcript.emit(record,(sent,error)->{
-                if(error!=null)LOG.warnf("run %s: transcript event %d was refused by the broker (%s)",
-                        record.runId(),record.sequence(),error.getClass().getSimpleName());
-            });
-        }
-        public void unitCreated(String unitId,RunNotes notes) {
-            String id=command.runId();
-            RunHandle handle=new RunHandle(id,unitId);
-            registry.register(id,command.execution().harness(),handle,notes);
-            store.recordUnit(id,unitId);
-            leases.recordUnit(id,unitId);
-            results.report(new RunResult.RunStarted(id,unitId));
-            if(cancelled(id) || store.revoked(command)) {registry.cancel(id);runtime.cancel(handle);}
-        }
-        public void credentialObserved(RunCredentialObserved observed){results.report(observed);} // never throws: report() answers false
-        public void unitReleased(){throw new IllegalStateException("A held build must retain its workspace");}
-    }
 
     public void hold(RunCommand.HoldWorkRun command) {
         store.revoke(command); // Must commit before touching Docker, even if execution has not arrived.

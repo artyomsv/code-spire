@@ -111,8 +111,6 @@ public final class DockerRunRuntime implements PublicationRuntime {
     /** A verify unit's containers (M4): discovered with their run, killed by cancel, never a unit handle. */
     static final String VERIFY = "verify";
     static final String VERIFY_ATTEMPT_LABEL = "dev.codespire.verifyAttempt";
-    /** A check's output is agent-controlled: bounded in lines, line length and total size. */
-    static final int VERIFY_TAIL_LINES = 200, VERIFY_LINE_CHARS = 2000, VERIFY_TAIL_CHARS = 64 * 1024;
 
     /** How long the publisher is given to drain after the agent exits, before it is stopped. */
     /**
@@ -251,9 +249,9 @@ public final class DockerRunRuntime implements PublicationRuntime {
     }
 
     private RunHandle create(RunUnitSpec spec, PublicationKey binding) {
+        DockerRunNetworks.refuseAWebProxy(spec);
         if (spec.egress().proxiesTheAgent()) {
-            // Before anything exists: a corporate proxy the egress proxy cannot chain to (an https:// one, or a
-            // credential its directive cannot hold) refuses the run here, naming the setting, rather than after a clone.
+            // Before anything exists: a corporate proxy the egress proxy cannot chain to refuses the run here.
             dev.codespire.runtime.TinyproxyConfig.upstreamLines(spec.enterprise());
         }
         Map<String, String> volumeLabels = createVolumes(spec, binding);
@@ -775,12 +773,12 @@ public final class DockerRunRuntime implements PublicationRuntime {
     @Override
     public VerifyRun verifyHeld(RunHandle handle, PublicationKey binding, VerifyUnitSpec spec,
                                 java.util.function.BooleanSupplier mayContinue) {
-        return new DockerVerifyUnits(this, client).run(handle, binding, spec, mayContinue);
+        return new DockerVerifyUnits(this, client, networks).run(handle, binding, spec, mayContinue);
     }
 
     @Override
     public void removeVerify(RunHandle handle, UUID attemptId) {
-        new DockerVerifyUnits(this, client).remove(handle, attemptId);
+        new DockerVerifyUnits(this, client, networks).remove(handle, attemptId);
     }
 
     /** The publication precondition, shared with verify: the hold matches and the build processes have stopped. */

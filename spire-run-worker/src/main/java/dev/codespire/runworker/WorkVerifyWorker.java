@@ -6,6 +6,7 @@ import dev.codespire.runtime.PublicationKey;
 import dev.codespire.runtime.PublicationRuntime;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunRuntime;
+import dev.codespire.runtime.UnitRefusedException;
 import dev.codespire.runtime.VerifyRun;
 import io.quarkus.scheduler.Scheduled;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -33,6 +34,7 @@ public class WorkVerifyWorker {
     private static final VerifyRun NOT_RUN = new VerifyRun(null, VerifyRun.Prepare.PREPARED, List.of(), false);
     private static final VerifyRun CHECKPOINT_MISSING = new VerifyRun(null, VerifyRun.Prepare.CHECKPOINT_MISSING, List.of(), false);
 
+    @Inject BuildLane buildLane;
     @Inject WorkVerifyStore store;
     @Inject WorkRunStore runs;
     @Inject HeldUnitSuccessors successors;
@@ -83,6 +85,10 @@ public class WorkVerifyWorker {
         try {
             return publication.verifyHeld(unit.orElseThrow(), new PublicationKey(command.work().publicationKey()),
                     successors.verifyUnit(execution, command), () -> !runs.revoked(execution));
+        } catch (UnitRefusedException refused) {
+            // The gate shows only "could not run". A refusal's detail is a short name the code chose, never a value.
+            LOG.warnf("verify %s for %s was refused: %s", command.attemptId(), command.runId(), refused.detail());
+            return COULD_NOT_RUN;
         } catch (RuntimeException failure) {
             // Class only: a message can quote the unit's decrypted environment.
             LOG.warnf("verify %s for %s could not run (%s)", command.attemptId(), command.runId(), failure.getClass().getSimpleName());
@@ -96,6 +102,8 @@ public class WorkVerifyWorker {
     @Scheduled(every = "${spire.run.work-recovery:5s}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
             skipExecutionIf = Scheduled.ApplicationNotRunning.class)
     public void recover() {
+        // The rows name no owner: a worker that takes no verify would end the ones another worker is running.
+        if (!buildLane.isOn()) return;
         for (RunCommand.VerifyWork stranded : store.running()) {
             if (active.contains(stranded.attemptId())) continue;
             if (runtime instanceof PublicationRuntime publication)

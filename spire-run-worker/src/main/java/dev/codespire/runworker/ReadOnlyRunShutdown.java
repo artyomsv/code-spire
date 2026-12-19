@@ -21,12 +21,15 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
 
 /**
- * Ends this worker's open review runs when it stops (a deploy, a drain, a restart) and says so at once.
+ * Ends this worker's open read-only runs (reviews, specifications and plans) when it stops (a deploy, a drain, a
+ * restart) and says so at once.
  *
  * <p>Nobody reads a unit whose worker is gone, so its agent would spend on an answer that is lost, and the review would
  * wait until the watchdog of the next worker finds the stale lease. A review is not waited for either: it may run for
- * half an hour, longer than a cluster lets a pod stay. Automatic restart runs it again. Build runs are left alone:
- * their checkpoint may be held.
+ * half an hour, longer than a cluster lets a pod stay. Automatic restart runs it again; a person
+ * readmits a specification or a plan. A run that pushes
+ * ends here too on an arm that publishes after the agent, because nobody would publish its work; a person asks for it
+ * again. Other build runs are left alone: their checkpoint may be held, or their publisher finishes by itself.
  *
  * <p>A run answers once ({@link RunRegistry#answerIfOpen}). One whose agent has ended keeps its own result, which is
  * paid for: the stop waits for that report instead of replacing it. Every step is guarded. A report the broker did not
@@ -40,14 +43,14 @@ import org.jboss.logging.Logger;
  * is one call to the runtime, and they come first because a unit holds a credential.
  */
 @ApplicationScoped
-public class ReviewRunShutdown {
+public class ReadOnlyRunShutdown {
 
     static final String DETAIL =
-            "worker_stopped: the run worker stopped while this review ran (a deploy, a drain or a restart)";
+            "worker_stopped: the run worker stopped during this run (a deploy, a drain or a restart)";
 
     private static final Duration POLL = Duration.ofMillis(100);
 
-    private static final Logger LOG = Logger.getLogger(ReviewRunShutdown.class);
+    private static final Logger LOG = Logger.getLogger(ReadOnlyRunShutdown.class);
 
     /** How long the whole stop may take. It must stay below the pod's or container's stop grace (60 s). */
     @ConfigProperty(name = "spire.run.shutdown-budget")
@@ -116,7 +119,7 @@ public class ReviewRunShutdown {
             }
         }
         if (registry.isReporting()) {
-            LOG.warnf("a finished review run did not report within %s of the stop", budget);
+            LOG.warnf("a finished run did not report within %s of the stop", budget);
         }
     }
 
@@ -170,7 +173,7 @@ public class ReviewRunShutdown {
         try {
             step.run();
         } catch (RuntimeException e) {
-            LOG.warnf(e, "run %s: the worker stops and this review run was not ended cleanly: %s", runId, failure);
+            LOG.warnf(e, "run %s: the worker stops and this run was not ended cleanly: %s", runId, failure);
         }
     }
 }

@@ -397,6 +397,27 @@ change is dropped. Only hosts and ports are kept, never a URL's path or user inf
 network and the proxy carry the run's label, and destroy, held teardown and the orphan watchdog
 remove them with the unit.
 
+### A repository can open more for the agent that writes its code
+
+An administrator sets per repository what the agent of a run that writes code may open (Repositories → Factory → What it may
+open; `repository_agent_internet`): as installed, off, a list of hosts, or every site. Reviews, replies, specifications
+and plans never get it: the orchestrator does not send it, and the run worker ignores it on any command but a `/fix`, a manual
+run and a build. An approval binds the value that the decision shows; a ticket comment says it too, without host names. After a
+save, a plan the factory wrote and that still waits is refused; a task copied from its ticket keeps the value it shows.
+
+- **As installed** changes nothing. On Docker that is `SPIRE_RUN_EGRESS_MODE`, whose default `report` lets every site through.
+- **Open lets a steered agent send the repository's code to any site.** On Kubernetes no model or write credential is in its pod.
+  On Docker's default the agent holds the model credential and could send that too, and Open there also lets it ask for private
+  addresses that the host can reach: the Docker proxy filters by host name only.
+- **A list makes that harder, not impossible.** The proxy sees a host name only. A host that takes uploads or serves anyone's
+  content is open for both directions, and one on a shared CDN may lead to others behind it.
+- On Kubernetes the way out is a pod of its own (`unit-<d>-web`), which holds no credential and never shares a pod with one.
+  Its policy excludes private, link-local, CGNAT and loopback addresses whatever a name resolves to.
+  `runWorker.runs.egress.agentCidrs` opens named private blocks, to the web pod of every repository with a list; the host list is what narrows it. An API server on a **public** address is
+  reachable in Open, without a credential: put it in `deniedCidrs`, which no allowed block may overlap. The proxy uses cluster DNS, so an agent may learn which service
+  names exist.
+- A package's install script runs with the agent's rights. The push gate and the review still stand before the default branch.
+
 ### On review runs the agent holds a placeholder (harness reviews step 3)
 
 The agent still runs model output with a shell, and the egress proxy keeps it from sending what it holds
@@ -469,9 +490,36 @@ heads are proven against fakes only (docs/UNVERIFIED.md, the step 8 entry).
 
 ### The Kubernetes arm (M5 slice 1, ADR-052)
 
-The run worker may place review units on Kubernetes instead of Docker (`SPIRE_RUN_RUNTIME=kubernetes`). It runs
-proxied review units only; any other unit is refused `kubernetes_reviews_only`. Topology: docs/factory/RUN-TOPOLOGY.md
-§6B.3.
+The run worker may place units on Kubernetes instead of Docker (`SPIRE_RUN_RUNTIME=kubernetes`): reviews,
+specifications, plans, runs that push at once (`/fix`, a manual run), and a work item's builds. Each is proxied, so
+no agent holds a model credential. A build that continues another run reads that run's
+handoff in its clone only, read-only; no agent, gate or publisher mounts another run's volume. Its proxy pod mounts the
+same claim in its seal container, which only makes the scheduler place the pod: none of the three proxies, which hold
+the model credential, mounts it.
+Topology: docs/factory/RUN-TOPOLOGY.md §6B.3.
+
+**The write credential** of a run that pushes stays in the run worker's memory while its agent runs, and becomes a Secret
+only after the agent's pod has ended, for a publisher pod with its own policy. The Secret is deleted when that pod ends.
+The clone is the exception at the start: one machine account has one token, so the Secret of the `fetch` init container
+holds a token that can push. The run worker deletes it as soon as it sees the agent start, about a second, tries for
+10 s, and removes the whole unit when the delete is refused. The agent cannot read it in that second: its pod has no
+service account token, does not mount that Secret, and reaches only its proxy pod. A separate read-only clone token would close the second too. The publisher reads the agent's work from a disk mounted read-only, and treats it as hostile
+as ever: the same bundle check and the same gate in a clone of its own. That disk holds the run's commits until the run
+is destroyed; whether it is encrypted, and whether a deleted volume is wiped, is the storage class's property.
+
+**A held build keeps no credential in the cluster.** Its gate pod holds the write credential only while it gates, after the
+agent's pod has ended. Then the unit is parked: every pod, every Secret and every policy is deleted, and a build that keeps
+one is not reported ready. What stays is the anchor, with the publication binding and later the permit id (neither is a
+secret), and the disk with the agent's commits, for as long as the build waits and for `SPIRE_RUN_HELD_RETENTION` (7 days)
+after a build that can no longer be published. A permit's publisher pod gets a fresh Secret from the permit's own
+credential, which may be newer than the build's, and that Secret goes when the pod ends. When the worker dies first, the
+next call for that permit, or the watchdog's next cancel of the unit, deletes it. The run worker's database holds
+the unit as it was built, encrypted, with the build's credentials in it: that was so on Docker, and is what lets a worker
+that never saw the build publish it.
+
+**The permit is a lease.** The publisher refuses to push after `SPIRE_WORK_PUBLICATION_PERMIT_SECONDS` (30; 300 from the
+chart with its run worker). On this arm a cancel leaves a permit's publisher pod, because its log is the one record of a
+push, so that lifetime is also how long a push may land after an item lost its authority.
 
 **What it removes.** The Docker socket. The run worker holds a namespaced Role in the run namespace and nothing
 cluster-wide: no `pods/exec`, no `pods/attach`, no read of Secrets (create and delete only), no `patch` on policies.
@@ -588,7 +636,15 @@ live-proven (docs/UNVERIFIED.md).
   `report` is the default and lets every host through until enforce is switched on. Enforce is global,
   with no per-repository extra hosts yet, so it is meant first for review runs and not for factory
   builds that need package registries. A model-proxied unit enforces whatever the mode (above). The verify check
-  containers and the operator's sign-in container are still on the default bridge. In report mode a
+  containers of a repository with no internet setting, and the operator's sign-in container, are still on the default
+  bridge. With the setting Off a check container has no network; with a list or Open it is on an internal network of its
+  attempt, behind an egress proxy that filters by host name (Open filters nothing, private addresses included). On the Kubernetes arm a verify's
+  checks run in a pod of their own with no credential, no service account token and a policy that opens the cluster's
+  DNS only; the forge credential is in another pod, which is deleted with its Secret before the checks pod is made. When
+  the repository's internet setting is a list or Open, the checks also reach a web proxy pod of their attempt, which
+  holds no credential and whose policy keeps private addresses out, except the blocks opened for agents under a list. A
+  listed site that takes uploads is a way out for the source the check sees, as it is for the agent.
+  DNS stays open because that pod's seal needs a control that answers: it is a channel out of a pod that holds source. In report mode a
   plain-HTTP request may name any port, because tinyproxy restricts ports for CONNECT only. Tracked in
   `techdebt/spire-runtime-docker/2-3-a-run-unit-has-no-network-so-it-is-neither-isolated-nor-reachable.md`
   and `docs/UNVERIFIED.md`.

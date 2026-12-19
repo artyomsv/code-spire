@@ -516,6 +516,7 @@ role_rules() {   # role_rules <rendered>
 # What the Role may do, exactly (the spec's RBAC table). Verbs are sorted in the template.
 EXPECTED_RULES='|configmaps=create,delete,get,list,patch
 |configmaps/finalizers=update
+|persistentvolumeclaims=create,delete,list
 |pods=create,delete,get,list,watch
 |pods/log=get
 |secrets=create,delete
@@ -590,20 +591,37 @@ check_run_namespace() {   # check_run_namespace <rendered with the run worker on
     else
         fail "default-deny allows something, or does not cover both directions"
     fi
-    local quota key
+    local quota key want
     quota="$(object "$out" ResourceQuota spire-run-units)"
     if printf '%s\n' "$quota" | matches -x "  namespace: $RUN_NS"; then
         pass "the ResourceQuota spire-run-units is in the run namespace"
     else
         fail "no ResourceQuota spire-run-units in the run namespace $RUN_NS"
     fi
-    for key in pods requests.cpu requests.memory limits.cpu limits.memory; do
+    for key in pods requests.cpu requests.memory limits.cpu limits.memory persistentvolumeclaims requests.storage; do
         if printf '%s\n' "$quota" | matches -Ex "    ${key//./\\.}: \"[^\"]+\""; then
             pass "the run namespace's quota sets $key"
         else
             fail "the run namespace's quota lacks $key"
         fi
     done
+    # Two reviews, one specification or plan run, a seat sign-in and the self-check's pods at their limits.
+    for want in 'pods: "14"' 'requests.cpu: "2"' 'requests.memory: "5Gi"' 'limits.cpu: "17"' 'limits.memory: "18Gi"' \
+        'persistentvolumeclaims: "13"' 'requests.storage: "26Gi"'; do
+        if printf '%s\n' "$quota" | matches -Fx "    $want"; then
+            pass "the default quota has $want"
+        else
+            fail "the default quota does not have $want"
+        fi
+    done
+    # An internal package registry for an agent: named only when set, under the name the run worker reads.
+    if [ -z "$(env_value "$out" spire-run-worker SPIRE_RUN_K8S_EGRESS_AGENT_CIDRS)" ] \
+        && [ "$(env_value "$(run_on --set 'runWorker.runs.egress.agentCidrs={10.20.30.40/32,10.20.30.41/32}')" \
+            spire-run-worker SPIRE_RUN_K8S_EGRESS_AGENT_CIDRS)" = "10.20.30.40/32,10.20.30.41/32" ]; then
+        pass "agentCidrs reaches the run worker, and is absent when empty"
+    else
+        fail "agentCidrs does not reach the run worker as SPIRE_RUN_K8S_EGRESS_AGENT_CIDRS"
+    fi
 }
 
 # The value of one env entry of a Deployment, without its quotes.
@@ -678,6 +696,35 @@ check_run_worker_pod() {   # check_run_worker_pod <rendered with the run worker 
         pass "SPIRE_RUN_K8S_SEAL_NODE_CANARY is kubelet by default"
     else
         fail "SPIRE_RUN_K8S_SEAL_NODE_CANARY is '$got', expected kubelet"
+    fi
+    got="$(env_value "$out" spire-run-worker SPIRE_RUN_CREDENTIAL_PROXY_MODE)"
+    if [ "$got" = ALL ]; then
+        pass "SPIRE_RUN_CREDENTIAL_PROXY_MODE is ALL: no agent holds a model credential"
+    else
+        fail "SPIRE_RUN_CREDENTIAL_PROXY_MODE is '$got', expected ALL; the arm would refuse every specification and plan run"
+    fi
+    got="$(env_value "$out" spire-run-worker SPIRE_RUN_BUILD_LANE)"
+    if [ "$got" = on ]; then
+        pass "SPIRE_RUN_BUILD_LANE is on by default"
+    else
+        fail "SPIRE_RUN_BUILD_LANE is '$got', expected on"
+    fi
+    got="$(env_value "$out" spire-run-worker SPIRE_RUN_K8S_DISK_SIZE)"
+    if [ "$got" = 2Gi ]; then
+        pass "SPIRE_RUN_K8S_DISK_SIZE is 2Gi by default"
+    else
+        fail "SPIRE_RUN_K8S_DISK_SIZE is '$got', expected 2Gi"
+    fi
+    got="$(env_value "$out" spire-run-worker SPIRE_RUN_HELD_RETENTION)"
+    if [ "$got" = 7d ]; then
+        pass "SPIRE_RUN_HELD_RETENTION is 7d by default"
+    else
+        fail "SPIRE_RUN_HELD_RETENTION is '$got', expected 7d"
+    fi
+    if printf '%s\n' "$dep" | matches -E '^ *- name: SPIRE_RUN_K8S_DISK_STORAGE_CLASS$'; then
+        fail "the default chart names a storage class; it must leave the choice to the cluster"
+    else
+        pass "the default chart leaves the run disk's storage class to the cluster"
     fi
     if printf '%s\n' "$dep" | matches -E '^ *- name: SPIRE_RUN_K8S_SELF_CHECK$'; then
         fail "the chart sets SPIRE_RUN_K8S_SELF_CHECK on the run worker; it must never skip the self-check"
@@ -825,6 +872,22 @@ check_run_worker() {
         pass "a digest and a version tag are accepted as unit images"
     fi
 
+    # A publisher pod needs longer than a running publisher container, so the chart raises the permit's lifetime with
+    # its own run worker, and leaves the orchestrator's default alone without it.
+    got="$(env_value "$(run_on)" spire-orchestrator SPIRE_WORK_PUBLICATION_PERMIT_SECONDS)"
+    if [ "$got" = 300 ]; then
+        pass "with the chart's run worker the publication permit lasts 300 s"
+    else
+        fail "SPIRE_WORK_PUBLICATION_PERMIT_SECONDS is '$got' with the run worker on, expected 300"
+    fi
+    got="$(env_value "$(run_on --set factory.publicationPermitSeconds=900)" spire-orchestrator SPIRE_WORK_PUBLICATION_PERMIT_SECONDS)"
+    if [ "$got" = 900 ]; then
+        pass "factory.publicationPermitSeconds wins over the chart's 300"
+    else
+        fail "SPIRE_WORK_PUBLICATION_PERMIT_SECONDS is '$got', expected the 900 that was set"
+    fi
+    absent "$(render values-simple.yaml --namespace "$RELEASE_NS")" spire-orchestrator SPIRE_WORK_PUBLICATION_PERMIT_SECONDS
+
     # Agent images are a map rendered generically, on the orchestrator alone.
     out="$(run_on --set factory.agentImages.test-harness=TEST-registry/test-agent:1)"
     cm="$(object "$out" ConfigMap spire-config)"
@@ -836,6 +899,35 @@ check_run_worker() {
         fail "factory.agentImages did not render SPIRE_FACTORY_AGENT_IMAGE_TEST_HARNESS on the ConfigMap and the orchestrator"
     fi
     absent "$out" spire-run-worker SPIRE_FACTORY_AGENT_IMAGE
+
+    # A name with no value: with the run worker, the registry's agent image at the chart's tag (the Kubernetes arm
+    # refuses an image with no version, and the orchestrator's own default has none); without it, nothing.
+    got="$(object "$(run_on --set image.tag=1.2.3)" ConfigMap spire-config | sed -n 's/^  SPIRE_FACTORY_AGENT_IMAGE_CODEX: //p')"
+    if [ "$got" = '"ghcr.io/artyomsv/spire-agent-codex:1.2.3"' ]; then
+        pass "with the run worker an agent image with no value is the registry's at the chart's tag"
+    else
+        fail "SPIRE_FACTORY_AGENT_IMAGE_CODEX is '$got' with the run worker on, expected the registry's image at 1.2.3"
+    fi
+    got="$(object "$(run_on --set factory.agentImages.codex=TEST-registry/test-agent:7)" ConfigMap spire-config | sed -n 's/^  SPIRE_FACTORY_AGENT_IMAGE_CODEX: //p')"
+    if [ "$got" = '"TEST-registry/test-agent:7"' ]; then
+        pass "an agent image that is set wins over the registry's"
+    else
+        fail "SPIRE_FACTORY_AGENT_IMAGE_CODEX is '$got', expected the image that was set"
+    fi
+    # The quota's room for a build is asked only of a worker that builds: with the build lane off no build makes a claim.
+    out="$(run_on --set-string runWorker.buildLane=off --set-string runWorker.runs.quota.persistentvolumeclaims=1 \
+        --set 'runWorker.runs.quota.requests\.storage=1Gi')"
+    if printf '%s' "$out" | matches '^Error'; then
+        fail "a quota with no room for a claim was refused with the build lane off: $(printf '%s' "$out" | grep Error | head -1)"
+    else
+        pass "with the build lane off the quota needs no room for a build's claims"
+    fi
+    out="$(render values-simple.yaml --namespace "$RELEASE_NS")"
+    if printf '%s' "$out" | matches 'SPIRE_FACTORY_AGENT_IMAGE'; then
+        fail "an agent image is rendered with the run worker off and no value set"
+    else
+        pass "without the run worker an agent image with no value renders nothing"
+    fi
 
     check_no_harness_names
 }
@@ -961,6 +1053,15 @@ self_test() {
     refuses "a repeated chart-owned name on the orchestrator" \
         'orchestrator.extraEnv[0] sets SPIRE_OIDC_CLIENT_ID, which this container already has' \
         --set orchestrator.extraEnv[0].name=SPIRE_OIDC_CLIENT_ID --set orchestrator.extraEnv[0].value=TEST || broken=1
+    refuses "a publication permit lifetime that is not a number of seconds" \
+        'factory.publicationPermitSeconds is "5m"; give whole seconds from 30 to 3600' \
+        --set factory.publicationPermitSeconds=5m || broken=1
+    refuses "a publication permit lifetime under 30 seconds" \
+        'factory.publicationPermitSeconds is "10"; give whole seconds from 30 to 3600' \
+        --set factory.publicationPermitSeconds=10 || broken=1
+    refuses "a publication permit lifetime over an hour" \
+        'factory.publicationPermitSeconds is "7200"; give whole seconds from 30 to 3600' \
+        --set factory.publicationPermitSeconds=7200 || broken=1
     refuses "a repeated chart-owned name on the gateway (its database user)" \
         'gateway.extraEnv[0] sets QUARKUS_DATASOURCE_USERNAME, which this container already has' \
         --set gateway.extraEnv[0].name=QUARKUS_DATASOURCE_USERNAME --set gateway.extraEnv[0].value=spire || broken=1
@@ -1045,6 +1146,20 @@ self_test() {
         'runWorker.extraEnv[0] sets SPIRE_RUN_RUNTIME, which this container already has' \
         --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
         --set runWorker.extraEnv[0].name=SPIRE_RUN_RUNTIME --set runWorker.extraEnv[0].value=docker || broken=1
+    refuses "an agent image that would have no version" \
+        'factory.agentImages.codex resolves to "ghcr.io/artyomsv/spire-agent-codex:latest"' \
+        --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" --set image.tag=latest \
+        --set runWorker.images.publisher=TEST-registry/spire-publisher:1 \
+        --set runWorker.images.modelProxy=TEST-registry/spire-model-proxy:1 \
+        --set runWorker.images.egressProxy=TEST-registry/spire-egress-proxy:1 || broken=1
+    refuses "a quota with room for one claim" \
+        'runWorker.runs.quota.persistentvolumeclaims is 1; a build needs 2 claims at once' \
+        --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
+        --set-string runWorker.runs.quota.persistentvolumeclaims=1 || broken=1
+    refuses "a quota with room for one disk" \
+        'runWorker.runs.quota.requests.storage is 3Gi, under twice runWorker.runs.disk.size (2Gi)' \
+        --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
+        --set 'runWorker.runs.quota.requests\.storage=3Gi' || broken=1
     refuses "an agent image key that is not a harness name" \
         'factory.agentImages has the key "1bad"' \
         --set factory.agentImages.1bad=TEST-registry/test-agent:1 || broken=1
@@ -1056,10 +1171,26 @@ self_test() {
         'runWorker.runs.quota has the key "limits"' \
         --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
         --set runWorker.runs.quota.limits.cpu=24 || broken=1
+    refuses "a run disk with no size" \
+        'runWorker.runs.disk.size is empty' \
+        --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
+        --set runWorker.runs.disk.size= || broken=1
     refuses "an unknown seal node canary" \
         'runWorker.sealNodeCanary is "TEST-bad"' \
         --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
         --set runWorker.sealNodeCanary=TEST-bad || broken=1
+    refuses "an unknown build lane value" \
+        'runWorker.buildLane is "TEST-bad"' \
+        --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
+        --set runWorker.buildLane=TEST-bad || broken=1
+    refuses "an unquoted build lane off, which is YAML's false" \
+        'runWorker.buildLane is the YAML bool false; quote it' \
+        --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
+        --set runWorker.buildLane=false || broken=1
+    refuses "a credential proxy mode in the run worker's extraEnv" \
+        'runWorker.extraEnv[0] sets SPIRE_RUN_CREDENTIAL_PROXY_MODE, which this container already has' \
+        --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
+        --set runWorker.extraEnv[0].name=SPIRE_RUN_CREDENTIAL_PROXY_MODE --set runWorker.extraEnv[0].value=REVIEWS || broken=1
     refuses "a startup time of zero" \
         'runWorker.startupSeconds is 0' \
         --set runWorker.enabled=true --set runWorker.runs.namespace="$RUN_NS" \
@@ -1101,12 +1232,16 @@ self_test() {
     breaks "a quota that ignores the switch" check_run_off 'ResourceQuota is rendered' "$ns" \
         's/{{- if \.Values\.runWorker\.enabled }}/{{- if true }}/' || broken=1
     breaks "a quota without limits.memory" check_run_namespace 'quota lacks limits\.memory' "$ns" \
-        's/ "limits\.memory" }}/ }}/' || broken=1
+        's/ "limits\.memory"//' || broken=1
     breaks "a quota in another namespace" check_run_namespace 'no ResourceQuota spire-run-units' "$ns" \
         '/name: spire-run-units/{n;s/namespace: .*/namespace: default/}' || broken=1
     local rw=templates/run-worker.yaml
     breaks "a node canary that ignores its value" check_run_worker_pod 'SEAL_NODE_CANARY is' "$rw" \
         's/value: {{ \.Values\.runWorker\.sealNodeCanary | quote }}/value: "none"/' || broken=1
+    breaks "a credential proxy mode that leaves drafts unproxied" check_run_worker_pod 'CREDENTIAL_PROXY_MODE is' "$rw" \
+        's/^  value: ALL$/  value: REVIEWS/' || broken=1
+    breaks "a build lane that ignores its value" check_run_worker_pod 'SPIRE_RUN_BUILD_LANE is' "$rw" \
+        's/value: {{ \.Values\.runWorker\.buildLane | quote }}/value: "off"/' || broken=1
     breaks "a chart that skips the self-check" check_run_worker_pod 'sets SPIRE_RUN_K8S_SELF_CHECK' "$rw" \
         's/^- name: SPIRE_RUN_K8S_SEAL_NODE_CANARY$/- name: SPIRE_RUN_K8S_SELF_CHECK\n  value: skip\n&/' || broken=1
     breaks "worker labels that differ from the pod's" check_run_worker_pod 'differs from the run worker pod' "$rw" \
@@ -1119,6 +1254,8 @@ self_test() {
         's/failureThreshold: {{ div .*/failureThreshold: 5/' || broken=1
     breaks "a startupSeconds below what the self-check needs" check_run_worker_pod 'less than the self-check needs' values.yaml \
         's/^  startupSeconds: 480$/  startupSeconds: 300/' || broken=1
+    catches "a build lane switched off" check_run_worker_pod "SPIRE_RUN_BUILD_LANE is 'off'" \
+        --set-string runWorker.buildLane=off || broken=1
     # The budget and the timeouts come from the render: inputs the old values.yaml read could not see.
     catches "a startupSeconds lowered by --set" check_run_worker_pod 'less than the self-check needs' \
         --set runWorker.startupSeconds=300 || broken=1

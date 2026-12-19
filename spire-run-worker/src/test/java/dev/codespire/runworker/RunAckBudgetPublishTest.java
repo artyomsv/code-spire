@@ -1,0 +1,74 @@
+package dev.codespire.runworker;
+
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.codespire.runtime.LaneWork;
+import java.time.Duration;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/** The ack budget on an arm that publishes after the agent: the build lane alone waits for it. */
+class RunAckBudgetPublishTest {
+
+    private final ArmFakeRuntime arm = new ArmFakeRuntime();
+
+    private final RunAckBudget budget = new RunAckBudget();
+
+    /** Wall clock 1800, hold 420, drain 60 and the 300 s allowance need 2580 s; the publication adds 960. */
+    @BeforeEach
+    void lanes() {
+        arm.holdWindow = Duration.ofSeconds(420);
+        arm.drainWindow = Duration.ofSeconds(60);
+        arm.publishWindow = Duration.ofSeconds(960);
+        budget.buildLane = BuildLaneTest.lane("on");
+        budget.runtime = arm;
+        budget.maxWallClockSeconds = 1800;
+        budget.maxAgeMs = Duration.ofSeconds(3540).toMillis();
+        budget.pollRecords = 1;
+        budget.queueSizeFactor = 1;
+        budget.reviewMaxAgeMs = Duration.ofSeconds(2580).toMillis();
+        budget.reviewPollRecords = 1;
+        budget.reviewQueueSizeFactor = 1;
+        budget.controlMaxAgeMs = Duration.ofMinutes(15).toMillis();
+        budget.controlPollRecords = 1;
+        budget.controlQueueSizeFactor = 1;
+        budget.signInMaxAgeMs = Duration.ofMinutes(5).toMillis();
+        budget.signInPollRecords = 1;
+        budget.signInQueueSizeFactor = 1;
+    }
+
+    @Test
+    void theBuildLaneWaitsForTheLatePublicationAndTheReviewLaneDoesNot() {
+        assertDoesNotThrow(() -> budget.check(null));
+
+        budget.maxAgeMs -= 1;
+        IllegalStateException refusal = assertThrows(IllegalStateException.class, () -> budget.check(null));
+        assertTrue(refusal.getMessage().contains("run-commands-in"), refusal.getMessage());
+    }
+
+    /** A permit's record waits on the control channel for the publisher: 960 s and the 300 s allowance. */
+    @Test
+    void anArmThatHoldsBuildsNeedsTheControlChannelToWaitForAPublication() {
+        HeldRunLauncherTest.HeldRuntime holding = new HeldRunLauncherTest.HeldRuntime();
+        holding.publishWindow = Duration.ofSeconds(960);
+        budget.runtime = holding;
+        budget.maxAgeMs = Duration.ofHours(2).toMillis();
+        budget.controlMaxAgeMs = Duration.ofSeconds(1260).toMillis();
+
+        assertDoesNotThrow(() -> budget.check(null));
+
+        budget.controlMaxAgeMs -= 1;
+        IllegalStateException refusal = assertThrows(IllegalStateException.class, () -> budget.check(null));
+        assertTrue(refusal.getMessage().contains(RunAckBudget.CONTROL_CHANNEL), refusal.getMessage());
+    }
+
+    @Test
+    void anArmThatRefusesPushingRunsPublishesNothingLate() {
+        arm.refusals.put(LaneWork.PUSHING_RUN, "TEST-cannot-build");
+        budget.maxAgeMs = Duration.ofSeconds(2580).toMillis();
+
+        assertDoesNotThrow(() -> budget.check(null));
+    }
+}

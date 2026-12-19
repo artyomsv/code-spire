@@ -98,6 +98,23 @@ class WorkDraftCommentsTest {
             new WorkArtifacts.Step("TEST-s1", "@TEST-user <b>x</b>", "TEST-instruction", "TEST-done"),
             new WorkArtifacts.Step("TEST-s2", "[~accountid:TEST-1] !https://TEST.example.test/p.png!", "TEST-instruction", "TEST-done"));
 
+    /** A person may approve on the ticket without the dashboard; host names stay off a ticket that may be public. */
+    @Test
+    void aCommentSaysWhatApprovingOpens() {
+        var hosts = new dev.codespire.contract.work.AgentInternet(dev.codespire.contract.work.AgentInternet.Mode.HOSTS,
+                java.util.List.of("registry.example.test"));
+
+        assertEquals("", WorkDraftComments.internet(null));
+        assertTrue(WorkDraftComments.internet(hosts).contains("the hosts listed for this repository (1)"));
+        assertFalse(WorkDraftComments.internet(hosts).contains("registry"));
+        assertTrue(WorkDraftComments.internet(hosts).endsWith("The check commands of the build may open the listed hosts."));
+        assertTrue(WorkDraftComments.internet(new dev.codespire.contract.work.AgentInternet(
+                dev.codespire.contract.work.AgentInternet.Mode.OFF, java.util.List.of()))
+                .endsWith("The check commands of the build have no network."), "a check never reaches the model");
+        assertTrue(WorkDraftComments.internet(new dev.codespire.contract.work.AgentInternet(
+                dev.codespire.contract.work.AgentInternet.Mode.OPEN, java.util.List.of())).contains("every site"));
+    }
+
     /** The step titles are quoted as the specification is: a list in a blockquote, each title inert (A13). */
     @Test
     void thePlanCommentIsNeutralisedOnMarkdown() {

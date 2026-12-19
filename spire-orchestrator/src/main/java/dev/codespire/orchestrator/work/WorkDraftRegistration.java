@@ -7,6 +7,7 @@ import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkItemLifecycle;
 import dev.codespire.contract.work.WorkPreparation;
 import dev.codespire.contract.work.WorkStepLifecycle;
+import dev.codespire.orchestrator.factory.AgentInternetSettings;
 import dev.codespire.orchestrator.factory.BuildDefaults;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -36,6 +37,7 @@ public class WorkDraftRegistration {
     @Inject WorkItemStore store;
     @Inject WorkItemArtifacts artifacts;
     @Inject BuildDefaults defaults;
+    @Inject AgentInternetSettings internet;
     @Inject WorkClock clock;
 
     /**
@@ -51,7 +53,8 @@ public class WorkDraftRegistration {
         BuildDefaults.Defaults setup = defaults.get(c, approved.repositoryId(), false);
         String refused = refusal(c, approved, setup);
         if (refused != null) return WorkDraftLifecycle.registrationRefused(approved, refused);
-        WorkItemEvent registered = WorkStepLifecycle.planRegistered(WorkDraftLifecycle.registered(approved, preparation(draft, setup)), steps(c, approved));
+        WorkItemEvent registered = WorkStepLifecycle.planRegistered(WorkDraftLifecycle.registered(approved,
+                preparation(draft, setup).withAgentInternet(internet.get(c, approved.repositoryId()).setting())), steps(c, approved));
         store.appendDecision(c, history, registered, "draft-registered:" + draft.plan().storedId());
         return transitions.enterPrepared(c, store.history(approved.workItemId()), registered, false, clock.now(),
                 WorkItemLifecycle.EntryMode.ORDINARY);

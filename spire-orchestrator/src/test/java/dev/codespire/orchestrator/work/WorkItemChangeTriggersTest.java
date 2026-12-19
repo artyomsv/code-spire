@@ -58,7 +58,7 @@ class WorkItemChangeTriggersTest extends WorkFixture {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"repository_land_settings", "repository", "work_source", "work_source_actor", "scm_provider", "repository_account"})
+    @ValueSource(strings = {"repository_land_settings", "repository_agent_internet", "repository", "work_source", "work_source_actor", "scm_provider", "repository_account"})
     void aWriteToEachSharedTableNotifiesEveryItem(String table) throws Exception {
         try (NoticeTap tap = NoticeTap.listen()) {
             tap.drain(QUIET);
@@ -67,6 +67,11 @@ class WorkItemChangeTriggersTest extends WorkFixture {
                     executeWith("INSERT INTO repository_land_settings(repository_id,merge_method,ticket_rule,fix_attempts,updated_by) VALUES (?,'merge','comment',0,'TEST-operator')", repository);
                     assertTrue(tap.drain(QUIET).contains("*"), "insert");
                     executeWith("UPDATE repository_land_settings SET fix_attempts=1 WHERE repository_id=?", repository);
+                }
+                case "repository_agent_internet" -> {
+                    executeWith("INSERT INTO repository_agent_internet(repository_id,mode,updated_by) VALUES (?,'open','TEST-operator')", repository);
+                    assertTrue(tap.drain(QUIET).contains("*"), "insert");
+                    executeWith("UPDATE repository_agent_internet SET mode='off' WHERE repository_id=?", repository);
                 }
                 case "repository" -> executeWith("UPDATE repository SET reviewer_may_approve = NOT reviewer_may_approve WHERE id=?", repository);
                 case "work_source" -> executeWith("UPDATE work_source SET name=? WHERE id=?", "TEST-renamed-" + UUID.randomUUID(), source);

@@ -108,8 +108,8 @@ final class ClusterUnits {
                 Map.of("TEST_FETCH", "TEST-value"), initMounts, SHELL);
         ContainerSpec agent = new ContainerSpec(KindCluster.UNIT_IMAGE, List.of(agentScript),
                 Map.of("TEST_AGENT", "TEST-value"), agentMounts, SHELL);
-        ContainerSpec publisher = new ContainerSpec(PUBLISHER_IMAGE, List.of(), Map.of("TEST_PUBLISHER", "TEST-value"),
-                List.of(Mount.readOnly("handoff", "/handoff")), List.of("spire-publish-none"));
+        ContainerSpec publisher = new ContainerSpec(PUBLISHER_IMAGE, List.of("spire-publish-none"),
+                Map.of("TEST_PUBLISHER", "TEST-value"), List.of(Mount.readOnly("handoff", "/handoff")));
         ContainerSpec modelProxy = new ContainerSpec(KindCluster.UNIT_IMAGE, List.of(LISTENING_MODEL_PROXY),
                 Map.of("TEST_MODEL", "TEST-value"), List.of(), SHELL);
         EgressPolicy egress = new EgressPolicy(EgressPolicy.Mode.ENFORCE, Set.of("api.test-vendor.example"));
@@ -118,6 +118,26 @@ final class ClusterUnits {
         return spec.withModelProxy(modelProxy)
                 .withInputs(new UnitInputs(TestUnits.INPUTS_VOLUME, TestUnits.INPUTS_PATH, new LinkedHashMap<>(inputs)))
                 .withFetchHosts(Set.of("test-forge.example"));
+    }
+
+    /** A unit that pushes, whose publisher is the test image's stand-in and gets a pod of its own after the agent. */
+    static RunUnitSpec pushing(String runId, String agentScript) {
+        RunUnitSpec unit = unit(runId, agentScript);
+        return unit.withPublisher(new ContainerSpec(KindCluster.UNIT_IMAGE, List.of("spire-publish"),
+                Map.of("TEST_WRITE", "TEST-write-credential"), unit.publisher().mounts()));
+    }
+
+    /** A work item's build, whose gate is the test image's stand-in. */
+    static RunUnitSpec held(String runId, String agentScript) {
+        RunUnitSpec unit = unit(runId, agentScript);
+        return unit.withPublisher(new ContainerSpec(KindCluster.UNIT_IMAGE, List.of("spire-publish-held"),
+                Map.of("TEST_WRITE", "TEST-write-credential"), unit.publisher().mounts()));
+    }
+
+    /** What a permit publishes: the held unit, with the publisher of a permit and a fresh credential. */
+    static RunUnitSpec permitted(RunUnitSpec held) {
+        return held.withPublisher(new ContainerSpec(KindCluster.UNIT_IMAGE, List.of("spire-publish-permitted"),
+                Map.of("TEST_WRITE", "TEST-fresh-credential"), held.publisher().mounts()));
     }
 
     static List<String> attach(KubernetesRunRuntime runtime, RunHandle handle, LogChannel channel) {

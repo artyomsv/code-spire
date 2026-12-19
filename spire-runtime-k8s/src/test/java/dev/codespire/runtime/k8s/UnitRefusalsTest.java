@@ -57,12 +57,37 @@ class UnitRefusalsTest {
 
     @Test
     void aMountOfAnotherRunsVolumeIsRefused() {
-        assertEquals(Optional.of("kubernetes_reviews_only"), UnitRefusals.of(TestUnits.withForeignMount(RUN)));
+        assertEquals(Optional.of("kubernetes_cannot_build"), UnitRefusals.of(TestUnits.withForeignMount(RUN)));
+    }
+
+    /** A specification or plan run's unit: the publisher that cannot push, and no inputs. */
+    @Test
+    void aReadOnlyUnitWithNoInputsIsNotRefused() {
+        assertEquals(Optional.empty(), UnitRefusals.of(TestUnits.withoutInputs(RUN)));
+    }
+
+    /** Its publisher gets a pod of its own after the agent. */
+    @Test
+    void aUnitThatPushesIsNotRefused() {
+        assertEquals(Optional.empty(), UnitRefusals.of(TestUnits.pushing(RUN)));
+    }
+
+    /**
+     * A permitted publisher is made by a permit, never as a unit. Inputs do not make a unit read-only either; only its
+     * publisher does.
+     */
+    @Test
+    void aPublisherThatIsPermittedOrUnknownIsRefusedEvenWithInputs() {
+        for (String command : List.of("spire-publish-permitted", "TEST-other")) {
+            assertEquals(Optional.of("kubernetes_cannot_build"),
+                    UnitRefusals.of(TestUnits.withPublisherCommand(RUN, command)), command);
+        }
     }
 
     @Test
-    void aUnitWithNoInputsIsRefused() {
-        assertEquals(Optional.of("kubernetes_reviews_only"), UnitRefusals.of(TestUnits.withoutInputs(RUN)));
+    void aPublisherThatHidesItsCommandInAnEntrypointIsRefused() {
+        assertEquals(Optional.of("kubernetes_cannot_build"),
+                UnitRefusals.of(TestUnits.withPublisherEntrypoint(RUN)));
     }
 
     @Test

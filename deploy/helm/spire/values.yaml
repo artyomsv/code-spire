@@ -200,6 +200,11 @@ gateway:
 # ---------------------------------------------------------------------------
 runWorker:
   enabled: false
+  # Whether this run worker serves the build lane: "on" or "off", in quotes (a bare off is YAML's false). On
+  # Kubernetes it runs specifications, plans and builds there. All run workers share that lane, and a build is
+  # kept where it ran, so beside a Docker run worker set "off" here: a later step that the other arm takes
+  # cannot read the build before it.
+  buildLane: "on"
   reviewConcurrency: 2
   # The port the run worker listens on as the seal's canary: every unit pod must fail to reach it.
   sealCanaryPort: 34084
@@ -228,23 +233,42 @@ runWorker:
       # Private blocks the proxy pod may reach (a self-hosted forge). A block holding a whole private
       # range, or every address, refuses the run worker's startup.
       extraCidrs: []
-      # Extra blocks the proxy pod may never reach (pods or nodes on public addresses).
+      # Private blocks the agent of a run that writes code may reach, such as your own package registry's, for every
+      # repository whose internet access is a list of hosts; that list must name the registry's host too. The same rule: no whole private range.
+      agentCidrs: []
+      # Extra blocks taken out of the public addresses a proxy may reach (pods or nodes on public addresses). A block
+      # allowed above stays allowed.
       deniedCidrs: []
     requests: {cpu: 250m, memory: 1Gi}
     # The run namespace's hard limits (a ResourceQuota). Every key is required; an empty one fails the
-    # render. Sized for reviewConcurrency 2: one unit at its limits is about 4 CPUs and 4.8 GiB (unit pod
+    # render. Sized for reviewConcurrency 2 and one specification or plan run: one unit at its limits is about 4 CPUs and 4.8 GiB (unit pod
     # 2.5 CPUs / 4.5 GiB, proxy pod 1.5 CPUs / 320 MiB), and the run worker's self-check adds four small
     # pods (0.5 CPU / 256 MiB each at their limits) at every start. A seat sign-in adds one pod while it
-    # runs (requests about 300m / 640 MiB, limits 1.5 CPUs / 1 GiB). Raise the quota with reviewConcurrency;
+    # runs (requests about 300m / 640 MiB, limits 1.5 CPUs / 1 GiB). A run whose agent may open the web has one more
+    # pod (0.5 CPU / 256 MiB at its limits). Raise the quota with reviewConcurrency;
     # a quota too tight for the sign-in pod fails its start with 403, named in the run worker's log.
     # Raise a key in a values file, or escape its dot: --set 'runWorker.runs.quota.limits\.cpu=24'. Any other
     # key fails the render (an unescaped --set of quota.limits.cpu makes a nested map "limits").
     quota:
-      pods: "10"
+      pods: "14"
       requests.cpu: "2"
-      requests.memory: 4Gi
-      limits.cpu: "12"
-      limits.memory: 12Gi
+      requests.memory: 5Gi
+      limits.cpu: "17"
+      limits.memory: 18Gi
+      # One claim per run that pushes, for as long as it runs; its publisher pod starts after the agent's pod has ended
+      # and is smaller, so the numbers above stay. One claim too per work item's build, for longer: while the build
+      # waits for a decision, and for heldRetention after a build that failed or was stopped. A full quota refuses
+      # /fix and new builds. One more claim for the minutes that a build is checked (verify): the checks run on a
+      # disk of their own. requests.storage is the number of claims times disk.size.
+      persistentvolumeclaims: "13"
+      requests.storage: 26Gi
+    # The disk a run that pushes (/fix, a manual run) keeps its work on between the agent's pod and the publisher's.
+    # storageClass empty: the cluster's default class. Name one on a cluster with no default or with two, and prefer a
+    # class that binds WaitForFirstConsumer: an Immediate one may make the disk in a zone the pod's node is not in.
+    disk: {size: 2Gi, storageClass: ""}
+    # How long the disk of a build stays once the build can no longer be published (it failed, was stopped or was
+    # replaced). An item that a person took over may be resumed within this time. 0 keeps every disk for ever.
+    heldRetention: 7d
   # The unit images. Empty means <image.registry>/<name>:<image.tag, or the chart's appVersion>. A set
   # value is used as given, and must carry a version tag or a digest.
   images:
@@ -253,7 +277,16 @@ runWorker:
     egressProxy: ""
 
 factory:
+  # How long an approved delivery's publisher has until its push, in seconds (SPIRE_WORK_PUBLICATION_PERMIT_SECONDS,
+  # 30 to 3600). Empty: 300 when this chart deploys the run worker, whose publisher is a pod that must start, mount its
+  # disk and clone; otherwise the orchestrator's own default of 30, which fits a run worker on a Docker host. Raise it
+  # when deliveries stop with publication_permit_expired, for example on slow network storage.
+  publicationPermitSeconds: ""
   # Harness name -> agent image, rendered as SPIRE_FACTORY_AGENT_IMAGE_<NAME> on the orchestrator (the
   # name upper-cased, a dash becoming an underscore). A new harness is a value here, never a template.
-  # Empty renders nothing: the orchestrator then keeps its own defaults.
-  agentImages: {}
+  # A name with no value: when this chart deploys the run worker, <image.registry>/spire-agent-<name> at the chart's
+  # tag (the Kubernetes arm refuses an image with no version, and the orchestrator's own default has none); without
+  # the run worker it renders nothing and the orchestrator keeps its own default. Give an image to use another, or
+  # null to render nothing for that name.
+  agentImages:
+    codex: ""

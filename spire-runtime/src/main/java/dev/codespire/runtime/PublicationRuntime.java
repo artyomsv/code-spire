@@ -25,6 +25,31 @@ public interface PublicationRuntime extends RunRuntime {
     Finalization publishHeld(RunHandle handle,PublicationKey binding,UUID permitId,
                              RunUnitSpec publication,Consumer<String> lines,java.util.function.BooleanSupplier mayStart);
 
+    /**
+     * Called once a held build's result is decided and its proxies' records are read, where an ordinary unit would be
+     * destroyed. An arm whose held unit is more than its kept work removes the rest here, every credential included, and
+     * throws when something stays: such a unit is not held. The default keeps everything, as an arm does whose stopped
+     * containers are the hold.
+     */
+    default void park(RunHandle handle) {
+        // everything is kept
+    }
+
+    /** Only a held publication is stopped by a cancel that finds it unregistered: any other unit is stopped once its create returns. */
+    @Override
+    default boolean cancelsWhileCreating(RunHandle handle) {
+        return publicationHeld(handle);
+    }
+
+    /**
+     * Whether a build may start from this held unit's checkpoint. Asked of a unit that was discovered, before the build
+     * that reads it is launched. The default says yes: where the kept containers are the unit, a discovered unit has its
+     * work. An arm whose unit can be found without the work it kept says no for such a unit.
+     */
+    default boolean checkpointReadable(RunHandle handle) {
+        return true;
+    }
+
     /** Explicit release by the owning control plane; ordinary destroy must refuse held resources. */
     void destroyHeld(RunHandle handle,PublicationKey binding);
 

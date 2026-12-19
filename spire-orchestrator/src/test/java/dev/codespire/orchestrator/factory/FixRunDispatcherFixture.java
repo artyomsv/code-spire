@@ -60,6 +60,9 @@ abstract class FixRunDispatcherFixture {
     final List<String> plannedFor = new ArrayList<>();
     final List<Optional<String>> keyKindsAsked = new ArrayList<>();
 
+    /** The repository's internet setting; null is as installed. */
+    dev.codespire.contract.work.AgentInternet internet;
+
     /** What the run worker last read for the harness; null means nothing was, so the tag is used. */
     String pinned;
 
@@ -129,6 +132,12 @@ abstract class FixRunDispatcherFixture {
             @Override
             public Optional<ScmProvider> resolve(java.util.UUID repositoryId) {
                 return account;
+            }
+        };
+        dispatcher.internet = new AgentInternetSettings() {
+            @Override
+            public Settings get(java.util.UUID repositoryId) {
+                return new Settings(1, internet, "TEST-operator", null);
             }
         };
         dispatcher.pool = pool();

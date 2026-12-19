@@ -1,79 +1,83 @@
 package dev.codespire.runtime.k8s;
 
-import dev.codespire.runtime.UnitNotStartedException;
 import dev.codespire.runtime.UnitRefusedException;
 import dev.codespire.runtime.EgressAttempt;
 import dev.codespire.runtime.Finalization;
 import dev.codespire.runtime.ImageDescription;
 import dev.codespire.runtime.LogChannel;
+import dev.codespire.runtime.Mount;
 import dev.codespire.runtime.ModelProxyReport;
+import dev.codespire.runtime.PublicationKey;
+import dev.codespire.runtime.PublicationRuntime;
+import dev.codespire.runtime.PublishEnd;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunRuntime;
 import dev.codespire.runtime.RunUnitSpec;
-import dev.codespire.runtime.RuntimeCallFailedException;
 import dev.codespire.runtime.RuntimeCapabilities;
 import dev.codespire.runtime.RuntimeType;
+import dev.codespire.runtime.UnitNotStartedException;
+import dev.codespire.runtime.VerifyRun;
+import dev.codespire.runtime.VerifyUnitSpec;
 import io.fabric8.kubernetes.api.model.OwnerReference;
-import io.fabric8.kubernetes.api.model.Secret;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.KubernetesClientException;
-import io.fabric8.kubernetes.client.dsl.LogWatch;
-import java.io.IOException;
-import java.io.InputStream;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 /**
- * The Kubernetes arm of {@link RunRuntime}: a review unit as two pods under default-deny network policy
+ * The Kubernetes arm of {@link RunRuntime}: a unit as two pods under default-deny network policy, and a third that
+ * publishes the work of a unit that pushes, once its agent has ended
  * (docs/superpowers/specs/2026-11-28-m5-kubernetes-review-runtime-design.md). Every object is created in the one
  * configured namespace and owned by the unit's anchor ConfigMap ({@link UnitAnchor}).
+ *
+ * <p>It holds builds too ({@link HeldUnits}): a held build's late pod is a gate, the unit is then parked, and a permit
+ * makes the pod that pushes (docs/superpowers/specs/2026-12-18-factory-on-kubernetes-step-4-design.md). A parked build
+ * is checked by a verify attempt of two pods and a claim of its own ({@link VerifyUnits}).
  */
-public final class KubernetesRunRuntime implements RunRuntime {
-
+public final class KubernetesRunRuntime implements PublicationRuntime {
     static final String ANCHOR_ROLE = UnitAnchor.ROLE;
-
     static final String WALL_CLOCK_ANNOTATION = UnitAnchor.WALL_CLOCK_ANNOTATION;
-
     /** The unit pod's termination grace plus a margin for the last log read. */
     static final Duration DRAIN_WINDOW = Duration.ofSeconds(60);
-
-    static final String REVIEWS_ONLY = "kubernetes_reviews_only";
-
+    static final String CANNOT_BUILD = "kubernetes_cannot_build";
     /** The Docker arm's stop grace. */
     static final Duration STOP_GRACE = Duration.ofSeconds(5);
-
     static final String CANCELLED_BEFORE_START = "the run was cancelled before its unit pod was created";
+    static final String CHECKPOINT_GONE = "the checkpoint this build starts from is gone: run ";
+    static final String HELD = "Publication is held; ordinary teardown cannot discard run ";
 
     private final KubernetesClient client;
-
     private final KubernetesRuntimeConfig config;
-
     private final RegistryImageReader images;
-
     private final UnitAnchor anchors;
-
-    private final UnitStart start;
-
+    private final UnitCreate creating;
     private final UnitTeardown teardown;
-
     private final Attachments attachments = new Attachments();
-
     private final UnitSalvage unitSalvage;
-
     private final ProxyRecords records;
+    private final PublishStep publishing;
+    private final HeldUnits held;
+    private final VerifyUnits verifying;
 
     public KubernetesRunRuntime(KubernetesClient client, KubernetesRuntimeConfig config, RegistryImageReader images) {
         this.client = Objects.requireNonNull(client, "client");
         this.config = Objects.requireNonNull(config, "config");
         this.images = Objects.requireNonNull(images, "images");
+        HandoffStore handoff = new DiskHandoff(client, config.namespace(), config.publish());
         this.anchors = new UnitAnchor(client, config.namespace());
-        this.start = new UnitStart(client, config);
+        this.creating = new UnitCreate(client, config, handoff);
         this.teardown = new UnitTeardown(client, config.namespace());
         this.unitSalvage = new UnitSalvage(client, config, DRAIN_WINDOW);
         this.records = new ProxyRecords(client, config.namespace());
+        this.publishing = new PublishStep(client, config, handoff);
+        this.held = new HeldUnits(client, config, handoff);
+        this.verifying = new VerifyUnits(client, config, new VerifyPods(handoff));
     }
 
     @Override
@@ -86,101 +90,55 @@ public final class KubernetesRunRuntime implements RunRuntime {
         return new RuntimeCapabilities(true, true, false, false, false, true);
     }
 
-    @Override
-    public Optional<String> buildLaneRefusal() {
-        return Optional.of(REVIEWS_ONLY);
-    }
-
     /**
-     * Refuses before any object exists; then the anchor, the Secrets, both policies, the proxy pod, and only once
-     * its proxies listen the unit pod, which needs the proxy pod's IP. Returns once the agent runs.
+     * A parked unit is found by its anchor alone, so the anchor must still be held and the claim with the agent's work
+     * must still be there. An API fault is thrown, never read as a missing checkpoint.
      */
     @Override
+    public boolean checkpointReadable(RunHandle handle) {
+        try {
+            return held.keepsItsWork(handle.runId());
+        } catch (KubernetesClientException refused) {
+            throw ApiServerFault.failed("read of the checkpoint of run " + handle.runId(), refused);
+        }
+    }
+
+    /** Refuses before any object exists; then {@link UnitCreate}. Returns once the agent runs. */
+    @Override
     public RunHandle create(RunUnitSpec spec) {
+        if (UnitRefusals.isHeld(spec)) {
+            throw new UnitRefusedException(spec.runId(), UnitRefusals.HELD_NEEDS_A_HOLD);
+        }
+        return created(spec, null);
+    }
+
+    /** As {@link #create}, with the hold on the anchor from its first moment, so no object of the unit is without it. */
+    @Override
+    public RunHandle createHeld(RunUnitSpec spec, PublicationKey binding) {
+        Objects.requireNonNull(binding, "binding");
+        if (!UnitRefusals.isHeld(spec)) {
+            throw new IllegalArgumentException("only a unit with the held publisher is created held");
+        }
+        return created(spec, binding);
+    }
+
+    private RunHandle created(RunUnitSpec spec, PublicationKey hold) {
         String runId = spec.runId();
         UnitRefusals.of(spec).ifPresent(reason -> {
             throw new UnitRefusedException(runId, reason);
         });
-        OwnerReference anchor;
-        try {
-            anchor = anchors.create(spec);
-        } catch (KubernetesClientException refused) {
-            throw apiFailure("could not create the anchor of run " + runId, refused);
+        // Once more, before any object: the run worker asked earlier, and the claim can go in between.
+        CheckpointClaim.of(spec).map(Mount::run).ifPresent(this::requireCheckpoint);
+        OwnerReference anchor = creating.create(spec, hold);
+        if (UnitRefusals.writesToTheClaim(spec)) {
+            publishing.hold(new UnitContext(spec, config, anchor));
         }
-        try {
-            createObjects(spec, anchor);
-            startUnit(spec, anchor);
-        } catch (RuntimeException thrown) {
-            RuntimeException failed = thrown instanceof KubernetesClientException refused
-                    ? apiFailure("could not create the unit of run " + runId, refused) : thrown;
-            removeAfterFailedCreate(runId, failed);
-            throw failed;
-        }
-        dropFetchSecret(runId);
         return new RunHandle(runId, UnitNames.anchor(runId));
     }
 
-    /**
-     * A refusal reaches the run row and the worker's log by code and reason only ({@link ApiServerFault}): fabric8's own
-     * exception, with the server's URL and the raw Status, is not attached.
-     */
-    private static UnitNotStartedException apiFailure(String headline, KubernetesClientException refused) {
-        return UnitNotStartedException.runtime(headline + ": " + ApiServerFault.describe(refused));
-    }
-
-    /**
-     * Whatever failed, a pod left behind may still start a paid agent, or hold the model credential, with nobody
-     * attached to stop it, and a Secret left behind holds a credential. So nothing stays (M5-AC-14), unless a
-     * delete was refused: then the anchor does, and the unit is discoverable. An interrupted create still deletes:
-     * fabric8's blocking calls fail at once on an interrupted thread, so the flag is cleared for the deletes and set again after them.
-     */
-    private void removeAfterFailedCreate(String runId, RuntimeException failed) {
-        boolean interrupted = Thread.interrupted();
-        try {
-            teardown.removeAfterFailedCreate(runId, failed);
-        } finally {
-            if (interrupted) {
-                Thread.currentThread().interrupt();
-            }
-        }
-    }
-
-    private void createObjects(RunUnitSpec spec, OwnerReference anchor) {
-        String runId = spec.runId();
-        for (Secret secret : UnitSecrets.of(spec, config, anchor)) {
-            client.secrets().inNamespace(config.namespace()).resource(secret).create();
-        }
-        client.network().v1().networkPolicies().inNamespace(config.namespace())
-                .resource(UnitPolicies.unit(runId, config, anchor)).create();
-        client.network().v1().networkPolicies().inNamespace(config.namespace())
-                .resource(UnitPolicies.proxy(runId, config, anchor)).create();
-        client.pods().inNamespace(config.namespace()).resource(ProxyPod.of(spec, config, anchor)).create();
-    }
-
-    private void startUnit(RunUnitSpec spec, OwnerReference anchor) {
-        String runId = spec.runId();
-        String proxyIp = start.awaitProxies(runId);
-        if (teardown.isCancelled(runId)) {
-            throw UnitNotStartedException.runtime(CANCELLED_BEFORE_START);
-        }
-        client.pods().inNamespace(config.namespace())
-                .resource(UnitPod.of(new UnitContext(spec, config, anchor), proxyIp)).create();
-        start.awaitAgent(runId);
-        // A cancel that marked the anchor while the agent started finds no unit pod to stop if this returned.
-        if (teardown.isCancelled(runId)) {
-            throw UnitNotStartedException.runtime(CANCELLED_BEFORE_START);
-        }
-    }
-
-    /**
-     * The agent starts only after the fetch has ended, so the forge credential is no longer needed. Best effort: the
-     * agent runs already, and destroy deletes the Secret anyway.
-     */
-    private void dropFetchSecret(String runId) {
-        try {
-            teardown.deleteSecret(UnitNames.environmentSecret(runId, "fetch"));
-        } catch (KubernetesClientException kept) {
-            // Kept until destroy; failing create here would leave a running agent with no handle.
+    private void requireCheckpoint(String previousRun) {
+        if (!checkpointReadable(new RunHandle(previousRun, UnitNames.anchor(previousRun)))) {
+            throw UnitNotStartedException.runtime(CHECKPOINT_GONE + previousRun);
         }
     }
 
@@ -190,40 +148,40 @@ public final class KubernetesRunRuntime implements RunRuntime {
      */
     @Override
     public void attach(RunHandle handle, LogChannel channel, Consumer<String> lines) {
-        String container = channel == LogChannel.AGENT ? UnitPod.AGENT : UnitPod.PUBLISHER;
-        try (LogWatch watch = client.pods().inNamespace(config.namespace())
-                .withName(UnitNames.unitPod(handle.runId())).inContainer(container).watchLog()) {
-            InputStream output = watch.getOutput();
-            attachments.follow(handle.runId(), new Attachments.LogStream(output, () -> closeStream(output, watch)), lines);
-        } catch (KubernetesClientException refused) {
-            throw ApiServerFault.failed("could not follow the " + container + " log of run " + handle.runId(), refused);
-        } catch (RuntimeException broken) {
-            // A log watch that cannot connect fails with its HTTP client's own exception (measured: a
-            // CompletionException around a connect error that names the address), not a KubernetesClientException;
-            // a read that breaks fails with the transport's. Either is named by its class only.
-            throw new RuntimeCallFailedException("could not follow the " + container + " log of run "
-                    + handle.runId() + " (" + broken.getClass().getSimpleName() + ")");
-        }
+        new LogFollow(client, config.namespace(), attachments).follow(handle.runId(), channel, lines);
     }
 
-    /** The watch's own close leaves the response body open, so the body is closed first. */
-    private static void closeStream(InputStream output, LogWatch watch) {
-        try {
-            output.close();
-        } catch (IOException alreadyBroken) {
-            // The read ends either way; the attach has returned already.
-        }
-        watch.close();
+    /** The publisher pod of a run that pushes, or the gate pod of a held build. */
+    @Override
+    public PublishEnd publish(RunHandle handle, Consumer<String> lines) {
+        return publishing.publish(handle.runId(), lines);
+    }
+
+    @Override
+    public PublishEnd abandonedPublication(RunHandle handle, Consumer<String> lines) {
+        return new AbandonedPublisher(client, config, Clock.systemUTC()).read(handle.runId(), lines);
+    }
+
+    @Override
+    public Duration publishWindow() {
+        return config.publishWindow();
     }
 
     /**
-     * Both pods and every Secret go; the anchor stays, marked first, so the unit is still discoverable. Every delete
-     * is attempted whatever failed before it; one exception at the end names every failure by code and reason.
+     * Every pod and every Secret go; the anchor stays, marked first, so the unit is still discoverable
+     * ({@link UnitTeardown#cancel}). The publisher pod of a permit is left to its own deadline.
      */
     @Override
     public void cancel(RunHandle handle) {
         String runId = handle.runId();
+        publishing.forget(runId);
         teardown.cancel(runId, () -> attachments.closeAll(runId));
+    }
+
+    /** Its create reads the unit's cancel mark between its steps, so a cancel must set it for any unit. */
+    @Override
+    public boolean cancelsWhileCreating(RunHandle handle) {
+        return true;
     }
 
     @Override
@@ -231,7 +189,6 @@ public final class KubernetesRunRuntime implements RunRuntime {
         throw new UnsupportedOperationException("run " + handle.runId() + ": the Kubernetes arm cannot steer a run");
     }
 
-    /** See {@link UnitSalvage}: waits for the unit pod's deadline plus the drain window. Deletes nothing. */
     @Override
     public Finalization salvage(RunHandle handle) {
         return unitSalvage.salvage(handle.runId());
@@ -242,15 +199,19 @@ public final class KubernetesRunRuntime implements RunRuntime {
         return new FinishedLog(client, config.namespace()).read(handle.runId(), channel);
     }
 
-    /** See {@link UnitSalvage#salvageAbandoned}: never waits. */
     @Override
     public Finalization salvageAbandoned(RunHandle handle) {
         return unitSalvage.salvageAbandoned(handle.runId(), () -> cancel(handle));
     }
 
+    /** A held unit is refused: only {@link #destroyHeld} with its binding removes the work it keeps. */
     @Override
     public void destroy(RunHandle handle) {
+        if (held.isHeld(handle.runId())) {
+            throw new IllegalStateException(HELD + handle.runId());
+        }
         attachments.closeAll(handle.runId());
+        publishing.forget(handle.runId());
         try {
             teardown.destroy(handle.runId());
         } catch (KubernetesClientException refused) {
@@ -259,19 +220,55 @@ public final class KubernetesRunRuntime implements RunRuntime {
         attachments.forget(handle.runId());
     }
 
+    @Override
+    public boolean publicationHeld(RunHandle handle) {
+        return held.isHeld(handle.runId());
+    }
+
+    @Override
+    public void park(RunHandle handle) {
+        attachments.closeAll(handle.runId());
+        publishing.forget(handle.runId());
+        held.park(handle.runId());
+        attachments.forget(handle.runId());
+    }
+
+    @Override
+    public Finalization publishHeld(RunHandle handle, PublicationKey binding, UUID permitId, RunUnitSpec publication,
+                                    Consumer<String> lines, BooleanSupplier mayStart) {
+        return held.publish(new HeldUnits.Request(handle, binding, permitId, publication), lines, mayStart);
+    }
+
+    @Override
+    public void destroyHeld(RunHandle handle, PublicationKey binding) {
+        held.release(handle, binding);
+    }
+
+    @Override
+    public VerifyRun verifyHeld(RunHandle handle, PublicationKey binding, VerifyUnitSpec spec,
+                                BooleanSupplier mayContinue) {
+        if (!handle.runId().equals(spec.runId())) {
+            throw new IllegalArgumentException(VerifyUnits.WRONG_RUN);
+        }
+        return verifying.run(held.requireHeld(handle, binding), spec, mayContinue);
+    }
+
+    @Override
+    public void removeVerify(RunHandle handle, UUID attemptId) {
+        verifying.remove(handle, attemptId);
+    }
+
     /** Every anchor in the namespace whose name is the one its run id annotation names. */
     @Override
     public List<RunHandle> discoverUnits() {
         return anchors.discover();
     }
 
-    /** See {@link ProxyRecords}: empty once the proxy pod is gone. */
     @Override
     public List<EgressAttempt> egressOf(RunHandle handle) {
         return records.egress(handle.runId());
     }
 
-    /** See {@link ProxyRecords}: {@link ModelProxyReport#NONE} once the proxy pod is gone. */
     @Override
     public ModelProxyReport modelProxyOf(RunHandle handle) {
         return records.modelProxy(handle.runId());
@@ -284,10 +281,9 @@ public final class KubernetesRunRuntime implements RunRuntime {
 
     @Override
     public Duration unitHoldWindow() {
-        return config.unitHoldWindow();
+        return VerifyUnits.holdWindow(config);
     }
 
-    /** The configuration this arm was built with, so the worker's composition root can be tested. */
     public KubernetesRuntimeConfig config() {
         return config;
     }

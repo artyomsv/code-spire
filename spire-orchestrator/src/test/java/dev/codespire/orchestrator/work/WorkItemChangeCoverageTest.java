@@ -46,7 +46,7 @@ class WorkItemChangeCoverageTest {
 
     private static final Set<String> ITEM = Set.of("work_item", "work_item_gate", "work_run_effect", "work_land_effect",
             "work_item_preparation_attempt", "work_tracker_outbox", "work_step_summary", "work_item_artifact");
-    private static final Set<String> SHARED = Set.of("repository_land_settings", "repository", "work_source", "work_source_actor",
+    private static final Set<String> SHARED = Set.of("repository_land_settings", "repository_agent_internet", "repository", "work_source", "work_source_actor",
             "scm_provider", "repository_account");
     private static final String ACTION_ONLY = "reached only by an action or a background job; no work-item GET reads it";
     private static final Map<String, String> EXEMPT = exempt();

@@ -151,6 +151,121 @@ live-proven the same day on a local kind cluster (docs/factory/M5-SLICE3-ACCEPTA
 
 ---
 
+**Amended 2026-12-17 (the factory on Kubernetes, step 1, branch `feat/k8s-draft-runs`).** Live-proven the same day on a local kind
+cluster ([record](factory/M5-K8S-DRAFTS-ACCEPTANCE.md)).
+- **The arm runs proxied read-only units,** not reviews only. A specification or plan run clones, runs an agent and prints
+  one artifact, as a review does, so it needs nothing new in the network. What makes a unit read-only is its publisher's
+  command, `spire-publish-none`; a unit with inputs and a publisher that can push is refused.
+- **The refusal is per kind of work** (`RunRuntime.refusalOf(LaneWork)`), `kubernetes_cannot_build` for a pushing run and a
+  held build. It replaces `kubernetes_reviews_only`.
+- **The chart proxies every unit** (`SPIRE_RUN_CREDENTIAL_PROXY_MODE=ALL`). The application default stays `REVIEWS`.
+- **`SPIRE_RUN_BUILD_LANE=off`** is for a Kubernetes worker beside a Docker one. All run workers share one consumer group on
+  `cs.run-commands`, so the Kubernetes worker took some builds and refused them, and its recovery sweep ended the Docker
+  worker's running verifies. Rejected: a topic of its own for drafts (a wire change that a later step makes useless) and a
+  second consumer group (both workers would get every command).
+- **A stopping worker answers for a draft** as for a review, on both arms (`ReadOnlyRunShutdown`).
+- Design: [the step 1 design](superpowers/specs/2026-12-17-factory-on-kubernetes-step-1-design.md).
+
+**Amended 2026-12-17 (the factory on Kubernetes, step 2, branch `feat/k8s-publisher-pod`).** Live-proven the same day on a local
+kind cluster with a stand-in agent ([record](factory/M5-K8S-FIX-ACCEPTANCE.md)).
+- **A run that pushes gets a third pod, after the agent's.** A policy selects whole pods, so a publisher beside the agent
+  would need a pod of its own from the start and a disk that two nodes can mount. The operator chose the later start: the
+  disk can be ReadWriteOnce, which every storage class has, and the write credential's Secret is
+  made only after untrusted code has ended. The clone's Secret holds the same token and goes as the agent starts.
+- **Publishing is a step of the port** (`RunRuntime.publish`, `PublishEnd`), not part of salvage. An arm whose publisher
+  runs beside the agent answers `BESIDE`. "Not started" and "not known" are different ends: only the first may be retried.
+- **The handoff is behind one seam** (`HandoffStore`), a claim per run by default. An object store is step 8.
+- **Rejected:** a publisher beside the agent on a shared disk; a claim kept for the next run; following the publisher's
+  log live (nothing reacts to a line, and a broken stream can lose one).
+- Design: [the step 2 design](superpowers/specs/2026-12-17-factory-on-kubernetes-step-2-design.md).
+
+**Amended 2026-12-17 (the factory on Kubernetes, step 3, branch `feat/agent-internet-setting`).** Live-proven the same day on a local
+kind cluster with a stand-in agent ([record](factory/M5-K8S-INTERNET-ACCEPTANCE.md)).
+- **What the agent may open is a setting of the repository**, not of the deployment: as installed, off, a list of hosts, open. Both
+  a list and open are offered, because the operator asked for both. As installed is stored as nothing.
+- **An approval covers it.** It is in the preparation's binding when set, and a save counts as a change of the build setup, so a
+  written plan that still waits is refused (`draft_setup_changed`).
+- **On Kubernetes the way out is a pod of its own**, not a second proxy in the pod that holds the model credential.
+- **Only runs that write code get it.** Reviews read what strangers wrote, so they stay closed.
+- **Rejected:** a setting in the repository's `.codespire` file (the agent's own branch could change it); one setting for the
+  deployment; a wildcard inside a name.
+- Design: [the step 3 design](superpowers/specs/2026-12-17-factory-on-kubernetes-step-3-design.md).
+
+**Amended 2026-12-18 (the factory on Kubernetes, step 4, branch `feat/k8s-held-builds`).** A work item's first build runs on
+this arm.
+- **The arm is a `PublicationRuntime`.** A held unit is a step 2 unit whose late pod is a gate: `spire-publish-held
+  --agent-ended` prints the checkpoint and pushes nothing.
+- **A held build is parked.** After the gate every pod, Secret and policy is deleted (`PublicationRuntime.park`). The anchor
+  and the claim stay, so a build that waits for days holds one small disk and no credential.
+- **The hold and the permit are on the anchor**, as annotations. A worker that never saw the build reads them there, and
+  publishes from the stored unit. The permit is written before its pod, so a pod that is gone later is known to have been,
+  and no second one is made for a publication that may have pushed.
+- **A publication never reads the cancel mark**, and a cancel leaves the publisher pod of a permit. The watchdog cancels every
+  abandoned held unit at each sweep; whether a build may publish is the database's answer.
+- **Work that can no longer be published is released after a set time, on both arms** (`spire.run.held-retention`, 7 days;
+  operator decision 2026-12-18). A row says which arm holds its unit, so a worker of another arm leaves it alone.
+- **A build that continues another run** (a later plan step, a retried build, a land fix) is its own kind of lane work,
+  `CONTINUED_BUILD`, refused here as `kubernetes_cannot_continue_a_build` until step 6.
+- **A build that continues** (amended 2026-12-19, step 6). A later plan step and a retried build read the previous
+  run's handoff, which is a parked unit's claim that no pod holds. The new unit's `fetch` init container mounts it
+  read-only as a volume of its own name; the agent, the gate and the publisher never mount another run's volume, and
+  `UnitRefusals` refuses any other shape. The claim is one node's at a time and pod U must be on pod P's node, so pod P
+  mounts the claim too, in `seal` only, and the scheduler places it; reading the claim's node from an annotation was
+  rejected (it exists with one binding mode only, and the Role would not grow). Copying the checkpoint was rejected:
+  the old claim must stay until the new build is ready anyway, and a copy needs one more pod. A parked unit is found by
+  its anchor alone, so the port has `checkpointReadable`: the run worker asks it where it asked only whether the unit
+  is found, and both arms then act alike (a step fails `CHECKPOINT_MISSING`, a retry starts from the base). A land fix
+  needed nothing: it clones the delivered branch. `LaneWork.CONTINUED_BUILD` stays for an arm that cannot do this.
+- **Rejected:** keeping the agent's pod alive while held (a paid pod, code and a clone token in memory for days); the gate
+  beside the agent (its pod would need the forge); a hidden ref on the forge (it changes what "held" means).
+- **When an item is over** (amended 2026-12-19, step 6). The run worker gets one command, `HoldWorkRun`, for a retired
+  item, a takeover and an ended pull request. A Stop at a gate and a failed retry sent it nothing (seen live,
+  2026-12-18), and that build kept its claim until the ticket was closed. The orchestrator now writes the same hold
+  when an item becomes `stopped`, `failed` or `not_eligible`, and when a land fix is handed over: from there only a
+  readmit goes on, and a new generation reads no older run. The rule is by status and never by milestone, and an item
+  that waits for an answer is never held, because Retry build starts from the build that waits. The work is kept for
+  the retention and not released at once (operator, 2026-12-19): no wire change, any roll order. A hold for a run at
+  its checkpoint is sent for one hour (`spire.work-hold-resend-seconds`), at least once, and again for an hour after a
+  takeover or a closed ticket: a run that the worker retired by itself
+  answers nothing, and its hold was sent every 5 seconds for ever after every merge of an item with a retry or a step.
+- **A permit's lifetime is a setting** (2026-12-18, `spire.work-publication-permit-seconds`, 30 to 3600). It was 30
+  seconds in code, enough for a publisher container that already runs and too short for a pod that must start, mount a
+  disk and clone. The default stays 30; the chart sets 300 with its run worker. Rejected: a lifetime sent by the run
+  worker (the orchestrator would trust a number from the arm it limits), and a lease that starts when the publisher
+  starts (the publisher's clock would decide its own authority).
+- Live proof up to the verify gate: [the step 4 acceptance record](factory/M5-K8S-HELD-ACCEPTANCE.md).
+- Design: [the step 4 design](superpowers/specs/2026-12-18-factory-on-kubernetes-step-4-design.md).
+
+**Amended 2026-12-18: verify (the factory on Kubernetes, step 5).**
+
+- **A verify attempt is two pods and a claim of its own** (operator decision 2026-12-18). The prepare pod needs the
+  forge: a bundle holds only `base..head`, so the base is cloned with the read credential, which is the machine token
+  that can push. A network policy selects pods, so the credential and the agent's code never share a pod, a policy or a
+  mounted volume at one time. The cost is one claim for the minutes of a verify (the default quota is now 13 claims).
+- **The checks pod is made only after the prepare credential is gone.** The Secret is deleted by name, the prepare pod and
+  its policy are deleted and waited for, and a delete that cannot be done ends the verify with no check.
+- **The checks are init containers and the last is the pod's container.** The kubelet gives the order and the stop at the
+  first failure; the arm adds no container.
+- **Checks have no network by default** (operator decision). Their pod's policy opens DNS only, because the seal needs a
+  control that answers. Docker's checks keep the default bridge; the two arms differ, and the documents say so.
+- **The repository's setting "What it may open" governs the checks too** (operator decisions 2026-12-18, design
+  docs/superpowers/specs/2026-12-18-factory-on-kubernetes-step-5b-design.md). One setting, because a check runs the code
+  that the agent wrote. A list or Open gives the attempt a web proxy pod of its own, made after the prepare credential is
+  gone and before the checks pod, with no placement rule: a check holds no credential. Off closes the checks on both
+  arms. With no setting each arm keeps what it did, so an upgrade breaks no Docker install whose checks download. The arm
+  sets the proxy variables and the Java proxy options, because a JVM reads no proxy variable. The sites a verify opened
+  are not stored yet.
+- **A permit's lifetime is a setting** (`spire.work-publication-permit-seconds`, 30 to 3600; 300 from the chart): a
+  publisher pod's start and clone do not fit in the 30 seconds that a running publisher needed.
+- **Rejected:** one pod with a fetch proxy that closes (it needs a proxy pod, and an `emptyDir` over its limit evicts
+  the pod); a mirror of the base on the handoff claim (every held build pays for a whole history, and the gate stops
+  being a pod that only reads).
+- **Not supported:** two build-lane workers on one run namespace. A sibling's watchdog can cancel a live verify, which
+  deletes its Secret.
+- Design: [the step 5 design](superpowers/specs/2026-12-18-factory-on-kubernetes-step-5-design.md).
+
+---
+
 ## ADR-051 — Chat models and their prices come from a public catalog file
 
 **Status:** built on branch `feat/ai-catalog` (2026-11-20), not yet merged or live-proven. Design:
@@ -1362,6 +1477,11 @@ to tell which is true — worse than not shipping the feature.
 ---
 
 ## ADR-039 — The run environment clones itself, checkpoints continuously, and the gate runs in a clean clone
+
+**Amended 2026-12-17: on Kubernetes the checkpoint is not continuous.** Part 3 below holds for the Docker arm, whose
+publisher runs beside the agent. On Kubernetes the publisher runs once, after the agent (ADR-052, step 2 amendment). It
+gates every bundle and pushes the last one. So a gate trip does not stop the agent early, and an agent whose worker or node
+dies has pushed nothing. Parts 1, 2 and 4 are unchanged.
 
 **Context.** The first draft had the run worker clone a repository into its own filesystem and
 bind-mount it into the agent container. Two separate lines of evidence killed that design on the same

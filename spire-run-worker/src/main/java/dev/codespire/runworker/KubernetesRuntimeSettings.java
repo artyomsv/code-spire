@@ -1,6 +1,7 @@
 package dev.codespire.runworker;
 
 import dev.codespire.runtime.k8s.KubernetesRuntimeConfig;
+import dev.codespire.runtime.k8s.PublishSettings;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
@@ -31,6 +32,7 @@ public class KubernetesRuntimeSettings {
     static final String OWN_NAMESPACE_VARIABLE = "SPIRE_RUN_POD_NAMESPACE";
     static final String POD_IP_VARIABLE = "SPIRE_RUN_POD_IP";
     static final String EXTRA_CIDRS_VARIABLE = "SPIRE_RUN_K8S_EGRESS_EXTRA_CIDRS";
+    static final String AGENT_CIDRS_VARIABLE = "SPIRE_RUN_K8S_EGRESS_AGENT_CIDRS";
     static final String DENIED_CIDRS_VARIABLE = "SPIRE_RUN_K8S_EGRESS_DENIED_CIDRS";
     static final String DNS_LABELS_VARIABLE = "SPIRE_RUN_K8S_DNS_LABELS";
     static final String API_HOST_VARIABLE = "KUBERNETES_SERVICE_HOST";
@@ -57,6 +59,9 @@ public class KubernetesRuntimeSettings {
     @ConfigProperty(name = "spire.run.k8s.egress.extra-cidrs")
     Optional<List<String>> extraCidrs;
 
+    @ConfigProperty(name = "spire.run.k8s.egress.agent-cidrs")
+    Optional<List<String>> agentCidrs = Optional.empty();
+
     @ConfigProperty(name = "spire.run.k8s.egress.denied-cidrs")
     Optional<List<String>> deniedCidrs;
 
@@ -71,6 +76,16 @@ public class KubernetesRuntimeSettings {
 
     @ConfigProperty(name = "spire.run.k8s.init-timeout")
     Duration initTimeout;
+
+    @ConfigProperty(name = "spire.run.k8s.disk.size")
+    String diskSize;
+
+    /** Empty: the cluster's default class. */
+    @ConfigProperty(name = "spire.run.k8s.disk.storage-class")
+    Optional<String> storageClass;
+
+    @ConfigProperty(name = "spire.run.k8s.publish-timeout")
+    Duration publishTimeout;
 
     @ConfigProperty(name = "spire.run.k8s.request-cpu")
     String requestCpu;
@@ -108,12 +123,15 @@ public class KubernetesRuntimeSettings {
         seal.requireValid();
         List<String> allowed = extraCidrs.orElse(List.of());
         AllowedCidrs.requireNarrow(allowed, KubernetesRuntimeConfig.privateRanges(), EXTRA_CIDRS_VARIABLE);
+        List<String> forAgents = agentCidrs.orElse(List.of());
+        AllowedCidrs.requireNarrow(forAgents, KubernetesRuntimeConfig.privateRanges(), AGENT_CIDRS_VARIABLE);
         List<String> denied = deniedCidrs.orElse(List.of());
         AllowedCidrs.requireWellFormed(denied, DENIED_CIDRS_VARIABLE);
         return new KubernetesRuntimeConfig(runNamespace, publisherImage, egressImage,
                 seal.canaries(required(podIp.orElse(null), POD_IP_VARIABLE)), apiCanary(environment),
                 dnsAddress(resolvConf), dnsNamespace, labels(), allowed, denied, seal.rounds(), seal.timeout(),
-                seal.deadline(), unitStartTimeout, initTimeout, requestCpu, requestMemory, seal.nodeCanary());
+                seal.deadline(), unitStartTimeout, initTimeout, requestCpu, requestMemory, seal.nodeCanary(),
+                new PublishSettings(diskSize, storageClass.orElse(""), publishTimeout), forAgents);
     }
 
     private static String apiCanary(Map<String, String> environment) {

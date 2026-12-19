@@ -3971,3 +3971,144 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   can answer. **A new tracker type that polls must be named in `mayPollActivities`**, or its comments are never read.
   Live on the dev stack with 35 open items: 239 such requests in 8 minutes before, 1 in 5 minutes after (the scanner's).
   Upgrading: roll the orchestrator; no migration.
+- **The factory on Kubernetes, step 1: specification and plan runs (2026-12-17, branch `feat/k8s-draft-runs`).** The operator
+  asked for the whole factory on Kubernetes; step 1 of 8 runs the two read-only factory runs there. The arm now reads a
+  unit's publisher command instead of its inputs, the runtime refuses per kind of work (`kubernetes_cannot_build`), and
+  the chart proxies every unit. The design check found two faults that were live: a Kubernetes worker beside a Docker one
+  shares its consumer group, so it took builds and refused them, and its 5-second sweep ended the Docker worker's running
+  verifies as "could not run", because the rows name no owner. `SPIRE_RUN_BUILD_LANE=off` on the Kubernetes worker closes
+  both; two Docker workers still end each other's verifies (step 7). A stopping worker now answers for a draft at once, on
+  Docker too. **Live-proven 2026-12-17** on a local kind cluster (docs/factory/M5-K8S-DRAFTS-ACCEPTANCE.md). Design
+  docs/superpowers/specs/2026-12-17-factory-on-kubernetes-step-1-design.md.
+  Upgrading: no migration; roll the run worker with the chart. By hand: a deployment that overrides `runWorker.runs.quota`
+  raises it (the default is now 12 pods, 16 CPUs and 17 GiB of limits, 5 GiB of memory requests); one that sets
+  `SPIRE_RUN_CREDENTIAL_PROXY_MODE` in `runWorker.extraEnv` removes it, because the chart sets it; one that raised the unit
+  start or init timeout raises the maximum record age of `run-commands-in` too
+  (`MP_MESSAGING_INCOMING_RUN_COMMANDS_IN_THROTTLED_UNPROCESSED_RECORD_MAX_AGE_MS`, 3900000 by default), or sets `runWorker.buildLane: "off"`, else
+  the worker refuses to start; and a Kubernetes worker beside a Docker one sets `runWorker.buildLane: "off"`.
+- **The factory on Kubernetes, step 2: a run that pushes (2026-12-17, branch `feat/k8s-publisher-pod`).** `/fix` and a manual
+  run now work on a Kubernetes run worker. The operator chose that the publisher starts after the agent has stopped, not
+  beside it. So publishing became a step of its own in the runtime port (`RunRuntime.publish`), the agent's work waits on
+  a claim, and the publisher's Secret exists only while its pod does (the clone's, which holds the same token, goes as the agent starts). The design review found that a
+  first draft could report a push as "nothing to publish", could push after a cancel, and could lose a push when the worker
+  died; each now has a named end. The price against Docker: an agent whose worker dies has pushed nothing. Live-proven
+  2026-12-17 on a local kind cluster with a stand-in agent (docs/factory/M5-K8S-FIX-ACCEPTANCE.md). That test also found that a run
+  the vendor refuses never showed why: `RunEventFold` dropped the error event that `CodexOutcomes` reads. Fixed. Design docs/superpowers/specs/2026-12-17-factory-on-kubernetes-step-2-design.md.
+  Upgrading: no migration; roll the run worker, the publisher image and the chart together (an old publisher image ignores
+  `--agent-ended` and waits for the agent as on Docker, so a lost disk reads as a slow agent until its time is over). By hand, on Kubernetes: name `runWorker.runs.disk.storageClass` when the
+  cluster has no default class or two; a deployment that replaces `runWorker.runs.quota` whole adds `persistentvolumeclaims`
+  and `requests.storage`; one that set the record age of `run-commands-in` itself
+  (`MP_MESSAGING_INCOMING_RUN_COMMANDS_IN_THROTTLED_UNPROCESSED_RECORD_MAX_AGE_MS`) raises it to 5400000, the new default. A
+  Kubernetes worker whose build lane is on now runs `/fix` instead of refusing it.
+- **The factory on Kubernetes, step 3: what the agent may open (2026-12-17, branch `feat/agent-internet-setting`).** A repository now
+  says what the agent that writes its code may open: as installed, off, a list of hosts, or every site. On Kubernetes a list
+  or open adds a pod with a second proxy; on Docker it changes the unit's one proxy. The design review found that a first draft
+  left the setting outside the approval, could not go back to "as installed", and said that no credential was at risk on Docker, where
+  the agent holds the model key by default. Two facts came from measuring: an empty `NO_PROXY` sends every Codex model call to the
+  web proxy, and tinyproxy reads `+` in a filter as a plain character. The run page lists the sites a run asked for. Live-proven
+  2026-12-17 on a local kind cluster with a stand-in agent (docs/factory/M5-K8S-INTERNET-ACCEPTANCE.md); there the new worker's
+  self-check refused a cluster whose Role was older than the chart's. Design
+  docs/superpowers/specs/2026-12-17-factory-on-kubernetes-step-3-design.md.
+  Upgrading: V149 (it was V148 until master took that number on 2026-12-19, before any release). A database on which the
+  development branch already ran it as V148 (a dev stack or a test cluster of `feat/factory-on-k8s` before that day) is
+  refused by Flyway at startup: start again from a fresh copy, or by hand set that row of `flyway_schema_history` to
+  version 149 and script `V149__agent_internet.sql` and then apply `V148__forge_api_usage.sql`. No operator has such a
+  database. Roll every run worker first: an old one ignores the setting and runs as installed. Then stop the old orchestrator
+  before the new one starts, because V149 changes the key of `run_egress`. By hand, on Kubernetes: a deployment that overrides
+  `runWorker.runs.quota` raises it (the default is now 14 pods, 17 CPUs and 18 GiB of limits).
+- **The factory on Kubernetes, step 4: held builds (2026-12-18, branch `feat/k8s-held-builds`).** A work item's first build runs
+  on a Kubernetes run worker. The arm became a `PublicationRuntime`: the build's late pod is a gate, the unit is then parked
+  with no pod and no Secret, and a permit makes the pod that pushes. The check of the first design found three faults that
+  each would have shipped a feature that did not work: the launcher's rule for a late publisher would have made every held
+  build `SALVAGE_FAILED`, because a gate prints a checkpoint and never a push; the argument `--agent-ended` led to the one
+  path that pushes; and the retention sweep could have recorded as released a unit that no worker had seen, and removed
+  work that a build in progress starts from. Writing the plan found a fourth: the run worker cannot tell a Stop from a
+  takeover, so a stopped build is not released at once. Work that can no longer be published is now released after 7 days,
+  on Docker too. Live-proven 2026-12-18 on a local kind cluster with a stand-in agent, up to the verify gate
+  (docs/factory/M5-K8S-HELD-ACCEPTANCE.md). The proof found that a work item's build named no fetch host and was refused
+  on the cluster, which no cluster test could see because it sets the host by hand; and that a Stop at a gate tells the run
+  worker nothing, so that build's claim stays until its ticket is closed (open, for step 6).
+  Design docs/superpowers/specs/2026-12-18-factory-on-kubernetes-step-4-design.md.
+  Upgrading: the run worker's schema gets V6. Roll the run worker with its publisher image: an old `spire-publish-held`
+  ignores `--agent-ended` and waits for a file that never comes, until its pod's deadline. It never pushes. The control
+  channel's record age is now 25 minutes, and a worker on Kubernetes refuses to start under the publish window plus 5
+  minutes. By hand, on Kubernetes: a deployment that overrides `runWorker.runs.quota` raises it (the default is now 12
+  claims and 24 GiB), and builds need a storage class that is not tied to one node. On Docker: after the upgrade the run
+  worker removes the kept workspaces of builds that ended more than 7 days ago; set `SPIRE_RUN_HELD_RETENTION=0` first to
+  keep them. Beside a Docker run worker, keep the Kubernetes one's build lane off until step 6: a later plan step or a
+  retry would be refused there.
+- **A delivery's permit can last longer than 30 seconds (2026-12-18, branch `fix/permit-lifetime`).** The analysis for
+  verify on Kubernetes found that a permit lived 30 seconds, set in code: the whole of a publisher pod's start, disk and
+  clone had to fit. Step 4's cluster test publishes with a stand-in that reads no expiry, so nothing had shown it. The
+  lifetime is now `SPIRE_WORK_PUBLICATION_PERMIT_SECONDS` (30 to 3600, default 30); the chart sets 300 with its run
+  worker. Upgrading: nothing by hand. A deployment with a Kubernetes run worker that is not the chart's sets the variable
+  on the orchestrator.
+- **The factory on Kubernetes, step 5: verify (2026-12-18, branch `feat/k8s-verify`).** A parked build is checked on a
+  Kubernetes run worker: a prepare pod with the forge credential rebuilds the checkpoint on a claim of its own, the pod and
+  its Secret are removed, and a checks pod runs the commands as init containers with no credential and a network that opens
+  DNS only. The analysis found three things nobody had decided: prepare needs the forge (a bundle holds only
+  `base..head`), Docker's checks have the default bridge by accident, and a permit lasted 30 seconds, which a publisher
+  pod's start does not fit (fixed first, PR artyomsv/code-spire#591). The check of the design found eight faults; the three
+  that would have shipped broken: git refuses a tree on a claim whose root belongs to root, a deleted pod has no log to
+  read after a timeout, and a pod that no node can take never reaches a deadline that counts from its start. The bound of
+  a check's output moved to `spire-runtime` (`CheckTail`), so both arms cut it alike.
+  Design docs/superpowers/specs/2026-12-18-factory-on-kubernetes-step-5-design.md.
+  Upgrading: roll the run worker. By hand, on Kubernetes: a deployment that overrides `runWorker.runs.quota` adds one
+  claim and one disk size to it (the default is now 13 claims and 26 GiB). Check commands have no internet access on
+  Kubernetes; a repository whose checks download packages stops at the verify gate there.
+- **The factory on Kubernetes, step 5 part 2: what the check commands may open (2026-12-18, branch
+  `feat/k8s-verify-internet`).** The repository's internet setting governs a build's check commands too. A list or Open
+  gives the attempt a web proxy of its own (a pod on Kubernetes, a network and a proxy container on Docker); Off closes the
+  checks on both arms; with no setting each arm keeps what it did. The setting needed no wire change: the run worker
+  already held the build's approved command. The check of the design found two faults that would have shipped broken: a
+  rule that put the proxy pod on the checks pod's node would have left the checks pod unschedulable on storage that binds
+  elsewhere, and a refusal was written for a place that cannot know the egress mode. Step 5's live proof came first
+  (docs/factory/M5-K8S-VERIFY-ACCEPTANCE.md): a ticket reached a pull request on a local kind cluster.
+  Design docs/superpowers/specs/2026-12-18-factory-on-kubernetes-step-5b-design.md.
+  Upgrading: roll the run worker. On Kubernetes, give a repository whose checks download packages a list or Open under
+  Repositories → Factory → What it may open. On Docker a repository with no setting behaves as before.
+- **The factory on Kubernetes, step 6 part 1: an item that is over (2026-12-19, branch `feat/item-over-hold`).** An item
+  that becomes stopped, failed or not eligible, and a land fix that is handed over, now hold their runs, so the build
+  that waited at its checkpoint is ended and the retention releases its workspace; step 4's live proof had found that
+  such a build kept its claim until the ticket was closed. The analysis found a second fault while it read the drain: a
+  run that the worker retired by itself answers nothing, so after every merge or close of an item with a retry or a
+  step its hold was sent every 5 seconds for ever. A hold for a run at its checkpoint is now sent for one hour. The
+  check of the design also found that the step 4 design and `HeldRetention` said a resumed item's retry starts from the
+  old work; no code does that. Design docs/superpowers/specs/2026-12-19-factory-on-kubernetes-step-6-design.md.
+  Upgrading: the orchestrator only, in any order with the run worker; no migration. Items stopped before the upgrade
+  get no hold.
+- **The factory on Kubernetes, step 6 part 2: a build that continues (2026-12-19, branch
+  `feat/k8s-continued-builds`).** A later plan step, a retried build and a land fix run on Kubernetes. The new unit's
+  clone mounts the previous run's claim read-only, and its proxy pod mounts it in the seal so the scheduler puts both
+  pods where the claim is. The check of the design found that the arm could not report a missing checkpoint the way
+  Docker does: the run worker asked only whether the previous unit is found, and on Kubernetes a parked unit is found
+  by its anchor even when its claim is gone. The port got `checkpointReadable`. Upgrading: roll the run worker; the
+  chart and the quota do not change.
+
+- **The factory on Kubernetes, step 7: production (2026-12-19, branch `feat/k8s-production`).** What a release of the
+  whole feature still lacked. The chart named no agent image, the orchestrator then named `spire-agent-codex:latest`,
+  and the Kubernetes arm refuses an image with no version: with the run worker on, a name with no value is now the
+  registry's image at the chart's tag. **The trap:** a render test forbids a harness name in a template, so the name
+  comes from the key and the default (`codex: ""`) is a value. The startup check asks for storage with the rights it
+  has: the Role cannot read storage classes, so it makes one claim and reads the class it was given. It first refused a
+  cluster that gave none (`no_storage_class`); the review of artyomsv/code-spire#605 found that this stops a worker
+  that only reviews, which needs no disk, on a cluster that worked before. It warns now and refuses nothing.
+  **The trap the live test paid for:** on the home cluster every verify ended "could not run". A new volume of network
+  or block storage is not an empty directory: its file system holds `lost+found`, and the clone of the checks' copy
+  refuses a destination that holds anything. kind's storage is a directory on the node, so six steps of cluster tests
+  and live proofs never met it. The prepare step now removes that directory when it is empty (`FreshVolume`). The waits stay `extraEnv`: values for them would have needed the record ages and the permit to follow, and the
+  worker already refuses a start whose numbers do not fit; deploy/README.md, "Slow storage", lists them together.
+
+  **Upgrading to the factory on Kubernetes (every step above, from 0.2.21).** In this order:
+  1. On a Docker run worker that must keep old kept workspaces, set `SPIRE_RUN_HELD_RETENTION=0` first: after the
+     upgrade the worker removes the workspaces of builds that ended more than 7 days ago.
+  2. Roll the run worker together with the publisher image (run worker V5 and V6; the publisher holds the new
+     commands). An old run worker ignores a repository's internet setting and runs as installed.
+  3. Stop the old orchestrator, then start the new one: V149 changes the key of `run_egress`.
+  4. On Kubernetes: a quota you set by hand needs `persistentvolumeclaims` (13) and `requests.storage` (26Gi); name
+     `runWorker.runs.disk.storageClass` on a cluster with no default class or with two; set
+     `runWorker.buildLane: "off"` on a Kubernetes run worker beside a Docker one; a record age you set by hand on
+     `run-commands-in` must be at least 5,400,000 ms. An agent image you set stays; a deployment that set none now
+     gets the registry's at the chart's tag.
+  A database on which the development branch ran before 2026-12-19 holds the agent internet migration as V148 and is
+  refused by Flyway: start from a fresh copy. No release held that number.

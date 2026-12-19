@@ -649,8 +649,11 @@ The steps, in order, and the reason each refuses with: the server version is 1.2
 and `list`/`watch secrets`, `create` on `pods/exec`, `pods/attach` and `pods/portforward`, `patch pods/ephemeralcontainers` and
 `patch networkpolicies` (`permission_excess`); the run namespace exists (`run_namespace_missing`); `default-deny` is
 in it (`default_deny_missing`). Then it removes self-check objects older than twice the start timeout plus the seal
-deadline plus 60 s, and never younger than 10 minutes (a worker killed mid-check),
-and runs three probes, each a pod running only `spire-seal`, all owned by a `selfcheck-<id>` ConfigMap and selected by
+deadline plus 60 s, and never younger than 10 minutes (a worker killed mid-check). When the deployment names no
+storage class it makes one claim with no class and writes the class the API server gave it to the log; none is a
+warning and never a refusal, because a worker that only reviews needs no disk (the Role cannot read storage classes;
+a claim the API server refuses, such as on a full quota, says nothing). Then it
+runs three probes, each a pod running only `spire-seal`, all owned by a `selfcheck-<id>` ConfigMap and selected by
 pod labels (never `ipBlock`): `peer` (a policy shuts it) must not reach the worker's canary
 (`egress_not_enforced`); `open` (a policy lets it through) must reach it (`canary_unreachable`); `stranger` must not
 reach a listener (`spire-listen`, in the publisher image) that only the peer may reach (`ingress_not_enforced`).
@@ -682,8 +685,118 @@ so `cancel` and `destroy` delete them by name, and the anchor owns them as a sec
 while the agent still runs. `spire-publish-none --stay-until-term` prints the artifact once when `DONE` appears,
 then blocks until `TERM`. A `TERM` before `DONE` exits 75. The Docker mode is unchanged.
 
-**What this arm refuses.** It runs proxied review units only. Any other unit is refused `BAD_COMMAND` before an
-object exists: `kubernetes_reviews_only`, `kubernetes_requires_credential_proxy`, `kubernetes_has_no_host_mounts`, `kubernetes_requires_fetch_host`,
+**A unit that pushes (step 2 of the factory on Kubernetes).** `/fix` and a manual run have `spire-publish` as their
+publisher. It needs the forge and the write credential, and the agent's pod may have neither, so it gets a pod of its own:
+
+```
+claim     PVC  unit-<d>-handoff         ReadWriteOnce, runWorker.runs.disk; the agent writes it, pod B reads it
+
+Pod B  "publisher"  unit-<d>-publish    role=publisher; made only after pod U has ended
+  init       seal          proves B's egress is closed to the canaries and open to DNS
+  container  publisher     spire-publish --agent-ended: reads /handoff read-only, clones, gates, pushes, exits
+```
+
+Pod U then has no publisher and its `/handoff` is the claim. `PublishStep` holds the publisher's environment in the
+worker's memory. The clone's Secret holds the same token, so the worker deletes it as the agent starts and fails the unit
+if it cannot. When the agent's pod has ended and the run was not cancelled, it makes the policy
+`unit-<d>-publish-policy` (DNS, and 443 and 80 to public addresses and the extra CIDRs, no ingress), the Secret and
+pod B, waits for its end, reads its log once and deletes the Secret. Pod B may use another node. Its whole life is bound
+by the start timeout, the seal deadline and `SPIRE_RUN_K8S_PUBLISH_TIMEOUT` (600 s), and `RunAckBudget` counts that. A
+publisher that never ran fails the run with its reason; one whose end is not known (killed, gone, over time) fails it
+`SALVAGE_FAILED`, which is not retried, because the work may be on the forge. If the worker dies while pod B works, the
+watchdog leaves the unit until B ends, or until B is 2 minutes past its whole time (a pod that was never placed, a lost
+node), and then reports what B printed or that nothing was pushed. When B is gone with its log (a forced drain), its policy
+still shows that there was one, and the run is `SALVAGE_FAILED`, not retried. If it dies while the agent works, nothing was
+pushed and the run is `SANDBOX_LOST`: the Docker arm, whose publisher runs beside the agent, would have pushed the part
+that was committed.
+
+**A unit whose agent may open the web (step 3 of the factory on Kubernetes).** A repository's internet setting of List or Open
+adds a pod, for runs that write code only (`RunUnitSpec.web`):
+
+```
+Pod W  "web"     unit-<d>-web           role=web; on pod P's node, as pod U is
+  init       seal          proves W's egress is closed to the canaries and open to DNS
+  container  web-proxy     :8891   tinyproxy; the listed hosts (ENFORCE) or every host (REPORT); no credential
+```
+
+The agent gets `HTTPS_PROXY=http://spire-web:8891` and `NO_PROXY=spire-model,localhost,127.0.0.1,::1`, so a model call still goes
+to pod P (measured with codex-cli 0.156.1: with an empty `NO_PROXY` it goes to the web proxy and the run fails). Two policies:
+`unit-<d>-to-web-policy` lets U reach W, and `unit-<d>-web-policy` lets W reach DNS and 443 and 80 on public addresses, plus
+`runWorker.runs.egress.agentCidrs` for a list. It is a pod of its own so that traffic the agent chooses never meets the
+pod that holds the model credential. W's log joins `egressOf` as source `web`; a refused or unreached web host is never the run's
+failure cause. Off adds no pod. On Docker the setting replaces the mode and the hosts of the unit's one egress proxy; a Docker unit
+behind a model proxy (`SPIRE_RUN_CREDENTIAL_PROXY_MODE=ALL`) refuses List and Open, `agent_internet_needs_unproxied_docker`.
+
+**A held build (step 4 of the factory on Kubernetes).** A work item's first build is a unit that writes to the claim, as a
+run that pushes does, and its late pod is a gate:
+
+```
+createHeld   the anchor carries dev.codespire/publication-hold: <binding>; the claim carries the label
+agent        pod U ends; its work is on the claim
+Pod G  "gate"    unit-<d>-gate          role=gate; seal, then spire-publish-held --agent-ended
+                                        reads /handoff read-only, clones, gates each bundle, prints the checkpoint
+park         every pod, Secret and policy of the unit is deleted; the anchor and the claim stay
+   ... a decision, hours or days later; the worker may have restarted ...
+publishHeld  dev.codespire/publication-permit: <permit id> is written on the anchor, then
+Pod B  "publish" unit-<d>-publish       spire-publish-permitted: checks the head against the permit, pushes
+destroyHeld  the anchor is deleted, and the claim with it
+```
+
+The gate holds the write credential, as the Docker arm's held publisher does; its Secret is made after pod U has ended and
+deleted when the gate ends. A gate that did not end cleanly is no ready build, whatever checkpoint line was read
+(`PUBLISHER_FAILED`, never `SALVAGE_FAILED`: a gate cannot have pushed). A build that keeps a pod or a Secret is not parked
+and is not ready either. While parked the unit is the anchor and the claim, so a permit needs nothing from a worker's memory:
+`publishHeld` rebuilds the unit from the spec the worker stored and the anchor it reads. A repeated permit observes the pod
+that exists. A pod that is gone with the permit on the anchor, or whose end cannot be read, ends the publication as
+`PUBLICATION_UNKNOWN`, final; a pod that never started and was deleted clears the permit, and the next recovery tries
+again; a claim that is gone, lost, or whose pod no node can mount ends it as `HANDOFF_LOST`. A publication never reads the
+cancel mark, and when the anchor carries a permit a cancel leaves pod B, and its Secret only while pod B is at work: the watchdog cancels every abandoned
+held unit at each sweep. `destroy` refuses a held unit.
+
+**A verify of a parked build (step 5, 2026-12-18).** One attempt is a claim of its own, `unit-<d>-verify-<a>` (`<a>` is
+8 hex digits of the attempt id's digest), and two pods that use it one after the other. Every object carries the unit's
+label, the label `dev.codespire/verify-attempt` and the anchor as its owner.
+
+| Pod | Role label | What it runs | What it holds | Its policy |
+|---|---|---|---|---|
+| `…-prepare` | `verify-prepare` | a seal, then `spire-verify-prepare` (publisher image) | the Secret `unit-<d>-env-verify` (the forge's read credential, which can push), the handoff claim read-only, the verify claim | DNS, public addresses, the forge's blocks; no ingress |
+| `…-checks` | `verify` | a seal, then each command as an init container and the last as the pod's container (agent image, `/bin/sh -c`, in `/workspace`) | the verify claim and a memory `/tmp`; no Secret, no token, no handoff | DNS only; no ingress |
+
+The order is the guard: the prepare pod ends, its exit code and its `prepared` line are read, the Secret is deleted by
+name (a delete that the API server accepts is the proof, because the Role may not read one), the pod and its policy are
+deleted and waited for, and only then is the checks pod made. If the Secret cannot be deleted, the verify ends as "could not
+run" and no check runs. The kubelet runs init containers in order and stops at the first that fails, so the arm needs no
+container of its own. A check gets three plain variables that name `/workspace` as git's safe directory, because the
+claim's root belongs to root.
+
+One time limit, from the call's start, covers both pods; each pod's own deadline is what is left of it. A pod that
+cannot start (no node, no image, a configuration error) is named after the start timeout and the seal deadline, not at the
+time limit. On a timeout or a stop the statuses and the last lines are read first and the pod is deleted after: a deleted
+pod has no log. The check that ran at the limit gets no exit code. Tails are the last 200 lines, bounded as on Docker
+(`CheckTail`). `removeVerify` deletes the pods first, then the policies, the Secret and the claim, until none is
+listed. A permit removes any verify leftover before it writes its mark, because a verify pod left on another node would
+hold the handoff claim. A cancel deletes the Secret and leaves the verify's pods; the worker that verifies has the run
+registered, so only another worker's watchdog could do that, and two build-lane workers on one run namespace are not
+supported.
+
+**What the checks may open** follows the repository's internet setting (`VerifyUnitSpec.internet`, read from the held
+build's own command). With no setting, and with Off, the checks pod's policy opens DNS only. With a list or with Open
+the attempt has a third pod, `unit-<d>-verify-<a>-web` (role `verify-web`): the egress image as a web proxy with the
+Secret `unit-<d>-env-verify-web`, which is its configuration and no credential. It is made after the prepare Secret,
+pod and policy are gone, and the checks pod is made only once it listens. Its policy takes the checks pod of the same
+attempt on port 8891 and reaches DNS and public addresses, and for a list the blocks opened for agents. The checks
+policy adds that one port. The checks get the proxy variables, `JAVA_TOOL_OPTIONS` and a host alias `spire-web`. The two
+pods may be on two nodes. Behind a corporate proxy a list and Open are refused (`agent_internet_behind_corporate_proxy`).
+On Docker, with no setting the check containers keep the default bridge; Off is network `none`; a list or Open is one
+internal network and one egress proxy, both named for the attempt and removed with it.
+
+**What this arm refuses.** It runs proxied units: reviews, specification and plan runs (since 2026-12-17; no inputs,
+`SPIRE_RUN_CREDENTIAL_PROXY_MODE=ALL`), units that push at once, and a work item's builds (the first since 2026-12-18; a later plan step, a retried build and a
+land fix since 2026-12-19). A build that starts from a checkpoint mounts the previous run's claim read-only in its
+`fetch` init container, as the volume `checkpoint`, and its proxy pod mounts the same claim in `seal` so the scheduler
+puts both pods where the claim is; a checkpoint that is gone or is being deleted is found before any object. Any other unit is
+refused `BAD_COMMAND` before an object exists: `kubernetes_cannot_build` (a publisher other than `spire-publish-none`,
+`spire-publish` and `spire-publish-held`, or a mount of another run's volume that is not the one checkpoint of a held build's clone), `kubernetes_held_unit_needs_a_hold`, `kubernetes_requires_credential_proxy`, `kubernetes_has_no_host_mounts`, `kubernetes_requires_fetch_host`,
 `inputs_too_large_for_kubernetes` (768 KiB), `environment_too_large_for_kubernetes` and `image_not_pinned` (no tag,
 `latest` or an empty tag, unless a digest pins it). The run namespace is never
 the worker's own. There is no per-unit pid limit; the Docker arm's 512 has no equal here.
@@ -694,7 +807,7 @@ delete was refused. A pod with the `DisruptionTarget` condition, or a pod reason
 `SANDBOX_LOST`, unless the agent had handed off (in a disrupted pod: the publisher exited 0 too) or the pod was evicted for
 filling its own volume (then the agent's exit stays the outcome, and the
 detail names the volume). The watchdog reads an abandoned unit once and stops an agent that still
-runs (`salvageAbandoned`). A run worker that stops cancels its open review units and reports each one `WORKER_FAILED`
+runs (`salvageAbandoned`). A run worker that stops cancels its open read-only units (specification and plan runs too, on both arms) and reports each one `WORKER_FAILED`
 (`worker_stopped`), sending every report before it waits for any; the next worker's watchdog removes what is left and
 reports nothing. A review or draft unit that is lost after its answer reached the run worker (live, or by one more read of
 the publisher's log) delivers that answer, as a run whose agent exited 0, unless the agent ended with its own non-zero

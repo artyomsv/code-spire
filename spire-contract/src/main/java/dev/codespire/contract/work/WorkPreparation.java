@@ -12,7 +12,8 @@ import java.util.UUID;
 /** Pinned references and execution coordinates only; tracker artifact text never enters aggregate history. */
 public record WorkPreparation(Artifact specification, Artifact plan, String baseBranch, String baseCommit,
                               String harness, String model, String registeredBy, int bindingVersion,
-                              String effort, String payWith, List<String> verifyCommands, long verifyTimeoutSeconds) {
+                              String effort, String payWith, List<String> verifyCommands, long verifyTimeoutSeconds,
+                              AgentInternet agentInternet) {
 
     /** Where an artifact's approved bytes live. Absent in stored history means {@link Origin#TRACKER}. */
     public enum Origin {
@@ -92,6 +93,20 @@ public record WorkPreparation(Artifact specification, Artifact plan, String base
     /** The bounds the run worker applies; refused here so a preparation never carries what a verify refuses. */
     public static final int MAX_VERIFY_COMMANDS = VerifyCommands.MAX_COMMANDS, MAX_VERIFY_COMMAND_CHARS = VerifyCommands.MAX_COMMAND_CHARS;
 
+    /** Every preparation written before the internet setting, or for a repository without one, runs as installed. */
+    public WorkPreparation(Artifact specification, Artifact plan, String baseBranch, String baseCommit, String harness, String model,
+                           String registeredBy, int bindingVersion, String effort, String payWith,
+                           List<String> verifyCommands, long verifyTimeoutSeconds) {
+        this(specification, plan, baseBranch, baseCommit, harness, model, registeredBy, bindingVersion, effort, payWith,
+                verifyCommands, verifyTimeoutSeconds, null);
+    }
+
+    /** The same preparation under the repository's internet setting; null runs as installed. */
+    public WorkPreparation withAgentInternet(AgentInternet setting) {
+        return new WorkPreparation(specification, plan, baseBranch, baseCommit, harness, model, registeredBy, bindingVersion,
+                effort, payWith, verifyCommands, verifyTimeoutSeconds, setting);
+    }
+
     /** Every preparation written before M4 carries no verify commands. */
     public WorkPreparation(Artifact specification, Artifact plan, String baseBranch, String baseCommit,
                            String harness, String model, String registeredBy, int bindingVersion, String effort, String payWith) {
@@ -151,6 +166,8 @@ public record WorkPreparation(Artifact specification, Artifact plan, String base
                 throw new IllegalArgumentException("A version " + VERIFY_BINDING + " preparation carries its verify time limit");
             VerifyCommands.requireValid(verifyCommands);
         }
+        if (agentInternet != null && bindingVersion < VERIFY_BINDING)
+            throw new IllegalArgumentException("An internet setting needs binding version " + VERIFY_BINDING);
     }
 
     /** Length-delimited fields keep distinct references and build coordinates distinct. */
@@ -181,6 +198,13 @@ public record WorkPreparation(Artifact specification, Artifact plan, String base
             for (String command : verifyCommands) value.append(command.length()).append(':').append(command);
             String limit = Long.toString(verifyTimeoutSeconds);
             value.append(limit.length()).append(':').append(limit);
+        }
+        // Only when set, so every binding made without one stays what its gate holds. Not a version of its own: a version
+        // above STEPS_BINDING would also give a composed plan the rule for several steps.
+        if (agentInternet != null) {
+            value.append("internet").append(agentInternet.mode().name().length()).append(':').append(agentInternet.mode().name())
+                    .append(agentInternet.hosts().size()).append('#');
+            for (String host : agentInternet.hosts()) value.append(host.length()).append(':').append(host);
         }
         return digest(value.toString());
     }

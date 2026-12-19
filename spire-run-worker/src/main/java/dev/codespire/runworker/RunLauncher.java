@@ -18,7 +18,6 @@ import org.jboss.logging.Logger;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Creates the run unit and reads its two log streams.
@@ -64,7 +63,7 @@ public class RunLauncher {
      * the leaking direction. Silence therefore means "still there", which is the safe default.
      */
     public RunResult launch(RunCommand.ExecuteRun command, RunObserver observer) {
-        return launch(command, null, observer, unit -> {});
+        return launch(command, null, observer, unit -> observer.beforeUnit());
     }
 
     public RunResult launchHeld(RunCommand.ExecuteWorkRun command, RunObserver observer,
@@ -77,7 +76,7 @@ public class RunLauncher {
      * The unit is destroyed once the result is decided, like an ordinary run's, and is never retained as held.
      */
     public RunResult launchReadOnly(RunCommand.ExecuteWorkDraftRun draft, RunObserver observer) {
-        return launch(draft.execution(), draft, observer, unit -> {});
+        return launch(draft.execution(), draft, observer, unit -> observer.beforeUnit());
     }
 
     /**
@@ -113,7 +112,7 @@ public class RunLauncher {
                 throw new IllegalArgumentException("The runtime cannot retain publication");
             }
             BuiltUnit built = builder.built(command, wrapper, adapter);
-            launch = new Launch(command, wrapper, adapter, observer, built.modelCallPaths());
+            launch = new Launch(command, wrapper, adapter, observer, built);
             unit = built.unit();
         } catch (RuntimeException e) {
             // Nothing was created, so nothing needs salvaging. Not retryable: the same command
@@ -149,8 +148,6 @@ public class RunLauncher {
         Watchers watchers = new Watchers(launch.observer(), new RunEventStream(launch.command().runId(),
                 failures.scrubFor(launch.command()), launch.observer()::event));
         // Announced BEFORE observing, so a run that then hangs is still findable by its unit.
-        // Guarded: this is bookkeeping about the run, and a caller that throws here must not cost
-        // the run its outcome — the unit exists whether or not anybody recorded that it does.
         announce(launch.command(), handle, watchers);
         return observe(new Live(launch, handle, watchers, activeStarted));
     }
@@ -196,10 +193,11 @@ public class RunLauncher {
 
     /**
      * The run being launched: its command, which unit it is ({@code wrapper}, as launch says), its harness, and the
-     * routes whose 401 is that harness's credential refused (empty when the agent holds the credential).
+     * unit as built, with the routes whose 401 is that harness's credential refused.
      */
     record Launch(RunCommand.ExecuteRun command, RunCommand wrapper, HarnessAdapter adapter,
-                  RunObserver observer, java.util.Set<String> modelCallPaths) {
+                  RunObserver observer, BuiltUnit built) {
+        java.util.Set<String> modelCallPaths() { return built.modelCallPaths(); }
         /** The held build, or null for every other unit. */
         RunCommand.ExecuteWorkRun work() {
             return wrapper instanceof RunCommand.ExecuteWorkRun held ? held : null;
@@ -231,23 +229,18 @@ public class RunLauncher {
         live.watchers().observer().agentEnded();
         readers.await(live.command().runId());
         // After salvage, when the proxy has seen everything the agent asked for, and before destroy removes it.
-        SidecarRecords sidecars = SidecarRecords.read(runtime, live.handle(), failures.scrubFor(live.command()));
+        SidecarRecords sidecars = live.launch().built().sourced(SidecarRecords.read(runtime, live.handle(), failures.scrubFor(live.command())));
         sidecars.publishObservation(live.command().runId(), live.watchers().observer());
+        readers.late().publish(live.watchers().observer());
         PublisherOutcome outcome = new PublisherReread(runtime, live.handle())
                 .of(readers.outcome(), live.launch().wrapper());
         finalization = ReadOnlyShaping.keptAnswer(live.launch(), outcome, finalization);
         RunOutcomes.Observed observed = new RunOutcomes.Observed(readers.seen(), outcome, finalization,
                 sidecars.egress(), sidecars.modelProxy());
-        RunResult result = EgressResults.attach(decide(live, observed), sidecars.egress());
-        // destroy ONLY after salvage succeeded. A failed salvage preserves the unit so an operator
-        // can read what the agent was doing — throwing that away is the loss salvage prevents.
-        UnitRelease release = new UnitRelease(runtime, live.command().runId());
-        if (finalization.salvaged() && live.launch().work() == null) {
-            release.destroy(live.handle(), live.watchers().observer());
-        } else if (!finalization.salvaged()) {
-            release.stopPreserved(live.handle(), finalization);
-        }
-        return result;
+        RunResult decided = readers.late().shaped(decide(live, observed), failures, live.launch());
+        RunResult result = EgressResults.attach(decided, sidecars.egress());
+        return new UnitRelease(runtime, live.command().runId()).settle(new UnitRelease.Ending(live.handle(),
+                live.watchers().observer(), finalization, live.launch()), result, failures);
     }
 
     /**
@@ -258,18 +251,8 @@ public class RunLauncher {
      */
     private LogReaders read(Live live) {
         RunEventFold seen = new RunEventFold();
-        PublisherOutcome outcome = PublisherOutcome.forUnit(live.launch().wrapper());
-        // One stop per run, however many lines the publisher emits after refusing.
-        AtomicBoolean refusalStops = new AtomicBoolean();
-        Future<?> agentStream = readAgent(live, seen);
-        Future<?> publisherStream = streams.submit(() ->
-                runtime.attach(live.handle(), LogChannel.PUBLISHER, line -> {
-                    outcome.accept(line);
-                    if (outcome.refused() && refusalStops.compareAndSet(false, true)) {
-                        new UnitRelease(runtime, live.command().runId()).stopAgent(live.handle());
-                    }
-                }));
-        return new LogReaders(agentStream, publisherStream, seen, outcome);
+        LatePublish late = new LatePublish(runtime, live.handle(), live.launch().wrapper());
+        return new LogReaders(readAgent(live, seen), late.followBeside(streams), seen, late.outcome(), late);
     }
 
     private Future<?> readAgent(Live live, RunEventFold seen) {
@@ -283,7 +266,7 @@ public class RunLauncher {
         // follow stream on a container that is still running would otherwise never end.
         readers.awaitBriefly();
         LOG.errorf(e, "run %s: salvage failed; the unit is preserved for inspection", live.command().runId());
-        SidecarRecords sidecars = SidecarRecords.read(runtime, live.handle(), failures.scrubFor(live.command()));
+        SidecarRecords sidecars = live.launch().built().sourced(SidecarRecords.read(runtime, live.handle(), failures.scrubFor(live.command())));
         sidecars.publishObservation(live.command().runId(), live.watchers().observer());
         // The SAME rule as an overrun, and for the same reason: nobody observed the agent's
         // exit, so a push the publisher already reported is still a push. This used to build a

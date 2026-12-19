@@ -99,14 +99,41 @@ operator's responsibility (values.yaml says so).
 - name: SPIRE_RUN_K8S_EGRESS_EXTRA_CIDRS
   value: {{ join "," . | quote }}
 {{- end }}
+{{- with .Values.runWorker.runs.egress.agentCidrs }}
+- name: SPIRE_RUN_K8S_EGRESS_AGENT_CIDRS
+  value: {{ join "," . | quote }}
+{{- end }}
 {{- with .Values.runWorker.runs.egress.deniedCidrs }}
 - name: SPIRE_RUN_K8S_EGRESS_DENIED_CIDRS
   value: {{ join "," . | quote }}
 {{- end }}
+{{- /*
+A bare off reaches a template as the boolean false, so the type is checked before the value: rendered as "false" it
+would stop the worker at its start, far from the cause.
+*/}}
+{{- if not (kindIs "string" .Values.runWorker.buildLane) }}
+{{- fail (printf "runWorker.buildLane is the YAML %s %v; quote it: \"on\" or \"off\"." (kindOf .Values.runWorker.buildLane) .Values.runWorker.buildLane) }}
+{{- end }}
+{{- if not (has .Values.runWorker.buildLane (list "on" "off")) }}
+{{- fail (printf "runWorker.buildLane is %q; it must be \"on\" (the default) or \"off\" (beside a Docker run worker)." .Values.runWorker.buildLane) }}
+{{- end }}
+- name: SPIRE_RUN_BUILD_LANE
+  value: {{ .Values.runWorker.buildLane | quote }}
+{{- /* This arm runs no unit whose agent holds the real model credential, specification and plan runs included. */}}
+- name: SPIRE_RUN_CREDENTIAL_PROXY_MODE
+  value: ALL
 - name: SPIRE_RUN_K8S_REQUEST_CPU
   value: {{ .Values.runWorker.runs.requests.cpu | quote }}
 - name: SPIRE_RUN_K8S_REQUEST_MEMORY
   value: {{ .Values.runWorker.runs.requests.memory | quote }}
+- name: SPIRE_RUN_K8S_DISK_SIZE
+  value: {{ required "runWorker.runs.disk.size is empty; name a Kubernetes quantity, such as 2Gi." .Values.runWorker.runs.disk.size | quote }}
+{{- with .Values.runWorker.runs.disk.storageClass }}
+- name: SPIRE_RUN_K8S_DISK_STORAGE_CLASS
+  value: {{ . | quote }}
+{{- end }}
+- name: SPIRE_RUN_HELD_RETENTION
+  value: {{ required "runWorker.runs.heldRetention is empty; name a time such as 7d, or 0 to keep every build's disk for ever." .Values.runWorker.runs.heldRetention | quote }}
 - name: SPIRE_RUN_REVIEW_CONCURRENCY
   value: {{ .Values.runWorker.reviewConcurrency | quote }}
 {{- /*
@@ -152,7 +179,7 @@ spec:
     spec:
       serviceAccountName: spire-run-worker
       automountServiceAccountToken: true
-      # On a stop the worker ends its open review runs: it deletes their pods and reports each one, and a report
+      # On a stop the worker ends its open read-only runs: it deletes their pods and reports each one, and a report
       # may wait 30 s for the broker. The default of 30 s would cut that short.
       terminationGracePeriodSeconds: 60
       containers:

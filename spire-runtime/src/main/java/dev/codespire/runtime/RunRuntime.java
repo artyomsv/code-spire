@@ -79,14 +79,14 @@ public interface RunRuntime {
     }
 
     /**
-     * Why this runtime cannot run the build lane (build, verify, land), or empty when it can. A runtime that serves
-     * review runs only says so here, so a build is refused at the door and not after a unit fails to start.
+     * Why this runtime cannot run this kind of build lane work, or empty when it can. A runtime that cannot build says
+     * so here, so a build is refused at the door and not after a unit fails to start.
      *
-     * <p>The run worker refuses with this detail, as BAD_COMMAND and before any lease or unit: a build and a
-     * specification or plan run on the build lane, and a held build. A verify is not refused with it: it checks a held
-     * checkpoint, none exists where no held build can run, and it reports {@code verify_could_not_run}.
+     * <p>The run worker refuses with this detail, as BAD_COMMAND and before any lease or unit. A verify is not a
+     * {@link LaneWork}: it checks a held checkpoint, none exists where no held build can run, and it reports
+     * {@code verify_could_not_run}.
      */
-    default Optional<String> buildLaneRefusal() {
+    default Optional<String> refusalOf(LaneWork work) {
         return Optional.empty();
     }
 
@@ -123,6 +123,15 @@ public interface RunRuntime {
     List<RunHandle> discoverUnits();
 
     /**
+     * Whether a cancel that finds this unit on the arm, and not registered with the worker, stops it. True for an arm
+     * that builds a unit in steps and reads the unit's own cancel mark between them (the default): the cancel is what
+     * stops the create.
+     */
+    default boolean cancelsWhileCreating(RunHandle handle) {
+        return true;
+    }
+
+    /**
      * The longest {@link #salvage} may hold its caller after the agent is gone: the window the
      * publisher is given to finish its final bundle on its own before it is stopped. The worker's
      * ack budget adds it to the run's wall clock, and reads it from the arm rather than from a
@@ -130,6 +139,34 @@ public interface RunRuntime {
      * the Docker arm's went 30s to 300s once and a guard that did not read it kept passing.
      */
     Duration drainWindow();
+
+    /**
+     * Run a pushing unit's publisher after its agent, on an arm that cannot run the two side by side, and follow it to
+     * its end. Called once, after {@link #salvage} and before {@link #destroy}, and only when {@link #publishWindow()} is
+     * not zero; such an arm is never asked to {@link #attach} to that unit's publisher. Blocks for at most that window.
+     *
+     * <p>An arm that published beside the agent (the default) does nothing.
+     */
+    default PublishEnd publish(RunHandle handle, Consumer<String> lines) {
+        return PublishEnd.beside();
+    }
+
+    /**
+     * What a publisher did whose worker is gone: {@link PublishEnd.State#RUNNING} while it works,
+     * {@link PublishEnd.State#BESIDE} when the unit has none of its own, otherwise its lines and its end. The orphan
+     * watchdog asks before it removes a unit, so a push nobody waited for is still reported. Never waits.
+     */
+    default PublishEnd abandonedPublication(RunHandle handle, Consumer<String> lines) {
+        return PublishEnd.beside();
+    }
+
+    /**
+     * The longest {@link #publish} may hold its caller; zero for an arm that publishes beside the agent. The worker's ack
+     * budget adds it, and a worker that stops ends such a pushing run, because nobody would publish it afterwards.
+     */
+    default Duration publishWindow() {
+        return Duration.ZERO;
+    }
 
     /**
      * The labels an image carries, and the exact image they came from, fetching it first if this arm

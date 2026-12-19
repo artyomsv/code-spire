@@ -464,6 +464,12 @@ mp:
 # is ever used) is "observe" in code — safe first contact. The per-provider author
 # allowlist lives in the provider registry, not here.
 spire:
+  # How long a publication permit is valid: from an approved delivery to the publisher's push. 30 fits a run worker
+  # whose publisher is already running (Docker). A run worker that starts a publisher pod for each permit (Kubernetes)
+  # needs the pod's start, its volume and its clone in it; the chart sets 300 there. A push may still land this long
+  # after an item lost its authority, where a started publisher cannot be stopped. Startup refuses under 30 or over 3600.
+  # Not under factory: that block is a strict mapping (FactoryConfig) with many hand-written copies in tests.
+  work-publication-permit-seconds: ${SPIRE_WORK_PUBLICATION_PERMIT_SECONDS:30}
   # How subscription seats are renewed before their 10-day access token expires (SeatRenewal). The
   # client and address are the vendor CLI's own: read from the codex-cli 0.156.1 binary on 2026-10-08.
   # The address answered a placeholder refresh token for this client with 401 token_expired, and a

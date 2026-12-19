@@ -20,6 +20,10 @@ final class TestUnits {
     static final String INPUTS_PATH = "/inputs";
     static final String FORGE_HOST = "test-forge.example";
 
+    private static final String PUBLISHER_IMAGE = "TEST-publisher:TEST";
+
+    private static final List<Mount> PUBLISHER_MOUNTS = List.of(Mount.writable("out", "/out"));
+
     private TestUnits() {
     }
 
@@ -48,6 +52,54 @@ final class TestUnits {
 
     static RunUnitSpec withoutInputs(String runId) {
         return new Unit(runId).withoutInputs().build();
+    }
+
+    /** The accepted review unit, inputs included, with a publisher that runs {@code command}. */
+    static RunUnitSpec withPublisherCommand(String runId, String command) {
+        return new Unit(runId).withPublisher(new ContainerSpec(PUBLISHER_IMAGE, List.of(command), Map.of(),
+                PUBLISHER_MOUNTS)).build();
+    }
+
+    /** A fix: the publisher pushes, and the agent leaves its work on the volume the publisher reads. */
+    static RunUnitSpec pushing(String runId) {
+        return new Unit(runId).withoutInputs().withAgentMount(Mount.writable("handoff", "/handoff"))
+                .withPublisher(new ContainerSpec(PUBLISHER_IMAGE, List.of("spire-publish"),
+                        Map.of("TEST_WRITE", "TEST-write-credential"), List.of(Mount.readOnly("handoff", "/handoff"))))
+                .build();
+    }
+
+    /** A work item's build: the publisher gates and holds, and the agent leaves its work where that publisher reads. */
+    static RunUnitSpec held(String runId) {
+        return new Unit(runId).withoutInputs().withAgentMount(Mount.writable("handoff", "/handoff"))
+                .withPublisher(new ContainerSpec(PUBLISHER_IMAGE, List.of("spire-publish-held"),
+                        Map.of("TEST_WRITE", "TEST-write-credential"), List.of(Mount.readOnly("handoff", "/handoff"))))
+                .build();
+    }
+
+    /** A later plan step or a retried build: a held build whose clone reads the handoff that {@code previousRun} kept. */
+    static RunUnitSpec continued(String runId, String previousRun) {
+        return heldWithInitMount(runId, Mount.ofRun(previousRun, "handoff", "/checkpoint"));
+    }
+
+    /** A held build whose clone has one more mount. */
+    static RunUnitSpec heldWithInitMount(String runId, Mount mount) {
+        RunUnitSpec held = held(runId);
+        List<Mount> mounts = new ArrayList<>(held.init().mounts());
+        mounts.add(mount);
+        return held.withInit(new ContainerSpec(held.init().image(), held.init().argv(), held.init().environment(), mounts));
+    }
+
+    /** What a permit publishes: the held unit, with the publisher that pushes the permitted head and a fresh credential. */
+    static RunUnitSpec permitted(String runId) {
+        RunUnitSpec held = held(runId);
+        return held.withPublisher(new ContainerSpec(held.publisher().image(), List.of("spire-publish-permitted"),
+                Map.of("TEST_WRITE", "TEST-fresh-credential"), held.publisher().mounts()));
+    }
+
+    /** A publisher whose arguments look read-only and whose entrypoint is the one that pushes. */
+    static RunUnitSpec withPublisherEntrypoint(String runId) {
+        return new Unit(runId).withPublisher(new ContainerSpec(PUBLISHER_IMAGE, List.of("spire-publish-none"), Map.of(),
+                PUBLISHER_MOUNTS, List.of("spire-publish"))).build();
     }
 
     /** Inputs of exactly {@code bytes} UTF-8 bytes (key plus value). */
@@ -97,6 +149,9 @@ final class TestUnits {
 
         private UnitInputs inputs = new UnitInputs(INPUTS_VOLUME, INPUTS_PATH, Map.of("context.md", "TEST context"));
 
+        private ContainerSpec publisher = new ContainerSpec(PUBLISHER_IMAGE, List.of("spire-publish-none"), Map.of(),
+                PUBLISHER_MOUNTS);
+
         private Map<String, String> agentEnvironment = Map.of();
 
         private Map<String, String> initEnvironment = Map.of();
@@ -132,6 +187,11 @@ final class TestUnits {
             return this;
         }
 
+        Unit withPublisher(ContainerSpec container) {
+            publisher = container;
+            return this;
+        }
+
         Unit withInputs(UnitInputs files) {
             inputs = files;
             return this;
@@ -148,8 +208,7 @@ final class TestUnits {
         }
 
         RunUnitSpec build() {
-            RunUnitSpec spec = new RunUnitSpec(runId, init(), agent(), new ContainerSpec("TEST-publisher:TEST",
-                    List.of("publish"), Map.of(), List.of(Mount.writable("out", "/out"))), enterprise, egress,
+            RunUnitSpec spec = new RunUnitSpec(runId, init(), agent(), publisher, enterprise, egress,
                     1L << 30, 1_000_000_000L, 1L << 30, Duration.ofMinutes(10));
             if (modelProxy != null) {
                 spec = spec.withModelProxy(modelProxy);

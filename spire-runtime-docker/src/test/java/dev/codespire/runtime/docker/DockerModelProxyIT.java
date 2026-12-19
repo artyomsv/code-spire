@@ -5,8 +5,10 @@ import com.github.dockerjava.api.model.ContainerNetwork;
 import com.github.dockerjava.api.model.HostConfig;
 import com.github.dockerjava.api.model.LogConfig;
 import dev.codespire.runtime.ContainerSpec;
+import dev.codespire.runtime.EgressPolicy;
 import dev.codespire.runtime.RunHandle;
 import dev.codespire.runtime.RunUnitSpec;
+import dev.codespire.runtime.UnitRefusedException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -100,6 +102,18 @@ class DockerModelProxyIT {
         assertEquals("json-file", logConfig.getType() == null ? null : logConfig.getType().getType(), inspectedLog);
         assertEquals("2m", logConfig.getConfig() == null ? null : logConfig.getConfig().get("max-size"), inspectedLog);
         assertEquals("3", logConfig.getConfig() == null ? null : logConfig.getConfig().get("max-file"), inspectedLog);
+    }
+
+    /** The agent of a proxied unit reaches its model proxy alone here, so a second way out is refused before anything exists. */
+    @Test
+    void aWebProxyIsRefusedByName() {
+        ContainerSpec modelProxy = new ContainerSpec(DockerUnits.MODEL_PROXY_IMAGE, List.of(), Map.of(), List.of());
+        RunUnitSpec unit = units.egressUnit("run_web_refused", "true", PROXIED_REPORT).withModelProxy(modelProxy)
+                .withWeb(new EgressPolicy(EgressPolicy.Mode.ENFORCE, Set.of("registry.example.test")));
+
+        UnitRefusedException refused = assertThrows(UnitRefusedException.class, () -> runtime.create(unit));
+
+        assertTrue(refused.getMessage().contains("agent_internet_needs_unproxied_docker"), refused.getMessage());
     }
 
     /**

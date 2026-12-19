@@ -69,7 +69,7 @@ public class RunUnitBuilder {
 
     /**
      * Whether a unit's agent reaches the network only through its egress proxy, and whether that proxy refuses. The
-     * hosts it may reach come from the harness, never from the command: a repository or a ticket cannot widen them.
+     * hosts come from the harness, and from an administrator's setting ({@link AgentInternetAccess}).
      */
     @ConfigProperty(name = "spire.run.egress.mode")
     EgressPolicy.Mode egressMode;
@@ -96,9 +96,8 @@ public class RunUnitBuilder {
     /**
      * The disk budget a run unit declares. <b>How much of it an arm can actually spend differs.</b>
      *
-     * <p>On <b>Kubernetes</b> it covers the whole unit: {@code emptyDir} is a POD volume, so it
-     * survives an init container exiting, and {@code medium: Memory} with {@code sizeLimit} bounds
-     * the shared workspace as well as {@code /tmp}.
+     * <p>On <b>Kubernetes</b> it bounds each volume of the unit, an {@code emptyDir} that outlives init. Only
+     * {@code /tmp} is in memory; the others are on node disk, where passing the limit evicts the pod.
      *
      * <p>On <b>Docker</b> it buys the AGENT's {@code /tmp} and nothing else. The shared volumes are
      * not bounded there — a tmpfs local volume is dropped when the last container using it stops, so
@@ -108,11 +107,7 @@ public class RunUnitBuilder {
      * model has been paid. See {@code DockerRunRuntime.tmpFsFor}; the residual is
      * {@code techdebt/spire-runtime-docker/2-3-…} and RUN-TOPOLOGY §9.7.
      *
-     * <p><b>An earlier version of this comment said the opposite of all of it</b> — that the shared
-     * volumes were bounded on every arm, and that a large clone would ENOSPC rather than fill the
-     * daemon's disk. On the only shipped arm the clone goes to the UNBOUNDED {@code /workspace}, so
-     * it will do exactly what the sentence claimed was fixed. This is the file where the number is
-     * chosen, which makes it the file a future author reads.
+     * <p>So on Docker a large clone goes to the UNBOUNDED {@code /workspace} and can fill the daemon's disk.
      *
      * <p>Sized against {@link #MEMORY_BYTES} because a tmpfs is charged to the container's memory
      * cgroup: 2 GiB of scratch inside a 4 GiB container leaves the agent process the other half. Note
@@ -149,7 +144,7 @@ public class RunUnitBuilder {
     }
 
     BuiltUnit builtRun(RunCommand.ExecuteRun command, HarnessAdapter adapter) {
-        return build(command, adapter, UnitTopology.CONTINUOUS);
+        return build(command, adapter, UnitTopology.CONTINUOUS).shaped(unit -> ForgeFetchHost.added(unit, command.remoteUri()));
     }
 
     /**
@@ -158,7 +153,8 @@ public class RunUnitBuilder {
      */
     BuiltUnit builtReadOnly(RunCommand.ExecuteWorkDraftRun draft, HarnessAdapter adapter) {
         return build(draft.execution(), adapter, UnitTopology.READ_ONLY)
-                .shaped(unit -> unit.withPublisher(PublisherEnvironments.readOnly(unit.publisher())));
+                .shaped(unit -> ForgeFetchHost.added(unit.withPublisher(
+                        PublisherEnvironments.readOnly(unit.publisher())), draft.execution().remoteUri()));
     }
 
     BuiltUnit builtReview(RunCommand.ExecuteReviewRun review, HarnessAdapter adapter) {
@@ -222,13 +218,13 @@ public class RunUnitBuilder {
     static final String CHECKPOINT_PATH = "/checkpoint";
 
     BuiltUnit builtHeld(RunCommand.ExecuteWorkRun command, HarnessAdapter adapter) {
-        return build(command.execution(), adapter, UnitTopology.HELD).shaped(unit -> heldUnit(unit, command));
+        return build(command.execution(), adapter, UnitTopology.HELD)
+                .shaped(unit -> ForgeFetchHost.added(heldUnit(unit, command), command.execution().remoteUri()));
     }
 
     private static RunUnitSpec heldUnit(RunUnitSpec unit, RunCommand.ExecuteWorkRun command) {
         ContainerSpec publisher = PublisherEnvironments.held(unit.publisher(), command);
-        if (!command.execution().pushesToAnExistingBranch())
-            return unit.withPublisher(publisher);
+        if (!command.execution().pushesToAnExistingBranch()) return unit.withPublisher(publisher);
         // A land fix (M4 slice 7a) builds on the item's own branch and may need to merge the pull request's base.
         // The trusted init keeps that base under refs/spire-base, because removing origin drops every
         // remote-tracking ref. The agent still receives no remote and no credential.
@@ -253,12 +249,15 @@ public class RunUnitBuilder {
                 // Read-only, and the ONLY volume it sees. Not the workspace.
                 List.of(Mount.readOnly(HANDOFF, "/handoff")));
 
-        EgressPolicy egress = egressMode == EgressPolicy.Mode.OFF ? EgressPolicy.OFF
+        EgressPolicy deployment = egressMode == EgressPolicy.Mode.OFF ? EgressPolicy.OFF
                 : new EgressPolicy(egressMode, adapter.egressHosts(invocation));
+        AgentInternetAccess internet = AgentInternetAccess.of(command, topology);
         RunUnitSpec unit = new RunUnitSpec(command.runId(), RunUnitContainers.init(command, scm, publisherImage),
-                RunUnitContainers.agent(command, adapter, invocation), publisher, enterprise.environment(), egress,
+                RunUnitContainers.agent(command, adapter, invocation), publisher, enterprise.environment(),
+                internet.egress(deployment, credential),
                 MEMORY_BYTES, NANO_CPUS, DISK_BYTES, Duration.ofSeconds(command.maxWallClockSeconds()));
-        return new BuiltUnit(credential.attachModelProxy(unit, modelProxyImage), credential.modelCallPaths());
+        return new BuiltUnit(internet.attachWeb(credential.attachModelProxy(unit, modelProxyImage)),
+                credential.modelCallPaths(), internet.sharedWith(deployment, credential));
     }
 
     /**

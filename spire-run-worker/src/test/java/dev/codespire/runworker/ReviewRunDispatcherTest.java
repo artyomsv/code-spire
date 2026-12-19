@@ -7,6 +7,7 @@ import dev.codespire.contract.event.RunReviewArtifact;
 import dev.codespire.contract.review.HarnessReviewInputs;
 import dev.codespire.contract.review.ReviewRunBinding;
 import dev.codespire.contract.scm.RepoRef;
+import dev.codespire.runtime.LaneWork;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -143,11 +144,13 @@ class ReviewRunDispatcherTest {
         assertEquals(REVIEW.review(), answer.review());
     }
 
-    /** M5: the build-lane refusal of a runtime that serves review runs only never reaches the review lane. */
+    /** M5: what a runtime refuses on the build lane never reaches the review lane. */
     @Test
     void aReviewLaneCommandIsNotRefusedByTheBuildLaneRefusal() {
         RunDispatcherTest.FakeRuntime reviewsOnly = new RunDispatcherTest.FakeRuntime();
-        reviewsOnly.buildLaneRefusal = java.util.Optional.of("TEST-refusal");
+        for (LaneWork work : LaneWork.values()) {
+            reviewsOnly.refusals.put(work, "TEST-refusal");
+        }
         dispatcher.runtime = reviewsOnly;
 
         deliver(REVIEW);

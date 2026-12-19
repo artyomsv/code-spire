@@ -1,5 +1,6 @@
 package dev.codespire.runtime.k8s;
 
+import dev.codespire.runtime.LaneWork;
 import dev.codespire.runtime.LogChannel;
 import dev.codespire.runtime.RuntimeCallFailedException;
 import dev.codespire.runtime.SignInRuntime;
@@ -17,6 +18,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -46,6 +48,24 @@ class ArmBoundaryTest {
     @AfterEach
     void close() {
         client.close();
+    }
+
+    /** A first build is held on its own claim, and one that continues another run reads that run's claim. */
+    @Test
+    void theArmRunsEveryKindOfBuildLaneWork() {
+        for (LaneWork work : LaneWork.values()) {
+            assertEquals(Optional.empty(), runtime.refusalOf(work), work.name());
+        }
+    }
+
+    /** A held unit carries its hold from its first object, so neither door takes the other's unit. No object is made. */
+    @Test
+    void aHeldUnitIsMadeOnlyWithAHoldAndAHoldOnlyForAHeldUnit() {
+        dev.codespire.runtime.UnitRefusedException refused = org.junit.jupiter.api.Assertions.assertThrows(
+                dev.codespire.runtime.UnitRefusedException.class, () -> runtime.create(TestUnits.held(PodFixtures.RUN)));
+        assertEquals(UnitRefusals.HELD_NEEDS_A_HOLD, refused.detail());
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () -> runtime.createHeld(
+                TestUnits.pushing(PodFixtures.RUN), new dev.codespire.runtime.PublicationKey("c".repeat(64))));
     }
 
     /** Every message in the chain, causes and suppressed exceptions included. */

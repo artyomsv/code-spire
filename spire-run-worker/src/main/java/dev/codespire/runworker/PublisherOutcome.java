@@ -100,6 +100,8 @@ public final class PublisherOutcome {
 
     private boolean failedAfterPush;
 
+    private boolean nothingToPublish;
+
     /**
      * Reads one line. An unparseable one is skipped — the publisher also logs plain text on the
      * same stream — but never silently: a report line that fails to parse is the one case where a
@@ -147,6 +149,7 @@ public final class PublisherOutcome {
                 failedAfterPush = pushedRef != null && !NON_TERMINAL_CAUSES.contains(failureCause);
                 failedAfterCheckpoint = checkpointHead != null && !NON_TERMINAL_CAUSES.contains(failureCause);
             }
+            case "nothing_to_publish" -> nothingToPublish = true;
             case "artifact" -> artifact.single(node);
             case "artifact_part" -> artifact.part(node);
             case "step_summary" -> stepSummary = capped(node, HandoffText.STEP_SUMMARY);
@@ -155,6 +158,22 @@ public final class PublisherOutcome {
             default -> {
             }
         }
+    }
+
+    /**
+     * Whether a publisher that runs after the agent said how it ended: a push, a refusal, a failure, or nothing to
+     * publish. False means its log was lost or it died, and then nobody knows whether it pushed. An unreadable bundle is
+     * no end: the publisher reads on and may still push.
+     */
+    boolean publicationReported() {
+        return nothingToPublish || pushedRef != null || refused()
+                || (failureCause != null && !NON_TERMINAL_CAUSES.contains(failureCause));
+    }
+
+    /** Whether a held build's gate said how it ended: a checkpoint, a refusal or a failure of its own. */
+    boolean gateAnswered() {
+        return checkpointHead != null || refused()
+                || (failureCause != null && !NON_TERMINAL_CAUSES.contains(failureCause));
     }
 
     public boolean refused() {

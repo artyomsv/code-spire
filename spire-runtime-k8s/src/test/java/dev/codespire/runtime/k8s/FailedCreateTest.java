@@ -1,9 +1,11 @@
 package dev.codespire.runtime.k8s;
 
 import static dev.codespire.runtime.k8s.MockUnits.NAMESPACE;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.codespire.runtime.UnitNotStartedException;
@@ -68,6 +70,19 @@ class FailedCreateTest {
         assertEquals(List.of(), units.secretsOf(runId), "one refused delete kept a credential");
         assertTrue(failed.getSuppressed()[0].getMessage().contains(UnitNames.proxyPod(runId)
                 + ": the API server answered 403 (Forbidden)"), failed.getSuppressed()[0].getMessage());
+    }
+
+    /** The clone's token is the write token of a unit that pushes, and its agent must not run beside it. */
+    @Test
+    void aUnitThatPushesDoesNotRunWhileItsCloneCredentialStays() {
+        String runId = "TEST-run-fetch-secret-kept";
+        String fetch = UnitNames.environmentSecret(runId, "fetch");
+        refuseDeleteOf("secrets", fetch);
+
+        UnitTeardown teardown = new UnitTeardown(client, NAMESPACE);
+
+        assertThrows(UnitNotStartedException.class, () -> teardown.dropFetchSecret(TestUnits.pushing(runId)));
+        assertDoesNotThrow(() -> teardown.dropFetchSecret(TestUnits.withoutInputs(runId)), "a reader's token may wait");
     }
 
     @Test
