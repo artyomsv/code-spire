@@ -33,7 +33,7 @@ public class WorkRunHolds {
         List<RunCommand.HoldWorkRun> pending=new ArrayList<>();
         try(Connection c=dataSource.getConnection();var ps=c.prepareStatement("""
                 SELECT h.* FROM work_run_hold_outbox h JOIN factory_run r ON r.run_id=h.run_id
-                WHERE r.ended_at IS NULL AND (r.status<>'awaiting_delivery' OR h.last_sent_at IS NULL
+                WHERE r.ended_at IS NULL AND (r.status<>'awaiting_delivery' 
                     OR h.created_at > now() - make_interval(secs => ?))
                 ORDER BY h.last_sent_at NULLS FIRST,h.created_at LIMIT 20
                 """)) {
