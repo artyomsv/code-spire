@@ -3956,3 +3956,12 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   one name their source. The account list is read only when a row will be raised, since the bell is evaluated every
   10 s. The texts say "the forge": core code names no provider. Upgrading: roll the
   orchestrator and the dashboard; no migration. The bell rows are proven by tests only (docs/UNVERIFIED.md).
+- **Open work items stopped spending GitHub requests (2026-12-19, PR artyomsv/code-spire#602).** The first request
+  counts of artyomsv/code-spire#598 showed an idle orchestrator sending `GET /repos/{}/{}` about 40 times a minute on
+  the factory account, near half of its 5,000 an hour. `WorkActivityPoller` built a work-source client for each of up
+  to 20 open items every 30 s to ask `pollsActivities()`, and building a GitHub client reads its repository
+  (`resolveScope` in the constructor). Only Jira Cloud polls. The poller now asks `WorkSourceType.mayPollActivities`
+  first. **The trap:** building a work-source client is a forge request, so never build one to ask a question its type
+  can answer. **A new tracker type that polls must be named in `mayPollActivities`**, or its comments are never read.
+  Live on the dev stack with 35 open items: 239 such requests in 8 minutes before, 1 in 5 minutes after (the scanner's).
+  Upgrading: roll the orchestrator; no migration.
