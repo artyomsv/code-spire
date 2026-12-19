@@ -17,8 +17,8 @@ import org.jboss.logging.Logger;
  * worker that died. Each such build kept its work for ever, and on an arm with a quota each one holds a claim against it.
  *
  * <p>A build that is ready and waits for a person, a later step or a retry is never touched: it has no final result. A
- * finished build keeps its work for {@code spire.run.held-retention}, because an item taken over by a person may be
- * resumed, and its retry starts from this work.
+ * finished build keeps its work for {@code spire.run.held-retention}: one command ends a build for a stop, a takeover and
+ * a closed ticket, so a person who took the item over can still read what the agent left.
  */
 @ApplicationScoped
 public class HeldRetention {
