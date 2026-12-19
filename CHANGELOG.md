@@ -33,17 +33,16 @@ not recorded here: their notes are on each GitHub Release.
     run", and the run worker's log names the reason.
   - The sites a check asked for are not listed on the run page yet.
 - **Plan steps, Retry build and land fixes run on Kubernetes**
-  - A run worker on Kubernetes now runs every build of a work item: a later plan step, "Retry build" after a failed
-    check, and a land fix. Before, they were refused `kubernetes_cannot_continue_a_build`, so only the first build ran
-    there.
+  - A run worker on Kubernetes runs every build of a work item: the first one, a later plan step, "Retry build" after a
+    failed check, and a land fix.
   - A build that continues reads the disk of the build before it, in its clone only. One work item holds two build
     disks at most; the quota does not change.
   - With storage that is tied to a node, the new build runs on the node that has the old disk.
 - **Specification and plan runs now work on Kubernetes**
-  - A Kubernetes run worker now writes a ticket's specification and plan. Builds do not run there yet: after the plan is
-    approved, a build fails with `kubernetes_cannot_build`.
-  - If a Docker run worker runs beside it, set `runWorker.buildLane: "off"` on the Kubernetes one. Without it, Kubernetes
-    takes some of the builds and refuses them, and can mark a running check as "could not run".
+  - A Kubernetes run worker now writes a ticket's specification and plan.
+  - If a Docker run worker runs beside it, set `runWorker.buildLane: "off"` on the Kubernetes one. Without it, the two
+    share the builds: a later step cannot read a build that the other one holds, and a running check can end as
+    "could not run".
   - The run namespace's default quota is larger. Raise your own if you set one.
   - Two upgrades need a change by hand: remove `SPIRE_RUN_CREDENTIAL_PROXY_MODE` from `runWorker.extraEnv`, because the
     chart sets it now; and if you raised the unit start or init timeout, raise the build lane's record age too, or the
@@ -57,24 +56,21 @@ not recorded here: their notes are on each GitHub Release.
     cluster that has no default storage class it logs a warning: reviews still run there, but `/fix` and builds find no
     disk.
   - The chart refuses a quota that has no room for one build and its checks, unless the build lane is off.
-  - A build's checks now run on network and block storage (Longhorn, a cloud's block storage). Before, the check step
-    stopped with "could not check" there, because a new disk of that kind is not empty.
+  - A build's checks run on network and block storage too (Longhorn, a cloud's block storage).
   - deploy/README.md gains "Which storage class", "Slow storage" and "Looking after builds on the cluster", and
     docs/HISTORY.md one upgrade note for the whole feature.
 - **Build work items on Kubernetes**
   - A work item's first build runs on a Kubernetes run worker. The build ends at a checkpoint, and then nothing of it stays in
     the cluster but one small disk with the agent's work: no pod and no credential. The work is pushed when you approve it,
     also after the run worker was restarted.
-  - Verify comes with the next step. Until then a build on Kubernetes stops at the verify gate. Later plan steps, Retry
-    build and land fixes are refused there by name (`kubernetes_cannot_continue_a_build`).
   - Work that can no longer be published is deleted after 7 days, on Docker too (`SPIRE_RUN_HELD_RETENTION`; `0` keeps it
     for ever). After the upgrade this removes the kept workspaces of builds that ended more than 7 days ago.
-  - On Kubernetes the default quota of the run namespace is now 12 disks and 24 GiB. Builds need a storage class that is
-    not tied to one node.
+  - On Kubernetes the default quota of the run namespace now also counts disks: 13 of them and 26 GiB. On storage that is
+    tied to one node, a waiting build is lost with its node; network storage keeps it.
   - Upgrading: roll the run worker with its new publisher image. A deployment that sets its own quota raises it.
 - **A fix from a review comment now works on Kubernetes**
   - `/fix` and manual runs now work on a Kubernetes run worker. The agent's work waits on a disk, and a separate pod checks and
-    pushes it after the agent has stopped. A work item's build still needs a Docker run worker.
+    pushes it after the agent has stopped.
   - While the agent works, the cluster holds no credential that can push. The clone uses the same token, so its Secret is
     deleted as the agent starts, and the run stops if that fails.
   - Such a run needs storage: 2 GiB from the cluster's default storage class. Set `runWorker.runs.disk.storageClass` if your
@@ -87,10 +83,8 @@ not recorded here: their notes are on each GitHub Release.
 - **A work item now reaches a pull request on Kubernetes**
   - A Kubernetes run worker now checks a work item's build with the repository's check commands (verify). A build that
     passes is pushed, and its pull request is opened.
-  - The check commands have no internet access on Kubernetes. A command that downloads packages fails there. On Docker
-    nothing changes.
-  - A build whose checks fail still stops with only "Stop" on Kubernetes. "Retry build" is refused there for now.
-  - The run namespace's default quota has one more disk (13 claims, 26 GiB). Raise your own if you set one.
+  - The check commands have no internet access on Kubernetes while the repository has no internet setting. A command
+    that downloads packages fails there. On Docker nothing changes.
   - Do not run two Kubernetes run workers that build in the same run namespace. One can stop the other's check.
 
 ### Changed
