@@ -6,6 +6,31 @@ not recorded here: their notes are on each GitHub Release.
 
 <!-- changelog:releases -->
 
+## [0.2.21] - 2026-12-19
+
+### Added
+
+- **GitHub API requests are counted and each account's rate limit is read**
+  - The orchestrator and the review worker count every request they send to a GitHub API, by account and request type,
+    and keep the rate-limit numbers GitHub reports for each account. `GET /api/usage/forge-api` returns both; the
+    dashboard block follows in a later release.
+  - Upgrading: one migration adds three tables. Roll the orchestrator before the review worker.
+- **A failed agent run names the vendor's request ID**
+  - The failure detail of a run ends with the request ID of its last model call, which the vendor's support asks for.
+    It needs the new model proxy image and the new run worker; with only one of them, the ID is left out.
+
+### Fixed
+
+- **A failed agent review shows the error the agent reported**
+  - The review page named only a code such as `HARNESS_EXIT_NONZERO`. It now also shows the detail of the failed run.
+  - A Codex run that fails after the agent already produced output now keeps the error Codex reported, for example a
+    prompt that OpenAI flagged. Before, the run said only `exit 1`.
+  - A failed Codex run also names its Codex session ID, so you can give it to OpenAI in a report.
+- **A refused or failed reply no longer shows as responding forever**
+  - A reply the bot was refused or failed to answer (a closed pull request, a spending cap, a failed harness run)
+    kept the "responding…" mark on its finding. The review page now ends it and shows "Not answered" with the reason,
+    for replies already stored too.
+
 ## [0.2.20] - 2026-12-17
 
 ### Changed
