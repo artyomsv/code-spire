@@ -1,20 +1,27 @@
 import type { ReviewEvent } from '../api';
 
 /**
- * The stored events of a reply thread's back-and-forth, in order: a person's reply, the bot's answer, and the bot
- * staying quiet (`FollowUpDeclined`, PR #457). A decline is not a message, so it is kept out of the turns that count
- * and pair the thread's messages; it only ends one pending reply and says why.
+ * The endings that are not messages: the bot stayed quiet (`FollowUpDeclined`, PR #457), the reply was refused
+ * (`FollowUpRefused`: a closed pull request, a cap, a harness that would not run) or its run failed
+ * (`FollowUpFailed`). Nothing was posted for them, so they are kept out of the turns that count and pair the thread's
+ * messages; each only ends one pending reply and says why.
  */
-const CONVERSATION_TYPES = new Set(['AuthorReplied', 'FollowUpGenerated', 'FollowUpDeclined']);
+const UNANSWERED_TYPES = new Set(['FollowUpDeclined', 'FollowUpRefused', 'FollowUpFailed']);
 
-/** Every conversation event stored under `threadRef`, declines included, in the order they happened. */
+/** The stored events of a reply thread's back-and-forth, in order: a person's reply, the bot's answer, the above. */
+const CONVERSATION_TYPES = new Set(['AuthorReplied', 'FollowUpGenerated', ...UNANSWERED_TYPES]);
+
+/** Every conversation event stored under `threadRef`, endings with no message included, in the order they happened. */
 export function threadEventsOf(events: ReviewEvent[], threadRef: string): ReviewEvent[] {
   return events.filter((e) => e.threadRef === threadRef && CONVERSATION_TYPES.has(e.type));
 }
 
-/** The thread's messages only: what counts a thread's replies and pairs them with the forge's transcript. */
+/**
+ * The thread's messages only: what counts a thread's replies and pairs them with the forge's transcript. Declines,
+ * refusals and failures are left out.
+ */
 export function withoutDeclines(threadEvents: ReviewEvent[]): ReviewEvent[] {
-  return threadEvents.filter((e) => e.type !== 'FollowUpDeclined');
+  return threadEvents.filter((e) => !UNANSWERED_TYPES.has(e.type));
 }
 
 /** The last conversation event of a thread, or undefined when there is none. */
@@ -36,35 +43,63 @@ function askReply(pending: PendingReplies, reply: ReviewEvent): void {
   else if (!pending.ended.has(reply.commentId)) pending.waiting.add(reply.commentId);
 }
 
+/**
+ * A refusal or a failure stored without a comment id (before 2026-12-19) ends one waiting reply of its thread, the
+ * oldest: an id-less reply first (those are older), else the first reply by order.
+ */
+function endOldestReply(pending: PendingReplies): void {
+  if (pending.unnamed > 0) {
+    pending.unnamed -= 1;
+    return;
+  }
+  const oldest = pending.waiting.values().next();
+  if (!oldest.done) pending.waiting.delete(oldest.value);
+}
+
 function endReply(pending: PendingReplies, ending: ReviewEvent): void {
+  const refusedOrFailed = ending.type === 'FollowUpRefused' || ending.type === 'FollowUpFailed';
+  if (refusedOrFailed && ending.lane === 'integration') {
+    // Refused before any answer was started (a cap, a harness that would not prepare): that reply was never stored,
+    // so only a reply with this ending's own id may end. Without an id it must not end some other waiting reply.
+    if (ending.commentId) {
+      pending.ended.add(ending.commentId);
+      pending.waiting.delete(ending.commentId);
+    }
+    return;
+  }
+  if (refusedOrFailed && !ending.commentId) {
+    endOldestReply(pending);
+    return;
+  }
   if (ending.commentId) {
     pending.ended.add(ending.commentId);
     pending.waiting.delete(ending.commentId);
   }
   // Replies stored without an id fall back to the order rule whichever reply this ending names: a reply stored before
   // V122 and redelivered after it is stored again with its id, and its named ending must end the id-less copy too
-  // (code-quality/M-6). An answer ends every earlier one, a decline one of them.
+  // (code-quality/M-6). An answer ends every earlier one; a decline, a refusal or a failure one of them.
   if (ending.type === 'FollowUpGenerated') pending.unnamed = 0;
   else pending.unnamed = Math.max(0, pending.unnamed - 1);
 }
 
 /**
- * Whether a person's reply still waits for the bot. Each reply carries its comment id, and so do the answer and the
- * decline that end it (V122): a reply waits until an ending with its own id, so a late decline of an older reply never
- * ends a newer one (code-quality/M-1). Replies stored without an id fall back to their order: any later ending counts.
+ * Whether a person's reply still waits for the bot. Each reply carries its comment id, and so do the answer, the
+ * decline, the refusal and the failure that end it (V122): a reply waits until an ending with its own id, so a late
+ * decline of an older reply never ends a newer one (code-quality/M-1). Replies stored without an id fall back to their
+ * order: any later ending counts. A refusal or a failure stored without an id ends the oldest waiting reply.
  */
 export function hasPendingReply(threadEvents: ReviewEvent[]): boolean {
   const pending: PendingReplies = { waiting: new Set(), ended: new Set(), unnamed: 0 };
   for (const e of threadEvents) {
     if (e.type === 'AuthorReplied') askReply(pending, e);
-    else if (e.type === 'FollowUpGenerated' || e.type === 'FollowUpDeclined') endReply(pending, e);
+    else if (e.type === 'FollowUpGenerated' || UNANSWERED_TYPES.has(e.type)) endReply(pending, e);
   }
   return pending.waiting.size > 0 || pending.unnamed > 0;
 }
 
-/** The server's detail reads "reply not answered: <why>"; the note keeps only the why. */
-function reasonOf(declined: ReviewEvent): string {
-  return declined.det.replace(/^reply not answered:\s*/i, '');
+/** The server's detail reads "reply not answered: <why>" or "harness reply refused: <why>"; the note keeps the why. */
+function reasonOf(unanswered: ReviewEvent): string {
+  return unanswered.det.replace(/^(reply not answered|harness reply refused):\s*/i, '');
 }
 
 interface DeclinedNoteProps {
@@ -72,12 +107,12 @@ interface DeclinedNoteProps {
 }
 
 /**
- * A quiet note under a thread whose latest reply the bot chose not to answer, so the reader sees why no answer came
+ * A quiet note under a thread whose latest reply got no answer (declined, refused or failed), so the reader sees why
  * instead of a "responding…" mark that never ends. While another reply still waits, or after a later one, the thread
  * is pending and the note goes.
  */
 export function DeclinedNote({ threadEvents }: DeclinedNoteProps) {
   const last = lastConversationEvent(threadEvents);
-  if (last?.type !== 'FollowUpDeclined' || hasPendingReply(threadEvents)) return null;
+  if (!last || !UNANSWERED_TYPES.has(last.type) || hasPendingReply(threadEvents)) return null;
   return <div className="convo-note">Not answered: {reasonOf(last)}</div>;
 }

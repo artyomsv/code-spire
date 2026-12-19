@@ -12,6 +12,7 @@ import dev.codespire.orchestrator.factory.RunFunding;
 import dev.codespire.orchestrator.llm.CallRefs;
 import dev.codespire.orchestrator.prompt.WorkerPromptTemplates;
 import dev.codespire.orchestrator.readmodel.AnsweringMarks;
+import dev.codespire.orchestrator.readmodel.EventLine;
 import dev.codespire.orchestrator.readmodel.ReplyKey;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.repository.RepositoryRegistry;
@@ -120,9 +121,13 @@ public class HarnessReplyLaunch {
                 reason);
     }
 
-    /** Persisted under the thread, so the conversation shows why no answer came; and the "responding" pill clears. */
+    /**
+     * Persisted under the thread with the reply's comment id, so the conversation shows why no answer came and the
+     * dashboard ends this reply and no other; and the "responding" pill clears.
+     */
     private void said(HarnessReplyPrepared prepared, String type, String detail) {
-        projection.appendEvent(prepared.reviewId(), "result", type, detail, prepared.threadRef().value());
+        projection.appendEvent(new EventLine(prepared.reviewId(), "result", type, detail,
+                prepared.threadRef().value(), prepared.triggeringCommentId()));
         // The line is new even when no mark changed (a close already removed the reply): broadcast once (PR #457).
         answering.finishAndBroadcast(new ReplyKey(prepared.reviewId(), prepared.triggeringCommentId()));
     }

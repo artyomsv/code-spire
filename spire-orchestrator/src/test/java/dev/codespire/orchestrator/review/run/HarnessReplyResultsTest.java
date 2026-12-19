@@ -47,6 +47,8 @@ class HarnessReplyResultsTest {
     private boolean harnessUnreadable;
     private final List<ActionCommand> emitted = new ArrayList<>();
     private final List<String> events = new ArrayList<>();
+    /** The lane and the comment id of each stored line: an ending names the reply it ends, so only that one ends. */
+    private final List<String> eventReplies = new ArrayList<>();
     private final List<String> timelineDetails = new ArrayList<>();
     /** Each reply a failure or refusal ended through {@code finishAndBroadcast} (counted in ReplyEndingBroadcastsIT). */
     private final List<String> endedAndBroadcast = new ArrayList<>();
@@ -106,6 +108,7 @@ class HarnessReplyResultsTest {
 
         assertEquals(List.of("FollowUpRefused@" + THREAD
                 + ": harness reply refused: TEST-harness: the Codex seat TEST-seat-1 reached its usage limit."), events);
+        assertEquals(List.of("result#987654"), eventReplies, "the line names the reply it ends");
         assertEquals(List.of("987654"), endedAndBroadcast, "ends the reply through finishAndBroadcast");
         assertTrue(emitted.isEmpty(), emitted.toString());
     }
@@ -134,6 +137,7 @@ class HarnessReplyResultsTest {
                 false, null, List.of()), REPLY);
 
         assertEquals(List.of("FollowUpRefused@" + THREAD + ": harness reply refused: TEST-harness: fork_requires_credential_proxy"), events);
+        assertEquals(List.of("result#987654"), eventReplies, "the line names the reply it ends");
         assertEquals(List.of("987654"), endedAndBroadcast, "ends the reply through finishAndBroadcast");
         assertTrue(emitted.isEmpty(), emitted.toString());
     }
@@ -182,6 +186,7 @@ class HarnessReplyResultsTest {
 
     private void assertFailed(String why) {
         assertEquals(List.of("FollowUpFailed@" + THREAD + ": " + why), events);
+        assertEquals(List.of("result#987654"), eventReplies, "the line names the reply it ends");
         assertEquals(List.of("987654"), endedAndBroadcast, "ends the reply through finishAndBroadcast");
         assertTrue(emitted.isEmpty(), emitted.toString());
     }
@@ -254,6 +259,7 @@ class HarnessReplyResultsTest {
             @Override
             public void appendEvent(dev.codespire.orchestrator.readmodel.EventLine line) {
                 events.add(line.type() + "@" + line.threadRef() + ": " + line.detail());
+                eventReplies.add(line.lane() + "#" + line.commentId());
             }
 
             @Override

@@ -15,6 +15,7 @@ import dev.codespire.orchestrator.provider.ConversationPolicy;
 import dev.codespire.orchestrator.provider.ReviewProviderResolver;
 import dev.codespire.orchestrator.provider.ScmProvider;
 import dev.codespire.orchestrator.provider.WorkerCredentials;
+import dev.codespire.orchestrator.readmodel.EventLine;
 import dev.codespire.orchestrator.readmodel.ReviewProjection;
 import dev.codespire.orchestrator.readmodel.ReviewThreadView;
 import dev.codespire.orchestrator.review.run.HarnessReplyStart;
@@ -136,8 +137,8 @@ public class ConversationSaga {
             }
             case HarnessReplyStart.Refused refused -> {
                 timeline.record("integration", "refused:AnswerFollowUp", e.reviewId(), refused.detail());
-                projection.appendEvent(e.reviewId(), "integration", "FollowUpRefused", refused.detail(),
-                        thread.value());
+                projection.appendEvent(new EventLine(e.reviewId(), "integration", "FollowUpRefused",
+                        refused.detail(), thread.value(), e.commentId()));
                 LOG.warnf("Follow-up refused for %s — %s", e.reviewId(), refused.detail());
                 yield Optional.empty();
             }
@@ -227,8 +228,9 @@ public class ConversationSaga {
         // lost on restart, so the only durable trace of a refusal would have been the deployment-wide
         // CAP_REACHED row — which never says which thread. Not setNote: CapRefusal.note() opens "Not
         // reviewed", false on a PR that was reviewed, and the review's own outcome is not being retracted.
-        projection.appendEvent(e.reviewId(), "integration", "FollowUpRefused", refusal.detail(),
-                thread.value());
+        // The refused reply's comment id rides along; the reply itself is not stored (no command was sent).
+        projection.appendEvent(new EventLine(e.reviewId(), "integration", "FollowUpRefused", refusal.detail(),
+                thread.value(), e.commentId()));
         LOG.warnf("Follow-up refused for %s — %s (workspace '%s')",
                 e.reviewId(), refusal.logDetail(), e.repo().workspace());
     }

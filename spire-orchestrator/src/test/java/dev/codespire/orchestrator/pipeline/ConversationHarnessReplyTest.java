@@ -56,6 +56,8 @@ class ConversationHarnessReplyTest {
     private final List<HarnessReplyStart.ReplyAsk> asks = new ArrayList<>();
     private final List<String> timelineTypes = new ArrayList<>();
     private final List<String> events = new ArrayList<>();
+    /** The lane and the comment id of each stored line: an ending names the reply it ends, so only that one ends. */
+    private final List<String> eventReplies = new ArrayList<>();
 
     private static AuthorReplied reply() {
         return new AuthorReplied(new RepoRef("TEST-WS", "TEST-REPO"), 412L, REVIEW_ID, new ThreadRef("TEST-comment-555"),
@@ -93,6 +95,7 @@ class ConversationHarnessReplyTest {
         assertTrue(command.isEmpty(), "never answered by the API instead");
         assertEquals(List.of("FollowUpRefused@TEST-summary: harness reply refused: TEST-harness: "
                 + "fork_pull_request_has_no_pull_ref"), events);
+        assertEquals(List.of("integration#TEST-comment-555"), eventReplies, "the line names the refused reply");
         assertTrue(timelineTypes.contains("refused:AnswerFollowUp"), timelineTypes.toString());
     }
 
@@ -205,6 +208,7 @@ class ConversationHarnessReplyTest {
             @Override
             public void appendEvent(dev.codespire.orchestrator.readmodel.EventLine line) {
                 events.add(line.type() + "@" + line.threadRef() + ": " + line.detail());
+                eventReplies.add(line.lane() + "#" + line.commentId());
             }
         };
     }
