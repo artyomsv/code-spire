@@ -1,6 +1,6 @@
 # The factory on Kubernetes, step 7: production
 
-Status: draft, 2026-12-19. Decisions marked [pending] wait for the operator.
+Status: draft, 2026-12-19. The operator answered both decisions the same day; the design waits for approval.
 
 ## Intent
 
@@ -33,10 +33,16 @@ failure causes (see Operations).
   that attaches slowly needs them, and `render.sh` checks them against the startup probe.
 
 **Self-check.** It asks for the claim verbs and never for storage. It gains: the storage class the worker will use
-exists (the named one, or exactly one default), and the quota has room for one unit's claims. A refusal is one
+exists (the named one, or exactly one default; two defaults are refused with both names, because which one a claim
+gets then depends on the cluster's version), and the quota has room for one unit's claims. A refusal is one
 sentence, as the others are. A class that binds at once (not `WaitForFirstConsumer`) is a warning in the log.
 
-**Storage guidance (deploy/README.md).** A section for k3s: [pending, decision 1].
+**Storage guidance (deploy/README.md).** A section "Which storage class": network storage (Longhorn, a cloud's block
+storage) lets a parked build outlive its node; node-bound storage (`local-path`) works and loses the build with the
+node (`HANDOFF_LOST`, a rebuild) and does not enforce the size. The home cluster has Longhorn and has two default
+classes (`local-path` and `longhorn`, read 2026-12-19), so its values name `longhorn`. Longhorn binds at once
+(`Immediate`): the volume follows the pod, so the self-check's warning about a class that binds at once names the
+case it is about (a zonal class), not every such class.
 
 **Operations (deploy/README.md).** A runbook: the commands that list parked builds, their claims and the quota's use;
 what `quota_exceeded`, `HANDOFF_LOST`, `CHECKPOINT_MISSING`, `verify_could_not_run` and
@@ -57,11 +63,11 @@ deploy/README.md, and an acceptance record `docs/factory/M5-K8S-FACTORY-ACCEPTAN
    Stop, `/fix`. A fresh copy of the dev database (the old copy ran the migration under its old number).
 2. **The home cluster, in a test namespace.** Nothing of `spired.dev` is touched. The run worker runs on the
    operator's PC and drives a run namespace made for the test (the chart's namespace objects only: default-deny, quota,
-   Role, a token for that Role). It shows what kind cannot: several nodes, kube-router, node-bound storage. Cases: a
+   Role, a token for that Role). It shows what kind cannot: several nodes, kube-router, Longhorn. Cases: a
    build parked on one node and published from it; verify; a retried build placed on the claim's node; the claim's
-   node cordoned (the run must end with a named cause, not hang).
-3. **DOKS, small.** The same host-run worker against a namespace made for the test on [pending, decision 2], removed
-   after. One build to a pull request and one Retry build, on `do-block-storage`. It measures the attach time against
+   node cordoned: on Longhorn the next pod must start on another node and read the same work.
+3. **DOKS, small.** The same host-run worker against a namespace made for the test on the staging cluster (`do-fra1-stukans-staging-fra1`, new and
+   empty, operator 2026-12-19), removed after. One build to a pull request and one Retry build, on `do-block-storage`. It measures the attach time against
    the waits. The seal's kubelet canary on Cilium was proven by the self-check in slice 2.
 
 A host-run worker skips the in-cluster self-check and its seal cannot use the worker's own address as a canary; both
@@ -76,7 +82,6 @@ are proven by part 1 and by slice 2, and the record says so.
 
 ## Decisions
 
-1. [pending] Storage on the home cluster: accept `local-path` and document its limits (a parked build lives on one
-   node; that node lost means `HANDOFF_LOST` and a rebuild; the size is not enforced), or install network storage
-   (Longhorn) first. Proposed: accept and document.
-2. [pending] Which DOKS cluster the small test may use: staging or production. Proposed: staging.
+1. Storage on the home cluster: Longhorn, which is installed (operator, 2026-12-19). `local-path` stays documented
+   with its limits for clusters that have nothing else.
+2. The DOKS test uses the staging cluster (operator, 2026-12-19).
