@@ -15,8 +15,8 @@ class ForgeApiCountersTest {
     private static final Instant T1 = T0.plusSeconds(10);
     private static final Instant T2 = T0.plusSeconds(20);
     private static final Instant RESET = Instant.ofEpochSecond(1797000000L);
-    private static final String MOLE = "scm|api.github.com|12345";
-    private static final String UNKNOWN = "unidentified|api.github.com";
+    private static final String MOLE = "scm|api.example.invalid|TEST-100";
+    private static final String UNKNOWN = "unidentified|api.example.invalid";
     private static final String PULL = "/repos/{}/{}/pulls/{}";
 
     private final ForgeApiCounters counters = new ForgeApiCounters(T0);
@@ -25,16 +25,25 @@ class ForgeApiCountersTest {
         return new LimitSnapshot("core", 5000, remaining, 5000 - remaining, RESET, observedAt);
     }
 
-    private static ForgeApiCall call(String source, String template, int status, boolean limited,
-                                     LimitSnapshot snapshot, Instant at) {
-        return new ForgeApiCall(source, "GET", template, status, limited, snapshot, limited ? 60 : null, at);
+    /** A read of a pull request by MOLE that the forge answered, with the bucket it reported (or none). */
+    private static ForgeApiCall answered(LimitSnapshot snapshot, Instant at) {
+        return new ForgeApiCall(MOLE, "GET", PULL, 200, false, snapshot, null, at);
+    }
+
+    /** The same read, refused for a limit with a wait of 60 seconds. */
+    private static ForgeApiCall refused(LimitSnapshot snapshot, Instant at) {
+        return new ForgeApiCall(MOLE, "GET", PULL, 403, true, snapshot, 60, at);
+    }
+
+    private static ForgeApiCall withStatus(int status) {
+        return new ForgeApiCall(MOLE, "GET", PULL, status, false, null, null, T1);
     }
 
     @Test
     void callsOfOneTypeAreOneCount() {
-        counters.observed(call(MOLE, PULL, 200, false, null, T1));
-        counters.observed(call(MOLE, PULL, 201, false, null, T1));
-        counters.observed(call(MOLE, PULL, 403, true, null, T1));
+        counters.observed(answered(null, T1));
+        counters.observed(withStatus(201));
+        counters.observed(refused(null, T1));
 
         ForgeApiWindow window = counters.drain(T2);
 
@@ -46,7 +55,7 @@ class ForgeApiCountersTest {
 
     @Test
     void aDrainEmptiesTheCounters() {
-        counters.observed(call(MOLE, PULL, 200, false, core(4990, T1), T1));
+        counters.observed(answered(core(4990, T1), T1));
         counters.drain(T1);
 
         ForgeApiWindow second = counters.drain(T2);
@@ -57,15 +66,15 @@ class ForgeApiCountersTest {
 
     @Test
     void aRequestWithNoResponseHasTheStatusClassNone() {
-        counters.observed(call(MOLE, PULL, 0, false, null, T1));
+        counters.observed(withStatus(0));
 
         assertEquals("none", counters.drain(T2).counts().getFirst().statusClass());
     }
 
     @Test
     void theNewestSnapshotOfABucketStays() {
-        counters.observed(call(MOLE, PULL, 200, false, core(4000, T2), T2));
-        counters.observed(call(MOLE, PULL, 200, false, core(4990, T1), T1));
+        counters.observed(answered(core(4000, T2), T2));
+        counters.observed(answered(core(4990, T1), T1));
 
         List<ForgeApiWindow.Limit> limits = counters.drain(T2).limits();
 
@@ -74,7 +83,7 @@ class ForgeApiCountersTest {
 
     @Test
     void anUnidentifiedSourceKeepsCountsAndNoSnapshot() {
-        counters.observed(call(UNKNOWN, PULL, 200, false, core(4990, T1), T1));
+        counters.observed(new ForgeApiCall(UNKNOWN, "GET", PULL, 200, false, core(4990, T1), null, T1));
 
         ForgeApiWindow window = counters.drain(T2);
 
@@ -85,7 +94,7 @@ class ForgeApiCountersTest {
     @Test
     void typesPastTheCapAreCountedAsOther() {
         for (int i = 0; i < ForgeApiCounters.MAX_TYPES + 5; i++) {
-            counters.observed(call(MOLE, "/t" + i, 200, false, null, T1));
+            counters.observed(new ForgeApiCall(MOLE, "GET", "/t" + i, 200, false, null, null, T1));
         }
 
         List<ForgeApiWindow.Count> counts = counters.drain(T2).counts();
@@ -98,12 +107,12 @@ class ForgeApiCountersTest {
 
     @Test
     void aRestoredWindowIsCarriedByTheNextDrain() {
-        counters.observed(call(MOLE, PULL, 200, false, core(4990, T1), T1));
-        counters.observed(call(MOLE, PULL, 403, true, core(0, T1), T1));
+        counters.observed(answered(core(4990, T1), T1));
+        counters.observed(refused(core(0, T1), T1));
         ForgeApiWindow failed = counters.drain(T1);
 
         counters.restore(failed);
-        counters.observed(call(MOLE, PULL, 200, false, null, T2));
+        counters.observed(answered(null, T2));
         ForgeApiWindow next = counters.drain(T2);
 
         assertEquals(T0, next.start());
@@ -114,7 +123,7 @@ class ForgeApiCountersTest {
 
     @Test
     void aSpentBucketIsRefusedUnderItsNameWithItsReset() {
-        counters.observed(call(MOLE, PULL, 403, true, core(0, T1), T1));
+        counters.observed(refused(core(0, T1), T1));
 
         assertEquals(List.of(new ForgeApiWindow.Refusal(MOLE, "core", T1, 60, RESET)),
                 counters.drain(T2).refusals());
@@ -122,7 +131,7 @@ class ForgeApiCountersTest {
 
     @Test
     void aRefusalWithRequestsLeftIsASecondaryLimit() {
-        counters.observed(call(MOLE, PULL, 403, true, core(4000, T1), T1));
+        counters.observed(refused(core(4000, T1), T1));
 
         ForgeApiWindow.Refusal refusal = counters.drain(T2).refusals().getFirst();
 
@@ -133,7 +142,7 @@ class ForgeApiCountersTest {
 
     @Test
     void aRefusalWithNoBucketIsASecondaryLimit() {
-        counters.observed(call(MOLE, PULL, 429, true, null, T1));
+        counters.observed(new ForgeApiCall(MOLE, "GET", PULL, 429, true, null, 60, T1));
 
         assertEquals(List.of(new ForgeApiWindow.Refusal(MOLE, ForgeApiCounters.UNKNOWN_RESOURCE, T1, 60, null)),
                 counters.drain(T2).refusals());
@@ -141,8 +150,8 @@ class ForgeApiCountersTest {
 
     @Test
     void theNewestRefusalOfABucketStays() {
-        counters.observed(call(MOLE, PULL, 429, true, null, T2));
-        counters.observed(call(MOLE, PULL, 429, true, null, T1));
+        counters.observed(new ForgeApiCall(MOLE, "GET", PULL, 429, true, null, 60, T2));
+        counters.observed(new ForgeApiCall(MOLE, "GET", PULL, 429, true, null, 60, T1));
 
         assertEquals(T2, counters.drain(T2).refusals().getFirst().refusedAt());
     }

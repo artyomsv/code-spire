@@ -9,6 +9,7 @@ import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -65,35 +66,37 @@ public class ForgeApiUsageResource {
     public ForgeApiUsage read(@QueryParam("period") @DefaultValue("24h") String period) {
         Duration length = PERIODS.get(period);
         if (length == null) {
-            throw new BadRequestException(UNKNOWN_PERIOD);
+            throw new BadRequestException(Response.status(Response.Status.BAD_REQUEST).entity(UNKNOWN_PERIOD)
+                    .type(MediaType.TEXT_PLAIN).build());
         }
         Instant now = Instant.now();
-        return assemble(now, period, store.usageSince(now.minus(length)), store.limits(), labels.directory());
+        Stored stored = new Stored(now, store.usageSince(now.minus(length)), store.limits());
+        return stored.answer(period, labels.directory());
     }
 
-    /** Pure: the answer from the stored rows and the known accounts. */
-    static ForgeApiUsage assemble(Instant now, String period, List<ForgeApiUsageStore.UsageRow> usage,
-                                  List<ForgeApiUsageStore.LimitRow> limits,
-                                  ForgeApiSourceLabels.Directory directory) {
-        TreeSet<String> sources = new TreeSet<>();
-        usage.forEach(row -> sources.add(row.source()));
-        limits.forEach(row -> sources.add(row.source()));
-        List<Account> accounts = new ArrayList<>();
-        for (String source : sources) {
-            accounts.add(account(now, source, usage, limits, directory.ownerOf(source)));
+    /** The rows read for one answer, and when. Pure, so the answer is tested with no database. */
+    record Stored(Instant now, List<ForgeApiUsageStore.UsageRow> usage, List<ForgeApiUsageStore.LimitRow> limits) {
+
+        ForgeApiUsage answer(String period, ForgeApiSourceLabels.Directory directory) {
+            TreeSet<String> sources = new TreeSet<>();
+            usage.forEach(row -> sources.add(row.source()));
+            limits.forEach(row -> sources.add(row.source()));
+            List<Account> accounts = new ArrayList<>();
+            for (String source : sources) {
+                accounts.add(account(source, directory.ownerOf(source)));
+            }
+            accounts.sort(Comparator.comparing(Account::label).thenComparing(Account::source));
+            return new ForgeApiUsage(now, period, accounts, requestTypes(usage));
         }
-        accounts.sort(Comparator.comparing(Account::label).thenComparing(Account::source));
-        return new ForgeApiUsage(now, period, accounts, requestTypes(usage));
-    }
 
-    private static Account account(Instant now, String source, List<ForgeApiUsageStore.UsageRow> usage,
-                                   List<ForgeApiUsageStore.LimitRow> limits, ForgeApiSourceLabels.Owner owner) {
-        List<ForgeApiUsageStore.UsageRow> own = usage.stream().filter(row -> row.source().equals(source)).toList();
-        List<Bucket> buckets = limits.stream().filter(row -> row.source().equals(source))
-                .map(row -> bucket(now, row)).toList();
-        return new Account(source, owner.label(), owner.kind(), owner.accountIds(), buckets,
-                own.stream().mapToLong(ForgeApiUsageStore.UsageRow::calls).sum(),
-                own.stream().mapToLong(ForgeApiUsageStore.UsageRow::limitedCalls).sum());
+        private Account account(String source, ForgeApiSourceLabels.Owner owner) {
+            List<ForgeApiUsageStore.UsageRow> own = usage.stream().filter(row -> row.source().equals(source)).toList();
+            List<Bucket> buckets = limits.stream().filter(row -> row.source().equals(source))
+                    .map(row -> bucket(now, row)).toList();
+            return new Account(source, owner.label(), owner.kind(), owner.accountIds(), buckets,
+                    own.stream().mapToLong(ForgeApiUsageStore.UsageRow::calls).sum(),
+                    own.stream().mapToLong(ForgeApiUsageStore.UsageRow::limitedCalls).sum());
+        }
     }
 
     private static Bucket bucket(Instant now, ForgeApiUsageStore.LimitRow row) {

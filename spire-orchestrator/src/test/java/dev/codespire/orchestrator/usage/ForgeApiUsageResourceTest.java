@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ForgeApiUsageResourceTest {
 
     private static final Instant NOW = Instant.parse("2026-12-19T10:00:00Z");
-    private static final String HOST = "api.github.com";
+    private static final String HOST = "api.example.invalid";
     private static final String MOLE = "scm|" + HOST + "|TEST-100";
     private static final String BEAVER = "scm|" + HOST + "|TEST-200";
     private static final String GONE = "scm|" + HOST + "|TEST-999";
@@ -36,7 +36,7 @@ class ForgeApiUsageResourceTest {
             List.of(new KnownAccount("TEST-id-mole-eu", "mole-eu", HOST, "TEST-100"),
                     new KnownAccount("TEST-id-mole", "mole", HOST, "TEST-100"),
                     new KnownAccount("TEST-id-beaver", "beaver", HOST, "TEST-200"),
-                    new KnownAccount("TEST-id-other-host", "elsewhere", "ghe.example", "TEST-100")),
+                    new KnownAccount("TEST-id-other-host", "elsewhere", "ghe.example.invalid", "TEST-100")),
             List.of(new KnownContextProvider("TEST-provider", "GitHub Issues")));
 
     private static LimitRow core(String source, long remaining, Instant resetAt) {
@@ -44,7 +44,7 @@ class ForgeApiUsageResourceTest {
     }
 
     private static ForgeApiUsage assemble(List<UsageRow> usage, List<LimitRow> limits) {
-        return ForgeApiUsageResource.assemble(NOW, "24h", usage, limits, DIRECTORY);
+        return new ForgeApiUsageResource.Stored(NOW, usage, limits).answer("24h", DIRECTORY);
     }
 
     private static Account only(ForgeApiUsage answer) {

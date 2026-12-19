@@ -6,6 +6,7 @@ import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.http.usage.ForgeApiCounters;
 import dev.codespire.http.usage.ForgeApiWindow;
+import dev.codespire.orchestrator.usage.ForgeApiMeters;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -39,7 +40,7 @@ class ProviderClientsUsageTest {
         counters = new ForgeApiCounters();
         clients = new ProviderClients();
         clients.mapper = new ObjectMapper();
-        clients.forgeApiCounters = counters;
+        clients.meters = ForgeApiMeters.of(counters);
     }
 
     @AfterEach
@@ -98,7 +99,7 @@ class ProviderClientsUsageTest {
 
     @Test
     void aFactoryBuiltByHandWithNoCountersStillReads() {
-        clients.forgeApiCounters = null;
+        clients.meters = ForgeApiMeters.NONE;
 
         clients.diffSource(account("github", "TEST-900123")).assertRepoAccessible(REPO);
 

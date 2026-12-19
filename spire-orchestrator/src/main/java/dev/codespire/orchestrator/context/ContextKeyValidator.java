@@ -3,9 +3,9 @@ package dev.codespire.orchestrator.context;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.enterprise.context.ApplicationScoped;
-import dev.codespire.http.usage.ForgeApiCounters;
 import dev.codespire.http.usage.ForgeApiMeter;
-import dev.codespire.http.usage.ForgeApiSources;
+import dev.codespire.http.usage.ForgeApiRequest;
+import dev.codespire.orchestrator.usage.ForgeApiMeters;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.BadRequestException;
 import org.jboss.logging.Logger;
@@ -36,8 +36,9 @@ public class ContextKeyValidator {
 
     private static final Logger LOG = Logger.getLogger(ContextKeyValidator.class);
 
+    /** A key is checked before its provider is saved, so its forge request belongs to no known account. */
     @Inject
-    ForgeApiCounters forgeApiCounters;
+    ForgeApiMeters meters = ForgeApiMeters.NONE;
 
     private final HttpClient http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10))
@@ -160,7 +161,7 @@ public class ContextKeyValidator {
                 .header("Authorization", authHeader(authKind, username, secret))
                 .GET()
                 .build();
-        return send(req, uri.getHost(), "github-issues".equals(type) ? unidentifiedMeter(baseUrl) : ForgeApiMeter.NONE, whoAmI);
+        return send(req, "github-issues".equals(type) ? meters.unidentified(baseUrl) : ForgeApiMeter.NONE, whoAmI);
     }
 
     /**
@@ -182,19 +183,16 @@ public class ContextKeyValidator {
             // GitHubSourceFileReader — though for this status-only probe either would do.
             builder.header("Accept", "application/vnd.github.raw");
         }
-        return send(builder.build(), uri.getHost(),
-                "github".equals(platform) ? unidentifiedMeter(baseUrl) : ForgeApiMeter.NONE, codeCheckPath(platform));
+        return send(builder.build(), "github".equals(platform) ? meters.unidentified(baseUrl) : ForgeApiMeter.NONE,
+                codeCheckPath(platform));
     }
 
-    /** A key is checked before its provider is saved, so its GitHub request belongs to no known account. */
-    private ForgeApiMeter unidentifiedMeter(String baseUrl) {
-        return new ForgeApiMeter(forgeApiCounters, ForgeApiSources.unidentified(baseUrl));
-    }
-
-    private Probe send(HttpRequest req, String host, ForgeApiMeter meter, String path) {
+    /** {@code path} is the path below the API root, for the meter: the request's own path may hold a base path. */
+    private Probe send(HttpRequest req, ForgeApiMeter meter, String path) {
+        String host = req.uri().getHost();
         try {
-            HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString());
-            meter.record("GET", path, res.statusCode(), res.headers(), "");
+            HttpResponse<String> res = meter.sending(new ForgeApiRequest("GET", path),
+                    () -> http.send(req, HttpResponse.BodyHandlers.ofString()));
             String contentType = res.headers().firstValue("Content-Type").orElse("");
             return new Probe(res.statusCode(), res.body(), contentType, host);
         } catch (Exception e) {

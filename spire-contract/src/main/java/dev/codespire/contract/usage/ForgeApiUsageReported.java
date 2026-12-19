@@ -5,7 +5,7 @@ import java.util.List;
 
 /**
  * What one service instance counted of its forge API requests in one window, published on
- * {@code cs.forge-api-usage} and keyed by {@code instanceId}: it belongs to no review. It names no repository, branch
+ * {@code cs.forge-api-usage} with no key: it belongs to no review, and no order matters. It names no repository, branch
  * or person and holds no token: a path is a template and a source is an API host with the forge's own user id.
  *
  * <p>The receiver stores a count under (instance, window start, source, method, template, status class) and replaces

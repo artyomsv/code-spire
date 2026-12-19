@@ -4,7 +4,9 @@
 --
 -- A source is the account the forge counts against: 'scm|<api host>|<forge user id>',
 -- 'context|<api host>|<context provider id>', or 'unidentified|<api host>'. No table here holds a token, a
--- repository, a branch or a path: path_template has every name replaced by '{}'.
+-- repository, a branch or a path: path_template has the names replaced by '{}' (GitHubPathTemplate says which
+-- segments are names by their position; a later part of a ref with a slash is kept only when it is itself one of
+-- the known API words).
 
 -- One row per service instance, window and request type. A message delivered twice writes the same key again and
 -- replaces the row, so it counts once. Read as sums over instances and windows.

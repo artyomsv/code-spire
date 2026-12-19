@@ -35,6 +35,29 @@ class GitHubPathTemplateTest {
     }
 
     @Test
+    void aRepositoryOrOwnerNamedLikeAGitHubWordIsStillAPlaceholder() {
+        assertEquals("/repos/{}/{}/pulls/{}", GitHubPathTemplate.of("/repos/acme/contents/pulls/7"));
+        assertEquals("/repos/{}/{}/pulls/{}", GitHubPathTemplate.of("/repos/actions/checkout/pulls/7"));
+        assertEquals("/repos/{}/{}", GitHubPathTemplate.of("/repos/issues/labels"));
+    }
+
+    @Test
+    void aLabelBranchOrUserNamedLikeAGitHubWordIsStillAPlaceholder() {
+        assertEquals("/repos/{}/{}/labels/{}", GitHubPathTemplate.of("/repos/acme/web/labels/comments"));
+        assertEquals("/repos/{}/{}/branches/{}", GitHubPathTemplate.of("/repos/acme/web/branches/issues"));
+        assertEquals("/repos/{}/{}/commits/{}/status", GitHubPathTemplate.of("/repos/acme/web/commits/pulls/status"));
+        assertEquals("/users/{}", GitHubPathTemplate.of("/users/actions"));
+        assertEquals("/repos/{}/{}/collaborators/{}/permission",
+                GitHubPathTemplate.of("/repos/acme/web/collaborators/labels/permission"));
+    }
+
+    @Test
+    void theWordAfterANameIsAWordAgain() {
+        assertEquals("/repos/{}/{}/issues/{}/labels", GitHubPathTemplate.of("/repos/acme/web/issues/5/labels"));
+        assertEquals("/repos/{}/{}/git/refs/heads/{}", GitHubPathTemplate.of("/repos/acme/web/git/refs/heads/main"));
+    }
+
+    @Test
     void graphQlIsOneType() {
         assertEquals("/graphql", GitHubPathTemplate.of("/graphql"));
     }

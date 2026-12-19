@@ -138,6 +138,16 @@ class ForgeApiUsageStoreTest {
     }
 
     @Test
+    void limitsAreWrittenInKeyOrderWhateverOrderTheSenderSawThem() {
+        Limit graphql = new Limit(source, "graphql", 5000, 4000, 1000, now.plusSeconds(3600), now);
+        Limit other = new Limit("scm|TEST-host|TEST-0", "core", 5000, 4000, 1000, now.plusSeconds(3600), now);
+
+        assertEquals(List.of(other, core(4000, now), graphql), ForgeApiUsageStore.inLockOrder(
+                List.of(graphql, core(4000, now), other),
+                java.util.Comparator.comparing(Limit::source).thenComparing(Limit::resource)));
+    }
+
+    @Test
     void theNewestRefusalOfABucketStaysWithItsNullableFields() {
         store.store(refusals(new Refusal(source, "unknown", now, 60, null)));
         store.store(refusals(new Refusal(source, "unknown", now.minusSeconds(30), null, null)));

@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ForgeApiUsageReportedTest {
 
     private static final Instant T0 = Instant.parse("2026-12-19T10:00:00Z");
-    private static final String SOURCE = "scm|api.github.com|TEST-1";
+    private static final String SOURCE = "scm|api.example.invalid|TEST-1";
 
     private final ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule());
 
@@ -45,7 +45,7 @@ class ForgeApiUsageReportedTest {
     @Test
     void aContextCredentialFromAnOlderOrchestratorHasNoProviderId() throws Exception {
         ContextCredential read = mapper.readValue("{\"type\":\"github-issues\",\"platform\":\"github\","
-                + "\"baseUrl\":\"https://api.github.com\",\"authKind\":\"bearer\",\"username\":\"\","
+                + "\"baseUrl\":\"https://api.example.invalid\",\"authKind\":\"bearer\",\"username\":\"\","
                 + "\"secret\":\"TEST-secret\",\"projectKeys\":\"\"}", ContextCredential.class);
 
         assertNull(read.providerId());
@@ -54,7 +54,7 @@ class ForgeApiUsageReportedTest {
 
     @Test
     void aContextCredentialCarriesItsProviderIdOverTheWireAndThroughItsWithers() throws Exception {
-        ContextCredential sent = new ContextCredential("github-issues", "github", "https://api.github.com", "bearer",
+        ContextCredential sent = new ContextCredential("github-issues", "github", "https://api.example.invalid", "bearer",
                 "", "TEST-secret", "").withProviderId("TEST-provider");
 
         ContextCredential read = mapper.readValue(mapper.writeValueAsString(sent), ContextCredential.class);

@@ -87,6 +87,37 @@ class PinnedTransportUsageTest {
     }
 
     @Test
+    void aRedirectHopToAnotherOriginIsNotCounted() {
+        WireMockServer storage = new WireMockServer(WireMockConfiguration.options().dynamicPort());
+        storage.start();
+        try {
+            // Another port is another origin: the token is not sent there, and the forge does not count the hop.
+            storage.stubFor(get(urlEqualTo("/TEST-blob")).willReturn(okJson("{\"ok\":true}")));
+            api.stubFor(get(urlEqualTo("/repos/TEST-owner/TEST-repo/issues/9")).willReturn(aResponse().withStatus(302)
+                    .withHeader("Location", "http://localhost:" + storage.port() + "/TEST-blob")));
+
+            new PinnedJsonClient(meteredConfig(), new ObjectMapper(), FAILURES)
+                    .getJson("/repos/TEST-owner/TEST-repo/issues/9");
+
+            assertEquals(1, seen.size());
+            assertEquals(302, seen.getFirst().status());
+        } finally {
+            storage.stop();
+        }
+    }
+
+    @Test
+    void aRequestWithNoResponseIsReportedAndStillFails() {
+        PinnedJsonClient client = new PinnedJsonClient(meteredConfig(), new ObjectMapper(), FAILURES);
+        api.stop();
+
+        assertThrows(java.io.UncheckedIOException.class, () -> client.getJson("/user"));
+
+        assertEquals(1, seen.size());
+        assertEquals(0, seen.getFirst().status());
+    }
+
+    @Test
     void aConfigWithNoMeterCountsNothingAndStillWorks() {
         api.stubFor(get(urlEqualTo("/user")).willReturn(okJson("{\"login\":\"TEST\"}")));
 

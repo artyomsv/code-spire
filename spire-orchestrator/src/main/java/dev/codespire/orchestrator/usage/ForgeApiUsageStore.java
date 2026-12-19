@@ -14,6 +14,7 @@ import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -50,8 +51,25 @@ public class ForgeApiUsageStore {
              WHERE forge_api_refusal.refused_at < EXCLUDED.refused_at
             """;
 
+    private static final Comparator<ForgeApiUsageReported.Limit> LIMIT_KEY =
+            Comparator.comparing(ForgeApiUsageReported.Limit::source)
+                    .thenComparing(ForgeApiUsageReported.Limit::resource);
+
+    private static final Comparator<ForgeApiUsageReported.Refusal> REFUSAL_KEY =
+            Comparator.comparing(ForgeApiUsageReported.Refusal::source)
+                    .thenComparing(ForgeApiUsageReported.Refusal::resource);
+
     @Inject
     DataSource dataSource;
+
+    /**
+     * The rows in key order. Two messages name the same accounts' rows; written in the order each sender first saw
+     * them, two stores at once could each hold a row the other waits for, and Postgres would abort one as a deadlock
+     * and lose its window. In one order for every writer, the second store just waits.
+     */
+    static <T> List<T> inLockOrder(List<T> rows, Comparator<T> key) {
+        return rows.stream().sorted(key).toList();
+    }
 
     /** Requests of one type from one source, summed over instances and windows. */
     public record UsageRow(String source, String method, String pathTemplate, long calls, long limitedCalls) {
@@ -182,7 +200,7 @@ public class ForgeApiUsageStore {
     /** An unidentified source may be several accounts, so its limit is never kept, whatever a message carries. */
     private static void writeLimits(Connection connection, ForgeApiUsageReported message) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement(UPSERT_LIMIT)) {
-            for (ForgeApiUsageReported.Limit limit : message.limits()) {
+            for (ForgeApiUsageReported.Limit limit : inLockOrder(message.limits(), LIMIT_KEY)) {
                 if (ForgeApiSources.isUnidentified(limit.source())) {
                     continue;
                 }
@@ -201,7 +219,7 @@ public class ForgeApiUsageStore {
 
     private static void writeRefusals(Connection connection, ForgeApiUsageReported message) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement(UPSERT_REFUSAL)) {
-            for (ForgeApiUsageReported.Refusal refusal : message.refusals()) {
+            for (ForgeApiUsageReported.Refusal refusal : inLockOrder(message.refusals(), REFUSAL_KEY)) {
                 statement.setString(1, refusal.source());
                 statement.setString(2, refusal.resource());
                 statement.setTimestamp(3, Timestamp.from(refusal.refusedAt()));

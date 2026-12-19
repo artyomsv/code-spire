@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.http.usage.ForgeApiMeter;
+import dev.codespire.http.usage.ForgeApiRequest;
 import dev.codespire.http.usage.GitHubLimitHeaders;
 
 import java.io.IOException;
@@ -40,7 +41,6 @@ public class GitHubClient {
     /** File contents as bytes rather than the base64-in-JSON envelope the default media type returns. */
     private static final String RAW_MEDIA = "application/vnd.github.raw";
     private static final String API_VERSION = "2022-11-28";
-    private static final int FORBIDDEN = 403;
 
     /** The most a tail read takes from the network, so a huge log cannot hold a diff-fetch. */
     static final long MAX_TAIL_READ_BYTES = 16L * 1024 * 1024;
@@ -416,32 +416,15 @@ public class GitHubClient {
             builder.method(method, HttpRequest.BodyPublishers.noBody());
         }
         try {
-            HttpResponse<T> response = http.send(builder.build(), handler);
-            report(method, path, target, response);
-            return response;
+            // Counted only on the API host: a redirect hop to another host carries no token and is no API request.
+            return (sameOrigin(target) ? meter : ForgeApiMeter.NONE).sending(new ForgeApiRequest(method, path),
+                    () -> http.send(builder.build(), handler));
         } catch (IOException e) {
-            if (sameOrigin(target)) {
-                meter.recordNoResponse(method, path);
-            }
             throw new UncheckedIOException("GitHub API " + method + " " + path + " I/O failure", e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("Interrupted calling GitHub API", e);
         }
-    }
-
-    /**
-     * Counts a request the API host answered. A redirect hop to another host carries no token and is not an API
-     * request, so it is not counted. Only a refused request's body is read for the words of a rate limit.
-     */
-    private <T> void report(String method, String path, URI target, HttpResponse<T> response) {
-        if (!sameOrigin(target)) {
-            return;
-        }
-        int status = response.statusCode();
-        boolean refusedWithText = status == FORBIDDEN && response.body() instanceof String;
-        meter.record(method, path, status, response.headers(),
-                refusedWithText ? bodySnippet((String) response.body()) : "");
     }
 
     private boolean sameOrigin(URI target) {

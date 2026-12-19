@@ -97,6 +97,7 @@ export default {
       'One command can take two LLM calls (600 s each by default, `SPIRE_LLM_TIMEOUT_SECONDS`, with no retry) and a 180 s backoff while it posts. `LlmTimeoutBudget` refuses to start the service if the Kafka ack time (default 1,800,000 ms) is shorter than that.',
       'The agent lane `cs.agent-reviews` is read without order on its own pool, so the separate agents of one review run side by side. `AgentLaneBudget` checks its ack time the same way.',
       'A record that fails goes to `cs.dlq`. A harness answer that fails in a transient way is kept there for a replay, because the model call is already paid.',
+      'Once a minute it writes its count of forge API requests to `cs.forge-api-usage` (`ForgeApiUsageFlush`). That topic is not drawn.',
     ] },
     { h: 'Coupling to watch', wide: true, items: [
       'The orchestrator deletes rows from this schema directly (claims and context blobs), on a re-run and on an unarchive.',

@@ -304,7 +304,7 @@ or a path, so none is encrypted. A **source** is the account the forge counts ag
 
 - `forge_api_usage`: key (`instance_id`, `window_start`, `source`, `method`, `path_template`,
   `status_class`), values `calls` and `limited_calls`. A write replaces the row, so a message delivered twice
-  counts once. Read as sums over instances and windows. `path_template` has every name replaced by `{}`. Rows older
+  counts once. Read as sums over instances and windows. `path_template` has the names replaced by `{}`, by position (`GitHubPathTemplate`). Rows older
   than 90 days are deleted daily.
 - `forge_api_limit`: key (`source`, `resource`), the forge's own `limit_value`, `remaining`, `used`,
   `reset_at` and when it was `observed_at`. Never added up; a write applies only when it is newer. No row for an

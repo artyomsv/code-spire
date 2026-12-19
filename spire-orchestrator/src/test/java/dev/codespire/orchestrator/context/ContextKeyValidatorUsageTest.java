@@ -5,6 +5,7 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import dev.codespire.http.usage.ForgeApiCounters;
 import dev.codespire.http.usage.ForgeApiWindow;
+import dev.codespire.orchestrator.usage.ForgeApiMeters;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -34,7 +35,7 @@ class ContextKeyValidatorUsageTest {
         counters = new ForgeApiCounters();
         validator = new ContextKeyValidator();
         validator.mapper = new ObjectMapper();
-        validator.forgeApiCounters = counters;
+        validator.meters = ForgeApiMeters.of(counters);
     }
 
     @AfterEach

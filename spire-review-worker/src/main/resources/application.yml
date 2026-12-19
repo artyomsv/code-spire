@@ -178,8 +178,8 @@ mp:
           poll:
             records: 1
     outgoing:
-      # Forge API usage: what this instance counted of its GitHub requests, one message a minute. Keyed by the
-      # instance id, not a reviewId: it belongs to no review (CONTRACT, topics).
+      # Forge API usage: what this instance counted of its GitHub requests, one message a minute. Sent with no
+      # key: it belongs to no review, and no order matters (CONTRACT, topics).
       forge-api-usage-out:
         connector: smallrye-kafka
         topic: cs.forge-api-usage
