@@ -1178,7 +1178,12 @@ thread in under a minute, charged once per turn under `…|<thread>:<comment>|FO
 **Why nothing catches the rest.**
 - **The "responding" flag can stay up.** The worker's quiet exits at prepare (a provider with no threads, a second
   human with no mention, a comment already answered) emit nothing, so the flag stays up until the next review, as on
-  the API path. A refused, dropped or failed reply clears it.
+  the API path. A refused, dropped or failed reply clears it. The finding's own "responding…" mark on the review page
+  did not end for those until 2026-12-19 (it knew only an answer and a decline). It now ends, with "Not answered" and
+  the reason; a refusal or failure stored on the result lane before that date has no comment id and ends the oldest
+  waiting reply of its thread; one on the integration lane (a cap, a harness that would not prepare) ends none, with
+  or without an id. A comment delivered again after a refusal on the result lane shows no mark while its answer is
+  written. Proven by render tests only, not on a live page.
 - **Two replies during one run get two answers.** The turn count rises only on `FollowUpPosted`, so a second reply in
   the same thread while the first run works is decided on the old count and gets its own run. The API path has the
   same window, about a minute; a harness widens it to minutes.

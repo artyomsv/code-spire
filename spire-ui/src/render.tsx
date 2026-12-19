@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Archive, Bot, CheckCircle2, Cpu, MessageSquare } from 'lucide-react';
 import { FindingConversation } from './components/FindingConversation';
-import { DeclinedNote, threadEventsOf, withoutDeclines } from './components/ConversationDecline';
+import { DeclinedNote, eventsAfterOpener, threadEventsOf, withoutDeclines } from './components/ConversationDecline';
 import { MessageText } from './components/MessageText';
 import { RespondingIcon } from './components/ReviewIcons';
 import { RiOpenaiFill } from 'react-icons/ri';
@@ -375,7 +375,7 @@ function reconciliationRows(reconciliation: ReconciliationItem[], ownedThreads: 
 /** One findings-list row — a severity badge, location, message, status badge (with a check icon
  *  once closed) and the existing per-finding conversation toggle. */
 function findingRow(r: ReviewDetail, row: FindingRow) {
-  // Declines ride along so the panel ends a reply the bot stayed quiet on (PR #457); they are not turns.
+  // Declines, refusals and failures ride along so the panel ends a reply that got no answer (PR #457); they are not turns.
   const threadEvents = row.threadRef ? threadEventsOf(r.events, row.threadRef) : [];
   const turns = withoutDeclines(threadEvents);
   // A reconciliation verdict posts a reply into the thread ON THE SCM but stores no conversation turn
@@ -675,8 +675,8 @@ export function generalDiscussionCard(r: ReviewDetail) {
           // A thread the bot didn't start has no finding to nest under, so its location is the only
           // thing distinguishing "someone commented on line 9" from a general PR discussion.
           const loc = group.find((t) => t.loc)?.loc;
-          // The thread's declines too, after the opener (a decline always follows a reply): they end a pending reply.
-          const afterOpener = threadEventsOf(r.events, threadRef).slice(1);
+          // The thread's endings with no message too (declined, refused, failed), after the opener: they end a reply.
+          const afterOpener = eventsAfterOpener(threadEventsOf(r.events, threadRef), opening);
           return (
             <div key={threadRef} className="general-thread">
               {loc && <div className="general-thread-loc">{loc}</div>}
