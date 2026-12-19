@@ -18,7 +18,7 @@ import java.util.Set;
  * from the build that waits.
  */
 final class WorkRunHoldOutbox {
-    private static final Set<String> OVER = Set.of("stopped", "failed");
+    private static final Set<String> OVER = Set.of("stopped", "failed", "not_eligible");
 
     private WorkRunHoldOutbox() {}
 
