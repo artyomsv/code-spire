@@ -296,7 +296,7 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   proven in CI on kind with and without an enforcing network plugin; live-proven 2026-11-29 on a local kind cluster with the
   run worker on the host, in docs/factory/M5-SLICE1-ACCEPTANCE.md: a review on an API key, one on a seat, and a close during a
   review; merged as `05ffff7c`). `SPIRE_RUN_RUNTIME` (`docker` or `kubernetes`, no default) picks the run worker's arm. The module
-  `spire-runtime-k8s` runs **proxied read-only units only** (`kubernetes_cannot_build` for anything else) as **two pods and an anchor
+  `spire-runtime-k8s` ran **proxied read-only units only** in these two slices (since the factory on Kubernetes, below, it also runs `/fix`, held builds, verifies and builds that continue; `kubernetes_cannot_build` is for a publisher it does not know), as **two pods and an anchor
   ConfigMap** in a separate run namespace: pod P (model proxy, egress proxy, a fetch proxy that closes) and pod U (init: seal,
   fetch, fetch-closed; the publisher as a native sidecar; the agent). Each pod's first init container, `spire-seal`, must see five
   closed rounds, because a new pod on kube-router is open for about a second; no container of U that holds code or a credential

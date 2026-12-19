@@ -92,12 +92,30 @@ class AbandonedPublisherTest {
         assertEquals(PublishEnd.running(), abandoned());
 
         server.expect().get().withPath("/api/v1/namespaces/" + NAMESPACE + "/pods/" + UnitNames.publisherPod(RUN)
-                + "/log?pretty=false&container=" + PublisherPod.PUBLISHER + "&limitBytes=" + FinishedLog.MAX_LOG_BYTES)
+                + "/log?pretty=false&container=" + PublisherPod.PUBLISHER + "&limitBytes=" + FinishedLog.MAX_LATE_LOG_BYTES)
                 .andReturn(200, "TEST-pushed\n").always();
         status("Succeeded", SEALED, List.of(MockUnits.ended(PublisherPod.PUBLISHER, 0)));
 
         assertEquals(PublishEnd.ended(), abandoned());
         assertEquals(List.of("TEST-pushed"), lines);
+    }
+
+    /**
+     * A full log gives the same answer at every sweep: it is unread, so the watchdog reports the run and reclaims the
+     * unit. Taken for a failed read it would be "running" for ever.
+     */
+    @Test
+    void anEndedPublisherWhoseLogReachedItsBoundIsUnreadAndNotLeftForTheNextSweep() {
+        publisherPod();
+        server.expect().get().withPath("/api/v1/namespaces/" + NAMESPACE + "/pods/" + UnitNames.publisherPod(RUN)
+                + "/log?pretty=false&container=" + PublisherPod.PUBLISHER + "&limitBytes=" + FinishedLog.MAX_LATE_LOG_BYTES)
+                .andReturn(200, "x".repeat(FinishedLog.MAX_LATE_LOG_BYTES)).always();
+        status("Succeeded", SEALED, List.of(MockUnits.ended(PublisherPod.PUBLISHER, 0)));
+
+        PublishEnd end = abandoned();
+
+        assertEquals(PublishEnd.State.UNREAD, end.state(), end.reason());
+        assertEquals(List.of(), lines, "no line of a cut log is used");
     }
 
     /** It has no log to read, and asking for one fails on every sweep. */
