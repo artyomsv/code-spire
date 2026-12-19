@@ -2,7 +2,9 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest';
 import * as dashboardApi from '../../dashboardApi';
 import * as usageApi from '../../usageApi';
-import { PRICED, REPO, seat, serveDashboard, serveUsage, show, totals, usage, view } from './dashboardTestData';
+import {
+  forgeRequests, PRICED, REPO, seat, serveDashboard, serveForgeRequests, serveUsage, show, totals, usage, view,
+} from './dashboardTestData';
 
 /** Who is signed in; a test that needs a viewer swaps the roles, and `beforeEach` puts the admin back. */
 const session = vi.hoisted(() => ({ roles: ['spire-admin'], loading: false }));
@@ -19,6 +21,7 @@ beforeEach(() => {
   vi.restoreAllMocks();
   serveDashboard(view());
   serveUsage(usage());
+  serveForgeRequests(forgeRequests());
 });
 
 it('reads the last 30 days of the whole deployment by default', async () => {

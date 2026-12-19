@@ -3935,3 +3935,12 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   (API host and bot user id), never added up and never assumed. Upgrading: V148 adds three tables. Roll the
   orchestrator before the review worker; a worker that publishes first loses nothing, the messages wait on the topic.
   The topic is made by the broker's auto-create, as `cs.agent-reviews` is. Proven by tests only (docs/UNVERIFIED.md).
+- **GitHub requests on the dashboard (2026-12-19, part B, PR artyomsv/code-spire#603).** The dashboard gains a block
+  with one gauge for each account and rate-limit bucket, in GitHub's own numbers, and a table of request types by
+  account. **The trap:** the screen never polls, and the account that hits its limit is the one whose reviews stop, so
+  nothing re-reads the block when it matters most. The server's `stale` flag is true only at read time; the block also
+  compares the reset time with the clock each minute and drops the old number. A label is not a key: every unidentified
+  source is "Unidentified", so sources that share a label are shown with their API host. An app-level test that stubs
+  fetch by URL must serve every read the dashboard makes (`dashboardPayload` in `test/routePayloads.ts`): the list
+  fallback made the new block throw and eight tests failed as blank pages. Upgrading: roll the dashboard after the
+  orchestrator of artyomsv/code-spire#598. Proven by component tests only (docs/UNVERIFIED.md).

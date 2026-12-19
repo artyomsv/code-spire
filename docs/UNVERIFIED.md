@@ -197,6 +197,13 @@ Built, not live-proven. The Usage page became the dashboard at `/`; Reviews move
   minute on the factory account (239 of its 260 requests in 8 minutes; about 2,400 an hour of the account's 5,000).
   `GitHubWorkSource.resolveScope` reads the repository each time a work source is built. **Evidence:** the same read
   after the scope is kept between scans.
+- **The claim:** the dashboard's "GitHub requests" block shows each account's buckets and the request types, drops a
+  bucket's number when its reset time passes, and tells apart sources that share a label. **Why nothing catches it:**
+  the block has run only in component tests with hand-made answers. Nobody has seen it in a browser: its layout with
+  several accounts and many request types, its reset time in a real locale, and its re-read through the reviews change
+  feed are unseen. The data types were compared by hand with one real answer of `GET /api/usage/forge-api`
+  (2026-12-19, dev stack). The block is re-read only when a review changes or the page opens, so its counts can be old
+  on a quiet day. **Evidence:** the dashboard on the local dev stack after one review, beside the read's raw answer.
 - **The claim:** an older review worker reads a context credential that carries the new `providerId`.
   **Why nothing catches it:** it rests on the worker's JSON mapper ignoring an unknown field, read in the code, with no
   mixed-version test. **Evidence:** a review with a GitHub Issues context source during a rollout, orchestrator first.

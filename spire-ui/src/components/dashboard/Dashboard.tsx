@@ -2,6 +2,7 @@ import { LayoutDashboard, RefreshCw } from 'lucide-react';
 import { canAdminister } from '../../auth';
 import { PERIODS, type Dashboard as DashboardView, type DashboardScope } from '../../dashboardApi';
 import { useMe } from '../../hooks/useMe';
+import DashboardForgeRequests from './DashboardForgeRequests';
 import DashboardLimits from './DashboardLimits';
 import DashboardRepoRail from './DashboardRepoRail';
 import { CalendarCard, RoundsCard, SeverityCard } from './DashboardReviewCards';
@@ -55,7 +56,7 @@ function DashboardBody({ data, isAdmin, selected, onPick }: DashboardBodyProps) 
 export default function Dashboard() {
   const { me, loading } = useMe();
   const { period, scope, update } = useDashboardParams();
-  const { usage, read, refresh, isFetching } = useDashboardData(period, scope, { user: me?.user ?? null, known: !loading });
+  const { usage, read, forgeRequests, refresh, isFetching } = useDashboardData(period, scope, { user: me?.user ?? null, known: !loading });
   const data = read.data;
   return (
     <section className="content db">
@@ -75,6 +76,7 @@ export default function Dashboard() {
         </div>
       </div>
       <DashboardLimits usage={usage.data} error={message(usage.error)} />
+      <DashboardForgeRequests usage={forgeRequests.data} error={message(forgeRequests.error)} />
       {read.error && <div className="modal-msg modal-error" role="alert">{message(read.error)}</div>}
       {!data && !read.error && <p className="prov-note" aria-busy="true">Loading…</p>}
       {/* A finished read names what it read: an id named by its coordinates, or a bookmark the server resolved. */}

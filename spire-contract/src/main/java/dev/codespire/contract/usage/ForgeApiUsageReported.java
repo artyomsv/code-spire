@@ -8,8 +8,8 @@ import java.util.List;
  * {@code cs.forge-api-usage} with no key: it belongs to no review, and no order matters. It names no repository, branch
  * or person and holds no token: a path is a template and a source is an API host with the forge's own user id.
  *
- * <p>The receiver stores a count under (instance, window start, source, method, template, status class) and replaces
- * the row, so a message delivered twice counts once. A limit is the forge's own number for the whole account, so the
+ * <p>The receiver stores a count under (instance, window start, source, method, template, status class) and keeps
+ * the larger value of the row, so a message delivered twice counts once and a window sent again wins in any order. A limit is the forge's own number for the whole account, so the
  * newest {@code observedAt} wins and limits are never added up.
  *
  * @param instanceId  the service name and a UUID made when the process started
