@@ -3935,9 +3935,6 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   (API host and bot user id), never added up and never assumed. Upgrading: V148 adds three tables. Roll the
   orchestrator before the review worker; a worker that publishes first loses nothing, the messages wait on the topic.
   The topic is made by the broker's auto-create, as `cs.agent-reviews` is. Proven by tests only (docs/UNVERIFIED.md).
-||||||| parent of 06e6ebf29 (Run specification and plan runs on Kubernetes (#587))
-||||||| parent of 017f69bf8 (Run specification and plan runs on Kubernetes (#587))
-||||||| parent of df2aa8227 (Run specification and plan runs on Kubernetes (#587))
 - **The factory on Kubernetes, step 1: specification and plan runs (2026-12-17, branch `feat/k8s-draft-runs`).** The operator
   asked for the whole factory on Kubernetes; step 1 of 8 runs the two read-only factory runs there. The arm now reads a
   unit's publisher command instead of its inputs, the runtime refuses per kind of work (`kubernetes_cannot_build`), and
@@ -3976,7 +3973,11 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   2026-12-17 on a local kind cluster with a stand-in agent (docs/factory/M5-K8S-INTERNET-ACCEPTANCE.md); there the new worker's
   self-check refused a cluster whose Role was older than the chart's. Design
   docs/superpowers/specs/2026-12-17-factory-on-kubernetes-step-3-design.md.
-  Upgrading: V149 (it was V148 until master took that number on 2026-12-19, before any release). Roll every run worker first: an old one ignores the setting and runs as installed. Then stop the old orchestrator
+  Upgrading: V149 (it was V148 until master took that number on 2026-12-19, before any release). A database on which the
+  development branch already ran it as V148 (a dev stack or a test cluster of `feat/factory-on-k8s` before that day) is
+  refused by Flyway at startup: start again from a fresh copy, or by hand set that row of `flyway_schema_history` to
+  version 149 and script `V149__agent_internet.sql` and then apply `V148__forge_api_usage.sql`. No operator has such a
+  database. Roll every run worker first: an old one ignores the setting and runs as installed. Then stop the old orchestrator
   before the new one starts, because V149 changes the key of `run_egress`. By hand, on Kubernetes: a deployment that overrides
   `runWorker.runs.quota` raises it (the default is now 14 pods, 17 CPUs and 18 GiB of limits).
 - **The factory on Kubernetes, step 4: held builds (2026-12-18, branch `feat/k8s-held-builds`).** A work item's first build runs
