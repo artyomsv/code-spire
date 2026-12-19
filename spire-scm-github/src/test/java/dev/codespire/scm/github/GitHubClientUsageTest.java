@@ -82,7 +82,7 @@ class GitHubClientUsageTest {
         GitHubApiException refused = assertThrows(GitHubApiException.class,
                 () -> client().postJson("/repos/TEST-owner/TEST-repo/issues/5/comments", Map.of("body", "TEST")));
 
-        assertTrue(refused.rateLimited());
+        assertTrue(refused.isRateLimited());
         assertEquals(1, seen.size());
         assertTrue(seen.getFirst().limited());
         assertEquals(60, seen.getFirst().retryAfterSeconds());
