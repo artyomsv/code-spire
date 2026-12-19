@@ -61,7 +61,8 @@ spec:
     {{- /*
     A build keeps its work on one claim and is checked on a second one, so a quota under two claims, or under twice
     the disk's size, refuses every build at its verify. Sizes are compared when both are whole Gi. A worker whose
-    build lane is off makes no claim, so its quota may be any size.
+    build lane is off makes no claim for a build (only the self-check's one probe claim when no storage class is
+    named, which warns and never refuses), so the render asks no room of its quota.
     */}}
     {{- if eq (toString .Values.runWorker.buildLane) "on" }}
     {{- $claims := index $quota "persistentvolumeclaims" | toString }}

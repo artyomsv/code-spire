@@ -914,7 +914,7 @@ check_run_worker() {
     else
         fail "SPIRE_FACTORY_AGENT_IMAGE_CODEX is '$got', expected the image that was set"
     fi
-    # The quota's room for a build is asked only of a worker that builds: with the build lane off no claim is made.
+    # The quota's room for a build is asked only of a worker that builds: with the build lane off no build makes a claim.
     out="$(run_on --set-string runWorker.buildLane=off --set-string runWorker.runs.quota.persistentvolumeclaims=1 \
         --set 'runWorker.runs.quota.requests\.storage=1Gi')"
     if printf '%s' "$out" | matches '^Error'; then
