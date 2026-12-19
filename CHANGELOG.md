@@ -36,7 +36,7 @@ not recorded here: their notes are on each GitHub Release.
   - A run worker on Kubernetes runs every build of a work item: the first one, a later plan step, "Retry build" after a
     failed check, and a land fix.
   - A build that continues reads the disk of the build before it, in its clone only. One work item holds two build
-    disks at most; the quota does not change.
+    disks at most; a build that continues needs no more quota than a first build.
   - With storage that is tied to a node, the new build runs on the node that has the old disk.
 - **Specification and plan runs now work on Kubernetes**
   - A Kubernetes run worker now writes a ticket's specification and plan.
