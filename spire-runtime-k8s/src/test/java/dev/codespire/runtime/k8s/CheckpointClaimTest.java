@@ -10,6 +10,7 @@ import dev.codespire.runtime.Mount;
 import dev.codespire.runtime.RunUnitSpec;
 import io.fabric8.kubernetes.api.model.Container;
 import io.fabric8.kubernetes.api.model.PersistentVolumeClaim;
+import io.fabric8.kubernetes.api.model.PersistentVolumeClaimStatusBuilder;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.Volume;
 import io.fabric8.kubernetes.api.model.VolumeMount;
@@ -130,6 +131,18 @@ class CheckpointClaimTest {
         assertTrue(DiskHandoff.stays(claim));
 
         claim.getMetadata().setDeletionTimestamp("2026-12-19T00:00:00Z");
+
+        assertFalse(DiskHandoff.stays(claim));
+    }
+
+    /** The volume behind it is gone, as after a node with local storage was replaced: nothing can mount it again. */
+    @Test
+    void aClaimWhoseVolumeIsLostDoesNotStay() {
+        PersistentVolumeClaim claim = DISK.heldClaim(PREVIOUS, PodFixtures.ANCHOR);
+        claim.setStatus(new PersistentVolumeClaimStatusBuilder().withPhase("Bound").build());
+        assertTrue(DiskHandoff.stays(claim));
+
+        claim.setStatus(new PersistentVolumeClaimStatusBuilder().withPhase("Lost").build());
 
         assertFalse(DiskHandoff.stays(claim));
     }

@@ -54,7 +54,7 @@ export default {
       ['`spire-review-worker`', '03', 'Does each review step that touches the outside world: diff, context, LLM call, comments.'],
       ['`spire-run-worker`', '04', 'Turns a run command into containers on a Docker host, or pods in Kubernetes, and reports the result.'],
       ['Run unit', '05', 'One set of containers for one agent run. Made from the five images below.'],
-      ['Run unit on Kubernetes', '16', 'A read-only unit as two pods and an anchor in a run namespace. Reviews, specifications and plans.'],
+      ['Run unit on Kubernetes', '16', 'A unit as two pods and an anchor in a run namespace: reviews, specifications, plans, and a work item\'s builds, each kept on a disk.'],
       ['`spire-publisher`', '06', 'Clones the repository, and is the only container that can push.'],
       ['`spire-model-proxy`', '07', 'Holds the model credential, so the agent does not.'],
       ['`spire-egress-proxy`', '08', 'The way out for the agent and the model proxy. Logs or refuses hosts. A repository can open more hosts for the agent that writes its code. The init container and the publisher reach the forge directly.'],

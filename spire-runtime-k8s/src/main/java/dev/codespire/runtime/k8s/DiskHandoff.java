@@ -18,6 +18,7 @@ class DiskHandoff implements HandoffStore {
 
     static final String CLAIM_ROLE = "handoff";
     static final String HELD = "true";
+    static final String LOST = "Lost";
 
     private static final String ONE_NODE_AT_A_TIME = "ReadWriteOnce";
 
@@ -74,9 +75,13 @@ class DiskHandoff implements HandoffStore {
                 .anyMatch(DiskHandoff::stays);
     }
 
-    /** A claim that is being deleted is still listed while a pod or a finalizer holds it. */
+    /**
+     * A claim that is being deleted is still listed while a pod or a finalizer holds it, and a claim whose volume is
+     * gone stays listed as lost: neither can be mounted again.
+     */
     static boolean stays(PersistentVolumeClaim claim) {
-        return claim.getMetadata().getDeletionTimestamp() == null;
+        boolean lost = claim.getStatus() != null && LOST.equals(claim.getStatus().getPhase());
+        return claim.getMetadata().getDeletionTimestamp() == null && !lost;
     }
 
     /** An empty class leaves the field out: an empty string would mean "no class" and never bind. */

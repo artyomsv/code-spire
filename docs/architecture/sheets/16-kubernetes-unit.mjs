@@ -6,7 +6,7 @@ export default {
   slug: 'kubernetes-unit',
   title: 'The run unit on Kubernetes',
   kicker: 'The same review unit as sheet 05, as two pods and an anchor in a separate run namespace.',
-  summary: 'On Kubernetes (`SPIRE_RUN_RUNTIME=kubernetes`, module `spire-runtime-k8s`) the run worker runs proxied units: reviews, specifications, plans, runs that push at once (`/fix`), and a work item\'s first build. A network policy selects pods, not containers, so the unit is two pods: pod P holds the model credential, pod U holds the code. In pod U only the fetch init container holds a credential, and it exits before the agent starts: the reviewer token for a read-only run, or, for a run that pushes, the machine token that can also push. The worker deletes that Secret when the agent starts. Each pod first proves that its network is closed. The publisher of a run that pushes is not in pod U: it gets pod B, after pod U has ended, with the work on a disk between them. A held build gets a gate pod in place of pod B, and is then parked: only its anchor and its disk stay. A parked build is checked by two more pods, one after the other, on a disk of their own. A build that continues another run mounts that run’s claim read-only in its clone, and in the seal of its proxy pod so both pods land where the claim is. An unproxied run is refused (`kubernetes_requires_credential_proxy`).',
+  summary: 'On Kubernetes (`SPIRE_RUN_RUNTIME=kubernetes`, module `spire-runtime-k8s`) the run worker runs proxied units: reviews, specifications, plans, runs that push at once (`/fix`), and a work item\'s builds. A network policy selects pods, not containers, so the unit is two pods: pod P holds the model credential, pod U holds the code. In pod U only the fetch init container holds a credential, and it exits before the agent starts: the reviewer token for a read-only run, or, for a run that pushes, the machine token that can also push. The worker deletes that Secret when the agent starts. Each pod first proves that its network is closed. The publisher of a run that pushes is not in pod U: it gets pod B, after pod U has ended, with the work on a disk between them. A held build gets a gate pod in place of pod B, and is then parked: only its anchor and its disk stay. A parked build is checked by two more pods, one after the other, on a disk of their own. A build that continues another run mounts that run’s claim read-only in its clone, and in the seal of its proxy pod so both pods land where the claim is. An unproxied run is refused (`kubernetes_requires_credential_proxy`).',
   size: [1440, 980],
   groups: [
     g('podu', 240, 96, 460, 600, 'Pod U "unit": the code, a clone token in init', { subject: true }),
@@ -22,9 +22,9 @@ export default {
     n('fetch', 'part', 260, 360, 200, 90, 'fetch (init 2)', ['clone token, clones', 'through the fetch proxy'], { key: true }),
     n('fclosed', 'part', 260, 480, 200, 90, 'fetch-closed (init 3)', ['closes the fetch proxy,', 'proves :8889 is dead']),
     n('pub', 'part', 480, 480, 200, 90, 'publisher', ['read-only runs: a', 'sidecar, publish-none']),
-    n('vols', 'part', 260, 600, 420, 70, 'Volumes', ['/inputs: a Secret, agent only, read-only;', 'workspace, handoff: node disk (push: a claim)']),
+    n('vols', 'part', 260, 600, 420, 70, 'Volumes', ['/inputs: a Secret, agent only, read-only;', 'workspace, handoff: node disk (push: a claim);', 'checkpoint: the claim of the build before, read-only, fetch only']),
 
-    n('sealp', 'part', 800, 140, 400, 50, 'seal (init)', ['proves the policy of pod P is in force']),
+    n('sealp', 'part', 800, 140, 400, 50, 'seal (init)', ['proves the policy of pod P is in force;', 'mounts the checkpoint claim, so P lands where it is']),
     n('mp', 'part', 800, 220, 190, 90, 'model-proxy :8080', ['holds the model key', 'or the seat token'], { key: true }),
     n('ep', 'part', 1010, 220, 190, 90, 'egress-proxy :8888', ['declared hosts,', 'loopback only']),
     n('fp', 'part', 800, 360, 190, 90, 'fetch-proxy :8889', ['forge host only,', 'exits on :8890']),
@@ -52,7 +52,7 @@ export default {
   ],
   sections: [
     { h: 'Who holds what', wide: true, head: ['Pod', 'Container', 'Image, command', 'Credential'], rows: [
-      ['P', '`seal` (init)', '`spire-publisher`, `spire-seal`', 'none'],
+      ['P', '`seal` (init)', '`spire-publisher`, `spire-seal`', 'none. For a build that starts from a checkpoint it mounts that claim read-only and reads nothing: the mount makes the scheduler choose the node of the claim.'],
       ['P', '`model-proxy`', '`spire-model-proxy`', 'The model key, or the access token and account id of a seat.'],
       ['P', '`egress-proxy`', '`spire-egress-proxy`', 'none. It accepts connections from its own pod only.'],
       ['P', '`fetch-proxy`', '`spire-egress-proxy`, `spire-fetch-proxy`', 'none. It lets through the forge host only, and exits when a connection reaches port 8890 or at its deadline.'],

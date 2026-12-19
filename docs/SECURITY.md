@@ -491,7 +491,7 @@ heads are proven against fakes only (docs/UNVERIFIED.md, the step 8 entry).
 ### The Kubernetes arm (M5 slice 1, ADR-052)
 
 The run worker may place units on Kubernetes instead of Docker (`SPIRE_RUN_RUNTIME=kubernetes`): reviews,
-specifications, plans, runs that push at once (`/fix`, a manual run), and a work item's first build. Each is proxied, so
+specifications, plans, runs that push at once (`/fix`, a manual run), and a work item's builds. Each is proxied, so
 no agent holds a model credential. A build that continues another run reads that run's
 handoff in its clone only, read-only; no agent, gate or publisher mounts another run's volume. Its proxy pod mounts the
 same claim in its seal container, which only makes the scheduler place the pod: none of the three proxies, which hold

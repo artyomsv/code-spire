@@ -28,7 +28,7 @@ final class CheckpointStart {
 
     /** A plan step's required start that cannot be read (decision 11). */
     boolean gone(RunCommand.ExecuteWorkRun command) {
-        return command.checkpointRequired() && !isReadable(command.execution().startFromRunId());
+        return command.checkpointRequired() && !isReadable(command);
     }
 
     /**
@@ -37,21 +37,19 @@ final class CheckpointStart {
      */
     RunCommand.ExecuteWorkRun readable(RunCommand.ExecuteWorkRun command) {
         String previous = command.execution().startFromRunId();
-        if (previous == null || command.checkpointRequired() || isReadable(previous)) {
+        if (previous == null || command.checkpointRequired() || isReadable(command)) {
             return command;
         }
         LOG.warnf("run %s: the checkpoint of %s is gone; the retried build starts from the base", command.runId(), previous);
         return command.withExecution(command.execution().fromBaseInstead(BASE_FALLBACK_NOTE));
     }
 
-    /** The unit is here, and its arm says that the work it kept is too. */
-    private boolean isReadable(String runId) {
+    /** The unit that the build starts from is here, and its arm says that the work it kept is too. */
+    private boolean isReadable(RunCommand.ExecuteWorkRun command) {
+        String previous = command.execution().startFromRunId();
         Optional<RunHandle> unit = runtime.discoverUnits().stream()
-                .filter(handle -> handle.runId().equals(runId)).findFirst();
-        if (unit.isEmpty()) {
-            return false;
-        }
-        return !(runtime instanceof PublicationRuntime publication) || keepsItsWork(publication, unit.get());
+                .filter(handle -> handle.runId().equals(previous)).findFirst();
+        return unit.map(found -> keepsItsWork(command.runId(), found)).orElse(false);
     }
 
     /**
@@ -59,12 +57,15 @@ final class CheckpointStart {
      * arm looks again before it makes anything, and a fault there fails the launch as any failed create does. Thrown
      * from here it would leave the build with no result until recovery called it abandoned.
      */
-    private static boolean keepsItsWork(PublicationRuntime publication, RunHandle unit) {
+    private boolean keepsItsWork(String runId, RunHandle previous) {
+        if (!(runtime instanceof PublicationRuntime publication)) {
+            return true;
+        }
         try {
-            return publication.checkpointReadable(unit);
+            return publication.checkpointReadable(previous);
         } catch (RuntimeCallFailedException unanswered) {
-            LOG.warnf("run %s: its checkpoint could not be read (%s); the launch asks again", unit.runId(),
-                    unanswered.getMessage());
+            LOG.warnf(unanswered, "run %s: the checkpoint of %s could not be read; the launch asks again", runId,
+                    previous.runId());
             return true;
         }
     }
