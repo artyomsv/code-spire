@@ -148,7 +148,8 @@ Kubernetes each one holds a claim against a quota.
 - A build that is `ready` and waits for a person, a later step or a retry is never touched: it has no final result.
 - **A stopped item keeps its work for the retention too** (changed 2026-12-18, while the plan was written). The run worker
   gets one command, `HoldWorkRun`, for a Stop, a retired item and a takeover by a person, and cannot tell them apart; a
-  taken-over item may be resumed, and its retry starts from this work. To release a final Stop at once the orchestrator must
+  taken-over item may be resumed (corrected 2026-12-19: a resume is a readmit, and its builds read no older run, so
+  nothing starts from this work). To release a final Stop at once the orchestrator must
   say that it is final: a change of the contract, left for step 6. An item resumed later than the retention is refused
   `step_checkpoint_lost`, which the item page explains.
 - A third column, `release_checked_at`: the sweep and the owed removals take the least recently checked rows first, so a row
