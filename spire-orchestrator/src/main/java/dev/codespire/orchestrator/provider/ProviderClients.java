@@ -71,12 +71,14 @@ public class ProviderClients {
     @Inject
     ObjectMapper mapper;
 
+    @Inject dev.codespire.orchestrator.usage.ForgeApiMeters meters = dev.codespire.orchestrator.usage.ForgeApiMeters.NONE;
+
     /** Work-source composition shares provider transport but returns only the work SPI. */
     public dev.codespire.worksource.WorkSource workSource(dev.codespire.worksource.WorkSourceType type,
                                                           ScmProvider account, String projectId, String scope) {
         return switch (type) {
             case GITHUB -> new dev.codespire.worksource.github.GitHubWorkSource(
-                    new dev.codespire.context.github.GitHubIssueConfig(account.baseUrl(), account.authKind(), account.secret(), Set.of(scope)),
+                    new dev.codespire.context.github.GitHubIssueConfig(account.baseUrl(), account.authKind(), account.secret(), Set.of(scope)).withMeter(meters.scm(account.baseUrl(), account.botAccountId())),
                     mapper, projectId, scope);
             case GITLAB -> new dev.codespire.worksource.gitlab.GitLabWorkSource(
                     new dev.codespire.context.gitlab.GitLabIssueConfig(gitlabSiteBase(account.baseUrl()), account.authKind(), account.secret(), Set.of(scope)),
@@ -90,7 +92,7 @@ public class ProviderClients {
     public String workProjectId(dev.codespire.worksource.WorkSourceType type, ScmProvider account, String scope) {
         return switch (type) {
             case GITHUB -> dev.codespire.worksource.github.GitHubWorkSource.resolveScope(
-                    new dev.codespire.context.github.GitHubIssueConfig(account.baseUrl(), account.authKind(), account.secret(), Set.of(scope)),
+                    new dev.codespire.context.github.GitHubIssueConfig(account.baseUrl(), account.authKind(), account.secret(), Set.of(scope)).withMeter(meters.scm(account.baseUrl(), account.botAccountId())),
                     mapper, scope).projectId();
             case GITLAB -> dev.codespire.worksource.gitlab.GitLabWorkSource.resolveScope(
                     new dev.codespire.context.gitlab.GitLabIssueConfig(gitlabSiteBase(account.baseUrl()), account.authKind(), account.secret(), Set.of(scope)),
@@ -207,7 +209,7 @@ public class ProviderClients {
         String base = baseUrl.replaceAll("/+$", "");
         try {
             return switch (type) {
-                case "github" -> scopeHeader(accountGet(base + "/user", "bearer", null, secret));
+                case "github" -> scopeHeader(meters.unidentified(base).counted(new dev.codespire.http.usage.ForgeApiRequest("GET", "/user"), accountGet(base + "/user", "bearer", null, secret)));
                 case "gitlab" -> {
                     var response = accountGet(gitlabAccountBase(base) + "/personal_access_tokens/self", "bearer", null, secret);
                     if (response.statusCode() / 100 != 2) yield ScopeReport.failed();
@@ -285,7 +287,7 @@ public class ProviderClients {
     public DiffSource diffSource(ScmProvider provider) {
         return switch (provider.type()) {
             case "bitbucket-cloud" -> new BitbucketCloudDiffSource(new BitbucketCloudClient(bitbucketConfig(provider), mapper));
-            case "github" -> new GitHubDiffSource(new GitHubClient(githubConfig(provider), mapper));
+            case "github" -> new GitHubDiffSource(new GitHubClient(githubConfig(provider), mapper, meters.scm(provider.baseUrl(), provider.botAccountId())));
             case "gitlab" -> new GitLabDiffSource(new GitLabClient(gitlabConfig(provider), mapper));
             default -> throw new IllegalStateException("Unsupported provider type: " + provider.type());
         };
@@ -293,14 +295,14 @@ public class ProviderClients {
 
     public dev.codespire.contract.port.PullRequestApprovalSource pullRequestApprovalSource(ScmProvider provider) {
         return switch(provider.type()) {
-            case "github" -> new dev.codespire.scm.github.GitHubPullRequestApprovalSource(new GitHubClient(githubConfig(provider),mapper));
+            case "github" -> new dev.codespire.scm.github.GitHubPullRequestApprovalSource(new GitHubClient(githubConfig(provider), mapper, meters.scm(provider.baseUrl(), provider.botAccountId())));
             default -> new dev.codespire.contract.port.PullRequestApprovalSource() {};
         };
     }
 
     public dev.codespire.contract.port.RepositoryPermissionSource repositoryPermissionSource(ScmProvider provider) {
         return switch (provider.type()) {
-            case "github" -> new dev.codespire.scm.github.GitHubRepositoryPermissionSource(new GitHubClient(githubConfig(provider), mapper));
+            case "github" -> new dev.codespire.scm.github.GitHubRepositoryPermissionSource(new GitHubClient(githubConfig(provider), mapper, meters.scm(provider.baseUrl(), provider.botAccountId())));
             case "gitlab" -> new dev.codespire.scm.gitlab.GitLabRepositoryPermissionSource(new GitLabClient(gitlabConfig(provider), mapper));
             case "bitbucket-cloud" -> new dev.codespire.scm.bitbucket.BitbucketRepositoryPermissionSource(new BitbucketCloudClient(bitbucketConfig(provider), mapper));
             default -> throw new IllegalStateException("Unsupported repository permission source");
@@ -309,7 +311,7 @@ public class ProviderClients {
 
     public dev.codespire.contract.port.ActorDirectory actorDirectory(ScmProvider provider) {
         return switch (provider.type()) {
-            case "github" -> new dev.codespire.scm.github.GitHubActorDirectory(new GitHubClient(githubConfig(provider), mapper));
+            case "github" -> new dev.codespire.scm.github.GitHubActorDirectory(new GitHubClient(githubConfig(provider), mapper, meters.scm(provider.baseUrl(), provider.botAccountId())));
             case "gitlab" -> new dev.codespire.scm.gitlab.GitLabActorDirectory(new GitLabClient(gitlabConfig(provider), mapper));
             case "bitbucket-cloud" -> new dev.codespire.scm.bitbucket.BitbucketActorDirectory(new BitbucketCloudClient(bitbucketConfig(provider), mapper));
             case "atlassian" -> new dev.codespire.context.jira.JiraActorDirectory(new dev.codespire.context.jira.JiraClient(
@@ -329,7 +331,7 @@ public class ProviderClients {
         // attributes the bot's turns without a live GET /user (matched per API: login/username/account id).
         return switch (provider.type()) {
             case "github" -> new GitHubCommentSink(
-                    new GitHubClient(githubConfig(provider), mapper), provider.botUsername());
+                    new GitHubClient(githubConfig(provider), mapper, meters.scm(provider.baseUrl(), provider.botAccountId())), provider.botUsername());
             case "bitbucket-cloud" -> new BitbucketCloudCommentSink(
                     new BitbucketCloudClient(bitbucketConfig(provider), mapper), provider.botAccountId());
             case "gitlab" -> new GitLabCommentSink(
@@ -368,7 +370,7 @@ public class ProviderClients {
                     + "this was handed the " + provider.role() + " provider " + provider.id());
         }
         return switch (provider.type()) {
-            case "github" -> new GitHubPullRequestSink(new GitHubClient(githubConfig(provider), mapper));
+            case "github" -> new GitHubPullRequestSink(new GitHubClient(githubConfig(provider), mapper, meters.scm(provider.baseUrl(), provider.botAccountId())));
             case "bitbucket-cloud" -> new BitbucketCloudPullRequestSink(
                     new BitbucketCloudClient(bitbucketConfig(provider), mapper));
             case "gitlab" -> new GitLabPullRequestSink(new GitLabClient(gitlabConfig(provider), mapper));
@@ -407,7 +409,7 @@ public class ProviderClients {
 
     private dev.codespire.contract.port.PullRequestLander landerFor(ScmProvider provider) {
         return switch (provider.type()) {
-            case "github" -> new dev.codespire.scm.github.GitHubPullRequestLander(new GitHubClient(githubConfig(provider), mapper));
+            case "github" -> new dev.codespire.scm.github.GitHubPullRequestLander(new GitHubClient(githubConfig(provider), mapper, meters.scm(provider.baseUrl(), provider.botAccountId())));
             default -> new dev.codespire.contract.port.PullRequestLander() {};
         };
     }
@@ -421,7 +423,7 @@ public class ProviderClients {
             case "bitbucket-cloud" -> new BitbucketCloudDiffSource(
                     new BitbucketCloudClient(bitbucketConfig(baseUrl, authKind, authUsername, secret), mapper));
             case "github" -> new GitHubDiffSource(
-                    new GitHubClient(githubConfig(baseUrl, secret), mapper));
+                    new GitHubClient(githubConfig(baseUrl, secret), mapper, meters.unidentified(baseUrl)));
             case "gitlab" -> new GitLabDiffSource(
                     new GitLabClient(new GitLabConfig(baseUrl, secret), mapper));
             default -> throw new IllegalStateException("Unsupported provider type: " + type);

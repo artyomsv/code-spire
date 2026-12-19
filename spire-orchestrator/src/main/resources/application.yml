@@ -101,6 +101,15 @@ quarkus:
 mp:
   messaging:
     outgoing:
+      # Forge API usage: what this instance counted of its GitHub requests, one message a minute. Sent with no
+      # key: it belongs to no review, and no order matters (CONTRACT, topics).
+      forge-api-usage-out:
+        connector: smallrye-kafka
+        topic: cs.forge-api-usage
+        key:
+          serializer: org.apache.kafka.common.serialization.StringSerializer
+        value:
+          serializer: io.quarkus.kafka.client.serialization.ObjectMapperSerializer
       work-events-out:
         connector: smallrye-kafka
         topic: cs.work-events
@@ -213,6 +222,21 @@ mp:
           serializer: dev.codespire.orchestrator.factory.RunCommandSerializer
         waitForWriteCompletion: true
     incoming:
+      # Every instance's forge API usage, stored for the dashboard. Earliest: a message sent before this group's
+      # first assignment is still stored, and a replay is harmless because a count replaces its own row. Failures
+      # are ignored, not dead-lettered: the DLQ replays by a type discriminator this message does not have, and a
+      # lost summary costs one window of counts while the next message brings the limits again.
+      forge-api-usage-in:
+        connector: smallrye-kafka
+        topic: cs.forge-api-usage
+        group:
+          id: spire-orchestrator-forge-api-usage
+        value:
+          deserializer: dev.codespire.orchestrator.usage.ForgeApiUsageDeserializer
+        auto:
+          offset:
+            reset: earliest
+        failure-strategy: ignore
       work-integration-in:
         connector: smallrye-kafka
         topic: cs.work-integration

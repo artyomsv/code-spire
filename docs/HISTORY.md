@@ -3924,3 +3924,14 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   a decline does, with "Not answered" and the reason. Rows stored before have no id: one on the result lane ends the
   oldest waiting reply of its thread, one on the integration lane ends none (its reply was never stored).
   Upgrading: roll the orchestrator; no migration. Proven by tests only (docs/UNVERIFIED.md).
+- **Spire counts its GitHub requests (2026-12-19, part A of
+  docs/superpowers/specs/2026-12-19-github-request-monitoring-design.md).** The operator's own GitHub account began to
+  hit rate limits, and production logs held no line per GitHub request, so nothing showed how close the deployment
+  was. Every GitHub client now reports each response to in-memory counters in its service; each service publishes one
+  summary a minute on `cs.forge-api-usage`; the orchestrator stores it (V148) and serves
+  `GET /api/usage/forge-api`. A request type is a path with its names replaced by `{}`: a segment is kept only when it is a
+  known GitHub word, and the segments after `repos`, `labels`, `branches` and the like are names whatever they say
+  (a repository called `issues` was first kept as a word; the review of artyomsv/code-spire#598 found it). Limits are GitHub's own header values, per account
+  (API host and bot user id), never added up and never assumed. Upgrading: V148 adds three tables. Roll the
+  orchestrator before the review worker; a worker that publishes first loses nothing, the messages wait on the topic.
+  The topic is made by the broker's auto-create, as `cs.agent-reviews` is. Proven by tests only (docs/UNVERIFIED.md).

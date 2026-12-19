@@ -2,6 +2,8 @@ package dev.codespire.http;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.codespire.http.usage.ForgeApiMeter;
+import dev.codespire.http.usage.ForgeApiRequest;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -67,6 +69,7 @@ final class PinnedHttpTransport {
     private final Map<String, String> headers;
     private final String rejectedCredentialHint;
     private final HttpFailures failures;
+    private final ForgeApiMeter meter;
 
     PinnedHttpTransport(PinnedJsonConfig config, ObjectMapper mapper, HttpFailures failures) {
         this.http = HttpClient.newBuilder()
@@ -80,6 +83,7 @@ final class PinnedHttpTransport {
         this.headers = config.headers();
         this.rejectedCredentialHint = config.rejectedCredentialHint();
         this.failures = failures;
+        this.meter = config.meter();
     }
 
     public JsonNode getJson(String path) {
@@ -252,7 +256,8 @@ final class PinnedHttpTransport {
         if (json != null) builder.header("Content-Type", "application/json");
         builder.method(method, json == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(json));
         try {
-            return http.send(builder.build(), bodyHandler(maxBytes));
+            return (sameOrigin(target) ? meter : ForgeApiMeter.NONE).sending(new ForgeApiRequest(method, path),
+                    () -> http.send(builder.build(), bodyHandler(maxBytes)));
         } catch (IOException e) {
             throw new UncheckedIOException(apiName + " " + method + " " + path + " I/O failure", e);
         } catch (InterruptedException e) {

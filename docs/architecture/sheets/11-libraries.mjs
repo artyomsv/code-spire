@@ -17,8 +17,8 @@ export default {
     rows: [
       { band: 'Deployable modules' },
       row('spire-gateway', [0, 4, 8, 11]),
-      row('spire-orchestrator', [0, 2, 4, 6, 7, 8, 9, 11, 12, 17]),
-      row('spire-review-worker', [0, 2, 4, 7, 8, 9, 10]),
+      row('spire-orchestrator', [0, 2, 3, 4, 6, 7, 8, 9, 11, 12, 17]),
+      row('spire-review-worker', [0, 2, 3, 4, 7, 8, 9, 10]),
       row('spire-run-worker', [0, 4, 5, 13, 14, 15, 16, 18]),
       row('spire-publisher', [5, 6]),
       row('spire-model-proxy', []),
@@ -28,6 +28,7 @@ export default {
       row('spire-context-code', [0, 3]),
       row('spire-worksource-github, -gitlab', [0, 1, 3, 8, 9]),
       row('spire-worksource-jira', [0, 1, 3, 9]),
+      row('spire-http', [0]),
       row('spire-llm', [0, 2]),
       row('spire-diff', [0]),
       row('spire-contract', [1]),
@@ -57,7 +58,7 @@ export default {
     ] },
     { h: 'Small shared tools', head: ['Module', 'What it does'], rows: [
       ['`spire-diff`', 'Parses a diff, finds line anchors, counts tokens. Pure code.'],
-      ['`spire-http`', 'A JSON-over-HTTP client that pins the host and follows redirects by hand. This is the guard against requests to a wrong host.'],
+      ['`spire-http`', 'A JSON-over-HTTP client that pins the host and follows redirects by hand. This is the guard against requests to a wrong host. Its package `usage` counts the requests a forge client sends: a client reports each answer to a `ForgeApiMeter`, and a service drains its `ForgeApiCounters` once a minute into a `ForgeApiUsageReported` message.'],
       ['`spire-encryption`', 'Tink AES-256-GCM for data at rest. One keyset, each ciphertext bound to its row.'],
       ['`spire-secrets`', '`SecretScrub`: the one place that removes credentials from text.'],
       ['`spire-workspace`', 'JGit code for the publisher: clone, bundles, the push gate, `ProtectedPaths`.'],

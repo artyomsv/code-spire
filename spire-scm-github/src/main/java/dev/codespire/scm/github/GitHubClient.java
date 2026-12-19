@@ -3,6 +3,9 @@ package dev.codespire.scm.github;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.codespire.http.usage.ForgeApiMeter;
+import dev.codespire.http.usage.ForgeApiRequest;
+import dev.codespire.http.usage.GitHubLimitHeaders;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -19,7 +22,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -50,8 +52,15 @@ public class GitHubClient {
     private final ObjectMapper mapper;
     private final URI baseUri;
     private final String authorization;
+    private final ForgeApiMeter meter;
 
     public GitHubClient(GitHubConfig config, ObjectMapper mapper) {
+        this(config, mapper, ForgeApiMeter.NONE);
+    }
+
+    /** A client whose every API request is reported to {@code meter}, under the account the token belongs to. */
+    public GitHubClient(GitHubConfig config, ObjectMapper mapper, ForgeApiMeter meter) {
+        this.meter = meter == null ? ForgeApiMeter.NONE : meter;
         this.http = HttpClient.newBuilder()
                 .followRedirects(HttpClient.Redirect.NEVER) // manual, host-pinned
                 .connectTimeout(TIMEOUT)
@@ -382,21 +391,9 @@ public class GitHubClient {
     private static GitHubApiException failure(int status, String method, String path,
                                               HttpResponse<String> response) {
         String snippet = bodySnippet(response.body());
-        Integer retryAfter = response.headers().firstValue("Retry-After")
-                .map(GitHubClient::parseSecondsOrNull).orElse(null);
-        boolean zeroRemaining = response.headers().firstValue("x-ratelimit-remaining")
-                .map("0"::equals).orElse(false);
-        boolean rateLimited = status == 429 || (status == 403 && (retryAfter != null || zeroRemaining
-                || snippet.toLowerCase(Locale.ROOT).contains("rate limit")));
-        return new GitHubApiException(status, method, path, snippet, rateLimited, retryAfter);
-    }
-
-    private static Integer parseSecondsOrNull(String raw) {
-        try {
-            return Integer.parseInt(raw.trim());
-        } catch (NumberFormatException e) {
-            return null;
-        }
+        boolean rateLimited = GitHubLimitHeaders.limited(status, response.headers(), snippet);
+        return new GitHubApiException(status, method, path, snippet, rateLimited,
+                GitHubLimitHeaders.retryAfterSeconds(response.headers()));
     }
 
     private HttpResponse<String> execute(String method, String path, URI target, String accept, String jsonBody) {
@@ -419,7 +416,9 @@ public class GitHubClient {
             builder.method(method, HttpRequest.BodyPublishers.noBody());
         }
         try {
-            return http.send(builder.build(), handler);
+            // Counted only on the API host: a redirect hop to another host carries no token and is no API request.
+            return (sameOrigin(target) ? meter : ForgeApiMeter.NONE).sending(new ForgeApiRequest(method, path),
+                    () -> http.send(builder.build(), handler));
         } catch (IOException e) {
             throw new UncheckedIOException("GitHub API " + method + " " + path + " I/O failure", e);
         } catch (InterruptedException e) {

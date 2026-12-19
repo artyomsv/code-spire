@@ -19,6 +19,7 @@ public final class GitHubApiConnection {
     private static PinnedJsonConfig transport(GitHubIssueConfig config) {
         return new PinnedJsonConfig("GitHub API", config.baseUrl(), "Bearer " + config.secret(),
                 Map.of("Accept", "application/vnd.github+json", "X-GitHub-Api-Version", "2022-11-28"),
-                "Check the base URL is the API root (…/api/v3 on Enterprise Server) and the token can read issues.");
+                "Check the base URL is the API root (…/api/v3 on Enterprise Server) and the token can read issues.")
+                .withMeter(config.meter());
     }
 }

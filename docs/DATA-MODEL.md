@@ -295,6 +295,24 @@ over, an older attempt's copy never takes the claim back nor reads a newer attem
 only its own unposted claim. A claim whose owner died mid-call is never claimed again by its attempt: once its lease
 passed, a copy settles it as `FAILED|<attempt>|false|the call's outcome is unknown`. A dashboard Re-run deletes these claims with the others.
 
+## Forge API usage (orchestrator V148)
+
+V148 adds three tables for the GitHub request monitoring
+(docs/superpowers/specs/2026-12-19-github-request-monitoring-design.md). None holds a token, a repository, a branch
+or a path, so none is encrypted. A **source** is the account the forge counts against:
+`scm|<api host>|<forge user id>`, `context|<api host>|<context provider id>` or `unidentified|<api host>`.
+
+- `forge_api_usage`: key (`instance_id`, `window_start`, `source`, `method`, `path_template`,
+  `status_class`), values `calls` and `limited_calls`. A write keeps the larger value of the row, so a message delivered twice
+  counts once and a window sent again with more calls wins in any order. Read as sums over instances and windows. `path_template` has the names replaced by `{}`, by position (`GitHubPathTemplate`). Rows older
+  than 90 days are deleted daily.
+- `forge_api_limit`: key (`source`, `resource`), the forge's own `limit_value`, `remaining`, `used`,
+  `reset_at` and when it was `observed_at`. Never added up; a write applies only when it is newer. No row for an
+  unidentified source, which may be several accounts.
+- `forge_api_refusal`: key (`source`, `resource`), the newest request the forge refused for a limit:
+  `refused_at`, and `retry_after_seconds` and `reset_at` when the forge sent them. `resource` is `unknown` for a
+  secondary limit.
+
 ## Seat limits (orchestrator V126)
 
 V126 (PR #485) replaces the `factory_run_failure_cause_closed` CHECK with the V103 set plus

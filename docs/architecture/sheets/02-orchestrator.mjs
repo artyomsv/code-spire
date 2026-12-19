@@ -51,7 +51,7 @@ export default {
     n('sched', 'part', X[2], Y[3], PW, PH, 'Timers', ['about 30 jobs,', 'from every 2 s to every 24 h']),
 
     n('ui', 'service', 48, 632, 226, 56, 'spire-ui', ['the dashboard']),
-    n('pg', 'store', X[1] + 190, 690, 200, 96, 'Postgres', ['schema orchestrator:', '147 migrations']),
+    n('pg', 'store', X[1] + 190, 690, 200, 96, 'Postgres', ['schema orchestrator:', '148 migrations']),
     n('forge', 'ext', 1166, 600, 226, 84, 'Forges and trackers', ['pull requests, checks, merge,', 'labels, comments, permissions']),
     n('other', 'ext', 1166, 720, 226, 84, 'Vendors, catalog, identity', ['key checks, seat renewal,', 'model catalog, OIDC']),
 
@@ -107,7 +107,7 @@ export default {
       ['Dashboard API', '`web`, `ws`, and each package above', 'REST under `/api`. WebSockets: reviews, runs, run transcript, work items, attention, timeline.'],
     ] },
     { h: 'Data it owns', p: [
-      'Postgres schema `orchestrator`, migrations V1 to V147. The main groups are the event store, review read models (the findings a round did not post among them), settings and registries, the charge ledger, factory runs and harness credentials, work items, and dead letters.',
+      'Postgres schema `orchestrator`, migrations V1 to V148. The main groups are the event store, review read models (the findings a round did not post among them), settings and registries, the charge ledger, factory runs and harness credentials, work items, and dead letters.',
       'Sensitive fields (findings, context, credentials, work outbox) are encrypted with Tink before they are stored.',
     ] },
     { h: 'Calls to outside systems', items: [
@@ -123,6 +123,7 @@ export default {
       '`cs.repository-integration` has two reader groups in the orchestrator, and the orchestrator also writes to it (manual registration).',
       '`cs.work-events`, `cs.repository-activity` and `cs.work-dlq` are written but no code reads them. `cs.integration` is read but no code writes it.',
       'Many factory steps are timers that poll the database every 5 s. They are not driven by messages.',
+      '`cs.forge-api-usage` is not drawn. The orchestrator writes its own count of forge API requests there once a minute and reads every instance\'s (package `usage`, tables `forge_api_*`).',
       'The run worker test classpath uses the orchestrator test classes. That is a build-time link only.',
     ] },
   ],

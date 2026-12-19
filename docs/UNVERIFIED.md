@@ -177,6 +177,30 @@ Built, not live-proven. The Usage page became the dashboard at `/`; Reviews move
   growth, and `Tooltip.test.tsx` the bubble's side and centre from a given size. **Evidence:** screenshots of the
   dashboard on a desktop and at 390 px, with a long repository name, a seat price and a long author name.
 
+## GitHub request monitoring (2026-12-19)
+
+- **The claim:** every request the orchestrator and the review worker send to a GitHub API host is counted by account
+  and request type, each account's rate-limit numbers are GitHub's own, and `GET /api/usage/forge-api` serves both.
+  **Why nothing catches it:** every test writes the `x-ratelimit-*` headers itself, and the header names and the
+  secondary-limit signals are from GitHub's documentation and from `GitHubClient.failure`, not from a measured limit.
+  **Seen live on 2026-12-19, on the local dev stack on Docker** (a copy of the dev database, V148 applied by Flyway):
+  one review of artyomsv/spire-test#165 was counted by the review worker under the reviewer account (15 requests of 11
+  types, the posted review among them), the orchestrator's own requests under the factory account, each with a `core`
+  bucket from GitHub's headers, and the read served both. The work source's client was counted there too. The first try
+  failed one scheduled task at startup (the counters were tied to the outgoing channel); the fix is in the same pull
+  request. **Still open:** no request has been refused by GitHub for a limit, so the refusal path and the
+  secondary-limit signals are unmeasured; the numbers were not set beside `gh api rate_limit` of the same account; no
+  GraphQL request was seen; nothing ran on Kubernetes or with two instances of one service. A new GitHub call site that
+  builds its own HTTP client is not counted and nothing fails. **Evidence:** a refused request on a test account, and
+  two instances whose windows add up.
+- **Found by the first live numbers, not fixed here:** an idle orchestrator sent `GET /repos/{}/{}` about 40 times a
+  minute on the factory account (239 of its 260 requests in 8 minutes; about 2,400 an hour of the account's 5,000).
+  `GitHubWorkSource.resolveScope` reads the repository each time a work source is built. **Evidence:** the same read
+  after the scope is kept between scans.
+- **The claim:** an older review worker reads a context credential that carries the new `providerId`.
+  **Why nothing catches it:** it rests on the worker's JSON mapper ignoring an unknown field, read in the code, with no
+  mixed-version test. **Evidence:** a review with a GitHub Issues context source during a rollout, orchestrator first.
+
 ## The reported error and the session id on a failed run (2026-12-18, artyomsv/code-spire#594)
 
 - **The claim:** a failed Codex run names the error Codex reported, also after the agent's output, and the Codex session

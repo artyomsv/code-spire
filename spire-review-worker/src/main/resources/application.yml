@@ -178,6 +178,15 @@ mp:
           poll:
             records: 1
     outgoing:
+      # Forge API usage: what this instance counted of its GitHub requests, one message a minute. Sent with no
+      # key: it belongs to no review, and no order matters (CONTRACT, topics).
+      forge-api-usage-out:
+        connector: smallrye-kafka
+        topic: cs.forge-api-usage
+        key:
+          serializer: org.apache.kafka.common.serialization.StringSerializer
+        value:
+          serializer: io.quarkus.kafka.client.serialization.ObjectMapperSerializer
       results-out:
         connector: smallrye-kafka
         topic: cs.results

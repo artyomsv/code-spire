@@ -96,7 +96,7 @@ Cancel(signInId: java.lang.String, reason: java.lang.String)
 Start(signInId: java.lang.String, harness: java.lang.String, image: java.lang.String, maxWaitSeconds: long, requestedAt: java.time.Instant, startWithinSeconds: long)
 
 # ContextCredential
-ContextCredential(type: java.lang.String, platform: java.lang.String, baseUrl: java.lang.String, authKind: java.lang.String, username: java.lang.String, secret: java.lang.String, projectKeys: java.lang.String)
+ContextCredential(type: java.lang.String, platform: java.lang.String, baseUrl: java.lang.String, authKind: java.lang.String, username: java.lang.String, secret: java.lang.String, projectKeys: java.lang.String, providerId: java.lang.String)
 
 # RepositoryRegistration
 RepositoryRegistration(registrationId: java.util.UUID, revision: long, providerType: java.lang.String, forgeOrigin: java.lang.String, scope: java.lang.String, target: java.lang.String, enabled: boolean, deleted: boolean, repositoryId: java.util.UUID, eventKind: dev.codespire.contract.event.RepositoryEventKind, sourceId: java.util.UUID)
@@ -163,3 +163,15 @@ Finding(path: java.lang.String, range: dev.codespire.contract.review.LineRange, 
 
 # HarnessAgentEntry
 HarnessAgentEntry(agent: java.lang.String, attempt: int, paths: java.util.List<java.lang.String>)
+
+# ForgeApiUsageReported
+ForgeApiUsageReported(instanceId: java.lang.String, windowStart: java.time.Instant, windowEnd: java.time.Instant, counts: java.util.List<dev.codespire.contract.usage.ForgeApiUsageReported$Count>, limits: java.util.List<dev.codespire.contract.usage.ForgeApiUsageReported$Limit>, refusals: java.util.List<dev.codespire.contract.usage.ForgeApiUsageReported$Refusal>)
+
+# Count
+Count(source: java.lang.String, method: java.lang.String, pathTemplate: java.lang.String, statusClass: java.lang.String, calls: long, limitedCalls: long)
+
+# Limit
+Limit(source: java.lang.String, resource: java.lang.String, limit: long, remaining: long, used: long, resetAt: java.time.Instant, observedAt: java.time.Instant)
+
+# Refusal
+Refusal(source: java.lang.String, resource: java.lang.String, refusedAt: java.time.Instant, retryAfterSeconds: java.lang.Integer, resetAt: java.time.Instant)
