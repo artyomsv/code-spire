@@ -3944,6 +3944,12 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   fetch by URL must serve every read the dashboard makes (`dashboardPayload` in `test/routePayloads.ts`): the list
   fallback made the new block throw and eight tests failed as blank pages. Upgrading: roll the dashboard after the
   orchestrator of artyomsv/code-spire#598. Proven by component tests only (docs/UNVERIFIED.md).
+- **The GitHub requests block is one small card (2026-12-19).** The operator's first look at production: four gauge
+  cards and a table of every request type sat above the reviews, tokens and spend, and took most of the first screen.
+  The block is now last on the dashboard, one card: each account's bucket is one line with a thin bar, beside the five
+  request types sent most over all accounts; "Show all" opens the table by account. An account with no reported limit
+  has no bar. **The trap:** a limit is worth the first screen only when it is low, and the bell says so then; a number
+  that is fine all day must not sit above the numbers a person opens the page for.
 - **A GitHub account's limit in Settings and in the bell (2026-12-19, part C of the GitHub request monitoring).**
   Settings → Accounts gains a Rate limit column: what each GitHub account has left of its REST bucket, from the read
   the dashboard makes. The bell gains two rows that clear by themselves: `FORGE_API_LIMIT_LOW` while an account has

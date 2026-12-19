@@ -30,6 +30,15 @@ it('reads the GitHub requests of the picked period and shows them', async () => 
   expect(forgeApiUsageApi.fetchForgeApiUsage).toHaveBeenCalledWith('7d');
 });
 
+it('puts the GitHub requests after everything else on the page', async () => {
+  show();
+
+  const author = await screen.findByText('TEST-author');
+  const block = await screen.findByRole('region', { name: 'GitHub requests' });
+  expect(author.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(block.nextElementSibling).toBeNull();
+});
+
 it('keeps the rest of the dashboard when the GitHub requests cannot be read', async () => {
   vi.spyOn(forgeApiUsageApi, 'fetchForgeApiUsage').mockRejectedValue(new Error('TEST-forge-read-failed'));
   show();
