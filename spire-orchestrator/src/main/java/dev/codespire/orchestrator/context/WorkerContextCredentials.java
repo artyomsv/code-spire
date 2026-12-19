@@ -34,7 +34,8 @@ public class WorkerContextCredentials {
     public Optional<String> packAll(String workspace) {
         List<ContextCredential> creds = registry.resolveAllEnabled().stream()
                 .map(cfg -> new ContextCredential(cfg.type(), cfg.platform(), cfg.baseUrl(),
-                        cfg.authKind(), cfg.username(), cfg.secret(), cfg.projectKeys()))
+                        cfg.authKind(), cfg.username(), cfg.secret(), cfg.projectKeys(),
+                        cfg.id() == null ? null : cfg.id().toString()))
                 .toList();
         if (creds.isEmpty()) {
             return Optional.empty();

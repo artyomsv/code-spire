@@ -14,14 +14,25 @@ package dev.codespire.contract.context;
  * {@code "basic"} (Jira Cloud: {@code username} is the account email, {@code secret}
  * is an API token) or {@code "bearer"} (self-managed PAT). {@code projectKeys} is the
  * instance's project-key list (e.g. {@code "ACME"}), used to narrow candidate
- * issue keys; blank = accept every well-formed key.
+ * issue keys; blank = accept every well-formed key. {@code providerId} is the context provider's id, which the
+ * worker uses only to say whose API requests it counted; null from an orchestrator older than the field.
  */
 public record ContextCredential(String type, String platform, String baseUrl, String authKind, String username,
-                                String secret, String projectKeys) {
+                                String secret, String projectKeys, String providerId) {
 
-    /** Preserve platform when changing a source's allowlist at a wire rebuild site. */
+    /** A credential with no provider id, as every site built it before the field existed. */
+    public ContextCredential(String type, String platform, String baseUrl, String authKind, String username,
+                             String secret, String projectKeys) {
+        this(type, platform, baseUrl, authKind, username, secret, projectKeys, null);
+    }
+
+    /** Preserve platform and the provider id when changing a source's allowlist at a wire rebuild site. */
     public ContextCredential withProjectKeys(String keys) {
-        return new ContextCredential(type, platform, baseUrl, authKind, username, secret, keys);
+        return new ContextCredential(type, platform, baseUrl, authKind, username, secret, keys, providerId);
+    }
+
+    public ContextCredential withProviderId(String id) {
+        return new ContextCredential(type, platform, baseUrl, authKind, username, secret, projectKeys, id);
     }
 
     /**

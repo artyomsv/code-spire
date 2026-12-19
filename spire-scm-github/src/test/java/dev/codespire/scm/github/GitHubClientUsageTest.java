@@ -111,7 +111,7 @@ class GitHubClientUsageTest {
 
     @Test
     void aRedirectHopToAnotherHostIsNotCounted() {
-        // 127.0.0.1 is another origin than localhost for the client, and both reach WireMock.
+        // Another port is another origin: the token is not sent there, and GitHub does not count the hop.
         storage.stubFor(get(urlEqualTo("/TEST-blob")).willReturn(aResponse().withStatus(200).withBody("{}")));
         api.stubFor(get(urlEqualTo("/repos/TEST-owner/TEST-repo/actions/jobs/7/logs")).willReturn(aResponse()
                 .withStatus(302).withHeader("Location", "http://localhost:" + storage.port() + "/TEST-blob")));

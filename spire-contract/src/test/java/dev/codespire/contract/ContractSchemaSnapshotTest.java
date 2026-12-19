@@ -177,7 +177,12 @@ class ContractSchemaSnapshotTest {
             // agents one.
             dev.codespire.contract.review.Finding.class,
             // A harness review's agent entry rides its prepare, prepared, finish and failure (review agents 3).
-            dev.codespire.contract.review.HarnessAgentEntry.class);
+            dev.codespire.contract.review.HarnessAgentEntry.class,
+            // Forge API usage is its own message on cs.forge-api-usage, with three nested lists.
+            dev.codespire.contract.usage.ForgeApiUsageReported.class,
+            dev.codespire.contract.usage.ForgeApiUsageReported.Count.class,
+            dev.codespire.contract.usage.ForgeApiUsageReported.Limit.class,
+            dev.codespire.contract.usage.ForgeApiUsageReported.Refusal.class);
 
     /**
      * Component ORDER is preserved, not sorted: it is part of the record's canonical constructor, and
