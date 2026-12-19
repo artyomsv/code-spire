@@ -55,6 +55,13 @@ export async function fetchForgeApiUsage(period: DashboardPeriod): Promise<Forge
   return res.json();
 }
 
+/**
+ * Whether the bucket's numbers are from before its reset. The server says so at read time, and the clock says so for
+ * an answer that stays on screen: the read is repeated only when a review changes, and a refused account changes none.
+ */
+export const isPastReset = (bucket: ForgeApiBucket): boolean =>
+  bucket.stale || new Date(bucket.resetAt).getTime() <= Date.now();
+
 const hostOf = (source: string): string => source.split('|')[1] ?? source;
 
 /**

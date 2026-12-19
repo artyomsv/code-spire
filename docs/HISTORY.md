@@ -3944,3 +3944,11 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   fetch by URL must serve every read the dashboard makes (`dashboardPayload` in `test/routePayloads.ts`): the list
   fallback made the new block throw and eight tests failed as blank pages. Upgrading: roll the dashboard after the
   orchestrator of artyomsv/code-spire#598. Proven by component tests only (docs/UNVERIFIED.md).
+- **A GitHub account's limit in Settings and in the bell (2026-12-19, part C of the GitHub request monitoring).**
+  Settings → Accounts gains a Rate limit column: what each GitHub account has left of its REST bucket, from the read
+  the dashboard makes. The bell gains two rows that clear by themselves: `FORGE_API_LIMIT_LOW` while an account has
+  less than `spire.forge-api-usage.low-percent` (10) of a bucket left, and `FORGE_API_LIMITED` from a refusal until the
+  time the forge named (its reset, else its wait, else one hour). **The trap:** the bell pushes whenever the evaluated
+  list changes, so a row's text holds the reset time and never the count left; a count would ring once a minute for
+  as long as an account is low. The texts say "the forge": core code names no provider. Upgrading: roll the
+  orchestrator and the dashboard; no migration. The bell rows are proven by tests only (docs/UNVERIFIED.md).

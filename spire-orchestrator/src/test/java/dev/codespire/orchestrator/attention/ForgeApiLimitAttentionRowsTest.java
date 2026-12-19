@@ -25,7 +25,8 @@ class ForgeApiLimitAttentionRowsTest {
     }
 
     private static List<AttentionView> rows(List<LimitRow> limits, List<RefusalRow> refusals) {
-        return ForgeApiLimitAttentionRows.rows(NOW, LOW_PERCENT, limits, refusals, source -> "TEST-mole");
+        return new ForgeApiLimitAttentionRows.Stored(limits, refusals)
+                .rows(new ForgeApiLimitAttentionRows.Mark(NOW, LOW_PERCENT), source -> "TEST-mole");
     }
 
     private static List<AttentionView> lowRows(LimitRow... limits) {

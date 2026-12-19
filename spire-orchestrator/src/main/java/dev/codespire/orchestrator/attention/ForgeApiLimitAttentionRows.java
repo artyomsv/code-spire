@@ -15,6 +15,7 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.function.UnaryOperator;
+import java.util.stream.Stream;
 
 /**
  * An account that is close to its forge's API rate limit, and an account the forge refused for a limit. One row per
@@ -51,24 +52,33 @@ public class ForgeApiLimitAttentionRows {
 
     void collect(List<AttentionView> rows) {
         ForgeApiSourceLabels.Directory directory = labels.directory();
-        rows.addAll(rows(Instant.now(), lowPercent, store.limits(), store.refusals(),
+        rows.addAll(new Stored(store.limits(), store.refusals()).rows(new Mark(Instant.now(), lowPercent),
                 source -> directory.ownerOf(source).label()));
     }
 
-    /** Pure: the rows for the stored limits and refusals at {@code now}. */
-    static List<AttentionView> rows(Instant now, int lowPercent, List<LimitRow> limits, List<RefusalRow> refusals,
-                                    UnaryOperator<String> labelOf) {
-        List<AttentionView> low = limits.stream().filter(limit -> isLow(now, lowPercent, limit))
-                .map(limit -> lowRow(lowPercent, limit, labelOf.apply(limit.source()))).toList();
-        List<AttentionView> limited = refusals.stream().filter(refusal -> opensUntil(refusal).isAfter(now))
-                .map(refusal -> limitedRow(refusal, labelOf.apply(refusal.source()))).toList();
-        return java.util.stream.Stream.concat(low.stream(), limited.stream()).toList();
+    /** When the rows are read, and under which share of its limit a bucket is low. */
+    record Mark(Instant now, int lowPercent) {
+
+        /** Low only while the bucket has not reset: after its reset the stored numbers are no longer true. */
+        boolean isLow(LimitRow limit) {
+            return limit.resetAt().isAfter(now) && limit.remaining() * PERCENT < limit.limit() * lowPercent;
+        }
+
+        boolean isOpen(RefusalRow refusal) {
+            return opensUntil(refusal).isAfter(now);
+        }
     }
 
-    /** Low only while the bucket has not reset: after its reset the stored numbers are no longer true. */
-    static boolean isLow(Instant now, int lowPercent, LimitRow limit) {
-        return limit.resetAt().isAfter(now) && limit.limit() > 0
-                && limit.remaining() * PERCENT < limit.limit() * lowPercent;
+    /** What the store holds. Pure, so the rows are tested with no database. */
+    record Stored(List<LimitRow> limits, List<RefusalRow> refusals) {
+
+        List<AttentionView> rows(Mark mark, UnaryOperator<String> labelOf) {
+            Stream<AttentionView> low = limits.stream().filter(mark::isLow)
+                    .map(limit -> lowRow(mark.lowPercent(), limit, labelOf.apply(limit.source())));
+            Stream<AttentionView> limited = refusals.stream().filter(mark::isOpen)
+                    .map(refusal -> limitedRow(refusal, labelOf.apply(refusal.source())));
+            return Stream.concat(low, limited).toList();
+        }
     }
 
     /** When the forge takes requests again: its reset time, else its wait, else an hour after the refusal. */

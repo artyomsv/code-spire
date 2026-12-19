@@ -1,5 +1,5 @@
-import { render, screen } from '@testing-library/react';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { act, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ProviderView } from '../api';
 import * as forgeApiUsageApi from '../forgeApiUsageApi';
 import type { ForgeApiBucket, ForgeApiUsage } from '../forgeApiUsageApi';
@@ -10,7 +10,7 @@ const provider = (over: Partial<ProviderView> = {}): ProviderView =>
   ({ id: 'TEST-p1', name: 'TEST reviewer', type: 'github', ...over }) as ProviderView;
 
 const bucket = (over: Partial<ForgeApiBucket> = {}): ForgeApiBucket => ({
-  resource: 'core', limit: 5000, used: 3100, remaining: 1900, resetAt: '1970-01-01T01:00:00Z',
+  resource: 'core', limit: 5000, used: 3100, remaining: 1900, resetAt: new Date(Date.now() + 3_600_000).toISOString(),
   observedAt: '1970-01-01T00:30:00Z', stale: false, ...over,
 });
 
@@ -29,6 +29,8 @@ const show = (shown: ProviderView) =>
 beforeEach(() => {
   vi.restoreAllMocks();
 });
+
+afterEach(() => vi.useRealTimers());
 
 it('shows what GitHub says the account has left', async () => {
   serve(usage(['TEST-p1'], [bucket()]));
@@ -53,6 +55,18 @@ it('shows the whole limit for a bucket past its reset, never its old number', as
   expect(screen.queryByText(/^10 of/)).not.toBeInTheDocument();
 });
 
+it('shows the whole limit when the reset time passes while the row is on screen', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  serve(usage(['TEST-p1'], [bucket({ remaining: 10, used: 4990 })]));
+  show(provider());
+  expect(await screen.findByText(/^10 of 5,000 left, resets /)).toBeInTheDocument();
+
+  act(() => { vi.advanceTimersByTime(3_660_000); });
+
+  expect(screen.getByText('5,000 of 5,000 left')).toBeInTheDocument();
+  expect(screen.queryByText(/^10 of/)).not.toBeInTheDocument();
+});
+
 it('shows a dash for an account GitHub has reported nothing for', async () => {
   serve(usage(['TEST-another'], [bucket()]));
   show(provider());
@@ -68,10 +82,11 @@ it('shows a dash when the read fails', async () => {
   expect(await screen.findByText('—')).toBeInTheDocument();
 });
 
-it('shows nothing for another forge', async () => {
+it('shows nothing for another forge and reads nothing for it', async () => {
   const read = serve(usage(['TEST-p1'], [bucket()]));
   show(provider({ type: 'gitlab' }));
 
-  await vi.waitFor(() => expect(read).toHaveBeenCalled());
+  await Promise.resolve();
   expect(screen.getByTestId('cell')).toBeEmptyDOMElement();
+  expect(read).not.toHaveBeenCalled();
 });
