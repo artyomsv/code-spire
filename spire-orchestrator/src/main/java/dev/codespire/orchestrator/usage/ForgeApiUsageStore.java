@@ -30,8 +30,11 @@ public class ForgeApiUsageStore {
                    (instance_id, window_start, source, method, path_template, status_class, calls, limited_calls)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (instance_id, window_start, source, method, path_template, status_class)
-            DO UPDATE SET calls = EXCLUDED.calls, limited_calls = EXCLUDED.limited_calls
+            DO UPDATE SET calls = GREATEST(forge_api_usage.calls, EXCLUDED.calls),
+                          limited_calls = GREATEST(forge_api_usage.limited_calls, EXCLUDED.limited_calls)
             """;
+    // GREATEST and not a plain replace: a window that was not acknowledged is sent again under the same start with
+    // more calls in it, the message has no key, and the smaller copy may be stored last.
 
     private static final String UPSERT_LIMIT = """
             INSERT INTO forge_api_limit (source, resource, limit_value, remaining, used, reset_at, observed_at)

@@ -73,6 +73,15 @@ class ForgeApiUsageStoreTest {
     }
 
     @Test
+    void aWindowSentAgainWithMoreCallsKeepsTheLargerCountInAnyOrder() {
+        store.store(counts("TEST-instance-a", now, count(PULL, 5, 1)));
+        store.store(counts("TEST-instance-a", now, count(PULL, 3, 0)));
+
+        assertEquals(5, usage(now.minusSeconds(60)).getFirst().calls());
+        assertEquals(1, usage(now.minusSeconds(60)).getFirst().limitedCalls());
+    }
+
+    @Test
     void aMessageDeliveredTwiceCountsOnce() {
         ForgeApiUsageReported message = counts("TEST-instance-a", now, count(PULL, 3, 1));
 

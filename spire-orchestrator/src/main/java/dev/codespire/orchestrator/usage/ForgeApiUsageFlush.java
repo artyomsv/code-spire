@@ -7,9 +7,7 @@ import io.quarkus.runtime.ShutdownEvent;
 import io.quarkus.scheduler.Scheduled;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
-import jakarta.enterprise.inject.Produces;
 import jakarta.inject.Inject;
-import jakarta.inject.Singleton;
 import org.eclipse.microprofile.reactive.messaging.Channel;
 import org.eclipse.microprofile.reactive.messaging.Emitter;
 import org.jboss.logging.Logger;
@@ -18,8 +16,8 @@ import java.util.UUID;
 
 /**
  * Publishes what this instance counted of its forge API requests on {@code cs.forge-api-usage}, once a minute and
- * once more when it stops, and owns the instance's counters. Only the wiring is here; the step itself is
- * {@link ForgeApiFlush}.
+ * once more when it stops. Only the wiring is here; the step itself is {@link ForgeApiFlush}. The counters come from
+ * {@link ForgeApiCountersProducer}, never from this class: this one needs the outgoing channel, and counting must not.
  */
 @ApplicationScoped
 public class ForgeApiUsageFlush {
@@ -29,8 +27,8 @@ public class ForgeApiUsageFlush {
 
     private static final Logger LOG = Logger.getLogger(ForgeApiUsageFlush.class);
 
-    /** The one set of counters of this instance: every forge client it builds reports here. */
-    private final ForgeApiCounters counters = new ForgeApiCounters();
+    @Inject
+    ForgeApiCounters counters;
 
     @Inject
     @Channel("forge-api-usage-out")
@@ -43,13 +41,6 @@ public class ForgeApiUsageFlush {
         new ForgeApiFlush(counters, INSTANCE_ID).flush(message -> ForgeApiFlush.await(emitter.send(message)))
                 .ifPresent(unsent -> LOG.warnf(unsent,
                         "Forge API usage was not published; it is sent again with the next window"));
-    }
-
-    /** A singleton and not a proxied bean: the counters are a final class with their own lock. */
-    @Produces
-    @Singleton
-    ForgeApiCounters counters() {
-        return counters;
     }
 
     void onStop(@Observes ShutdownEvent event) {
