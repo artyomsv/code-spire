@@ -50,7 +50,7 @@ final class CheckpointClaim {
         if (foreign.isEmpty()) {
             return true;
         }
-        boolean oneInTheClone = foreign.size() == 1 && of(spec).isPresent();
+        boolean oneInTheClone = foreign.size() == 1;
         return oneInTheClone && UnitRefusals.isHeld(spec) && HANDOFF.equals(foreign.getFirst().volume());
     }
 

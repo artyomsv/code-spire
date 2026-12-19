@@ -225,7 +225,6 @@ final class UnitPod {
             volumes.add(inputsSecretVolume(spec));
         }
         volumes.add(PodSupport.memoryEmptyDir(AGENT_TMP_VOLUME, size));
-        CheckpointClaim.of(spec).ifPresent(start -> volumes.add(handoff.reader(start.run(), CheckpointClaim.VOLUME)));
         return volumes;
     }
 
