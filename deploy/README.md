@@ -296,7 +296,7 @@ this long after an item was stopped.
 
 **Slow storage.** A volume that must attach to a node (network or block storage) adds its attach time to every pod that
 mounts a build's disk. When units end with "did not start" on such storage, raise the waits through
-`runWorker.extraEnv`, and keep four numbers in step: `SPIRE_RUN_K8S_UNIT_START_TIMEOUT` (300 s) and
+`runWorker.extraEnv`, and keep these numbers in step: `SPIRE_RUN_K8S_UNIT_START_TIMEOUT` (300 s) and
 `SPIRE_RUN_K8S_SEAL_DEADLINE` (60 s); `runWorker.startupSeconds`, at least 120 plus those two; the record age of the
 control channel (`MP_MESSAGING_INCOMING_RUN_CONTROL_IN_THROTTLED_UNPROCESSED_RECORD_MAX_AGE_MS`, 1,500,000), at least
 the start timeout, the seal deadline, `SPIRE_RUN_K8S_PUBLISH_TIMEOUT` (600 s) and 5 minutes together; and

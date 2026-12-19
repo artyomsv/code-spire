@@ -914,6 +914,14 @@ check_run_worker() {
     else
         fail "SPIRE_FACTORY_AGENT_IMAGE_CODEX is '$got', expected the image that was set"
     fi
+    # The quota's room for a build is asked only of a worker that builds: with the build lane off no claim is made.
+    out="$(run_on --set-string runWorker.buildLane=off --set-string runWorker.runs.quota.persistentvolumeclaims=1 \
+        --set 'runWorker.runs.quota.requests\.storage=1Gi')"
+    if printf '%s' "$out" | matches '^Error'; then
+        fail "a quota with no room for a claim was refused with the build lane off: $(printf '%s' "$out" | grep Error | head -1)"
+    else
+        pass "with the build lane off the quota needs no room for a build's claims"
+    fi
     out="$(render values-simple.yaml --namespace "$RELEASE_NS")"
     if printf '%s' "$out" | matches 'SPIRE_FACTORY_AGENT_IMAGE'; then
         fail "an agent image is rendered with the run worker off and no value set"
