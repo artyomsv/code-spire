@@ -119,7 +119,7 @@ final class LatePod {
                 return PublishEnd.unread(PublishStep.POD_GONE);
             }
             return PublishStep.outcome(pod, logOf(target, deadline), lines);
-        } catch (RuntimeCallFailedException unreadable) {
+        } catch (RuntimeCallFailedException | CutLogException unreadable) {
             return PublishEnd.unread(unreadable.getMessage());
         } finally {
             dropSecret(target);

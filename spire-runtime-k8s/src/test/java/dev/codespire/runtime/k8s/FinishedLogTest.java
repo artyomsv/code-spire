@@ -56,7 +56,7 @@ class FinishedLogTest {
         server.expect().get().withPath(path + LOG.length()).andReturn(200, LOG).always();
         server.expect().get().withPath(path + (LOG.length() + 1)).andReturn(200, LOG).always();
 
-        RuntimeCallFailedException cut = assertThrows(RuntimeCallFailedException.class,
+        CutLogException cut = assertThrows(CutLogException.class,
                 () -> new FinishedLog(client, NAMESPACE, LOG.length()).readLate(gate));
         assertTrue(cut.getMessage().contains("its last lines may be missing"), cut.getMessage());
         assertEquals(Optional.of(LOG), new FinishedLog(client, NAMESPACE, LOG.length() + 1).readLate(gate));

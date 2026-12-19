@@ -694,8 +694,12 @@ at the verify gate, and a worker restart during a check ended as "could not run"
   artyomsv/code-spire#609).** A gate or a publisher pod answers only through its log, and a byte limit keeps the start
   of a log: at 2 MiB a long build of many bundles over many paths would have been parked on an earlier head than its
   gate accepted, with success reported. The bound is 16 MiB now and a log that reaches it ends the step as unread.
-  Proven against the mock API server with a small bound; no build that large has run anywhere, and such a build fails
-  on Kubernetes where it would pass on Docker, whose lines are streamed.
+  Proven against the mock API server (the reader with a small bound, a gate and the orphan watchdog's read at the real
+  one); no build that large has run anywhere, and such a build fails on Kubernetes where it would pass on Docker, whose
+  lines are streamed. The bound is not the only cut: the kubelet rotates a container's log at its own size (10 MiB by
+  default) and the log read serves the current file only, so a larger log comes back without its start and under the
+  bound. The last lines are there, which is what a gate's answer needs; an earlier line the run worker uses is lost
+  with no sign. Not measured on any cluster.
 
 - **The factory on Kubernetes, step 7 (2026-12-19) is live-proven in part** (docs/factory/M5-K8S-FACTORY-ACCEPTANCE.md):
   the run worker from the chart's templates on a local kind cluster, and a ticket to a pull request with a host-run

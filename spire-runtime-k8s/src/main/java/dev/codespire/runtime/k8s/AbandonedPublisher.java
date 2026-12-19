@@ -47,12 +47,24 @@ final class AbandonedPublisher {
         }
         boolean started = UnitStart.hasStarted(pod, PublisherPod.PUBLISHER);
         if (UnitOutcome.hasEnded(pod)) {
-            return started ? PublishStep.outcome(pod, log(runId), lines) : PublishEnd.notStarted(NEVER_RAN);
+            return started ? ended(pod, runId, lines) : PublishEnd.notStarted(NEVER_RAN);
         }
         if (!isOverdue(pod)) {
             return PublishEnd.running();
         }
         return started ? PublishEnd.unread(OVERDUE) : PublishEnd.notStarted(OVERDUE);
+    }
+
+    /**
+     * A log that reached its bound is unread for good, not a read to try again: left to the next sweep it would be
+     * "still at work" for ever, the run never reported and its unit never reclaimed.
+     */
+    private PublishEnd ended(Pod pod, String runId, Consumer<String> lines) {
+        try {
+            return PublishStep.outcome(pod, log(runId), lines);
+        } catch (CutLogException cut) {
+            return PublishEnd.unread(cut.getMessage());
+        }
     }
 
     private Optional<String> log(String runId) {

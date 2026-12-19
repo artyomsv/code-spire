@@ -69,6 +69,24 @@ class GateStepTest {
                 .withName(UnitNames.publisherPolicy(RUN)).get(), "the watchdog reads that policy as a publication");
     }
 
+    /** A gate's answer is its last lines: a log that reached its bound parks nothing, and the credential still goes. */
+    @Test
+    void aGateWhoseLogReachedItsBoundIsUnreadAndHandsOverNoLine() throws Exception {
+        server.expect().get().withPath("/api/v1/namespaces/" + NAMESPACE + "/pods/" + UnitNames.gatePod(RUN)
+                + "/log?pretty=false&container=" + PublisherPod.PUBLISHER + "&limitBytes=" + FinishedLog.MAX_LATE_LOG_BYTES)
+                .andReturn(200, "x".repeat(FinishedLog.MAX_LATE_LOG_BYTES)).always();
+        CompletableFuture<PublishEnd> gating = CompletableFuture.supplyAsync(() -> step.publish(RUN, lines::add));
+        units.awaitPod(UnitNames.gatePod(RUN));
+        units.setStatus(UnitNames.gatePod(RUN), new MockUnits.Status("Succeeded", null,
+                List.of(MockUnits.ended(PodSupport.SEAL, 0)), List.of(MockUnits.ended(PublisherPod.PUBLISHER, 0))));
+
+        PublishEnd end = gating.get(60, TimeUnit.SECONDS);
+
+        assertEquals(State.UNREAD, end.state(), end.reason());
+        assertEquals(List.of(), lines);
+        assertNull(secret(), "the credential goes whatever was read");
+    }
+
     /** The gate's Secret holds the write credential: none is made for a build that somebody cancelled. */
     @Test
     void aCancelledBuildGetsNoGate() {
