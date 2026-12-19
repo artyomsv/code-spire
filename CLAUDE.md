@@ -404,7 +404,10 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   (`CheckProxyEnvironment`). A refused verify is `verify_could_not_run`; only the run worker's log names why.
   A permit lasts `SPIRE_WORK_PUBLICATION_PERMIT_SECONDS` (30 on Docker, 300 from the chart). Two build-lane workers on
   one run namespace are not supported: a sibling's watchdog can cancel a live verify.
-  **Step 7, production** (branch `feat/k8s-production`, 2026-12-19; built, not live-proven): with the run worker on,
+  **Step 7, production** (branch `feat/k8s-production`, 2026-12-19; live-proven the same day with a stand-in agent
+  on a local kind cluster with the run worker from the chart, and with a host-run worker on the home cluster (Longhorn)
+  and on DOKS staging, in docs/factory/M5-K8S-FACTORY-ACCEPTANCE.md): a new block volume holds `lost+found`, so the
+  verify prepare step removes it when empty (`FreshVolume`); never clone onto a claim's root without it. With the run worker on,
   the chart names an agent image that has no value (`spire.agentImages`: the registry's `spire-agent-<name>` at the
   chart's tag; the name comes from the key, because no template may name a harness). The self-check makes one claim
   when no storage class is named and logs the class the cluster gave it, or a warning when it gave none

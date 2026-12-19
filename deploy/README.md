@@ -284,7 +284,9 @@ wait or fail within that time, plus the `/fix` runs at work: the default is 13 c
 pod starts on another node and waits some seconds for the volume to move. Storage on a node's own disk (k3s's
 `local-path`) works too, with two limits: the build is lost with its node (the approval then ends with `HANDOFF_LOST`,
 and the item is built again), and the size is not enforced. No two pods ever need one claim on two nodes at once, so
-`ReadWriteOnce` is enough on every class. The retention applies on Docker too (`SPIRE_RUN_HELD_RETENTION`): after the upgrade the run worker
+`ReadWriteOnce` is enough on every class. Proven live with Longhorn and with DigitalOcean block storage
+(docs/factory/M5-K8S-FACTORY-ACCEPTANCE.md); the publisher image must be this release's, because an older one cannot
+prepare a build's checks on a new block volume. The retention applies on Docker too (`SPIRE_RUN_HELD_RETENTION`): after the upgrade the run worker
 removes the kept workspaces of builds that ended more than 7 days ago.
 
 **A delivery's permit lasts 300 seconds with the chart's run worker** (`factory.publicationPermitSeconds`; 30 without

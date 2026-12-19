@@ -671,12 +671,16 @@ at the verify gate, and a worker restart during a check ended as "could not run"
   options are written from the JVM's documentation, not measured), a web proxy pod on another node than the checks pod,
   Open on either arm against the internet, and an upgrade of a Docker install whose checks download. The sites a verify
   asked for are not stored. A refused verify shows as "could not run"; only the run worker's log names the reason.
-- **The factory on Kubernetes, step 7 (2026-12-19) is built and not live-proven.** No install of the chart has run a
-  factory run with no hand edit: every proof of steps 1 to 6 changed the deployment by hand. The storage step of the
+- **The factory on Kubernetes, step 7 (2026-12-19) is live-proven in part** (docs/factory/M5-K8S-FACTORY-ACCEPTANCE.md):
+  the run worker from the chart's templates on a local kind cluster, and a ticket to a pull request with a host-run
+  worker on the home cluster (Longhorn) and on DOKS staging (block storage), all with a stand-in agent. Not proven: a
+  chart install of the whole release, the self-check and the worker's Role as a pod on those two clusters, a volume
+  that moves between nodes (every pod of an item landed on one node), and the chart's agent image default outside its
+  render tests. The storage step of the
   self-check runs in CI on kind, whose default class it reads; a cluster with no default class, and a claim the API
   server refuses, are proven against the mock API server only. The step only logs: nobody is told at startup unless
-  they read the run worker's log, and with two default classes that log line is the only sign of which one was picked. Nothing has run on network storage: that no two pods need one claim on two nodes at once is
-  read from the code, and the attach time against the waits is not measured. Every factory run on Kubernetes used a
+  they read the run worker's log, and with two default classes that log line is the only sign of which one was picked. That no two pods need one claim on two nodes at once is
+  read from the code. The attach time was measured once on each cluster (under 31 s). Every factory run on Kubernetes used a
   stand-in agent: a model's long session through the model proxy, a real package download, the charge of a held build
   and a plan of several steps have no live run. The operator's guide (deploy/README.md, "Looking after builds on the
   cluster") is written from the code; no command in it was run against a leaked claim.

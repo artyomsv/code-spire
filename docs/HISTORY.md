@@ -4065,7 +4065,11 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   comes from the key and the default (`codex: ""`) is a value. The startup check asks for storage with the rights it
   has: the Role cannot read storage classes, so it makes one claim and reads the class it was given. It first refused a
   cluster that gave none (`no_storage_class`); the review of artyomsv/code-spire#605 found that this stops a worker
-  that only reviews, which needs no disk, on a cluster that worked before. It warns now and refuses nothing. The waits stay `extraEnv`: values for them would have needed the record ages and the permit to follow, and the
+  that only reviews, which needs no disk, on a cluster that worked before. It warns now and refuses nothing.
+  **The trap the live test paid for:** on the home cluster every verify ended "could not run". A new volume of network
+  or block storage is not an empty directory: its file system holds `lost+found`, and the clone of the checks' copy
+  refuses a destination that holds anything. kind's storage is a directory on the node, so six steps of cluster tests
+  and live proofs never met it. The prepare step now removes that directory when it is empty (`FreshVolume`). The waits stay `extraEnv`: values for them would have needed the record ages and the permit to follow, and the
   worker already refuses a start whose numbers do not fit; deploy/README.md, "Slow storage", lists them together.
 
   **Upgrading to the factory on Kubernetes (every step above, from 0.2.21).** In this order:
