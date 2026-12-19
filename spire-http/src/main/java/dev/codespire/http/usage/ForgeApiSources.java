@@ -36,7 +36,7 @@ public final class ForgeApiSources {
     }
 
     /** The host in lower case, with the port only when the URL names one. */
-    static String host(String baseUrl) {
+    public static String host(String baseUrl) {
         try {
             URI uri = URI.create(baseUrl.strip());
             if (uri.getHost() == null) {
