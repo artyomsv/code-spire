@@ -32,6 +32,7 @@ final class PlanRules {
             "plan_schema_version", "the plan must be a JSON object with \"schemaVersion\": 2",
             "plan_specification_mismatch", "\"specificationSha256\" is not the digest of the approved specification",
             "plan_step_count", "the plan has no steps, or more steps than the limit; every step needs at least one build run",
+            "plan_operator_actions", "operatorActions must be an array of nonblank strings when present",
             "plan_step_ids", "two steps share an id; every step id must be unique",
             "plan_step_fields", "every step needs an id, a title of at most 120 characters, an instruction of at most 4000"
                     + " characters and a doneWhen of at most 1000 characters, none of them blank");
@@ -40,7 +41,8 @@ final class PlanRules {
     record Bound(int bindingVersion, String specificationSha256, long maxSteps) {}
 
     /** The rule that refused the plan, or null with the plan's steps in order. */
-    record Checked(String detail, List<WorkArtifacts.Step> steps) {
+    record Checked(String detail, List<WorkArtifacts.Step> steps, List<String> operatorActions) {
+        Checked(String detail, List<WorkArtifacts.Step> steps) { this(detail, steps, List.of()); }
         static Checked refused(String detail) { return new Checked(detail, List.of()); }
 
         boolean valid() { return detail == null; }
@@ -70,7 +72,7 @@ final class PlanRules {
         JsonNode array = root.path("steps");
         long max = steps ? bound.maxSteps() : 1;
         if (!array.isArray() || array.isEmpty() || array.size() > max) return Checked.refused("plan_step_count");
-        return steps ? versionTwo(array) : versionOne(array.get(0));
+        return steps ? versionTwo(array, root.path("operatorActions")) : versionOne(array.get(0));
     }
 
     /** M3's single step: an id and an instruction; the id stands in for a title it never had. */
@@ -80,7 +82,7 @@ final class PlanRules {
         return new Checked(null, List.of(new WorkArtifacts.Step(id, id, step.path("instruction").asText(), "")));
     }
 
-    private static Checked versionTwo(JsonNode array) {
+    private static Checked versionTwo(JsonNode array, JsonNode actions) {
         List<WorkArtifacts.Step> steps = new ArrayList<>();
         Set<String> ids = new HashSet<>();
         for (JsonNode node : array) {
@@ -90,7 +92,16 @@ final class PlanRules {
             if (!ids.add(id)) return Checked.refused("plan_step_ids");
             steps.add(new WorkArtifacts.Step(id, title, instruction, doneWhen));
         }
-        return new Checked(null, List.copyOf(steps));
+        if (actions.isMissingNode()) return new Checked(null, List.copyOf(steps));
+        if (!actions.isArray()) return Checked.refused("plan_operator_actions");
+        List<String> operatorActions = new ArrayList<>();
+        for (JsonNode action : actions) {
+            if (!action.isTextual()) return Checked.refused("plan_operator_actions");
+            String clean = UntrustedText.stripControls(action.asText());
+            if (clean.isBlank()) return Checked.refused("plan_operator_actions");
+            operatorActions.add(clean);
+        }
+        return new Checked(null, List.copyOf(steps), List.copyOf(operatorActions));
     }
 
     /**

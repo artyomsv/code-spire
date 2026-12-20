@@ -1,6 +1,7 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.work.StepSummary;
+import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkSteps;
 import java.util.ArrayList;
 import java.util.List;
@@ -17,9 +18,7 @@ import java.util.List;
 final class WorkPullRequestSteps {
     /** GitHub refuses a body over 65,536 characters; the rest of the body is a few lines. */
     static final int MAX_CHARS = 32_000;
-    /** Room kept for the titles still to come and the cut note, so the titles always fit. */
-    private static final int TITLE_ROOM = 160;
-    private static final String CUT = "\n_Summaries cut to keep this description under the forge's limit; the dashboard shows them all._\n";
+    private static final String CUT = "\n_Details cut to fit. See the dashboard for the full plan and summaries._\n";
 
     /** One step as the body lists it; {@code summary} is null when its run recorded none. */
     record Line(String title, boolean empty, StepSummary summary) {}
@@ -43,18 +42,66 @@ final class WorkPullRequestSteps {
         return lines;
     }
 
+    static String section(WorkItemEvent item, WorkArtifacts.Evidence plan, List<WorkStepSummaries.Step> summaries) {
+        if (item.steps() != null)
+            return "\n\n" + section(lines(item.steps(), plan.steps(), summaries), plan.operatorActions());
+        return summaries.stream().filter(step -> step.runId().equals(item.progress().execution().runId()))
+                .map(WorkStepSummaries.Step::summary).filter(summary -> summary != null && !summary.deviations().isEmpty())
+                .map(summary -> "\n\n**Build deviations**\n\n- " + String.join("\n- ", summary.deviations().stream()
+                        .map(WorkPullRequestSteps::text).toList())).findFirst().orElse("");
+    }
+
     static String section(List<Line> lines) {
+        return section(lines, List.of());
+    }
+
+    static String section(List<Line> lines, List<String> actions) {
         StringBuilder out = new StringBuilder("**Plan steps:**\n\n");
+        List<String> titles = new ArrayList<>();
+        for (Line line : lines)
+            titles.add((titles.size() + 1) + ". " + text(line.title()) + (line.empty() ? " (empty)" : "") + "\n");
+        int available = MAX_CHARS - out.length() - CUT.length() - titles.stream().mapToInt(String::length).sum();
+        String manual = actions(actions, available);
+        available -= manual.length();
+        List<String> deviations = new ArrayList<>();
         boolean cut = false;
-        for (int n = 0; n < lines.size(); n++) {
-            Line line = lines.get(n);
-            out.append(n + 1).append(". ").append(text(line.title())).append(line.empty() ? " (empty)" : "").append('\n');
-            String details = details(line.summary());
-            int reserve = (lines.size() - n) * TITLE_ROOM + CUT.length();
-            if (!cut && out.length() + details.length() + reserve <= MAX_CHARS) out.append(details);
-            else cut = true;
+        for (Line line : lines) {
+            String omissions = deviations(line.summary());
+            if (omissions.length() > available) {
+                omissions = "";
+                cut = true;
+            }
+            deviations.add(omissions);
+            available -= omissions.length();
         }
-        if (cut) out.append(CUT);
+        for (int n = 0; n < lines.size(); n++) {
+            out.append(titles.get(n)).append(deviations.get(n));
+            String details = details(lines.get(n).summary());
+            if (details.length() > available) cut = true;
+            else {
+                out.append(details);
+                available -= details.length();
+            }
+        }
+        out.append(manual);
+        if (cut && !manual.endsWith(CUT)) out.append(CUT);
+        return out.toString();
+    }
+
+    private static String actions(List<String> actions, int available) {
+        if (actions.isEmpty()) return "";
+        StringBuilder manual = new StringBuilder("\n**Outstanding operator actions**\n\n");
+        for (String action : actions) {
+            String bullet = "- " + text(action) + "\n";
+            if (manual.length() + bullet.length() > available) return manual.append(CUT).toString();
+            manual.append(bullet);
+        }
+        return manual.toString();
+    }
+
+    private static String deviations(StepSummary summary) {
+        StringBuilder out = new StringBuilder();
+        if (summary != null) items(out, "Deviated from the plan", summary.deviations());
         return out.toString();
     }
 
@@ -63,8 +110,7 @@ final class WorkPullRequestSteps {
         StringBuilder out = new StringBuilder();
         items(out, "Decided", summary.decisions());
         items(out, "Rejected", summary.alternativesRejected());
-        items(out, "Deviated from the plan", summary.deviations());
-        return out.isEmpty() ? "   - No decisions recorded\n" : out.toString();
+        return out.isEmpty() && summary.deviations().isEmpty() ? "   - No decisions recorded\n" : out.toString();
     }
 
     private static void items(StringBuilder out, String label, List<String> values) {
@@ -74,6 +120,10 @@ final class WorkPullRequestSteps {
     /** One neutralised line: a newline would let agent text start a heading or leave the list. */
     private static String text(String value) {
         String line = UntrustedText.neutralise(value == null ? "" : value, UntrustedText.Markup.MARKDOWN).replaceAll("\\s+", " ").strip();
-        return line.length() > StepSummary.MAX_ITEM_CHARS ? line.substring(0, StepSummary.MAX_ITEM_CHARS) + "…" : line;
+        line = line.replace("[", "&#91;").replace("](", "]\u200B(");
+        if (line.length() <= StepSummary.MAX_ITEM_CHARS) return line;
+        int end = StepSummary.MAX_ITEM_CHARS;
+        if (Character.isHighSurrogate(line.charAt(end - 1))) end--;
+        return line.substring(0, end) + "…";
     }
 }

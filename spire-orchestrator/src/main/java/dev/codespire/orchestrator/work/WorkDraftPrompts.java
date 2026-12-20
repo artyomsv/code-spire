@@ -60,8 +60,11 @@ final class WorkDraftPrompts {
             The plan is JSON of exactly this shape, with "schemaVersion": 2:
 
             { "schemaVersion": 2, "specificationSha256": "...",
+              "operatorActions": [ "..." ],
               "steps": [ { "id": "s1", "title": "...", "instruction": "...", "doneWhen": "..." } ] }
 
+            operatorActions is optional. List work requiring a person there as nonblank strings, never as executable
+            steps. For example, ask the operator to require individual jobs in a ruleset and check a fresh pull request.
             Every step has a unique id, a title of at most 120 characters, an instruction of at most 4000 characters and a
             doneWhen of at most 1000 characters, none of them blank. Keep the whole plan under 32 KiB.
 

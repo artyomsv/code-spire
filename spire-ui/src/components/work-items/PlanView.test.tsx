@@ -14,6 +14,15 @@ const plan = (title: string): WrittenPlan => ({
 
 afterEach(cleanup);
 
+it('keeps manual actions separate from the executable count and renders them as text', () => {
+  const action = 'Require individual jobs in the ruleset and check a fresh PR <b>TEST</b>';
+  const { container } = render(<PlanView plan={{ ...plan('TEST-step-1'), operatorActions: [action] }} />);
+  expect(screen.getByText(/2 steps/)).toBeInTheDocument();
+  expect(within(screen.getByRole('list', { name: 'Plan steps' })).getAllByRole('listitem')).toHaveLength(2);
+  expect(screen.getByRole('list', { name: 'Operator actions' })).toHaveTextContent(action);
+  expect(container.querySelector('b')).toBeNull();
+});
+
 it('lists numbered titles and done-when lines', () => {
   render(<PlanView plan={plan('TEST-step-1')} />);
   const list = screen.getByRole('list', { name: 'Plan steps' });

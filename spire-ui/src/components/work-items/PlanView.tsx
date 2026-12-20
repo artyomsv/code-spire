@@ -21,6 +21,13 @@ export default function PlanView({ plan, internet, noChecks }: Props) {
         <p className="prov-note">Done when: {step.doneWhen}</p>
       </li>)}
     </ol>
+    {!!plan.operatorActions?.length && <section>
+      <strong>Operator actions</strong>
+      <p className="prov-note">These actions require a person. The factory won’t run them.</p>
+      <ul aria-label="Operator actions">
+        {plan.operatorActions.map((action, index) => <li key={index}>{action}</li>)}
+      </ul>
+    </section>}
     {internet && <p className="prov-note">If you approve, the agent may open: <b>{internet}</b>. The check commands may open the same sites, and never the model.</p>}
     {noChecks && <p className="prov-note">No check commands are set for this repository. {noChecks}</p>}
   </div>;

@@ -39,7 +39,15 @@ public class WorkDraftResource {
     public record Written(String text, String sha256, Comment comment) {}
     public record Revisions(int specification, int plan) {}
     /** The plan as written, and its steps in order. */
-    public record Plan(String text, String sha256, Comment comment, List<WorkArtifacts.Step> steps) {}
+    public record Plan(String text, String sha256, Comment comment, List<WorkArtifacts.Step> steps, List<String> operatorActions) {
+        public Plan(String text, String sha256, Comment comment, List<WorkArtifacts.Step> steps) {
+            this(text, sha256, comment, steps, List.of());
+        }
+
+        public Plan {
+            operatorActions = operatorActions == null ? List.of() : List.copyOf(operatorActions);
+        }
+    }
     /**
      * @param ticketLink the ticket, which the screen links while the comment has no address of its own
      * @param agentInternet what the build's agent may open, null for as installed. The repository's setting now: a save
@@ -76,7 +84,7 @@ public class WorkDraftResource {
         if (written == null) return null;
         PlanRules.Checked checked = PlanRules.accept(written.text(),
                 new PlanRules.Bound(WorkPreparation.STEPS_BINDING, draft.specification().sha256(), Long.MAX_VALUE));
-        return new Plan(written.text(), written.sha256(), written.comment(), checked.steps());
+        return new Plan(written.text(), written.sha256(), written.comment(), checked.steps(), checked.operatorActions());
     }
 
     /**
