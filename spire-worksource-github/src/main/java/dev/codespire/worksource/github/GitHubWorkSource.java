@@ -8,6 +8,8 @@ import dev.codespire.contract.scm.ForgeOrigin;
 import dev.codespire.http.PinnedJsonResponse;
 import dev.codespire.worksource.*;
 import java.net.URI;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -69,7 +71,8 @@ public final class GitHubWorkSource implements WorkSource {
                 if (issue.has("pull_request")) continue;
                 candidates.add(location(issue));
             }
-            return new WorkPage<>(candidates, next(response, path, page));
+            String numericPath = "/repositories/" + scope.projectId() + "/issues";
+            return new WorkPage<>(candidates, next(response, Set.of(path, numericPath), page));
         } catch (RuntimeException failure) { throw unavailable("GitHub issue candidates could not be read completely."); }
     }
 
@@ -124,7 +127,7 @@ public final class GitHubWorkSource implements WorkSource {
                         kind.equals("labeled") ? LabelEvent.Action.ADD : LabelEvent.Action.REMOVE, actor,
                         Instant.parse(event.path("created_at").asText()), null, LabelEvent.Origin.AUDIT_TRAIL));
             }
-            return new WorkPage<>(events, next(response, path, page));
+            return new WorkPage<>(events, next(response, Set.of(path), page));
         } catch (RuntimeException failure) { throw unavailable("GitHub label audit is incomplete or unavailable; current appliers cannot be established."); }
     }
 
@@ -147,7 +150,7 @@ public final class GitHubWorkSource implements WorkSource {
             PinnedJsonResponse response = read.getEvidence(path + "?per_page=100&page=" + page);
             if (!response.body().isArray()) throw unavailable("Comment recovery is incomplete.");
             for (JsonNode comment : response.body()) if (body.equals(comment.path("body").asText())) return id(comment.path("id"));
-            cursor = next(response,path,page);
+            cursor = next(response, Set.of(path), page);
             if (cursor == null) return null;
         }
         throw unavailable("Comment recovery exceeded its page bound.");
@@ -184,7 +187,7 @@ public final class GitHubWorkSource implements WorkSource {
 
     private String issuePath(WorkIssueLocation issue) { return "/repos/" + scope.name() + "/issues/" + issue.issueKey(); }
 
-    private String next(PinnedJsonResponse response, String path, int current) {
+    private String next(PinnedJsonResponse response, Set<String> allowedPaths, int current) {
         List<String> headers = response.headers().getOrDefault("link", List.of());
         String found = null;
         for (String header : headers) for (String part : header.split(",")) {
@@ -194,13 +197,14 @@ public final class GitHubWorkSource implements WorkSource {
             if (found != null) throw unavailable("Ambiguous pagination link.");
             URI target = api.resolve(link.group(1));
             if (!origin.equals(ForgeOrigin.of(target.getScheme() + "://" + target.getRawAuthority())) || target.getUserInfo() != null || target.getFragment() != null
-                    || !(api.getPath() + path).equals(target.getPath())) throw unavailable("Pagination left the registered scope.");
+                    || allowedPaths.stream().noneMatch(path -> (api.getPath() + path).equals(target.getRawPath())))
+                throw unavailable("Pagination left the registered scope.");
             String nextPage = null;
             if (target.getRawQuery() != null) for (String parameter : target.getRawQuery().split("&")) {
-                if (parameter.startsWith("page=")) {
-                    if (nextPage != null) throw unavailable("Ambiguous page number.");
-                    nextPage = parameter.substring(5);
-                }
+                String key = parameter.split("=", 2)[0];
+                if (!URLDecoder.decode(key, StandardCharsets.UTF_8).equals("page")) continue;
+                if (nextPage != null || !parameter.startsWith("page=")) throw unavailable("Ambiguous page number.");
+                nextPage = parameter.substring(5);
             }
             if (nextPage == null || page(nextPage) != current + 1) throw unavailable("Pagination contains a gap or cycle.");
             found = nextPage;

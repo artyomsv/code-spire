@@ -1,0 +1,83 @@
+package dev.codespire.worksource.github;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
+import dev.codespire.context.github.GitHubIssueConfig;
+import dev.codespire.worksource.WorkSourceException;
+import java.util.Set;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import static com.github.tomakehurst.wiremock.client.WireMock.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+class GitHubCandidatePaginationTest {
+    private static final String ROOT = "/api/v3";
+    private static final String NAME = "TEST-owner/TEST-repo";
+    private static final String REPO = ROOT + "/repos/" + NAME;
+    private static final String ISSUES = ROOT + "/repositories/10001/issues";
+    private final WireMockServer api = new WireMockServer(WireMockConfiguration.options().dynamicPort());
+    private GitHubWorkSource source;
+
+    @BeforeEach void setup() {
+        api.start();
+        api.stubFor(get(urlEqualTo(REPO)).willReturn(okJson("""
+                {"id":10001,"full_name":"TEST-owner/TEST-repo","html_url":"https://github.example.test/TEST-owner/TEST-repo"}
+                """)));
+        var config = new GitHubIssueConfig(api.baseUrl() + ROOT, "bearer", "TEST-token", Set.of(NAME));
+        source = new GitHubWorkSource(config, new ObjectMapper(), "10001", NAME);
+    }
+
+    @AfterEach void stop() { api.stop(); }
+
+    private void link(String target) {
+        api.stubFor(get(urlPathEqualTo(REPO + "/issues")).willReturn(okJson("[]")
+                .withHeader("Link", "<" + target + ">; rel=\"next\"")));
+    }
+
+    @Test void bothPathsIncludeTheConfiguredApiRoot() {
+        link(api.baseUrl() + ISSUES + "?page=2");
+        assertEquals("2", source.candidates(null).nextCursor());
+        link(api.baseUrl() + REPO + "/issues?page=2");
+        assertEquals("2", source.candidates(null).nextCursor());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/repositories/10001/issues", "/repos/TEST-owner/TEST-repo/issues",
+            "/api/v3/repos/TEST-owner/TEST-other/issues", ISSUES + "/", ISSUES + "/42", ISSUES + "%2F42",
+            "/api/v3/repositories/010001/issues", "/api/v3/repositories/10001%2Fissues"})
+    void rejectsOtherPaths(String path) {
+        link(api.baseUrl() + path + "?page=2");
+        assertThrows(WorkSourceException.class, () -> source.candidates(null));
+    }
+
+    @Test void numericLinksStillRequireTheSameOriginAndNoCredentialsOrFragment() {
+        String suffix = ISSUES + "?page=2";
+        link("https://foreign.example.test" + suffix);
+        assertThrows(WorkSourceException.class, () -> source.candidates(null));
+        link(api.baseUrl().replace("://", "://TEST-user@") + suffix);
+        assertThrows(WorkSourceException.class, () -> source.candidates(null));
+        link(api.baseUrl() + suffix + "#TEST-fragment");
+        assertThrows(WorkSourceException.class, () -> source.candidates(null));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "?after=TEST", "?page", "?page=", "?page=0", "?page=-2", "?page=+2",
+            "?page=02", "?page=2.0", "?page=2147483648", "?page=1", "?page=3", "?page=2&page",
+            "?page=2&%70age=2", "?page=2&page=2", "?page=2&page=3"})
+    void requiresOneCanonicalConsecutivePage(String query) {
+        link(api.baseUrl() + ISSUES + query);
+        assertThrows(WorkSourceException.class, () -> source.candidates(null));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "0", "-1", "02", "+2", "2.0", "2147483648", "2&after=TEST"})
+    void invalidStoredCoordinatesFailBeforeListing(String cursor) {
+        api.stubFor(get(urlPathEqualTo(REPO + "/issues")).willReturn(okJson("[]")));
+        assertThrows(WorkSourceException.class, () -> source.candidates(cursor));
+        api.verify(0, getRequestedFor(urlPathEqualTo(REPO + "/issues")));
+    }
+}
