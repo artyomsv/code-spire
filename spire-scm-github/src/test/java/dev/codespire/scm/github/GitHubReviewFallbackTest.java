@@ -88,6 +88,15 @@ class GitHubReviewFallbackTest {
         assertEquals(CheckScope.ALL, read.counted());
     }
 
+    /** A REST status names no app and carries no flag: under a pin on its name, nothing says it is the pinned one. */
+    @Test
+    void aStatusUnderAPinIsUnreadable() {
+        api.stubFor(get(urlPathEqualTo(BASE + "/commits/" + RollupJson.HEAD + "/status")).willReturn(okJson(
+                "{\"total_count\":1,\"statuses\":[{\"context\":\"external-ci\",\"state\":\"success\"}]}")));
+        RequirementsJson.pinnedRule(api, "main", new Required("external-ci", 15368L));
+        assertThrows(GitHubRequiredContexts.Unreadable.class, () -> read(CheckScope.ALL));
+    }
+
     /** A failed lookup fails the fallback too; it never means "nothing required". */
     @Test
     void aFailedRequirementsLookupFailsTheRead() {

@@ -98,10 +98,11 @@ public class ChecksWaitResolver {
         readFailures.record(wait.run(), verdict.kind() == ChecksVerdict.Kind.UNREADABLE ? verdict.reason() : null);
         switch (ChecksWaitDecision.decide(wait, verdict, Instant.now())) {
             case KEEP_WAITING -> keepWaiting(wait, verdict);
-            case START -> outcomes.start(wait);
-            case START_UNFINISHED -> outcomes.startUnfinished(wait, verdict.missing());
+            case START -> outcomes.start(wait, verdict.asked());
+            case START_UNFINISHED -> outcomes.startUnfinished(wait, verdict.missing(), verdict.asked());
             case SKIP -> {
-                if (outcomes.skip(wait, verdict.failed())) progress.skipped(wait.run(), verdict.counts());
+                boolean skipped = outcomes.skip(wait, verdict.failed(), verdict.asked());
+                if (skipped) progress.skipped(wait.run(), verdict.counts());
             }
         }
     }

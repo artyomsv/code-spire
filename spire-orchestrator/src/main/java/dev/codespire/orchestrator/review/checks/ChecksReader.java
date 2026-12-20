@@ -49,7 +49,7 @@ public class ChecksReader {
         if (reader.isEmpty()) return ChecksVerdict.unreadable(NO_READER);
         ReviewIds.Parsed review = ReviewIds.parse(wait.reviewId());
         try {
-            return ChecksVerdict.of(readInCurrentScope(reader.orElseThrow(), review, wait), wait.head());
+            return verdictInCurrentScope(reader.orElseThrow(), review, wait);
         } catch (RuntimeException unreadable) {
             // The reason only, never the exception: a forge error carries up to 500 characters of its authenticated
             // response, which may name the account (an access proxy's error page), and this read repeats every sweep.
@@ -62,15 +62,18 @@ public class ChecksReader {
 
     /**
      * The checks in the repository's setting as it is once the forge has answered: a save that lands during the read
-     * is read again in the new setting, so a verdict of the old one does not start the review (review of PR
-     * artyomsv/code-spire#630). A save after this point is the next read's.
+     * is read again in the new setting (review of PR artyomsv/code-spire#630). The verdict carries the setting it was
+     * read in, and its outcome is claimed only while the repository still has it ({@link ChecksWaitStore#claim}).
      */
-    private ReviewChecks readInCurrentScope(PullRequestLander lander, ReviewIds.Parsed review, ChecksWait wait) {
+    private ChecksVerdict verdictInCurrentScope(PullRequestLander lander, ReviewIds.Parsed review, ChecksWait wait) {
         CheckScope asked = setting.checkScope(wait.repositoryId());
         ReviewChecks read = lander.readForReview(new ReviewRead(review.repo(), review.prId(), wait.head(), asked));
         CheckScope now = setting.checkScope(wait.repositoryId());
-        if (now == asked) return read;
-        return lander.readForReview(new ReviewRead(review.repo(), review.prId(), wait.head(), now));
+        if (now != asked) {
+            asked = now;
+            read = lander.readForReview(new ReviewRead(review.repo(), review.prId(), wait.head(), now));
+        }
+        return ChecksVerdict.of(read, wait.head()).askedIn(asked);
     }
 
     /** The forge's own reason when one is in the cause chain (an HTTP status, as a rule), else the failure's type. */

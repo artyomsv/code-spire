@@ -250,6 +250,19 @@ class ChecksWaitResolverTest extends ChecksWaitFixture {
         assertEquals(List.of("ChecksPassed"), history);
     }
 
+    /** A save of "Wait for" after the read and before the claim starts nothing; the next read, in the new set, does. */
+    @Test
+    void aSaveBetweenTheReadAndTheClaimStartsNothing() {
+        waiting();
+        verdict = green().askedIn(PullRequestLander.CheckScope.REQUIRED);
+        waits.repositoryScope = PullRequestLander.CheckScope.ALL;
+        wake(HEAD);
+        assertTrue(fetches().isEmpty(), "a verdict of the old setting is not claimed");
+        verdict = green().askedIn(PullRequestLander.CheckScope.ALL);
+        wake(HEAD);
+        assertEquals(1, fetches().size());
+    }
+
     @Test
     void pendingChecksBeforeTheTimeoutKeepWaiting() {
         waiting();

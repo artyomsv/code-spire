@@ -949,7 +949,9 @@ review starts once, never approves, and its `ChecksTimedOut` line names the head
 reported and each one, and does not say the checks finished. The Reviews list names the set counted ("Required
 checks" or "All checks", the fallback included) beside the numbers. A refused rollup query falls back to the REST read,
 which reads the requirements the same way (`GitHubReviewFallback`). A save of the setting while a read is out is read
-again in the new setting. Not covered: a status GitHub evaluates on the test merge commit only; the wait reads the
+again in the new setting, and an outcome is claimed only while the repository still has the setting its read was
+made in (checked in the claim's own statement). A commit status names no app: under two pins on its name, or on the
+REST path under any pin, the read is unreadable. Not covered: a status GitHub evaluates on the test merge commit only; the wait reads the
 head, so such a status holds the wait to the timeout.
 
 **Amended 2026-12-13 — the review waits for required checks.** On GitHub, when GitHub marks any of the head's checks required for the

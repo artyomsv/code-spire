@@ -41,6 +41,7 @@ final class GitHubReviewFallback {
         List<Reported> reported = new ArrayList<>();
         for (JsonNode status : checks.statuses()) {
             Reported check = new Reported(status.path("context").asText(""), null, false);
+            requireNoPin(check, requirements);
             reported.add(check);
             if (counts(set, check, requirements)) statuses.add(status);
         }
@@ -54,6 +55,16 @@ final class GitHubReviewFallback {
         List<String> missing = GitHubRequirementMatch.labels(GitHubRequirementMatch.unmet(requirements, reported));
         GitHubRequirementMatch.addPending(statuses, missing);
         return new Counted(statuses, runs, set, missing);
+    }
+
+    /**
+     * The REST read names no app for a commit status and carries no {@code isRequired} flag, so nothing says whether a
+     * status meets a pin on its name: unreadable, never "missing" (review of PR artyomsv/code-spire#630).
+     */
+    private static void requireNoPin(Reported status, List<Required> requirements) {
+        if (GitHubRequirementMatch.pinsOn(status.name(), requirements) > 0) {
+            throw new GitHubRequiredContexts.Unreadable("A commit status cannot show the app a required check pins");
+        }
     }
 
     private static boolean counts(CheckScope set, Reported check, List<Required> requirements) {

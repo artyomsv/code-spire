@@ -52,4 +52,17 @@ public class StartReviewSetting {
             throw new IllegalStateException("Checks setting read failed for repository " + repositoryId, failure);
         }
     }
+
+    /**
+     * The condition a {@code review_checks_wait} claim adds so a read made in one setting is not claimed after a save
+     * of another: it is checked in the claim's own statement (review of PR artyomsv/code-spire#630). Bound by
+     * {@link #bindStillAsked}; a missing row counts as {@code REQUIRED}, as {@link #checkScope} reads it.
+     */
+    static final String STILL_ASKED = " AND COALESCE((SELECT r.checks_scope FROM repository r"
+            + " WHERE r.id = review_checks_wait.repository_id), ?) = ?";
+
+    static void bindStillAsked(PreparedStatement statement, int first, CheckScope asked) throws SQLException {
+        statement.setString(first, CheckScope.REQUIRED.name());
+        statement.setString(first + 1, asked.name());
+    }
 }

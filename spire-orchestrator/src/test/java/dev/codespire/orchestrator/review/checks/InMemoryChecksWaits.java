@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.review.checks;
 
+import dev.codespire.contract.port.PullRequestLander;
 import dev.codespire.orchestrator.review.checks.ChecksWait.Stage;
 
 import java.util.ArrayList;
@@ -28,6 +29,8 @@ class InMemoryChecksWaits extends ChecksWaitStore {
     RuntimeException registerFailure;
     /** Runs once at the start of the next completion; it may throw, as a crash before the claim completes would. */
     Runnable duringFinish;
+    /** The repository's "Wait for" when a claim is made; the real store reads it in the claim's statement. */
+    PullRequestLander.CheckScope repositoryScope = PullRequestLander.CheckScope.REQUIRED;
     /** The rounds a review was shown waiting for, in order. */
     final List<Integer> shownWaiting = new ArrayList<>();
 
@@ -80,6 +83,13 @@ class InMemoryChecksWaits extends ChecksWaitStore {
         if (row == null || row.round() != claimed.round() || row.stage() != Stage.WAITING || !isCurrent(row)) return false;
         rows.put(claimed.reviewId(), claimed);
         return true;
+    }
+
+    /** Overridden: the real one opens a database. */
+    @Override
+    public boolean claim(ChecksWait claimed, PullRequestLander.CheckScope asked) {
+        if (asked != null && asked != repositoryScope) return false;
+        return claim(claimed);
     }
 
     @Override

@@ -76,6 +76,23 @@ class GitHubRequiredChecksStrictTest {
         assertEquals(List.of("build (app 1)", "build (app 2)"), read.missing());
     }
 
+    /** A flagged commit status names no app: with two pins on its name, nothing says which one it meets. */
+    @Test
+    void aFlaggedStatusUnderTwoPinsIsUnreadable() {
+        rollup(RollupJson.status("build", "SUCCESS"));
+        RequirementsJson.rules(api, "main", RequirementsJson.pinned(new Required("build", 1L)),
+                RequirementsJson.pinned(new Required("build", 2L)));
+        assertThrows(GitHubRequiredContexts.Unreadable.class, this::read);
+    }
+
+    /** Under one pin, GitHub's flag on the status is what meets it. */
+    @Test
+    void aFlaggedStatusMeetsItsOnePin() {
+        rollup(RollupJson.status("build", "SUCCESS"));
+        RequirementsJson.pinnedRule(api, "main", new Required("build", 1L));
+        assertEquals(new CheckSummary(Checks.PASSED, 1, 1, List.of()), read().pullRequest().checks());
+    }
+
     /** A name is one line in the wait's notice, however GitHub spelled it. */
     @Test
     void aLineBreakInANameIsASpace() {

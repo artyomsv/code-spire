@@ -33,10 +33,12 @@ import java.util.List;
  *
  * <p>{@code counts} says how far the checks are, for the Reviews list; null when this read cannot tell (no checks, a
  * list cut short, another head, or no answer). {@code missing} names the required checks that never reported, for the
- * timeout's notice; empty when every one did or the read cannot tell.
+ * timeout's notice; empty when every one did or the read cannot tell. {@code asked} is the repository's "Wait for" the
+ * read was made in; an outcome is claimed only while the repository still has it (review of PR artyomsv/code-spire#630).
+ * Null claims with no such guard.
  */
 public record ChecksVerdict(Kind kind, List<String> failed, String reason, boolean pullRequestOpen,
-                            CheckCounts counts, List<String> missing) {
+                            CheckCounts counts, List<String> missing, CheckScope asked) {
 
     public enum Kind { PENDING, NO_CHECKS, GREEN, RED, UNREADABLE }
 
@@ -52,26 +54,31 @@ public record ChecksVerdict(Kind kind, List<String> failed, String reason, boole
     }
 
     public ChecksVerdict(Kind kind, List<String> failed) {
-        this(kind, failed, null, true, null, List.of());
+        this(kind, failed, null, true, null, List.of(), null);
     }
 
     public ChecksVerdict(Kind kind, List<String> failed, String reason) {
-        this(kind, failed, reason, true, null, List.of());
+        this(kind, failed, reason, true, null, List.of(), null);
     }
 
     /** The same verdict read from a pull request that is closed or merged. */
     public ChecksVerdict closed() {
-        return new ChecksVerdict(kind, failed, reason, false, counts, missing);
+        return new ChecksVerdict(kind, failed, reason, false, counts, missing, asked);
     }
 
     /** The same verdict with how far the checks are. */
     public ChecksVerdict withCounts(CheckCounts known) {
-        return new ChecksVerdict(kind, failed, reason, pullRequestOpen, known, missing);
+        return new ChecksVerdict(kind, failed, reason, pullRequestOpen, known, missing, asked);
     }
 
     /** The same verdict naming the required checks that have not reported. */
     public ChecksVerdict withMissing(List<String> names) {
-        return new ChecksVerdict(kind, failed, reason, pullRequestOpen, counts, names);
+        return new ChecksVerdict(kind, failed, reason, pullRequestOpen, counts, names, asked);
+    }
+
+    /** The same verdict, read in the repository's {@code scope}. */
+    public ChecksVerdict askedIn(CheckScope scope) {
+        return new ChecksVerdict(kind, failed, reason, pullRequestOpen, counts, missing, scope);
     }
 
     /** A read that failed, and why (an HTTP status when the forge gave one). */

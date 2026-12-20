@@ -4,6 +4,7 @@ import dev.codespire.contract.command.ActionCommand;
 import dev.codespire.contract.command.RecordCommand;
 import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.contract.lifecycle.ReviewState;
+import dev.codespire.contract.port.PullRequestLander.CheckScope;
 import dev.codespire.orchestrator.lifecycle.ReviewLifecycleService;
 import dev.codespire.orchestrator.pipeline.CommandsEmitter;
 import dev.codespire.orchestrator.provider.WorkerCredentials;
@@ -67,24 +68,29 @@ public class ChecksWaitOutcomes {
 
     /** Every check finished green, or the head has none: the review starts as it would have at once. */
     public void start(ChecksWait wait) {
-        claimThenDispatch(wait.at(Stage.STARTING));
+        start(wait, null);
+    }
+
+    /** {@link #start(ChecksWait)} for a read made in {@code asked}: claimed only while the repository still waits so. */
+    public void start(ChecksWait wait, CheckScope asked) {
+        claimThenDispatch(wait.at(Stage.STARTING), asked);
     }
 
     /**
      * Checks still pending after the timeout: the review starts, and the kept row keeps it from approving. {@code missing}
      * names the required checks that never reported, kept with the claim for the start's notice.
      */
-    public void startUnfinished(ChecksWait wait, List<String> missing) {
-        claimThenDispatch(wait.unfinished(missing));
+    public void startUnfinished(ChecksWait wait, List<String> missing, CheckScope asked) {
+        claimThenDispatch(wait.unfinished(missing), asked);
     }
 
     /**
      * A check failed: no review runs and nothing is charged. True only for the read that skipped the run, so a slower
      * reader whose claim came second stores nothing of its own.
      */
-    public boolean skip(ChecksWait wait, List<String> failed) {
+    public boolean skip(ChecksWait wait, List<String> failed, CheckScope asked) {
         ChecksWait claimed = wait.skipping(failed.isEmpty() ? NO_NAMES : String.join(", ", failed));
-        if (!waits.claim(claimed)) return false;
+        if (!waits.claim(claimed, asked)) return false;
         finishSkip(claimed);
         return true;
     }
@@ -188,8 +194,8 @@ public class ChecksWaitOutcomes {
         return credential;
     }
 
-    private void claimThenDispatch(ChecksWait claimed) {
-        if (waits.claim(claimed)) dispatch(claimed);
+    private void claimThenDispatch(ChecksWait claimed, CheckScope asked) {
+        if (waits.claim(claimed, asked)) dispatch(claimed);
     }
 
     /**
