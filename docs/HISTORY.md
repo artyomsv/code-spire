@@ -4163,7 +4163,11 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   specification or plan against the open gate's digest even when the item retains a preparation.
   Approve and Revise wait for a successful matching draft read. An administrator can still reject
   while that read is pending or fails. Prepared decisions and commit-bound land keep their existing
-  checks. Added component tests for both phases, including a generation 2 approval of a reused
-  two-step plan. A standalone hook check passed with simulated query results. The UI tests and
-  build remain unverified here because npm could not resolve its registry to install dependencies.
+  checks. At a plan gate, the written specification appears as context when available. **What you
+  approve** shows the factory-written plan with its step count and each step's completion criteria.
+  The registered build setup stays separate, and the draft supplies the check guidance. At a spec
+  gate, only the written specification appears for approval. Component tests cover both phases,
+  including a generation 2 approval of a reused two-step plan. A standalone hook check passed with
+  simulated query results. A standalone text check covered eight presentation cases. The UI tests
+  and build remain unverified because npm could not resolve its registry to install dependencies.
   Live readmission is tracked in `docs/UNVERIFIED.md`.

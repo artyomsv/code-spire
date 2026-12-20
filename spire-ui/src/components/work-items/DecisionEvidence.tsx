@@ -9,7 +9,7 @@ import type { Artifact } from './workPreparationApi';
 import { workRefusal } from './workReasons';
 import { isVerifyResultGate, noChecksOutcome, retryCannotChangeResult } from './VerifyResult';
 import { STEPS_BINDING } from './workPreparationApi';
-import type { PreparationEvidence } from './workPreparationApi';
+import type { Preparation, PreparationEvidence } from './workPreparationApi';
 
 interface Props {
   item: WorkItemDetail;
@@ -48,6 +48,18 @@ function ArtifactRef({ artifact }: { artifact: Artifact }) {
   return <>composed from <a href={artifact.location.link} target="_blank" rel="noreferrer">#{artifact.location.issueKey}</a></>;
 }
 
+function ExecutionFacts({ preparation, usesDraft = false }: { preparation: Preparation; usesDraft?: boolean }) {
+  return <dl className="panel-grid decision-facts">
+    {!usesDraft && <div><dt>Specification</dt><dd className="v"><ArtifactRef artifact={preparation.specification} /></dd></div>}
+    <div><dt>Starts from</dt><dd className="v mono">{preparation.baseBranch} @ {preparation.baseCommit.slice(0, 7)}</dd></div>
+    <div><dt>Agent</dt><dd className="v">{harnessLabel(preparation.harness)} · {preparation.model}</dd></div>
+    {!usesDraft && <div><dt>Plan</dt><dd className="v"><ArtifactRef artifact={preparation.plan} /> · one step</dd></div>}
+    <div><dt>Pays with</dt><dd className="v">{preparation.payWith === 'SUBSCRIPTION' ? 'a subscription seat' : 'an API key'}</dd></div>
+    {!usesDraft && <div><dt>Agent may open</dt><dd className="v">{agentInternetLabel(preparation.agentInternet)}</dd></div>}
+    {!usesDraft && <div><dt>Checks</dt><dd className="v mono">{preparation.verifyCommands?.length ? preparation.verifyCommands.join(' → ') : 'none'}</dd></div>}
+  </dl>;
+}
+
 /** What Retry build does, by why the build was not verified (M4; plan steps, M4 slice 3 decisions 7 and 11). */
 function retryCopy(item: WorkItemDetail): string {
   const reason = item.progress?.execution?.verification?.reason;
@@ -70,15 +82,7 @@ export default function DecisionEvidence({ item, approval, usesDraft, evidence, 
       <h4>What you approve</h4>
       {evidenceError && <p className="prov-error" role="alert">The tickets could not be read: {evidenceError}</p>}
       {evidence?.reason && <p className="prov-error" role="alert">{workRefusal(evidence.reason, evidence.detail)}</p>}
-      <dl className="panel-grid decision-facts">
-        <div><dt>Specification</dt><dd className="v"><ArtifactRef artifact={preparation.specification} /></dd></div>
-        <div><dt>Starts from</dt><dd className="v mono">{preparation.baseBranch} @ {preparation.baseCommit.slice(0, 7)}</dd></div>
-        <div><dt>Agent</dt><dd className="v">{harnessLabel(preparation.harness)} · {preparation.model}</dd></div>
-        <div><dt>Plan</dt><dd className="v"><ArtifactRef artifact={preparation.plan} /> · one step</dd></div>
-        <div><dt>Pays with</dt><dd className="v">{preparation.payWith === 'SUBSCRIPTION' ? 'a subscription seat' : 'an API key'}</dd></div>
-        <div><dt>Agent may open</dt><dd className="v">{agentInternetLabel(preparation.agentInternet)}</dd></div>
-        <div><dt>Checks</dt><dd className="v mono">{preparation.verifyCommands?.length ? preparation.verifyCommands.join(' → ') : 'none'}</dd></div>
-      </dl>
+      <ExecutionFacts preparation={preparation} />
       {evidence?.specification && <>
         <p className="prov-sub">Specification — the ticket text, as it was prepared</p>
         <blockquote className="decision-quote" aria-label="Specification text">{evidence.specification}</blockquote></>}
@@ -88,6 +92,10 @@ export default function DecisionEvidence({ item, approval, usesDraft, evidence, 
     </section>}
     <section className="decision-sec" aria-label="If you approve">
       <h4>If you approve</h4>
+      {usesDraft && gate.phase === 'plan' && item.preparation && <>
+        <p className="prov-sub">Registered build setup</p>
+        <ExecutionFacts preparation={item.preparation} usesDraft />
+      </>}
       {isVerifyResultGate(item)
         ? <p>{retryCopy(item)}{retryCannotChangeResult(item.progress?.execution?.verification) ? '' : " It counts against this item's run limit."}</p>
         : gate.phase === 'plan' && limits

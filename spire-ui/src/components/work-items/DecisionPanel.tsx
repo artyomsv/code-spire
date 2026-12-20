@@ -9,6 +9,7 @@ import SettingField from '../SettingField';
 import DecisionEvidence from './DecisionEvidence';
 import * as approvalsApi from './approvalsApi';
 import { useDecisionEvidence } from './useDecisionEvidence';
+import type { WorkDraftView, WrittenArtifact } from './workDraftApi';
 import SpecificationView from './SpecificationView';
 import { agentInternetLabel } from './agentInternet';
 import PlanView from './PlanView';
@@ -22,6 +23,32 @@ const DRAFT_NAMES: Record<string, string> = { spec: 'specification', plan: 'plan
 function ReviseLine({ used }: { used: number }) {
   if (used >= MAX_REVISIONS) return <p className="prov-note">All {MAX_REVISIONS} revisions are used. Approve or reject this decision.</p>;
   return <p className="prov-note"><span>{used} of {MAX_REVISIONS} revisions used</span>. Revise sends the decision note to a new run.</p>;
+}
+
+interface DraftProps {
+  draft: WorkDraftView;
+  written: WrittenArtifact;
+  phase: string;
+  item: WorkItemDetail;
+  revisionsUsed: number;
+}
+
+function DraftDecision({ draft, written, phase, item, revisionsUsed }: DraftProps) {
+  const plan = phase === 'plan' ? draft.plan : null;
+  const ticketLink = draft.ticketLink ?? item.trackerUrl;
+  return <>
+    {plan && draft.specification && <section className="decision-sec" aria-label="Specification for context">
+      <h4>Specification for context</h4>
+      <SpecificationView specification={draft.specification} ticketLink={ticketLink} />
+    </section>}
+    <section className="decision-sec" aria-label="What you approve">
+      <h4>What you approve</h4>
+      {plan ? <PlanView plan={plan} internet={agentInternetLabel(draft.agentInternet)}
+        noChecks={draft.checksDeclared === false ? noChecksOutcome(item.effectiveModes) : undefined} />
+        : <SpecificationView specification={written} ticketLink={ticketLink} />}
+      <ReviseLine used={revisionsUsed} />
+    </section>
+  </>;
 }
 
 const METHOD_WORDS: Record<string, string> = { merge: 'a merge commit', squash: 'a squash merge', rebase: 'a rebase merge' };
@@ -193,11 +220,7 @@ export default function DecisionPanel({ itemId, title, onClose, onDecided }: Pro
     {loaded && gate && <>
       {resultGate && verification && <section className="decision-sec" aria-label="What the checks found">
         <h4>What the checks found</h4><VerifyResult verification={verification} /></section>}
-      {draft && written && <section className="decision-sec" aria-label="What you approve">
-        <h4>What you approve</h4>
-        {gate.phase === 'plan' && draft.plan ? <PlanView plan={draft.plan} internet={agentInternetLabel(draft.agentInternet)} noChecks={draft.checksDeclared === false ? noChecksOutcome(loaded.item.effectiveModes) : undefined} />
-          : <SpecificationView specification={written} ticketLink={draft.ticketLink ?? loaded.item.trackerUrl} />}
-        {admin && <ReviseLine used={revisionsUsed} />}</section>}
+      {draft && written && <DraftDecision draft={draft} written={written} phase={gate.phase} item={loaded.item} revisionsUsed={revisionsUsed} />}
       {loadingDraft && <p className="prov-note" role="status">Reading the written {DRAFT_NAMES[gate.phase]}…</p>}
       {draftError && <p className="prov-error" role="alert">{draftError}</p>}
       <DecisionEvidence item={loaded.item} approval={loaded.approval!} usesDraft={usesDraft} evidence={evidence} evidenceError={evidenceError} />

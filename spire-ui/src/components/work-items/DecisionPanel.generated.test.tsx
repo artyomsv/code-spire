@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as gateway from '../../api';
@@ -65,11 +65,15 @@ function show(phase: Phase, artifact: string, { prepared = true, matchingPrepara
 function expectDraftOnly() {
   expect(preparation.preparationEvidence).not.toHaveBeenCalled();
   expect(screen.queryByText(/TEST-prepared|prepared task|Reading the tickets/i)).toBeNull();
+  expect(screen.queryByText(/composed from|\b(one|1) step\b|No check commands are set for this item/i)).toBeNull();
+  expect(screen.queryByRole('link', { name: '#TEST-42' })).toBeNull();
   expect(approvalsApi.answer).not.toHaveBeenCalled();
 }
 
 function expectBlocked() {
   expectDraftOnly();
+  expect(screen.queryByRole('region', { name: 'What you approve' })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Specification for context' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Reject' })).toBeEnabled();
   expect(screen.queryByRole('button', { name: 'Revise with a note' })).toBeNull();
@@ -79,16 +83,49 @@ function expectBlocked() {
 
 it('approves the reused two-step plan only on click for the current generation 2 gate', async () => {
   const gate = show('plan', plan.sha256);
-  const steps = await screen.findByRole('list', { name: 'Plan steps' });
-  expect(steps).toHaveTextContent(plan.steps[0].title);
-  expect(steps).toHaveTextContent(plan.steps[1].title);
+  const context = within(await screen.findByRole('region', { name: 'Specification for context' }));
+  expect(context.getByLabelText('Specification text')).toHaveTextContent(specification.text);
+  expect(context.queryByLabelText('Plan steps')).toBeNull();
+  const target = within(screen.getByRole('region', { name: 'What you approve' }));
+  expect(target.queryByLabelText('Specification text')).toBeNull();
+  expect(target.getByText(/Plan — written by the factory · 2 steps/)).toBeInTheDocument();
+  const steps = within(target.getByRole('list', { name: 'Plan steps' })).getAllByRole('listitem');
+  expect(steps).toHaveLength(2);
+  plan.steps.forEach((step, index) => {
+    expect(within(steps[index]).getByText(step.title)).toBeInTheDocument();
+    expect(within(steps[index]).getByText(`Done when: ${step.doneWhen}`)).toBeInTheDocument();
+  });
+  expect(screen.getByRole('region', { name: 'If you approve' })).toHaveTextContent(retained.model);
   expectDraftOnly();
-  expect(screen.getByText('2 of 3 revisions used')).toBeInTheDocument();
+  expect(target.getByText('2 of 3 revisions used')).toBeInTheDocument();
   const approve = screen.getByRole('button', { name: 'Approve' });
   expect(approve).toBeEnabled();
   fireEvent.click(approve);
   await waitFor(() => expect(approvalsApi.answer).toHaveBeenCalledWith(gate, expect.any(String), true, ''));
   expect(approvalsApi.answer).toHaveBeenCalledTimes(1);
+});
+
+it('shows only the written specification for approval at a spec gate even when a plan exists', async () => {
+  show('spec', specification.sha256);
+  const target = within(await screen.findByRole('region', { name: 'What you approve' }));
+  expect(target.getByText(/Specification — written by the factory/)).toBeInTheDocument();
+  expect(target.getByLabelText('Specification text')).toHaveTextContent(specification.text);
+  expect(target.getByText('1 of 3 revisions used')).toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: 'Specification for context' })).toBeNull();
+  expect(screen.queryByLabelText('Plan steps')).toBeNull();
+  expect(screen.queryByText(/Plan — written by the factory/)).toBeNull();
+  expectDraftOnly();
+});
+
+it('shows a matching plan without specification context and gives check guidance once', async () => {
+  vi.mocked(drafts.workDraft).mockResolvedValue({ ...draft, specification: null, checksDeclared: false });
+  show('plan', plan.sha256);
+  const target = within(await screen.findByRole('region', { name: 'What you approve' }));
+  expect(target.getByLabelText('Plan steps')).toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: 'Specification for context' })).toBeNull();
+  expect(screen.getAllByText(/No check commands are set/)).toHaveLength(1);
+  expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled();
+  expectDraftOnly();
 });
 
 describe.each([
