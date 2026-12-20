@@ -33,6 +33,16 @@ export function retryCannotChangeResult(verification: WorkVerification | null | 
   return verification?.reason === 'no_checks_declared';
 }
 
+/** What Accept unverified does, said before the operator answers. */
+export function AcceptUnverifiedNote() {
+  return <section className="decision-sec" aria-label="If you accept unverified">
+    <h4>If you accept unverified</h4>
+    <p>The build goes on as it is, without its checks: the next plan step builds, or the pull request opens. No new build runs.
+      The result stays "not checked". The item's history and the pull request say that the build was not verified, who accepted it, and your note.</p>
+    <p className="prov-note">Accept unverified needs a decision note that says why.</p>
+  </section>;
+}
+
 /** What a verify found: the outcome, why, and each check with its output on demand. */
 export default function VerifyResult({ verification }: { verification: WorkVerification }) {
   const look = LOOK[verification.outcome];

@@ -4,9 +4,13 @@ import dev.codespire.contract.work.WorkAcceptance;
 import dev.codespire.contract.work.WorkExecution;
 import dev.codespire.contract.work.WorkSteps;
 import java.time.ZoneOffset;
+import dev.codespire.orchestrator.operator.OperatorDirectory;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 /**
  * The part of a pull request body that says a build was delivered without verification (ADR-046, amended
@@ -26,9 +30,20 @@ final class WorkPullRequestUnverified {
 
     private WorkPullRequestUnverified() {}
 
-    /** The subjects whose names the section shows, for one read of the directory. */
-    static List<String> resolvers(WorkSteps steps, WorkExecution delivered) {
-        return accepted(steps, delivered).stream().map(entry -> entry.execution().acceptance().resolver()).distinct().toList();
+    /**
+     * The section as delivery posts it, with each operator named as they last signed in.
+     *
+     * @param directory reads the operators among some subjects, once and only when a build was accepted
+     */
+    static String section(WorkSteps steps, WorkExecution delivered, Function<Collection<String>, List<OperatorDirectory.Operator>> directory) {
+        List<String> resolvers = accepted(steps, delivered).stream().map(entry -> entry.execution().acceptance().resolver()).distinct().toList();
+        if (resolvers.isEmpty()) return "";
+        Map<String, String> names = new HashMap<>();
+        for (OperatorDirectory.Operator operator : directory.apply(resolvers)) {
+            String name = operator.displayName() == null || operator.displayName().isBlank() ? operator.username() : operator.displayName();
+            if (name != null && !name.isBlank()) names.put(operator.subject(), name);
+        }
+        return section(steps, delivered, names);
     }
 
     /**

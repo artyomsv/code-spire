@@ -18,10 +18,7 @@ import java.sql.*;
 import java.time.Instant;
 import java.util.*;
 
-/**
- * Publish a retained head that passed its checks, or whose unverified result a person accepted, then propose it. Each
- * external write follows a durable claim.
- */
+/** Publish a deliverable retained head (WorkExecution.deliverable), then propose it. Each external write follows a durable claim. */
 @ApplicationScoped
 public class WorkDelivery {
     @Inject DataSource dataSource;
@@ -192,7 +189,7 @@ public class WorkDelivery {
             PullRequestSink.NewPullRequest request=fix!=null?null:new PullRequestSink.NewPullRequest(run.branch(),run.baseBranch(),"Prepared work: "+item.issue().issueKey(),
                     "Prepared work item: "+item.issue().link()+"\n\nBuilt commit: `"+item.progress().execution().head()+"`"+(item.steps()==null?"":"\n\n"+WorkPullRequestSteps.section(WorkPullRequestSteps.lines(
                             item.steps(),observed.artifacts().steps(),summaries.list(c,item.workItemId(),item.generation()))))
-                            +WorkPullRequestUnverified.section(item.steps(),item.progress().execution(),acceptorNames(item)),
+                            +WorkPullRequestUnverified.section(item.steps(),item.progress().execution(),operators::named),
                     "draft_pr".equals(item.policy().effective().get(WorkPolicy.Phase.DELIVER)));
             if(request!=null && request.draft() && !sink.supportsDrafts()){stopLocked(c,history,item,effect,"draft_pr_unsupported");return null;}
             if("pending".equals(effect.state())) {
@@ -246,17 +243,6 @@ public class WorkDelivery {
         }
         String mode=item.policy().effective().get(WorkPolicy.Phase.DELIVER);
         return Set.of("pr","draft_pr").contains(mode)?null:"deliver_off";
-    }
-
-    /** The names of the operators who accepted an unverified build of this item, as they last signed in. */
-    private Map<String,String> acceptorNames(WorkItemEvent item) {
-        Map<String,String> names=new HashMap<>();
-        List<String> resolvers=WorkPullRequestUnverified.resolvers(item.steps(),item.progress().execution());
-        for(dev.codespire.orchestrator.operator.OperatorDirectory.Operator operator:operators.named(resolvers)) {
-            String name=operator.displayName()==null || operator.displayName().isBlank()?operator.username():operator.displayName();
-            if(name!=null && !name.isBlank())names.put(operator.subject(),name);
-        }
-        return names;
     }
 
     private byte[] encode(Object value,String aad) throws java.io.IOException {return encryption.encrypt(mapper.writeValueAsBytes(value),aad);}

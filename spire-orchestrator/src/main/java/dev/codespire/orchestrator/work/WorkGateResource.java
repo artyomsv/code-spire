@@ -21,6 +21,7 @@ public class WorkGateResource {
     @Inject WorkGateChannels channels;
     @Inject WorkItemStore store;
     @Inject WorkDraftTransitions drafts;
+    @Inject WorkVerifyAcceptances acceptances;
     public record View(String workItemId,String issueKey,WorkGate gate,boolean prReviewAvailable,String prReviewDetail,String trackerCommand) {}
     public record Answer(long expectedVersion,String idempotencyKey,boolean approve,String note) {}
     public record Revision(long expectedVersion,String idempotencyKey,String note) {}
@@ -60,7 +61,7 @@ public class WorkGateResource {
             throw new BadRequestException("The note has at most "+dev.codespire.contract.work.WorkAcceptance.MAX_NOTE_CHARS+" characters");
         String subject=OidcSubjects.of(identity);
         if(subject.isBlank())throw new ForbiddenException("A verified operator identity is required");
-        var result=transitions.acceptUnverified(new WorkItemTransitions.AcceptUnverified(id,input.expectedVersion(),input.idempotencyKey(),note,subject));
+        WorkItemTransitions.Outcome result=acceptances.acceptUnverified(new WorkVerifyAcceptances.AcceptUnverified(id,input.expectedVersion(),input.idempotencyKey(),note,subject));
         return Response.status(result.status()).entity(result.body()).build();
     }
     /**

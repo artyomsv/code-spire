@@ -25,6 +25,7 @@ public class WorkItemTransitions {
     @Inject dev.codespire.orchestrator.factory.WorkRunAssembly runAssembly;
     @Inject WorkDraftRegistration registration;
     @Inject WorkStepAssembly stepAssembly;
+    @Inject WorkVerifyAcceptances acceptances;
     public record Observation(WorkSourceRegistry.Source source, WorkPolicyRegistry.Policy policy, WorkEvidence evidence, WorkArtifacts.Evidence artifacts,WorkPreparation preparation) {
         public Observation(WorkSourceRegistry.Source source,WorkPolicyRegistry.Policy policy,WorkEvidence evidence) {
             this(source,policy,evidence,WorkArtifacts.Evidence.absent(),null);
@@ -455,14 +456,8 @@ public class WorkItemTransitions {
                     boolean draftResult=WorkDraftLifecycle.resultGate(current,gate);
                     // A plan step whose start is gone cannot be built again: Retry is refused and Stop stays (M4 slice 3, decision 11).
                     // Accepting an unverified result goes on from the build that waits; it is not a retry (ADR-046, amended 2026-12-20).
-                    if(command.acceptUnverified()) {
-                        String refusal=WorkItemLifecycle.acceptRefusal(current);
-                        if(refusal!=null)return new Outcome(409,refusal,current);
-                        WorkItemEvent waiting=current.decision(observed.policy().revision(),authority(observed.source()),selection,current.phase(),
-                                current.workflowStatus(),current.reason(),current.milestone(),current.gate(),current.progress());
-                        WorkItemEvent applied=decide(c,accepted(c,history,waiting,new Answered(command,now)));
-                        return new Outcome(200,applied.reason(),applied);
-                    }
+                    if(command.acceptUnverified())return acceptances.apply(c,history,new WorkVerifyAcceptances.Answered(current.decision(observed.policy().revision(),
+                            authority(observed.source()),selection,current.phase(),current.workflowStatus(),current.reason(),current.milestone(),current.gate(),current.progress()),command,now));
                     String lost=verifyResult && approve?stepAssembly.retryRefusal(c,history):null;
                     if(lost!=null)return new Outcome(409,lost,current);
                     // Retry build rewinds to build: the human chose to build again, which also answers a build: approve gate.
@@ -485,45 +480,6 @@ public class WorkItemTransitions {
             }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
             catch(java.io.IOException failure){throw new IllegalStateException("Cannot encode gate decision",failure);}
         });
-    }
-
-    /** An accepting answer of a dashboard operator; the note is required and says why. */
-    public record AcceptUnverified(UUID gateId,long expectedVersion,String key,String note,String resolver) {}
-    /**
-     * Accept an unverified verify result as it is (ADR-046, amended 2026-12-20). It is a gate answer, so every check of
-     * {@link #answer(ResolveGate)} applies: the version, the binding, the expiry, the policy and the labels.
-     */
-    public Outcome acceptUnverified(AcceptUnverified acceptance) {
-        WorkGate gate=gateFromHistory(gateItem(acceptance.gateId()),acceptance.gateId());
-        return answer(new ResolveGate(acceptance.gateId(),acceptance.expectedVersion(),acceptance.key(),true,acceptance.note(),acceptance.resolver(),
-                ResolveGate.Channel.DASHBOARD,gate.generation(),gate.artifact(),true));
-    }
-    /** An answer and the moment it was applied. */
-    private record Answered(ResolveGate command,Instant now) {}
-    /**
-     * Records the acceptance, then moves the item as a passed verify does: a plan step completes and the next one
-     * builds, or the last one delivers; an item without steps delivers. The delivery gate, when the policy has one,
-     * still asks.
-     *
-     * @param waiting the item at its open verify result gate, under the policy just observed
-     * @return the last decision, for the caller to append
-     */
-    private Decision accepted(Connection c,List<dev.codespire.contract.event.EventEnvelope> history,WorkItemEvent waiting,Answered answered) throws SQLException,java.io.IOException {
-        ResolveGate command=answered.command();
-        String id=waiting.workItemId(),cause=command.gateId()+":"+command.key();
-        WorkItemLifecycle.EntryMode mode=entryMode(history);
-        WorkGate resolved=waiting.gate().resolve("APPROVED",command.resolver(),command.channelName(),command.key(),command.note());
-        WorkItemEvent accepted=WorkItemLifecycle.verifyAccepted(waiting,resolved,new WorkAcceptance(command.gateId(),command.resolver(),command.note(),answered.now()));
-        accepted=state(accepted,accepted.workflowStatus(),accepted.reason(),accepted.milestone(),accepted.gate(),
-                WorkStepLifecycle.composedStepCompleted(waiting,accepted.progress(),mode));
-        store.appendDecision(c,history,accepted,"gate-answer:"+cause);
-        history=store.history(id);
-        WorkItemEvent next=WorkStepLifecycle.asks(waiting,mode)?WorkStepLifecycle.next(accepted):null;
-        if(next!=null){store.appendDecision(c,history,next,"step-accepted:"+cause);history=store.history(id);mode=entryMode(history);}
-        else next=accepted.decision(accepted.policyRevision(),accepted.authority(),accepted.policy(),nextPhase(accepted.phase()),accepted.workflowStatus(),
-                accepted.reason(),accepted.milestone(),accepted.gate(),accepted.progress());
-        next=enterPrepared(c,history,next,false,answered.now(),mode);
-        return new Decision(store.history(id),next,"gate:"+cause);
     }
 
     public void expire(UUID gateId) {
@@ -564,7 +520,7 @@ public class WorkItemTransitions {
     private static WorkItemEvent state(WorkItemEvent item,String status,String reason,String milestone,WorkGate gate,WorkProgress progress) {
         return item.decision(item.policyRevision(),item.authority(),item.policy(),item.phase(),status,reason,milestone,gate,progress);
     }
-    private static String nextPhase(String phase) {
+    static String nextPhase(String phase) {
         return switch(phase){case "intake"->"spec";case "spec"->"plan";case "plan"->"build";case "build"->"verify";
             case "verify"->"deliver";case "deliver"->"review";case "review"->"land";case "land"->"complete";default->throw new IllegalArgumentException("Unknown work phase");};
     }

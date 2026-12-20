@@ -1,5 +1,6 @@
 import { TOKEN_TYPE_LABEL } from '../../llmPricing';
 import { AGENT_INTERNET_REASONS } from './agentInternetReasons';
+import { VERIFY_ACCEPT_REASONS } from './verifyReasons';
 
 /**
  * One place for the words the factory puts on screen for a machine reason.
@@ -8,7 +9,7 @@ import { AGENT_INTERNET_REASONS } from './agentInternetReasons';
  * on, and the operator needs a sentence. Refusals that name a rule carry a detail as well — one
  * reason covers five plan rules, so "single_step_plan_required" alone cannot say what to change.
  */
-const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS,
+const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_ACCEPT_REASONS,
   ticket_body_empty: 'This ticket has no description, so there is nothing to build from. Write what the task must achieve, then prepare it again.',
   ticket_body_too_large: 'This ticket is too long to use as a specification. Shorten it, or link the detail from a shorter description.',
   build_defaults_missing: 'This repository has no build setup yet, so the factory does not know which branch, harness or model to use. Set it on the repository Factory tab, step 5.',
@@ -126,9 +127,6 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS,
   verify_capability_unavailable: 'Verification is not available for this item.',
   verify_failed: 'A check failed on this build. Retry the build with the failure, or stop.',
   verify_unverified: 'The checks did not run, so this build is not verified. It is not a pass. Accept it unverified, retry, or stop.',
-  verify_accepted_unverified: 'An operator accepted this build although its checks did not run. It is not verified.',
-  accept_requires_unverified_result: 'Only a build whose checks did not run can be accepted unverified. A failed check cannot.',
-  unverified_result_not_acceptable: 'This result leaves no build to go on with, so it cannot be accepted. Retry the build, or stop.',
   verify_stopped_by_operator: 'Stopped after verification, by an operator.',
   check_failed: 'A check command exited with an error.',
   no_checks_declared: 'No checks are set for this repository, so nothing was verified.',

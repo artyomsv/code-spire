@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getWorkItem, type WorkItemDetail } from '../../api';
-import VerifyResult, { isAcceptableUnverified, isVerifyResultGate, retryCannotChangeResult } from './VerifyResult';
+import VerifyResult, { AcceptUnverifiedNote, isAcceptableUnverified, isVerifyResultGate, retryCannotChangeResult } from './VerifyResult';
 import { canAdminister } from '../../auth';
 import { useMe } from '../../hooks/useMe';
 import SidePanel from '../SidePanel';
@@ -229,7 +229,7 @@ export default function DecisionPanel({ itemId, title, onClose, onDecided }: Pro
         <h4>What the checks found</h4><VerifyResult verification={verification} /></section>}
       {draftBound && written && <section className="decision-sec" aria-label="What you approve">
         <h4>What you approve</h4>
-        {gatePhase === 'plan' && draft.value?.plan ? <PlanView plan={draft.value.plan} internet={agentInternetLabel(draft.value.agentInternet)} />
+        {gatePhase === 'plan' && draft.value?.plan ? <PlanView plan={draft.value.plan} internet={agentInternetLabel(draft.value.agentInternet)} noChecks={draft.value.checksDeclared === false} />
           : <SpecificationView specification={written} ticketLink={draft.value?.ticketLink ?? loaded.item.trackerUrl} />}
         {admin && <ReviseLine used={revisionsUsed} />}</section>}
       {draftChanged && <p className="prov-error" role="alert">The {draftName} changed after this decision was opened, so it is not what this decision binds. Approve is not offered; answering only closes this decision.</p>}
@@ -239,12 +239,7 @@ export default function DecisionPanel({ itemId, title, onClose, onDecided }: Pro
       {orphaned && <p className="prov-error" role="alert">This decision binds a prepared task the item no longer has. Approve is not offered; answering only closes this decision.</p>}
       {unreported && <p className="prov-error" role="alert">The server does not say which prepared version these tickets belong to, so Approve is not offered. Update the orchestrator to the version this dashboard expects.</p>}
       {admin && needsTexts && !evidence.value && !evidence.error && <p className="prov-note" role="status">Reading the tickets. Approve is offered once they are on screen.</p>}
-      {acceptable && <section className="decision-sec" aria-label="If you accept unverified">
-        <h4>If you accept unverified</h4>
-        <p>The build goes on as it is, without its checks: the next plan step builds, or the pull request opens. No new build runs.
-          The result stays "not checked". The item's history and the pull request say that the build was not verified, who accepted it, and your note.</p>
-        <p className="prov-note">Accept unverified needs a decision note that says why.</p>
-      </section>}
+      {acceptable && <AcceptUnverifiedNote />}
       {admin ? <SettingField label="Decision note" scope="approval" hint={acceptable ? 'Required to accept unverified, optional otherwise. Recorded with the decision and shown in the item\'s history.' : "Optional. Recorded with the decision and shown in the item's history."}>
         <textarea aria-label="Decision note" value={note} onChange={event => setNote(event.target.value)} placeholder="Why you approve or reject" /></SettingField>
         : <p className="prov-note">Only an administrator can answer this decision.</p>}

@@ -1082,7 +1082,8 @@ accepts a result that is not passed" was written, and no answer accepted one.
 - **The answer.** `POST /api/approvals/{gate}/accept-unverified` with a version, an answer identity and a note; on
   the screen, **Accept unverified**. It is a gate answer (`ResolveGate.acceptUnverified`), so the version, binding,
   expiry, policy and label checks of every answer apply. The gate is stored `APPROVED` (no migration: the state
-  column's check is unchanged); the fact is `VERIFY_ACCEPTED`.
+  column's check is unchanged); the fact is `VERIFY_ACCEPTED`. The rule is `WorkVerifyAcceptance` (contract); the
+  orchestrator applies it in `WorkVerifyAcceptances`.
 - **Who.** A verified administrator on the dashboard, with a required note (at most 1000 characters). Not a ticket
   command, not a pull request review, not a profile: `autonomous` never accepts by itself. No profile or repository
   setting switches it off; the administrator role is the control.
@@ -1097,7 +1098,9 @@ accepts a result that is not passed" was written, and no answer accepted one.
   runs and no run is counted. The pull request body names each accepted build, its reason, the operator's name and
   the note; the item's history shows the same.
 - **Retry build with no checks.** The dashboard does not offer it for `no_checks_declared`; the server still takes
-  it (a ticket command may send it). A plan or build decision says beforehand that builds will stop as unverified.
+  it (a ticket command may send it). A plan or build decision says beforehand that builds will stop as unverified: for
+  a prepared item from its bound commands, and for a generated item's plan decision from the build setup as it is now
+  (`checksDeclared` on the draft read), because a generated item binds its commands only after the plan is approved.
 - **Admission is not refused** for a repository with no check commands: the answer above is the way on, and a
   repository may have no checks on purpose.
 - **Rejected: accepting a failed check.** A failed check is evidence against the build; the way on is a retry or a

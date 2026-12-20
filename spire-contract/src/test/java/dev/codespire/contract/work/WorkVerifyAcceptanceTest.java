@@ -111,14 +111,14 @@ class WorkVerifyAcceptanceTest {
     @Test
     void anUnverifiedGateAcceptsAndVerifyIsOver() {
         WorkItemEvent waiting = waiting(null, built.verified(unverified("no_checks_declared")), "verify_unverified");
-        assertNull(WorkItemLifecycle.acceptRefusal(waiting));
+        assertNull(WorkVerifyAcceptance.refusal(waiting));
 
-        WorkItemEvent accepted = WorkItemLifecycle.verifyAccepted(waiting, resolved(), acceptance);
+        WorkItemEvent accepted = WorkVerifyAcceptance.accept(waiting, resolved(), acceptance);
 
         assertEquals("verify", accepted.phase());
         assertEquals("awaiting_input", accepted.workflowStatus());
-        assertEquals(WorkItemLifecycle.VERIFY_ACCEPTED_REASON, accepted.reason());
-        assertEquals("VERIFY_ACCEPTED", accepted.milestone());
+        assertEquals(WorkVerifyAcceptance.REASON, accepted.reason());
+        assertEquals(WorkVerifyAcceptance.MILESTONE, accepted.milestone());
         assertEquals("APPROVED", accepted.gate().state());
         assertFalse(accepted.progress().reserved());
         assertEquals(acceptance, accepted.progress().execution().acceptance());
@@ -128,16 +128,16 @@ class WorkVerifyAcceptanceTest {
     @Test
     void aFailedGateIsRefused() {
         WorkItemEvent waiting = waiting(null, built.verified(failed()), "verify_failed");
-        assertEquals("accept_requires_unverified_result", WorkItemLifecycle.acceptRefusal(waiting));
-        assertThrows(IllegalStateException.class, () -> WorkItemLifecycle.verifyAccepted(waiting, resolved(), acceptance));
+        assertEquals("accept_requires_unverified_result", WorkVerifyAcceptance.refusal(waiting));
+        assertThrows(IllegalStateException.class, () -> WorkVerifyAcceptance.accept(waiting, resolved(), acceptance));
     }
 
     @Test
     void aResultThatLeavesNothingToDeliverIsRefused() {
         assertEquals("unverified_result_not_acceptable",
-                WorkItemLifecycle.acceptRefusal(waiting(null, built.verified(unverified("checkpoint_missing")), "verify_unverified")));
+                WorkVerifyAcceptance.refusal(waiting(null, built.verified(unverified("checkpoint_missing")), "verify_unverified")));
         assertEquals("unverified_result_not_acceptable",
-                WorkItemLifecycle.acceptRefusal(waiting(null, built.verified(unverified("step_run_failed")), "verify_unverified")));
+                WorkVerifyAcceptance.refusal(waiting(null, built.verified(unverified("step_run_failed")), "verify_unverified")));
     }
 
     @Test
@@ -145,27 +145,27 @@ class WorkVerifyAcceptanceTest {
         WorkItemEvent waiting = waiting(null, built.verified(unverified("no_checks_declared")), "verify_unverified");
         WorkItemEvent closed = waiting.decision(waiting.policyRevision(), waiting.authority(), waiting.policy(), "verify", "waiting_approval",
                 "verify_unverified", "TEST", gate("EXPIRED"), waiting.progress());
-        assertEquals("accept_requires_unverified_result", WorkItemLifecycle.acceptRefusal(closed));
+        assertEquals("accept_requires_unverified_result", WorkVerifyAcceptance.refusal(closed));
         WorkItemEvent permission = waiting.decision(waiting.policyRevision(), waiting.authority(), waiting.policy(), "verify", "waiting_approval",
                 "approval_required", "TEST", gate("OPEN"), waiting.progress());
-        assertEquals("accept_requires_unverified_result", WorkItemLifecycle.acceptRefusal(permission), "a permission gate asks about no result");
+        assertEquals("accept_requires_unverified_result", WorkVerifyAcceptance.refusal(permission), "a permission gate asks about no result");
         WorkItemEvent stopped = waiting.decision(waiting.policyRevision(), waiting.authority(), waiting.policy(), "verify", "stopped",
                 "verify_unverified", "TEST", gate("OPEN"), waiting.progress());
-        assertEquals("accept_requires_unverified_result", WorkItemLifecycle.acceptRefusal(stopped));
+        assertEquals("accept_requires_unverified_result", WorkVerifyAcceptance.refusal(stopped));
     }
 
     @Test
     void anAcceptanceResolvesTheItemsOwnGate() {
         WorkItemEvent waiting = waiting(null, built.verified(unverified("no_checks_declared")), "verify_unverified");
         WorkAcceptance other = new WorkAcceptance(UUID.randomUUID(), "TEST-operator", "TEST-note", Instant.EPOCH);
-        assertThrows(IllegalArgumentException.class, () -> WorkItemLifecycle.verifyAccepted(waiting, resolved(), other));
+        assertThrows(IllegalArgumentException.class, () -> WorkVerifyAcceptance.accept(waiting, resolved(), other));
     }
 
     @Test
     void anAcceptedStepCompletesAndTheNextOneBuilds() {
         WorkItemEvent waiting = waiting(WorkSteps.of(2), built.verified(unverified("no_checks_declared")), "verify_unverified");
 
-        WorkItemEvent next = WorkStepLifecycle.next(WorkItemLifecycle.verifyAccepted(waiting, resolved(), acceptance));
+        WorkItemEvent next = WorkStepLifecycle.next(WorkVerifyAcceptance.accept(waiting, resolved(), acceptance));
 
         assertEquals("build", next.phase());
         assertEquals("STEP_COMPLETED", next.milestone());
@@ -178,7 +178,7 @@ class WorkVerifyAcceptanceTest {
         WorkSteps one = WorkSteps.of(2).completedWith(WorkStepsTest.step(0, "TEST-run-0", "1".repeat(40)));
         WorkItemEvent waiting = waiting(one, built.verified(unverified("no_checks_declared")), "verify_unverified");
 
-        WorkItemEvent next = WorkStepLifecycle.next(WorkItemLifecycle.verifyAccepted(waiting, resolved(), acceptance));
+        WorkItemEvent next = WorkStepLifecycle.next(WorkVerifyAcceptance.accept(waiting, resolved(), acceptance));
 
         assertEquals("deliver", next.phase());
         assertEquals(HEAD, next.progress().execution().head());
@@ -203,7 +203,7 @@ class WorkVerifyAcceptanceTest {
 
         assertNull(read.acceptance());
         assertFalse(read.deliverable());
-        WorkItemEvent accepted = WorkItemLifecycle.verifyAccepted(waiting(null, read, "verify_unverified"), resolved(), acceptance);
+        WorkItemEvent accepted = WorkVerifyAcceptance.accept(waiting(null, read, "verify_unverified"), resolved(), acceptance);
         assertTrue(accepted.progress().execution().deliverable());
         assertEquals(accepted.progress().execution(), mapper.readValue(mapper.writeValueAsBytes(accepted.progress().execution()), WorkExecution.class));
     }

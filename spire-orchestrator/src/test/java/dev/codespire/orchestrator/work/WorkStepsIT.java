@@ -51,6 +51,7 @@ class WorkStepsIT extends WorkSpecRunFixture {
     @Inject RunCharges charges;
     @Inject WorkStepSummaries summaries;
     @Inject dev.codespire.orchestrator.factory.WorkRunAssembly assembly;
+    @Inject WorkVerifyAcceptances acceptances;
 
     @BeforeEach
     void stepsSetup() {
@@ -169,7 +170,7 @@ class WorkStepsIT extends WorkSpecRunFixture {
         verifyResults.apply(unverified(verifies.getLast(), "no_checks_declared"));
         assertState(store.load(id), "verify", "waiting_approval", "verify_unverified");
         WorkGate gate = store.load(id).gate();
-        WorkItemTransitions.Outcome outcome = transitions.acceptUnverified(new WorkItemTransitions.AcceptUnverified(gate.id(), gate.version(),
+        WorkItemTransitions.Outcome outcome = acceptances.acceptUnverified(new WorkVerifyAcceptances.AcceptUnverified(gate.id(), gate.version(),
                 "TEST-accept-" + gate.id(), "TEST-no checks declared", "TEST-spec-admin"));
         assertEquals(200, outcome.status(), outcome.reason());
         dispatcher.drain();

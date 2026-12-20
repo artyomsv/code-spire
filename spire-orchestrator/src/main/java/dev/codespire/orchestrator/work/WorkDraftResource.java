@@ -44,8 +44,12 @@ public class WorkDraftResource {
      * @param ticketLink the ticket, which the screen links while the comment has no address of its own
      * @param agentInternet what the build's agent may open, null for as installed. The repository's setting now: a save
      *     of it changes the setup's revision, which refuses a draft made before, so what is shown is what is registered
+     * @param checksDeclared whether the repository's build setup has a check command now. With none, every build of
+     *     the plan stops as unverified, and the plan decision is the last moment to say so before a run is spent
      */
-    public record View(Written specification, Plan plan, Revisions revisions, String ticketLink, AgentInternet agentInternet) {}
+    public record View(Written specification, Plan plan, Revisions revisions, String ticketLink, AgentInternet agentInternet,
+                       boolean checksDeclared) {}
+    @Inject dev.codespire.orchestrator.factory.BuildDefaults buildDefaults;
 
     @GET
     public View read(@PathParam("id") String id) {
@@ -57,7 +61,7 @@ public class WorkDraftResource {
                 .entity(Map.of("reason", "draft_missing")).build());
         return new View(written(history, item, draft.specification()), plan(history, item, draft),
                 new Revisions(draft.specificationRevisions(), draft.planRevisions()), item.issue().link().toString(),
-                internet.get(item.repositoryId()).setting());
+                internet.get(item.repositoryId()).setting(), !buildDefaults.get(item.repositoryId()).verifyCommands().isEmpty());
     }
 
     private Written written(List<EventEnvelope> history, WorkItemEvent item, WorkPreparation.Artifact artifact) {

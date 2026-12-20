@@ -17,9 +17,6 @@ final class WorkItemMilestones {
     /** The land commands whose operator and note belong to that event; any later event only carries them along. */
     static final Set<String> LAND_COMMANDS = Set.of("LAND_STOPPED", "LAND_RETRY_REQUESTED");
 
-    /** The fact that records an accepted unverified result; its gate holds who accepted and the note. */
-    static final String VERIFY_ACCEPTED = "VERIFY_ACCEPTED";
-
     /** Stands in for an event without a gate, so every gate field reads null. */
     private static final WorkGate EMPTY_GATE = new WorkGate(null, 0, null, null, 0, 0, 0, null, null, null, null, null, null, null, null);
 
@@ -50,6 +47,6 @@ final class WorkItemMilestones {
                 clamp ? state.policy().reason() : state.reason(), event.occurredAt(), state.phase(), state.workflowStatus(),
                 state.progress().attemptId(), gate.id(), gate.state(), gate.resolver(), state.generation(),
                 gate.artifact(), gate.channel(), command ? state.control().operator() : null,
-                command ? state.control().note() : VERIFY_ACCEPTED.equals(state.milestone()) ? gate.note() : null);
+                command ? state.control().note() : dev.codespire.contract.work.WorkVerifyAcceptance.MILESTONE.equals(state.milestone()) ? gate.note() : null);
     }
 }

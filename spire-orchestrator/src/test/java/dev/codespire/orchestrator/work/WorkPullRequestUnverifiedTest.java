@@ -52,7 +52,6 @@ class WorkPullRequestUnverifiedTest {
         assertTrue(section.contains("`no_checks_declared`"), section);
         assertTrue(section.contains("Accepted by TEST-Operator Name on 2026-12-20: TEST-this repository has no checks"), section);
         assertFalse(section.contains("Step "), "an item without plan steps names no step");
-        assertEquals(List.of("TEST-subject"), WorkPullRequestUnverified.resolvers(null, delivered));
     }
 
     @Test
@@ -69,7 +68,27 @@ class WorkPullRequestUnverifiedTest {
         assertTrue(section.contains("- Step 2: `tool_missing`. Accepted by TEST-Name on 2026-12-20: TEST-second note"), section);
         assertTrue(section.contains("- Step 3: `no_checks_declared`. Accepted by an operator on 2026-12-20: TEST-third note"), section);
         assertFalse(section.contains("TEST-other"), "a subject is an opaque id and is never posted");
-        assertEquals(List.of("TEST-subject", "TEST-other"), WorkPullRequestUnverified.resolvers(steps, null));
+    }
+
+    @Test
+    void theDirectoryIsAskedOnceForTheResolversAndOnlyWhenABuildWasAccepted() {
+        List<List<String>> asked = new java.util.ArrayList<>();
+        java.util.function.Function<java.util.Collection<String>, List<dev.codespire.orchestrator.operator.OperatorDirectory.Operator>> directory = subjects -> {
+            asked.add(List.copyOf(subjects));
+            return List.of(new dev.codespire.orchestrator.operator.OperatorDirectory.Operator("TEST-subject", "TEST-username", " "),
+                    new dev.codespire.orchestrator.operator.OperatorDirectory.Operator("TEST-other", "", "TEST-Display Name"));
+        };
+        assertEquals("", WorkPullRequestUnverified.section(null, passed("TEST-run", "b".repeat(40)), directory));
+        assertTrue(asked.isEmpty(), "a verified build reads no directory");
+
+        WorkSteps steps = WorkSteps.of(2)
+                .completedWith(new WorkSteps.StepResult(0, accepted("TEST-run-1", "1".repeat(40), "no_checks_declared", "TEST-subject", "TEST-first"), false, true))
+                .completedWith(new WorkSteps.StepResult(1, accepted("TEST-run-2", "2".repeat(40), "no_checks_declared", "TEST-other", "TEST-second"), false, true));
+        String section = WorkPullRequestUnverified.section(steps, null, directory);
+
+        assertEquals(List.of(List.of("TEST-subject", "TEST-other")), asked);
+        assertTrue(section.contains("Accepted by TEST-username on"), "a blank display name falls back to the username: " + section);
+        assertTrue(section.contains("Accepted by TEST-Display Name on"), section);
     }
 
     @Test
