@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import * as api from '../api';
 import { reviewKeys } from '../api';
 import { createQueryClient } from '../queryClient';
-import { invalidateLive } from '../liveCache';
+import { noticeLive } from '../liveCache';
 import ReviewsList from './ReviewsList';
 import { reviewPage } from '../test/reviewPage';
 import { renderList, rowFor, where } from '../test/renderReviewsList';
@@ -80,12 +80,12 @@ describe('ReviewsList — check numbers', () => {
     expect(rowFor(1).querySelector('.check-count')).toHaveTextContent('1/2');
 
     read.mockResolvedValue(reviewPage([{ ...waiting, checks: { done: 2, failed: 0, total: 3, scope: 'ALL' } }]));
-    act(() => { void invalidateLive(client, reviewKeys.lists()); });
+    act(() => noticeLive(client, { queryKey: reviewKeys.lists() }));
     await waitFor(() => expect(rowFor(1).querySelector('.check-count')).toHaveTextContent('2/3'));
     expect(rowFor(1)).toHaveAccessibleName(/Waiting for checks \(All checks\): 2 of 3 passed/);
 
     read.mockResolvedValue(reviewPage([{ ...waiting, status: 'reviewing', checks: null }]));
-    act(() => { void invalidateLive(client, reviewKeys.lists()); });
+    act(() => noticeLive(client, { queryKey: reviewKeys.lists() }));
     await waitFor(() => expect(rowFor(1).querySelector('.check-count')).toBeNull());
     expect(rowFor(1)).not.toHaveAccessibleName(/checks\)/);
   });
