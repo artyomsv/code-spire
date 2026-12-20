@@ -41,6 +41,9 @@ verify `approve`, which asks before the first step only: that is the author's ca
 remains the human check. A `composed` repository, the default, copies the ticket as one step as M3.5 did.
 Readmit reuses an approved specification and plan; Regenerate writes them again.
 
+Even under `plan: auto`, an executable step that names a protected path requires human review.
+See [plan review warnings](PREPARED-TASKS.md#plan-review-warnings) for the path and retry checks.
+
 Land's "merged, or handed to a human" is literal on GitHub since M4 slice 2 (ADR-048). An approved land
 merges at exactly the head the gate approved, with the repository's merge method. A refusal caused by code (a
 failed check, a conflict, a branch behind its base) goes back through build, verify, deliver and review to a

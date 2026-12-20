@@ -4168,3 +4168,10 @@ Generated v2 plans can now carry manual operator actions through review, approva
 without spending a build or verification run. PR descriptions reserve space for escaped step
 titles, outstanding actions and reported deviations before other summary details. Large path
 lists reduce the space available to quoted draft data.
+
+## Factory plan review warnings
+
+Executable steps that name protected paths now require manual review even under automatic
+approval. Generated plan comments and dashboard decisions show the affected steps and paths,
+the executable step count and remaining build runs. They warn when first attempts leave no
+retry. Revised drafts receive a fresh check. Manual actions stay outside both checks.

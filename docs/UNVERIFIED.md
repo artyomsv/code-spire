@@ -2591,3 +2591,13 @@ agent skips the edit and names the omitted path in the step summary.
 Include a ruleset action and a fresh pull request check in the plan. Confirm the tracker and
 dashboard show them separately, only executable steps run, and the live forge renders the
 outstanding actions and reported omissions safely in the pull request.
+
+## Factory plan review warnings
+
+On a live repository with automatic plan approval, name a workflow in Markdown and a configured
+protected path in another step. Confirm the dashboard and tracker comment identify both and
+that no build starts. Revise the plan to move both edits into manual actions and confirm the
+clean revision proceeds. Check a supplied tracker plan also waits for explicit approval.
+
+With five runs left, compare a five-step plan with four steps plus a manual action. Confirm
+only the first shows the no-retry warning on the dashboard and tracker.

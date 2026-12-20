@@ -34,7 +34,7 @@ The same prepared task follows the selected effective modes:
 |---|---|
 | suggest | Records the references and stops before build; no run. |
 | assisted | Opens a durable plan gate; its recorded human approval admits one build. |
-| autonomous | Accepts the plan without a gate and admits one build. |
+| autonomous | Admits one build automatically unless a step names a protected path. |
 
 Names select no implementation branch. Current labels, admission bounds and the ceiling determine
 the modes. The gate binds both artifact identities/digests and the base branch, commit, harness and
@@ -78,3 +78,22 @@ plan digest. Only executable steps advance the cursor, consume build runs or tri
 The factory leaves manual work to a person and lists it as outstanding in the pull request
 alongside reported deviations. Long descriptions may be shortened. The dashboard retains the
 full plan and recorded summaries. Plans without the array continue to work.
+
+## Plan review warnings
+
+The factory checks each executable title, instruction and `doneWhen` against the mandatory CI
+patterns and the item's additional restrictions. Matching follows the push gate's case-insensitive
+rules. The check includes paths in Markdown code spans. For example, `.github/workflows/ci.yml`
+triggers review, while `.github/README.md` only does so if a configured pattern covers it.
+
+A reference anywhere in a step can trigger the warning, even a reminder to leave a file alone.
+The plan waits for a person even under `plan: auto`. The dashboard and generated plan comment
+identify the step number and path. Use **Revise with a note** to move protected work into
+`operatorActions`. The factory checks the revision again and ignores references confined to
+manual actions. For a supplied tracker plan, edit the ticket and register the new versions.
+Approving a plan leaves the push gate in force.
+
+The decision shows the executable step count and remaining build runs. Five steps with five
+runs left leave no retry. Four steps and one manual action leave one spare run, even when the
+step limit is four. This budget warning alone allows automatic approval. The factory rejects
+generated plans exceeding either the step limit or the remaining build allowance.
