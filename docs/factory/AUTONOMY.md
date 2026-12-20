@@ -256,9 +256,12 @@ It checks applied labels and who applied them even if a scan already recorded th
 
 A stale decision returns HTTP 409 and records why the gate was superseded. A new generation or
 phase takes precedence over changes that follow from moving the work. A policy revision change,
-a change of authority, changed labels and changed artifacts each have a distinct reason. Authority
-still includes the bound account and the repository, source and account revisions, so a settings
-save that raises one of those revisions can still invalidate an approval.
+a change of authority, changed labels and changed artifacts each have a distinct reason. Changing
+the work source's bound account or its set of allowed tracker IDs requires fresh authorization.
+Saving review harness settings or renaming the source or account leaves the gate and its expiry
+intact, even if a scan records the new revision. For gates opened before tracker permissions were
+recorded, the source revision must still match to establish that the allowlist is unchanged.
+A save during a live read requires another read before approval.
 
 A different question, step, build, verification attempt or result requires a new decision.
 The same applies if the opening event is missing or inconsistent. The answer grants no approval.

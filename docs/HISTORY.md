@@ -4165,3 +4165,8 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   applier can no longer hide that change. HTTP 409 and the supersession event distinguish
   policy, authority, generation, phase and other item changes. Authority still includes
   repository, source and account revisions.
+
+- **Factory approvals after settings saves (2026-12-20).** A gate now binds the source account
+  and the set of allowed tracker IDs. Unrelated saves preserve the original approval before
+  and after a scan. All revisions still guard the interval between remote reads and the lock.
+  For older gates the source revision establishes whether the allowlist is still known.
