@@ -395,8 +395,18 @@ public class WorkItemTransitions {
     }
 
     public Outcome answer(ResolveGate command) {
+        return answer(command, null);
+    }
+
+    /**
+     * @param measured the source a channel read before it measured its own authority (a pull request review checks the
+     *     repository's reviewer binding). Any change after that read is retried, so the channel measures it again.
+     */
+    public Outcome answer(ResolveGate command, WorkSourceRegistry.Source measured) {
         String id = gateItem(command.gateId());
         Observation observed = observe(require(id));
+        if (measured != null && !authority(measured).equals(authority(observed.source())))
+            return new Outcome(503, "authority_changed_during_read", require(id));
         return QuarkusTransaction.requiringNew().call(() -> {
             try (Connection c = dataSource.getConnection()) {
                 if (!current(c, observed)) return new Outcome(503, "authority_changed_during_read", require(id));

@@ -99,12 +99,17 @@ class WorkAcceptedStepsIT extends WorkSpecRunFixture {
 
     @Test
     void originalVerifyAcceptanceAfterReviewHarnessSaveAndScan() throws Exception {
-        acceptAfterReviewSave(true);
+        WorkItemEvent waiting = parkedAfterReviewSave();
+        String id = waiting.workItemId();
+        assertEquals(id, intake.reconcile(sources.get(source).orElseThrow(), waiting.issue(), null, "TEST-settings-scan"));
+        assertEquals("POLICY_OBSERVED", store.load(id).milestone());
+        assertEquals(waiting.policy(), store.load(id).policy());
+        acceptOriginal(waiting);
     }
 
     @Test
     void originalVerifyAcceptanceBeforeAnyScan() throws Exception {
-        acceptAfterReviewSave(false);
+        acceptOriginal(parkedAfterReviewSave());
     }
 
     private void saveReviewHarness(long revision) {
@@ -118,7 +123,8 @@ class WorkAcceptedStepsIT extends WorkSpecRunFixture {
         assertTrue(sources.get(source).orElseThrow().version().repository() > revision);
     }
 
-    private void acceptAfterReviewSave(boolean reconcile) throws Exception {
+    /** A step parked at its verify result gate, then a repository save that changes no decision authority. */
+    private WorkItemEvent parkedAfterReviewSave() throws Exception {
         String id = building(231, 2);
         String head = "1".repeat(40);
         WorkItemEvent waiting = parkStep(id, head);
@@ -131,12 +137,12 @@ class WorkAcceptedStepsIT extends WorkSpecRunFixture {
         assertEquals(WorkVerification.Outcome.UNVERIFIED, waiting.progress().execution().verification().outcome());
         saveReviewHarness(gate.authority().repositoryRevision());
         assertEquals(gate.policyRevision(), policies.get(repository).revision());
-        if (reconcile) {
-            assertEquals(id, intake.reconcile(sources.get(source).orElseThrow(), waiting.issue(), null, "TEST-settings-scan"));
-            assertEquals("POLICY_OBSERVED", store.load(id).milestone());
-            assertEquals(waiting.policy(), store.load(id).policy());
-        }
-        assertEquals(gate, store.load(id).gate());
+        return waiting;
+    }
+
+    private void acceptOriginal(WorkItemEvent waiting) throws Exception {
+        WorkGate gate = waiting.gate();
+        assertEquals(gate, store.load(waiting.workItemId()).gate());
         assertNotNull(gate.authority().allowedActorsSha256());
         acceptAndContinue(waiting);
     }
@@ -153,6 +159,17 @@ class WorkAcceptedStepsIT extends WorkSpecRunFixture {
         given().contentType("application/json").body(stale).post(url).then().statusCode(409).body("reason", is(reason));
         dispatcher.drain();
         WorkItemEvent fresh = store.load(id);
+        assertSameBuildWaits(waiting, fresh);
+        WorkGate gate = assertFreshGate(fresh, old, reason);
+        given().contentType("application/json").body(stale).post(url).then().statusCode(409).body("reason", is("gate_changed"));
+        assertEquals(fresh, store.load(id));
+        assertEquals(gate.itemRevision(), store.history(id).size());
+        acceptAndContinue(fresh);
+    }
+
+    /** The replacement keeps the build: no acceptance, no new run, no hold. */
+    private void assertSameBuildWaits(WorkItemEvent waiting, WorkItemEvent fresh) throws Exception {
+        String id = fresh.workItemId();
         assertState(fresh, "verify", "waiting_approval", "verify_unverified");
         assertEquals(waiting.progress(), fresh.progress());
         assertEquals(waiting.steps(), fresh.steps());
@@ -163,6 +180,11 @@ class WorkAcceptedStepsIT extends WorkSpecRunFixture {
         String run = waiting.progress().execution().runId();
         assertEquals(0, count("SELECT count(*) FROM work_run_hold_outbox WHERE run_id=?", run));
         assertEquals(1, count("SELECT count(*) FROM factory_run WHERE run_id=? AND status='awaiting_delivery'", run));
+    }
+
+    /** The old gate is superseded with the conflict, and a new unanswered gate opens at the current revisions. */
+    private WorkGate assertFreshGate(WorkItemEvent fresh, WorkGate old, String reason) throws Exception {
+        String id = fresh.workItemId();
         assertEquals(1, count("SELECT count(*) FROM work_item_gate WHERE id=? AND state='SUPERSEDED'", old.id()));
         assertEquals(1, count("SELECT count(*) FROM work_item_gate WHERE work_item_id=? AND state='OPEN'", id));
         assertTrue(store.history(id).stream().map(EventEnvelope::payload).map(WorkItemEvent.class::cast)
@@ -179,10 +201,7 @@ class WorkAcceptedStepsIT extends WorkSpecRunFixture {
         assertNull(gate.resolver());
         assertNull(gate.channel());
         assertNull(gate.note());
-        given().contentType("application/json").body(stale).post(url).then().statusCode(409).body("reason", is("gate_changed"));
-        assertEquals(fresh, store.load(id));
-        assertEquals(gate.itemRevision(), store.history(id).size());
-        acceptAndContinue(fresh);
+        return gate;
     }
 
     private void acceptAndContinue(WorkItemEvent waiting) throws Exception {

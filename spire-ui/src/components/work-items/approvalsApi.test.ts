@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import * as auth from '../../auth';
 import { decisionConflicts } from '../../test/decisionConflicts';
-import { acceptUnverified, answer, type Gate } from './approvalsApi';
+import { acceptUnverified, answer, approvals, DecisionConflict, revise, type Gate } from './approvalsApi';
 const gate = { id: 'TEST-gate', version: 11 } as Gate;
 beforeEach(() => { vi.spyOn(auth, 'apiFetch').mockResolvedValue(new Response('{}')); });
 it('sends the expected version and stable answer key', async () => {
@@ -17,10 +17,23 @@ it('explains unavailable current policy without claiming an approval', async () 
   await expect(answer(gate, 'TEST-key', true, '')).rejects.toThrow('No approval was recorded; retry when the source is available.');
 });
 
-it.each(decisionConflicts)('explains %s without detail on both answer endpoints', async (reason, words) => {
+it.each(decisionConflicts)('explains %s without detail on every answer endpoint', async (reason, words) => {
   vi.mocked(auth.apiFetch).mockImplementation(async () => Response.json({ reason }, { status: 409 }));
   await expect(answer(gate, 'TEST-key', false, '')).rejects.toThrow(words);
   await expect(acceptUnverified(gate, 'TEST-key', 'TEST-note')).rejects.toThrow(words);
+  await expect(revise(gate, 'TEST-key', 'TEST-note')).rejects.toThrow(words);
+});
+
+// A refused Revise is a conflict like any other answer, so the panel re-reads the item and its decisions.
+it('reports a refused Revise as a decision conflict', async () => {
+  vi.mocked(auth.apiFetch).mockResolvedValue(Response.json({ reason: 'gate_changed' }, { status: 409 }));
+  await expect(revise(gate, 'TEST-key', 'TEST-note')).rejects.toBeInstanceOf(DecisionConflict);
+});
+
+it('asks for one item\'s decisions by its id', async () => {
+  vi.mocked(auth.apiFetch).mockResolvedValue(Response.json([]));
+  await approvals(false, 'TEST-item/1');
+  expect(vi.mocked(auth.apiFetch).mock.calls[0][0]).toBe('/api/approvals?history=false&item=TEST-item%2F1');
 });
 
 it.each([

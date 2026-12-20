@@ -121,8 +121,9 @@ public class WorkGateChannels {
                 || !Objects.equals(review.head(),pr.headCommit()) || !Objects.equals(gate.artifact(),pr.headCommit())
                 || item.control()==null || !item.control().branch().equals(pr.sourceBranch()))return;
         if(!permissions.authorizeApproval(item.repositoryId(),review.actorId()).allowed())return;
+        // The reviewer binding measured above belongs to this source read; the answer refuses one changed since.
         var result=transitions.answer(new ResolveGate(gate.id(),gate.version(),delivery,true,null,review.actorId(),
-                ResolveGate.Channel.PR_REVIEW,gate.generation(),pr.headCommit()));
+                ResolveGate.Channel.PR_REVIEW,gate.generation(),pr.headCommit()),source);
         if(result.status()>=500)throw new jakarta.ws.rs.ServiceUnavailableException(result.reason());
         receipt(item.workItemId(),"scm",delivery,"gate_answer:"+result.reason());
     }

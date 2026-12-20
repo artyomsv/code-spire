@@ -4177,3 +4177,8 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   first. Opening it starts a blank answer. Accepting an eligible unverified result continues
   from the parked step. Changed artifacts still require input, and stopped items still queue
   cancellation. See `docs/UNVERIFIED.md` for the remaining deployment checks.
+  Review round 1 added: a pull request review answers only under the source it measured the
+  reviewer binding with (a later save is retried as `authority_changed_during_read`); a Retry build
+  waits until the inbox applies the verify result (`verify_result_pending`); the held-build check no
+  longer asks whether today's policy would skip the result; and the decision panel reads its own
+  item's open decision (`GET /api/approvals?item=`), because the list of all of them stops at 100.

@@ -1,6 +1,7 @@
 import { TOKEN_TYPE_LABEL } from '../../llmPricing';
 import { AGENT_INTERNET_REASONS } from './agentInternetReasons';
 import { VERIFY_ACCEPT_REASONS } from './verifyReasons';
+import { DECISION_REASONS } from './decisionReasons';
 
 /**
  * One place for the words the factory puts on screen for a machine reason.
@@ -9,7 +10,7 @@ import { VERIFY_ACCEPT_REASONS } from './verifyReasons';
  * on, and the operator needs a sentence. Refusals that name a rule carry a detail as well — one
  * reason covers five plan rules, so "single_step_plan_required" alone cannot say what to change.
  */
-const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_ACCEPT_REASONS,
+const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_ACCEPT_REASONS, ...DECISION_REASONS,
   ticket_body_empty: 'This ticket has no description, so there is nothing to build from. Write what the task must achieve, then prepare it again.',
   ticket_body_too_large: 'This ticket is too long to use as a specification. Shorten it, or link the detail from a shorter description.',
   build_defaults_missing: 'This repository has no build setup yet, so the factory does not know which branch, harness or model to use. Set it on the repository Factory tab, step 5.',
@@ -72,7 +73,6 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   artifacts_changed: 'The tracker artifacts changed. Register their current versions before continuing.',
   artifacts_unavailable: 'The tracker artifacts could not be read. Check the references and source account.',
   single_step_plan_required: 'The plan must contain one step and reference this specification version.',
-  artifacts_changed_requires_new_decision: 'The specification, plan or bound revision changed after this decision opened.',
   publication_hold_unavailable: 'Build execution is waiting for publication hold support.',
   policy_changed_before_delivery: 'Policy changed before delivery completed. Delivery has stopped.',
   publication_permit_expired: 'No publication outcome was observed before permission expired. Delivery has stopped.',
@@ -184,19 +184,7 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   all_phases_completed: 'All workflow phases completed.',
   policy_cap_reached: 'A current policy limit has been reached.',
   approval_required: 'An operator decision is required before this phase can start.',
-  gate_expired: 'This decision expired.',
-  gate_changed: 'This decision was already answered, expired or replaced.',
-  gate_binding_mismatch: 'The answer refers to a different generation or artifact.',
-  item_not_active: 'This item is no longer active.',
-  authority_changed_during_read: 'Settings changed while the factory checked the decision. Try again.',
-  artifacts_changed_during_read: 'The prepared task changed during the check. Review the current task before answering.',
   gate_rejected: 'An operator rejected this phase.',
-  policy_changed_requires_new_decision: 'The factory policy changed after this decision opened.',
-  authority_changed_requires_new_decision: 'The source account or its approval permissions changed or could no longer be confirmed.',
-  item_changed_requires_new_decision: 'The work item no longer matches the original decision. Its step, build or verification result may have changed.',
-  generation_changed_requires_new_decision: 'The item moved to a new generation after this decision opened.',
-  phase_changed_requires_new_decision: 'The item moved to a different phase after this decision opened.',
-  labels_changed_requires_new_decision: 'The applied labels or the people who applied them changed after this decision opened.',
   intake_approval_unavailable: 'Intake needs approval, but this approval capability is not available yet.',
   spec_approval_unavailable: 'Specification needs approval, but this approval capability is not available yet.',
 }));

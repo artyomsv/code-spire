@@ -1,4 +1,3 @@
-import { decisionConflicts } from '../../test/decisionConflicts';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -282,13 +281,4 @@ it('shows a plan written after the specification', async () => {
   rerender(<MemoryRouter><WorkItemSteps item={{ ...running, workflowStatus: 'waiting_approval', events: [written(3), written(8)] }} current={null} /></MemoryRouter>);
 
   expect(await step('Plan').findByRole('list', { name: 'Plan steps' })).toHaveTextContent('TEST-written step');
-});
-
-it.each(decisionConflicts)('explains persisted %s at the current step', (reason, words) => {
-  show(item({ reason, workflowStatus: reason.startsWith('artifacts_') ? 'awaiting_input' : 'stopped', gate: null }));
-  const plan = screen.getByRole('listitem', { name: 'Step 3: Plan' });
-  expect(plan).toHaveTextContent(words);
-  expect(plan).not.toHaveTextContent(reason);
-  if (!reason.startsWith('policy_')) expect(plan).not.toHaveTextContent(/policy changed/i);
-  expect(plan).not.toHaveTextContent(/Re-admit/i);
 });

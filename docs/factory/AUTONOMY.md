@@ -261,7 +261,9 @@ the work source's bound account or its set of allowed tracker IDs requires fresh
 Saving review harness settings or renaming the source or account leaves the gate and its expiry
 intact, even if a scan records the new revision. For gates opened before tracker permissions were
 recorded, the source revision must still match to establish that the allowlist is unchanged.
-A save during a live read requires another read before approval.
+A save during a live read requires another read before approval. A pull request review is
+measured against the repository's reviewer binding when the webhook arrives; a save after that
+measurement makes the answer wait for the webhook's redelivery, which measures it again.
 
 A different question, step, build, commit head, verification attempt or result invalidates the
 decision. The same applies if the opening event is missing or inconsistent. An expired gate or an
@@ -269,7 +271,10 @@ answer for a different gate ID or version cannot authorize progress.
 
 ### When an answer is refused
 
-Read the reason in the decision panel. The dashboard refreshes the item and its open decisions.
+Read the reason in the decision panel. A conflict from Approve, Reject, Retry build, Stop, Revise
+or Accept unverified refreshes the item and its open decisions. If current evidence is unavailable,
+retry when the source is available. Retry build on a result the factory is still recording is
+refused with "The verify result is still being recorded": try again in a moment.
 The item's **Full history** keeps the supersession reason even when a new gate has already opened.
 
 - **Review the new verify decision** appears when the factory has opened a replacement. A change

@@ -55,7 +55,7 @@ public class WorkGateAnswers {
                 selection, current.phase(), current.workflowStatus(), current.reason(), current.milestone(), gate, current.progress());
         if (conflict != null) {
             if (evidence.canReauthorizeVerify(conflict) && verifyHistory.stillHeld(c, checked))
-                return reopen(c, answer, new Checked(checked, now), conflict);
+                return reopen(c, answer, new Reopen(new Checked(checked, now), conflict));
             return supersede(c, answer, conflict);
         }
         if (answer.command().acceptUnverified())
@@ -88,7 +88,12 @@ public class WorkGateAnswers {
         return answer.current().gate().resolve("SUPERSEDED", command.resolver(), command.channelName(), command.key(), command.note());
     }
 
-    private Outcome reopen(Connection c, Locked answer, Checked checked, String reason) throws SQLException, IOException {
+    /** A verify result gate that a policy, authority or label change voided, while its build is still held. */
+    private record Reopen(Checked checked, String reason) {}
+
+    private Outcome reopen(Connection c, Locked answer, Reopen reopen) throws SQLException, IOException {
+        Checked checked = reopen.checked();
+        String reason = reopen.reason();
         // Stopping even briefly would queue a hold. Keep the reservation through both projections.
         WorkItemEvent previous = WorkItemLifecycle.state(answer.current(), "awaiting_input", reason,
                 "GATE_SUPERSEDED", superseded(answer), answer.current().progress());
@@ -122,7 +127,9 @@ public class WorkGateAnswers {
         WorkItemEvent item = checked.waiting();
         ResolveGate command = answer.command();
         boolean verifyResult = "verify".equals(item.phase()) && WorkItemLifecycle.VERIFY_RESULT_REASONS.contains(item.reason());
-        // Retry build needs the step's start and also grants permission to build again.
+        // Retry build starts from the applied result and the step's start, and grants permission to build again.
+        if (verifyResult && command.approve() && !verifyHistory.resultApplied(c, item.progress().execution().verification()))
+            return new Outcome(503, "verify_result_pending", item);
         String lost = verifyResult && command.approve() ? stepAssembly.retryRefusal(c, answer.history()) : null;
         if (lost != null) return new Outcome(409, lost, item);
         WorkGate gate = item.gate().resolve(command.approve() ? "APPROVED" : "REJECTED", command.resolver(),

@@ -5,7 +5,6 @@ import dev.codespire.contract.event.RunVerification;
 import dev.codespire.contract.work.WorkExecution;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkVerification;
-import dev.codespire.contract.work.WorkVerifyAcceptance;
 import dev.codespire.encryption.EncryptionService;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -44,9 +43,16 @@ public class WorkVerifyHistory {
                 || !execution.build().preparationBinding().equals(item.preparation().binding())
                 || item.steps() != null && item.steps().lost().contains(execution.runId())) return false;
         WorkVerification result = execution.verification();
+        // Whether the latest policy would skip this result is not asked: the held build is valid either way.
         if ("verify_failed".equals(item.reason()) ? result.outcome() != WorkVerification.Outcome.FAILED
-                : !result.acceptable() || WorkVerifyAcceptance.skips(item)) return false;
+                : !result.acceptable()) return false;
+        return parkedResultMatches(c, item);
+    }
 
+    /** The run still waits at its checkpoint, unheld, and the worker's stored result is the one the item carries. */
+    private boolean parkedResultMatches(Connection c, WorkItemEvent item) throws SQLException, IOException {
+        WorkExecution execution = item.progress().execution();
+        WorkVerification result = execution.verification();
         // The gate can be answered between committing the result decision and marking its inbox row applied.
         try (PreparedStatement ps = c.prepareStatement("""
                 SELECT v.result FROM factory_run r
@@ -74,6 +80,19 @@ public class WorkVerifyHistory {
                 var stored = mapper.readValue(encryption.decrypt(rs.getBytes(1), WorkVerifyResults.aad(result.attemptId())),
                         RunVerification.RunWorkVerified.class);
                 return stored.equals(new RunVerification.RunWorkVerified(execution.runId(), execution.build(), result));
+            }
+        }
+    }
+
+    /**
+     * Whether the inbox has applied this verify result. A retry reads its start and diagnostics from applied results
+     * only, so until then a Retry build would start from the base.
+     */
+    boolean resultApplied(Connection c, WorkVerification result) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM work_verify_effect WHERE attempt_id=? AND state='applied' AND reason IS NULL")) {
+            ps.setObject(1, result.attemptId());
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
             }
         }
     }

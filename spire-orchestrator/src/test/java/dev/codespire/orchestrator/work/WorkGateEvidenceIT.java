@@ -82,15 +82,17 @@ class WorkGateEvidenceIT extends WorkPolicyFixture {
 
     @Test
     void renamedSourceAndAccountKeepThePlanGateBeforeScan() throws Exception {
-        approveAfterRenames(false);
+        approve(renameSourceAndAccount().gate());
     }
 
     @Test
     void renamedSourceAndAccountKeepThePlanGateAfterScan() throws Exception {
-        approveAfterRenames(true);
+        WorkGate gate = renameSourceAndAccount().gate();
+        scan(gate);
+        approve(gate);
     }
 
-    private void approveAfterRenames(boolean reconcile) throws Exception {
+    private WorkItemEvent renameSourceAndAccount() throws Exception {
         WorkItemEvent item = open();
         var before = transitions.observe(item);
         var version = before.source().version();
@@ -103,9 +105,22 @@ class WorkGateEvidenceIT extends WorkPolicyFixture {
         try (Connection c = dataSource.getConnection()) {
             assertFalse(transitions.current(c, before), "Even harmless saves require a new remote read");
         }
-        if (reconcile) scan(item.gate());
         assertEquals(item.gate(), store.load(itemId).gate());
-        approve(item.gate());
+        return item;
+    }
+
+    @Test
+    void aChannelAnswerMeasuredBeforeASaveIsRetried() throws Exception {
+        WorkGate gate = open().gate();
+        var measured = sources.get(source).orElseThrow();
+        administration.edit(source, new WorkSourceAdministration.Edit("TEST-source-" + UUID.randomUUID(), account, true,
+                gate.authority().sourceRevision()));
+        var review = new ResolveGate(gate.id(), gate.version(), "TEST-review", true, null, "TEST-reviewer",
+                ResolveGate.Channel.PR_REVIEW, gate.generation(), gate.artifact());
+        var result = transitions.answer(review, measured);
+        assertEquals(503, result.status());
+        assertEquals("authority_changed_during_read", result.reason());
+        assertEquals(gate, store.load(itemId).gate());
     }
 
     @Test

@@ -7,8 +7,9 @@ export interface Gate {
   openedAt: string; expiresAt: string; resolver: string | null; channel: string | null; note: string | null;
 }
 export interface Approval { workItemId: string; issueKey: string; gate: Gate; prReviewAvailable?: boolean; prReviewDetail?: string; trackerCommand?: string }
-export async function approvals(history = false): Promise<Approval[]> {
-  const response = await apiFetch(`/api/approvals?history=${history}`);
+/** The open or the answered decisions; with `item`, only that work item's. */
+export async function approvals(history = false, item?: string): Promise<Approval[]> {
+  const response = await apiFetch(`/api/approvals?history=${history}${item ? `&item=${encodeURIComponent(item)}` : ''}`);
   if (!response.ok) throw new Error(`${response.status}: ${await response.text()}`);
   return response.json();
 }
@@ -68,9 +69,5 @@ export async function acceptUnverified(gate: Gate, idempotencyKey: string, note:
 export async function revise(gate: Gate, idempotencyKey: string, note: string): Promise<void> {
   const response = await apiFetch(`/api/approvals/${encodeURIComponent(gate.id)}/revise`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ expectedVersion: gate.version, idempotencyKey, note }) });
-  if (response.ok) return;
-  const detail = await response.text();
-  let refusal: { reason?: string } = {};
-  try { refusal = JSON.parse(detail) as typeof refusal; } catch { /* not a refusal this API shaped */ }
-  throw new Error(refusal.reason ? workRefusal(refusal.reason, null) : `${response.status}: ${detail}`);
+  return checkAnswer(response);
 }
