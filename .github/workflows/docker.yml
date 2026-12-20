@@ -177,6 +177,9 @@ jobs:
             ${{ matrix.apkUpgrade && format('APK_UPGRADE_BUST={0}', github.run_id) || '' }}
           platforms: linux/amd64
           load: true
+          # The full commit, so release.yml's gate can prove an image it pulls by :sha-<short> was built
+          # from the tagged commit and not from another one with the same seven-character prefix.
+          labels: org.opencontainers.image.revision=${{ github.sha }}
           tags: ghcr.io/artyomsv/${{ matrix.name }}:edge
           cache-from: type=gha,scope=${{ matrix.name }}
           # Cache writes from a PR ref land in a scope the master build never reads, so exporting there

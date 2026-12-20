@@ -391,13 +391,19 @@ arm64 dependency step took 1093 s and its arm64 compile 618 s; docker.yml builds
   `tools/release/promote.sh`: it checks that every image has both digests, joins each pair into one index tagged
   `:<version>` (`docker buildx imagetools create`), checks the index holds amd64 and arm64, signs every index with
   cosign, and only then points `:latest` at them. A failed leg tags nothing. A failure inside the promotion can
-  leave some `:<version>` tags, unused until the GitHub release exists, and never an unsigned `:latest`. Re-run
-  the job: every write repeats. `promote.sh --self-test` runs in every release and dry run, against stubs.
-- **`:latest` never moves back.** It moves only when the tag is the highest `vX.Y.Z` tag, so re-running an older
-  release's `publish` leaves it alone. The concurrency group `release-publish` keeps two promotions apart.
-- **The gate runs beside the builds.** It reuses docker.yml's `:sha-<short>` images only when docker.yml's push
-  run for the full tagged SHA has succeeded and all four pull; it waits for that run up to five minutes by the
-  clock, then builds the images as before. A dry run probes once.
+  leave some `:<version>` tags, unused until the GitHub release exists, and never an unsigned `:latest`. Each
+  registry write is tried three times. Moving `:latest` is one write per image and cannot be atomic: a failure
+  there leaves some images at the new `:latest` until the job is re-run. Re-run the job: every write repeats.
+  `promote.sh --self-test` runs in every release and dry run, against stubs.
+- **A published version is never replaced.** When the tag's GitHub release is published, `publish` refuses:
+  re-running all jobs of an old tag would rebuild its images under a version people pin. Release a new version.
+- **`:latest` never moves back.** It moves only when the version is higher than every published GitHub release,
+  so re-running an older release leaves it alone, and a tag that never produced a release does not hold it. The
+  concurrency group `release-publish` keeps two promotions apart; a dry run gets a group of its own.
+- **The gate runs beside the builds.** It waits up to five minutes by the clock for docker.yml's push run of the
+  full tagged SHA, pulls its four `:sha-<short>` images, and reuses them only when each one's label
+  `org.opencontainers.image.revision` (written by docker.yml) is the full SHA. Otherwise it builds them as
+  before. A dry run probes once.
 
 Expected: about 10 minutes from tag to release. The first real tag measures it.
 

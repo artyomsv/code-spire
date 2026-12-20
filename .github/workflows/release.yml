@@ -74,9 +74,10 @@ jobs:
       # amd64 only, loaded locally. The point is to exercise this commit's topology, not to publish.
       #
       # docker.yml has usually built these four already: a push to master builds this very commit and
-      # pushes it as :sha-<short>, from the same Dockerfiles. The gate reuses them only when docker.yml's
-      # push run for this exact commit (matched by the full SHA, not the seven-character tag) has
-      # succeeded, and only when all four pull. It waits for that run up to five minutes by the clock,
+      # pushes it as :sha-<short>, from the same Dockerfiles. The gate waits for docker.yml's push run
+      # for this exact commit (the full SHA) to succeed, pulls the four, and reuses them only when each
+      # carries the label org.opencontainers.image.revision equal to the full SHA: a short tag can be
+      # overwritten by a later commit with the same prefix. It waits up to five minutes by the clock,
       # each probe capped at the time left, then builds the four itself, as it always did. Reuse saves the
       # five minutes the builds take, and the gate runs beside the image builds, so it is the release's
       # longest job. A dry run probes once: a branch commit has no push run.
@@ -99,8 +100,14 @@ jobs:
             [ "${count:-0}" -gt 0 ]
           }
           reuse() {
+            local revision
             for svc in $services; do
               docker pull --quiet "ghcr.io/artyomsv/spire-$svc:sha-$short" || return 1
+              revision="$(docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' \
+                           "ghcr.io/artyomsv/spire-$svc:sha-$short")" || return 1
+              if [ "$revision" != "$GITHUB_SHA" ]; then
+                echo "spire-$svc:sha-$short was built from '${revision}', not ${GITHUB_SHA}"; return 1
+              fi
               docker tag "ghcr.io/artyomsv/spire-$svc:sha-$short" "ghcr.io/artyomsv/spire-$svc:edge" || return 1
             done
           }
@@ -404,8 +411,11 @@ jobs:
   # before any tag. A failure inside promote.sh can leave some :<version> tags, which nobody uses until
   # the GitHub release exists, and never an unsigned :latest. Re-run the job: every write repeats.
   #
-  # :latest moves only when this tag is the highest v* tag, so re-running an older release's job never
-  # moves it back. The concurrency group keeps two releases from promoting at once.
+  # A version whose GitHub release is published is never promoted again: re-running all jobs of an old
+  # tag would rebuild its images and move a tag people already pin. :latest moves only when this version
+  # is higher than every published release, so re-running an older release never moves it back, and a
+  # tag that never produced a release does not hold it. The concurrency group keeps two promotions
+  # apart; a dry run gets a group of its own, so it can never replace a real release's pending job.
   #
   # Keyless signing, so there is no signing key to hold or rotate: the signature is bound to this
   # workflow's OIDC identity.
@@ -417,7 +427,7 @@ jobs:
     needs: [gate, build-amd64, build-arm64]
     runs-on: ubuntu-latest
     concurrency:
-      group: release-publish
+      group: ${{ github.event_name == 'workflow_dispatch' && format('release-dry-run-{0}', github.run_id) || 'release-publish' }}
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -446,15 +456,24 @@ jobs:
 
       - name: Tag and sign
         if: env.DRY_RUN != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
-          newest="$(git ls-remote --tags --refs origin 'v*' | sed 's|.*refs/tags/v||' \
-                    | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)"
+          published="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+                        --jq '.[] | select(.draft == false) | .tag_name')"
+          if grep -qxF "v${version}" <<<"$published"; then
+            echo "v${version} is already published: its images are not replaced. Release a new version."
+            exit 1
+          fi
+          newest="$( { printf '%s\n' "$published" | sed -n 's/^v\([0-9]*\.[0-9]*\.[0-9]*\)$/\1/p'; echo "$version"; } \
+                    | sort -V | tail -1)"
           latest=""
           if [ "$version" = "$newest" ]; then
             latest="--latest"
           else
-            echo "v${version} is not the newest tag (v${newest}): :latest stays where it is"
+            echo "v${newest} is published and newer than v${version}: :latest stays where it is"
           fi
           bash tools/release/promote.sh promote "$RUNNER_TEMP/digests" "$version" $latest
 

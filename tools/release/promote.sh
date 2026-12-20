@@ -16,13 +16,25 @@
 #      release exists) and confirm the index holds both architectures;
 #   3. sign every index;
 #   4. with --latest only, point :latest at each signed index.
-# Every step can be repeated: re-running the job after a failure does the same writes again.
+# Every step can be repeated: re-running the job after a failure does the same writes again. Each
+# registry write is tried three times. Moving :latest is one write per image, so it cannot be atomic:
+# a failure there leaves some images at the new :latest until the job is re-run.
 set -euo pipefail
 
 REGISTRY="${PROMOTE_REGISTRY:-ghcr.io/artyomsv}"
 ARCHES=(amd64 arm64)
 
 fail() { echo "promote: $*" >&2; exit 1; }
+
+# A registry write, tried three times.
+retry() {
+  local attempt
+  for attempt in 1 2 3; do
+    if "$@"; then return 0; fi
+    if [ "$attempt" -lt 3 ]; then sleep $(( attempt * ${PROMOTE_RETRY_SLEEP:-5} )); fi
+  done
+  fail "failed three times: $*"
+}
 
 # Prints the image names, one per line, after checking that every image has a valid digest for each
 # architecture and that the number of images is the matrix's own count.
@@ -62,7 +74,7 @@ promote() {
 
   for name in $names; do
     image="$REGISTRY/$name"
-    docker buildx imagetools create -t "$image:$version" \
+    retry docker buildx imagetools create -t "$image:$version" \
       "$image@$(cat "$dir/digest-$name-amd64/digest")" \
       "$image@$(cat "$dir/digest-$name-arm64/digest")"
     local manifest
@@ -75,12 +87,12 @@ promote() {
   done
 
   for name in $names; do
-    cosign sign --yes "$REGISTRY/$name@${indexes[$name]}"
+    retry cosign sign --yes "$REGISTRY/$name@${indexes[$name]}"
   done
 
   if [ "$latest" = "--latest" ]; then
     for name in $names; do
-      docker buildx imagetools create -t "$REGISTRY/$name:latest" "$REGISTRY/$name@${indexes[$name]}"
+      retry docker buildx imagetools create -t "$REGISTRY/$name:latest" "$REGISTRY/$name@${indexes[$name]}"
     done
   fi
 
@@ -109,6 +121,9 @@ STUB
   cat > "$work/bin/cosign" <<'STUB'
 #!/usr/bin/env bash
 echo "cosign $*" >> "$PROMOTE_LOG"
+if [ -n "${PROMOTE_STUB_FAIL_ONCE:-}" ] && [ ! -e "$PROMOTE_STUB_FAIL_ONCE" ]; then
+  : > "$PROMOTE_STUB_FAIL_ONCE"; exit 1
+fi
 STUB
   chmod +x "$work/bin/docker" "$work/bin/cosign"
 
@@ -120,7 +135,7 @@ STUB
   run() { # run <case> <expect ok|fail> <args...>; the calls go to $work/<case>.log
     local name="$1" expect="$2"; shift 2
     export PROMOTE_LOG="$work/$name.log"; : > "$PROMOTE_LOG"
-    if PATH="$work/bin:$PATH" PROMOTE_REGISTRY=reg.test bash "$0" "$@" > "$work/$name.out" 2>&1; then
+    if PATH="$work/bin:$PATH" PROMOTE_REGISTRY=reg.test PROMOTE_RETRY_SLEEP=0 bash "$0" "$@" > "$work/$name.out" 2>&1; then
       [ "$expect" = ok ] || { cat "$work/$name.out"; fail "self-test $name: succeeded, expected a refusal"; }
     else
       [ "$expect" = fail ] || { cat "$work/$name.out"; fail "self-test $name: refused, expected success"; }
@@ -174,11 +189,15 @@ STUB
   PROMOTE_STUB_ARCHES=amd64 run oneplatform fail promote "$whole" 1.2.3 --latest
   [ "$(grep -c '^cosign' "$work/oneplatform.log")" -eq 0 ] || fail "self-test oneplatform: signed an amd64-only index"
 
+  # A registry write that fails once is tried again, and the promotion completes.
+  PROMOTE_STUB_FAIL_ONCE="$work/failed-once" run flaky ok promote "$whole" 1.2.3 --latest
+  [ "$(grep -c '^cosign sign --yes ' "$work/flaky.log")" -eq 3 ] || fail "self-test flaky: the failed signature was not tried again"
+
   # check changes nothing.
   run checkonly ok check "$whole"
   [ "$(calls checkonly)" -eq 0 ] || fail "self-test checkonly: check wrote to the registry"
 
-  echo "promote.sh self-test: 7 cases passed"
+  echo "promote.sh self-test: 8 cases passed"
 }
 
 case "${1:-}" in
