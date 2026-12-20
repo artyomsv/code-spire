@@ -128,7 +128,7 @@ public class WorkGateAnswers {
         ResolveGate command = answer.command();
         boolean verifyResult = "verify".equals(item.phase()) && WorkItemLifecycle.VERIFY_RESULT_REASONS.contains(item.reason());
         // Retry build starts from the applied result and the step's start, and grants permission to build again.
-        if (verifyResult && command.approve() && !verifyHistory.resultApplied(c, item.progress().execution().verification()))
+        if (verifyResult && command.approve() && verifyHistory.resultPending(c, item.progress().execution().verification()))
             return new Outcome(503, "verify_result_pending", item);
         String lost = verifyResult && command.approve() ? stepAssembly.retryRefusal(c, answer.history()) : null;
         if (lost != null) return new Outcome(409, lost, item);

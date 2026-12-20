@@ -85,11 +85,12 @@ public class WorkVerifyHistory {
     }
 
     /**
-     * Whether the inbox has applied this verify result. A retry reads its start and diagnostics from applied results
-     * only, so until then a Retry build would start from the base.
+     * Whether the worker reported this verify result and the inbox has not applied it yet. A retry reads its start and
+     * diagnostics from applied results only, so until then a Retry build would start from the base. A result made
+     * without a verify (a failed or lost step run) has no row and never waits.
      */
-    boolean resultApplied(Connection c, WorkVerification result) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM work_verify_effect WHERE attempt_id=? AND state='applied' AND reason IS NULL")) {
+    boolean resultPending(Connection c, WorkVerification result) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM work_verify_effect WHERE attempt_id=? AND state='reported'")) {
             ps.setObject(1, result.attemptId());
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next();
