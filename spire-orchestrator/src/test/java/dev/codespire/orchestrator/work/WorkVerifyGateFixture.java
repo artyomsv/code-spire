@@ -47,7 +47,7 @@ abstract class WorkVerifyGateFixture extends WorkPreparedFixture {
         return item;
     }
 
-    private void append(WorkItemEvent item) {
+    void append(WorkItemEvent item) {
         QuarkusTransaction.requiringNew().run(() -> {
             try (Connection c = dataSource.getConnection()) {
                 store.appendDecision(c, store.history(item.workItemId()), item, "TEST-observation");
@@ -57,7 +57,7 @@ abstract class WorkVerifyGateFixture extends WorkPreparedFixture {
         });
     }
 
-    private ValidatableResponse accept(WorkGate gate) {
+    ValidatableResponse accept(WorkGate gate) {
         return given().contentType("application/json")
                 .body(new WorkGateResource.Acceptance(gate.version(), "TEST-accept", "TEST-reviewed"))
                 .post("/api/approvals/" + gate.id() + "/accept-unverified").then();
