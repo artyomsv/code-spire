@@ -138,3 +138,10 @@ describe('land step', () => {
     expect(landProgress(landItem({ phase: 'review', land: null }))).toBeNull();
   });
 });
+
+it('only suggests preparing changed artifacts when this generation can register a task', () => {
+  const changed = row({ reason: 'artifacts_changed_requires_new_decision' });
+  expect(nextAction(changed)?.label).toBe('View item');
+  expect(nextAction({ ...changed, generated: true, builds: [] })?.label).toBe('View item');
+  expect(nextAction({ ...changed, generated: false, builds: [] })?.label).toBe('Prepare the task');
+});

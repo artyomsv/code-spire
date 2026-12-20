@@ -27,18 +27,29 @@ public class WorkGateResource {
     public record Revision(long expectedVersion,String idempotencyKey,String note) {}
     public record Acceptance(long expectedVersion,String idempotencyKey,String note) {}
 
-    @GET public List<View> list(@QueryParam("history") @DefaultValue("false") boolean history) {
-        String sql=history?"SELECT g.id,g.work_item_id,w.issue_key FROM work_item_gate g JOIN work_item w ON w.id=g.work_item_id WHERE g.state<>'OPEN' ORDER BY g.opened_at DESC,g.id LIMIT 100"
-                :"SELECT g.id,g.work_item_id,w.issue_key FROM work_item_gate g JOIN work_item w ON w.id=g.work_item_id WHERE g.state='OPEN' ORDER BY g.expires_at,g.id LIMIT 100";
-        try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement(sql);ResultSet rs=ps.executeQuery()) {
-            List<View> rows=new ArrayList<>();while(rs.next()) {
-                var item=store.load(rs.getString(2));var gate=transitions.gateFromHistory(rs.getString(2),rs.getObject(1,UUID.class));
-                boolean available="land".equals(gate.phase()) && channels.approvalAvailable(item.repositoryId());
-                rows.add(new View(rs.getString(2),rs.getString(3),gate,available,
-                        available?"A current human approval of the linked PR head may answer this land gate.":"PR review answers are unavailable for this forge or phase; use dashboard or tracker.",
-                        "/approve "+gate.id()+" "+gate.generation()+" "+(gate.artifact()==null?"-":gate.artifact())));
-            }return List.copyOf(rows);
+    /**
+     * @param item one work item's decisions only. The list stops at 100, so a decision panel asks for its own item:
+     *     a row missing from the whole list proves nothing.
+     */
+    @GET public List<View> list(@QueryParam("history") @DefaultValue("false") boolean history,@QueryParam("item") String item) {
+        String sql=history?"SELECT g.id,g.work_item_id,w.issue_key FROM work_item_gate g JOIN work_item w ON w.id=g.work_item_id WHERE g.state<>'OPEN' AND (CAST(? AS text) IS NULL OR g.work_item_id=?) ORDER BY g.opened_at DESC,g.id LIMIT 100"
+                :"SELECT g.id,g.work_item_id,w.issue_key FROM work_item_gate g JOIN work_item w ON w.id=g.work_item_id WHERE g.state='OPEN' AND (CAST(? AS text) IS NULL OR g.work_item_id=?) ORDER BY g.expires_at,g.id LIMIT 100";
+        try(Connection c=dataSource.getConnection();PreparedStatement ps=c.prepareStatement(sql)) {
+            ps.setString(1,item);ps.setString(2,item);
+            try(ResultSet rs=ps.executeQuery()) {
+                List<View> rows=new ArrayList<>();
+                while(rs.next())rows.add(view(rs.getString(2),rs.getString(3),rs.getObject(1,UUID.class)));
+                return List.copyOf(rows);
+            }
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
+    }
+
+    private View view(String itemId,String issueKey,UUID gateId) {
+        var item=store.load(itemId);var gate=transitions.gateFromHistory(itemId,gateId);
+        boolean available="land".equals(gate.phase()) && channels.approvalAvailable(item.repositoryId());
+        return new View(itemId,issueKey,gate,available,
+                available?"A current human approval of the linked PR head may answer this land gate.":"PR review answers are unavailable for this forge or phase; use dashboard or tracker.",
+                "/approve "+gate.id()+" "+gate.generation()+" "+(gate.artifact()==null?"-":gate.artifact()));
     }
     @POST @Path("/{id}/answer") @RolesAllowed("spire-admin")
     public Response answer(@PathParam("id") UUID id,Answer input) {

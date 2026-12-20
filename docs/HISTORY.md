@@ -4158,3 +4158,28 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   kept). The endpoint path must match exactly; the API root before it may spell an unreserved
   character percent-encoded or not (`/%61pi/v3` and `/api/v3` are the same root), and a non-ASCII
   letter literally or as its UTF-8 escapes (`/café` and `/caf%C3%A9`). An empty Link element is skipped.
+
+- **Factory gate answers after scans (2026-12-20).** The orchestrator looks up the opening
+  decision in locked item history. Repeated scans and late accounting can leave the original
+  approval usable through its original deadline. A scan that records a different label or
+  applier can no longer hide that change. HTTP 409 and the supersession event distinguish
+  policy, authority, generation, phase and other item changes.
+
+- **Factory approvals after settings saves (2026-12-20).** A gate now binds the source account
+  and the set of allowed tracker IDs. Unrelated saves preserve the original approval before
+  and after a scan. All revisions still guard the interval between remote reads and the lock.
+  For older gates the source revision establishes whether the allowlist is still known.
+
+- **Fresh verify decisions on held builds (2026-12-20).** A refused answer can supersede a
+  verify result gate and open a new one in the same transaction. Policy, authority and label
+  changes qualify only when current rules permit verification and the held build and its
+  evidence still match. The dashboard explains the refusal even if the replacement arrives
+  first. Opening it starts a blank answer. Accepting an eligible unverified result continues
+  from the parked step. Changed artifacts still require input, and stopped items still queue
+  cancellation. See `docs/UNVERIFIED.md` for the remaining deployment checks.
+  Review round 1 added: a pull request review answers only under the source it measured the
+  reviewer binding with, and under the reviewer's override revision, read again under the answer's
+  lock (a later save is retried as `authority_changed_during_read`); a Retry build
+  waits until the inbox applies the verify result (`verify_result_pending`); the held-build check no
+  longer asks whether today's policy would skip the result; and the decision panel reads its own
+  item's open decision (`GET /api/approvals?item=`), because the list of all of them stops at 100.
