@@ -13,6 +13,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 
 /** Applies one answer under the registry and item locks held by WorkItemTransitions. */
 @ApplicationScoped
@@ -23,6 +24,7 @@ public class WorkGateAnswers {
     @Inject WorkDraftRegistration registration;
     @Inject WorkStepAssembly stepAssembly;
     @Inject WorkVerifyAcceptances acceptances;
+    @Inject WorkVerifyHistory verifyHistory;
 
     record Locked(List<EventEnvelope> history, ResolveGate command, WorkItemTransitions.Observation observed) {
         WorkItemEvent current() {
@@ -47,10 +49,15 @@ public class WorkGateAnswers {
         if ("artifacts_unavailable".equals(observed.artifacts().failure()))
             return new Outcome(503, "artifacts_unavailable", current);
         WorkPolicy.Selection selection = transitions.select(observed, current);
-        String conflict = new WorkGateEvidence(answer.history(), observed, selection).conflict();
-        if (conflict != null) return supersede(c, answer, conflict);
+        WorkGateEvidence evidence = new WorkGateEvidence(answer.history(), observed, selection);
+        String conflict = evidence.conflict();
         WorkItemEvent checked = current.decision(observed.policy().revision(), WorkItemTransitions.authority(observed.source()),
                 selection, current.phase(), current.workflowStatus(), current.reason(), current.milestone(), gate, current.progress());
+        if (conflict != null) {
+            if (evidence.canReauthorizeVerify(conflict) && verifyHistory.stillHeld(c, checked))
+                return reopen(c, answer, new Checked(checked, now), conflict);
+            return supersede(c, answer, conflict);
+        }
         if (answer.command().acceptUnverified())
             return acceptances.apply(c, answer.history(), new WorkVerifyAcceptances.Answered(checked, answer.command(), now));
         return resolve(c, answer, new Checked(checked, now));
@@ -76,13 +83,29 @@ public class WorkGateAnswers {
         return null;
     }
 
+    private static WorkGate superseded(Locked answer) {
+        ResolveGate command = answer.command();
+        return answer.current().gate().resolve("SUPERSEDED", command.resolver(), command.channelName(), command.key(), command.note());
+    }
+
+    private Outcome reopen(Connection c, Locked answer, Checked checked, String reason) throws SQLException, IOException {
+        // Stopping even briefly would queue a hold. Keep the reservation through both projections.
+        WorkItemEvent previous = WorkItemLifecycle.state(answer.current(), "awaiting_input", reason,
+                "GATE_SUPERSEDED", superseded(answer), answer.current().progress());
+        store.appendDecision(c, answer.history(), previous, answer.cause());
+        List<EventEnvelope> history = store.history(previous.workItemId());
+        WorkItemEvent item = checked.waiting();
+        WorkItemEvent fresh = WorkItemLifecycle.verifyResultGate(item, previous, history.size(), checked.now(),
+                UUID.randomUUID(), item.progress().execution().verification());
+        store.appendDecision(c, history, fresh, "reopen:" + answer.cause());
+        return new Outcome(409, reason, fresh);
+    }
+
     private Outcome supersede(Connection c, Locked answer, String reason) throws SQLException, IOException {
         WorkItemEvent current = answer.current();
-        ResolveGate command = answer.command();
-        WorkGate gate = current.gate().resolve("SUPERSEDED", command.resolver(), command.channelName(), command.key(), command.note());
         boolean artifacts = WorkGateEvidence.ARTIFACTS.equals(reason);
         WorkItemEvent next = WorkItemLifecycle.state(current, artifacts ? "awaiting_input" : "stopped", reason,
-                "GATE_SUPERSEDED", gate, current.progress().reserve(false));
+                "GATE_SUPERSEDED", superseded(answer), current.progress().reserve(false));
         if (!artifacts) return persistRefusal(c, answer, next);
         store.appendDecision(c, answer.history(), next, answer.cause());
         return new Outcome(409, reason, answer.observed().artifacts().detail(), next);
