@@ -148,8 +148,9 @@ export default function DecisionPanel({ itemId, title, onClose, onDecided }: Pro
     attempt.current = decision; setAnswering(approve); setAnswerError('');
     try {
       if (gate.refusal) {
-        await approvalsApi.stopRefusal(gate, decision.key, note);
-        if (live.current) onDecided('Stopped the plan without publishing.');
+        if (approve) await approvalsApi.retryRefusal(gate, decision.key, note);
+        else await approvalsApi.stopRefusal(gate, decision.key, note);
+        if (live.current) onDecided(approve ? 'Retrying the refused step.' : 'Stopped the plan without publishing.');
       } else {
         await approvalsApi.answer(gate, decision.key, approve, note);
         if (live.current) onDecided(words.done(approve, gate.phase));
@@ -221,6 +222,9 @@ export default function DecisionPanel({ itemId, title, onClose, onDecided }: Pro
   return <SidePanel title={heading} subtitle={subtitle} busy={answering !== null} onClose={onClose} wide
     actions={<>
       {/* The footer sits outside the panel's fieldset, so the lock is repeated here. */}
+      {admin && refusalGate && <button className="btn" type="button"
+        disabled={answeringNow || !loaded?.item.refusalDecision?.actions.includes('retry')}
+        onClick={() => void decide(true)}>{answering === true ? 'Retrying…' : 'Retry this step'}</button>}
       {admin && gate && retryOffered && <button className="btn" type="button" disabled={answeringNow || !bound} onClick={() => void decide(true)}>{answering === true ? words.yesBusy : words.yes}</button>}
       {acceptable && gate && <button className={retryOffered ? 'btn-ghost' : 'btn'} type="button" disabled={answeringNow || !note.trim()} onClick={() => void acceptUnverified()}>{answering === 'accept' ? 'Accepting…' : 'Accept unverified'}</button>}
       {revisable && <button className="btn-ghost" type="button" disabled={answeringNow || !note.trim()} onClick={() => void reviseDraft()}>{answering === 'revise' ? 'Revising…' : 'Revise with a note'}</button>}
@@ -248,7 +252,7 @@ export default function DecisionPanel({ itemId, title, onClose, onDecided }: Pro
       {admin && needsTexts && !evidence.value && !evidence.error && <p className="prov-note" role="status">Reading the tickets. Approve is offered once they are on screen.</p>}
       {acceptable && <AcceptUnverifiedNote />}
       {admin ? <SettingField label="Decision note" scope="approval" hint={acceptable ? 'Required to accept unverified, optional otherwise. Recorded with the decision and shown in the item\'s history.' : "Optional. Recorded with the decision and shown in the item's history."}>
-        <textarea aria-label="Decision note" value={note} onChange={event => setNote(event.target.value)} placeholder={refusalGate ? 'Why you are stopping the plan' : 'Why you approve or reject'} /></SettingField>
+        <textarea aria-label="Decision note" value={note} onChange={event => setNote(event.target.value)} placeholder={refusalGate ? 'Why you chose this action' : 'Why you approve or reject'} /></SettingField>
         : <p className="prov-note">Only an administrator can answer this decision.</p>}
       {answering !== null && <p className="prov-note" role="status">Recording your decision. The panel unlocks when the server answers.</p>}
     </>}

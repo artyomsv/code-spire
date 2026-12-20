@@ -14,8 +14,16 @@ export async function approvals(history = false): Promise<Approval[]> {
   return response.json();
 }
 export async function stopRefusal(gate: Gate, idempotencyKey: string, note: string): Promise<void> {
+  return resolveRefusal('stop', gate, idempotencyKey, note);
+}
+
+export async function retryRefusal(gate: Gate, idempotencyKey: string, note: string): Promise<void> {
+  return resolveRefusal('retry', gate, idempotencyKey, note);
+}
+
+async function resolveRefusal(action: 'retry' | 'stop', gate: Gate, idempotencyKey: string, note: string): Promise<void> {
   if (!gate.refusal) throw new Error('The refusal is no longer open.');
-  const response = await apiFetch(`/api/approvals/${encodeURIComponent(gate.id)}/stop-refusal`, {
+  const response = await apiFetch(`/api/approvals/${encodeURIComponent(gate.id)}/${action}-refusal`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ expectedVersion: gate.version, generation: gate.generation, attemptId: gate.refusal.attemptId, idempotencyKey, note }),
   });
