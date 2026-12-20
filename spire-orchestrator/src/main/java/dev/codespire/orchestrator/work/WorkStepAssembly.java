@@ -69,6 +69,12 @@ public class WorkStepAssembly {
     /** Check the refused dispatch against the accepted chain at review, resolution and dispatch.
      * Only the worker can finally prove the bundle readable. */
     Optional<Start> refusalStart(Connection c, WorkItemEvent item) throws SQLException {
+        return refusalCheckpoint(c, item).map(start -> new Start(start.fromRunId(), start.fromHead(), start.required(),
+                StepPrompts.exclusions(item.gate().refusal())));
+    }
+
+    /** Delivery needs the held chain even when retry feedback would exceed the prompt limit. */
+    Optional<Start> refusalCheckpoint(Connection c, WorkItemEvent item) throws SQLException {
         var refusal = item.gate().refusal();
         WorkSteps steps = item.steps();
         var chain = steps.chainRun().map(WorkSteps.StepResult::execution);
@@ -82,7 +88,7 @@ public class WorkStepAssembly {
                     AND r.work_item_id=e.work_item_id
                     AND EXISTS (SELECT 1 FROM work_run_effect prior WHERE prior.run_id=r.run_id
                         AND prior.work_item_id=e.work_item_id AND prior.generation=e.generation
-                        AND prior.preparation_binding=e.preparation_binding AND prior.ready_payload IS NOT NULL
+                        AND prior.preparation_binding=e.preparation_binding AND prior.ready_processed AND prior.ready_payload IS NOT NULL
                         AND prior.result_payload IS NULL)
                     AND NOT EXISTS (SELECT 1 FROM work_run_hold_outbox h WHERE h.run_id=r.run_id)
                 WHERE e.run_id=? AND e.attempt_id=? AND e.work_item_id=? AND e.generation=? AND e.preparation_binding=?
@@ -101,7 +107,7 @@ public class WorkStepAssembly {
                     return Optional.empty();
             }
         }
-        return Optional.of(new Start(run, run == null ? null : head, run != null, StepPrompts.exclusions(refusal)));
+        return Optional.of(new Start(run, run == null ? null : head, run != null, ""));
     }
 
     /** Where the current step starts, or empty when none is left (decision 11). */

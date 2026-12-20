@@ -1,6 +1,9 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.work.StepSummary;
+import dev.codespire.contract.work.WorkGate;
+import java.util.UUID;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -30,6 +33,28 @@ class WorkPullRequestStepsTest {
         assertFalse(section.contains("@TEST-person"), "an agent-written mention would notify someone");
         assertFalse(section.contains("<b>"), "agent-written HTML would render");
         assertTrue(section.contains("No decisions recorded"), section);
+    }
+
+    @Test
+    void omissionsSurviveOversizedSummariesActionsAndBlockedPaths() {
+        var huge = Collections.nCopies(20, "x".repeat(500));
+        var summary = new StepSummary(huge, huge, List.of("Skipped @TEST-user <file>"));
+        var lines = Collections.nCopies(48, new WorkPullRequestSteps.Line("<".repeat(120), false, summary));
+        var plan = Collections.nCopies(50, new WorkArtifacts.Step("TEST-id", "TEST-title <tag>", "do", "done"));
+        var change = new RunResult.BlockedChange(".github/@TEST-user/<file>\n# TEST-heading", "MODIFIED");
+        var refusal = new WorkGate.Refusal(UUID.randomUUID(), "TEST-refused", 49, Collections.nCopies(1000, change));
+        String body = WorkPullRequestSteps.section(lines, Collections.nCopies(200, "TEST-action"), refusal, plan);
+
+        assertTrue(body.contains("Refused step 49"));
+        assertTrue(body.contains("50. TEST-title &lt;tag>"));
+        assertTrue(body.contains("MODIFIED .github/"));
+        assertTrue(body.contains("Skipped"));
+        assertTrue(body.contains("TEST-action"));
+        assertFalse(body.contains("@TEST-user"));
+        assertFalse(body.contains("<file>"));
+        assertFalse(body.contains("\n# TEST-heading"));
+        assertTrue(body.contains("cut"));
+        assertTrue(body.length() <= WorkPullRequestSteps.MAX_CHARS);
     }
 
     @Test

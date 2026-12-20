@@ -157,6 +157,14 @@ public final class WorkStepLifecycle {
                 && gate.refusal().step() == item.steps().index() + 1 && gate.refusal().attemptId().equals(item.progress().attemptId());
     }
 
+    /** The unchanged cursor still identifies every omitted step. */
+    public static WorkItemEvent deliverAccepted(WorkItemEvent item, String resolver, String key, String note) {
+        if (!pendingRefusal(item)) throw new IllegalStateException("No pending protected-path refusal");
+        return item.decision(item.policyRevision(), item.authority(), item.policy(), "deliver", "awaiting_input",
+                "accepted_steps_requested", "GATE_RESOLVED", item.gate().resolve("APPROVED", resolver, key, note),
+                item.progress().withExecution(delivered(item.steps())).reserve(false));
+    }
+
     public static WorkItemEvent stopRefused(WorkItemEvent item, String resolver, String key, String note) {
         if (!pendingRefusal(item)) throw new IllegalStateException("No pending protected-path refusal");
         return WorkItemLifecycle.state(item, "stopped", "refusal_stopped_by_operator", "GATE_RESOLVED",

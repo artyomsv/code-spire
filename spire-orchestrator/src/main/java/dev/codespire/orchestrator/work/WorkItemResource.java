@@ -115,15 +115,20 @@ public class WorkItemResource {
 
     /** Paths and attempt identity are on the gate. Derive the current choices and budget from the same item revision. */
     public record RefusalDecision(int totalSteps, List<Integer> acceptedSteps, long remainingBuildRuns,
-                                   List<String> actions, String retryUnavailableReason) {}
+                                   List<String> actions, String retryUnavailableReason, String deliveryUnavailableReason) {}
 
     private RefusalDecision refusalDecision(WorkItemEvent item) {
         if (!WorkStepLifecycle.pendingRefusal(item)) return null;
         try (Connection c = dataSource.getConnection()) {
             String reason = steps.retryRestriction(c, item);
+            String delivery = steps.deliveryRestriction(c, item);
+            List<String> actions = new ArrayList<>();
+            if (reason == null) actions.add("retry");
+            if (delivery == null) actions.add("deliver");
+            actions.add("stop");
             return new RefusalDecision(item.steps().total(), item.steps().completed().stream().map(step -> step.index() + 1).toList(),
                     Math.max(0, item.policy().limits().maxRunsPerItem() - item.progress().runs()),
-                    reason == null ? List.of("retry", "stop") : List.of("stop"), reason);
+                    List.copyOf(actions), reason, delivery);
         } catch (SQLException failure) {
             throw WorkSourceRegistry.database(failure);
         }

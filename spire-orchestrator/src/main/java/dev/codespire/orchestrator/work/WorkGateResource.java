@@ -45,15 +45,20 @@ public class WorkGateResource {
 
     @POST @Path("/{id}/stop-refusal") @RolesAllowed("spire-admin")
     public Response stopRefusal(@PathParam("id") UUID id, RefusalAnswer input) {
-        return resolveRefusal(id, input, false);
+        return resolveRefusal(id, input, WorkStepTransitions.Action.STOP);
     }
 
     @POST @Path("/{id}/retry-refusal") @RolesAllowed("spire-admin")
     public Response retryRefusal(@PathParam("id") UUID id, RefusalAnswer input) {
-        return resolveRefusal(id, input, true);
+        return resolveRefusal(id, input, WorkStepTransitions.Action.RETRY);
     }
 
-    private Response resolveRefusal(UUID id, RefusalAnswer input, boolean retry) {
+    @POST @Path("/{id}/deliver-refusal") @RolesAllowed("spire-admin")
+    public Response deliverRefusal(@PathParam("id") UUID id, RefusalAnswer input) {
+        return resolveRefusal(id, input, WorkStepTransitions.Action.DELIVER);
+    }
+
+    private Response resolveRefusal(UUID id, RefusalAnswer input, WorkStepTransitions.Action action) {
         if (input == null || input.expectedVersion() < 1 || input.generation() < 1 || input.attemptId() == null
                 || input.idempotencyKey() == null || input.idempotencyKey().isBlank())
             throw new BadRequestException("A gate version, generation, attempt and answer identity are required");
@@ -61,7 +66,7 @@ public class WorkGateResource {
         if (subject.isBlank()) throw new ForbiddenException("A verified operator identity is required");
         var answer = new WorkStepTransitions.Resolution(id, input.expectedVersion(), input.generation(),
                 input.attemptId(), input.idempotencyKey(), subject, input.note());
-        var result = retry ? steps.retry(answer) : steps.stop(answer);
+        var result = steps.resolve(answer, action);
         return Response.status(result.status()).entity(result.body()).build();
     }
 
