@@ -31,23 +31,23 @@ final class StepPromptBudget {
      * included, with the summaries and the verify section at their caps. Summaries are capped in bytes, which are never
      * fewer than characters; the verify section is capped in characters.
      */
-    static long worstCase(String specification, List<WorkArtifacts.Step> steps) {
+    static long worstCase(String specification, List<WorkArtifacts.Step> steps, PromptPaths paths) {
         long largest = 0;
         for (int index = 0; index < steps.size(); index++)
             largest = Math.max(largest, StepPrompts.fixedPart(specification, steps, index).length());
-        return largest + SUMMARIES_BYTES + WorkVerifyHistory.MAX_PROMPT_SECTION_CHARS;
+        return paths.build().length() + largest + SUMMARIES_BYTES + WorkVerifyHistory.MAX_PROMPT_SECTION_CHARS;
     }
 
     /**
      * Why this plan's worst-case step prompt does not fit, naming the part over its share or the whole prompt over what
      * a dispatch accepts; empty when it fits.
      */
-    static Optional<String> refusal(String specification, List<WorkArtifacts.Step> steps) {
+    static Optional<String> refusal(String specification, List<WorkArtifacts.Step> steps, PromptPaths paths) {
         long spec = bytes(specification), titles = titles(steps), step = largestStep(steps);
         if (spec > SPECIFICATION_BYTES) return Optional.of(over("the specification", spec + " bytes", SPECIFICATION_BYTES));
         if (titles > TITLES_BYTES) return Optional.of(over("the plan titles", titles + " bytes", TITLES_BYTES));
         if (step > STEP_BYTES) return Optional.of(over("the largest step's instruction and doneWhen", step + " bytes", STEP_BYTES));
-        long whole = worstCase(specification, steps);
+        long whole = worstCase(specification, steps, paths);
         if (whole > DISPATCH_CHARS)
             return Optional.of(over("the whole prompt with its fences", whole + " characters", DISPATCH_CHARS));
         return Optional.empty();

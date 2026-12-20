@@ -2581,3 +2581,9 @@ cost of the alternative has now been measured three times.
 
 **When evidence lands**, delete the entry in the same commit — and if it disproves the claim, say so
 in the commit rather than quietly narrowing what was promised.
+
+## Factory protected path prompts
+
+On a live generated item, request a workflow edit alongside a permitted change. Check the
+specification, revised plan and retry prompts for both CI and repository patterns. Confirm the
+agent skips the edit and names the omitted path in the step summary.

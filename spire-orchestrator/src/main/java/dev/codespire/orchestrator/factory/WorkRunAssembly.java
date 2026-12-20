@@ -3,6 +3,7 @@ package dev.codespire.orchestrator.factory;
 import dev.codespire.contract.command.RunCommand;
 import dev.codespire.contract.event.RunIds;
 import dev.codespire.contract.work.WorkItemEvent;
+import dev.codespire.orchestrator.work.PromptPaths;
 import dev.codespire.orchestrator.work.WorkArtifacts;
 import dev.codespire.orchestrator.work.WorkSourceRegistry;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -51,6 +52,7 @@ public class WorkRunAssembly {
         var step=fix==null && dev.codespire.orchestrator.work.WorkStepAssembly.buildsStep(item)?steps.step(c,item,evidence):null;
         String task=step!=null?step.prompt():fix!=null && item.steps()!=null
                 ?dev.codespire.orchestrator.work.WorkStepAssembly.landFixPrompt(evidence):composedPrompt(evidence);
+        if (step == null) task = PromptPaths.forItem(item).build() + task;
         var in=parse(source,item.preparation(),task,subject);
         // How the APPROVED preparation pays — not the build setup now, which may have changed since.
         boolean subscription=dev.codespire.contract.work.PayWith.SUBSCRIPTION.equals(item.preparation().payWith());

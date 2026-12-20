@@ -57,3 +57,11 @@ M2 assembly and acknowledgement classification. Production item builds remain
 `capability_unavailable` until slice 8b supplies a trusted publication hold. Standalone runs retain
 their existing path. Production without a verifier stays waiting at verify; test-supplied prior
 phase results do not establish an M4 verifier, draft publication or a live-forge journey.
+
+## Protected paths in factory prompts
+
+The mandatory CI patterns and the item's configured patterns appear together in specification,
+plan and build prompts, including revisions and retries. Drafts separate work that requires a
+person. Builders must skip matching edits even when explicitly requested and report each path
+and the omitted work in the step summary's `deviations`. The plan prompt budget reserves the
+entire restriction list. The push gate still enforces the policy independently.

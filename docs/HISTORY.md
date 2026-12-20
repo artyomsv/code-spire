@@ -4158,3 +4158,8 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   kept). The endpoint path must match exactly; the API root before it may spell an unreserved
   character percent-encoded or not (`/%61pi/v3` and `/api/v3` are the same root), and a non-ASCII
   letter literally or as its UTF-8 escapes (`/café` and `/caf%C3%A9`). An empty Link element is skipped.
+
+## Factory protected paths in prompts
+
+Drafts and builds now receive the CI floor and the item's configured restrictions. Step prompt
+budgeting includes the complete list alongside earlier decisions and retry feedback.

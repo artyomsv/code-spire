@@ -70,7 +70,11 @@ final class WorkDraftPrompts {
 
             """;
 
-    private WorkDraftPrompts() {}
+    private final PromptPaths paths;
+
+    WorkDraftPrompts(PromptPaths paths) {
+        this.paths = paths;
+    }
 
     /**
      * What a plan run is built from (§6.4): the approved specification as stored, never the ticket read again, its
@@ -85,10 +89,11 @@ final class WorkDraftPrompts {
      * @param retryError why the previous plan was refused, for the one automatic retry; null on a first run
      * @param note what the person who asked for a revision wrote; null when nobody did
      */
-    static String plan(PlanInput input, String retryError, String note) {
+    String plan(PlanInput input, String retryError, String note) {
         String commands = input.verifyCommands().isEmpty() ? "(none declared)" : String.join("\n", input.verifyCommands());
         StringBuilder prompt = new StringBuilder(PLAN_INSTRUCTIONS.formatted(input.maxSteps()))
                 .append("In the plan, set \"specificationSha256\" to ").append(input.specificationSha256()).append(".\n\n")
+                .append(paths.draft())
                 .append(UntrustedText.fenced("The approved specification", input.specification(), MAX_SPECIFICATION_CHARS))
                 .append(UntrustedText.fenced("The checks every step must pass", commands, MAX_COMMANDS_CHARS));
         if (retryError != null)
@@ -104,11 +109,12 @@ final class WorkDraftPrompts {
      * @param retryError why the previous artifact was refused, for the one automatic retry; null on a first run
      * @param note what the person who asked for a revision wrote; null when nobody did
      */
-    static String specification(WorkTicket ticket, String retryError, String note) {
+    String specification(WorkTicket ticket, String retryError, String note) {
         String body = ticket.body() == null || ticket.body().isBlank() ? "(empty)" : ticket.body();
         String labels = ticket.currentLabels().isEmpty() ? "(none)"
                 : ticket.currentLabels().stream().sorted().collect(Collectors.joining("\n"));
         StringBuilder prompt = new StringBuilder(SPECIFICATION_INSTRUCTIONS)
+                .append(paths.draft())
                 .append(UntrustedText.fenced("The ticket title", ticket.title(), MAX_TITLE_CHARS))
                 .append(UntrustedText.fenced("The ticket body", body, MAX_BODY_CHARS))
                 .append(UntrustedText.fenced("The ticket labels", labels, MAX_LABELS_CHARS));

@@ -59,7 +59,7 @@ public class WorkStepAssembly {
         WorkSteps steps = item.steps();
         Start start = start(c, item).orElseThrow(() -> new IllegalStateException(CHECKPOINT_LOST));
         String prompt = StepPrompts.prompt(new StepPrompts.Input(evidence.specification(), evidence.steps(), steps.index(),
-                summaries.list(c, item.workItemId(), item.generation()), start.failure()));
+                summaries.list(c, item.workItemId(), item.generation()), start.failure()), PromptPaths.forItem(item));
         return new Step(steps.index(), prompt, start);
     }
 

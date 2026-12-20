@@ -154,7 +154,7 @@ public class WorkDraftTransitions {
         PlanRules.Checked checked = PlanRules.accept(text, new PlanRules.Bound(WorkPreparation.STEPS_BINDING, approved.sha256(),
                 item.progress().planStepBound(item.policy().limits())));
         if (!checked.valid()) return new Validated(text, List.of(), PlanRules.sentence(checked.detail()));
-        return new Validated(text, checked.steps(), StepPromptBudget.refusal(specification, checked.steps()).orElse(null));
+        return new Validated(text, checked.steps(), StepPromptBudget.refusal(specification, checked.steps(), PromptPaths.forItem(item)).orElse(null));
     }
 
     private WorkItemTransitions.Outcome written(Locked locked, DraftResult result, Validated validated) throws SQLException, java.io.IOException {

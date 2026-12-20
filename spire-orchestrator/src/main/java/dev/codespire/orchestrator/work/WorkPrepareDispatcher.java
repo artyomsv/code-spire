@@ -162,7 +162,7 @@ public class WorkPrepareDispatcher {
         WorkDraftBinding binding = new WorkDraftBinding(item.workItemId(), item.generation(), effect.attempt(), effect.kind(),
                 WorkPrepareReads.provisionalDigest(remote.setup().revision(), remote.ticket(), effect.kind()));
         boolean plan = effect.kind() == WorkDraftBinding.Kind.PLAN;
-        String prompt = plan ? planPrompt(c, item, claim) : WorkDraftPrompts.specification(remote.ticket(), effect.retryError(), effect.note());
+        String prompt = plan ? planPrompt(c, item, claim) : new WorkDraftPrompts(PromptPaths.forItem(item)).specification(remote.ticket(), effect.retryError(), effect.note());
         // The plan is made against the commit its specification read, which is also the base the preparation registers.
         String base = plan ? item.draft().baseCommit() : remote.head();
         WorkDraftAssembly.Prepared prepared;
@@ -211,7 +211,7 @@ public class WorkPrepareDispatcher {
                 .orElseThrow(() -> new IllegalStateException("Work item " + item.workItemId() + " names a specification it does not store"));
         WorkDraftPrompts.PlanInput input = new WorkDraftPrompts.PlanInput(specification, approved.sha256(),
                 claim.remote().setup().verifyCommands(), item.progress().planStepBound(item.policy().limits()));
-        return WorkDraftPrompts.plan(input, claim.effect().retryError(), claim.effect().note());
+        return new WorkDraftPrompts(PromptPaths.forItem(item)).plan(input, claim.effect().retryError(), claim.effect().note());
     }
 
     /**

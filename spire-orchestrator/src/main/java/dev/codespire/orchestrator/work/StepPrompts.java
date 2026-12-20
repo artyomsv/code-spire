@@ -59,8 +59,8 @@ final class StepPrompts {
      */
     record Input(String specification, List<WorkArtifacts.Step> steps, int index, List<WorkStepSummaries.Step> summaries, String verifySection) {}
 
-    static String prompt(Input input) {
-        StringBuilder prompt = new StringBuilder(fixedPart(input.specification(), input.steps(), input.index()));
+    static String prompt(Input input, PromptPaths paths) {
+        StringBuilder prompt = new StringBuilder(paths.build()).append(fixedPart(input.specification(), input.steps(), input.index()));
         if (input.index() > 0) prompt.append(summaries(input.summaries(), input.index()));
         return prompt.append(input.verifySection() == null ? "" : input.verifySection()).toString();
     }
