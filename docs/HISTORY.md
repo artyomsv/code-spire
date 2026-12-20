@@ -4163,10 +4163,17 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   decision in locked item history. Repeated scans and late accounting can leave the original
   approval usable through its original deadline. A scan that records a different label or
   applier can no longer hide that change. HTTP 409 and the supersession event distinguish
-  policy, authority, generation, phase and other item changes. Authority still includes
-  repository, source and account revisions.
+  policy, authority, generation, phase and other item changes.
 
 - **Factory approvals after settings saves (2026-12-20).** A gate now binds the source account
   and the set of allowed tracker IDs. Unrelated saves preserve the original approval before
   and after a scan. All revisions still guard the interval between remote reads and the lock.
   For older gates the source revision establishes whether the allowlist is still known.
+
+- **Fresh verify decisions on held builds (2026-12-20).** A refused answer can supersede a
+  verify result gate and open a new one in the same transaction. Policy, authority and label
+  changes qualify only when current rules permit verification and the held build and its
+  evidence still match. The dashboard explains the refusal even if the replacement arrives
+  first. Opening it starts a blank answer. Accepting an eligible unverified result continues
+  from the parked step. Changed artifacts still require input, and stopped items still queue
+  cancellation. See `docs/UNVERIFIED.md` for the remaining deployment checks.

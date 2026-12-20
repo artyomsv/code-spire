@@ -263,10 +263,29 @@ intact, even if a scan records the new revision. For gates opened before tracker
 recorded, the source revision must still match to establish that the allowlist is unchanged.
 A save during a live read requires another read before approval.
 
-A different question, step, build, verification attempt or result requires a new decision.
-The same applies if the opening event is missing or inconsistent. The answer grants no approval.
-Changed artifacts leave the item awaiting input. A supersession that stops the item still queues
-cancellation of its held builds.
+A different question, step, build, commit head, verification attempt or result invalidates the
+decision. The same applies if the opening event is missing or inconsistent. An expired gate or an
+answer for a different gate ID or version cannot authorize progress.
+
+### When an answer is refused
+
+Read the reason in the decision panel. The dashboard refreshes the item and its open decisions.
+The item's **Full history** keeps the supersession reason even when a new gate has already opened.
+
+- **Review the new verify decision** appears when the factory has opened a replacement. A change
+  to policy, authority or applied labels can leave the same build eligible. The factory checks
+  that the ticket still qualifies, verify is enabled and the same generation, step, preparation,
+  build, checkpoint and result still match. It keeps the run parked and opens a separate gate
+  under the current rules. No answer carries over.
+- Open the new decision and review the checks and current limits. For an eligible unverified
+  result, enter a new decision note and choose **Accept unverified**. This continues from the
+  held build without rebuilding that step. The result stays unverified. A failed check still
+  requires **Retry build** or **Stop**. You can also open the current decision from the item's
+  **Review the verify decision** button.
+- If no decision is open, follow **View the item and its available actions**. Changed artifacts
+  leave the item awaiting input. Use **Prepare the task** only when offered. If supersession
+  stops the item, the factory queues cancellation of its held builds. **Re-admit under current
+  policy**, when available, starts another generation. It cannot restore a cancelled run.
 
 ### Three answer channels
 
