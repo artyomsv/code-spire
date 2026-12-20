@@ -93,6 +93,38 @@ class GitHubCandidatePaginationTest {
                 .withHeader("Link", "<" + api.baseUrl() + path + "?page=2>; rel=\"next\"")));
     }
 
+    @Test void aUtf8EscapedRootPagesInEitherHexCase() {
+        api.stubFor(get(urlPathMatching(".*/repos/TEST-owner/TEST-repo")).willReturn(okJson("""
+                {"id":10001,"full_name":"TEST-owner/TEST-repo","html_url":"https://github.example.test/TEST-owner/TEST-repo"}
+                """)));
+        var config = new GitHubIssueConfig(api.baseUrl() + "/caf%C3%A9/api/v3", "bearer", "TEST-token", Set.of(NAME));
+        GitHubWorkSource cafe = new GitHubWorkSource(config, new ObjectMapper(), "10001", NAME);
+        for (String root : java.util.List.of("/caf%C3%A9/api/v3", "/caf%c3%a9/api/v3")) {
+            proxiedLink(root + "/repos/" + NAME + "/issues");
+            assertEquals("2", cafe.candidates(null).nextCursor(), root);
+        }
+        proxiedLink("/caf%C3%A8/api/v3/repos/" + NAME + "/issues");
+        assertThrows(WorkSourceException.class, () -> cafe.candidates(null));
+    }
+
+    @Test void anEmptyLinkElementIsSkipped() {
+        api.stubFor(get(urlPathEqualTo(REPO + "/issues")).willReturn(okJson("[]").withHeader("Link",
+                ", <" + api.baseUrl() + ISSUES + "?page=2>; rel=\"next\",,")));
+        assertEquals("2", source.candidates(null).nextCursor());
+    }
+
+    @Test void aLiteralNonAsciiRootIsTheSameAsItsUtf8Escapes() {
+        assertTrue(GitHubWorkSource.sameRoot("/caf%C3%A9/api/v3", "/caf\u00e9/api/v3"));
+        assertTrue(GitHubWorkSource.sameRoot("/caf\u00e9/api/v3", "/caf%c3%a9/%61pi/v3"));
+        assertFalse(GitHubWorkSource.sameRoot("/caf%C3%A8/api/v3", "/caf\u00e9/api/v3"));
+        assertFalse(GitHubWorkSource.sameRoot("/caf%C3%A9%2Fapi/v3", "/caf\u00e9/api/v3"));
+    }
+
+    @Test void asciiPathEncodesOnlyNonAscii() {
+        assertEquals("/caf%C3%A9/%2f/a", GitHubWorkSource.asciiPath("/caf\u00e9/%2f/a"));
+        assertEquals("/%F0%9F%98%80", GitHubWorkSource.asciiPath("/\uD83D\uDE00"));
+    }
+
     @Test void onlyUnreservedEscapesAreDecoded() {
         assertEquals("/api/v3", GitHubWorkSource.normalizeUnreserved("/%61%70%69/v3"));
         assertEquals("/a-._~", GitHubWorkSource.normalizeUnreserved("/a%2d%2E%5f%7E"));

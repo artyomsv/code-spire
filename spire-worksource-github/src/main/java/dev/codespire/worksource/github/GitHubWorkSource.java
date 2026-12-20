@@ -193,6 +193,7 @@ public final class GitHubWorkSource implements WorkSource {
         List<String> headers = response.headers().getOrDefault("link", List.of());
         String found = null;
         for (String header : headers) for (String part : linkValues(header)) {
+            if (part.isBlank()) continue; // RFC 9110 section 5.6.1: a list may hold empty elements
             Matcher link = LINK.matcher(part.strip());
             if (!link.matches()) throw unavailable("Malformed pagination link.");
             if (!List.of(link.group(2).split(" ")).contains("next")) continue;
@@ -221,7 +222,23 @@ public final class GitHubWorkSource implements WorkSource {
     private boolean inScope(String rawTarget, String endpoint) {
         if (!rawTarget.endsWith(endpoint)) return false;
         String prefix = rawTarget.substring(0, rawTarget.length() - endpoint.length());
-        return normalizeUnreserved(prefix).equals(normalizeUnreserved(api.getRawPath()));
+        return sameRoot(prefix, api.getRawPath());
+    }
+
+    /** Two raw API roots name the same path once both are ASCII and their unreserved escapes are decoded. */
+    static boolean sameRoot(String linked, String configured) {
+        return normalizeUnreserved(asciiPath(linked)).equals(normalizeUnreserved(asciiPath(configured)));
+    }
+
+    /** Percent-encodes every non-ASCII character as its UTF-8 bytes, as URI.toASCIIString does; ASCII stays as it is. */
+    static String asciiPath(String raw) {
+        StringBuilder out = new StringBuilder(raw.length());
+        raw.codePoints().forEach(codePoint -> {
+            if (codePoint < 128) { out.append((char) codePoint); return; }
+            for (byte b : new String(Character.toChars(codePoint)).getBytes(java.nio.charset.StandardCharsets.UTF_8))
+                out.append('%').append(String.format(java.util.Locale.ROOT, "%02X", b & 0xFF));
+        });
+        return out.toString();
     }
 
     /** Decodes percent-encoded unreserved characters and upper-cases the hex digits of every other escape. */
