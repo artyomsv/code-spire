@@ -1,6 +1,26 @@
 {
   "releases": [
     {
+      "version": "0.3.1",
+      "date": "2026-12-20",
+      "entries": [
+        {
+          "type": "added",
+          "headline": "A build whose checks did not run can be accepted unverified and go on",
+          "refs": [
+            "artyomsv/code-spire#615"
+          ]
+        },
+        {
+          "type": "changed",
+          "headline": "With no check commands and verify on auto, a work item no longer stops",
+          "refs": [
+            "artyomsv/code-spire#615"
+          ]
+        }
+      ]
+    },
+    {
       "version": "0.3.0",
       "date": "2026-12-19",
       "entries": [

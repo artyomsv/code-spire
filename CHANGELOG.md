@@ -6,6 +6,35 @@ not recorded here: their notes are on each GitHub Release.
 
 <!-- changelog:releases -->
 
+## [0.3.1] - 2026-12-20
+
+### Added
+
+- **A build whose checks did not run can be accepted unverified and go on** (artyomsv/code-spire#615)
+  - A work item whose build setup has no check commands used to wait at the verify decision with only
+    Retry build and Stop, and a retry gave the same result. The decision now offers **Accept
+    unverified** to an administrator, with a required note: the next plan step builds, or the pull
+    request opens, and no new build runs.
+  - The result stays "not checked". The item's history and the pull request say that the build was not
+    verified, who accepted it and why.
+  - A failed check cannot be accepted, and a build whose commits are gone cannot either. A ticket
+    command cannot accept: it carries no note.
+  - Retry build is not offered when the item has no check commands, because a new build would stop
+    unverified again. A plan or build decision now says so before anything is built.
+  - A decision that was open before the upgrade can be answered with Accept unverified. An older
+    version does not know an acceptance and will not deliver that build, so do not roll back after one
+    was given.
+
+### Changed
+
+- **With no check commands and verify on auto, a work item no longer stops** (artyomsv/code-spire#615)
+  - A repository with no check commands used to stop after every build and wait for a person. When the
+    profile sets verify to `auto`, the item now goes on by itself: the next plan step builds, or the
+    pull request opens. The build stays "not checked", and the history and the pull request say so.
+  - With verify on `approve` a person is still asked. A failed check, a missing tool or a time limit
+    still stops in every mode.
+  - A decision that is already open stays open: answer it once with **Accept unverified**.
+
 ## [0.3.0] - 2026-12-19
 
 ### Added
