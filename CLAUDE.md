@@ -508,6 +508,14 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   the clock (`isPastReset`): nothing re-reads it when an account is refused
   (docs/superpowers/plans/2026-12-19-github-request-monitoring.md; docs/UNVERIFIED.md, "GitHub request monitoring").
 
+- **Accept unverified** (artyomsv/code-spire#615, ADR-046 amended 2026-12-20; built, in CI, not live-proven). The verify
+  result gate of a build whose checks did not run has a third answer for an administrator, with a required note:
+  `POST /api/approvals/{gate}/accept-unverified`. The result stays `UNVERIFIED`; `WorkExecution.acceptance` records who
+  accepted, and **`WorkExecution.deliverable()`** (a pass, or an accepted unverified result) is what completes a plan
+  step and starts delivery: never test `verification().passed()` for that. A failed check, `checkpoint_missing` and
+  `step_run_failed` cannot be accepted (`WorkVerifyAcceptance`, applied by `WorkVerifyAcceptances`). The gate is stored `APPROVED` and the fact is `VERIFY_ACCEPTED`, so no
+  migration (docs/UNVERIFIED.md, "Accept unverified").
+
 **Limits that remain:**
 
 - **The model catalog and the provider/model split are on branch `feat/ai-catalog` (PR #442), not on master.**

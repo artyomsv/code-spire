@@ -115,12 +115,13 @@ public final class WorkStepLifecycle {
 
     /**
      * What deliver publishes (decision 9): the newest step run that holds a bundle, whose handoff carries the whole chain,
-     * with the head and passed verification of the last step that changed something.
+     * with the head and verification of the last step that changed something, and that step's acceptance when a person
+     * accepted it unverified.
      */
     static WorkExecution delivered(WorkSteps steps) {
         WorkExecution chain = steps.chainRun().orElseThrow(() -> new IllegalStateException("No step holds a bundle to deliver")).execution();
         WorkExecution last = steps.lastNonEmpty().orElseThrow(() -> new IllegalStateException("No step changed anything to deliver")).execution();
-        return new WorkExecution(chain.runId(), chain.build(), last.head(), last.verificationAttempt(), last.verification(), null, null, null);
+        return new WorkExecution(chain.runId(), chain.build(), last.head(), last.verificationAttempt(), last.verification(), null, null, null, last.acceptance());
     }
 
     /** An item without a cursor completes its one step when verify passes, and a land fix completes none (decision 12). */

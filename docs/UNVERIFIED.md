@@ -33,6 +33,27 @@ evidence would settle it**.
 
 ---
 
+## Accept unverified (2026-12-20, artyomsv/code-spire#615)
+
+**Built, in CI; not live-proven.** An administrator can accept a build whose checks did not run, and the item goes
+on (ADR-046, amended 2026-12-20). Tests: `WorkVerifyAcceptanceTest` (contract), `WorkVerifyAcceptIT`, `WorkAcceptedStepsIT`,
+`WorkPullRequestUnverifiedTest`, and the dashboard's `DecisionPanel` and `WorkItemSteps` tests. Not proven:
+
+- **A gate that was open before the upgrade.** The claim is that such a gate accepts the answer with no migration.
+  A contract test reads an execution stored without the new field and accepts it; no test upgrades a real database
+  with a waiting item. The first live case is the operator's own item (artyomsv/code-spire#612).
+- **The pull request text.** `WorkVerifyAcceptIT` opens a pull request on a WireMock forge and reads the "Not
+  verified" section in its body; no real forge has shown it. The operator's name comes from the sign-in directory (an
+  operator never seen there is "an operator"), and no test reads a real directory row.
+- **The warning on a generated plan decision.** It reads the build setup as it is at that moment; a setup saved
+  between the read and the approval is not seen. Unit-tested on the dashboard only.
+- **Delivery on Kubernetes after an acceptance.** The publication permit and the publisher pod are the ones a passed
+  build uses, and nothing in them reads the verification; that is read from the code, not run.
+- **A land fix whose verify is accepted.** It follows the same path as a pass inside a land fix; no test runs it, and
+  the pull request body of a land fix is not rewritten, so only the item's history names the acceptance.
+- **Rollback.** An orchestrator older than this change is expected to drop the acceptance it does not know and to
+  refuse delivery of that build (`verified_build_required`). Not tried.
+
 ## The change since the last review through a force push (2026-12-16)
 
 **Partly live on 2026-12-16** on artyomsv/spire-test#136 (local dev stack, review worker built from the branch, Codex

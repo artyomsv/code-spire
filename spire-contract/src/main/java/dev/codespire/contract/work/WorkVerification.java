@@ -18,6 +18,12 @@ public record WorkVerification(UUID attemptId, String head, Outcome outcome, Str
             "checkpoint_missing", "verify_could_not_run",
             // A later plan step's run failed before it was verified (M4 slice 3, decision 7): its start is kept unverified.
             "step_run_failed");
+    /**
+     * The unverified results a person may accept (ADR-046, amended 2026-12-20): the checkpoint is there and the checks
+     * did not run on it. Not a missing checkpoint, which leaves nothing to deliver, and not a failed step run, whose
+     * result names the step before it.
+     */
+    public static final Set<String> ACCEPTABLE_REASONS = Set.of("no_checks_declared", "tool_missing", "timed_out", "verify_could_not_run");
 
     /** @param exitCode null when the container never started */
     public record CheckResult(String command, Integer exitCode, long wallMillis, String outputTail) {
@@ -51,4 +57,7 @@ public record WorkVerification(UUID attemptId, String head, Outcome outcome, Str
     }
 
     public boolean passed() { return outcome == Outcome.PASSED; }
+
+    /** Whether a person may accept this result as it is; a failed check never is. */
+    public boolean acceptable() { return outcome == Outcome.UNVERIFIED && ACCEPTABLE_REASONS.contains(reason); }
 }

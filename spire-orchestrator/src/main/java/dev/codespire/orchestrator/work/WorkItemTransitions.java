@@ -25,6 +25,7 @@ public class WorkItemTransitions {
     @Inject dev.codespire.orchestrator.factory.WorkRunAssembly runAssembly;
     @Inject WorkDraftRegistration registration;
     @Inject WorkStepAssembly stepAssembly;
+    @Inject WorkVerifyAcceptances acceptances;
     public record Observation(WorkSourceRegistry.Source source, WorkPolicyRegistry.Policy policy, WorkEvidence evidence, WorkArtifacts.Evidence artifacts,WorkPreparation preparation) {
         public Observation(WorkSourceRegistry.Source source,WorkPolicyRegistry.Policy policy,WorkEvidence evidence) {
             this(source,policy,evidence,WorkArtifacts.Evidence.absent(),null);
@@ -454,6 +455,9 @@ public class WorkItemTransitions {
                     // So does a generated item's spec or plan gate: it asks about the written artifact (M4 slice 3, A6).
                     boolean draftResult=WorkDraftLifecycle.resultGate(current,gate);
                     // A plan step whose start is gone cannot be built again: Retry is refused and Stop stays (M4 slice 3, decision 11).
+                    // Accepting an unverified result goes on from the build that waits; it is not a retry (ADR-046, amended 2026-12-20).
+                    if(command.acceptUnverified())return acceptances.apply(c,history,new WorkVerifyAcceptances.Answered(current.decision(observed.policy().revision(),
+                            authority(observed.source()),selection,current.phase(),current.workflowStatus(),current.reason(),current.milestone(),current.gate(),current.progress()),command,now));
                     String lost=verifyResult && approve?stepAssembly.retryRefusal(c,history):null;
                     if(lost!=null)return new Outcome(409,lost,current);
                     // Retry build rewinds to build: the human chose to build again, which also answers a build: approve gate.
@@ -516,7 +520,7 @@ public class WorkItemTransitions {
     private static WorkItemEvent state(WorkItemEvent item,String status,String reason,String milestone,WorkGate gate,WorkProgress progress) {
         return item.decision(item.policyRevision(),item.authority(),item.policy(),item.phase(),status,reason,milestone,gate,progress);
     }
-    private static String nextPhase(String phase) {
+    static String nextPhase(String phase) {
         return switch(phase){case "intake"->"spec";case "spec"->"plan";case "plan"->"build";case "build"->"verify";
             case "verify"->"deliver";case "deliver"->"review";case "review"->"land";case "land"->"complete";default->throw new IllegalArgumentException("Unknown work phase");};
     }

@@ -17,6 +17,32 @@ export function isVerifyResultGate(item: { reason: string; gate?: { phase: strin
   return item.gate?.phase === 'verify' && item.gate.state === 'OPEN' && RESULT_REASONS.includes(item.reason);
 }
 
+/** The unverified results a person may accept: the build is there and its checks did not run on it. The server decides; this only hides a button it would refuse. */
+const ACCEPTABLE_REASONS = ['no_checks_declared', 'tool_missing', 'timed_out', 'verify_could_not_run'];
+
+/** Whether Accept unverified is offered: an open verify result gate about checks that did not run, never a failed check. */
+export function isAcceptableUnverified(item: { reason: string; gate?: { phase: string; state: string } | null;
+  progress?: { execution?: { verification?: WorkVerification | null } | null } | null }) {
+  const verification = item.progress?.execution?.verification;
+  return isVerifyResultGate(item) && item.reason === 'verify_unverified' && verification?.outcome === 'UNVERIFIED'
+    && ACCEPTABLE_REASONS.includes(verification.reason ?? '');
+}
+
+/** A new build cannot change a result that comes from the item's own setup: with no check commands every build is unverified. */
+export function retryCannotChangeResult(verification: WorkVerification | null | undefined) {
+  return verification?.reason === 'no_checks_declared';
+}
+
+/** What Accept unverified does, said before the operator answers. */
+export function AcceptUnverifiedNote() {
+  return <section className="decision-sec" aria-label="If you accept unverified">
+    <h4>If you accept unverified</h4>
+    <p>The build goes on as it is, without its checks: the next plan step builds, or the pull request opens. No new build runs.
+      The result stays "not checked". The item's history and the pull request say that the build was not verified, who accepted it, and your note.</p>
+    <p className="prov-note">Accept unverified needs a decision note that says why.</p>
+  </section>;
+}
+
 /** What a verify found: the outcome, why, and each check with its output on demand. */
 export default function VerifyResult({ verification }: { verification: WorkVerification }) {
   const look = LOOK[verification.outcome];

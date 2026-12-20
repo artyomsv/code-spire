@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getWorkItem, type WorkItemDetail } from '../../api';
-import VerifyResult, { isVerifyResultGate } from './VerifyResult';
+import VerifyResult, { AcceptUnverifiedNote, isAcceptableUnverified, isVerifyResultGate, retryCannotChangeResult } from './VerifyResult';
 import { canAdminister } from '../../auth';
 import { useMe } from '../../hooks/useMe';
 import SidePanel from '../SidePanel';
@@ -85,7 +85,7 @@ export default function DecisionPanel({ itemId, title, onClose, onDecided }: Pro
   const { me } = useMe();
   const admin = canAdminister(me);
   const [answerError, setAnswerError] = useState('');
-  const [note, setNote] = useState(''), [answering, setAnswering] = useState<boolean | 'revise' | null>(null);
+  const [note, setNote] = useState(''), [answering, setAnswering] = useState<boolean | 'revise' | 'accept' | null>(null);
   // Reuse an answer identity after a transport failure, but never attach it to a different gate, answer or note.
   const attempt = useRef<{ key: string; gate: string; approve: boolean; note: string } | null>(null);
   const live = useRef(true);
@@ -167,6 +167,21 @@ export default function DecisionPanel({ itemId, title, onClose, onDecided }: Pro
     finally { if (live.current) setAnswering(null); }
   }
 
+  // Accept unverified goes on with the build that waits (artyomsv/code-spire#615). The note is required: it is the only
+  // record of why a build was delivered without its checks.
+  async function acceptUnverified() {
+    const gate = loaded?.approval?.gate;
+    if (!gate) return;
+    const previous = attempt.current, bound = `${gate.id}:${gate.version}:accept`;
+    const decision = previous && previous.gate === bound && previous.note === note ? previous : { key: crypto.randomUUID(), gate: bound, approve: true, note };
+    attempt.current = decision; setAnswering('accept'); setAnswerError('');
+    try {
+      await approvalsApi.acceptUnverified(gate, decision.key, note.trim());
+      if (live.current) onDecided('Accepted the build unverified. The item continues.');
+    } catch (failure) { if (live.current) setAnswerError(String(failure)); }
+    finally { if (live.current) setAnswering(null); }
+  }
+
   const gate = loaded?.approval?.gate;
   // A verify result gate asks what to do about a result, so its answers are named for what they do (M4).
   const resultGate = !!loaded && isVerifyResultGate(loaded.item);
@@ -192,11 +207,15 @@ export default function DecisionPanel({ itemId, title, onClose, onDecided }: Pro
   const revisable = admin && draftBound && revisionsUsed < MAX_REVISIONS;
   const heading = headingFor(resultGate, gate?.phase);
   const verification = loaded?.item.progress?.execution?.verification;
+  const acceptable = admin && !!loaded && isAcceptableUnverified(loaded.item);
+  // With no check commands a new build is unverified again, so Retry build would only spend a run.
+  const retryOffered = !(resultGate && retryCannotChangeResult(verification));
   const subtitle = !loaded ? undefined : title ? `${title} · ${loaded.item.issueKey} · ${loaded.item.repository}` : `${loaded.item.issueKey} · ${loaded.item.repository}`;
   return <SidePanel title={heading} subtitle={subtitle} busy={answering !== null} onClose={onClose} wide
     actions={<>
       {/* The footer sits outside the panel's fieldset, so the lock is repeated here. */}
-      {admin && gate && <button className="btn" type="button" disabled={answeringNow || !bound} onClick={() => void decide(true)}>{answering === true ? words.yesBusy : words.yes}</button>}
+      {admin && gate && retryOffered && <button className="btn" type="button" disabled={answeringNow || !bound} onClick={() => void decide(true)}>{answering === true ? words.yesBusy : words.yes}</button>}
+      {acceptable && gate && <button className={retryOffered ? 'btn-ghost' : 'btn'} type="button" disabled={answeringNow || !note.trim()} onClick={() => void acceptUnverified()}>{answering === 'accept' ? 'Accepting…' : 'Accept unverified'}</button>}
       {revisable && <button className="btn-ghost" type="button" disabled={answeringNow || !note.trim()} onClick={() => void reviseDraft()}>{answering === 'revise' ? 'Revising…' : 'Revise with a note'}</button>}
       {admin && gate && <button className="btn-ghost danger" type="button" disabled={answeringNow} onClick={() => void decide(false)}>{answering === false ? words.noBusy : words.no}</button>}
       <button className="btn-ghost" type="button" disabled={answeringNow} onClick={onClose}>{gate ? 'Cancel' : 'Close'}</button>
@@ -210,7 +229,7 @@ export default function DecisionPanel({ itemId, title, onClose, onDecided }: Pro
         <h4>What the checks found</h4><VerifyResult verification={verification} /></section>}
       {draftBound && written && <section className="decision-sec" aria-label="What you approve">
         <h4>What you approve</h4>
-        {gatePhase === 'plan' && draft.value?.plan ? <PlanView plan={draft.value.plan} internet={agentInternetLabel(draft.value.agentInternet)} />
+        {gatePhase === 'plan' && draft.value?.plan ? <PlanView plan={draft.value.plan} internet={agentInternetLabel(draft.value.agentInternet)} noChecks={draft.value.checksDeclared === false} />
           : <SpecificationView specification={written} ticketLink={draft.value?.ticketLink ?? loaded.item.trackerUrl} />}
         {admin && <ReviseLine used={revisionsUsed} />}</section>}
       {draftChanged && <p className="prov-error" role="alert">The {draftName} changed after this decision was opened, so it is not what this decision binds. Approve is not offered; answering only closes this decision.</p>}
@@ -220,7 +239,8 @@ export default function DecisionPanel({ itemId, title, onClose, onDecided }: Pro
       {orphaned && <p className="prov-error" role="alert">This decision binds a prepared task the item no longer has. Approve is not offered; answering only closes this decision.</p>}
       {unreported && <p className="prov-error" role="alert">The server does not say which prepared version these tickets belong to, so Approve is not offered. Update the orchestrator to the version this dashboard expects.</p>}
       {admin && needsTexts && !evidence.value && !evidence.error && <p className="prov-note" role="status">Reading the tickets. Approve is offered once they are on screen.</p>}
-      {admin ? <SettingField label="Decision note" scope="approval" hint="Optional. Recorded with the decision and shown in the item's history.">
+      {acceptable && <AcceptUnverifiedNote />}
+      {admin ? <SettingField label="Decision note" scope="approval" hint={acceptable ? 'Required to accept unverified, optional otherwise. Recorded with the decision and shown in the item\'s history.' : "Optional. Recorded with the decision and shown in the item's history."}>
         <textarea aria-label="Decision note" value={note} onChange={event => setNote(event.target.value)} placeholder="Why you approve or reject" /></SettingField>
         : <p className="prov-note">Only an administrator can answer this decision.</p>}
       {answering !== null && <p className="prov-note" role="status">Recording your decision. The panel unlocks when the server answers.</p>}

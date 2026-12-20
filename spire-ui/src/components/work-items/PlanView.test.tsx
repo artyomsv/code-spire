@@ -40,3 +40,11 @@ it('renders titles as text', () => {
   expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('<b>TEST-bold</b>');
   expect(container.querySelector('b')).toBeNull();
 });
+
+// artyomsv/code-spire#615: the plan decision is the last moment to say it before a run is spent.
+it('says that builds will stop as unverified when the setup has no check commands', () => {
+  const { rerender } = render(<PlanView plan={plan('TEST-step-1')} noChecks />);
+  expect(screen.getByText(/Each build of this plan will stop as unverified/)).toBeInTheDocument();
+  rerender(<PlanView plan={plan('TEST-step-1')} noChecks={false} />);
+  expect(screen.queryByText(/will stop as unverified/)).toBeNull();
+});

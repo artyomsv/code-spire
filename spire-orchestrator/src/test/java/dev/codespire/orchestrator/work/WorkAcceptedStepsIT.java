@@ -1,0 +1,114 @@
+package dev.codespire.orchestrator.work;
+
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.codespire.contract.command.RunCommand;
+import dev.codespire.contract.event.EventEnvelope;
+import dev.codespire.contract.event.RunResult;
+import dev.codespire.contract.event.RunWorkArtifact;
+import dev.codespire.contract.work.StepSummary;
+import dev.codespire.contract.work.WorkGate;
+import dev.codespire.contract.work.WorkItemEvent;
+import dev.codespire.contract.work.WorkPreparation;
+import dev.codespire.orchestrator.factory.BuildDefaults;
+import dev.codespire.orchestrator.factory.RunResultSaga;
+import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.security.TestSecurity;
+import jakarta.inject.Inject;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+
+/**
+ * Accept unverified on a plan built step by step (artyomsv/code-spire#615): each accepted step completes, the next one
+ * builds from it, and the last one delivers. The case of the report: a generated plan of two steps whose checks never ran.
+ */
+@QuarkusTest
+@TestSecurity(user = "TEST-spec-admin", roles = "spire-admin")
+class WorkAcceptedStepsIT extends WorkSpecRunFixture {
+    static final String SPEC = WorkSpecRunIT.SPEC;
+
+    @Inject RunResultSaga saga;
+    @Inject WorkVerifyAcceptances acceptances;
+
+    @BeforeEach
+    void generatedSetup() {
+        defaults.save(repository, new BuildDefaults.Input(defaults.get(repository).revision(), "main", "codex", model, null, null,
+                CHECKS, null, BuildDefaults.GENERATED), "TEST-spec-admin");
+    }
+
+    private String plan(int steps) {
+        ObjectNode root = mapper.createObjectNode().put("schemaVersion", 2).put("specificationSha256", WorkPreparation.digest(SPEC));
+        ArrayNode list = root.putArray("steps");
+        for (int n = 1; n <= steps; n++)
+            list.addObject().put("id", "TEST-s" + n).put("title", "TEST-step-" + n).put("instruction", "TEST-instruction-" + n).put("doneWhen", "TEST-done-" + n);
+        return root.toString();
+    }
+
+    private static RunWorkArtifact artifact(RunCommand.ExecuteWorkDraftRun command, String text) {
+        return new RunWorkArtifact(command.runId(), command.draft(), text, false, Map.of("INPUT", 10L), 3, List.of());
+    }
+
+    /** A generated item of {@code steps} steps, written, approved, registered, and its first step dispatched. */
+    private String building(int number, int steps) throws Exception {
+        String id = started("autonomous", number);
+        saga.on(artifact(dispatched(), SPEC));
+        draftSweep.sweep();
+        saga.on(artifact(dispatched(), plan(steps)));
+        assertState(store.load(id), "build", "active", "phase_started");
+        dispatcher.drain();
+        return id;
+    }
+
+    /** The current step's build reaches {@code head}, its checks do not run, an operator accepts it, and what follows is dispatched. */
+    private void acceptStep(String id, String head) {
+        RunCommand.ExecuteWorkRun command = heldCommands.getLast();
+        saga.on(new RunResult.RunWorkReady(command.runId(), command.work(), head, List.of("TEST-task.txt"), Map.of("INPUT", 1L), 9)
+                .withStepSummary(new StepSummary(List.of("TEST-decision"), List.of(), List.of()))
+                .withStartFromHead(command.execution().startFromHead()));
+        verifier.drain();
+        verifyResults.apply(unverified(verifies.getLast(), "no_checks_declared"));
+        assertState(store.load(id), "verify", "waiting_approval", "verify_unverified");
+        WorkGate gate = store.load(id).gate();
+        WorkItemTransitions.Outcome outcome = acceptances.acceptUnverified(new WorkVerifyAcceptances.AcceptUnverified(gate.id(), gate.version(),
+                "TEST-accept-" + gate.id(), "TEST-no checks declared", "TEST-spec-admin"));
+        assertEquals(200, outcome.status(), outcome.reason());
+        dispatcher.drain();
+    }
+
+    private long milestones(String id, String milestone) {
+        return store.history(id).stream().map(EventEnvelope::payload).map(WorkItemEvent.class::cast)
+                .filter(event -> milestone.equals(event.milestone())).count();
+    }
+
+    @Test
+    void acceptedUnverifiedStepsBuildOnOneChainAndDeliver() throws Exception {
+        String id = building(230, 2);
+        RunCommand.ExecuteWorkRun first = heldCommands.getLast();
+        acceptStep(id, "1".repeat(40));
+        RunCommand.ExecuteWorkRun second = heldCommands.getLast();
+        assertNotEquals(first.runId(), second.runId(), "the accepted step is followed by the next step's build");
+        assertState(store.load(id), "build", "active", "phase_started");
+        assertEquals(first.runId(), second.execution().startFromRunId(), "the next step starts from the accepted build, not from a retry of it");
+        assertEquals("1".repeat(40), second.execution().startFromHead());
+        acceptStep(id, "2".repeat(40));
+
+        assertEquals(2, heldCommands.size(), "accepting spends no build");
+        WorkItemEvent item = store.load(id);
+        assertEquals("deliver", item.phase());
+        assertEquals(second.runId(), item.progress().execution().runId());
+        assertEquals("2".repeat(40), item.progress().execution().head());
+        assertNotNull(item.progress().execution().acceptance(), "delivery knows the build was accepted, not verified");
+        assertFalse(item.progress().execution().verification().passed());
+        assertEquals(2, item.progress().steps());
+        assertEquals(1, count("SELECT count(*) FROM work_delivery_effect WHERE work_item_id=? AND run_id=?", id, second.runId()));
+        assertEquals(2, milestones(id, "VERIFY_ACCEPTED"));
+        assertEquals(2, milestones(id, "STEP_COMPLETED"));
+    }
+}

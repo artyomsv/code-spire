@@ -19,16 +19,16 @@ public record WorkSteps(int total, int index, List<StepResult> completed, Set<St
     public static final int MAX_STEPS = 50;
 
     /**
-     * One completed step. {@code execution} is the step's run, binding and head, verified PASSED unless the step was
-     * empty (decision 9, A10). {@code holdsBundle} is false only for an empty step that started from the base: its run's
+     * One completed step. {@code execution} is the step's run, binding and head, verified PASSED, or unverified and
+     * accepted by a person ({@link WorkExecution#deliverable}), unless the step was empty (decision 9, A10). {@code holdsBundle} is false only for an empty step that started from the base: its run's
      * handoff holds nothing a later step could start from.
      */
     public record StepResult(int index, WorkExecution execution, boolean empty, boolean holdsBundle) {
         public StepResult {
             if (index < 0) throw new IllegalArgumentException("A step index is 0-based, so " + index + " names none");
             Objects.requireNonNull(execution, "A completed step names its run");
-            if (!empty && (execution.verification() == null || !execution.verification().passed()))
-                throw new IllegalArgumentException("A step that changed something completes only on a passed verification");
+            if (!empty && !execution.deliverable())
+                throw new IllegalArgumentException("A step that changed something completes only on a passed verification, or on an unverified one a person accepted");
             if (!empty && !holdsBundle) throw new IllegalArgumentException("A step that committed holds its bundle");
         }
     }

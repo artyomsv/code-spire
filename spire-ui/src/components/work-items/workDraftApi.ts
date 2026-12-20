@@ -16,6 +16,8 @@ export interface WorkDraftView {
   ticketLink: string;
   /** What the build's agent may open if this plan is approved now; null is as installed. */
   agentInternet?: import('./agentInternet').AgentInternet | null;
+  /** Whether the build setup has a check command now; false means every build stops as unverified. Absent from an older server. */
+  checksDeclared?: boolean;
 }
 
 export async function workDraft(id: string): Promise<WorkDraftView> {

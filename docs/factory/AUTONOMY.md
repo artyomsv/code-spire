@@ -83,6 +83,20 @@ report **unverified**, never *passing*. Zero failing tests and zero runnable tes
 green if the distinction is not modelled. This project has already shipped one bug of exactly this
 shape, where a review that produced nothing was indistinguishable from a clean review.
 
+**A person may accept an unverified build; nothing else may** (ADR-046, amended 2026-12-20,
+artyomsv/code-spire#615). A repository with no check commands gives `unverified` on every build, so Retry build
+could never help and the item could only be stopped. The verify decision now has a third answer, **Accept
+unverified**:
+
+- Only a verified administrator on the dashboard gives it, and only with a note. A ticket command and a pull
+  request review cannot: they carry no note. No profile gives it by itself, `autonomous` included.
+- Only for checks that did not run on a build that is there: no checks declared, a probable missing tool, the time
+  limit, or a verify that could not run. Never for a failed check, a missing checkpoint or a failed step run.
+- The result stays `unverified`. The execution records the acceptance beside it (who, when, the note, the gate), and
+  that record is what lets the step complete and the build be delivered.
+- The item goes on as after a pass: the next plan step builds, or delivery starts; a delivery gate still asks.
+- The item's history and the pull request body say that the build was not verified, who accepted it and why.
+
 ## 2. Autonomy profiles
 
 A profile is **a vector, not a level**: a gate mode per phase, plus caps.
