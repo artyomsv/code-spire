@@ -57,8 +57,18 @@ public class WorkSourceScanner {
             page = awaitCandidates(task);
         } catch (Exception failure) {
             task.cancel(true);
+            Throwable cause = failure instanceof ExecutionException && failure.getCause() != null ? failure.getCause() : failure;
+            String reason = candidateFailure(cause);
+            sources.health(source.id(), "scan_unavailable");
+            if (reason == null) {
+                // Unexpected: keep the stack frames, never the message, cause or suppressed text (it may quote the forge).
+                LOG.warnf(new UnexpectedCandidateFailure(cause), "Work source %s scan_unavailable: %s", source.id(), UNKNOWN_FAILURE);
+            } else {
+                LOG.warnf("Work source %s scan_unavailable: %s", source.id(), reason);
+            }
+            // Restore the interrupt last, so recording the health is not refused by an interrupted thread.
             if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
-            return unavailable(source.id(), candidateFailure(failure));
+            return false;
         }
         if (page.items().size() > 100) return unavailable(source.id(), "Candidate page exceeds 100 items");
         if (page.nextCursor() != null && page.nextCursor().equals(source.cursor()))
@@ -72,13 +82,23 @@ public class WorkSourceScanner {
         return task.get(20, TimeUnit.SECONDS);
     }
 
-    private static String candidateFailure(Exception failure) {
-        Throwable cause = failure instanceof ExecutionException ? failure.getCause() : failure;
+    static final String UNKNOWN_FAILURE = "Candidate retrieval failed for an unknown reason";
+
+    /** A safe reason, or null when the failure is unexpected and only its stack frames may be logged. */
+    private static String candidateFailure(Throwable cause) {
         if (cause instanceof TimeoutException) return "Candidate retrieval timed out";
         if (cause instanceof InterruptedException) return "Candidate retrieval interrupted";
         if (cause instanceof WorkSourceException safe && safe.getMessage() != null && !safe.getMessage().isBlank())
             return "Candidate retrieval failed: " + safe.getMessage();
-        return "Candidate retrieval failed for an unknown reason";
+        return null;
+    }
+
+    /** The original stack frames under a fixed message: no remote text, no cause, no suppressed exceptions. */
+    static final class UnexpectedCandidateFailure extends RuntimeException {
+        UnexpectedCandidateFailure(Throwable original) {
+            super("Unexpected " + original.getClass().getName() + " while reading candidates", null, false, true);
+            setStackTrace(original.getStackTrace());
+        }
     }
 
     private boolean unavailable(UUID id, String reason) {

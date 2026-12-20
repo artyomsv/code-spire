@@ -4140,6 +4140,10 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   unverified (see `docs/UNVERIFIED.md`).
   When a scan records `scan_unavailable`, the orchestrator now logs one warning with the source
   UUID and the reason. Candidate reads report the adapter's safe explanation or a fixed fallback
-  for timeouts, interruptions and unknown failures. Invalid pages distinguish more than 100 items
-  from a repeated cursor. Evidence failures report the observation code. The warning omits ticket
-  content, cursor values and exception chains. The scanner retains the last checkpoint for retry.
+  for timeouts, interruptions and unknown failures; a pagination refusal keeps its own reason, a
+  transport failure the generic one. Invalid pages distinguish more than 100 items from a repeated
+  cursor. Evidence failures report the observation code, which groups several causes. An unknown
+  failure carries its stack frames under a fixed message. The warning omits ticket content, cursor
+  values, exception messages, causes and suppressed exceptions. The scanner retains the last
+  checkpoint for retry. Pagination links are split only between values (a comma in a cursor is
+  kept), and their path is compared with the API root as configured, percent-encoding included.

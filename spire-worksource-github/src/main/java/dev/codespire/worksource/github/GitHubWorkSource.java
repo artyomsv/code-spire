@@ -73,6 +73,8 @@ public final class GitHubWorkSource implements WorkSource {
             }
             String numericPath = "/repositories/" + scope.projectId() + "/issues";
             return new WorkPage<>(candidates, next(response, Set.of(path, numericPath), page));
+        } catch (WorkSourceException safe) {
+            throw safe; // a fixed reason from this adapter, so the scanner's warning tells pagination from access
         } catch (RuntimeException failure) { throw unavailable("GitHub issue candidates could not be read completely."); }
     }
 
@@ -190,14 +192,14 @@ public final class GitHubWorkSource implements WorkSource {
     private String next(PinnedJsonResponse response, Set<String> allowedPaths, int current) {
         List<String> headers = response.headers().getOrDefault("link", List.of());
         String found = null;
-        for (String header : headers) for (String part : header.split(",")) {
+        for (String header : headers) for (String part : linkValues(header)) {
             Matcher link = LINK.matcher(part.strip());
             if (!link.matches()) throw unavailable("Malformed pagination link.");
             if (!List.of(link.group(2).split(" ")).contains("next")) continue;
             if (found != null) throw unavailable("Ambiguous pagination link.");
             URI target = api.resolve(link.group(1));
             if (!origin.equals(ForgeOrigin.of(target.getScheme() + "://" + target.getRawAuthority())) || target.getUserInfo() != null || target.getFragment() != null
-                    || allowedPaths.stream().noneMatch(path -> (api.getPath() + path).equals(target.getRawPath())))
+                    || allowedPaths.stream().noneMatch(path -> (api.getRawPath() + path).equals(target.getRawPath())))
                 throw unavailable("Pagination left the registered scope.");
             String nextPage = null;
             if (target.getRawQuery() != null) for (String parameter : target.getRawQuery().split("&")) {
@@ -210,6 +212,25 @@ public final class GitHubWorkSource implements WorkSource {
             found = nextPage;
         }
         return found;
+    }
+
+    /** Splits a Link header at the commas between its values, never inside a URI or a quoted parameter. */
+    static List<String> linkValues(String header) {
+        List<String> values = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean inUri = false;
+        boolean inQuotes = false;
+        for (int i = 0; i < header.length(); i++) {
+            char c = header.charAt(i);
+            if (inQuotes) { if (c == '"') inQuotes = false; }
+            else if (inUri) { if (c == '>') inUri = false; }
+            else if (c == '<') inUri = true;
+            else if (c == '"') inQuotes = true;
+            else if (c == ',') { values.add(current.toString()); current.setLength(0); continue; }
+            current.append(c);
+        }
+        values.add(current.toString());
+        return values;
     }
 
     private static int page(String cursor) {

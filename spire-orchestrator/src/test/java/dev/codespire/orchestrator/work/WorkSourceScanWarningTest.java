@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class WorkSourceScanWarningTest extends WorkFixture {
     private static final String CURSOR = "TEST-private-cursor";
     private static final String PRIVATE = "TEST-ticket TEST-user@example.invalid Bearer TEST-work-token " + SECRET;
-    private static final String UNKNOWN = "Candidate retrieval failed for an unknown reason";
+    private static final String UNKNOWN = WorkSourceScanner.UNKNOWN_FAILURE;
 
     @Test void reportsOnlyTheSafeReasonFromTheCandidateTask() throws Exception {
         WorkSourceException safe = new WorkSourceException("TEST-pagination rejected");
@@ -24,6 +24,30 @@ class WorkSourceScanWarningTest extends WorkFixture {
 
     @Test void ignoresUntrustedExceptionText() throws Exception {
         failed(() -> { throw new IllegalStateException(PRIVATE); }, UNKNOWN);
+    }
+
+    @Test void anUnexpectedFailureKeepsItsStackFramesAndNothingElse() throws Exception {
+        IllegalStateException original = new IllegalStateException(PRIVATE, new RuntimeException(PRIVATE));
+        original.addSuppressed(new RuntimeException(PRIVATE));
+        Throwable thrown = failed(() -> { throw original; }, UNKNOWN).thrown();
+        assertInstanceOf(WorkSourceScanner.UnexpectedCandidateFailure.class, thrown);
+        assertArrayEquals(original.getStackTrace(), thrown.getStackTrace());
+        assertNull(thrown.getCause());
+        assertEquals(0, thrown.getSuppressed().length);
+        assertTrue(thrown.getMessage().contains(IllegalStateException.class.getName()));
+    }
+
+    @Test void anInterruptedWaitRestoresTheScannerThreadsFlag() throws Exception {
+        WorkSourceScanner interrupted = new WorkSourceScanner() {
+            @Override WorkPage<WorkIssueLocation> awaitCandidates(Future<WorkPage<WorkIssueLocation>> task)
+                    throws InterruptedException {
+                throw new InterruptedException(PRIVATE);
+            }
+        };
+        configure(interrupted, () -> new WorkPage<>(List.of(), null));
+        Scan result = assertUnavailable(interrupted, "Candidate retrieval interrupted");
+        assertTrue(result.interrupted());
+        assertNull(result.records().getFirst().getThrown());
     }
 
     @Test void blankAdapterReasonUsesTheFallback() throws Exception {
@@ -42,8 +66,7 @@ class WorkSourceScanWarningTest extends WorkFixture {
             }
         };
         configure(interrupted, () -> new WorkPage<>(List.of(), null));
-        assertUnavailable(interrupted, "Candidate retrieval interrupted");
-        assertFalse(Thread.currentThread().isInterrupted());
+        assertFalse(assertUnavailable(interrupted, "Candidate retrieval interrupted").interrupted());
     }
 
     @Test void messageLessTimeoutHasASpecificReason() throws Exception {
@@ -86,13 +109,13 @@ class WorkSourceScanWarningTest extends WorkFixture {
         return count("SELECT count(*) FROM work_scan_candidate WHERE source_id=?", source);
     }
 
-    private void failed(Supplier<WorkPage<WorkIssueLocation>> page, String reason) throws SQLException {
+    private Scan failed(Supplier<WorkPage<WorkIssueLocation>> page, String reason) throws SQLException {
         WorkSourceScanner subject = new WorkSourceScanner();
         configure(subject, page);
-        assertUnavailable(subject, reason);
+        return assertUnavailable(subject, reason);
     }
 
-    private void assertUnavailable(WorkSourceScanner subject, String reason) throws SQLException {
+    private Scan assertUnavailable(WorkSourceScanner subject, String reason) throws SQLException {
         executeWith("UPDATE work_source SET scan_cursor=? WHERE id=?", CURSOR, source);
         Scan result = capture(subject);
         assertFalse(result.success());
@@ -106,9 +129,14 @@ class WorkSourceScanWarningTest extends WorkFixture {
         String logged = warning.getMessage() + Arrays.deepToString(warning.getParameters());
         assertTrue(logged.contains(source.toString()));
         assertTrue(logged.contains(reason));
+        boolean unknown = reason.equals(UNKNOWN);
+        assertEquals(unknown, warning.getThrown() != null, "only an unexpected failure carries its stack frames");
+        return result;
     }
 
-    private record Scan(boolean success, List<LogRecord> records) {}
+    private record Scan(boolean success, List<LogRecord> records, boolean interrupted) {
+        Throwable thrown() { return records.getFirst().getThrown(); }
+    }
 
     private Scan capture(WorkSourceScanner subject) {
         Logger logger = Logger.getLogger(WorkSourceScanner.class.getName());
@@ -119,18 +147,25 @@ class WorkSourceScanWarningTest extends WorkFixture {
             @Override public void close() {}
         };
         boolean success;
+        boolean interrupted;
         logger.addHandler(handler);
         try {
             success = subject.scan(source);
         } finally {
+            interrupted = Thread.interrupted(); // read and clear, so no later database call sees the flag
             logger.removeHandler(handler);
         }
         records.forEach(this::assertSafe);
-        return new Scan(success, List.copyOf(records));
+        return new Scan(success, List.copyOf(records), interrupted);
     }
 
     private void assertSafe(LogRecord record) {
-        assertNull(record.getThrown());
+        Throwable thrown = record.getThrown();
+        if (thrown != null) {
+            assertInstanceOf(WorkSourceScanner.UnexpectedCandidateFailure.class, thrown);
+            assertNull(thrown.getCause());
+            assertEquals(0, thrown.getSuppressed().length);
+        }
         String full = new SimpleFormatter().format(record) + record.getMessage() + Arrays.deepToString(record.getParameters());
         for (String marker : List.of("TEST-ticket", "example.invalid", "Bearer", "TEST-work-token", SECRET,
                 CURSOR, "TEST-next", scope, forge.baseUrl(), "TEST-remote-title-secret", "TEST-remote-body-secret")) {

@@ -45,6 +45,44 @@ class GitHubCandidatePaginationTest {
         assertEquals("2", source.candidates(null).nextCursor());
     }
 
+    @Test void aCommaInsideTheLinkIsNotASeparator() {
+        api.stubFor(get(urlPathEqualTo(REPO + "/issues")).willReturn(okJson("[]").withHeader("Link",
+                "<" + api.baseUrl() + ISSUES + "?page=2&after=TEST-part,TEST-rest>; rel=\"next\", "
+                        + "<" + api.baseUrl() + ISSUES + "?page=1&after=TEST-a,TEST-b>; rel=\"prev\"")));
+        assertEquals("2", source.candidates(null).nextCursor());
+    }
+
+    @Test void linkValuesSplitOnlyBetweenValues() {
+        assertEquals(java.util.List.of("<a?x=1,2>; rel=\"next\"", " <b>; rel=\"p,q\""),
+                GitHubWorkSource.linkValues("<a?x=1,2>; rel=\"next\", <b>; rel=\"p,q\""));
+    }
+
+    @Test void aPaginationRefusalKeepsItsOwnReason() {
+        link(api.baseUrl() + ISSUES + "?page=2&page=3");
+        assertEquals("Ambiguous page number.",
+                assertThrows(WorkSourceException.class, () -> source.candidates(null)).getMessage());
+    }
+
+    @Test void aTransportFailureKeepsTheGenericReason() {
+        api.stubFor(get(urlPathEqualTo(REPO + "/issues")).willReturn(aResponse().withStatus(403)));
+        assertEquals("GitHub issue candidates could not be read completely.",
+                assertThrows(WorkSourceException.class, () -> source.candidates(null)).getMessage());
+    }
+
+    @Test void aPercentEncodedApiRootIsComparedAsConfigured() {
+        api.stubFor(get(urlPathMatching(".*/repos/TEST-owner/TEST-repo")).willReturn(okJson("""
+                {"id":10001,"full_name":"TEST-owner/TEST-repo","html_url":"https://github.example.test/TEST-owner/TEST-repo"}
+                """)));
+        String encoded = "/%61pi/v3";
+        var config = new GitHubIssueConfig(api.baseUrl() + encoded, "bearer", "TEST-token", Set.of(NAME));
+        GitHubWorkSource proxied = new GitHubWorkSource(config, new ObjectMapper(), "10001", NAME);
+        for (String next : java.util.List.of(encoded + "/repos/" + NAME + "/issues", encoded + "/repositories/10001/issues")) {
+            api.stubFor(get(urlPathMatching(".*/repos/TEST-owner/TEST-repo/issues")).willReturn(okJson("[]")
+                    .withHeader("Link", "<" + api.baseUrl() + next + "?page=2>; rel=\"next\"")));
+            assertEquals("2", proxied.candidates(null).nextCursor());
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"/repositories/10001/issues", "/repos/TEST-owner/TEST-repo/issues",
             "/api/v3/repos/TEST-owner/TEST-other/issues", ISSUES + "/", ISSUES + "/42", ISSUES + "%2F42",
