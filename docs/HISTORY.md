@@ -4158,3 +4158,12 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   kept). The endpoint path must match exactly; the API root before it may spell an unreserved
   character percent-encoded or not (`/%61pi/v3` and `/api/v3` are the same root), and a non-ASCII
   letter literally or as its UTF-8 escapes (`/café` and `/caf%C3%A9`). An empty Link element is skipped.
+
+- **Generated decisions after readmission (2026-12-20).** The dashboard now checks the written
+  specification or plan against the open gate's digest even when the item retains a preparation.
+  Approve and Revise wait for a successful matching draft read. An administrator can still reject
+  while that read is pending or fails. Prepared decisions and commit-bound land keep their existing
+  checks. Added component tests for both phases, including a generation 2 approval of a reused
+  two-step plan. A standalone hook check passed with simulated query results. The UI tests and
+  build remain unverified here because npm could not resolve its registry to install dependencies.
+  Live readmission is tracked in `docs/UNVERIFIED.md`.

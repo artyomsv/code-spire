@@ -14,6 +14,7 @@ import type { PreparationEvidence } from './workPreparationApi';
 interface Props {
   item: WorkItemDetail;
   approval: Approval;
+  usesDraft: boolean;
   evidence: PreparationEvidence | null;
   evidenceError: string;
 }
@@ -59,9 +60,9 @@ function retryCopy(item: WorkItemDetail): string {
   return "A new build starts from this build's last commit, with the failure in its prompt.";
 }
 
-export default function DecisionEvidence({ item, approval, evidence, evidenceError }: Props) {
+export default function DecisionEvidence({ item, approval, usesDraft, evidence, evidenceError }: Props) {
   const { gate } = approval;
-  const preparation = item.preparation;
+  const preparation = usesDraft ? null : item.preparation;
   const limits = item.effectiveLimits;
   const expiry = expiresIn(gate.expiresAt, Date.now());
   return <div className="decision">

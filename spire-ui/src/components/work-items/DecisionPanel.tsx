@@ -8,12 +8,11 @@ import SidePanel from '../SidePanel';
 import SettingField from '../SettingField';
 import DecisionEvidence from './DecisionEvidence';
 import * as approvalsApi from './approvalsApi';
-import { preparationEvidence, type PreparationEvidence } from './workPreparationApi';
+import { useDecisionEvidence } from './useDecisionEvidence';
 import SpecificationView from './SpecificationView';
 import { agentInternetLabel } from './agentInternet';
 import PlanView from './PlanView';
-import { workDraft } from './workDraftApi';
-import { draftVersion, workKeys } from './workQueries';
+import { workKeys } from './workQueries';
 
 /** Revisions a person may ask for per phase (§6.5); then only Approve or Reject remain. */
 const MAX_REVISIONS = 3;
@@ -119,25 +118,10 @@ export default function DecisionPanel({ itemId, title, onClose, onDecided }: Pro
   const readFailure = approval.error ?? itemRead.error;
   const error = answerError || (readFailure ? String(readFailure) : '');
 
-  // The ticket texts are an admin read, loaded beside the decision rather than before it: the session
-  // answers after the panel opens, and waiting for it must not blank a decision already on screen.
-  const gateKey = loaded?.approval ? `${loaded.approval.gate.id}:${loaded.approval.gate.version}` : null;
-  const preparation = loaded?.item.preparation ?? null;
-  const prepared = preparation ? `${preparation.specification.sha256}:${preparation.plan.sha256}` : null;
-  const evidenceWanted = admin && !!gateKey && !!prepared;
-  const evidenceRead = useQuery({ queryKey: workKeys.evidence(itemId, `${gateKey}:${prepared}`), queryFn: () => preparationEvidence(itemId),
-    enabled: evidenceWanted });
-  const evidence: { value: PreparationEvidence | null; error: string } = evidenceWanted
-    ? { value: evidenceRead.data ?? null, error: evidenceRead.error ? String(evidenceRead.error) : '' } : { value: null, error: '' };
-
-  // A generated item's spec or plan gate binds what the factory wrote, not a prepared task (M4 slice 3, A6).
-  const gatePhase = loaded?.approval?.gate.phase;
-  const draftPhase = !preparation && (gatePhase === 'spec' || gatePhase === 'plan') && !!loaded?.approval?.gate.artifact;
-  const draftWanted = admin && !!gateKey && draftPhase;
-  // Keyed as the detail page keys its draft, so both share one read; 'current' when the events show no write yet.
-  const draftRead = useQuery({ queryKey: workKeys.draft(itemId, (loaded ? draftVersion(loaded.item) : null) ?? 'current'),
-    queryFn: () => workDraft(itemId), enabled: draftWanted });
-  const draft = { loaded: draftWanted && (draftRead.isSuccess || draftRead.isError), value: draftWanted ? draftRead.data ?? null : null };
+  const gate = loaded?.approval?.gate;
+  const { bound, usesDraft, loadingDraft, draftError, draft, written, revisionsUsed,
+    orphaned, mismatched, unreported, loadingPreparation, evidence, evidenceError } =
+    useDecisionEvidence(itemId, admin, loaded?.item, gate);
 
   async function decide(approve: boolean) {
     const gate = loaded?.approval?.gate;
@@ -182,29 +166,11 @@ export default function DecisionPanel({ itemId, title, onClose, onDecided }: Pro
     finally { if (live.current) setAnswering(null); }
   }
 
-  const gate = loaded?.approval?.gate;
   // A verify result gate asks what to do about a result, so its answers are named for what they do (M4).
   const resultGate = !!loaded && isVerifyResultGate(loaded.item);
   const words = resultGate ? RESULT_WORDS : PERMISSION_WORDS;
   const answeringNow = answering !== null;
-  // Approving a plan is a promise to build what the panel shows, so Approve waits until the texts on
-  // screen were read against the very binding the decision stores. A land decision binds a commit,
-  // not these texts, so it does not wait for them. Rejecting needs no evidence and stays available.
-  const needsTexts = !!preparation && !!gate && gate.phase !== 'land';
-  // The decision and the item are read separately. A decision that binds a preparation the item no
-  // longer has cannot be matched to any texts, so it is not approvable either.
-  const written = !draftPhase ? null : gatePhase === 'plan' ? draft.value?.plan ?? null : draft.value?.specification ?? null;
-  const draftName = DRAFT_NAMES[gatePhase ?? ''] ?? 'specification';
-  const draftBound = !!written && written.sha256 === gate?.artifact;
-  const draftChanged = !!written && !draftBound;
-  const orphaned = !preparation && !!gate && gate.phase !== 'land' && gate.artifact !== null && (!draftPhase || draft.loaded && !written);
-  const readable = !!evidence.value && !evidence.value.reason;
-  const reported = evidence.value?.binding;
-  const unreported = needsTexts && readable && reported === undefined;
-  const mismatched = needsTexts && readable && reported !== undefined && reported !== gate?.artifact;
-  const bound = !orphaned && (!draftPhase || draftBound) && (!needsTexts || readable && reported !== undefined && reported === gate?.artifact);
-  const revisionsUsed = gatePhase === 'plan' ? draft.value?.revisions.plan ?? 0 : draft.value?.revisions.specification ?? 0;
-  const revisable = admin && draftBound && revisionsUsed < MAX_REVISIONS;
+  const revisable = admin && !!draft && revisionsUsed < MAX_REVISIONS;
   const heading = headingFor(resultGate, gate?.phase);
   const verification = loaded?.item.progress?.execution?.verification;
   const acceptable = admin && !!loaded && isAcceptableUnverified(loaded.item);
@@ -227,18 +193,19 @@ export default function DecisionPanel({ itemId, title, onClose, onDecided }: Pro
     {loaded && gate && <>
       {resultGate && verification && <section className="decision-sec" aria-label="What the checks found">
         <h4>What the checks found</h4><VerifyResult verification={verification} /></section>}
-      {draftBound && written && <section className="decision-sec" aria-label="What you approve">
+      {draft && written && <section className="decision-sec" aria-label="What you approve">
         <h4>What you approve</h4>
-        {gatePhase === 'plan' && draft.value?.plan ? <PlanView plan={draft.value.plan} internet={agentInternetLabel(draft.value.agentInternet)} noChecks={draft.value.checksDeclared === false ? noChecksOutcome(loaded.item.effectiveModes) : undefined} />
-          : <SpecificationView specification={written} ticketLink={draft.value?.ticketLink ?? loaded.item.trackerUrl} />}
+        {gate.phase === 'plan' && draft.plan ? <PlanView plan={draft.plan} internet={agentInternetLabel(draft.agentInternet)} noChecks={draft.checksDeclared === false ? noChecksOutcome(loaded.item.effectiveModes) : undefined} />
+          : <SpecificationView specification={written} ticketLink={draft.ticketLink ?? loaded.item.trackerUrl} />}
         {admin && <ReviseLine used={revisionsUsed} />}</section>}
-      {draftChanged && <p className="prov-error" role="alert">The {draftName} changed after this decision was opened, so it is not what this decision binds. Approve is not offered; answering only closes this decision.</p>}
-      <DecisionEvidence item={loaded.item} approval={loaded.approval!} evidence={mismatched || unreported ? null : evidence.value} evidenceError={evidence.error} />
+      {loadingDraft && <p className="prov-note" role="status">Reading the written {DRAFT_NAMES[gate.phase]}…</p>}
+      {draftError && <p className="prov-error" role="alert">{draftError}</p>}
+      <DecisionEvidence item={loaded.item} approval={loaded.approval!} usesDraft={usesDraft} evidence={evidence} evidenceError={evidenceError} />
       {gate.phase === 'land' && <LandPreview item={loaded.item} />}
       {mismatched && <p className="prov-error" role="alert">The prepared task changed after this decision was opened, so these tickets are not what it binds. Approve is not offered; answering only closes this decision. Register the current versions to get a new one.</p>}
       {orphaned && <p className="prov-error" role="alert">This decision binds a prepared task the item no longer has. Approve is not offered; answering only closes this decision.</p>}
       {unreported && <p className="prov-error" role="alert">The server does not say which prepared version these tickets belong to, so Approve is not offered. Update the orchestrator to the version this dashboard expects.</p>}
-      {admin && needsTexts && !evidence.value && !evidence.error && <p className="prov-note" role="status">Reading the tickets. Approve is offered once they are on screen.</p>}
+      {loadingPreparation && <p className="prov-note" role="status">Reading the tickets. Approve is offered once they are on screen.</p>}
       {acceptable && <AcceptUnverifiedNote />}
       {admin ? <SettingField label="Decision note" scope="approval" hint={acceptable ? 'Required to accept unverified, optional otherwise. Recorded with the decision and shown in the item\'s history.' : "Optional. Recorded with the decision and shown in the item's history."}>
         <textarea aria-label="Decision note" value={note} onChange={event => setNote(event.target.value)} placeholder="Why you approve or reject" /></SettingField>
