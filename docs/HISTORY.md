@@ -4158,3 +4158,10 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   kept). The endpoint path must match exactly; the API root before it may spell an unreserved
   character percent-encoded or not (`/%61pi/v3` and `/api/v3` are the same root), and a non-ASCII
   letter literally or as its UTF-8 escapes (`/café` and `/caf%C3%A9`). An empty Link element is skipped.
+
+- **Factory gate answers after scans (2026-12-20).** The orchestrator looks up the opening
+  decision in locked item history. Repeated scans and late accounting can leave the original
+  approval usable through its original deadline. A scan that records a different label or
+  applier can no longer hide that change. HTTP 409 and the supersession event distinguish
+  policy, authority, generation, phase and other item changes. Authority still includes
+  repository, source and account revisions.

@@ -249,6 +249,22 @@ connection, and a control-plane restart loses nothing.
 An open gate appears in the **attention panel** — the existing one, whose contract is that every row
 is a condition true right now, so resolving the gate removes the row with nothing to dismiss.
 
+A gate's item revision locates the event that opened it. An unchanged scan, repeated scans or
+late usage accounting leave the same gate ID, version and expiry in force. At answer time the
+orchestrator checks the opening decision against the locked item and fresh tracker evidence.
+It checks applied labels and who applied them even if a scan already recorded the new selection.
+
+A stale decision returns HTTP 409 and records why the gate was superseded. A new generation or
+phase takes precedence over changes that follow from moving the work. A policy revision change,
+a change of authority, changed labels and changed artifacts each have a distinct reason. Authority
+still includes the bound account and the repository, source and account revisions, so a settings
+save that raises one of those revisions can still invalidate an approval.
+
+A different question, step, build, verification attempt or result requires a new decision.
+The same applies if the opening event is missing or inconsistent. The answer grants no approval.
+Changed artifacts leave the item awaiting input. A supersession that stops the item still queues
+cancellation of its held builds.
+
 ### Three answer channels
 
 A human should never have to learn a new tool to unblock work:
