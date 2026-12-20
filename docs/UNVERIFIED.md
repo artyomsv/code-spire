@@ -2587,3 +2587,7 @@ in the commit rather than quietly narrowing what was promised.
 On a live generated item, request a workflow edit alongside a permitted change. Check the
 specification, revised plan and retry prompts for both CI and repository patterns. Confirm the
 agent skips the edit and names the omitted path in the step summary.
+
+Include a ruleset action and a fresh pull request check in the plan. Confirm the tracker and
+dashboard show them separately, only executable steps run, and the live forge renders the
+outstanding actions and reported omissions safely in the pull request.

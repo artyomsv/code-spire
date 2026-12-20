@@ -4163,3 +4163,8 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
 
 Drafts and builds now receive the CI floor and the item's configured restrictions. Step prompt
 budgeting includes the complete list alongside earlier decisions and retry feedback.
+
+Generated v2 plans can now carry manual operator actions through review, approval and delivery
+without spending a build or verification run. PR descriptions reserve space for escaped step
+titles, outstanding actions and reported deviations before other summary details. Large path
+lists reduce the space available to quoted draft data.

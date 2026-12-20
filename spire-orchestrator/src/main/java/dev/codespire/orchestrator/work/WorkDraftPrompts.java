@@ -12,9 +12,8 @@ import java.util.stream.Collectors;
  * <p>An empty ticket body is allowed. A vague ticket is the case this exists for; the composed preparation's
  * {@code ticket_body_empty} refusal is not copied here.
  *
- * <p>Every quoted section has its own cap, so the longest prompt stays under the 64 Ki characters a dispatch accepts:
- * a ticket longer than that is quoted cut, with the cut named, rather than refused at assembly as an unnamed build
- * configuration fault. The caps add to 43 KiB beside about 1 KiB of instructions; a plan prompt's to 31 KiB.
+ * <p>Reserve the restrictions before cutting quoted data to the dispatch limit. The dispatch parser
+ * refuses a policy that cannot itself fit, rather than sending a partial list.
  */
 final class WorkDraftPrompts {
     static final int MAX_TITLE_CHARS = 1024;
@@ -73,10 +72,18 @@ final class WorkDraftPrompts {
 
             """;
 
-    private final PromptPaths paths;
+    private final String restrictions;
+    private final int quotedRoom;
 
     WorkDraftPrompts(PromptPaths paths) {
-        this.paths = paths;
+        restrictions = paths.draft();
+        // Allow for instructions, digest and the introductions to both feedback sections.
+        quotedRoom = StepPromptBudget.DISPATCH_CHARS - restrictions.length() - 3 * 1024;
+    }
+
+    private int share(int cap) {
+        int total = MAX_TITLE_CHARS + MAX_BODY_CHARS + MAX_LABELS_CHARS + MAX_ERROR_CHARS + MAX_NOTE_CHARS;
+        return Math.clamp((long) quotedRoom * cap / total, 256, cap);
     }
 
     /**
@@ -96,15 +103,15 @@ final class WorkDraftPrompts {
         String commands = input.verifyCommands().isEmpty() ? "(none declared)" : String.join("\n", input.verifyCommands());
         StringBuilder prompt = new StringBuilder(PLAN_INSTRUCTIONS.formatted(input.maxSteps()))
                 .append("In the plan, set \"specificationSha256\" to ").append(input.specificationSha256()).append(".\n\n")
-                .append(paths.draft())
-                .append(UntrustedText.fenced("The approved specification", input.specification(), MAX_SPECIFICATION_CHARS))
-                .append(UntrustedText.fenced("The checks every step must pass", commands, MAX_COMMANDS_CHARS));
+                .append(restrictions)
+                .append(UntrustedText.fenced("The approved specification", input.specification(), share(MAX_SPECIFICATION_CHARS)))
+                .append(UntrustedText.fenced("The checks every step must pass", commands, share(MAX_COMMANDS_CHARS)));
         if (retryError != null)
             prompt.append("\nYour previous plan was refused for the reason below. Write it again and correct it.\n")
-                    .append(UntrustedText.fenced("The validation error", retryError, MAX_ERROR_CHARS));
+                    .append(UntrustedText.fenced("The validation error", retryError, share(MAX_ERROR_CHARS)));
         if (note != null)
             prompt.append("\nA person asked for this plan to be revised. Take their note into account.\n")
-                    .append(UntrustedText.fenced("The revision note", note, MAX_NOTE_CHARS));
+                    .append(UntrustedText.fenced("The revision note", note, share(MAX_NOTE_CHARS)));
         return prompt.toString();
     }
 
@@ -117,16 +124,16 @@ final class WorkDraftPrompts {
         String labels = ticket.currentLabels().isEmpty() ? "(none)"
                 : ticket.currentLabels().stream().sorted().collect(Collectors.joining("\n"));
         StringBuilder prompt = new StringBuilder(SPECIFICATION_INSTRUCTIONS)
-                .append(paths.draft())
-                .append(UntrustedText.fenced("The ticket title", ticket.title(), MAX_TITLE_CHARS))
-                .append(UntrustedText.fenced("The ticket body", body, MAX_BODY_CHARS))
-                .append(UntrustedText.fenced("The ticket labels", labels, MAX_LABELS_CHARS));
+                .append(restrictions)
+                .append(UntrustedText.fenced("The ticket title", ticket.title(), share(MAX_TITLE_CHARS)))
+                .append(UntrustedText.fenced("The ticket body", body, share(MAX_BODY_CHARS)))
+                .append(UntrustedText.fenced("The ticket labels", labels, share(MAX_LABELS_CHARS)));
         if (retryError != null)
             prompt.append("\nYour previous specification was refused for the reason below. Write it again and correct it.\n")
-                    .append(UntrustedText.fenced("The validation error", retryError, MAX_ERROR_CHARS));
+                    .append(UntrustedText.fenced("The validation error", retryError, share(MAX_ERROR_CHARS)));
         if (note != null)
             prompt.append("\nA person asked for this specification to be revised. Take their note into account.\n")
-                    .append(UntrustedText.fenced("The revision note", note, MAX_NOTE_CHARS));
+                    .append(UntrustedText.fenced("The revision note", note, share(MAX_NOTE_CHARS)));
         return prompt.toString();
     }
 }

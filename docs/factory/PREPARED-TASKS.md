@@ -65,3 +65,16 @@ plan and build prompts, including revisions and retries. Drafts separate work th
 person. Builders must skip matching edits even when explicitly requested and report each path
 and the omitted work in the step summary's `deviations`. The plan prompt budget reserves the
 entire restriction list. The push gate still enforces the policy independently.
+
+## Manual work in generated plans
+
+A generated version 2 plan may include a top-level `operatorActions` array of nonblank strings.
+For example, an operator can require individual CI jobs in a repository ruleset and check the
+result on a fresh pull request. List that work separately from the executable `steps`. A plan
+still needs at least one executable step. The entire JSON document shares the 32 KiB limit.
+
+The review comment and dashboard list operator actions separately. Approval binds the full
+plan digest. Only executable steps advance the cursor, consume build runs or trigger checks.
+The factory leaves manual work to a person and lists it as outstanding in the pull request
+alongside reported deviations. Long descriptions may be shortened. The dashboard retains the
+full plan and recorded summaries. Plans without the array continue to work.

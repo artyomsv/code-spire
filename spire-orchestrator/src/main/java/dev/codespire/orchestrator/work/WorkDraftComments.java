@@ -47,8 +47,10 @@ public class WorkDraftComments {
         for (String action : plan.operatorActions())
             list.append("\n- ").append(title(action.replaceAll("\\s+", " "), markup));
         String quoted = markup == UntrustedText.Markup.WIKI ? list.toString() : UntrustedText.quoteBlock(list.toString(), markup);
-        if (quoted.length() > 60_000)
-            quoted = quoted.substring(0, 60_000) + "\n\nList shortened. See the full plan on the dashboard.";
+        if (quoted.length() > 60_000) {
+            int end = Character.isHighSurrogate(quoted.charAt(59_999)) ? 59_999 : 60_000;
+            quoted = quoted.substring(0, end) + "\n\nList shortened. See the full plan on the dashboard.";
+        }
         return PLAN_HEAD + "\n\nDigest: " + sha256 + "\n\n" + quoted + CLOSING;
     }
 

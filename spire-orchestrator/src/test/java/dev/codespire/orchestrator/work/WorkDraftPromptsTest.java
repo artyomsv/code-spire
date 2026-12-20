@@ -99,7 +99,19 @@ class WorkDraftPromptsTest {
         assertTrue(TRUNCATED.matcher(prompt).find(), "the cut is named");
     }
 
-    /** A fence outgrows the longest backtick run inside, so a body of backticks must not triple past the limit. */
+    @Test
+    void largePoliciesKeepAllPatternsWhileTicketDataIsCut() {
+        String path = "TEST-" + "a".repeat(32_000) + "/**";
+        WorkDraftPrompts prompts = new WorkDraftPrompts(new PromptPaths(Set.of(path)));
+        String prompt = prompts.specification(ticket("b".repeat(100_000)), "TEST-error", "TEST-note");
+        assertTrue(prompt.length() <= DISPATCH_PROMPT_LIMIT);
+        assertTrue(prompt.contains(path));
+        assertTrue(prompt.contains(".github/workflows/**"));
+        assertTrue(prompt.contains("TEST-error"));
+        assertTrue(prompt.contains("TEST-note"));
+        assertTrue(TRUNCATED.matcher(prompt).find());
+    }
+
     @Test
     void aBodyOfBackticksStillFits() {
         String prompt = PROMPTS.specification(ticket("`".repeat(100_000)), null, null);
@@ -164,6 +176,8 @@ class WorkDraftPromptsTest {
 
         assertTrue(prompt.contains("\"schemaVersion\": 2"), prompt);
         assertTrue(prompt.contains("at most 7 steps"), prompt);
+        assertTrue(prompt.contains("operatorActions is optional"), prompt);
+        assertTrue(prompt.contains("nonblank strings"), prompt);
         assertTrue(prompt.contains("```\nTEST-check\n```"), prompt);
         assertTrue(prompt.contains("vertical slice"), prompt);
         assertTrue(prompt.contains("SPIRE_ARTIFACT"), prompt);

@@ -5,6 +5,7 @@ import dev.codespire.contract.event.RunIds;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.orchestrator.work.PromptPaths;
 import dev.codespire.orchestrator.work.WorkArtifacts;
+import dev.codespire.orchestrator.work.WorkStepAssembly;
 import dev.codespire.orchestrator.work.WorkSourceRegistry;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -29,6 +30,13 @@ public class WorkRunAssembly {
             throw new IllegalArgumentException("Validated tracker artifacts are required");
         return "Implement this one prepared task.\n\nSpecification:\n"+evidence.specification()+"\n\nSingle plan step:\n"+evidence.instruction();
     }
+
+    private static String otherBuild(WorkItemEvent item, WorkArtifacts.Evidence evidence,
+                                     dev.codespire.orchestrator.work.WorkLandFixes.Fix fix) {
+        String task = fix != null && item.steps() != null ? WorkStepAssembly.landFixPrompt(evidence) : composedPrompt(evidence);
+        return PromptPaths.forItem(item).build() + task;
+    }
+
     private DispatchRequestParser.Parsed parse(WorkSourceRegistry.Source source,dev.codespire.contract.work.WorkPreparation preparation,
                                                String prompt,String subject) {
         return DispatchRequestParser.parse(new RunResource.DispatchRequest(source.repository().workspace(),source.repository().slug(),source.scm().providerType(),
@@ -49,11 +57,9 @@ public class WorkRunAssembly {
         String subject="work-"+item.progress().attemptId();
         // A plan step (M4 slice 3) builds its own prompt and start; a land fix after the plan is no step (decision 12),
         // and is told the whole plan is already built, never given step 1 as a single-step task.
-        var step=fix==null && dev.codespire.orchestrator.work.WorkStepAssembly.buildsStep(item)?steps.step(c,item,evidence):null;
-        String task=step!=null?step.prompt():fix!=null && item.steps()!=null
-                ?dev.codespire.orchestrator.work.WorkStepAssembly.landFixPrompt(evidence):composedPrompt(evidence);
-        if (step == null) task = PromptPaths.forItem(item).build() + task;
-        var in=parse(source,item.preparation(),task,subject);
+        WorkStepAssembly.Step step = fix == null && WorkStepAssembly.buildsStep(item) ? steps.step(c, item, evidence) : null;
+        String task = step == null ? otherBuild(item, evidence, fix) : step.prompt();
+        DispatchRequestParser.Parsed in = parse(source, item.preparation(), task, subject);
         // How the APPROVED preparation pays — not the build setup now, which may have changed since.
         boolean subscription=dev.codespire.contract.work.PayWith.SUBSCRIPTION.equals(item.preparation().payWith());
         var account=funding.account(c,source.repositoryId());

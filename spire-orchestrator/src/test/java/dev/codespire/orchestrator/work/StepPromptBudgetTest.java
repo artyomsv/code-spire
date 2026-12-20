@@ -37,6 +37,12 @@ class StepPromptBudgetTest {
     }
 
     @Test
+    void mandatoryPathsCannotBeCutToMakeAnOversizedBuildFit() {
+        PromptPaths large = new PromptPaths(java.util.Set.of("TEST-" + "p".repeat(32_000) + "/**"));
+        assertTrue(StepPromptBudget.refusal(SPEC_16_KIB, List.of(step(1, "TEST-small")), large).isPresent());
+    }
+
+    @Test
     void theWorstStepDecides() {
         List<WorkArtifacts.Step> steps = new ArrayList<>(List.of(step(1, "TEST-small"), step(2, "TEST-small")));
         WorkArtifacts.Step large = step(3, "y".repeat(4100));

@@ -162,7 +162,8 @@ public class WorkPrepareDispatcher {
         WorkDraftBinding binding = new WorkDraftBinding(item.workItemId(), item.generation(), effect.attempt(), effect.kind(),
                 WorkPrepareReads.provisionalDigest(remote.setup().revision(), remote.ticket(), effect.kind()));
         boolean plan = effect.kind() == WorkDraftBinding.Kind.PLAN;
-        String prompt = plan ? planPrompt(c, item, claim) : new WorkDraftPrompts(PromptPaths.forItem(item)).specification(remote.ticket(), effect.retryError(), effect.note());
+        String prompt = plan ? planPrompt(c, item, claim)
+                : new WorkDraftPrompts(PromptPaths.forItem(item)).specification(remote.ticket(), effect.retryError(), effect.note());
         // The plan is made against the commit its specification read, which is also the base the preparation registers.
         String base = plan ? item.draft().baseCommit() : remote.head();
         WorkDraftAssembly.Prepared prepared;

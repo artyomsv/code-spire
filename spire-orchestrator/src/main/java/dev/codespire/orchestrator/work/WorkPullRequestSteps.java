@@ -57,9 +57,7 @@ final class WorkPullRequestSteps {
 
     static String section(List<Line> lines, List<String> actions) {
         StringBuilder out = new StringBuilder("**Plan steps:**\n\n");
-        List<String> titles = new ArrayList<>();
-        for (Line line : lines)
-            titles.add((titles.size() + 1) + ". " + text(line.title()) + (line.empty() ? " (empty)" : "") + "\n");
+        List<String> titles = titles(lines);
         int available = MAX_CHARS - out.length() - CUT.length() - titles.stream().mapToInt(String::length).sum();
         String manual = actions(actions, available);
         available -= manual.length();
@@ -83,9 +81,14 @@ final class WorkPullRequestSteps {
                 available -= details.length();
             }
         }
-        out.append(manual);
-        if (cut && !manual.endsWith(CUT)) out.append(CUT);
-        return out.toString();
+        return out.append(manual).append(cut && !manual.endsWith(CUT) ? CUT : "").toString();
+    }
+
+    private static List<String> titles(List<Line> lines) {
+        List<String> titles = new ArrayList<>();
+        for (Line line : lines)
+            titles.add((titles.size() + 1) + ". " + text(line.title()) + (line.empty() ? " (empty)" : "") + "\n");
+        return titles;
     }
 
     private static String actions(List<String> actions, int available) {

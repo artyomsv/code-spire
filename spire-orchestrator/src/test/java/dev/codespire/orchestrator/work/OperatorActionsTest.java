@@ -65,6 +65,17 @@ class OperatorActionsTest {
     }
 
     @Test
+    void expandedReviewTextFitsTheCommentAndPointsToTheFullPlan() {
+        ObjectNode plan = plan();
+        plan.putArray("operatorActions").add("@".repeat(31_000));
+        PlanRules.Checked accepted = PlanRules.accept(plan.toString(), ONE);
+        assertTrue(accepted.valid());
+        String comment = WorkDraftComments.plan(accepted, "TEST-digest", UntrustedText.Markup.MARKDOWN);
+        assertTrue(comment.length() < 61_000);
+        assertTrue(comment.contains("List shortened"));
+    }
+
+    @Test
     void escapedTitlesAndManualWorkTogetherStayBounded() {
         List<WorkPullRequestSteps.Line> lines = Collections.nCopies(50, new WorkPullRequestSteps.Line("<".repeat(120), false, null));
         String section = WorkPullRequestSteps.section(lines, Collections.nCopies(100, "<".repeat(200)));
