@@ -4138,3 +4138,8 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   pull requests. WireMock coverage includes healthy checkpoints and recovery of a missed label from
   the issue timeline. A deployed scan with over 100 open issues and pull requests combined remains
   unverified (see `docs/UNVERIFIED.md`).
+  When a scan records `scan_unavailable`, the orchestrator now logs one warning with the source
+  UUID and the reason. Candidate reads report the adapter's safe explanation or a fixed fallback
+  for timeouts, interruptions and unknown failures. Invalid pages distinguish more than 100 items
+  from a repeated cursor. Evidence failures report the observation code. The warning omits ticket
+  content, cursor values and exception chains. The scanner retains the last checkpoint for retry.
