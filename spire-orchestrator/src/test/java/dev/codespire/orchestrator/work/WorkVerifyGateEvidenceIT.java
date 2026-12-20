@@ -268,6 +268,14 @@ class WorkVerifyGateEvidenceIT extends WorkPreparedFixture {
     }
 
     @Test
+    void differentRecordedOutcomePreventsReopening() throws Exception {
+        WorkItemEvent item = open();
+        saveCeiling("autonomous");
+        executeWith("UPDATE work_verify_effect SET outcome='FAILED' WHERE attempt_id=?", item.progress().attemptId());
+        noReplacement(item, "policy_changed_requires_new_decision");
+    }
+
+    @Test
     void alreadyCancelledBuildIsNeverRevived() throws Exception {
         WorkItemEvent item = open();
         saveCeiling("autonomous");
