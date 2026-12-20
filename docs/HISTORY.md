@@ -4112,3 +4112,16 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
      gets the registry's at the chart's tag.
   A database on which the development branch ran before 2026-12-19 holds the agent internet migration as V148 and is
   refused by Flyway: start from a fresh copy. No release held that number.
+
+- **Accept unverified (2026-12-20, artyomsv/code-spire#615, ADR-046 amended).** A repository whose build setup has no
+  check commands could never deliver: verify answered `UNVERIFIED` / `no_checks_declared`, the gate offered Retry build
+  and Stop, and a retry gave the same result. An administrator can now accept such a build on the dashboard with a
+  required note (`POST /api/approvals/{gate}/accept-unverified`). The result stays unverified;
+  `WorkExecution.acceptance` records who accepted it, and `WorkExecution.deliverable()` replaces "passed" where a step
+  completes and where delivery starts. The pull request body and the item's history name the acceptance. A failed
+  check, a missing checkpoint and a failed step run cannot be accepted. The trap: the item that showed the defect
+  waited at an open gate on a released version, so the fix could add no gate state (the state column has a check) and
+  no migration; the gate is stored `APPROVED` and the fact is `VERIFY_ACCEPTED`.
+  Upgrading: no migration. Roll the orchestrator; the dashboard ships with it. A gate that is open is answered after
+  the upgrade as it is. Do not roll back after an acceptance was given: an older orchestrator drops the field it does not know, reads the
+  build as unverified and refuses to deliver it.

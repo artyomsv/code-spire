@@ -149,6 +149,15 @@ function Delivery({ item, phase }: { item: Item; phase: 'verify' | 'deliver' | '
   return <p className="factory-note"><a href={pr.url} target="_blank" rel="noreferrer">{name} #{pr.number}</a></p>;
 }
 
+/** Each build of this attempt that a person accepted although its checks did not run, latest first: who, when and why. */
+function AcceptedUnverified({ item }: { item: Item }) {
+  const accepted = item.events.filter(event => event.type === 'VERIFY_ACCEPTED' && current(item, event.generation)).sort(latestFirst);
+  return <>{accepted.map(event => <p key={event.sequence} className="factory-note">
+    Accepted unverified by {personName(item, event.resolver)} · <When at={event.occurredAt} />
+    {event.note && <>: <q>{event.note}</q></>}
+  </p>)}</>;
+}
+
 /** Where the merge stands (spec §7.10), and the land row's note, which may ask the operator to act after completion. */
 function Land({ item }: { item: Item }) {
   const text = landProgress(item);
@@ -177,6 +186,7 @@ function Evidence({ item, phase }: { item: Item; phase: JourneyPhase }) {
     case 'plan': return <><Prepared item={item} part="plan" /><DraftArtifact item={item} part="plan" /><Decisions item={item} phase="plan" /></>;
     case 'build': return <Build item={item} />;
     case 'land': return <><Land item={item} /><LandCommands item={item} /><Decisions item={item} phase="land" /></>;
+    case 'verify': return <><Delivery item={item} phase="verify" /><AcceptedUnverified item={item} /></>;
     default: return <Delivery item={item} phase={phase} />;
   }
 }

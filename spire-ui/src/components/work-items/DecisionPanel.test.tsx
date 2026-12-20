@@ -290,6 +290,65 @@ it('says a plan step whose commits are gone needs a readmit', async () => {
   expect(await screen.findByText(/Readmit builds the plan again from step 1/)).toBeInTheDocument();
   expect(screen.queryByText(/starts again from the base/)).toBeNull();
 });
+// artyomsv/code-spire#615: a build whose checks did not run could only be retried or stopped.
+const unverifiedItem = (reason: string) => ({ ...failedItem, reason: 'verify_unverified', progress: { execution: { verification: {
+  attemptId: 'TEST-attempt', head: 'a'.repeat(40), outcome: 'UNVERIFIED', reason, checks: [] } } } }) as unknown as typeof failedItem;
+function showUnverified(reason: string) {
+  vi.mocked(api.approvals).mockResolvedValue([resultGateRow]);
+  vi.mocked(gateway.getWorkItem).mockResolvedValue(unverifiedItem(reason));
+  show();
+}
+it('Accept unverified needs a note and sends it to its own endpoint', async () => {
+  const accept = vi.spyOn(api, 'acceptUnverified').mockResolvedValue();
+  showUnverified('tool_missing');
+  const button = await screen.findByRole('button', { name: 'Accept unverified' });
+  expect(button).toBeDisabled();
+  expect(screen.getByRole('region', { name: 'If you accept unverified' })).toHaveTextContent('who accepted it');
+  expect(screen.getByRole('button', { name: 'Retry build' })).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Decision note'), { target: { value: ' TEST-why ' } });
+  fireEvent.click(button);
+  await waitFor(() => expect(decided).toHaveBeenCalledWith('Accepted the build unverified. The item continues.'));
+  expect(accept).toHaveBeenCalledWith(resultGateRow.gate, expect.any(String), 'TEST-why');
+  expect(api.answer).not.toHaveBeenCalled();
+});
+it('offers no Retry build when the item has no check commands, and says why', async () => {
+  showUnverified('no_checks_declared');
+  expect(await screen.findByRole('button', { name: 'Accept unverified' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Retry build' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled();
+  expect(screen.getByRole('region', { name: 'If you approve' })).toHaveTextContent('Retry build is not offered');
+});
+it('never offers Accept unverified for a failed check or a build that is gone', async () => {
+  vi.mocked(api.approvals).mockResolvedValue([resultGateRow]);
+  vi.mocked(gateway.getWorkItem).mockResolvedValue({ ...failedItem, progress: { execution: { verification: {
+    attemptId: 'TEST-attempt', head: 'a'.repeat(40), outcome: 'FAILED', reason: 'check_failed', checks: [] } } } } as unknown as typeof failedItem);
+  show();
+  expect(await screen.findByRole('button', { name: 'Retry build' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Accept unverified' })).toBeNull();
+  cleanup();
+  showUnverified('checkpoint_missing');
+  expect(await screen.findByRole('button', { name: 'Retry build' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Accept unverified' })).toBeNull();
+  cleanup();
+  showUnverified('step_run_failed');
+  expect(await screen.findByRole('button', { name: 'Retry build' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Accept unverified' })).toBeNull();
+});
+it('never offers Accept unverified to a viewer', async () => {
+  vi.mocked(auth.fetchMe).mockResolvedValue({ authEnabled: true, authenticated: true, user: 'TEST-viewer', roles: ['spire-viewer'] });
+  showUnverified('no_checks_declared');
+  expect(await screen.findByText('Only an administrator can answer this decision.')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Accept unverified' })).toBeNull();
+});
+it('a plan decision says that builds will stop as unverified when no checks are set', async () => {
+  show();
+  expect(await screen.findByText(/Each build will stop as unverified/)).toBeInTheDocument();
+  cleanup();
+  vi.mocked(gateway.getWorkItem).mockResolvedValue({ ...item, preparation: { ...item.preparation, verifyCommands: ['TEST-check'] } });
+  show();
+  await approvable();
+  expect(screen.queryByText(/Each build will stop as unverified/)).toBeNull();
+});
 it('Retry build answers approve, and Stop answers reject', async () => {
   vi.mocked(api.approvals).mockResolvedValue([resultGateRow]);
   vi.mocked(gateway.getWorkItem).mockResolvedValue(failedItem);

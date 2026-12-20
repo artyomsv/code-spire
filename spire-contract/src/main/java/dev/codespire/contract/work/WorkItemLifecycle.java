@@ -172,6 +172,37 @@ public final class WorkItemLifecycle {
         return state(item,"waiting_approval",reason,"GATE_OPENED",gate,item.progress().reserve(true));
     }
 
+    /** The reason of the fact that records an accepted unverified result; the next decision follows it at once. */
+    public static final String VERIFY_ACCEPTED_REASON="verify_accepted_unverified";
+
+    /**
+     * Why a person may not accept this item's verify result as it is; null when they may (ADR-046, amended 2026-12-20).
+     * Only an open result gate for checks that did not run on a checkpoint that is there: never a failed check.
+     */
+    public static String acceptRefusal(WorkItemEvent item) {
+        WorkGate gate=item.gate();
+        if(!"verify".equals(item.phase()) || !"waiting_approval".equals(item.workflowStatus()) || !"verify_unverified".equals(item.reason())
+                || gate==null || !"OPEN".equals(gate.state()) || !"verify".equals(gate.phase()))return "accept_requires_unverified_result";
+        WorkExecution execution=item.progress().execution();
+        if(execution==null || execution.verification()==null || !execution.verification().acceptable())return "unverified_result_not_acceptable";
+        return null;
+    }
+
+    /**
+     * A person accepted an unverified result: verify is over for this build, as after a pass, and the execution says
+     * who accepted it. The result stays UNVERIFIED. Where the item goes next is the caller's next decision.
+     *
+     * @param resolved the item's open gate, resolved by that person
+     */
+    public static WorkItemEvent verifyAccepted(WorkItemEvent item,WorkGate resolved,WorkAcceptance acceptance) {
+        String refusal=acceptRefusal(item);
+        if(refusal!=null)throw new IllegalStateException("The verify result of "+item.workItemId()+" cannot be accepted: "+refusal);
+        if(!item.gate().id().equals(resolved.id()) || !resolved.id().equals(acceptance.gateId()))
+            throw new IllegalArgumentException("An acceptance resolves the item's own gate");
+        WorkProgress progress=item.progress().reserve(false).withExecution(item.progress().execution().accepted(acceptance));
+        return state(item,"awaiting_input",VERIFY_ACCEPTED_REASON,"VERIFY_ACCEPTED",resolved,progress);
+    }
+
     /**
      * Why land handed an item to the operator (spec §7.6). The item waits at land / awaiting_input with no gate:
      * Retry land opens a fresh one, and readmission is refused (§7.9). A failed check, a conflict and a branch behind

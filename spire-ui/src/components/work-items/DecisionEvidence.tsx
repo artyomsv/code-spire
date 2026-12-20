@@ -7,7 +7,7 @@ import { agentInternetLabel } from './agentInternet';
 import type { Approval } from './approvalsApi';
 import type { Artifact } from './workPreparationApi';
 import { workRefusal } from './workReasons';
-import { isVerifyResultGate } from './VerifyResult';
+import { isVerifyResultGate, retryCannotChangeResult } from './VerifyResult';
 import { STEPS_BINDING } from './workPreparationApi';
 import type { PreparationEvidence } from './workPreparationApi';
 
@@ -50,6 +50,8 @@ function ArtifactRef({ artifact }: { artifact: Artifact }) {
 /** What Retry build does, by why the build was not verified (M4; plan steps, M4 slice 3 decisions 7 and 11). */
 function retryCopy(item: WorkItemDetail): string {
   const reason = item.progress?.execution?.verification?.reason;
+  if (retryCannotChangeResult(item.progress?.execution?.verification))
+    return 'Retry build is not offered: this item has no check commands, so a new build would stop here again, unverified.';
   if (reason === 'step_run_failed') return "The step's run failed before it was verified; Retry builds this step again from where it started.";
   if (reason === 'checkpoint_missing' && item.preparation?.bindingVersion === STEPS_BINDING)
     return "The earlier steps' commits are gone; Readmit builds the plan again from step 1.";
@@ -74,7 +76,7 @@ export default function DecisionEvidence({ item, approval, evidence, evidenceErr
         <div><dt>Plan</dt><dd className="v"><ArtifactRef artifact={preparation.plan} /> · one step</dd></div>
         <div><dt>Pays with</dt><dd className="v">{preparation.payWith === 'SUBSCRIPTION' ? 'a subscription seat' : 'an API key'}</dd></div>
         <div><dt>Agent may open</dt><dd className="v">{agentInternetLabel(preparation.agentInternet)}</dd></div>
-        <div><dt>Checks</dt><dd className="v mono">{preparation.verifyCommands?.length ? preparation.verifyCommands.join(' → ') : 'none — builds stop as unverified'}</dd></div>
+        <div><dt>Checks</dt><dd className="v mono">{preparation.verifyCommands?.length ? preparation.verifyCommands.join(' → ') : 'none — every build stops as unverified until a person accepts it'}</dd></div>
       </dl>
       {evidence?.specification && <>
         <p className="prov-sub">Specification — the ticket text, as it was prepared</p>
@@ -86,10 +88,12 @@ export default function DecisionEvidence({ item, approval, evidence, evidenceErr
     <section className="decision-sec" aria-label="If you approve">
       <h4>If you approve</h4>
       {isVerifyResultGate(item)
-        ? <p>{retryCopy(item)} It counts against this item's run limit.</p>
+        ? <p>{retryCopy(item)}{retryCannotChangeResult(item.progress?.execution?.verification) ? '' : " It counts against this item's run limit."}</p>
         : gate.phase === 'plan' && limits
         ? <p>One build starts. It stops at <b>{formatCost(limits.maxCostMillicents)}</b> or after <b>{hours(limits.maxWallClockSeconds)}</b>, and this item may use up to <b>{limits.maxRunsPerItem}</b> runs.</p>
         : <p>The {gate.phase} phase continues within this item's limits.</p>}
+      {!isVerifyResultGate(item) && (gate.phase === 'plan' || gate.phase === 'build') && preparation && !preparation.verifyCommands?.length
+        && <p className="prov-note">No check commands are set for this item. Each build will stop as unverified and wait for a person to accept it or stop.</p>}
     </section>
     <section className="decision-sec" aria-label="Time">
       <h4>Time</h4>

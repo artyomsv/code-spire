@@ -140,6 +140,21 @@ it('an unverified result never shows a tick', () => {
   expect(step('Verify').queryByLabelText('Passed')).toBeNull();
   expect(step('Verify').getByText(/A tool was probably missing/)).toBeInTheDocument();
 });
+// artyomsv/code-spire#615: an accepted build is not a verified one, and the journey says who accepted it and why.
+it('an accepted unverified build names who accepted it and keeps no tick', () => {
+  show(item({ phase: 'deliver', workflowStatus: 'active', reason: 'phase_started', gate: null,
+    operators: [{ subject: 'TEST-subject', username: 'TEST-username', displayName: 'TEST-Operator' }],
+    events: [{ sequence: 9, type: 'VERIFY_ACCEPTED', reason: 'verify_accepted_unverified', occurredAt: '2026-12-20T10:00:00Z', phase: 'verify',
+      generation: 1, resolver: 'TEST-subject', note: 'TEST-no checks in this repository' },
+    { sequence: 3, type: 'VERIFY_ACCEPTED', reason: 'verify_accepted_unverified', occurredAt: '2026-12-01T10:00:00Z', phase: 'verify',
+      generation: 0, resolver: 'TEST-subject', note: 'TEST-earlier attempt' }],
+    progress: { execution: executionWith(verification('UNVERIFIED', 'no_checks_declared', null)) } }));
+  expect(step('Verify').getByText(/Accepted unverified by TEST-Operator/)).toBeInTheDocument();
+  expect(step('Verify').getByText('TEST-no checks in this repository')).toBeInTheDocument();
+  expect(step('Verify').queryByText('TEST-earlier attempt')).toBeNull();
+  expect(step('Verify').getByText('Not checked')).toBeInTheDocument();
+  expect(step('Verify').queryByLabelText('Passed')).toBeNull();
+});
 it('a failed result names the command, its exit code, and opens its output', () => {
   show(item({ phase: 'verify', workflowStatus: 'waiting_approval', reason: 'verify_failed', gate: null,
     progress: { execution: executionWith(verification('FAILED', 'check_failed', 2)) } }));

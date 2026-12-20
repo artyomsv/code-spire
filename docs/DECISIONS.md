@@ -1075,6 +1075,37 @@ for a failed verify to fail a step, never the item. The design is
   **Stop**. Retry rewinds to build, counts a run, and starts from the failed checkpoint with the
   failure in its prompt.
 
+**Amended 2026-12-20: Accept unverified (artyomsv/code-spire#615).** A build setup with no check commands gave
+`UNVERIFIED` / `no_checks_declared` on every build. The gate offered only Retry build and Stop, a retry gave the same
+result, and the commands are bound in the item's preparation, so no setup change reached the item. "Only a human
+accepts a result that is not passed" was written, and no answer accepted one.
+- **The answer.** `POST /api/approvals/{gate}/accept-unverified` with a version, an answer identity and a note; on
+  the screen, **Accept unverified**. It is a gate answer (`ResolveGate.acceptUnverified`), so the version, binding,
+  expiry, policy and label checks of every answer apply. The gate is stored `APPROVED` (no migration: the state
+  column's check is unchanged); the fact is `VERIFY_ACCEPTED`.
+- **Who.** A verified administrator on the dashboard, with a required note (at most 1000 characters). Not a ticket
+  command, not a pull request review, not a profile: `autonomous` never accepts by itself. No profile or repository
+  setting switches it off; the administrator role is the control.
+- **What may be accepted.** `WorkVerification.ACCEPTABLE_REASONS`: `no_checks_declared`, `tool_missing`,
+  `timed_out`, `verify_could_not_run`. Not `FAILED` (a check ran and said no), not `checkpoint_missing` (nothing
+  to deliver), not `step_run_failed` (the result names the step before it).
+- **What it records.** The result stays `UNVERIFIED`. `WorkExecution.acceptance` (`WorkAcceptance`: gate, operator,
+  note, time) rides beside it. `WorkExecution.deliverable()`, a pass or an accepted unverified result, replaces "passed"
+  where a plan step completes (`WorkSteps.StepResult`) and where delivery starts (`WorkDelivery`). A new verification
+  removes the acceptance.
+- **What follows.** As after a pass: the next plan step builds from the accepted build, or delivery starts; no build
+  runs and no run is counted. The pull request body names each accepted build, its reason, the operator's name and
+  the note; the item's history shows the same.
+- **Retry build with no checks.** The dashboard does not offer it for `no_checks_declared`; the server still takes
+  it (a ticket command may send it). A plan or build decision says beforehand that builds will stop as unverified.
+- **Admission is not refused** for a repository with no check commands: the answer above is the way on, and a
+  repository may have no checks on purpose.
+- **Rejected: accepting a failed check.** A failed check is evidence against the build; the way on is a retry or a
+  hand fix. **Rejected: a new gate state.** `ACCEPTED` would need a migration of the state check, and an item that
+  waited at a gate before the upgrade must be answerable after it with none.
+- **An expired gate is unchanged:** the item stops (`gate_expired`) and its held build is ended, so nothing is left to
+  accept; before the expiry, Retry build gives a new gate at the price of one run.
+
 **Consequences.**
 - A verify holds the run worker's one execution slot. Its time limit (prepare and checks together)
   is bounded by the run worker's maximum wall clock, which sizes the Kafka ack window.

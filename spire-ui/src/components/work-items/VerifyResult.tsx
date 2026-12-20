@@ -17,6 +17,22 @@ export function isVerifyResultGate(item: { reason: string; gate?: { phase: strin
   return item.gate?.phase === 'verify' && item.gate.state === 'OPEN' && RESULT_REASONS.includes(item.reason);
 }
 
+/** The unverified results a person may accept: the build is there and its checks did not run on it. The server decides; this only hides a button it would refuse. */
+const ACCEPTABLE_REASONS = ['no_checks_declared', 'tool_missing', 'timed_out', 'verify_could_not_run'];
+
+/** Whether Accept unverified is offered: an open verify result gate about checks that did not run, never a failed check. */
+export function isAcceptableUnverified(item: { reason: string; gate?: { phase: string; state: string } | null;
+  progress?: { execution?: { verification?: WorkVerification | null } | null } | null }) {
+  const verification = item.progress?.execution?.verification;
+  return isVerifyResultGate(item) && item.reason === 'verify_unverified' && verification?.outcome === 'UNVERIFIED'
+    && ACCEPTABLE_REASONS.includes(verification.reason ?? '');
+}
+
+/** A new build cannot change a result that comes from the item's own setup: with no check commands every build is unverified. */
+export function retryCannotChangeResult(verification: WorkVerification | null | undefined) {
+  return verification?.reason === 'no_checks_declared';
+}
+
 /** What a verify found: the outcome, why, and each check with its output on demand. */
 export default function VerifyResult({ verification }: { verification: WorkVerification }) {
   const look = LOOK[verification.outcome];

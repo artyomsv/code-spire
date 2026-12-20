@@ -337,6 +337,115 @@ class WorkVerifyIT extends WorkPreparedFixture {
         assertTrue(retry.prompt().contains("could not be read"), retry.prompt());
     }
 
+    void unverifiedVerify(String reason) {
+        verifier.drain();
+        verifyResults.apply(unverified(verifies.getLast(), reason));
+    }
+
+    static final String ACCEPT_NOTE = "TEST-this repository declares no checks";
+
+    WorkItemTransitions.Outcome accept(String id) {
+        var gate = store.load(id).gate();
+        return transitions.acceptUnverified(new WorkItemTransitions.AcceptUnverified(gate.id(), gate.version(), "TEST-accept-" + gate.id(),
+                ACCEPT_NOTE, "TEST-verify-admin"));
+    }
+
+    /** artyomsv/code-spire#615: a build setup with no check commands could only be retried or stopped. */
+    @Test void acceptingAnUnverifiedResultDeliversTheBuildAsItIs() throws Exception {
+        String id = built("autonomous", 87);
+        unverifiedVerify("no_checks_declared");
+        long runs = store.load(id).progress().runs(), steps = store.load(id).progress().steps();
+
+        var outcome = accept(id);
+
+        assertEquals(200, outcome.status(), outcome.reason());
+        var item = store.load(id);
+        assertEquals("deliver", item.phase());
+        assertEquals("active", item.workflowStatus());
+        assertEquals(runs, item.progress().runs(), "accepting spends no build");
+        assertEquals(steps + 1, item.progress().steps(), "the accepted build completes its step, as a passed one does");
+        assertEquals(dev.codespire.contract.work.WorkVerification.Outcome.UNVERIFIED, item.progress().execution().verification().outcome(),
+                "an acceptance never turns the result into a pass");
+        assertEquals("TEST-verify-admin", item.progress().execution().acceptance().resolver());
+        assertEquals(ACCEPT_NOTE, item.progress().execution().acceptance().note());
+        assertEquals("APPROVED", string("SELECT state FROM work_item_gate WHERE work_item_id=? AND phase='verify'", id));
+        assertEquals(1, count("SELECT count(*) FROM work_delivery_effect WHERE work_item_id=?", id));
+    }
+
+    @Test void theJourneyNamesWhoAcceptedAndWhy() throws Exception {
+        String id = built("autonomous", 88);
+        unverifiedVerify("tool_missing");
+        accept(id);
+
+        var journey = WorkItemMilestones.of(store.history(id));
+        var accepted = journey.stream().filter(entry -> "VERIFY_ACCEPTED".equals(entry.type())).toList();
+        assertEquals(1, accepted.size());
+        assertEquals("verify_accepted_unverified", accepted.getFirst().reason());
+        assertEquals("TEST-verify-admin", accepted.getFirst().resolver());
+        assertEquals(ACCEPT_NOTE, accepted.getFirst().note());
+        assertEquals(1, journey.stream().filter(entry -> entry.note() != null).count(), "later facts carry the resolved gate along, not its note");
+    }
+
+    @Test void aFailedCheckCannotBeAccepted() throws Exception {
+        String id = built("autonomous", 89);
+        failedVerify();
+
+        var outcome = accept(id);
+
+        assertEquals(409, outcome.status());
+        assertEquals("accept_requires_unverified_result", outcome.reason());
+        var item = store.load(id);
+        assertEquals("verify_failed", item.reason());
+        assertEquals("OPEN", item.gate().state(), "the refused answer leaves Retry build and Stop");
+        assertEquals(0, count("SELECT count(*) FROM work_delivery_effect WHERE work_item_id=?", id));
+    }
+
+    @Test void aMissingCheckpointCannotBeAccepted() throws Exception {
+        String id = built("autonomous", 90);
+        unverifiedVerify("checkpoint_missing");
+
+        var outcome = accept(id);
+
+        assertEquals(409, outcome.status());
+        assertEquals("unverified_result_not_acceptable", outcome.reason());
+        assertEquals("OPEN", store.load(id).gate().state());
+        assertEquals("verify", store.load(id).phase());
+    }
+
+    @Test void aRepeatedAcceptanceIsAppliedOnce() throws Exception {
+        String id = built("autonomous", 91);
+        unverifiedVerify("no_checks_declared");
+        var gate = store.load(id).gate();
+        var acceptance = new WorkItemTransitions.AcceptUnverified(gate.id(), gate.version(), "TEST-accept-once", ACCEPT_NOTE, "TEST-verify-admin");
+        assertEquals(200, transitions.acceptUnverified(acceptance).status());
+        long revision = store.history(id).size();
+
+        var again = transitions.acceptUnverified(acceptance);
+
+        assertEquals(200, again.status());
+        assertEquals("answer_already_applied", again.reason());
+        assertEquals(revision, store.history(id).size());
+    }
+
+    @Test void theApiAcceptsOnlyWithANote() throws Exception {
+        String id = built("autonomous", 92);
+        unverifiedVerify("no_checks_declared");
+        var gate = store.load(id).gate();
+        String path = "/api/approvals/" + gate.id() + "/accept-unverified";
+
+        io.restassured.RestAssured.given().contentType("application/json").body(new WorkGateResource.Acceptance(gate.version(), "TEST-no-note", " "))
+                .post(path).then().statusCode(400);
+        io.restassured.RestAssured.given().contentType("application/json")
+                .body(new WorkGateResource.Acceptance(gate.version(), "TEST-long-note", "n".repeat(dev.codespire.contract.work.WorkAcceptance.MAX_NOTE_CHARS + 1)))
+                .post(path).then().statusCode(400);
+        assertEquals("OPEN", store.load(id).gate().state());
+
+        io.restassured.RestAssured.given().contentType("application/json").body(new WorkGateResource.Acceptance(gate.version(), "TEST-with-note", ACCEPT_NOTE))
+                .post(path).then().statusCode(200);
+        assertEquals("deliver", store.load(id).phase());
+        assertEquals(ACCEPT_NOTE, store.load(id).progress().execution().acceptance().note());
+    }
+
     @Test void aFirstBuildHasNoRetrySection() throws Exception {
         built("autonomous", 76);
         var first = heldCommands.getLast().execution();

@@ -440,7 +440,8 @@ The design is [the M3.5 specification](../superpowers/specs/2026-09-16-factory-m
 **Slice 1, verify: accepted 2026-10-08 ([record](./M4-VERIFY-ACCEPTANCE.md)).** GitHub reviews followed on
 PR #196 (accepted 2026-10-18, [record](./GITHUB-REVIEWS-ACCEPTANCE.md)); land is slice 2, below. The operator's checks run on a clean
 copy of the checkpoint, with passed, failed and unverified outcomes, a result gate (Retry build or
-Stop), and a retry that starts from the failed checkpoint (ADR-046). Specifications and multi-step plans
+Stop), and a retry that starts from the failed checkpoint (ADR-046). Since 2026-12-20 an administrator can also accept a
+build whose checks did not run (Accept unverified, artyomsv/code-spire#615). Specifications and multi-step plans
 came in slice 3, below.
 
 **Slice 2, land: accepted 2026-10-25 ([record](./LAND-ACCEPTANCE.md); PR #243, ADR-048).** An approved
