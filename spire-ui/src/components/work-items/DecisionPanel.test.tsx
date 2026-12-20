@@ -63,16 +63,33 @@ it('shows the final refused step, accepted work and exhausted budget and sends o
   expect(stop).toHaveBeenCalledWith(gate, expect.any(String), '');
 });
 
+it('delivers the accepted prefix with no builds remaining', async () => {
+  const gate: api.Gate = { ...row.gate, phase: 'build', expiresAt: null,
+    refusal: { attemptId: 'TEST-fifth', runId: 'TEST-run', step: 5, blocked: [{ path: 'Jenkinsfile', kind: 'ADDED' }] } };
+  vi.mocked(gateway.getWorkItem).mockResolvedValue({ ...item, gate, phase: 'build', reason: 'push_gate_refused',
+    refusalDecision: { totalSteps: 5, acceptedSteps: [1, 2, 3, 4], remainingBuildRuns: 0, actions: ['deliver', 'stop'] } });
+  vi.mocked(api.approvals).mockResolvedValue([{ ...row, gate }]);
+  const deliver = vi.spyOn(api, 'deliverRefusal').mockResolvedValue();
+  show();
+  expect(await screen.findByLabelText('Protected changes')).toHaveTextContent('without another build');
+  expect(screen.getByRole('button', { name: 'Retry this step' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Deliver accepted steps' }));
+  await waitFor(() => expect(decided).toHaveBeenCalledWith('Delivery started for the accepted steps.'));
+  expect(deliver).toHaveBeenCalledWith(gate, expect.any(String), '');
+});
+
 it('keeps a first-step refusal visible even outside the first page of approvals', async () => {
   const gate: api.Gate = { ...row.gate, phase: 'build', expiresAt: null,
     refusal: { attemptId: 'TEST-first', runId: 'TEST-first-run', step: 1, blocked: [{ path: 'Jenkinsfile', kind: 'ADDED' }] } };
   vi.mocked(api.approvals).mockResolvedValue([]);
   vi.mocked(gateway.getWorkItem).mockResolvedValue({ ...item, gate, phase: 'build', reason: 'push_gate_refused',
-    refusalDecision: { totalSteps: 2, acceptedSteps: [], remainingBuildRuns: 4, actions: ['retry', 'stop'] } });
+    refusalDecision: { totalSteps: 2, acceptedSteps: [], remainingBuildRuns: 4, actions: ['retry', 'stop'], deliveryUnavailableReason: 'no_accepted_changes' } });
   const retry = vi.spyOn(api, 'retryRefusal').mockResolvedValue();
   show();
   const details = await screen.findByLabelText('Protected changes');
   expect(details).toHaveTextContent('Accepted steps — none');
+  expect(details).toHaveTextContent('No accepted step has made changes');
+  expect(screen.getByRole('button', { name: 'Deliver accepted steps' })).toBeDisabled();
   expect(details).toHaveTextContent('4 build runs remaining');
   fireEvent.click(screen.getByRole('button', { name: 'Retry this step' }));
   await waitFor(() => expect(decided).toHaveBeenCalledWith('Retrying the refused step.'));
@@ -84,10 +101,12 @@ it('explains a lost checkpoint even with build runs left', async () => {
     refusal: { attemptId: 'TEST-second', runId: 'TEST-run', step: 2, blocked: [{ path: 'Jenkinsfile', kind: 'ADDED' }] } };
   vi.mocked(api.approvals).mockResolvedValue([{ ...row, gate }]);
   vi.mocked(gateway.getWorkItem).mockResolvedValue({ ...item, gate, phase: 'build', reason: 'push_gate_refused',
-    refusalDecision: { totalSteps: 2, acceptedSteps: [1], remainingBuildRuns: 3, actions: ['stop'], retryUnavailableReason: 'step_checkpoint_lost' } });
+    refusalDecision: { totalSteps: 2, acceptedSteps: [1], remainingBuildRuns: 3, actions: ['stop'], retryUnavailableReason: 'step_checkpoint_lost', deliveryUnavailableReason: 'step_checkpoint_lost' } });
   show();
   expect(await screen.findByLabelText('Protected changes')).toHaveTextContent('The required checkpoint is unavailable');
   expect(screen.getByRole('button', { name: 'Retry this step' })).toBeDisabled();
+  expect(screen.getByLabelText('Protected changes')).toHaveTextContent('The bundle containing the accepted changes is unavailable');
+  expect(screen.getByRole('button', { name: 'Deliver accepted steps' })).toBeDisabled();
   expect(await screen.findByRole('button', { name: 'Stop' })).toBeEnabled();
 });
 

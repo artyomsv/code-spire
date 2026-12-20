@@ -20,6 +20,14 @@ export default function RefusalEvidence({ item }: { item: WorkItemDetail }) {
         : decision.retryUnavailableReason === 'retry_exclusions_too_long'
           ? 'The blocked paths exceed the space available in the retry prompt.'
           : workReason(decision.retryUnavailableReason)}</p>}
+    {decision.actions.includes('deliver')
+      ? <p>Delivery uses the accepted changes without another build. It omits this step and all later steps.</p>
+      : decision.deliveryUnavailableReason && <p>Delivery is unavailable. {
+        decision.deliveryUnavailableReason === 'no_accepted_changes'
+          ? 'No accepted step has made changes.'
+          : decision.deliveryUnavailableReason === 'step_checkpoint_lost'
+            ? 'The bundle containing the accepted changes is unavailable.'
+            : workReason(decision.deliveryUnavailableReason)}</p>}
     <p>This decision has no deadline. Stop ends the item and releases held work without publishing.</p>
   </section>;
 }

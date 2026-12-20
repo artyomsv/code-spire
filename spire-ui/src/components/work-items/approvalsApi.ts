@@ -21,13 +21,24 @@ export async function retryRefusal(gate: Gate, idempotencyKey: string, note: str
   return resolveRefusal('retry', gate, idempotencyKey, note);
 }
 
-async function resolveRefusal(action: 'retry' | 'stop', gate: Gate, idempotencyKey: string, note: string): Promise<void> {
+export async function deliverRefusal(gate: Gate, idempotencyKey: string, note: string): Promise<void> {
+  return resolveRefusal('deliver', gate, idempotencyKey, note);
+}
+
+async function resolveRefusal(action: 'retry' | 'deliver' | 'stop', gate: Gate, idempotencyKey: string, note: string): Promise<void> {
   if (!gate.refusal) throw new Error('The refusal is no longer open.');
   const response = await apiFetch(`/api/approvals/${encodeURIComponent(gate.id)}/${action}-refusal`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ expectedVersion: gate.version, generation: gate.generation, attemptId: gate.refusal.attemptId, idempotencyKey, note }),
   });
-  if (response.status === 409) throw new Error('The decision changed. Refresh the work item before deciding again.');
+  if (response.status === 409) {
+    const refusal = await response.json().catch(() => null) as { reason?: string } | null;
+    if (action === 'deliver' && refusal?.reason === 'step_checkpoint_lost')
+      throw new Error('The bundle containing the accepted changes is unavailable.');
+    if (action === 'deliver' && refusal?.reason === 'no_accepted_changes')
+      throw new Error('No accepted step has made changes.');
+    throw new Error('The decision changed. Refresh the work item before deciding again.');
+  }
   if (!response.ok) throw new Error(`${response.status}: ${await response.text()}`);
 }
 

@@ -86,9 +86,9 @@ export default function DecisionPanel({ itemId, title, onClose, onDecided }: Pro
   const { me } = useMe();
   const admin = canAdminister(me);
   const [answerError, setAnswerError] = useState('');
-  const [note, setNote] = useState(''), [answering, setAnswering] = useState<boolean | 'revise' | 'accept' | null>(null);
+  const [note, setNote] = useState(''), [answering, setAnswering] = useState<boolean | 'deliver' | 'revise' | 'accept' | null>(null);
   // Reuse an answer identity after a transport failure, but never attach it to a different gate, answer or note.
-  const attempt = useRef<{ key: string; gate: string; approve: boolean; note: string } | null>(null);
+  const attempt = useRef<{ key: string; gate: string; approve: boolean | 'deliver'; note: string } | null>(null);
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
 
@@ -140,14 +140,17 @@ export default function DecisionPanel({ itemId, title, onClose, onDecided }: Pro
     queryFn: () => workDraft(itemId), enabled: draftWanted });
   const draft = { loaded: draftWanted && (draftRead.isSuccess || draftRead.isError), value: draftWanted ? draftRead.data ?? null : null };
 
-  async function decide(approve: boolean) {
+  async function decide(approve: boolean | 'deliver') {
     if (!gate) return;
     const previous = attempt.current, bound = `${gate.id}:${gate.version}`;
     const decision = previous && previous.gate === bound && previous.approve === approve && previous.note === note
       ? previous : { key: crypto.randomUUID(), gate: bound, approve, note };
     attempt.current = decision; setAnswering(approve); setAnswerError('');
     try {
-      if (gate.refusal) {
+      if (approve === 'deliver') {
+        await approvalsApi.deliverRefusal(gate, decision.key, note);
+        if (live.current) onDecided('Delivery started for the accepted steps.');
+      } else if (gate.refusal) {
         if (approve) await approvalsApi.retryRefusal(gate, decision.key, note);
         else await approvalsApi.stopRefusal(gate, decision.key, note);
         if (live.current) onDecided(approve ? 'Retrying the refused step.' : 'Stopped the plan without publishing.');
@@ -225,6 +228,9 @@ export default function DecisionPanel({ itemId, title, onClose, onDecided }: Pro
       {admin && refusalGate && <button className="btn" type="button"
         disabled={answeringNow || !loaded?.item.refusalDecision?.actions.includes('retry')}
         onClick={() => void decide(true)}>{answering === true ? 'Retrying…' : 'Retry this step'}</button>}
+      {admin && refusalGate && <button className="btn" type="button"
+        disabled={answeringNow || !loaded?.item.refusalDecision?.actions.includes('deliver')}
+        onClick={() => void decide('deliver')}>{answering === 'deliver' ? 'Starting delivery…' : 'Deliver accepted steps'}</button>}
       {admin && gate && retryOffered && <button className="btn" type="button" disabled={answeringNow || !bound} onClick={() => void decide(true)}>{answering === true ? words.yesBusy : words.yes}</button>}
       {acceptable && gate && <button className={retryOffered ? 'btn-ghost' : 'btn'} type="button" disabled={answeringNow || !note.trim()} onClick={() => void acceptUnverified()}>{answering === 'accept' ? 'Accepting…' : 'Accept unverified'}</button>}
       {revisable && <button className="btn-ghost" type="button" disabled={answeringNow || !note.trim()} onClick={() => void reviseDraft()}>{answering === 'revise' ? 'Revising…' : 'Revise with a note'}</button>}
