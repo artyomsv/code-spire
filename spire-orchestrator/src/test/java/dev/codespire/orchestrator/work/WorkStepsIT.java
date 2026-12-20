@@ -648,6 +648,10 @@ class WorkStepsIT extends WorkSpecRunFixture {
         assertTrue(section.contains("Refused step 3"), section);
         assertTrue(section.contains("Unbuilt steps"), section);
         assertTrue(section.contains("4. TEST-step-4"), section);
+        String fix = WorkStepAssembly.landFixPrompt(transitions.observe(item).artifacts(), item.steps());
+        assertTrue(fix.contains("TEST-step-2"), fix);
+        assertFalse(fix.contains("TEST-step-3"), fix);
+        assertFalse(fix.contains("TEST-step-4"), fix);
         var permits = capturePermits();
         delivery.advance(item.progress().attemptId());
         assertEquals(empty.runId(), permits.getFirst().runId());

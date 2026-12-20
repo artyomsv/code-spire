@@ -22,9 +22,8 @@ final class StepPrompts {
     static final String CUT_NOTE = "(The decisions of earlier steps were cut to fit; the newest steps are kept whole.)\n";
     static final String SPECIFICATION_LABEL = "The approved specification";
     private static final String LAND_FIX_INSTRUCTIONS = """
-            Every step of the approved plan below is already built on this branch, which is checked out at the head that
-            was approved. Do not build the plan again and do not undo any of its steps: fix only what the forge refused,
-            which is described after the plan.
+            The listed steps are already built on this branch at the approved head. Leave any omitted work undone.
+            Do not rebuild or undo the delivered steps. Fix only what the forge refused, as described below.
 
             """;
     private static final String INSTRUCTIONS = """
@@ -87,12 +86,12 @@ final class StepPrompts {
 
     /**
      * The task of a land fix after a delivered plan (decision 12): no step of it, so not a step prompt and not the
-     * single-step task of a composed item. Every step is already on the branch; the fix is told so, with the specification
-     * quoted as data (A13) and the plan as its numbered titles. The caller appends what the forge refused.
+     * single-step task of a composed item. Every listed step is already on the branch; the fix is told so, with the specification
+     * quoted as data (A13) and the delivered steps as numbered titles. The caller appends what the forge refused.
      */
     static String landFix(String specification, List<WorkArtifacts.Step> steps) {
         return LAND_FIX_INSTRUCTIONS + UntrustedText.fenced(SPECIFICATION_LABEL, specification) + '\n'
-                + UntrustedText.fenced("The plan, every step of it already built on this branch", titles(steps)) + '\n';
+                + UntrustedText.fenced("Delivered steps already built on this branch", titles(steps)) + '\n';
     }
 
     /** The decisions of steps 0 to {@code index - 1}, oldest first, as one fenced section of at most 12 KiB. */

@@ -33,7 +33,7 @@ public class WorkRunAssembly {
 
     private static String otherBuild(WorkItemEvent item, WorkArtifacts.Evidence evidence,
                                      dev.codespire.orchestrator.work.WorkLandFixes.Fix fix) {
-        String task = fix != null && item.steps() != null ? WorkStepAssembly.landFixPrompt(evidence) : composedPrompt(evidence);
+        String task = fix != null && item.steps() != null ? WorkStepAssembly.landFixPrompt(evidence, item.steps()) : composedPrompt(evidence);
         return PromptPaths.forItem(item).build() + task;
     }
 
@@ -56,7 +56,7 @@ public class WorkRunAssembly {
         HarnessRefusals.refuseReviewOnlyBuild(item.preparation().harness());
         String subject="work-"+item.progress().attemptId();
         // A plan step (M4 slice 3) builds its own prompt and start; a land fix after the plan is no step (decision 12),
-        // and is told the whole plan is already built, never given step 1 as a single-step task.
+        // and is told which steps were delivered, never given step 1 as a single-step task.
         WorkStepAssembly.Step step = fix == null && WorkStepAssembly.buildsStep(item) ? steps.step(c, item, evidence) : null;
         String task = step == null ? otherBuild(item, evidence, fix) : step.prompt();
         DispatchRequestParser.Parsed in = parse(source, item.preparation(), task, subject);

@@ -49,9 +49,9 @@ public class WorkStepAssembly {
         return item.steps() != null && !item.steps().done();
     }
 
-    /** The task of a land fix after a delivered plan, from the stored artifacts: the whole plan is already built. */
-    public static String landFixPrompt(WorkArtifacts.Evidence evidence) {
-        return StepPrompts.landFix(evidence.specification(), evidence.steps());
+    /** A land fix may only treat steps in the delivered prefix as already built. */
+    public static String landFixPrompt(WorkArtifacts.Evidence evidence, WorkSteps steps) {
+        return StepPrompts.landFix(evidence.specification(), evidence.steps().subList(0, steps.index()));
     }
 
     /** The step this item builds next, with its prompt from the stored artifacts. */
