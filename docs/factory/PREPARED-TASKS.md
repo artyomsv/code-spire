@@ -109,10 +109,25 @@ For example, if step five modifies `.github/workflows/ci.yml` on the fifth of fi
 the run shows `push_gate_refused`. Steps one through four keep their results and summaries.
 The fourth run stays held. Zero remaining builds leaves the decision open with no deadline.
 
-**Stop** ends the item without publication and releases held work. It is the only action
-currently available for this decision. Ordinary approvals and tracker commands cannot answer it.
+**Retry this step** spends one build run on the same step. The retry starts at the accepted
+chain's checkpoint, or at the original base if the step required no checkpoint. Its prompt
+explicitly excludes the blocked paths and asks the agent to record omitted edits in the
+step summary. The normal push gate and verification rules apply. On success the plan
+continues and the pull request includes reported deviations. A repeated refusal opens
+a new decision for that attempt.
+
+The dashboard disables Retry when the build allowance or another policy limit is spent,
+usage is unknown, a required checkpoint is unavailable or the complete exclusions cannot
+fit in the retry section. The factory checks the checkpoint again before dispatch. If the
+worker discovers the bundle is unreadable, the normal missing-checkpoint handling applies
+and the worker cannot fall back to the base.
+
+**Stop** ends the item without publication and releases held work. Ordinary approvals and
+tracker commands cannot answer this decision.
+
 The work item API returns the run, attempt, step and blocked changes under `gate.refusal`
-and the accepted steps, budget and actions under `refusalDecision`. An administrator posts
-to `/api/approvals/{id}/stop-refusal` with the gate's `expectedVersion`, `generation`,
+and the accepted steps, budget, actions and `retryUnavailableReason` under `refusalDecision`.
+An administrator posts to `/api/approvals/{id}/retry-refusal` or
+`/api/approvals/{id}/stop-refusal` with the gate's `expectedVersion`, `generation`,
 refused `attemptId`, an `idempotencyKey` and an optional `note`. A stale decision cannot
-stop a newer build.
+start another retry or stop a newer build.

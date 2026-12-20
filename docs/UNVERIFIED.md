@@ -2615,3 +2615,12 @@ the orchestrator and waiting past the normal approval deadline. Check the fourth
 remains readable, usage appears once and no verification or push starts for step five.
 Choose Stop, replay the answer and confirm the worker releases the held workspace without
 a pull request. Repeat a refusal on step one with no earlier checkpoint.
+
+## Live retry after a protected-path refusal
+
+On a disposable plan with spare runs, retry a refused first step and a refused later step.
+Confirm the worker uses the original base and the accepted bundle respectively. Inspect
+the prompt for the actual exclusions, replay the decision, and check that only one new
+run starts. Confirm a second refusal waits again. On success, check verification, the
+next step's starting head and the omitted edits in the real pull request. Repeat with a
+bundle removed after dispatch and confirm the worker never builds from the base.

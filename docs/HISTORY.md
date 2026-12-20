@@ -4183,3 +4183,11 @@ The durable result inbox settles usage once. The decision retains the blocked pa
 change kinds alongside the accepted work. Migration V150 allows this gate to have no expiry.
 The dashboard shows remaining builds and accepted steps. Stop uses the normal held-run
 cleanup without publishing. Regression cases cover recovery, replay and stale Stop requests.
+
+## Retry a plan step after a protected-path refusal
+
+An administrator can retry the refused step within the remaining policy allowance. The
+dashboard and API use the same budget and checkpoint checks. Resolution rechecks authority
+and dispatch matches the refused run's required start to the accepted chain. The prompt
+excludes the actual blocked paths. Successful retries use the existing verification,
+summary and pull request flow. A second refusal opens a separate decision.
