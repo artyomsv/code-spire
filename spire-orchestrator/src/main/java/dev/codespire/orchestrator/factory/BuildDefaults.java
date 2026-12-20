@@ -38,7 +38,7 @@ public class BuildDefaults {
      *     the setup screen has to render, and a zero-revision row is the same answer a save rejects
      * @param effort the thinking level, or null for the model's own default — a real choice, not a gap
      * @param payWith {@code API_KEY} or {@code SUBSCRIPTION} (M3.5 part F)
-     * @param verifyCommands the checks verify runs, in order (M4); empty means builds stop as unverified
+     * @param verifyCommands the checks verify runs, in order (M4); empty means no build is verified
      * @param verifyTimeoutSeconds the limit for all of them together
      * @param preparation {@link #COMPOSED} or {@link #GENERATED} (M4 slice 3); composed when no row exists
      */

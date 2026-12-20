@@ -4,8 +4,8 @@ interface Props {
   plan: WrittenPlan;
   /** What approving it lets the agent open; left out once the plan is registered, which binds its own. */
   internet?: string;
-  /** The build setup has no check command, so each build of this plan will stop as unverified. */
-  noChecks?: boolean;
+  /** Set when the build setup has no check command: what then happens to each build of this plan. */
+  noChecks?: string;
 }
 
 /**
@@ -22,6 +22,6 @@ export default function PlanView({ plan, internet, noChecks }: Props) {
       </li>)}
     </ol>
     {internet && <p className="prov-note">If you approve, the agent may open: <b>{internet}</b>. The check commands may open the same sites, and never the model.</p>}
-    {noChecks && <p className="prov-note">No check commands are set for this repository. Each build of this plan will stop as unverified and wait for a person to accept it or stop.</p>}
+    {noChecks && <p className="prov-note">No check commands are set for this repository. {noChecks}</p>}
   </div>;
 }

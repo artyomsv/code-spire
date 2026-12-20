@@ -143,7 +143,7 @@ public class WorkPreparationResource {
         WorkPreparation preparation;
         WorkItemEvent item=store.load(id);if(item==null)throw new NotFoundException();
         // A hand-registered task verifies with the repository's checks too, copied and bound like the sweep's (M4):
-        // without them it could only ever stop as unverified.
+        // without them no build of it would ever be verified.
         var checks=buildDefaults.get(item.repositoryId());
         try { preparation=new WorkPreparation(input.specification(),input.plan(),input.baseBranch(),input.baseCommit(),input.harness(),input.model(),actor,
                 WorkPreparation.VERIFY_BINDING,null,null,checks.verifyCommands(),checks.verifyTimeoutSeconds())

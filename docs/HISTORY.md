@@ -4122,6 +4122,10 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   check, a missing checkpoint and a failed step run cannot be accepted. The trap: the item that showed the defect
   waited at an open gate on a released version, so the fix could add no gate state (the state column has a check) and
   no migration; the gate is stored `APPROVED` and the fact is `VERIFY_ACCEPTED`.
+  The same day the operator asked for no stop at all when there is nothing to check: with no check commands and verify
+  `auto` the item goes on by itself (`VERIFY_SKIPPED`), still unverified, and the orchestrator answers the verify with
+  no run worker. **This changes what an existing setup does:** a repository with no check commands under such a profile
+  now reaches a pull request with no stop at verify; set verify to `approve` to be asked.
   Upgrading: no migration. Roll the orchestrator; the dashboard ships with it. A gate that is open is answered after
   the upgrade as it is. Do not roll back after an acceptance was given: an older orchestrator drops the field it does not know, reads the
   build as unverified and refuses to deliver it.

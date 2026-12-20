@@ -149,11 +149,11 @@ function Delivery({ item, phase }: { item: Item; phase: 'verify' | 'deliver' | '
   return <p className="factory-note"><a href={pr.url} target="_blank" rel="noreferrer">{name} #{pr.number}</a></p>;
 }
 
-/** Each build of this attempt that a person accepted although its checks did not run, latest first: who, when and why. */
+/** Each build of this attempt that went on although its checks did not run, latest first: who accepted it, or that nobody was asked. */
 function AcceptedUnverified({ item }: { item: Item }) {
-  const accepted = item.events.filter(event => event.type === 'VERIFY_ACCEPTED' && current(item, event.generation)).sort(latestFirst);
+  const accepted = item.events.filter(event => ['VERIFY_ACCEPTED', 'VERIFY_SKIPPED'].includes(event.type) && current(item, event.generation)).sort(latestFirst);
   return <>{accepted.map(event => <p key={event.sequence} className="factory-note">
-    Accepted unverified by {personName(item, event.resolver)} · <When at={event.occurredAt} />
+    {event.type === 'VERIFY_SKIPPED' ? 'Skipped: no check commands are set' : <>Accepted unverified by {personName(item, event.resolver)}</>} · <When at={event.occurredAt} />
     {event.note && <>: <q>{event.note}</q></>}
   </p>)}</>;
 }

@@ -262,10 +262,10 @@ describe('build setup', () => {
       verifyCommands: ['./gradlew check', 'npm test'], verifyTimeoutSeconds: 900 })));
   });
 
-  it('says that builds stop as unverified when no checks are set', async () => {
+  it('says that builds are not verified when no checks are set', async () => {
     renderFactory();
     await open();
-    expect(await screen.findByText('No checks: builds will stop as unverified.')).toBeInTheDocument();
+    expect(await screen.findByText(/No checks: builds are not verified/)).toBeInTheDocument();
   });
 
   it('shows the saved checks in the summary', async () => {

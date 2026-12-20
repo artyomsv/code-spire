@@ -1071,7 +1071,7 @@ for a failed verify to fail a step, never the item. The design is
   missing checkpoint, or a verify that could not run. Only `PASSED` for the bound commands
   authorizes delivery.
 - **A result gate.** A failed or unverified result opens a gate in every verify mode but `off`,
-  `auto` included: the one exception to "auto proceeds". It is answered with **Retry build** or
+  `auto` included: the one exception to "auto proceeds" (amended 2026-12-20: not for an item with no checks, below). It is answered with **Retry build** or
   **Stop**. Retry rewinds to build, counts a run, and starts from the failed checkpoint with the
   failure in its prompt.
 
@@ -1106,6 +1106,13 @@ accepts a result that is not passed" was written, and no answer accepted one.
 - **Rejected: accepting a failed check.** A failed check is evidence against the build; the way on is a retry or a
   hand fix. **Rejected: a new gate state.** `ACCEPTED` would need a migration of the state check, and an item that
   waited at a gate before the upgrade must be answerable after it with none.
+- **No checks and verify `auto`: skipped, nobody asked** (operator decision, the same day). An empty list is a setup
+  somebody chose, not a check that went wrong, and asking after every plan step taught operators to add a dummy
+  check. `WorkVerifyAcceptance.skips` needs all three: the effective verify mode is `auto`, the item itself binds no
+  command, and the reason is `no_checks_declared`; so a worker that says "no checks" about an item that has some still
+  opens the gate. The fact is `VERIFY_SKIPPED` with a `WorkAcceptance` that names no gate, operator or note
+  (`byPolicy`). With no command the orchestrator answers the verify itself, in every mode; no run worker is asked. This
+  replaces "a profile never accepts by itself" above for this one reason. Mode `approve` still asks.
 - **An expired gate is unchanged:** the item stops (`gate_expired`) and its held build is ended, so nothing is left to
   accept; before the expiry, Retry build gives a new gate at the price of one run.
 

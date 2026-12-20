@@ -26,6 +26,7 @@ import java.util.UUID;
 public class WorkVerifyAcceptances {
     @Inject WorkItemTransitions transitions;
     @Inject WorkItemStore store;
+    @Inject WorkClock clock;
 
     /** An accepting answer of a dashboard operator; the note is required and says why. */
     public record AcceptUnverified(UUID gateId, long expectedVersion, String key, String note, String resolver) {}
@@ -44,42 +45,62 @@ public class WorkVerifyAcceptances {
     record Answered(WorkItemEvent waiting, ResolveGate command, Instant now) {}
 
     /**
-     * Records the acceptance, then moves the item as a passed verify does: a plan step completes and the next one
-     * builds, or the last one delivers; an item without steps delivers. No build runs. A delivery gate, when the
-     * policy has one, still asks.
+     * Records the acceptance and goes on ({@link #goOn}). No build runs. A delivery gate, when the policy has one,
+     * still asks.
      */
     WorkItemTransitions.Outcome apply(Connection c, List<EventEnvelope> history, Answered answered) throws SQLException, IOException {
         WorkItemEvent waiting = answered.waiting();
         String refusal = WorkVerifyAcceptance.refusal(waiting);
         if (refusal != null) return new WorkItemTransitions.Outcome(409, refusal, waiting);
         ResolveGate command = answered.command();
-        String id = waiting.workItemId();
-        String cause = command.gateId() + ":" + command.key();
+        return goOn(c, history, new Completed(waiting, accepted(waiting, answered), "gate-answer:" + command.gateId() + ":" + command.key(), null));
+    }
+
+    /**
+     * A verify that is over without a pass.
+     *
+     * @param before the item as verify left it, which says whether a plan step completes
+     * @param after the fact that ends verify, with the acceptance on its execution
+     * @param artifactsFailure why the bound texts could not be confirmed, or null; the item then waits before the next phase
+     */
+    record Completed(WorkItemEvent before, WorkItemEvent after, String cause, String artifactsFailure) {}
+
+    /**
+     * Records the fact, then moves the item as a passed verify does: a plan step completes and the next one builds, or
+     * the last one delivers; an item without steps delivers.
+     */
+    WorkItemTransitions.Outcome goOn(Connection c, List<EventEnvelope> history, Completed completed) throws SQLException, IOException {
+        String id = completed.before().workItemId();
         WorkItemLifecycle.EntryMode mode = WorkItemTransitions.entryMode(history);
-        WorkItemEvent accepted = accepted(waiting, answered, mode);
-        store.appendDecision(c, history, accepted, "gate-answer:" + cause);
+        WorkItemEvent after = stepCompleted(completed, mode);
+        store.appendDecision(c, history, after, completed.cause());
         List<EventEnvelope> current = store.history(id);
-        WorkItemEvent next = WorkStepLifecycle.asks(waiting, mode) ? WorkStepLifecycle.next(accepted) : null;
+        WorkItemEvent next = WorkStepLifecycle.asks(completed.before(), mode) ? WorkStepLifecycle.next(after) : null;
         if (next != null) {
-            store.appendDecision(c, current, next, "step-accepted:" + cause);
+            store.appendDecision(c, current, next, "step-unverified:" + completed.cause());
             current = store.history(id);
             mode = WorkItemTransitions.entryMode(current);
         } else {
-            next = accepted.decision(accepted.policyRevision(), accepted.authority(), accepted.policy(), WorkItemTransitions.nextPhase(accepted.phase()),
-                    accepted.workflowStatus(), accepted.reason(), accepted.milestone(), accepted.gate(), accepted.progress());
+            next = after.decision(after.policyRevision(), after.authority(), after.policy(), WorkItemTransitions.nextPhase(after.phase()),
+                    after.workflowStatus(), after.reason(), after.milestone(), after.gate(), after.progress());
         }
-        next = transitions.enterPrepared(c, current, next, false, answered.now(), mode);
-        WorkItemEvent applied = transitions.decide(c, new WorkItemTransitions.Decision(store.history(id), next, "gate:" + cause));
+        next = completed.artifactsFailure() == null ? transitions.enterPrepared(c, current, next, false, clock.now(), mode)
+                : WorkItemLifecycle.state(next, "awaiting_input", completed.artifactsFailure(), "ARTIFACTS_REQUIRED", next.gate(), next.progress().reserve(false));
+        WorkItemEvent applied = transitions.decide(c, new WorkItemTransitions.Decision(store.history(id), next, "after:" + completed.cause()));
         return new WorkItemTransitions.Outcome(200, applied.reason(), applied);
     }
 
-    /** The accepted item; one without plan steps completes its one step here, as a passed verify does. */
-    private static WorkItemEvent accepted(WorkItemEvent waiting, Answered answered, WorkItemLifecycle.EntryMode mode) {
+    /** An item without plan steps completes its one step here, as a passed verify does. */
+    private static WorkItemEvent stepCompleted(Completed completed, WorkItemLifecycle.EntryMode mode) {
+        WorkItemEvent after = completed.after();
+        return WorkItemLifecycle.state(after, after.workflowStatus(), after.reason(), after.milestone(), after.gate(),
+                WorkStepLifecycle.composedStepCompleted(completed.before(), after.progress(), mode));
+    }
+
+    private static WorkItemEvent accepted(WorkItemEvent waiting, Answered answered) {
         ResolveGate command = answered.command();
         WorkGate resolved = waiting.gate().resolve("APPROVED", command.resolver(), command.channelName(), command.key(), command.note());
-        WorkItemEvent accepted = WorkVerifyAcceptance.accept(waiting, resolved,
+        return WorkVerifyAcceptance.accept(waiting, resolved,
                 new WorkAcceptance(command.gateId(), command.resolver(), command.note(), answered.now()));
-        return WorkItemLifecycle.state(accepted, accepted.workflowStatus(), accepted.reason(), accepted.milestone(), accepted.gate(),
-                WorkStepLifecycle.composedStepCompleted(waiting, accepted.progress(), mode));
     }
 }

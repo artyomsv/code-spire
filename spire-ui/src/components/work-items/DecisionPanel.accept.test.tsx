@@ -6,6 +6,7 @@ import * as auth from '../../auth';
 import * as api from './approvalsApi';
 import * as preparation from './workPreparationApi';
 import DecisionPanel from './DecisionPanel';
+import { noChecksOutcome } from './VerifyResult';
 import { queryWrapper } from '../../test/queryWrapper';
 
 // Accept unverified (artyomsv/code-spire#615): a build whose checks did not run could only be retried or stopped.
@@ -72,13 +73,24 @@ it('never offers Accept unverified to a viewer', async () => {
   expect(await screen.findByText('Only an administrator can answer this decision.')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Accept unverified' })).toBeNull();
 });
-it('a plan decision says that builds will stop as unverified when no checks are set', async () => {
+it('a plan decision says what happens to builds when no checks are set', async () => {
   const planItem = { ...base, phase: 'plan', reason: 'approval_required', gate: planRow.gate };
   vi.mocked(api.approvals).mockResolvedValue([planRow]);
-  show(planItem);
-  expect(await screen.findByText(/Each build will stop as unverified/)).toBeInTheDocument();
+  show({ ...planItem, effectiveModes: { VERIFY: 'approve' } });
+  expect(await screen.findByText(/Each build stops as unverified/)).toBeInTheDocument();
+  cleanup();
+  show({ ...planItem, effectiveModes: { VERIFY: 'auto' } });
+  expect(await screen.findByText(/Each build goes on without verification/)).toBeInTheDocument();
+  expect(screen.queryByText(/Each build stops as unverified/)).toBeNull();
   cleanup();
   show({ ...planItem, preparation: { ...planItem.preparation, verifyCommands: ['TEST-check'] } } as typeof base);
   await waitFor(() => expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled());
-  expect(screen.queryByText(/Each build will stop as unverified/)).toBeNull();
+  expect(screen.queryByText(/No check commands are set/)).toBeNull();
+});
+
+it('names what each verify mode does with a build that has no check commands', () => {
+  expect(noChecksOutcome({ VERIFY: 'auto' })).toMatch(/goes on without verification/);
+  expect(noChecksOutcome({ VERIFY: 'approve' })).toMatch(/waits for a person/);
+  expect(noChecksOutcome({ VERIFY: 'off' })).toMatch(/ends as not eligible/);
+  expect(noChecksOutcome(null)).toMatch(/ends as not eligible/);
 });
