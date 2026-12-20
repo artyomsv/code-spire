@@ -108,7 +108,9 @@ class ChecksReaderTest {
             @Override public ReviewChecks readForReview(ReviewRead read) {
                 asked.add(read.scope());
                 during.run();
-                return new ReviewChecks(pullRequest(read.head(), GREEN), read.scope(), List.of());
+                // Pending: only a verdict that keeps waiting carries counts, and the counts carry the set.
+                return new ReviewChecks(pullRequest(read.head(), new CheckSummary(Checks.PENDING, 0, 1, List.of())),
+                        read.scope(), List.of());
             }
         };
     }
