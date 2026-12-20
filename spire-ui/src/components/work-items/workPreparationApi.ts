@@ -93,6 +93,7 @@ export interface BranchHead { branch: string; commit: string }
 export const resolveArtifact = (id: string, key: string) => read<ArtifactReference>(`/api/work-items/${encodeURIComponent(id)}/preparation/reference?key=${encodeURIComponent(key)}`);
 /** What an approver is asked to approve, read from the tracker now, or the rule that makes it unusable. */
 export interface PreparationEvidence {
+  review?: import('./workDraftApi').PlanReview | null;
   reason: string | null; detail: string | null; specification: string | null; instruction: string | null;
   /** The preparation binding these texts were read against; a plan decision stores the same value as its artifact. */
   binding?: string;

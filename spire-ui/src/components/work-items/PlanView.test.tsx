@@ -23,6 +23,22 @@ it('keeps manual actions separate from the executable count and renders them as 
   expect(container.querySelector('b')).toBeNull();
 });
 
+it('shows the server findings and clears warnings on a revised four-step plan with a manual action', () => {
+  const original = plan('TEST-step-1');
+  const steps = Array.from({ length: 5 }, (_, i) => ({ ...original.steps[0], id: String(i) }));
+  const path = '.github/workflows/ci.yml';
+  const review = { executableSteps: 5, remainingBuildRuns: 5, noRetry: true, findings: [{ step: 3, path }] };
+  const { rerender } = render(<PlanView plan={{ ...original, steps, review }} />);
+  expect(screen.getByText(/Executable steps: 5/)).toHaveTextContent('Remaining build runs: 5');
+  expect(screen.getByRole('alert')).toHaveTextContent('No retry will be available');
+  expect(screen.getByRole('region', { name: 'Protected paths' })).toHaveTextContent('Step 3 — ' + path);
+  rerender(<PlanView plan={{ ...original, steps: steps.slice(0, 4), operatorActions: [path],
+    review: { ...review, executableSteps: 4, noRetry: false, findings: [] } }} />);
+  expect(screen.getByText(/Executable steps: 4/)).toHaveTextContent('Remaining build runs: 5');
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Protected paths' })).toBeNull();
+});
+
 it('lists numbered titles and done-when lines', () => {
   render(<PlanView plan={plan('TEST-step-1')} />);
   const list = screen.getByRole('list', { name: 'Plan steps' });

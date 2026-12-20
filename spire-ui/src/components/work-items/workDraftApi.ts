@@ -7,7 +7,13 @@ export interface DraftComment { state: string; ref: string | null }
 export interface WrittenArtifact { text: string; sha256: string; comment: DraftComment | null }
 /** One step of a plan the factory wrote: what to change, and how anyone can tell it is done. */
 export interface PlanStep { id: string; title: string; instruction: string; doneWhen: string }
-export interface WrittenPlan extends WrittenArtifact { steps: PlanStep[]; operatorActions?: string[] }
+export interface PlanReview {
+  executableSteps: number;
+  remainingBuildRuns: number;
+  noRetry: boolean;
+  findings: { step: number; path: string }[];
+}
+export interface WrittenPlan extends WrittenArtifact { steps: PlanStep[]; operatorActions?: string[]; review?: PlanReview | null }
 export interface WorkDraftView {
   specification: WrittenArtifact | null;
   plan: WrittenPlan | null;

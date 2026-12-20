@@ -1,6 +1,7 @@
 import type { WorkItemDetail } from '../../api';
 import { formatEventTime } from '../../format';
 import { formatCost } from '../../money';
+import { PlanWarnings } from './PlanView';
 import CopyField from '../CopyField';
 import { harnessLabel } from '../harnessLabels';
 import { agentInternetLabel } from './agentInternet';
@@ -81,6 +82,7 @@ export default function DecisionEvidence({ item, approval, evidence, evidenceErr
       {evidence?.specification && <>
         <p className="prov-sub">Specification — the ticket text, as it was prepared</p>
         <blockquote className="decision-quote" aria-label="Specification text">{evidence.specification}</blockquote></>}
+      {gate.phase === 'plan' && evidence?.review && <PlanWarnings review={evidence.review} />}
       {evidence?.instruction && <>
         <p className="prov-sub">Plan — the one step the build runs</p>
         <blockquote className="decision-quote step" aria-label="The step the build runs">{evidence.instruction}</blockquote></>}
