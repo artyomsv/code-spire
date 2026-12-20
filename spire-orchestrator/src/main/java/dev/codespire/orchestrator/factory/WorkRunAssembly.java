@@ -22,8 +22,17 @@ public class WorkRunAssembly {
     @Inject dev.codespire.orchestrator.work.WorkStepAssembly steps;
     public record Prepared(RunCommand.ExecuteWorkRun command,FactoryRunProjection.QueuedRun row) {}
 
-    public void validate(WorkSourceRegistry.Source source,dev.codespire.contract.work.WorkPreparation preparation,WorkArtifacts.Evidence evidence) {
-        parse(source,preparation,composedPrompt(evidence),"work-validation");
+    /**
+     * Refuses a preparation whose build prompt a dispatch would refuse. Pass {@link #composedTask}: the restrictions every
+     * build is given come first, so the tickets alone fitting proves nothing.
+     */
+    public void validate(WorkSourceRegistry.Source source,dev.codespire.contract.work.WorkPreparation preparation,String prompt) {
+        parse(source,preparation,prompt,"work-validation");
+    }
+
+    /** A composed or supplied single-step build's whole prompt: the item's restrictions, then the task. */
+    public static String composedTask(WorkItemEvent item, WorkArtifacts.Evidence evidence) {
+        return PromptPaths.forItem(item).build() + composedPrompt(evidence);
     }
     private static String composedPrompt(WorkArtifacts.Evidence evidence) {
         if(evidence.failure()!=null || evidence.specification()==null || evidence.instruction()==null)
@@ -33,8 +42,8 @@ public class WorkRunAssembly {
 
     private static String otherBuild(WorkItemEvent item, WorkArtifacts.Evidence evidence,
                                      dev.codespire.orchestrator.work.WorkLandFixes.Fix fix) {
-        String task = fix != null && item.steps() != null ? WorkStepAssembly.landFixPrompt(evidence, item.steps()) : composedPrompt(evidence);
-        return PromptPaths.forItem(item).build() + task;
+        if (fix == null || item.steps() == null) return composedTask(item, evidence);
+        return PromptPaths.forItem(item).build() + WorkStepAssembly.landFixPrompt(evidence, item.steps());
     }
 
     private DispatchRequestParser.Parsed parse(WorkSourceRegistry.Source source,dev.codespire.contract.work.WorkPreparation preparation,

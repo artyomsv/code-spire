@@ -82,7 +82,7 @@ public class WorkDraftResource {
     private Plan plan(List<EventEnvelope> history, WorkItemEvent item, WorkDraft draft) {
         Written written = written(history, item, draft.plan());
         if (written == null) return null;
-        PlanRules.Checked checked = PlanRules.accept(written.text(),
+        PlanRules.Checked checked = PlanRules.replay(written.text(),
                 new PlanRules.Bound(WorkPreparation.STEPS_BINDING, draft.specification().sha256(), Long.MAX_VALUE));
         return new Plan(written.text(), written.sha256(), written.comment(), checked.steps(), checked.operatorActions(),
                 draft.planApproved() ? null : PlanReview.inspect(item, checked.steps()));

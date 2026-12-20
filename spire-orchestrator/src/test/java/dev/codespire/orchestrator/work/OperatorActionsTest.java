@@ -41,6 +41,20 @@ class OperatorActionsTest {
         assertTrue(PlanRules.sentence(result.detail()).contains("nonblank strings"));
     }
 
+    // Mole review of PR artyomsv/code-spire#633: a plan approved before operatorActions had a rule still reads, steps intact.
+    @ParameterizedTest
+    @ValueSource(strings = {"null", "{}", "[1]", "[\"TEST\",\"  \"]"})
+    void anApprovedPlanReadsAgainWhateverItsActionsWere(String json) throws Exception {
+        ObjectNode plan = plan();
+        plan.set("operatorActions", PlanRulesTest.MAPPER.readTree(json));
+        PlanRules.Checked replayed = PlanRules.replay(plan.toString(), ONE);
+        assertTrue(replayed.valid(), replayed.detail());
+        assertEquals(1, replayed.steps().size());
+        assertEquals(List.of(), replayed.operatorActions());
+        plan.putArray("steps");
+        assertEquals("plan_step_count", PlanRules.replay(plan.toString(), ONE).detail(), "the steps are still checked");
+    }
+
     @Test
     void actionsShareThePlanByteLimit() {
         ObjectNode plan = plan();

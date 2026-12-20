@@ -310,10 +310,14 @@ All three write the same `GateResolved` event; the channel is recorded as an att
 
 ### Approval deadlines and protected-path refusals
 
-A protected-path refusal during a plan build opens a dashboard decision with no expiry.
-The run keeps its `push_gate_refused` evidence. Earlier completed steps and their held
-checkpoint remain available even when the build allowance is exhausted. Only an explicit
-**Stop** releases that work through terminal cleanup. See [Prepared tasks](PREPARED-TASKS.md).
+A protected-path refusal during a plan build opens a dashboard decision. The refusal itself
+never expires: the decision has no deadline, and a settings save that makes it stale opens the
+same decision again (`refusal_rebound_requires_new_decision`). The run keeps its
+`push_gate_refused` evidence. Earlier completed steps and their held checkpoint stay while
+the decision is open, even when the build allowance is exhausted. Three things release that
+work through terminal cleanup: **Stop** on the decision, a takeover of the item, and the
+item's retirement, for example when its ticket is deleted. Retry is offered only while one build
+run is left for each step that remains (`retry_runs_short`). See [Prepared tasks](PREPARED-TASKS.md).
 
 A plan awaiting approval for thirty days is dead work holding a budget reservation. Expiry is a
 normal terminal state — `WorkItemRefused(gate_expired)` — with its own status, not a failure and not

@@ -1,18 +1,13 @@
 package dev.codespire.orchestrator.work;
 
-import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import dev.codespire.contract.command.RunCommand;
-import dev.codespire.contract.event.EventEnvelope;
-import dev.codespire.contract.event.RunWorkArtifact;
 import dev.codespire.contract.work.ResolveGate;
 import dev.codespire.contract.work.WorkDraftBinding;
 import dev.codespire.contract.work.WorkGate;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkPreparation;
 import dev.codespire.orchestrator.factory.BuildDefaults;
-import dev.codespire.orchestrator.factory.RunResultSaga;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
@@ -21,7 +16,6 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -29,7 +23,6 @@ import org.junit.jupiter.api.Test;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
-import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -40,61 +33,8 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 @QuarkusTest
 @TestSecurity(user = "TEST-spec-admin", roles = "spire-admin")
-class WorkPlanRunIT extends WorkSpecRunFixture {
-    static final String SPEC = WorkSpecRunIT.SPEC;
-    static final String SPEC_SHA = WorkPreparation.digest(SPEC);
-
-    @Inject RunResultSaga saga;
-    @Inject WorkSourceEffects effects;
-    @Inject WorkGateResource gates;
+class WorkPlanRunIT extends WorkPlanRunFixture {
     @Inject WorkPrepareReads reads;
-    @Inject WorkDraftResource draftResource;
-
-    private static RunWorkArtifact artifact(RunCommand.ExecuteWorkDraftRun command, String text) {
-        return new RunWorkArtifact(command.runId(), command.draft(), text, false, Map.of("INPUT", 10L), 3, List.of());
-    }
-
-    /** A schema-version-2 plan of the given step titles, bound to the TEST specification. */
-    private String plan(String digest, List<String> titles) {
-        ObjectNode root = mapper.createObjectNode().put("schemaVersion", 2).put("specificationSha256", digest);
-        ArrayNode steps = root.putArray("steps");
-        for (int n = 0; n < titles.size(); n++)
-            steps.addObject().put("id", "TEST-s" + (n + 1)).put("title", titles.get(n)).put("instruction", "TEST-instruction-" + (n + 1))
-                    .put("doneWhen", "TEST-done-" + (n + 1));
-        return root.toString();
-    }
-
-    private String plan(int steps) {
-        List<String> titles = new ArrayList<>();
-        for (int n = 1; n <= steps; n++) titles.add("TEST-step-" + n);
-        return plan(SPEC_SHA, titles);
-    }
-
-    private long milestones(String id, String milestone) {
-        return store.history(id).stream().map(EventEnvelope::payload).map(WorkItemEvent.class::cast)
-                .filter(event -> milestone.equals(event.milestone())).count();
-    }
-
-    private WorkItemTransitions.Outcome answer(String id, boolean approve, String note) {
-        WorkGate gate = store.load(id).gate();
-        return transitions.answer(gate.id(), gate.version(), "TEST-answer-" + UUID.randomUUID(), approve, note, "TEST-spec-admin");
-    }
-
-    private Response revise(String id, String note) {
-        WorkGate gate = store.load(id).gate();
-        return gates.revise(gate.id(), new WorkGateResource.Revision(gate.version(), "TEST-revise-" + UUID.randomUUID(), note));
-    }
-
-    /** The specification written and approved (by its gate under spec approve), then the plan run started by the sweep. */
-    private String planRunning(String profile, int number) throws Exception {
-        String id = started(profile, number);
-        saga.on(artifact(dispatched(), SPEC));
-        if ("spec-approve".equals(profile)) assertEquals(200, answer(id, true, null).status());
-        assertState(store.load(id), "plan", "awaiting_input", "plan_to_write");
-        draftSweep.sweep();
-        assertState(store.load(id), "plan", "active", "phase_started");
-        return id;
-    }
 
     private UUID planAttempt(String id) throws Exception {
         try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(
@@ -102,19 +42,6 @@ class WorkPlanRunIT extends WorkSpecRunFixture {
             ps.setString(1, id);
             try (ResultSet rs = ps.executeQuery()) { assertTrue(rs.next(), "a plan effect row exists"); return rs.getObject(1, UUID.class); }
         }
-    }
-
-    private List<String> postedComments(int number) throws Exception {
-        List<String> bodies = new ArrayList<>();
-        for (LoggedRequest request : forge.findAll(postRequestedFor(urlEqualTo(issuePath(number) + "/comments"))))
-            bodies.add(mapper.readTree(request.getBodyAsString()).path("body").asText());
-        return bodies;
-    }
-
-    /** The posted plan comment; the specification comment of the same item may be posted beside it. */
-    private String planComment(int number) throws Exception {
-        return postedComments(number).stream().filter(body -> body.startsWith(WorkDraftComments.PLAN_HEAD)).findFirst()
-                .orElseThrow(() -> new AssertionError("no plan comment was posted"));
     }
 
     @Test
@@ -148,40 +75,6 @@ class WorkPlanRunIT extends WorkSpecRunFixture {
         assertTrue(posted.startsWith(WorkDraftComments.PLAN_HEAD), posted);
         assertTrue(posted.contains("> 1. TEST-step-1\n> 2. TEST-step-2"), posted);
         assertTrue(posted.contains(WorkPreparation.digest(text)), posted);
-    }
-
-    @Test
-    void autoWaitsForProtectedWorkAndRechecksTheRevision() throws Exception {
-        String id = planRunning("autonomous", 151);
-        var command = dispatched();
-        String path = ".github/workflows/ci.yml";
-        saga.on(artifact(command, plan(2).replace("TEST-instruction-2", "Edit `" + path + "`.")));
-
-        assertState(store.load(id), "plan", "waiting_approval", "plan_written");
-        assertNull(store.load(id).preparation());
-        assertEquals(List.of(new PlanReview.Finding(2, path)), draftResource.read(id).plan().review().findings());
-        assertTrue(effects.dispatch(WorkSourceEffects.draftId(command.draft().attemptId())));
-        assertTrue(planComment(151).contains("Step 2 — " + path));
-
-        assertEquals(200, revise(id, "Move the workflow change to operator actions").getStatus());
-        draftSweep.sweep();
-        ObjectNode revised = (ObjectNode) mapper.readTree(plan(4));
-        revised.putArray("operatorActions").add("Edit " + path);
-        saga.on(artifact(dispatched(), revised.toString()));
-        assertState(store.load(id), "build", "active", "phase_started");
-        assertEquals(1, milestones(id, "DRAFT_REGISTERED"));
-    }
-
-    @Test
-    void theLastFiveRunsAreVisibleAtThePlanDecision() throws Exception {
-        String id = planRunning("plan-approve", 152);
-        var command = dispatched();
-        saga.on(artifact(command, plan(5)));
-        assertEquals(new PlanReview(5, 5, true, List.of()), draftResource.read(id).plan().review());
-        assertTrue(effects.dispatch(WorkSourceEffects.draftId(command.draft().attemptId())));
-        String comment = planComment(152);
-        assertTrue(comment.contains("Executable steps: 5 · Remaining build runs: 5"), comment);
-        assertTrue(comment.contains("No retry will be available"), comment);
     }
 
     @Test

@@ -105,7 +105,7 @@ public final class WorkItemLifecycle {
         if(drafted!=null)return drafted;
         boolean fixSkipsGate=landFix && java.util.Set.of("build","deliver").contains(item.phase()) || entry==EntryMode.STEP && java.util.Set.of("build","verify").contains(item.phase());
         if("approve".equals(mode) && !approved && !fixSkipsGate) {
-            return approvalGate(item,previous,new GateOpening(historySize,now,decisionId));
+            return WorkGateOpenings.approvalGate(item,previous,new GateOpening(historySize,now,decisionId));
         }
         if("intake".equals(item.phase()))return enter(item.decision(item.policyRevision(),item.authority(),item.policy(),"spec",item.workflowStatus(),item.reason(),item.milestone(),item.gate(),item.progress()),previous,historySize,false,now,available,decisionId,entry);
         if(item.preparation()!=null && java.util.Set.of("spec","plan").contains(item.phase()))
@@ -114,14 +114,6 @@ public final class WorkItemLifecycle {
         WorkProgress started=landFix && "build".equals(item.phase())?item.progress().startKeepingExecution(decisionId,item.phase(),now)
                 :item.progress().start(decisionId,item.phase(),now);
         return state(item,"active","phase_started","PHASE_STARTED",item.gate(),started);
-    }
-
-    /** An ordinary permission gate, also used for protected references in a supplied plan. */
-    public static WorkItemEvent approvalGate(WorkItemEvent item, WorkItemEvent previous, GateOpening opening) {
-        long eventRevision=opening.historySize()+1+(WorkItemLifecycle.clampChanged(previous,item)?1:0);
-        WorkGate gate=new WorkGate(opening.decisionId(),1,"OPEN",item.phase(),item.generation(),eventRevision,item.policyRevision(),item.authority(),WorkGate.artifactOf(item),
-                opening.now(),opening.now().plusSeconds(item.policy().limits().gateTtlSeconds()),null,null,null,null);
-        return state(item,"waiting_approval","approval_required","GATE_OPENED",gate,item.progress().reserve(true));
     }
 
     /** The refusals a land fix answers (spec §7.5): they rewind to build instead of handing the item over. */

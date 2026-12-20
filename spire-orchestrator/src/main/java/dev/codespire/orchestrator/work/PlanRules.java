@@ -10,6 +10,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
  * The rules a plan must keep (M4 slice 3, §6.4, A13, A14). Under binding 5 and below a plan is {@code schemaVersion: 1}
@@ -62,7 +63,20 @@ final class PlanRules {
         catch (JsonProcessingException invalid) { return Checked.refused("plan_not_json"); }
     }
 
+    /**
+     * A plan that was accepted before, read again (an approval, a registration, a screen): no size cap, and an
+     * {@code operatorActions} value a later rule refuses is read as none. The steps are checked as they always were.
+     */
+    static Checked replay(String text, Bound bound) {
+        try { return check(MAPPER.readTree(text), bound, PlanRules::actionsOrNone); }
+        catch (JsonProcessingException invalid) { return Checked.refused("plan_not_json"); }
+    }
+
     static Checked check(JsonNode root, Bound bound) {
+        return check(root, bound, PlanRules::actions);
+    }
+
+    private static Checked check(JsonNode root, Bound bound, Function<JsonNode, List<String>> actions) {
         boolean steps = bound.bindingVersion() >= WorkPreparation.STEPS_BINDING;
         int version = steps ? 2 : 1;
         if (root == null || !root.isObject() || !root.path("schemaVersion").isInt() || root.path("schemaVersion").asInt() != version)
@@ -72,7 +86,11 @@ final class PlanRules {
         JsonNode array = root.path("steps");
         long max = steps ? bound.maxSteps() : 1;
         if (!array.isArray() || array.isEmpty() || array.size() > max) return Checked.refused("plan_step_count");
-        return steps ? versionTwo(array, root.path("operatorActions")) : versionOne(array.get(0));
+        if (!steps) return versionOne(array.get(0));
+        Checked checked = versionTwo(array);
+        if (!checked.valid()) return checked;
+        List<String> operatorActions = actions.apply(root.path("operatorActions"));
+        return operatorActions == null ? Checked.refused("plan_operator_actions") : new Checked(null, checked.steps(), operatorActions);
     }
 
     /** M3's single step: an id and an instruction; the id stands in for a title it never had. */
@@ -82,7 +100,7 @@ final class PlanRules {
         return new Checked(null, List.of(new WorkArtifacts.Step(id, id, step.path("instruction").asText(), "")));
     }
 
-    private static Checked versionTwo(JsonNode array, JsonNode actions) {
+    private static Checked versionTwo(JsonNode array) {
         List<WorkArtifacts.Step> steps = new ArrayList<>();
         Set<String> ids = new HashSet<>();
         for (JsonNode node : array) {
@@ -92,16 +110,25 @@ final class PlanRules {
             if (!ids.add(id)) return Checked.refused("plan_step_ids");
             steps.add(new WorkArtifacts.Step(id, title, instruction, doneWhen));
         }
-        if (actions.isMissingNode()) return new Checked(null, List.copyOf(steps));
-        if (!actions.isArray()) return Checked.refused("plan_operator_actions");
+        return new Checked(null, List.copyOf(steps));
+    }
+
+    /** The actions a person must take, or null when the field is present and not an array of nonblank strings. */
+    private static List<String> actions(JsonNode actions) {
+        if (actions.isMissingNode()) return List.of();
+        if (!actions.isArray()) return null;
         List<String> operatorActions = new ArrayList<>();
         for (JsonNode action : actions) {
-            if (!action.isTextual()) return Checked.refused("plan_operator_actions");
-            String clean = UntrustedText.stripControls(action.asText());
-            if (clean.isBlank()) return Checked.refused("plan_operator_actions");
+            String clean = action.isTextual() ? UntrustedText.stripControls(action.asText()) : "";
+            if (clean.isBlank()) return null;
             operatorActions.add(clean);
         }
-        return new Checked(null, List.copyOf(steps), List.copyOf(operatorActions));
+        return List.copyOf(operatorActions);
+    }
+
+    private static List<String> actionsOrNone(JsonNode actions) {
+        List<String> read = actions(actions);
+        return read == null ? List.of() : read;
     }
 
     /**

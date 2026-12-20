@@ -117,7 +117,8 @@ continues and the pull request includes reported deviations. A repeated refusal 
 a new decision for that attempt.
 
 The dashboard disables Retry when the build allowance or another policy limit is spent,
-usage is unknown, a required checkpoint is unavailable or the complete exclusions cannot
+when fewer build runs are left than steps remain (`retry_runs_short`: a retry would spend
+the run the last step needs and lose the accepted steps), usage is unknown, a required checkpoint is unavailable or the complete exclusions cannot
 fit in the retry section. The factory checks the checkpoint again before dispatch. If the
 worker discovers the bundle is unreadable, the normal missing-checkpoint handling applies
 and the worker cannot fall back to the base.
@@ -147,4 +148,10 @@ under `refusalDecision`. An administrator posts to
 `/api/approvals/{id}/retry-refusal`, `/api/approvals/{id}/deliver-refusal` or
 `/api/approvals/{id}/stop-refusal` with the gate's `expectedVersion`, `generation`,
 refused `attemptId`, an `idempotencyKey` and an optional `note`. A stale decision cannot
-start another retry, stop a newer build or publish twice.
+start another retry, stop a newer build or publish twice. When the policy, the authority or
+the labels changed after the decision opened, an answer other than Stop is refused with
+`refusal_rebound_requires_new_decision` and the same refusal opens again as a new decision,
+bound to the current settings. Stop is always accepted.
+
+After **Deliver accepted steps**, the step list shows the refused step as `refused` and every
+later step as `omitted`, through land and any land fix.

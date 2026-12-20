@@ -116,7 +116,7 @@ export interface StepSummary { decisions: string[]; alternativesRejected: string
 export interface StepRow {
   index: number;
   title: string;
-  state: 'waiting' | 'building' | 'verifying' | 'passed' | 'empty' | 'failed' | 'refused';
+  state: 'waiting' | 'building' | 'verifying' | 'passed' | 'empty' | 'failed' | 'refused' | 'omitted';
   /** The commit the step left; null while it has none. */
   head: string | null;
   /** recorded or summary_missing; null before the step's run was ready. */

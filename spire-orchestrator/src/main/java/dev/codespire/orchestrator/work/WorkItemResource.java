@@ -21,7 +21,7 @@ import javax.sql.DataSource;
 public class WorkItemResource {
     @Inject DataSource dataSource;
     @Inject WorkItemStore store;
-    @Inject WorkStepTransitions steps;
+    @Inject WorkRefusalAnswers refusals;
     @Inject WorkSourceRegistry sources;
     @Inject WorkItemTransitions transitions;
     @Inject WorkItemControl control;
@@ -111,28 +111,7 @@ public class WorkItemResource {
                         */
                        List<dev.codespire.orchestrator.operator.OperatorDirectory.Operator> operators,
                        /** The factory writes this item's specification and plan (M4 slice 3), so readmit may regenerate them. */
-                       boolean generated, RefusalDecision refusalDecision) {}
-
-    /** Paths and attempt identity are on the gate. Derive the current choices and budget from the same item revision. */
-    public record RefusalDecision(int totalSteps, List<Integer> acceptedSteps, long remainingBuildRuns,
-                                   List<String> actions, String retryUnavailableReason, String deliveryUnavailableReason) {}
-
-    private RefusalDecision refusalDecision(WorkItemEvent item) {
-        if (!WorkStepLifecycle.pendingRefusal(item)) return null;
-        try (Connection c = dataSource.getConnection()) {
-            String reason = steps.retryRestriction(c, item);
-            String delivery = steps.deliveryRestriction(c, item);
-            List<String> actions = new ArrayList<>();
-            if (reason == null) actions.add("retry");
-            if (delivery == null) actions.add("deliver");
-            actions.add("stop");
-            return new RefusalDecision(item.steps().total(), item.steps().completed().stream().map(step -> step.index() + 1).toList(),
-                    Math.max(0, item.policy().limits().maxRunsPerItem() - item.progress().runs()),
-                    List.copyOf(actions), reason, delivery);
-        } catch (SQLException failure) {
-            throw WorkSourceRegistry.database(failure);
-        }
-    }
+                       boolean generated, WorkRefusalAnswers.RefusalDecision refusalDecision) {}
 
     /**
      * @param message GitHub's own words when it refused, so the operator reads the cause and not a code
@@ -224,7 +203,7 @@ public class WorkItemResource {
                         : new Profile(item.policy().ceiling().id(), item.policy().ceiling().name(), item.policy().ceiling().version()), item.policy().applied(),
                 item.policy().limits(),item.admittedLimits(),item.gate(),item.progress(),item.preparation(),builds(id),item.control(),labelAppliers(source.allowedPeople(),item.policy().applied()),
                 sweep.health(id,item.generation()).orElse(null),land(id,item,events),operators.named(WorkItemMilestones.operatorSubjects(events)),
-                item.draft()!=null,refusalDecision(item));
+                item.draft()!=null,refusals.decisionOf(item));
     }
 
     @Inject dev.codespire.orchestrator.operator.OperatorDirectory operators;

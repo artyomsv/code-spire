@@ -40,8 +40,8 @@ it('shows the final refused step, accepted work and exhausted budget and sends o
   expect(screen.getByRole('button', { name: 'Retry this step' })).toBeDisabled();
   fireEvent.click(await screen.findByRole('button', { name: 'Stop' }));
   // Stop releases the accepted work, so it asks first and names what it releases.
-  const confirm = await screen.findByRole('dialog');
-  expect(confirm).toHaveTextContent('steps 1, 2, 3, 4 is released');
+  const confirm = (await screen.findByText(/steps 1, 2, 3, 4 is released/)).closest('.modal') as HTMLElement;
+  expect(confirm).toHaveTextContent('Stop this plan?');
   expect(send).not.toHaveBeenCalled();
   fireEvent.click(within(confirm).getByRole('button', { name: 'Stop' }));
   await waitFor(() => expect(decided).toHaveBeenCalledWith('Stopped the plan without publishing.'));

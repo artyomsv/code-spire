@@ -81,17 +81,10 @@ public class WorkArtifacts {
     /** The step limit was applied at acceptance. A later limit does not unmake an approved plan. */
     private Evidence approved(WorkPreparation preparation, String specification, String plan) {
         PlanRules.Bound bound = new PlanRules.Bound(preparation.bindingVersion(), preparation.specification().sha256(), Long.MAX_VALUE);
-        PlanRules.Checked checked;
-        if (preparation.bindingVersion() >= WorkPreparation.STEPS_BINDING) {
-            checked = PlanRules.accept(plan, bound);
-            if (!checked.valid()) return Evidence.refused("plan_invalid", checked.detail());
-        } else {
-            try { checked = PlanRules.check(mapper.readTree(plan), bound); }
-            catch (com.fasterxml.jackson.core.JsonProcessingException invalid) {
-                return Evidence.refused("single_step_plan_required", "plan_not_json");
-            }
-            if (!checked.valid()) return Evidence.refused("single_step_plan_required", checked.detail());
-        }
+        // A plan of steps is refused under its own reason: "single step" is no longer the rule it broke (M4 slice 3).
+        String invalid = preparation.bindingVersion() >= WorkPreparation.STEPS_BINDING ? "plan_invalid" : "single_step_plan_required";
+        PlanRules.Checked checked = PlanRules.replay(plan, bound);
+        if (!checked.valid()) return Evidence.refused(invalid, checked.detail());
         return new Evidence(null, specification, checked.steps().getFirst().instruction(), null, checked.steps(), checked.operatorActions());
     }
 

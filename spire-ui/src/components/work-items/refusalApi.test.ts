@@ -18,7 +18,7 @@ it.each([
   ['retry', 'step_checkpoint_lost', "This step's commits are gone"],
   ['retry', 'retry_exclusions_too_long', 'The blocked paths exceed the space available'],
   ['deliver', 'no_accepted_changes', 'No accepted step has made changes'],
-  ['retry', 'policy_cap_reached', 'no build run left'],
+  ['retry', 'retry_runs_short', 'one build run for each step that is left'],
 ] as const)('explains a refused %s by the reason %s', async (action, reason, words) => {
   vi.mocked(auth.apiFetch).mockImplementation(async () => Response.json({ reason }, { status: 409 }));
   const refused = resolveRefusal(action, gate, 'TEST-key', '');

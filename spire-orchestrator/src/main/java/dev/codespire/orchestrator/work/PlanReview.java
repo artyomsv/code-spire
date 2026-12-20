@@ -3,6 +3,8 @@ package dev.codespire.orchestrator.work;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkPolicyLimits;
 import dev.codespire.workspace.PathGlob;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -48,14 +50,16 @@ public record PlanReview(int executableSteps, long remainingBuildRuns, boolean n
         while (tokens.find()) {
             int start = tokens.start(), end = tokens.end();
             while (start < end && text.charAt(start) == '*') start++;
+            int whole = end;
             while (end > start && ".*".indexOf(text.charAt(end - 1)) >= 0) end--;
-            check(text.substring(start, end), step, globs, findings);
+            // A sentence's period is dropped first; a filename that itself ends in one is tried whole after that.
+            if (!check(text.substring(start, end), step, globs, findings) && end < whole)
+                check(text.substring(start, whole), step, globs, findings);
         }
     }
 
     private static boolean check(String path, int step, List<PathGlob> globs, Set<Finding> findings) {
-        path = path.replace('\\', '/');
-        if (path.startsWith("./")) path = path.substring(2);
+        path = normalized(path);
         if (path.isEmpty()) return false;
         for (PathGlob glob : globs) {
             if (glob.matches(path)) {
@@ -64,5 +68,19 @@ public record PlanReview(int executableSteps, long remainingBuildRuns, boolean n
             }
         }
         return false;
+    }
+
+    /**
+     * The repository path git would report for a plan's spelling of it: {@code .github/./workflows/ci.yml} and
+     * {@code docs/../.github/workflows/ci.yml} are both {@code .github/workflows/ci.yml}, which the push gate refuses.
+     */
+    static String normalized(String path) {
+        Deque<String> parts = new ArrayDeque<>();
+        for (String part : path.replace('\\', '/').split("/")) {
+            if (part.isEmpty() || part.equals(".")) continue;
+            if (part.equals("..") && !parts.isEmpty() && !parts.peekLast().equals("..")) parts.removeLast();
+            else parts.addLast(part);
+        }
+        return String.join("/", parts);
     }
 }

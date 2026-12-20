@@ -29,6 +29,23 @@ class PlanReviewTest {
                 PlanReview.inspect(steps, LIMITS, 0).findings());
     }
 
+    // Mole review of PR artyomsv/code-spire#633: git reports the path without dot segments, so the plan is read that way too.
+    @Test
+    void dotSegmentsDoNotHideAProtectedPath() {
+        var steps = List.of(new WorkArtifacts.Step("one", "Edit .github/./workflows/ci.yml and docs/../Jenkinsfile.",
+                "Then `.//.github//workflows/release.yml`.", "Done."));
+        assertEquals(List.of(new PlanReview.Finding(1, ".github/workflows/ci.yml"), new PlanReview.Finding(1, "Jenkinsfile"),
+                        new PlanReview.Finding(1, ".github/workflows/release.yml")),
+                PlanReview.inspect(steps, LIMITS, 0).findings());
+    }
+
+    @Test
+    void aFilenameEndingInAPeriodIsTriedWhole() {
+        var limits = new WorkPolicyLimits(3600, 6, 4, 7200, 10, 40, Set.of("config/release."));
+        var steps = List.of(new WorkArtifacts.Step("one", "Edit config/release. before deploying", "Leave config/releases alone.", "Done."));
+        assertEquals(List.of(new PlanReview.Finding(1, "config/release.")), PlanReview.inspect(steps, limits, 0).findings());
+    }
+
     @Test
     void operatorActionsAndTheStepCapDoNotConsumeRetryCapacity() {
         ObjectNode root = (ObjectNode) plan(2, SPEC_SHA, steps(4));

@@ -389,11 +389,8 @@ public class WorkItemTransitions {
         boolean planApproved=approved && "plan".equals(item.phase());
         WorkItemEvent next=enter(item,history.size(),approved,now,mode);
         while("ARTIFACT_ACCEPTED".equals(next.milestone())) {
-            // Intake or specification approval never answers the plan gate. Inspect the digest-checked
-            // evidence already read outside the lock, including on resume and readmission.
-            if ("plan".equals(next.phase()) && !planApproved && (evidence.steps().isEmpty()
-                    || !PlanReview.inspect(next,evidence.steps()).findings().isEmpty()))
-                return WorkItemLifecycle.approvalGate(next,store.load(next.workItemId()),
+            if (PreparedPlanReview.needsPerson(next,planApproved,evidence))
+                return dev.codespire.contract.work.WorkGateOpenings.approvalGate(next,store.load(next.workItemId()),
                         new WorkItemLifecycle.GateOpening(history.size(),now,UUID.randomUUID()));
             store.appendDecision(c,history,next,"artifact:"+next.preparation().binding()+":"+next.phase());
             history=store.history(next.workItemId());
@@ -522,7 +519,7 @@ public class WorkItemTransitions {
         WorkArtifacts.Evidence prepared=artifacts.observe(observed.source(),id,preparation);
         if(observed.evidence().failure()!=null)return new Outcome(503,observed.evidence().failure(),item);
         if(prepared.failure()!=null)return new Outcome("artifacts_unavailable".equals(prepared.failure())?503:409,prepared.failure(),prepared.detail(),item);
-        runAssembly.validate(observed.source(),preparation,prepared);
+        runAssembly.validate(observed.source(),preparation,dev.codespire.orchestrator.factory.WorkRunAssembly.composedTask(item,prepared));
         return QuarkusTransaction.requiringNew().call(()-> {
             try(Connection c=dataSource.getConnection()) {
                 if(!current(c,observed))return new Outcome(503,"authority_changed_during_read",require(id));

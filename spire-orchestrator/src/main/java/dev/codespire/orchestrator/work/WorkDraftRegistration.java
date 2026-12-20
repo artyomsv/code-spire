@@ -85,7 +85,7 @@ public class WorkDraftRegistration {
         WorkDraft draft = item.draft();
         String text = artifacts.read(c, item.workItemId(), draft.plan().storedId())
                 .orElseThrow(() -> new IllegalStateException("Work item " + item.workItemId() + " names a plan it does not store"));
-        PlanRules.Checked checked = PlanRules.accept(text, new PlanRules.Bound(WorkPreparation.STEPS_BINDING, draft.specification().sha256(), Long.MAX_VALUE));
+        PlanRules.Checked checked = PlanRules.replay(text, new PlanRules.Bound(WorkPreparation.STEPS_BINDING, draft.specification().sha256(), Long.MAX_VALUE));
         if (!checked.valid()) throw new IllegalStateException("Work item " + item.workItemId() + " approved a plan that breaks " + checked.detail());
         return checked.steps().size();
     }

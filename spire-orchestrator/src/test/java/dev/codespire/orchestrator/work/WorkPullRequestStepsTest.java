@@ -57,6 +57,35 @@ class WorkPullRequestStepsTest {
         assertTrue(body.length() <= WorkPullRequestSteps.MAX_CHARS);
     }
 
+    // Mole review of PR artyomsv/code-spire#633: the factory's pull request must not offer a link an agent or a ticket wrote.
+    @Test
+    void aBareAddressIsNoLink() {
+        var summary = new StepSummary(List.of(), List.of(), List.of("See https://TEST.invalid/a"));
+        var refusal = new WorkGate.Refusal(UUID.randomUUID(), "TEST-refused", 2,
+                List.of(new RunResult.BlockedChange("docs/www.TEST.invalid.md", "ADDED")));
+        var plan = Collections.nCopies(2, new WorkArtifacts.Step("TEST-id", "TEST-title", "do", "done"));
+        String body = WorkPullRequestSteps.section(List.of(new WorkPullRequestSteps.Line("TEST", false, summary)),
+                List.of("Open http://TEST.invalid or WWW.TEST.invalid"), refusal, plan);
+        for (String link : List.of("https://", "http://", "WWW.TEST")) assertFalse(body.contains(link), link + " in " + body);
+        assertTrue(body.contains("ADDED docs/www.TEST.invalid.md"), "a path is never linked, so it is shown as it is: " + body);
+        assertTrue(body.contains("https:\u200B//TEST.invalid/a"), body);
+        assertTrue(body.contains("WWW\u200B.TEST.invalid"), body);
+    }
+
+    // A blocked path and an operator action are what the reviewer must act on, so only the section's budget may cut them.
+    @Test
+    void aLongPathAndALongActionAreKeptWhole() {
+        String path = "TEST-dir/".repeat(60) + "TEST-end.yml";
+        String action = "x".repeat(640) + " TEST-verify on a fresh pull request";
+        var refusal = new WorkGate.Refusal(UUID.randomUUID(), "TEST-refused", 1, List.of(new RunResult.BlockedChange(path, "MODIFIED")));
+        String body = WorkPullRequestSteps.section(List.of(), List.of(action), refusal,
+                List.of(new WorkArtifacts.Step("TEST-id", "TEST-title", "do", "done")));
+        assertTrue(body.contains("MODIFIED " + path), body);
+        assertTrue(body.contains("TEST-verify on a fresh pull request"), body);
+        assertFalse(body.contains("…"), body);
+        assertFalse(body.contains("cut to fit"), body);
+    }
+
     @Test
     void aDecisionCannotBreakTheList() {
         String section = WorkPullRequestSteps.section(List.of(

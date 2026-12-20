@@ -6,6 +6,7 @@ import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkSteps;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /**
  * The steps section of a plan's pull request body (M4 slice 3, §6.6, A13): each step's number and title, "empty" where it
@@ -20,7 +21,10 @@ final class WorkPullRequestSteps {
     /** GitHub refuses a body over 65,536 characters; the rest of the body is a few lines. */
     static final int MAX_CHARS = 32_000;
     private static final int BULLET_SPACE = StepSummary.MAX_ITEM_CHARS + 50;
+    private static final String HEADING = "**Completed plan steps**\n\n";
     private static final String ACTIONS = "\n**Outstanding operator actions**\n\n";
+    /** GitHub links {@code www.example.com} with no scheme, where it starts a word: not inside a path. */
+    private static final Pattern BARE_WWW = Pattern.compile("(?i)(^|[\\s*_~(])(www)\\.");
     private static final String CUT = "\n_Details cut to fit. See the dashboard for the full plan and summaries._\n";
 
     /** One step as the body lists it; {@code summary} is null when its run recorded none. */
@@ -66,78 +70,80 @@ final class WorkPullRequestSteps {
     }
 
     static String section(List<Line> lines, List<String> actions, WorkGate.Refusal refusal, List<WorkArtifacts.Step> plan) {
-        StringBuilder out = new StringBuilder("**Completed plan steps**\n\n");
         List<String> titles = new ArrayList<>();
         for (Line line : lines)
             titles.add((titles.size() + 1) + ". " + text(line.title()) + (line.empty() ? " (empty)" : "") + "\n");
-
-        StringBuilder omitted = new StringBuilder();
-        if (refusal != null) {
-            int step = refusal.step();
-            omitted.append("\n**Refused step ").append(step).append("** — ").append(text(plan.get(step - 1).title())).append('\n');
-            if (step < plan.size()) omitted.append("\n**Unbuilt steps**\n\n");
-            for (int i = step; i < plan.size(); i++)
-                omitted.append(i + 1).append(". ").append(text(plan.get(i).title())).append('\n');
-            omitted.append("\n**Blocked changes in step ").append(step).append("**\n\n");
-        }
-
+        StringBuilder omitted = omissions(refusal, plan);
         // Keep every title. Reserve room for each kind of omission before ordinary decisions and alternatives.
-        int available = MAX_CHARS - 2 - out.length() - CUT.length() - omitted.length()
-                - titles.stream().mapToInt(String::length).sum();
+        Budget budget = new Budget(MAX_CHARS - 2 - HEADING.length() - CUT.length() - omitted.length()
+                - titles.stream().mapToInt(String::length).sum());
         int deviationReserve = lines.stream().anyMatch(line -> line.summary() != null && !line.summary().deviations().isEmpty())
                 ? BULLET_SPACE : 0;
-        boolean cut = false;
         if (refusal != null) {
-            int budget = available - deviationReserve - (actions.isEmpty() ? 0 : ACTIONS.length() + BULLET_SPACE);
-            for (var change : refusal.blocked()) {
-                String bullet = "- " + text(change.kind()) + " " + text(change.path()) + "\n";
-                if (bullet.length() > budget) {
-                    cut = true;
-                    break;
-                }
-                omitted.append(bullet);
-                budget -= bullet.length();
-                available -= bullet.length();
-            }
+            int reserve = deviationReserve + (actions.isEmpty() ? 0 : ACTIONS.length() + BULLET_SPACE);
+            for (var change : refusal.blocked())
+                if (!budget.take(omitted, "- " + inline(change.kind()) + " " + inline(change.path()) + "\n", reserve)) break;
         }
         if (!actions.isEmpty()) {
-            omitted.append(ACTIONS);
-            available -= ACTIONS.length();
-            for (String action : actions) {
-                String bullet = "- " + text(action) + "\n";
-                if (bullet.length() > available - deviationReserve) {
-                    cut = true;
-                    break;
-                }
-                omitted.append(bullet);
-                available -= bullet.length();
-            }
+            budget.spend(omitted, ACTIONS);
+            for (String action : actions)
+                if (!budget.take(omitted, "- " + inline(action) + "\n", deviationReserve)) break;
         }
+        List<StringBuilder> deviations = deviations(lines, budget);
+        StringBuilder out = new StringBuilder(HEADING);
+        for (int n = 0; n < lines.size(); n++) {
+            out.append(titles.get(n)).append(deviations.get(n));
+            budget.take(out, details(lines.get(n).summary()), 0);
+        }
+        return out.append(omitted).append(budget.cut ? CUT : "").toString();
+    }
+
+    /** The refused step, the steps never built, and the heading the blocked paths go under; empty without a refusal. */
+    private static StringBuilder omissions(WorkGate.Refusal refusal, List<WorkArtifacts.Step> plan) {
+        StringBuilder omitted = new StringBuilder();
+        if (refusal == null) return omitted;
+        int step = refusal.step();
+        omitted.append("\n**Refused step ").append(step).append("** — ").append(text(plan.get(step - 1).title())).append('\n');
+        if (step < plan.size()) omitted.append("\n**Unbuilt steps**\n\n");
+        for (int i = step; i < plan.size(); i++)
+            omitted.append(i + 1).append(". ").append(text(plan.get(i).title())).append('\n');
+        return omitted.append("\n**Blocked changes in step ").append(step).append("**\n\n");
+    }
+
+    /** Each step's deviations, which go before ordinary decisions: what a build did not do is what a reviewer needs. */
+    private static List<StringBuilder> deviations(List<Line> lines, Budget budget) {
         List<StringBuilder> deviations = new ArrayList<>();
         for (Line line : lines) {
             StringBuilder included = new StringBuilder();
             deviations.add(included);
             if (line.summary() == null) continue;
-            for (String deviation : line.summary().deviations()) {
-                String bullet = "   - Deviated from the plan: " + text(deviation) + "\n";
-                if (bullet.length() > available) {
-                    cut = true;
-                    break;
-                }
-                included.append(bullet);
-                available -= bullet.length();
-            }
+            for (String deviation : line.summary().deviations())
+                if (!budget.take(included, "   - Deviated from the plan: " + text(deviation) + "\n", 0)) break;
         }
-        for (int n = 0; n < lines.size(); n++) {
-            out.append(titles.get(n)).append(deviations.get(n));
-            String details = details(lines.get(n).summary());
-            if (details.length() > available) cut = true;
-            else {
-                out.append(details);
-                available -= details.length();
+        return deviations;
+    }
+
+    /** What is left of the section's cap, and whether anything was left out for it. */
+    private static final class Budget {
+        private int available;
+        private boolean cut;
+
+        Budget(int available) { this.available = available; }
+
+        /** Appends {@code text} when it fits and leaves {@code reserve}; otherwise marks the section cut. */
+        boolean take(StringBuilder out, String text, int reserve) {
+            if (text.length() > available - reserve) {
+                cut = true;
+                return false;
             }
+            spend(out, text);
+            return true;
         }
-        return out.append(omitted).append(cut ? CUT : "").toString();
+
+        void spend(StringBuilder out, String text) {
+            out.append(text);
+            available -= text.length();
+        }
     }
 
     private static String details(StepSummary summary) {
@@ -152,13 +158,23 @@ final class WorkPullRequestSteps {
         for (String value : values) out.append("   - ").append(label).append(": ").append(text(value)).append('\n');
     }
 
-    /** One neutralised line: a newline would let agent text start a heading or leave the list. */
+    /** One neutralised line, cut to a summary item's length: a newline would let agent text start a heading or leave the list. */
     private static String text(String value) {
-        String line = UntrustedText.neutralise(value == null ? "" : value, UntrustedText.Markup.MARKDOWN).replaceAll("\\s+", " ").strip();
-        line = line.replace("[", "&#91;").replace("](", "]\u200B(");
+        String line = inline(value);
         if (line.length() <= StepSummary.MAX_ITEM_CHARS) return line;
         int end = StepSummary.MAX_ITEM_CHARS;
         if (Character.isHighSurrogate(line.charAt(end - 1))) end--;
         return line.substring(0, end) + "…";
+    }
+
+    /**
+     * One neutralised line, whole: a blocked path or an operator action is cut only by the section's budget. A link the
+     * forge would make from a bare address is broken with a zero-width space, so the factory's pull request offers no
+     * destination an agent or a ticket wrote.
+     */
+    private static String inline(String value) {
+        String line = UntrustedText.neutralise(value == null ? "" : value, UntrustedText.Markup.MARKDOWN).replaceAll("\\s+", " ").strip();
+        line = line.replace("[", "&#91;").replace("](", "]\u200B(").replace("://", ":\u200B//");
+        return BARE_WWW.matcher(line).replaceAll("$1$2\u200B.");
     }
 }
