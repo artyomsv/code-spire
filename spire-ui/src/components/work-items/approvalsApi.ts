@@ -4,14 +4,25 @@ import { workRefusal } from './workReasons';
 export interface Gate {
   id: string; version: number; state: 'OPEN' | 'APPROVED' | 'REJECTED' | 'EXPIRED' | 'SUPERSEDED';
   phase: string; generation: number; itemRevision: number; policyRevision: number; artifact: string | null;
-  openedAt: string; expiresAt: string; resolver: string | null; channel: string | null; note: string | null;
+  refusal?: { attemptId: string; runId: string; step: number; blocked: { path: string; kind: string }[] } | null;
+  openedAt: string; expiresAt: string | null; resolver: string | null; channel: string | null; note: string | null;
 }
-export interface Approval { workItemId: string; issueKey: string; gate: Gate; prReviewAvailable?: boolean; prReviewDetail?: string; trackerCommand?: string }
+export interface Approval { workItemId: string; issueKey: string; gate: Gate; prReviewAvailable?: boolean; prReviewDetail?: string; trackerCommand?: string | null }
 export async function approvals(history = false): Promise<Approval[]> {
   const response = await apiFetch(`/api/approvals?history=${history}`);
   if (!response.ok) throw new Error(`${response.status}: ${await response.text()}`);
   return response.json();
 }
+export async function stopRefusal(gate: Gate, idempotencyKey: string, note: string): Promise<void> {
+  if (!gate.refusal) throw new Error('The refusal is no longer open.');
+  const response = await apiFetch(`/api/approvals/${encodeURIComponent(gate.id)}/stop-refusal`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ expectedVersion: gate.version, generation: gate.generation, attemptId: gate.refusal.attemptId, idempotencyKey, note }),
+  });
+  if (response.status === 409) throw new Error('The decision changed. Refresh the work item before deciding again.');
+  if (!response.ok) throw new Error(`${response.status}: ${await response.text()}`);
+}
+
 export async function answer(gate: Gate, idempotencyKey: string, approve: boolean, note: string): Promise<void> {
   const response = await apiFetch(`/api/approvals/${encodeURIComponent(gate.id)}/answer`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ expectedVersion: gate.version, idempotencyKey, approve, note }) });

@@ -43,6 +43,38 @@ async function approvable() {
 }
 function show() { return render(<MemoryRouter><DecisionPanel itemId="TEST-item" title="TEST-ticket title" onClose={vi.fn()} onDecided={decided} /></MemoryRouter>, { wrapper: queryWrapper() }); }
 
+it('shows the final refused step, accepted work and exhausted budget and sends only Stop', async () => {
+  const gate: api.Gate = { ...row.gate, phase: 'build', expiresAt: null,
+    refusal: { attemptId: 'TEST-attempt', runId: 'TEST-run', step: 5, blocked: [{ path: '.github/workflows/ci.yml', kind: 'MODIFIED' }] } };
+  vi.mocked(api.approvals).mockResolvedValue([{ ...row, gate }]);
+  vi.mocked(gateway.getWorkItem).mockResolvedValue({ ...item, gate, phase: 'build', reason: 'push_gate_refused',
+    refusalDecision: { totalSteps: 5, acceptedSteps: [1, 2, 3, 4], remainingBuildRuns: 0, actions: ['stop'] } });
+  const stop = vi.spyOn(api, 'stopRefusal').mockResolvedValue();
+  show();
+  const details = await screen.findByLabelText('Protected changes');
+  expect(details).toHaveTextContent('Step 5 of 5');
+  expect(details).toHaveTextContent('.github/workflows/ci.yml · MODIFIED');
+  expect(details).toHaveTextContent('Accepted steps — 1, 2, 3, 4');
+  expect(details).toHaveTextContent('0 build runs remaining. No retry is available.');
+  expect(screen.queryByRole('button', { name: /Approve|Reject|Retry/ })).toBeNull();
+  fireEvent.click(await screen.findByRole('button', { name: 'Stop' }));
+  await waitFor(() => expect(decided).toHaveBeenCalledWith('Stopped the plan without publishing.'));
+  expect(stop).toHaveBeenCalledWith(gate, expect.any(String), '');
+});
+
+it('keeps a first-step refusal visible even outside the first page of approvals', async () => {
+  const gate: api.Gate = { ...row.gate, phase: 'build', expiresAt: null,
+    refusal: { attemptId: 'TEST-first', runId: 'TEST-first-run', step: 1, blocked: [{ path: 'Jenkinsfile', kind: 'ADDED' }] } };
+  vi.mocked(api.approvals).mockResolvedValue([]);
+  vi.mocked(gateway.getWorkItem).mockResolvedValue({ ...item, gate, phase: 'build', reason: 'push_gate_refused',
+    refusalDecision: { totalSteps: 2, acceptedSteps: [], remainingBuildRuns: 4, actions: ['stop'] } });
+  show();
+  const details = await screen.findByLabelText('Protected changes');
+  expect(details).toHaveTextContent('Accepted steps — none');
+  expect(details).toHaveTextContent('4 build runs remaining');
+  expect(await screen.findByRole('button', { name: 'Stop' })).toBeEnabled();
+});
+
 // How it pays is part of what the gate binds, and which text is which was not said (feedback, 2026-09-27).
 it('shows how the build pays and labels the specification and the plan', async () => {
   vi.mocked(gateway.getWorkItem).mockResolvedValue({ ...item, preparation: { ...item.preparation, payWith: 'SUBSCRIPTION' } });

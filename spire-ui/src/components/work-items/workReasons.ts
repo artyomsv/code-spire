@@ -135,6 +135,8 @@ const REASONS = new Map(Object.entries({ ...AGENT_INTERNET_REASONS, ...VERIFY_AC
   checkpoint_missing: "The build's commits could not be read for verification.",
   verify_could_not_run: 'Verification could not run.',
   // A plan built step by step (M4 slice 3, decisions 7 and 11).
+  push_gate_refused: 'The push gate blocked protected changes. Review the build decision.',
+  refusal_stopped_by_operator: 'An operator stopped the plan after a protected change was blocked.',
   step_run_failed: "The step's run failed before it was verified; Retry builds this step again from where it started.",
   step_checkpoint_lost: "This step's commits are gone and so is where it started; Readmit builds the plan again from step 1.",
   plan_produced_no_change: 'Every step of the plan finished without changing anything, so there is nothing to deliver. Readmit to build it again, or stop.',

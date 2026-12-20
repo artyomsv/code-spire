@@ -65,6 +65,7 @@ export default function DecisionEvidence({ item, approval, evidence, evidenceErr
   const preparation = item.preparation;
   const limits = item.effectiveLimits;
   const reused = gate.phase === 'plan' && !!evidence?.steps?.length;
+  if (gate.refusal || !gate.expiresAt) return null;
   const expiry = expiresIn(gate.expiresAt, Date.now());
   return <div className="decision">
     {preparation && <section className="decision-sec" aria-label="What you approve">

@@ -6,6 +6,7 @@ import dev.codespire.contract.work.WorkExecution;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkPreparation;
 import dev.codespire.contract.work.WorkSteps;
+import dev.codespire.contract.work.WorkStepLifecycle;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.GET;
@@ -36,7 +37,7 @@ public class WorkStepsResource {
 
     /**
      * One plan step as the Build step shows it: its title, state ({@code waiting}, {@code building}, {@code verifying},
-     * {@code passed}, {@code empty}, {@code failed}), the commit it left, and its newest summary.
+     * {@code passed}, {@code empty}, {@code refused}, {@code failed}), the commit it left, and its newest summary.
      */
     public record Row(int index, String title, String state, String head, String summaryState, StepSummary summary) {}
 
@@ -77,6 +78,7 @@ public class WorkStepsResource {
             return new Standing(done.empty() ? "empty" : "passed", done.execution().head());
         }
         if (index > steps.index()) return new Standing("waiting", null);
+        if (WorkStepLifecycle.pendingRefusal(item)) return new Standing("refused", null);
         WorkExecution execution = item.progress().execution();
         boolean verify = "verify".equals(item.phase());
         String head = verify && execution != null ? execution.head() : null;
