@@ -1,6 +1,24 @@
 {
   "releases": [
     {
+      "version": "0.3.2",
+      "date": "2026-12-20",
+      "entries": [
+        {
+          "type": "fixed",
+          "headline": "An approval stays valid after a ticket scan or an unrelated settings save",
+          "refs": [
+            "artyomsv/code-spire#619"
+          ]
+        },
+        {
+          "type": "fixed",
+          "headline": "GitHub scans can recover missed labels beyond the first 100 open issues and pull requests",
+          "refs": []
+        }
+      ]
+    },
+    {
       "version": "0.3.1",
       "date": "2026-12-20",
       "entries": [
