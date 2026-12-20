@@ -8,6 +8,8 @@ import dev.codespire.contract.scm.ForgeOrigin;
 import dev.codespire.http.PinnedJsonResponse;
 import dev.codespire.worksource.*;
 import java.net.URI;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -69,7 +71,10 @@ public final class GitHubWorkSource implements WorkSource {
                 if (issue.has("pull_request")) continue;
                 candidates.add(location(issue));
             }
-            return new WorkPage<>(candidates, next(response, path, page));
+            String numericPath = "/repositories/" + scope.projectId() + "/issues";
+            return new WorkPage<>(candidates, next(response, Set.of(path, numericPath), page));
+        } catch (WorkSourceException safe) {
+            throw safe; // a fixed reason from this adapter, so the scanner's warning tells pagination from access
         } catch (RuntimeException failure) { throw unavailable("GitHub issue candidates could not be read completely."); }
     }
 
@@ -124,7 +129,7 @@ public final class GitHubWorkSource implements WorkSource {
                         kind.equals("labeled") ? LabelEvent.Action.ADD : LabelEvent.Action.REMOVE, actor,
                         Instant.parse(event.path("created_at").asText()), null, LabelEvent.Origin.AUDIT_TRAIL));
             }
-            return new WorkPage<>(events, next(response, path, page));
+            return new WorkPage<>(events, next(response, Set.of(path), page));
         } catch (RuntimeException failure) { throw unavailable("GitHub label audit is incomplete or unavailable; current appliers cannot be established."); }
     }
 
@@ -147,7 +152,7 @@ public final class GitHubWorkSource implements WorkSource {
             PinnedJsonResponse response = read.getEvidence(path + "?per_page=100&page=" + page);
             if (!response.body().isArray()) throw unavailable("Comment recovery is incomplete.");
             for (JsonNode comment : response.body()) if (body.equals(comment.path("body").asText())) return id(comment.path("id"));
-            cursor = next(response,path,page);
+            cursor = next(response, Set.of(path), page);
             if (cursor == null) return null;
         }
         throw unavailable("Comment recovery exceeded its page bound.");
@@ -184,28 +189,91 @@ public final class GitHubWorkSource implements WorkSource {
 
     private String issuePath(WorkIssueLocation issue) { return "/repos/" + scope.name() + "/issues/" + issue.issueKey(); }
 
-    private String next(PinnedJsonResponse response, String path, int current) {
+    private String next(PinnedJsonResponse response, Set<String> allowedPaths, int current) {
         List<String> headers = response.headers().getOrDefault("link", List.of());
         String found = null;
-        for (String header : headers) for (String part : header.split(",")) {
+        for (String header : headers) for (String part : linkValues(header)) {
+            if (part.isBlank()) continue; // RFC 9110 section 5.6.1: a list may hold empty elements
             Matcher link = LINK.matcher(part.strip());
             if (!link.matches()) throw unavailable("Malformed pagination link.");
             if (!List.of(link.group(2).split(" ")).contains("next")) continue;
             if (found != null) throw unavailable("Ambiguous pagination link.");
             URI target = api.resolve(link.group(1));
             if (!origin.equals(ForgeOrigin.of(target.getScheme() + "://" + target.getRawAuthority())) || target.getUserInfo() != null || target.getFragment() != null
-                    || !(api.getPath() + path).equals(target.getPath())) throw unavailable("Pagination left the registered scope.");
+                    || allowedPaths.stream().noneMatch(path -> inScope(target.getRawPath(), path)))
+                throw unavailable("Pagination left the registered scope.");
             String nextPage = null;
             if (target.getRawQuery() != null) for (String parameter : target.getRawQuery().split("&")) {
-                if (parameter.startsWith("page=")) {
-                    if (nextPage != null) throw unavailable("Ambiguous page number.");
-                    nextPage = parameter.substring(5);
-                }
+                String key = parameter.split("=", 2)[0];
+                if (!URLDecoder.decode(key, StandardCharsets.UTF_8).equals("page")) continue;
+                if (nextPage != null || !parameter.startsWith("page=")) throw unavailable("Ambiguous page number.");
+                nextPage = parameter.substring(5);
             }
             if (nextPage == null || page(nextPage) != current + 1) throw unavailable("Pagination contains a gap or cycle.");
             found = nextPage;
         }
         return found;
+    }
+
+    /**
+     * The endpoint path must match exactly; only the configured API root before it may spell an unreserved
+     * character percent-encoded or not (RFC 3986 section 6.2.2.2), as the decoded comparison used to allow.
+     */
+    private boolean inScope(String rawTarget, String endpoint) {
+        if (!rawTarget.endsWith(endpoint)) return false;
+        String prefix = rawTarget.substring(0, rawTarget.length() - endpoint.length());
+        return sameRoot(prefix, api.getRawPath());
+    }
+
+    /** Two raw API roots name the same path once both are ASCII and their unreserved escapes are decoded. */
+    static boolean sameRoot(String linked, String configured) {
+        return normalizeUnreserved(asciiPath(linked)).equals(normalizeUnreserved(asciiPath(configured)));
+    }
+
+    /** Percent-encodes every non-ASCII character as its UTF-8 bytes, as URI.toASCIIString does; ASCII stays as it is. */
+    static String asciiPath(String raw) {
+        StringBuilder out = new StringBuilder(raw.length());
+        raw.codePoints().forEach(codePoint -> {
+            if (codePoint < 128) { out.append((char) codePoint); return; }
+            for (byte b : new String(Character.toChars(codePoint)).getBytes(java.nio.charset.StandardCharsets.UTF_8))
+                out.append('%').append(String.format(java.util.Locale.ROOT, "%02X", b & 0xFF));
+        });
+        return out.toString();
+    }
+
+    /** Decodes percent-encoded unreserved characters and upper-cases the hex digits of every other escape. */
+    static String normalizeUnreserved(String raw) {
+        StringBuilder out = new StringBuilder(raw.length());
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (c == '%' && i + 2 < raw.length()
+                    && Character.digit(raw.charAt(i + 1), 16) >= 0 && Character.digit(raw.charAt(i + 2), 16) >= 0) {
+                char decoded = (char) Integer.parseInt(raw.substring(i + 1, i + 3), 16);
+                if (Character.isLetterOrDigit(decoded) && decoded < 128 || "-._~".indexOf(decoded) >= 0) out.append(decoded);
+                else out.append('%').append(raw.substring(i + 1, i + 3).toUpperCase(java.util.Locale.ROOT));
+                i += 2;
+            } else out.append(c);
+        }
+        return out.toString();
+    }
+
+    /** Splits a Link header at the commas between its values, never inside a URI or a quoted parameter. */
+    static List<String> linkValues(String header) {
+        List<String> values = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean inUri = false;
+        boolean inQuotes = false;
+        for (int i = 0; i < header.length(); i++) {
+            char c = header.charAt(i);
+            if (inQuotes) { if (c == '"') inQuotes = false; }
+            else if (inUri) { if (c == '>') inUri = false; }
+            else if (c == '<') inUri = true;
+            else if (c == '"') inQuotes = true;
+            else if (c == ',') { values.add(current.toString()); current.setLength(0); continue; }
+            current.append(c);
+        }
+        values.add(current.toString());
+        return values;
     }
 
     private static int page(String cursor) {

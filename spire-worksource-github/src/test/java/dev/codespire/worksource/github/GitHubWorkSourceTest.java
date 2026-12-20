@@ -82,9 +82,55 @@ class GitHubWorkSourceTest {
         api.stubFor(get(urlEqualTo(path+"/timeline?per_page=100&page=1")).willReturn(aResponse().withStatus(403)));
         assertThrows(WorkSourceException.class,()->source.labelEvents(issue,null));
     }
+    private String listing(int page) {
+        return "/repos/" + scope + "/issues?state=open&sort=created&direction=asc&per_page=100&page=" + page;
+    }
+
+    private void pullRequestPage(String linkedPath) {
+        ObjectNode pr = ticket().put("id", 50002).put("number", 43);
+        pr.putObject("pull_request");
+        String link = "<" + api.baseUrl() + linkedPath + "?page=2&after=TEST-cursor>; rel=\"next\"";
+        api.stubFor(get(urlEqualTo(listing(1))).willReturn(okJson(mapper.createArrayNode().add(pr).toString())
+                .withHeader("Link", link)));
+    }
+
+    @Test void followsRegisteredNumericIssuesLinkAfterOnlyPullRequests() {
+        pullRequestPage("/repositories/10001/issues");
+        api.stubFor(get(urlEqualTo(listing(2))).willReturn(okJson(mapper.createArrayNode().add(ticket()).toString())));
+
+        var first = source.candidates(null);
+        assertTrue(first.items().isEmpty());
+        assertEquals("2", first.nextCursor());
+        var second = source.candidates(first.nextCursor());
+        api.verify(1, getRequestedFor(urlEqualTo(listing(2))));
+        assertEquals(List.of(issue), second.items());
+        assertNull(second.nextCursor());
+    }
+
+    @Test void rejectsAnotherNumericIssuesLink() {
+        pullRequestPage("/repositories/10002/issues");
+        assertThrows(WorkSourceException.class, () -> source.candidates(null));
+    }
+
+    @Test void followsRegisteredNamedIssuesLink() {
+        pullRequestPage("/repos/" + scope + "/issues");
+        assertEquals("2", source.candidates(null).nextCursor());
+    }
+
+    @Test void numericIssuesLinksCannotContinueTimelineOrCommentReads() {
+        String next = api.baseUrl() + "/repositories/10001/issues?page=2";
+        timeline(1, mapper.createArrayNode(), next);
+        timeline(2, mapper.createArrayNode(), null);
+        String comments = path + "/comments?per_page=100&page=";
+        api.stubFor(get(urlEqualTo(comments + 1)).willReturn(okJson("[]").withHeader("Link", "<" + next + ">; rel=\"next\"")));
+        api.stubFor(get(urlEqualTo(comments + 2)).willReturn(okJson("[]")));
+        assertThrows(WorkSourceException.class, () -> source.labelEvents(issue, null));
+        assertThrows(WorkSourceException.class, () -> source.findComment(issue, "TEST-text", "TEST-effect"));
+        api.verify(0, getRequestedFor(urlEqualTo(comments + 2)));
+    }
     @Test void candidateListsExcludePullRequests() {
         ObjectNode pr=ticket();pr.put("id",50002);pr.put("number",43);pr.putObject("pull_request");
-        api.stubFor(get(urlEqualTo("/repos/"+scope+"/issues?state=open&sort=created&direction=asc&per_page=100&page=1"))
+        api.stubFor(get(urlEqualTo(listing(1)))
                 .willReturn(okJson(mapper.createArrayNode().add(pr).add(ticket()).toString())));
         WorkPage<WorkIssueLocation> page=source.candidates(null);
         assertEquals(List.of(issue),page.items());assertNull(page.nextCursor());
@@ -177,7 +223,7 @@ class GitHubWorkSourceTest {
         assertThrows(WorkSourceException.class,()->new GitHubWorkSource(config(),mapper,"10001",scope));
     }
     @Test void candidateResponseMustBeAnArray() {
-        api.stubFor(get(urlEqualTo("/repos/"+scope+"/issues?state=open&sort=created&direction=asc&per_page=100&page=1"))
+        api.stubFor(get(urlEqualTo(listing(1)))
                 .willReturn(okJson(mapper.createObjectNode().set("TEST-first",ticket()).toString())));
         assertThrows(WorkSourceException.class,()->source.candidates(null));
     }

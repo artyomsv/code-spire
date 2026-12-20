@@ -1,5 +1,6 @@
 package dev.codespire.orchestrator.work;
 
+import dev.codespire.worksource.LabelEvent;
 import io.quarkus.test.junit.QuarkusTest;
 import org.junit.jupiter.api.Test;
 import java.sql.*;
@@ -11,10 +12,42 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @QuarkusTest
 class WorkSourceCheckpointTest extends WorkFixture {
-    String listing(){return "/repos/"+scope+"/issues?state=open&sort=created&direction=asc&per_page=100&page=1";}
+    String listing(int page) {
+        return "/repos/" + scope + "/issues?state=open&sort=created&direction=asc&per_page=100&page=" + page;
+    }
     void page(int count) {
         var rows=mapper.createArrayNode();for(int i=0;i<count;i++)rows.add(ticket());
-        forge.stubFor(get(urlEqualTo(listing())).willReturn(okJson(rows.toString())));
+        forge.stubFor(get(urlEqualTo(listing(1))).willReturn(okJson(rows.toString())));
+    }
+    @Test void aPullRequestOnlyPageAdvancesToAMissedLabelWithoutAWebhook() throws Exception {
+        var pulls = mapper.createArrayNode();
+        for (int i = 1; i <= 100; i++) {
+            pulls.addObject().put("id", 60000 + i).put("number", 100 + i).putObject("pull_request");
+        }
+        String next = "<" + forge.baseUrl() + "/repositories/10001/issues?page=2&after=TEST-cursor>; rel=\"next\"";
+        forge.stubFor(get(urlEqualTo(listing(1))).willReturn(okJson(pulls.toString()).withHeader("Link", next)));
+        forge.stubFor(get(urlEqualTo(listing(2))).willReturn(okJson(mapper.createArrayNode().add(ticket()).toString())));
+
+        assertTrue(scanner.scan(source));
+        var first = sources.get(source).orElseThrow();
+        assertEquals("healthy", first.health());
+        assertEquals("2", first.cursor());
+        assertEquals(1, count("SELECT count(*) FROM work_source WHERE id=? AND scan_requested", source));
+        assertNull(store.load(itemId));
+        forge.verify(0, getRequestedFor(urlEqualTo(listing(2))));
+
+        assertTrue(scanner.scan(source));
+        var terminal = sources.get(source).orElseThrow();
+        assertEquals("healthy", terminal.health());
+        assertNull(terminal.cursor());
+        assertEquals(0, count("SELECT count(*) FROM work_source WHERE id=? AND scan_requested", source));
+        forge.verify(1, getRequestedFor(urlEqualTo(listing(2))));
+        var policy = store.load(itemId).policy();
+        assertEquals(profile, policy.selected().id());
+        var label = policy.applied().getFirst();
+        assertEquals(LABEL, label.label());
+        assertEquals("900123", label.actorId());
+        assertEquals(LabelEvent.Origin.AUDIT_TRAIL, label.origin());
     }
     @Test void checkpointFailureRollsBackAdmissionAndEveryEffect() throws Exception {
         page(1);
@@ -44,7 +77,7 @@ class WorkSourceCheckpointTest extends WorkFixture {
         assertFalse(scanner.scan(source));assertEquals("scan_unavailable",sources.get(source).orElseThrow().health());
         assertNull(store.load(itemId));assertEquals(1,count("SELECT count(*) FROM work_scan_candidate WHERE source_id=?",source));
         forge.stubFor(get(urlEqualTo(path)).willReturn(okJson(ticket().toString())));
-        forge.stubFor(get(urlEqualTo(listing())).willReturn(aResponse().withStatus(503)));
+        forge.stubFor(get(urlEqualTo(listing(1))).willReturn(aResponse().withStatus(503)));
         assertTrue(scanner.scan(source));assertEquals(1,store.history(itemId).size());
     }
     @Test void oversizedCandidatePageCannotStageAnything() throws Exception {

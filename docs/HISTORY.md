@@ -4129,3 +4129,23 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   Upgrading: no migration. Roll the orchestrator; the dashboard ships with it. A gate that is open is answered after
   the upgrade as it is. Do not roll back after an acceptance was given: an older orchestrator drops the field it does not know, reads the
   build as unverified and refuses to deliver it.
+
+- **GitHub work source pagination (2026-12-20).** GitHub can identify the repository by numeric ID in
+  the next issues link. Rejecting that link stopped the scan before its first checkpoint. The issues
+  listing now accepts the ID verified against repository metadata or the registered name under the
+  configured API root. Timeline and comment links still require their own paths. The scanner keeps
+  only the next page number and requests that page by name, even after filtering out a full page of
+  pull requests. WireMock coverage includes healthy checkpoints and recovery of a missed label from
+  the issue timeline. A deployed scan with over 100 open issues and pull requests combined remains
+  unverified (see `docs/UNVERIFIED.md`).
+  When a scan records `scan_unavailable`, the orchestrator now logs one warning with the source
+  UUID and the reason. Candidate reads report the adapter's safe explanation or a fixed fallback
+  for timeouts, interruptions and unknown failures; a pagination refusal keeps its own reason, a
+  transport failure the generic one. Invalid pages distinguish more than 100 items from a repeated
+  cursor. Evidence failures report the observation code, which groups several causes. An unknown
+  failure carries its stack frames under a fixed message. The warning omits ticket content, cursor
+  values, exception messages, causes and suppressed exceptions. The scanner retains the last
+  checkpoint for retry. Pagination links are split only between values (a comma in a cursor is
+  kept). The endpoint path must match exactly; the API root before it may spell an unreserved
+  character percent-encoded or not (`/%61pi/v3` and `/api/v3` are the same root), and a non-ASCII
+  letter literally or as its UTF-8 escapes (`/café` and `/caf%C3%A9`). An empty Link element is skipped.

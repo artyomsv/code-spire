@@ -9,10 +9,12 @@ import java.sql.*;
 import java.util.*;
 import java.util.concurrent.*;
 import javax.sql.DataSource;
+import org.jboss.logging.Logger;
 
 /** Durable coordinate pages; each reconciliation and checkpoint commit in the same transaction. */
 @ApplicationScoped
 public class WorkSourceScanner {
+    private static final Logger LOG = Logger.getLogger(WorkSourceScanner.class);
     @Inject DataSource dataSource;
     @Inject WorkSourceRegistry sources;
     @Inject WorkPolicyRegistry policies;
@@ -43,29 +45,76 @@ public class WorkSourceScanner {
         WorkSourceRegistry.Source source = sources.get(id).orElseThrow();
         if (!source.enabled()) { sources.health(id, "source_unavailable"); return false; }
         long policyRevision = policies.get(source.repositoryId()).revision();
-        if (pending(source) == null) {
-            FutureTask<WorkPage<WorkIssueLocation>> task = new FutureTask<>(() -> sources.client(source).candidates(source.cursor()));
-            Thread.ofVirtual().start(task);
-            WorkPage<WorkIssueLocation> page;
-            try { page = task.get(20, TimeUnit.SECONDS); }
-            catch (Exception failure) {
-                task.cancel(true);
-                if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
-                sources.health(id, "scan_unavailable"); return false;
+        if (pending(source) == null) return scanPage(source, policyRevision);
+        return reconcilePending(source, policyRevision);
+    }
+
+    private boolean scanPage(WorkSourceRegistry.Source source, long policyRevision) {
+        FutureTask<WorkPage<WorkIssueLocation>> task = new FutureTask<>(() -> sources.client(source).candidates(source.cursor()));
+        Thread.ofVirtual().start(task);
+        WorkPage<WorkIssueLocation> page;
+        try {
+            page = awaitCandidates(task);
+        } catch (Exception failure) {
+            task.cancel(true);
+            Throwable cause = failure instanceof ExecutionException && failure.getCause() != null ? failure.getCause() : failure;
+            String reason = candidateFailure(cause);
+            sources.health(source.id(), "scan_unavailable");
+            if (reason == null) {
+                // Unexpected: keep the stack frames, never the message, cause or suppressed text (it may quote the forge).
+                LOG.warnf(new UnexpectedCandidateFailure(cause), "Work source %s scan_unavailable: %s", source.id(), UNKNOWN_FAILURE);
+            } else {
+                LOG.warnf("Work source %s scan_unavailable: %s", source.id(), reason);
             }
-            if (page.items().size() > 100 || page.nextCursor() != null && page.nextCursor().equals(source.cursor())) {
-                sources.health(id, "scan_unavailable"); return false;
-            }
-            if (!stage(source, policyRevision, page)) return false;
-            if (page.items().isEmpty()) return true;
+            // Restore the interrupt last, so recording the health is not refused by an interrupted thread.
+            if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
+            return false;
         }
+        if (page.items().size() > 100) return unavailable(source.id(), "Candidate page exceeds 100 items");
+        if (page.nextCursor() != null && page.nextCursor().equals(source.cursor()))
+            return unavailable(source.id(), "Candidate page repeated the current cursor");
+        if (!stage(source, policyRevision, page)) return false;
+        return page.items().isEmpty() || reconcilePending(source, policyRevision);
+    }
+
+    WorkPage<WorkIssueLocation> awaitCandidates(Future<WorkPage<WorkIssueLocation>> task)
+            throws InterruptedException, ExecutionException, TimeoutException {
+        return task.get(20, TimeUnit.SECONDS);
+    }
+
+    static final String UNKNOWN_FAILURE = "Candidate retrieval failed for an unknown reason";
+
+    /** A safe reason, or null when the failure is unexpected and only its stack frames may be logged. */
+    private static String candidateFailure(Throwable cause) {
+        if (cause instanceof TimeoutException) return "Candidate retrieval timed out";
+        if (cause instanceof InterruptedException) return "Candidate retrieval interrupted";
+        if (cause instanceof WorkSourceException safe && safe.getMessage() != null && !safe.getMessage().isBlank())
+            return "Candidate retrieval failed: " + safe.getMessage();
+        return null;
+    }
+
+    /** The original stack frames under a fixed message: no remote text, no cause, no suppressed exceptions. */
+    static final class UnexpectedCandidateFailure extends RuntimeException {
+        UnexpectedCandidateFailure(Throwable original) {
+            super("Unexpected " + original.getClass().getName() + " while reading candidates", null, false, true);
+            setStackTrace(original.getStackTrace());
+        }
+    }
+
+    private boolean unavailable(UUID id, String reason) {
+        sources.health(id, "scan_unavailable");
+        LOG.warnf("Work source %s scan_unavailable: %s", id, reason);
+        return false;
+    }
+
+    private boolean reconcilePending(WorkSourceRegistry.Source source, long policyRevision) {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
         for (int count = 0; count < MAX_ITEMS_PER_SWEEP; count++) {
             Candidate candidate = pending(source);
             if (candidate == null) return true;
             if (Thread.currentThread().isInterrupted()) return false;
             WorkEvidence observation = WorkEvidence.collect(() -> sources.client(source), candidate.issue(), null);
-            if (observation.failure() != null) { sources.health(id, "scan_unavailable"); return false; }
+            if (observation.failure() != null) return unavailable(source.id(), "Evidence collection failed: " + observation.failure());
             if (!commit(source, policyRevision, candidate, observation)) return false;
             // Finish at a durable candidate boundary. One bounded observation may reach this deadline.
             if (System.nanoTime() >= deadline) return true;

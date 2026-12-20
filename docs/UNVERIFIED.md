@@ -33,6 +33,15 @@ evidence would settle it**.
 
 ---
 
+## GitHub work source pagination (2026-12-20)
+
+**Fake-only coverage.** WireMock supplies the numeric repository link with both `page` and `after`.
+`GitHubWorkSourceTest` checks the next request by registered name using only the page number.
+`WorkSourceCheckpointTest` covers a page of pull requests followed by an issue whose label was
+missed by webhooks. Live verification still requires observing a deployed scan stay `healthy` as
+it follows a numeric link past the first page and finishes on a repository with more than 100
+open issues and pull requests combined.
+
 ## Accept unverified (2026-12-20, artyomsv/code-spire#615)
 
 **Built, in CI; not live-proven.** An administrator can accept a build whose checks did not run, and the item goes
