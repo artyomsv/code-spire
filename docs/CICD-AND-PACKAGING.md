@@ -337,12 +337,13 @@ names; before, a version pinned the four reviewer images and left the factory on
 builds all ten images for both architectures without pushing, installs cosign, and creates and deletes a draft
 release. It proves the gate's `.env` and the factory profile interpolate, every image builds on arm64 under
 QEMU, and both catalogue reads produce a value. It does not prove signing or a push: a dry run signs and pushes
-nothing. Actions run 43657172281 on 2026-11-15 (a dry run on the PR branch, 45 minutes) succeeded.
+nothing. Actions run 43657172281 on 2026-11-15 (a dry run on the PR branch, 45 minutes) succeeded. Since §13 the
+dry run builds arm64 on an arm64 runner, not under QEMU.
 
-**A failed image on a real tag.** The matrix runs with `fail-fast: false`, and each job pushes `:<version>` and
-`:latest` as soon as its image is built. If one of the ten fails, the other nine are already published and their
-`:latest` has moved, while `github-release` does not run. Recover by re-running the failed jobs of the same tag run:
-the pushes are idempotent and the version is the tag. A version is usable only once its GitHub release exists.
+**A failed image on a real tag.** Until §13 each job pushed `:<version>` and `:latest` as soon as its image was
+built, so one failed image left the other nine published. Since §13 no image is tagged until every image has built
+on both architectures (see there). Recover by re-running the failed jobs of the same tag run. A version is usable
+only once its GitHub release exists.
 
 ## 12. Cutting a release (2026-12-16)
 
@@ -371,6 +372,29 @@ line naming the secret. `ReleasePrUsesItsOwnTokenTest` holds the workflow to it.
 **Without the workflow.** The same command on a local branch from master, a commit of
 `changelog.d CHANGELOG.md spire-ui/src/changelog/releases.json` (`git add -A --` those three), and a pull
 request opened by hand. Then steps 2 and 3.
+
+---
+
+## 13. arm64 on arm64 runners (2026-12-20)
+
+A release took about 40 minutes. The four Java images took 24 to 29 minutes each, because their Dockerfile runs
+Gradle and arm64 ran under QEMU, about ten times slower (v0.3.1, Actions run 50614076664: the orchestrator's
+arm64 dependency step took 1093 s and its arm64 compile 618 s; docker.yml builds the same image on amd64 in about
+2.5 minutes). The other six images took up to 4 minutes, the gate 7.
+
+- **Two legs per image.** `build-amd64` runs on `ubuntu-latest`, `build-arm64` on `ubuntu-24.04-arm` (free for
+  public repositories). They share one matrix and one list of steps through YAML anchors (`&images`,
+  `&build-steps`), so the matrix the guards read is still one `include:` list. No QEMU anywhere. Each leg runs the
+  agent's catalogue script on its own architecture. The Dockerfiles are unchanged.
+- **Tagged whole or not at all.** A leg pushes its image by digest, untagged, and uploads the digest as an
+  artifact. `publish` ("tag and sign") needs the gate and every leg: for each image it joins the two digests into
+  one index with `docker buildx imagetools create`, tags it `:<version>` and `:latest`, and signs the index with
+  cosign. A failed leg tags nothing. If `publish` fails part-way, re-run it: every step is idempotent.
+- **The gate runs beside the builds.** It now waits up to five minutes for docker.yml's `:sha-<short>` images of
+  the tagged commit, pulls them and names them `:edge`; when there are none it builds them as before. A dry run
+  does not wait.
+
+Expected: about 10 minutes from tag to release. The first real tag measures it.
 
 ---
 
