@@ -24,10 +24,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import static io.restassured.RestAssured.given;
+import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -136,6 +138,58 @@ class WorkAcceptedStepsIT extends WorkSpecRunFixture {
         }
         assertEquals(gate, store.load(id).gate());
         assertNotNull(gate.authority().allowedActorsSha256());
+        acceptAndContinue(waiting);
+    }
+
+    @Test
+    void supersededStepWaitsForFreshAcceptanceOnTheSameBuild() throws Exception {
+        String id = building(232, 2);
+        WorkItemEvent waiting = parkStep(id, "1".repeat(40));
+        WorkGate old = waiting.gate();
+        saveCeiling("assisted");
+        var stale = new WorkGateResource.Acceptance(old.version(), "TEST-stale", "TEST-old note");
+        String url = "/api/approvals/" + old.id() + "/accept-unverified";
+        String reason = "policy_changed_requires_new_decision";
+        given().contentType("application/json").body(stale).post(url).then().statusCode(409).body("reason", is(reason));
+        dispatcher.drain();
+        WorkItemEvent fresh = store.load(id);
+        assertState(fresh, "verify", "waiting_approval", "verify_unverified");
+        assertEquals(waiting.progress(), fresh.progress());
+        assertEquals(waiting.steps(), fresh.steps());
+        assertNull(fresh.progress().execution().acceptance());
+        assertEquals(0, milestones(id, "VERIFY_ACCEPTED"));
+        assertEquals(0, milestones(id, "STEP_COMPLETED"));
+        assertEquals(1, heldCommands.size());
+        String run = waiting.progress().execution().runId();
+        assertEquals(0, count("SELECT count(*) FROM work_run_hold_outbox WHERE run_id=?", run));
+        assertEquals(1, count("SELECT count(*) FROM factory_run WHERE run_id=? AND status='awaiting_delivery'", run));
+        assertEquals(1, count("SELECT count(*) FROM work_item_gate WHERE id=? AND state='SUPERSEDED'", old.id()));
+        assertEquals(1, count("SELECT count(*) FROM work_item_gate WHERE work_item_id=? AND state='OPEN'", id));
+        assertTrue(store.history(id).stream().map(EventEnvelope::payload).map(WorkItemEvent.class::cast)
+                .anyMatch(event -> "GATE_SUPERSEDED".equals(event.milestone()) && reason.equals(event.reason())
+                        && old.id().equals(event.gate().id()) && "SUPERSEDED".equals(event.gate().state())));
+        WorkGate gate = fresh.gate();
+        assertNotEquals(old.id(), gate.id());
+        assertEquals("OPEN", gate.state());
+        assertEquals(1, gate.version());
+        assertEquals(store.history(id).size(), gate.itemRevision());
+        assertEquals(policies.get(repository).revision(), gate.policyRevision());
+        assertEquals("policy_clamped", fresh.policy().reason());
+        assertNull(gate.answerKey());
+        assertNull(gate.resolver());
+        assertNull(gate.channel());
+        assertNull(gate.note());
+        given().contentType("application/json").body(stale).post(url).then().statusCode(409).body("reason", is("gate_changed"));
+        assertEquals(fresh, store.load(id));
+        assertEquals(gate.itemRevision(), store.history(id).size());
+        acceptAndContinue(fresh);
+    }
+
+    private void acceptAndContinue(WorkItemEvent waiting) throws Exception {
+        String id = waiting.workItemId();
+        WorkGate gate = waiting.gate();
+        String run = waiting.progress().execution().runId();
+        String head = waiting.progress().execution().head();
         var answer = new WorkGateResource.Acceptance(gate.version(), "TEST-accept-" + gate.id(), "TEST-checks did not run");
         String url = "/api/approvals/" + gate.id() + "/accept-unverified";
         given().contentType("application/json").body(answer).post(url).then().statusCode(200);

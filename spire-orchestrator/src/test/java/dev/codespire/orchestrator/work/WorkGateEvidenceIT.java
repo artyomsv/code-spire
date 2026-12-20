@@ -206,14 +206,6 @@ class WorkGateEvidenceIT extends WorkPolicyFixture {
         refused(item.gate(), "labels_changed_requires_new_decision");
     }
 
-    private void allowAnotherActor() {
-        String person = "{\"id\":900456,\"login\":\"TEST-other\"}";
-        forge.stubFor(get(urlEqualTo("/users/TEST-other")).willReturn(okJson(person)));
-        forge.stubFor(get(urlEqualTo("/user/900456")).willReturn(okJson(person)));
-        administration.saveActor(source, new WorkSourceAdministration.ActorInput("TEST-other", "900456",
-                sources.get(source).orElseThrow().version().source()));
-    }
-
     @Test
     void anotherAllowedApplierStillConflictsAfterScan() throws Exception {
         allowAnotherActor();

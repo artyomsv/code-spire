@@ -96,6 +96,14 @@ abstract class WorkFixture {
         return new WorkSourceDelivery(repository,source,UUID.randomUUID(),1,"github",forge.baseUrl(),sources.get(source).orElseThrow().repository(),
                 signals.getFirst().hint().eventId(),signals.getFirst());
     }
+    void allowAnotherActor() {
+        String person = "{\"id\":900456,\"login\":\"TEST-other\"}";
+        forge.stubFor(get(urlEqualTo("/users/TEST-other")).willReturn(okJson(person)));
+        forge.stubFor(get(urlEqualTo("/user/900456")).willReturn(okJson(person)));
+        administration.saveActor(source, new WorkSourceAdministration.ActorInput("TEST-other", "900456",
+                sources.get(source).orElseThrow().version().source()));
+    }
+
     long count(String sql, Object... values) throws SQLException {
         try (Connection c=dataSource.getConnection(); PreparedStatement ps=c.prepareStatement(sql)) {
             for(int index=0;index<values.length;index++)ps.setObject(index+1,values[index]);
