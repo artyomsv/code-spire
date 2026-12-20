@@ -4129,3 +4129,12 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   Upgrading: no migration. Roll the orchestrator; the dashboard ships with it. A gate that is open is answered after
   the upgrade as it is. Do not roll back after an acceptance was given: an older orchestrator drops the field it does not know, reads the
   build as unverified and refuses to deliver it.
+
+- **GitHub work source pagination (2026-12-20).** GitHub can identify the repository by numeric ID in
+  the next issues link. Rejecting that link stopped the scan before its first checkpoint. The issues
+  listing now accepts the ID verified against repository metadata or the registered name under the
+  configured API root. Timeline and comment links still require their own paths. The scanner keeps
+  only the next page number and requests that page by name, even after filtering out a full page of
+  pull requests. WireMock coverage includes healthy checkpoints and recovery of a missed label from
+  the issue timeline. A deployed scan with over 100 open issues and pull requests combined remains
+  unverified (see `docs/UNVERIFIED.md`).
