@@ -39,7 +39,7 @@ it('shows the server findings and clears warnings on a revised four-step plan wi
   expect(screen.queryByRole('region', { name: 'Protected paths' })).toBeNull();
 });
 
-it('lists numbered titles and done-when lines', () => {
+it('lists numbered titles, the instruction each build is given, and done-when lines', () => {
   render(<PlanView plan={plan('TEST-step-1')} />);
   const list = screen.getByRole('list', { name: 'Plan steps' });
   expect(list.tagName).toBe('OL');
@@ -47,6 +47,7 @@ it('lists numbered titles and done-when lines', () => {
   expect(steps).toHaveLength(2);
   expect(steps[0]).toHaveTextContent('TEST-step-1');
   expect(steps[0]).toHaveTextContent('Done when: TEST-done-1');
+  expect(within(steps[0]).getByLabelText('Step TEST-s1 instruction')).toHaveTextContent('TEST-instruction-1');
   expect(steps[1]).toHaveTextContent('Done when: TEST-done-2');
   expect(screen.getByText(DIGEST.slice(0, 12), { exact: false })).toBeInTheDocument();
 });

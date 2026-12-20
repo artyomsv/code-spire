@@ -38,6 +38,8 @@ export default function PlanView({ plan, internet, noChecks }: Props) {
     <ol aria-label="Plan steps">
       {plan.steps.map(step => <li key={step.id}>
         <strong>{step.title}</strong>
+        {/* Approving the plan approves the text each build is given, not only its title. */}
+        <blockquote className="decision-quote step" aria-label={`Step ${step.id} instruction`}>{step.instruction}</blockquote>
         <p className="prov-note">Done when: {step.doneWhen}</p>
       </li>)}
     </ol>

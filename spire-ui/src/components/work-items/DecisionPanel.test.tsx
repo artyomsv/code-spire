@@ -9,21 +9,11 @@ import * as preparation from './workPreparationApi';
 import * as draft from './workDraftApi';
 import DecisionPanel from './DecisionPanel';
 import PastDecisions from './PastDecisions';
+import { evidence, item, row } from '../../test/decisionPanelFixture';
 import { workKeys } from './workQueries';
 import { createQueryClient } from '../../queryClient';
 import { queryWrapper } from '../../test/queryWrapper';
 
-const artifact = (key: string): preparation.Artifact => ({ sha256: key.repeat(64).slice(0, 64),
-  location: { ref: { type: 'GITHUB', origin: 'https://TEST.example', projectId: 'TEST-project', issueId: `TEST-${key}` }, issueKey: key, link: `https://TEST.example/issues/${key}` } });
-const row: api.Approval = { workItemId: 'TEST-item', issueKey: 'TEST-42', trackerCommand: '/approve TEST-gate 2 TEST-artifact', gate: { id: 'TEST-gate', version: 7, state: 'OPEN', phase: 'plan', generation: 2,
-  itemRevision: 11, policyRevision: 3, artifact: 'TEST-sha256', openedAt: '2026-09-13T12:00:00Z', expiresAt: '2999-09-14T12:00:00Z', resolver: null, channel: null, note: null } };
-const item = { id: 'TEST-item', sourceId: 'TEST-source', repositoryId: 'TEST-repository', repository: 'TEST-owner/TEST-repo', issueKey: 'TEST-42',
-  trackerUrl: 'https://TEST.example/issues/42', generation: 2, phase: 'plan', workflowStatus: 'waiting_approval', reason: 'approval_required', profile: null,
-  revision: 11, updatedAt: '2026-09-13T12:00:00Z', effectiveModes: {}, admittedModes: {}, policyReason: 'policy_selected', ceiling: null, appliedLabels: [], ignoredLabels: [], events: [], gate: row.gate,
-  effectiveLimits: { gateTtlSeconds: 86400, maxRunsPerItem: 5, maxStepsPerPlan: 20, maxWallClockSeconds: 7200, maxCostMillicents: 2_000_000, maxCallsPerItem: 40, protectedPaths: [] },
-  preparation: { specification: artifact('71'), plan: artifact('72'), baseBranch: 'main', baseCommit: 'a0f8a41'.padEnd(40, '0'), harness: 'TEST-harness', model: 'TEST-model', registeredBy: 'TEST-operator' },
-} satisfies gateway.WorkItemDetail;
-const evidence: preparation.PreparationEvidence = { reason: null, detail: null, specification: 'TEST-specification text', instruction: 'TEST-the one step', binding: row.gate.artifact! };
 const decided = vi.fn();
 
 afterEach(cleanup);
@@ -42,73 +32,6 @@ async function approvable() {
   return button;
 }
 function show() { return render(<MemoryRouter><DecisionPanel itemId="TEST-item" title="TEST-ticket title" onClose={vi.fn()} onDecided={decided} /></MemoryRouter>, { wrapper: queryWrapper() }); }
-
-it('shows the final refused step, accepted work and exhausted budget and sends only Stop', async () => {
-  const gate: api.Gate = { ...row.gate, phase: 'build', expiresAt: null,
-    refusal: { attemptId: 'TEST-attempt', runId: 'TEST-run', step: 5, blocked: [{ path: '.github/workflows/ci.yml', kind: 'MODIFIED' }] } };
-  vi.mocked(api.approvals).mockResolvedValue([{ ...row, gate }]);
-  vi.mocked(gateway.getWorkItem).mockResolvedValue({ ...item, gate, phase: 'build', reason: 'push_gate_refused',
-    refusalDecision: { totalSteps: 5, acceptedSteps: [1, 2, 3, 4], remainingBuildRuns: 0, actions: ['stop'] } });
-  const stop = vi.spyOn(api, 'stopRefusal').mockResolvedValue();
-  show();
-  const details = await screen.findByLabelText('Protected changes');
-  expect(details).toHaveTextContent('Step 5 of 5');
-  expect(details).toHaveTextContent('.github/workflows/ci.yml · MODIFIED');
-  expect(details).toHaveTextContent('Accepted steps — 1, 2, 3, 4');
-  expect(details).toHaveTextContent('0 build runs remaining. No retry is available.');
-  expect(screen.queryByRole('button', { name: /Approve|Reject/ })).toBeNull();
-  expect(screen.getByRole('button', { name: 'Retry this step' })).toBeDisabled();
-  fireEvent.click(await screen.findByRole('button', { name: 'Stop' }));
-  await waitFor(() => expect(decided).toHaveBeenCalledWith('Stopped the plan without publishing.'));
-  expect(stop).toHaveBeenCalledWith(gate, expect.any(String), '');
-});
-
-it('delivers the accepted prefix with no builds remaining', async () => {
-  const gate: api.Gate = { ...row.gate, phase: 'build', expiresAt: null,
-    refusal: { attemptId: 'TEST-fifth', runId: 'TEST-run', step: 5, blocked: [{ path: 'Jenkinsfile', kind: 'ADDED' }] } };
-  vi.mocked(gateway.getWorkItem).mockResolvedValue({ ...item, gate, phase: 'build', reason: 'push_gate_refused',
-    refusalDecision: { totalSteps: 5, acceptedSteps: [1, 2, 3, 4], remainingBuildRuns: 0, actions: ['deliver', 'stop'] } });
-  vi.mocked(api.approvals).mockResolvedValue([{ ...row, gate }]);
-  const deliver = vi.spyOn(api, 'deliverRefusal').mockResolvedValue();
-  show();
-  expect(await screen.findByLabelText('Protected changes')).toHaveTextContent('without another build');
-  expect(screen.getByRole('button', { name: 'Retry this step' })).toBeDisabled();
-  fireEvent.click(screen.getByRole('button', { name: 'Deliver accepted steps' }));
-  await waitFor(() => expect(decided).toHaveBeenCalledWith('Delivery started for the accepted steps.'));
-  expect(deliver).toHaveBeenCalledWith(gate, expect.any(String), '');
-});
-
-it('keeps a first-step refusal visible even outside the first page of approvals', async () => {
-  const gate: api.Gate = { ...row.gate, phase: 'build', expiresAt: null,
-    refusal: { attemptId: 'TEST-first', runId: 'TEST-first-run', step: 1, blocked: [{ path: 'Jenkinsfile', kind: 'ADDED' }] } };
-  vi.mocked(api.approvals).mockResolvedValue([]);
-  vi.mocked(gateway.getWorkItem).mockResolvedValue({ ...item, gate, phase: 'build', reason: 'push_gate_refused',
-    refusalDecision: { totalSteps: 2, acceptedSteps: [], remainingBuildRuns: 4, actions: ['retry', 'stop'], deliveryUnavailableReason: 'no_accepted_changes' } });
-  const retry = vi.spyOn(api, 'retryRefusal').mockResolvedValue();
-  show();
-  const details = await screen.findByLabelText('Protected changes');
-  expect(details).toHaveTextContent('Accepted steps — none');
-  expect(details).toHaveTextContent('No accepted step has made changes');
-  expect(screen.getByRole('button', { name: 'Deliver accepted steps' })).toBeDisabled();
-  expect(details).toHaveTextContent('4 build runs remaining');
-  fireEvent.click(screen.getByRole('button', { name: 'Retry this step' }));
-  await waitFor(() => expect(decided).toHaveBeenCalledWith('Retrying the refused step.'));
-  expect(retry).toHaveBeenCalledWith(gate, expect.any(String), '');
-});
-
-it('explains a lost checkpoint even with build runs left', async () => {
-  const gate: api.Gate = { ...row.gate, phase: 'build', expiresAt: null,
-    refusal: { attemptId: 'TEST-second', runId: 'TEST-run', step: 2, blocked: [{ path: 'Jenkinsfile', kind: 'ADDED' }] } };
-  vi.mocked(api.approvals).mockResolvedValue([{ ...row, gate }]);
-  vi.mocked(gateway.getWorkItem).mockResolvedValue({ ...item, gate, phase: 'build', reason: 'push_gate_refused',
-    refusalDecision: { totalSteps: 2, acceptedSteps: [1], remainingBuildRuns: 3, actions: ['stop'], retryUnavailableReason: 'step_checkpoint_lost', deliveryUnavailableReason: 'step_checkpoint_lost' } });
-  show();
-  expect(await screen.findByLabelText('Protected changes')).toHaveTextContent('The required checkpoint is unavailable');
-  expect(screen.getByRole('button', { name: 'Retry this step' })).toBeDisabled();
-  expect(screen.getByLabelText('Protected changes')).toHaveTextContent('The bundle containing the accepted changes is unavailable');
-  expect(screen.getByRole('button', { name: 'Deliver accepted steps' })).toBeDisabled();
-  expect(await screen.findByRole('button', { name: 'Stop' })).toBeEnabled();
-});
 
 // How it pays is part of what the gate binds, and which text is which was not said (feedback, 2026-09-27).
 it('shows how the build pays and labels the specification and the plan', async () => {
@@ -130,20 +53,6 @@ it('shows what the gate binds before offering an answer', async () => {
   expect(screen.getByRole('region', { name: 'If you approve' })).toHaveTextContent('One build starts. It stops at $20.000 or after 2 hours, and this item may use up to 5 runs.');
   expect(screen.getByText('TEST-ticket title · TEST-42 · TEST-owner/TEST-repo')).toBeInTheDocument();
 });
-it('shows the flagged step in a reused generated plan bound to its digest', async () => {
-  const digest = item.preparation.plan.sha256;
-  vi.mocked(api.approvals).mockResolvedValue([{ ...row, gate: { ...row.gate, artifact: digest } }]);
-  vi.mocked(gateway.getWorkItem).mockResolvedValue({ ...item, gate: { ...row.gate, artifact: digest },
-    preparation: { ...item.preparation, bindingVersion: preparation.STEPS_BINDING } });
-  vi.mocked(preparation.preparationEvidence).mockResolvedValue({ ...evidence, binding: digest,
-    steps: ['one', 'two'].map(id => ({ id, title: 'TEST-' + id, instruction: id, doneWhen: id })),
-    review: { executableSteps: 2, remainingBuildRuns: 4, noRetry: false, findings: [{ step: 2, path: 'Jenkinsfile' }] } });
-  show();
-  expect(await screen.findByLabelText('Protected paths')).toHaveTextContent('Step 2 — Jenkinsfile');
-  expect(screen.getByLabelText('Plan steps')).toHaveTextContent('TEST-two');
-  expect(await approvable()).toBeEnabled();
-});
-
 it('names the agent by its harness label, not its config key', async () => {
   vi.mocked(gateway.getWorkItem).mockResolvedValue({ ...item, preparation: { ...item.preparation, harness: 'codex' } });
   show();

@@ -30,6 +30,19 @@ class WorkItemEventTest {
     }
 
     @Test
+    void legacyAuthorityRequiresTheSameSourceRevisionToEstablishPermissions() throws Exception {
+        UUID account = UUID.randomUUID();
+        ObjectMapper mapper = new ObjectMapper();
+        var old = mapper.readValue("""
+                {"accountId":"%s","sourceRevision":2,"accountRevision":1,"repositoryRevision":1}
+                """.formatted(account), WorkItemEvent.Authority.class);
+        assertEquals(new WorkItemEvent.Authority(account, 2, 1, 1), old);
+        assertTrue(old.sameDecisionAuthority(new WorkItemEvent.Authority(account, 2, 3, 4, "TEST-digest")));
+        assertFalse(old.sameDecisionAuthority(new WorkItemEvent.Authority(account, 3, 1, 1, "TEST-digest")));
+        assertFalse(old.sameDecisionAuthority(new WorkItemEvent.Authority(UUID.randomUUID(), 2, 1, 1)));
+    }
+
+    @Test
     void everyWitherCarriesTheDraft() {
         WorkDraft draft = WorkDraft.admitted();
         WorkItemEvent drafted = item().drafted(draft);

@@ -94,3 +94,35 @@ it('names what each verify mode does with a build that has no check commands', (
   expect(noChecksOutcome({ VERIFY: 'off' })).toMatch(/ends as not eligible/);
   expect(noChecksOutcome(null)).toMatch(/ends as not eligible/);
 });
+
+it('keeps the refused reason and requires a separate acceptance on the refreshed verify gate', async () => {
+  const current = unverified('tool_missing');
+  const fresh = { ...gate, id: 'TEST-replacement', version: 1, policyRevision: 4 };
+  const post = vi.spyOn(auth, 'apiFetch').mockImplementationOnce(async () => {
+    vi.mocked(api.approvals).mockResolvedValue([{ ...row, gate: fresh }]);
+    vi.mocked(gateway.getWorkItem).mockResolvedValue({ ...current, gate: fresh });
+    return Response.json({ reason: 'policy_changed_requires_new_decision' }, { status: 409 });
+  }).mockResolvedValueOnce(Response.json({ reason: 'verify_accepted_unverified' }));
+  show(current);
+  const note = () => screen.getByLabelText('Decision note', { selector: 'textarea' });
+  const accept = await screen.findByRole('button', { name: 'Accept unverified' });
+  fireEvent.change(note(), { target: { value: 'TEST-first' } });
+  fireEvent.click(accept);
+  const review = await screen.findByRole('button', { name: 'Review the new verify decision' });
+  await waitFor(() => expect(review).toBeEnabled());
+  expect(screen.getByRole('alert')).toHaveTextContent('factory policy changed');
+  expect(screen.queryByText(/re-admit/i)).toBeNull();
+  expect(decided).not.toHaveBeenCalled();
+  fireEvent.click(review);
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(note()).toHaveValue('');
+  const next = screen.getByRole('button', { name: 'Accept unverified' });
+  expect(next).toBeDisabled();
+  fireEvent.change(note(), { target: { value: 'TEST-second' } });
+  fireEvent.click(next);
+  await waitFor(() => expect(decided).toHaveBeenCalledTimes(1));
+  expect(post.mock.calls.map(([url]) => url)).toEqual(['/api/approvals/TEST-gate/accept-unverified', '/api/approvals/TEST-replacement/accept-unverified']);
+  const [first, second] = post.mock.calls.map(([, request]) => JSON.parse(String(request?.body)));
+  expect(second).toEqual({ expectedVersion: 1, idempotencyKey: expect.any(String), note: 'TEST-second' });
+  expect(second.idempotencyKey).not.toBe(first.idempotencyKey);
+});

@@ -13,7 +13,7 @@ export const JOURNEY = ['intake', 'spec', 'plan', 'build', 'verify', 'deliver', 
 export type JourneyPhase = typeof JOURNEY[number];
 
 /** What a list row carries: the summary, plus the parts of the detail view the list endpoint also returns. */
-export type WorkItemRow = WorkItemSummary & Partial<Pick<WorkItemDetail, 'effectiveModes' | 'progress' | 'gate' | 'preparationHealth'>>;
+export type WorkItemRow = WorkItemSummary & Partial<Pick<WorkItemDetail, 'effectiveModes' | 'progress' | 'gate' | 'preparationHealth' | 'generated' | 'builds'>>;
 
 /** How the current phase stands. `ignored` is an item its policy does not run at this phase; `done` is past `land`. */
 export type Standing = 'waiting' | 'blocked' | 'running' | 'stopped' | 'failed' | 'ignored' | 'done';
@@ -102,6 +102,11 @@ export function nextAction(item: WorkItemRow): NextAction | null {
   // the reader to the item, whose build step links the run and the model prices.
   if (item.workflowStatus === 'awaiting_input' && item.reason === 'run_usage_unknown')
     return { label: 'Check the run cost', to: `/work-items/${encodeURIComponent(item.id)}` };
+  // Registration is refused for generated drafts and once this generation has attempted a build.
+  // List rows can lack both facts. Let the detail view choose the available recovery actions.
+  if (item.workflowStatus === 'awaiting_input' && item.reason === 'artifacts_changed_requires_new_decision'
+    && (item.generated !== false || !item.builds || item.builds.some(build => build.generation === item.generation)))
+    return { label: 'View item', to: `/work-items/${encodeURIComponent(item.id)}` };
   if (item.workflowStatus === 'awaiting_input' && PREPARATION_REASONS.has(item.reason))
     return { label: 'Prepare the task', to: `/work-items/${encodeURIComponent(item.id)}` };
   if (item.workflowStatus === 'suspended') return { label: 'Resume', to: `/work-items/${encodeURIComponent(item.id)}` };

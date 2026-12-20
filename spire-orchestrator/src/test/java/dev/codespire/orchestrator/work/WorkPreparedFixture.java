@@ -135,6 +135,13 @@ abstract class WorkPreparedFixture extends WorkFixture {
     void register(String id) {
         var outcome=transitions.prepare(id,store.history(id).size(),preparation("TEST-prepared-admin"));assertEquals(200,outcome.status(),outcome.reason());
     }
+    void saveCeiling(String name) {
+        var policy = policies.get(repository);
+        Map<String, WorkPolicyRegistry.Pin> mapping = new HashMap<>();
+        policy.mappings().forEach((label, profile) -> mapping.put(label, new WorkPolicyRegistry.Pin(profile.id(), profile.version())));
+        policies.save(repository, new WorkPolicyRegistry.Input(policy.revision(),
+                new WorkPolicyRegistry.Pin(profiles.get(name).id(), 1), mapping));
+    }
     long runCount(String id) throws Exception {return count("SELECT count(*) FROM factory_run WHERE work_item_id=?",id);}
     @Override @AfterEach void cleanWork() throws Exception {
         try {super.cleanWork();}

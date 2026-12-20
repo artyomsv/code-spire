@@ -2,6 +2,7 @@ package dev.codespire.orchestrator.work;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.codespire.contract.event.RunVerification;
+import dev.codespire.contract.work.WorkExecution;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkVerification;
 import dev.codespire.encryption.EncryptionService;
@@ -31,6 +32,71 @@ public class WorkVerifyHistory {
 
     /** @param head the checkpoint the failed verify checked, which a retry starts from */
     public record Previous(String runId, String head, WorkVerification verification) {}
+
+    /** Under the item lock, confirm the original dispatch, the parked checkpoint and the worker's result. */
+    boolean stillHeld(Connection c, WorkItemEvent item) throws SQLException, IOException {
+        WorkExecution execution = item.progress().execution();
+        if (execution == null || execution.acceptance() != null || execution.verification() == null
+                || !execution.verificationAttempt().equals(item.progress().attemptId())
+                || !"verify".equals(item.progress().attemptPhase()) || !"completed".equals(item.progress().attemptState())
+                || !execution.build().workItemId().equals(item.workItemId()) || execution.build().generation() != item.generation()
+                || !execution.build().preparationBinding().equals(item.preparation().binding())
+                || item.steps() != null && item.steps().lost().contains(execution.runId())) return false;
+        WorkVerification result = execution.verification();
+        // Whether the latest policy would skip this result is not asked: the held build is valid either way.
+        if ("verify_failed".equals(item.reason()) ? result.outcome() != WorkVerification.Outcome.FAILED
+                : !result.acceptable()) return false;
+        return parkedResultMatches(c, item);
+    }
+
+    /** The run still waits at its checkpoint, unheld, and the worker's stored result is the one the item carries. */
+    private boolean parkedResultMatches(Connection c, WorkItemEvent item) throws SQLException, IOException {
+        WorkExecution execution = item.progress().execution();
+        WorkVerification result = execution.verification();
+        // The gate can be answered between committing the result decision and marking its inbox row applied.
+        try (PreparedStatement ps = c.prepareStatement("""
+                SELECT v.result FROM factory_run r
+                JOIN work_run_effect b ON b.run_id=r.run_id AND b.work_item_id=r.work_item_id AND b.attempt_id=r.work_phase_attempt_id
+                JOIN work_verify_effect v ON v.run_id=r.run_id AND v.work_item_id=r.work_item_id AND v.generation=b.generation
+                WHERE r.run_id=? AND r.work_item_id=? AND r.kind='BUILD' AND r.status='awaiting_delivery'
+                  AND r.checkpoint_head=? AND r.step_index IS NOT DISTINCT FROM ?
+                  AND b.generation=? AND b.attempt_id=? AND b.preparation_binding=? AND b.result_payload IS NULL
+                  AND v.attempt_id=? AND v.head=r.checkpoint_head AND v.outcome=?
+                  AND (v.state='reported' OR (v.state='applied' AND v.reason IS NULL))
+                  AND NOT EXISTS (SELECT 1 FROM work_run_hold_outbox h WHERE h.run_id=r.run_id)
+                FOR SHARE OF r
+                """)) {
+            ps.setString(1, execution.runId());
+            ps.setString(2, item.workItemId());
+            ps.setString(3, execution.head());
+            ps.setObject(4, WorkStepAssembly.buildsStep(item) ? item.steps().index() : null, java.sql.Types.INTEGER);
+            ps.setLong(5, item.generation());
+            ps.setObject(6, execution.build().buildAttemptId());
+            ps.setString(7, execution.build().preparationBinding());
+            ps.setObject(8, result.attemptId());
+            ps.setString(9, result.outcome().name());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) return false;
+                var stored = mapper.readValue(encryption.decrypt(rs.getBytes(1), WorkVerifyResults.aad(result.attemptId())),
+                        RunVerification.RunWorkVerified.class);
+                return stored.equals(new RunVerification.RunWorkVerified(execution.runId(), execution.build(), result));
+            }
+        }
+    }
+
+    /**
+     * Whether the worker reported this verify result and the inbox has not applied it yet. A retry reads its start and
+     * diagnostics from applied results only, so until then a Retry build would start from the base. A result made
+     * without a verify (a failed or lost step run) has no row and never waits.
+     */
+    boolean resultPending(Connection c, WorkVerification result) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM work_verify_effect WHERE attempt_id=? AND state='reported'")) {
+            ps.setObject(1, result.attemptId());
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
 
     /** The latest applied verify of this generation that did not pass, if any. Caller holds the item lock. */
     public Optional<Previous> lastNotPassed(Connection c, String workItemId, long generation) throws SQLException {

@@ -10,8 +10,11 @@ import dev.codespire.contract.work.StepSummary;
 import dev.codespire.contract.work.WorkGate;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkPreparation;
+import dev.codespire.contract.work.WorkVerification;
 import dev.codespire.orchestrator.factory.BuildDefaults;
 import dev.codespire.orchestrator.factory.RunResultSaga;
+import dev.codespire.orchestrator.repository.RepositoryInput;
+import dev.codespire.orchestrator.repository.ReviewHarness;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
@@ -20,10 +23,14 @@ import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import static io.restassured.RestAssured.given;
+import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Accept unverified on a plan built step by step (artyomsv/code-spire#615): each accepted step completes, the next one
@@ -66,8 +73,7 @@ class WorkAcceptedStepsIT extends WorkSpecRunFixture {
         return id;
     }
 
-    /** The current step's build reaches {@code head}, its checks do not run, an operator accepts it, and what follows is dispatched. */
-    private void acceptStep(String id, String head) {
+    private WorkItemEvent parkStep(String id, String head) {
         RunCommand.ExecuteWorkRun command = heldCommands.getLast();
         saga.on(new RunResult.RunWorkReady(command.runId(), command.work(), head, List.of("TEST-task.txt"), Map.of("INPUT", 1L), 9)
                 .withStepSummary(new StepSummary(List.of("TEST-decision"), List.of(), List.of()))
@@ -75,7 +81,11 @@ class WorkAcceptedStepsIT extends WorkSpecRunFixture {
         verifier.drain();
         verifyResults.apply(unverified(verifies.getLast(), "no_checks_declared"));
         assertState(store.load(id), "verify", "waiting_approval", "verify_unverified");
-        WorkGate gate = store.load(id).gate();
+        return store.load(id);
+    }
+
+    private void acceptStep(String id, String head) {
+        WorkGate gate = parkStep(id, head).gate();
         WorkItemTransitions.Outcome outcome = acceptances.acceptUnverified(new WorkVerifyAcceptances.AcceptUnverified(gate.id(), gate.version(),
                 "TEST-accept-" + gate.id(), "TEST-no checks declared", "TEST-spec-admin"));
         assertEquals(200, outcome.status(), outcome.reason());
@@ -85,6 +95,144 @@ class WorkAcceptedStepsIT extends WorkSpecRunFixture {
     private long milestones(String id, String milestone) {
         return store.history(id).stream().map(EventEnvelope::payload).map(WorkItemEvent.class::cast)
                 .filter(event -> milestone.equals(event.milestone())).count();
+    }
+
+    @Test
+    void originalVerifyAcceptanceAfterReviewHarnessSaveAndScan() throws Exception {
+        WorkItemEvent waiting = parkedAfterReviewSave();
+        String id = waiting.workItemId();
+        assertEquals(id, intake.reconcile(sources.get(source).orElseThrow(), waiting.issue(), null, "TEST-settings-scan"));
+        assertEquals("POLICY_OBSERVED", store.load(id).milestone());
+        assertEquals(waiting.policy(), store.load(id).policy());
+        acceptOriginal(waiting);
+    }
+
+    @Test
+    void originalVerifyAcceptanceBeforeAnyScan() throws Exception {
+        acceptOriginal(parkedAfterReviewSave());
+    }
+
+    private void saveReviewHarness(long revision) {
+        var repo = sources.get(source).orElseThrow().repository();
+        var harness = new ReviewHarness("codex", model, null, "API_KEY");
+        var input = new RepositoryInput("github", forge.baseUrl(), repo.workspace(), repo.slug(), true, null, account,
+                null, null, harness);
+        given().contentType("application/json").queryParam("revision", revision).body(input)
+                .put("/api/repositories/" + repository).then().statusCode(200);
+        assertEquals(harness, repositories.reviewHarness(repository).orElseThrow());
+        assertTrue(sources.get(source).orElseThrow().version().repository() > revision);
+    }
+
+    /** A step parked at its verify result gate, then a repository save that changes no decision authority. */
+    private WorkItemEvent parkedAfterReviewSave() throws Exception {
+        String id = building(231, 2);
+        String head = "1".repeat(40);
+        WorkItemEvent waiting = parkStep(id, head);
+        WorkGate gate = waiting.gate();
+        String run = heldCommands.getFirst().runId();
+        assertEquals(1, count("""
+                SELECT count(*) FROM factory_run WHERE run_id=? AND kind='BUILD' AND step_index=0
+                    AND status='awaiting_delivery' AND checkpoint_head=?
+                """, run, head));
+        assertEquals(WorkVerification.Outcome.UNVERIFIED, waiting.progress().execution().verification().outcome());
+        saveReviewHarness(gate.authority().repositoryRevision());
+        assertEquals(gate.policyRevision(), policies.get(repository).revision());
+        return waiting;
+    }
+
+    private void acceptOriginal(WorkItemEvent waiting) throws Exception {
+        WorkGate gate = waiting.gate();
+        assertEquals(gate, store.load(waiting.workItemId()).gate());
+        assertNotNull(gate.authority().allowedActorsSha256());
+        acceptAndContinue(waiting);
+    }
+
+    @Test
+    void supersededStepWaitsForFreshAcceptanceOnTheSameBuild() throws Exception {
+        String id = building(232, 2);
+        WorkItemEvent waiting = parkStep(id, "1".repeat(40));
+        WorkGate old = waiting.gate();
+        saveCeiling("assisted");
+        var stale = new WorkGateResource.Acceptance(old.version(), "TEST-stale", "TEST-old note");
+        String url = "/api/approvals/" + old.id() + "/accept-unverified";
+        String reason = "policy_changed_requires_new_decision";
+        given().contentType("application/json").body(stale).post(url).then().statusCode(409).body("reason", is(reason));
+        dispatcher.drain();
+        WorkItemEvent fresh = store.load(id);
+        assertSameBuildWaits(waiting, fresh);
+        WorkGate gate = assertFreshGate(fresh, old, reason);
+        given().contentType("application/json").body(stale).post(url).then().statusCode(409).body("reason", is("gate_changed"));
+        assertEquals(fresh, store.load(id));
+        assertEquals(gate.itemRevision(), store.history(id).size());
+        acceptAndContinue(fresh);
+    }
+
+    /** The replacement keeps the build: no acceptance, no new run, no hold. */
+    private void assertSameBuildWaits(WorkItemEvent waiting, WorkItemEvent fresh) throws Exception {
+        String id = fresh.workItemId();
+        assertState(fresh, "verify", "waiting_approval", "verify_unverified");
+        assertEquals(waiting.progress(), fresh.progress());
+        assertEquals(waiting.steps(), fresh.steps());
+        assertNull(fresh.progress().execution().acceptance());
+        assertEquals(0, milestones(id, "VERIFY_ACCEPTED"));
+        assertEquals(0, milestones(id, "STEP_COMPLETED"));
+        assertEquals(1, heldCommands.size());
+        String run = waiting.progress().execution().runId();
+        assertEquals(0, count("SELECT count(*) FROM work_run_hold_outbox WHERE run_id=?", run));
+        assertEquals(1, count("SELECT count(*) FROM factory_run WHERE run_id=? AND status='awaiting_delivery'", run));
+    }
+
+    /** The old gate is superseded with the conflict, and a new unanswered gate opens at the current revisions. */
+    private WorkGate assertFreshGate(WorkItemEvent fresh, WorkGate old, String reason) throws Exception {
+        String id = fresh.workItemId();
+        assertEquals(1, count("SELECT count(*) FROM work_item_gate WHERE id=? AND state='SUPERSEDED'", old.id()));
+        assertEquals(1, count("SELECT count(*) FROM work_item_gate WHERE work_item_id=? AND state='OPEN'", id));
+        assertTrue(store.history(id).stream().map(EventEnvelope::payload).map(WorkItemEvent.class::cast)
+                .anyMatch(event -> "GATE_SUPERSEDED".equals(event.milestone()) && reason.equals(event.reason())
+                        && old.id().equals(event.gate().id()) && "SUPERSEDED".equals(event.gate().state())));
+        WorkGate gate = fresh.gate();
+        assertNotEquals(old.id(), gate.id());
+        assertEquals("OPEN", gate.state());
+        assertEquals(1, gate.version());
+        assertEquals(store.history(id).size(), gate.itemRevision());
+        assertEquals(policies.get(repository).revision(), gate.policyRevision());
+        assertEquals("policy_clamped", fresh.policy().reason());
+        assertNull(gate.answerKey());
+        assertNull(gate.resolver());
+        assertNull(gate.channel());
+        assertNull(gate.note());
+        return gate;
+    }
+
+    private void acceptAndContinue(WorkItemEvent waiting) throws Exception {
+        String id = waiting.workItemId();
+        WorkGate gate = waiting.gate();
+        String run = waiting.progress().execution().runId();
+        String head = waiting.progress().execution().head();
+        var answer = new WorkGateResource.Acceptance(gate.version(), "TEST-accept-" + gate.id(), "TEST-checks did not run");
+        String url = "/api/approvals/" + gate.id() + "/accept-unverified";
+        given().contentType("application/json").body(answer).post(url).then().statusCode(200);
+        dispatcher.drain();
+        int size = store.history(id).size();
+        given().contentType("application/json").body(answer).post(url).then().statusCode(200);
+        dispatcher.drain();
+        assertEquals(size, store.history(id).size());
+        assertEquals(1, milestones(id, "VERIFY_ACCEPTED"));
+        assertEquals(gate.authority(), transitions.gateFromHistory(id, gate.id()).authority());
+        assertEquals(1, milestones(id, "STEP_COMPLETED"));
+        WorkItemEvent next = store.load(id);
+        assertState(next, "build", "active", "phase_started");
+        assertEquals(1, next.steps().index());
+        var accepted = next.steps().completed().getFirst().execution();
+        assertEquals(run, accepted.runId());
+        assertEquals(waiting.progress().execution().verification(), accepted.verification());
+        assertEquals(gate.id(), accepted.acceptance().gateId());
+        assertEquals(answer.note(), accepted.acceptance().note());
+        assertEquals(2, heldCommands.size());
+        assertEquals(run, heldCommands.getLast().execution().startFromRunId());
+        assertEquals(head, heldCommands.getLast().execution().startFromHead());
+        assertEquals(1, count("SELECT count(*) FROM factory_run WHERE work_item_id=? AND kind='BUILD' AND step_index=0", id));
+        assertEquals(0, count("SELECT count(*) FROM work_run_hold_outbox WHERE run_id=?", run));
     }
 
     @Test
