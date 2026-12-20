@@ -23,16 +23,24 @@ const accepted = (sequence: number, generation: number, note: string) => ({ sequ
 const step = (name: string) => within(screen.getByRole('listitem', { name: (accessible) => /^Step \d: (.*)$/.exec(accessible)?.[1] === name }));
 
 // artyomsv/code-spire#615: an accepted build is not a verified one, and the journey says who accepted it and why.
-it('an accepted unverified build names who accepted it and keeps no tick', () => {
-  const item: Item = { id: 'TEST-item', generation: 1, phase: 'deliver', workflowStatus: 'active', reason: 'phase_started', effectiveModes: MODES,
+const itemWith = (events: Item['events']): Item => ({ id: 'TEST-item', generation: 1, phase: 'deliver', workflowStatus: 'active', reason: 'phase_started', effectiveModes: MODES,
     profile: { id: 'TEST-profile', name: 'TEST-assisted', version: 1 }, appliedLabels: [], ignoredLabels: [], people: [], builds: [], gate: null,
     operators: [{ subject: 'TEST-subject', username: 'TEST-username', displayName: 'TEST-Operator' }],
-    events: [accepted(9, 1, 'TEST-no checks in this repository'), accepted(3, 0, 'TEST-earlier attempt')],
-    progress: { execution } };
-  render(<MemoryRouter><WorkItemSteps item={item} current={<span>TEST-current action</span>} /></MemoryRouter>, { wrapper: queryWrapper() });
+    events, progress: { execution } });
+const show = (item: Item) => render(<MemoryRouter><WorkItemSteps item={item} current={<span>TEST-current action</span>} /></MemoryRouter>, { wrapper: queryWrapper() });
+
+it('an accepted unverified build names who accepted it and keeps no tick', () => {
+  show(itemWith([accepted(9, 1, 'TEST-no checks in this repository'), accepted(3, 0, 'TEST-earlier attempt')]));
   expect(step('Verify').getByText(/Accepted unverified by TEST-Operator/)).toBeInTheDocument();
   expect(step('Verify').getByText('TEST-no checks in this repository')).toBeInTheDocument();
   expect(step('Verify').queryByText('TEST-earlier attempt')).toBeNull();
   expect(step('Verify').getByText('Not checked')).toBeInTheDocument();
+  expect(step('Verify').queryByLabelText('Passed')).toBeNull();
+});
+
+it('a build that skipped verification names nobody and keeps no tick', () => {
+  show(itemWith([{ ...accepted(9, 1, ''), type: 'VERIFY_SKIPPED', reason: 'verify_skipped_no_checks', resolver: null, note: null }]));
+  expect(step('Verify').getByText(/Skipped: no check commands are set/)).toBeInTheDocument();
+  expect(step('Verify').queryByText(/Accepted unverified by/)).toBeNull();
   expect(step('Verify').queryByLabelText('Passed')).toBeNull();
 });

@@ -72,13 +72,17 @@ it('never offers Accept unverified to a viewer', async () => {
   expect(await screen.findByText('Only an administrator can answer this decision.')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Accept unverified' })).toBeNull();
 });
-it('a plan decision says that builds will stop as unverified when no checks are set', async () => {
+it('a plan decision says what happens to builds when no checks are set', async () => {
   const planItem = { ...base, phase: 'plan', reason: 'approval_required', gate: planRow.gate };
   vi.mocked(api.approvals).mockResolvedValue([planRow]);
   show(planItem);
-  expect(await screen.findByText(/Each build will stop as unverified/)).toBeInTheDocument();
+  expect(await screen.findByText(/Each build stops as unverified/)).toBeInTheDocument();
+  cleanup();
+  show({ ...planItem, effectiveModes: { VERIFY: 'auto' } });
+  expect(await screen.findByText(/Each build goes on without verification/)).toBeInTheDocument();
+  expect(screen.queryByText(/Each build stops as unverified/)).toBeNull();
   cleanup();
   show({ ...planItem, preparation: { ...planItem.preparation, verifyCommands: ['TEST-check'] } } as typeof base);
   await waitFor(() => expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled());
-  expect(screen.queryByText(/Each build will stop as unverified/)).toBeNull();
+  expect(screen.queryByText(/No check commands are set/)).toBeNull();
 });

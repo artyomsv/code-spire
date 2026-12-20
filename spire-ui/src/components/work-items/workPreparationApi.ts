@@ -35,10 +35,10 @@ export interface WorkVerification {
   checks: { command: string; exitCode: number | null; wallMillis: number; outputTail: string }[];
 }
 /**
- * A person let a build go on although its checks did not run. The result stays UNVERIFIED; this says who accepted it,
- * when and why. `resolver` is an operator's subject.
+ * A build went on although its checks did not run. The result stays UNVERIFIED; this says who accepted it, when and why.
+ * `resolver` is an operator's subject. All but `at` are null when nobody was asked: no check commands, verify `auto`.
  */
-export interface WorkAcceptance { gateId: string; resolver: string; note: string; at: string }
+export interface WorkAcceptance { gateId: string | null; resolver: string | null; note: string | null; at: string }
 export interface WorkExecution {
   runId: string;
   build: { workItemId: string; generation: number; buildAttemptId: string; preparationBinding: string };
@@ -50,7 +50,7 @@ export interface WorkExecution {
   reviewId: string | null;
   /** The merge the forge reported (M4 land); null until the item lands, absent from an older server. */
   landing?: WorkLanding | null;
-  /** Set when a person accepted an unverified result; null otherwise, absent from an older server. */
+  /** Set when an unverified result was let go on; null otherwise, absent from an older server. */
   acceptance?: WorkAcceptance | null;
 }
 /**

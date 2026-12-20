@@ -20,7 +20,7 @@ public class WorkPhaseCapability {
             // slice 3); an item without a draft keeps both unavailable, which keeps items parked before a switch parked (A16).
             case "spec","plan" -> item.draft()!=null && runs.available();
             case "build" -> item.preparation()!=null && runs.available();
-            // An empty command list is still available: it runs and answers no_checks_declared (M4, spec §4.2).
+            // An empty command list is still available: it answers no_checks_declared with no run (M4, spec §4.2).
             case "verify" -> item.preparation()!=null && item.progress().execution()!=null && verifies.available();
             case "deliver","review" -> delivery.available(item,phase);
             case "land" -> landAvailable(item.policy().effective().get(WorkPolicy.Phase.LAND),item.progress().execution(),

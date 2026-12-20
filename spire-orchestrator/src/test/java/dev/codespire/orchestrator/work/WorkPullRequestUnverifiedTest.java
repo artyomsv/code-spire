@@ -102,4 +102,16 @@ class WorkPullRequestUnverifiedTest {
         assertFalse(section.contains("<b>"), section);
         assertFalse(section.contains("\n# TEST-heading"), section);
     }
+
+    @Test
+    void aBuildThatSkippedVerificationSaysSoAndNamesNobody() {
+        WorkExecution delivered = built("TEST-run", "b".repeat(40)).verified(new WorkVerification(UUID.randomUUID(), "b".repeat(40),
+                WorkVerification.Outcome.UNVERIFIED, "no_checks_declared", List.of())).accepted(WorkAcceptance.ofPolicy(AT));
+
+        String section = WorkPullRequestUnverified.section(null, delivered, subjects -> fail("nobody accepted it, so no name is read"));
+
+        assertTrue(section.startsWith("\n\n**Not verified.**"), section);
+        assertTrue(section.contains("No check commands are set for this repository"), section);
+        assertFalse(section.contains("Accepted by"), section);
+    }
 }

@@ -44,8 +44,8 @@ public class WorkDraftResource {
      * @param ticketLink the ticket, which the screen links while the comment has no address of its own
      * @param agentInternet what the build's agent may open, null for as installed. The repository's setting now: a save
      *     of it changes the setup's revision, which refuses a draft made before, so what is shown is what is registered
-     * @param checksDeclared whether the repository's build setup has a check command now. With none, every build of
-     *     the plan stops as unverified, and the plan decision is the last moment to say so before a run is spent
+     * @param checksDeclared whether the repository's build setup has a check command now. With none, no build of
+     *     the plan is verified, and the plan decision is the last moment to say so before a run is spent
      */
     public record View(Written specification, Plan plan, Revisions revisions, String ticketLink, AgentInternet agentInternet,
                        boolean checksDeclared) {}

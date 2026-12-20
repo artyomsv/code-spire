@@ -14,14 +14,16 @@ import java.util.function.Function;
 
 /**
  * The part of a pull request body that says a build was delivered without verification (ADR-046, amended
- * 2026-12-20): which build, why its checks did not run, and who accepted it with which note. A reviewer of the pull
+ * 2026-12-20): which build, why its checks did not run, and who accepted it with which note, or that
+ * the repository has no checks and nobody was asked. A reviewer of the pull
  * request must not read an accepted build as a verified one.
  *
  * <p>The note and the name are a person's text, so each is cut to one line and neutralised as Markdown
  * ({@link UntrustedText#neutralise}): neither can mention anyone, render as HTML or start a heading.
  */
 final class WorkPullRequestUnverified {
-    private static final String HEADING = "**Not verified.** The check commands did not run on this build. A person accepted it as it is.\n\n";
+    private static final String HEADING = "**Not verified.** The check commands did not run on this build.\n\n";
+    private static final String NO_CHECKS = "No check commands are set for this repository, so it went on without a decision.\n";
     /** Shown for an operator the directory has no name for; a subject is an opaque id and is never posted. */
     static final String UNNAMED = "an operator";
 
@@ -36,9 +38,10 @@ final class WorkPullRequestUnverified {
      * @param directory reads the operators among some subjects, once and only when a build was accepted
      */
     static String section(WorkSteps steps, WorkExecution delivered, Function<Collection<String>, List<OperatorDirectory.Operator>> directory) {
-        List<String> resolvers = accepted(steps, delivered).stream().map(entry -> entry.execution().acceptance().resolver()).distinct().toList();
-        if (resolvers.isEmpty()) return "";
+        List<String> resolvers = accepted(steps, delivered).stream().map(entry -> entry.execution().acceptance())
+                .filter(acceptance -> !acceptance.byPolicy()).map(WorkAcceptance::resolver).distinct().toList();
         Map<String, String> names = new HashMap<>();
+        if (resolvers.isEmpty()) return section(steps, delivered, names);
         for (OperatorDirectory.Operator operator : directory.apply(resolvers)) {
             String name = operator.displayName() == null || operator.displayName().isBlank() ? operator.username() : operator.displayName();
             if (name != null && !name.isBlank()) names.put(operator.subject(), name);
@@ -74,8 +77,10 @@ final class WorkPullRequestUnverified {
 
     private static String line(Accepted entry, Map<String, String> names) {
         WorkAcceptance acceptance = entry.execution().acceptance();
+        String build = "- " + (entry.step() == null ? "" : "Step " + entry.step() + ": ") + "`" + entry.execution().verification().reason() + "`. ";
+        if (acceptance.byPolicy()) return build + NO_CHECKS;
         String name = names.get(acceptance.resolver());
-        return "- " + (entry.step() == null ? "" : "Step " + entry.step() + ": ") + "`" + entry.execution().verification().reason() + "`. Accepted by "
+        return build + "Accepted by "
                 + (name == null || name.isBlank() ? UNNAMED : text(name)) + " on " + acceptance.at().atOffset(ZoneOffset.UTC).toLocalDate()
                 + ": " + text(acceptance.note()) + "\n";
     }

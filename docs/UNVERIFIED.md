@@ -42,6 +42,8 @@ on (ADR-046, amended 2026-12-20). Tests: `WorkVerifyAcceptanceTest` (contract), 
 - **A gate that was open before the upgrade.** The claim is that such a gate accepts the answer with no migration.
   A contract test reads an execution stored without the new field and accepts it; no test upgrades a real database
   with a waiting item. The first live case is the operator's own item (artyomsv/code-spire#612).
+- **The automatic skip** (no check commands, verify `auto`). `WorkVerifySkipIT` runs one build to delivery; a plan of
+  several steps that all skip, and a land fix that skips, are proven by the contract's step loop only.
 - **The pull request text.** `WorkVerifyAcceptIT` opens a pull request on a WireMock forge and reads the "Not
   verified" section in its body; no real forge has shown it. The operator's name comes from the sign-in directory (an
   operator never seen there is "an operator"), and no test reads a real directory row.

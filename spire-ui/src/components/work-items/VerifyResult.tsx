@@ -33,6 +33,12 @@ export function retryCannotChangeResult(verification: WorkVerification | null | 
   return verification?.reason === 'no_checks_declared';
 }
 
+/** What happens to a build with no check commands: only verify `auto` goes on with nobody asked. */
+export function noChecksOutcome(modes: Record<string, string> | null | undefined) {
+  return modes?.VERIFY === 'auto' ? 'Each build goes on without verification, and the pull request says so.'
+    : 'Each build stops as unverified and waits for a person to accept it or stop.';
+}
+
 /** What Accept unverified does, said before the operator answers. */
 export function AcceptUnverifiedNote() {
   return <section className="decision-sec" aria-label="If you accept unverified">

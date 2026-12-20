@@ -69,6 +69,7 @@ export default {
     { h: 'What can go another way', items: [
       'A repository with the `composed` setup has no draft run. The system composes the specification and the plan from the ticket.',
       'A verify that fails opens a gate. Retry build starts again from the checkpoint.',
+      'A repository with no check commands skips verify when the profile sets it to `auto`. The item goes on, and the pull request says that nothing was checked.',
       'A verify whose checks did not run opens the same gate. An administrator can also accept the build unverified, with a note. The item then goes on with that build, and the pull request says that it was not verified.',
       'A merge that the forge refuses for a code reason starts a land fix run, then a new land gate. Any other refusal goes to the operator.',
       'A person can merge or close the pull request by hand. The factory sees it through the webhook, or through a read every 2 minutes.',

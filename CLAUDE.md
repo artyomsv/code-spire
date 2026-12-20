@@ -513,7 +513,8 @@ its ticket told. Harness reviews (Codex on a key or a seat, Claude Code on a key
   `POST /api/approvals/{gate}/accept-unverified`. The result stays `UNVERIFIED`; `WorkExecution.acceptance` records who
   accepted, and **`WorkExecution.deliverable()`** (a pass, or an accepted unverified result) is what completes a plan
   step and starts delivery: never test `verification().passed()` for that. A failed check, `checkpoint_missing` and
-  `step_run_failed` cannot be accepted (`WorkVerifyAcceptance`, applied by `WorkVerifyAcceptances`). The gate is stored `APPROVED` and the fact is `VERIFY_ACCEPTED`, so no
+  `step_run_failed` cannot be accepted. With no check commands and verify `auto` nobody is asked: the fact is
+  `VERIFY_SKIPPED` and the acceptance names no person (`WorkAcceptance.byPolicy`) (`WorkVerifyAcceptance`, applied by `WorkVerifyAcceptances`). The gate is stored `APPROVED` and the fact is `VERIFY_ACCEPTED`, so no
   migration (docs/UNVERIFIED.md, "Accept unverified").
 
 **Limits that remain:**

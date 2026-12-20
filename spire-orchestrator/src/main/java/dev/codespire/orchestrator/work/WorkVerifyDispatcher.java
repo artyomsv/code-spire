@@ -1,8 +1,10 @@
 package dev.codespire.orchestrator.work;
 
 import dev.codespire.contract.command.RunCommand;
+import dev.codespire.contract.event.RunVerification;
 import dev.codespire.contract.work.WorkExecution;
 import dev.codespire.contract.work.WorkItemEvent;
+import dev.codespire.contract.work.WorkVerification;
 import dev.codespire.orchestrator.factory.BuildDefaults;
 import dev.codespire.orchestrator.factory.RunLaunch;
 import io.quarkus.narayana.jta.QuarkusTransaction;
@@ -30,6 +32,7 @@ public class WorkVerifyDispatcher {
     @Inject DataSource dataSource;
     @Inject WorkItemStore store;
     @Inject WorkVerifyTransport transport;
+    @Inject WorkVerifyResults results;
 
     @Scheduled(every = "${spire.work-run-interval:5s}", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     public void drain() {
@@ -45,6 +48,13 @@ public class WorkVerifyDispatcher {
     public void dispatch(UUID attempt) {
         RunCommand.VerifyWork command = QuarkusTransaction.requiringNew().call(() -> claim(attempt));
         if (command == null) return;
+        if (command.commands().isEmpty()) {
+            // Nothing to run: the answer is known here, so no run worker is asked. The row is still pending until the
+            // result is stored, so a crash in between only repeats this.
+            results.apply(new RunVerification.RunWorkVerified(command.runId(), command.work(), new WorkVerification(attempt, command.head(),
+                    WorkVerification.Outcome.UNVERIFIED, WorkVerification.NO_CHECKS, List.of())));
+            return;
+        }
         RunLaunch.Outcome outcome;
         try { outcome = transport.dispatch(command); }
         catch (RuntimeException unknown) { outcome = new RunLaunch.Uncertain(new IllegalStateException("Verify dispatch outcome is unknown", unknown)); }
@@ -85,6 +95,7 @@ public class WorkVerifyDispatcher {
                 refuse(c, attempt);
                 return null;
             }
+            if (item.preparation().verifyCommands().isEmpty()) return commandFor(item, attempt);
             try (PreparedStatement ps = c.prepareStatement("UPDATE work_verify_effect SET state='uncertain',reason='dispatch_claimed' WHERE attempt_id=?")) {
                 ps.setObject(1, attempt);
                 ps.executeUpdate();
@@ -104,7 +115,7 @@ public class WorkVerifyDispatcher {
     private static RunCommand.VerifyWork commandFor(WorkItemEvent item, UUID attempt) {
         WorkExecution execution = item.progress().execution();
         long declared = item.preparation().verifyTimeoutSeconds();
-        // A version 4 preparation carries no checks and no limit: it still verifies, as no_checks_declared.
+        // A version 4 preparation carries no checks and no limit: it answers no_checks_declared.
         long timeout = declared > 0 ? declared : BuildDefaults.DEFAULT_VERIFY_SECONDS;
         return new RunCommand.VerifyWork(execution.runId(), execution.build(), attempt, execution.head(),
                 item.preparation().verifyCommands(), Math.min(timeout, remainingSeconds(item)));

@@ -10,7 +10,7 @@ import java.util.UUID;
  * <p>{@code verification} is the M4 result and is null in every execution stored before it; such an
  * execution keeps its bare {@code verificationAttempt}, which delivery no longer accepts on its own.
  * {@code landing} is the merge of this execution's pull request (M4 land) and is null until it lands.
- * {@code acceptance} is a person's decision to go on with an UNVERIFIED result (ADR-046, amended 2026-12-20); it is
+ * {@code acceptance} is the decision, a person's or the policy's, to go on with an UNVERIFIED result (ADR-046, amended 2026-12-20); it is
  * null on every other execution, and a new verification removes it.
  */
 public record WorkExecution(String runId,WorkRunBinding build,String head,UUID verificationAttempt,
@@ -39,6 +39,8 @@ public record WorkExecution(String runId,WorkRunBinding build,String head,UUID v
             throw new IllegalArgumentException("A landing must name this execution's pull request");
         if(acceptance!=null && (verification==null || !verification.acceptable()))
             throw new IllegalArgumentException("Only an unverified result whose checks did not run can be accepted");
+        if(acceptance!=null && acceptance.byPolicy() && !WorkVerification.NO_CHECKS.equals(verification.reason()))
+            throw new IllegalArgumentException("Without a person, only a build with no check commands goes on unverified");
     }
     /** Stored history and TEST-only drivers before M4: an attempt with no outcome. Delivery refuses it. */
     public WorkExecution verified(UUID attempt) {return new WorkExecution(runId,build,head,Objects.requireNonNull(attempt),null,pullRequest,reviewId,landing,null);}
@@ -47,11 +49,11 @@ public record WorkExecution(String runId,WorkRunBinding build,String head,UUID v
         if(!result.head().equals(head))throw new IllegalArgumentException("A verification of another head cannot verify this build");
         return new WorkExecution(runId,build,head,result.attemptId(),result,pullRequest,reviewId,landing,null);
     }
-    /** A person accepted this execution's unverified result. The result itself does not change. */
+    /** A person, or the policy, accepted this execution's unverified result. The result itself does not change. */
     public WorkExecution accepted(WorkAcceptance value) {return new WorkExecution(runId,build,head,verificationAttempt,verification,pullRequest,reviewId,landing,Objects.requireNonNull(value));}
     /**
      * Whether this execution may complete a step and be delivered: its checks passed, or they did not run and a person
-     * accepted that. A bare attempt id from history written before M4, and a failed result, never may.
+     * or the policy accepted that. A bare attempt id from history written before M4, and a failed result, never may.
      */
     public boolean deliverable() {
         return verificationAttempt!=null && verification!=null && verification.attemptId().equals(verificationAttempt)

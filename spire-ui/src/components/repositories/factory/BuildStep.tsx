@@ -173,7 +173,7 @@ export default function BuildStep({ repositoryId, defaults, open, setOpen, chang
       <SettingField label="Check commands" scope="build setup" hint="One command per line, run in order on a clean copy of the build. The first failure stops the rest; only a build whose checks all pass is pushed. A command that downloads needs “What it may open”.">
         <textarea aria-label="Check commands" rows={4} value={form.verifyCommands} placeholder="./gradlew check"
           onChange={event => setForm(previous => ({ ...previous, verifyCommands: event.target.value }))} /></SettingField>
-      {verifyLines(form.verifyCommands).length === 0 && <p className="factory-note" role="status">No checks: builds will stop as unverified.</p>}
+      {verifyLines(form.verifyCommands).length === 0 && <p className="factory-note" role="status">No checks: builds are not verified. With verify on auto they go on, and the pull request says so; in any other mode each one waits for a person.</p>}
       <SettingField label="Verify time limit (seconds)" scope="build setup" hint={`For all checks together. At most ${choices.verifyMaxSeconds ?? DEFAULT_VERIFY_SECONDS}.`}>
         <input aria-label="Verify time limit (seconds)" type="number" min={60} max={choices.verifyMaxSeconds ?? DEFAULT_VERIFY_SECONDS}
           value={form.verifyTimeoutSeconds} onChange={event => setForm(previous => ({ ...previous, verifyTimeoutSeconds: event.target.value }))} /></SettingField>

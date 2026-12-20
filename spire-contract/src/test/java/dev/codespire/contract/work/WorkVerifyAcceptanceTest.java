@@ -207,4 +207,43 @@ class WorkVerifyAcceptanceTest {
         assertTrue(accepted.progress().execution().deliverable());
         assertEquals(accepted.progress().execution(), mapper.readValue(mapper.writeValueAsBytes(accepted.progress().execution()), WorkExecution.class));
     }
+
+    /** An item of the step fixture at verify, binding these commands, under this verify mode. */
+    private WorkItemEvent verified(String mode, List<String> commands, WorkVerification result) {
+        WorkItemEvent item = new WorkStepLifecycleTest().item("auto", mode, WorkSteps.of(2)).prepared(new WorkPreparation(WorkDraftTest.stored('d'),
+                WorkDraftTest.stored('e'), "main", "a".repeat(40), "codex", "TEST-model", "system:draft@1", WorkPreparation.STEPS_BINDING, null, null, commands, 60))
+                .stepped(WorkSteps.of(2));
+        return item.decision(item.policyRevision(), item.authority(), item.policy(), "verify", "active", "phase_started", "TEST", null,
+                new WorkProgress(UUID.randomUUID(), "verify", "completed", false, Instant.EPOCH, 1, 0, 0, 0, 0).withExecution(built.verified(result)));
+    }
+
+    @Test
+    void onlyAnItemWithNoChecksUnderVerifyAutoIsSkipped() {
+        assertTrue(WorkVerifyAcceptance.skips(verified("auto", List.of(), unverified("no_checks_declared"))));
+        assertFalse(WorkVerifyAcceptance.skips(verified("approve", List.of(), unverified("no_checks_declared"))), "this mode asks a person");
+        assertFalse(WorkVerifyAcceptance.skips(verified("auto", List.of("TEST-check"), unverified("no_checks_declared"))), "the item has a check");
+        assertFalse(WorkVerifyAcceptance.skips(verified("auto", List.of(), unverified("verify_could_not_run"))));
+        assertThrows(IllegalStateException.class,
+                () -> WorkVerifyAcceptance.skip(verified("approve", List.of(), unverified("no_checks_declared")), Instant.EPOCH));
+    }
+
+    @Test
+    void aSkippedStepCompletesUnverifiedWithNobodyNamed() throws Exception {
+        WorkItemEvent skipped = WorkVerifyAcceptance.skip(verified("auto", List.of(), unverified("no_checks_declared")), Instant.EPOCH);
+
+        assertEquals(WorkVerifyAcceptance.SKIPPED_MILESTONE, skipped.milestone());
+        WorkExecution execution = skipped.progress().execution();
+        assertTrue(execution.acceptance().byPolicy());
+        assertTrue(execution.deliverable());
+        assertFalse(execution.verification().passed());
+        assertEquals("build", WorkStepLifecycle.next(skipped).phase());
+        ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule());
+        assertEquals(execution, mapper.readValue(mapper.writeValueAsBytes(execution), WorkExecution.class));
+    }
+
+    @Test
+    void thePolicyAcceptsNothingButNoChecks() {
+        assertThrows(IllegalArgumentException.class, () -> built.verified(unverified("tool_missing")).accepted(WorkAcceptance.ofPolicy(Instant.EPOCH)));
+        assertThrows(NullPointerException.class, () -> new WorkAcceptance(null, "TEST-operator", "TEST-note", Instant.EPOCH), "a person answers a gate");
+    }
 }

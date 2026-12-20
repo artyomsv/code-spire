@@ -158,7 +158,7 @@ public final class WorkItemLifecycle {
 
     /**
      * Failed or unverified checks open a gate in every verify mode but off, auto included (spec §4.2, ADR-046):
-     * only a human accepts a result that is not passed. It is not PHASE_FAILED, because verify fails a step,
+     * only a human accepts a result that is not passed, except no checks at all in auto ({@link WorkVerifyAcceptance#skips}). It is not PHASE_FAILED, because verify fails a step,
      * never a work item (FR-F20).
      */
     public static WorkItemEvent verifyResultGate(WorkItemEvent item,WorkItemEvent previous,long historySize,java.time.Instant now,UUID decisionId,WorkVerification result) {
