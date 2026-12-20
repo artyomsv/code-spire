@@ -36,7 +36,7 @@ evidence would settle it**.
 ## Accept unverified (2026-12-20, artyomsv/code-spire#615)
 
 **Built, in CI; not live-proven.** An administrator can accept a build whose checks did not run, and the item goes
-on (ADR-046, amended 2026-12-20). Tests: `WorkVerifyAcceptanceTest` (contract), `WorkVerifyAcceptIT`, `WorkStepsIT`,
+on (ADR-046, amended 2026-12-20). Tests: `WorkVerifyAcceptanceTest` (contract), `WorkVerifyAcceptIT`, `WorkAcceptedStepsIT`,
 `WorkPullRequestUnverifiedTest`, and the dashboard's `DecisionPanel` and `WorkItemSteps` tests. Not proven:
 
 - **A gate that was open before the upgrade.** The claim is that such a gate accepts the answer with no migration.

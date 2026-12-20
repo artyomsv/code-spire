@@ -51,7 +51,6 @@ class WorkStepsIT extends WorkSpecRunFixture {
     @Inject RunCharges charges;
     @Inject WorkStepSummaries summaries;
     @Inject dev.codespire.orchestrator.factory.WorkRunAssembly assembly;
-    @Inject WorkVerifyAcceptances acceptances;
 
     @BeforeEach
     void stepsSetup() {
@@ -161,45 +160,6 @@ class WorkStepsIT extends WorkSpecRunFixture {
             try (ResultSet rs = ps.executeQuery()) { while (rs.next()) values.add(rs.getInt(1)); }
         }
         return values;
-    }
-
-    /** The current step's build reaches {@code head}, its checks do not run, an operator accepts it, and what follows is dispatched. */
-    private void acceptStep(String id, String head, String decision) {
-        saga.on(ready(last(), head, decision));
-        verifier.drain();
-        verifyResults.apply(unverified(verifies.getLast(), "no_checks_declared"));
-        assertState(store.load(id), "verify", "waiting_approval", "verify_unverified");
-        WorkGate gate = store.load(id).gate();
-        WorkItemTransitions.Outcome outcome = acceptances.acceptUnverified(new WorkVerifyAcceptances.AcceptUnverified(gate.id(), gate.version(),
-                "TEST-accept-" + gate.id(), "TEST-no checks declared", "TEST-spec-admin"));
-        assertEquals(200, outcome.status(), outcome.reason());
-        dispatcher.drain();
-    }
-
-    /** artyomsv/code-spire#615: a plan in a repository with no check commands goes on step by step when a person accepts each. */
-    @Test
-    void acceptedUnverifiedStepsBuildOnOneChainAndDeliver() throws Exception {
-        String id = building("autonomous", 230, 2);
-        RunCommand.ExecuteWorkRun first = last();
-        acceptStep(id, "1".repeat(40), "TEST-decision-1");
-        RunCommand.ExecuteWorkRun second = last();
-        assertNotEquals(first.runId(), second.runId(), "the accepted step is followed by the next step's build");
-        assertState(store.load(id), "build", "active", "phase_started");
-        assertEquals(first.runId(), second.execution().startFromRunId(), "the next step starts from the accepted build, not from a retry of it");
-        assertEquals("1".repeat(40), second.execution().startFromHead());
-        acceptStep(id, "2".repeat(40), "TEST-decision-2");
-
-        assertEquals(2, heldCommands.size(), "accepting spends no build");
-        WorkItemEvent item = store.load(id);
-        assertEquals("deliver", item.phase());
-        assertEquals(second.runId(), item.progress().execution().runId());
-        assertEquals("2".repeat(40), item.progress().execution().head());
-        assertNotNull(item.progress().execution().acceptance(), "delivery knows the build was accepted, not verified");
-        assertFalse(item.progress().execution().verification().passed());
-        assertEquals(2, item.progress().steps());
-        assertEquals(1, count("SELECT count(*) FROM work_delivery_effect WHERE work_item_id=? AND run_id=?", id, second.runId()));
-        assertEquals(2, milestones(id, "VERIFY_ACCEPTED"));
-        assertEquals(2, milestones(id, "STEP_COMPLETED"));
     }
 
     @Test
