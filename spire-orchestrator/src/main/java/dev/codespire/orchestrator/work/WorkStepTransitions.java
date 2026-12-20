@@ -4,6 +4,7 @@ import dev.codespire.contract.event.EventEnvelope;
 import dev.codespire.contract.event.RunFailureCause;
 import dev.codespire.contract.event.RunResult;
 import dev.codespire.contract.work.WorkDraftLifecycle;
+import dev.codespire.contract.work.WorkGate;
 import dev.codespire.contract.work.WorkItemEvent;
 import dev.codespire.contract.work.WorkItemLifecycle;
 import dev.codespire.contract.work.WorkPolicy;
@@ -32,10 +33,14 @@ public class WorkStepTransitions {
     @Inject WorkClock clock;
 
     /** What a failed run of the current step bought, and the run it failed for. */
-    record Failure(String runId, String cause, WorkItemTransitions.PhaseResult usage) {}
+    record Failure(String runId, String cause, WorkItemTransitions.PhaseResult usage, List<RunResult.BlockedChange> blocked) {
+        Failure(String runId, String cause, WorkItemTransitions.PhaseResult usage) {
+            this(runId, cause, usage, List.of());
+        }
+    }
 
     /**
-     * A failed run of a later step whose earlier steps hold a bundle (decision 7): the verify gate opens on the chain
+     * A push refusal opens its own gate even on step one. For other failures of a later step the verify gate opens on the chain
      * run's head instead of failing the item. Null when the failure is not such a step's: the ordinary completion
      * decides it then, as it decides every other build.
      */
@@ -47,11 +52,18 @@ public class WorkStepTransitions {
                 WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
                 WorkItemLifecycle.EntryMode mode = WorkItemTransitions.entryMode(history);
                 UUID attempt = failure.usage().attemptId();
-                if (!WorkStepLifecycle.routesRunFailure(item, mode) || !"active".equals(item.workflowStatus())
-                        || !Objects.equals(attempt, item.progress().attemptId()) || verifyOff(item)) return null;
                 if (completed(c, attempt)) return new WorkItemTransitions.Outcome(200, "result_already_applied", item);
-                WorkItemEvent next = WorkStepLifecycle.stepRunFailed(item, runFailure(c, failure),
-                        new WorkItemLifecycle.GateOpening(history.size(), clock.now(), UUID.randomUUID()));
+                if (!"active".equals(item.workflowStatus()) || !Objects.equals(attempt, item.progress().attemptId())) return null;
+                var opening = new WorkItemLifecycle.GateOpening(history.size(), clock.now(), UUID.randomUUID());
+                WorkItemEvent next;
+                if (!failure.blocked().isEmpty()) {
+                    if (!"build".equals(item.phase()) || !WorkStepLifecycle.asks(item, mode)) return null;
+                    var refusal = new WorkGate.Refusal(attempt, failure.runId(), item.steps().index() + 1, failure.blocked());
+                    next = WorkStepLifecycle.pushRefused(item, refusal, usageOf(failure.usage()), opening);
+                } else {
+                    if (!WorkStepLifecycle.routesRunFailure(item, mode) || verifyOff(item)) return null;
+                    next = WorkStepLifecycle.stepRunFailed(item, runFailure(c, failure), opening);
+                }
                 next = transitions.decide(c, new WorkItemTransitions.Decision(history, next, "phase-result:" + attempt));
                 return new WorkItemTransitions.Outcome(200, next.reason(), next);
             } catch (SQLException failed) {
@@ -121,7 +133,43 @@ public class WorkStepTransitions {
         boolean missing = RunFailureCause.of(failure.cause()) == RunFailureCause.CHECKPOINT_MISSING;
         WorkItemTransitions.PhaseResult usage = failure.usage();
         return new WorkStepLifecycle.RunFailure(usage.attemptId(), missing, missing ? requiredStart(c, failure.runId()) : null,
-                new WorkDraftLifecycle.RunUsage(usage.wallSeconds(), usage.costMillicents(), usage.calls(), usage.usageKnown()));
+                usageOf(usage));
+    }
+
+    private static WorkDraftLifecycle.RunUsage usageOf(WorkItemTransitions.PhaseResult usage) {
+        return new WorkDraftLifecycle.RunUsage(usage.wallSeconds(), usage.costMillicents(), usage.calls(), usage.usageKnown());
+    }
+
+    public record Resolution(UUID gateId, long expectedVersion, long generation, UUID attemptId,
+                             String key, String resolver, String note) {}
+
+    /** Stop spends nothing and needs no remote evidence. Check the exact decision again under the item lock. */
+    public WorkItemTransitions.Outcome stop(Resolution answer) {
+        String id = transitions.gateItem(answer.gateId());
+        return QuarkusTransaction.requiringNew().call(() -> {
+            try (Connection c = dataSource.getConnection()) {
+                WorkItemTransitions.lockItem(c, id);
+                List<EventEnvelope> history = store.history(id);
+                WorkItemEvent item = (WorkItemEvent) history.getLast().payload();
+                WorkGate gate = item.gate();
+                if (gate == null || !answer.gateId().equals(gate.id()) || gate.refusal() == null
+                        || answer.generation() != item.generation() || !answer.attemptId().equals(gate.refusal().attemptId()))
+                    return new WorkItemTransitions.Outcome(409, "gate_binding_mismatch", item);
+                if ("REJECTED".equals(gate.state()) && gate.version() == answer.expectedVersion() + 1
+                        && answer.key().equals(gate.answerKey()) && answer.resolver().equals(gate.resolver())
+                        && Objects.equals(answer.note(), gate.note()))
+                    return new WorkItemTransitions.Outcome(200, "answer_already_applied", item);
+                if (gate.version() != answer.expectedVersion() || !WorkStepLifecycle.pendingRefusal(item))
+                    return new WorkItemTransitions.Outcome(409, "gate_changed", item);
+                WorkItemEvent next = WorkStepLifecycle.stopRefused(item, answer.resolver(), answer.key(), answer.note());
+                next = transitions.decide(c, new WorkItemTransitions.Decision(history, next, "gate:" + gate.id() + ":" + answer.key()));
+                return new WorkItemTransitions.Outcome(200, next.reason(), next);
+            } catch (SQLException failed) {
+                throw WorkSourceRegistry.database(failed);
+            } catch (java.io.IOException failed) {
+                throw new IllegalStateException("Cannot encode a refusal decision", failed);
+            }
+        });
     }
 
     /** The start the failed run was dispatched to read, which a missing checkpoint records as lost (decision 11). */

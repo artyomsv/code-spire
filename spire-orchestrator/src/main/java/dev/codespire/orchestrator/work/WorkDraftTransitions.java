@@ -195,6 +195,7 @@ public class WorkDraftTransitions {
         String id = transitions.gateItem(revise.gateId());
         return transitions.underLock(id, (c, history, item) -> {
             WorkGate gate = transitions.gateFromHistory(id, revise.gateId());
+            if (gate.refusal() != null) return new WorkItemTransitions.Outcome(409, "revise_unavailable", item);
             if (revise.key().equals(gate.answerKey()) && revise.resolver().equals(gate.resolver()) && "dashboard".equals(gate.channel())
                     && "REJECTED".equals(gate.state()) && Objects.equals(revise.note(), gate.note()))
                 return new WorkItemTransitions.Outcome(200, "answer_already_applied", item);

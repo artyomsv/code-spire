@@ -418,6 +418,7 @@ public class WorkItemTransitions {
                 if(!current(c,observed))return new Outcome(503,"authority_changed_during_read",require(id));
                 lockItem(c,id);var history=store.history(id);WorkItemEvent current=(WorkItemEvent)history.getLast().payload();
                 WorkGate gate=gateFromHistory(id,gateId);
+                if(gate.refusal()!=null)return new Outcome(409,"refusal_decision_required",current);
                 if(key.equals(gate.answerKey()) && resolver.equals(gate.resolver()) && channel.equals(gate.channel()) && Objects.equals(note,gate.note())
                         && (approve?"APPROVED":"REJECTED").equals(gate.state()))return new Outcome(200,"answer_already_applied",current);
                 if(Set.of("suspended","retired").contains(current.workflowStatus()))return new Outcome(409,"item_not_active",current);
@@ -491,7 +492,7 @@ public class WorkItemTransitions {
                 policies.get(c,source.repositoryId(),true);
                 lockItem(c,id);var history=store.history(id);WorkItemEvent item=(WorkItemEvent)history.getLast().payload();
                 WorkGate gate=item.gate();
-                if(gate==null || !gate.id().equals(gateId) || !"OPEN".equals(gate.state()) || clock.now().isBefore(gate.expiresAt()))return;
+                if(gate==null || !gate.id().equals(gateId) || !"OPEN".equals(gate.state()) || gate.expiresAt()==null || clock.now().isBefore(gate.expiresAt()))return;
                 decide(c,new Decision(history,expire(item,gate),"gate-expiry:"+gateId));
             }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
             catch(java.io.IOException failure){throw new IllegalStateException("Cannot encode gate expiry",failure);}

@@ -21,6 +21,7 @@ public class WorkGateResource {
     @Inject WorkGateChannels channels;
     @Inject WorkItemStore store;
     @Inject WorkDraftTransitions drafts;
+    @Inject WorkStepTransitions steps;
     @Inject WorkVerifyAcceptances acceptances;
     public record View(String workItemId,String issueKey,WorkGate gate,boolean prReviewAvailable,String prReviewDetail,String trackerCommand) {}
     public record Answer(long expectedVersion,String idempotencyKey,boolean approve,String note) {}
@@ -36,10 +37,24 @@ public class WorkGateResource {
                 boolean available="land".equals(gate.phase()) && channels.approvalAvailable(item.repositoryId());
                 rows.add(new View(rs.getString(2),rs.getString(3),gate,available,
                         available?"A current human approval of the linked PR head may answer this land gate.":"PR review answers are unavailable for this forge or phase; use dashboard or tracker.",
-                        "/approve "+gate.id()+" "+gate.generation()+" "+(gate.artifact()==null?"-":gate.artifact())));
+                        gate.refusal()!=null?null:"/approve "+gate.id()+" "+gate.generation()+" "+(gate.artifact()==null?"-":gate.artifact())));
             }return List.copyOf(rows);
         }catch(SQLException failure){throw WorkSourceRegistry.database(failure);}
     }
+    public record RefusalAnswer(long expectedVersion, long generation, UUID attemptId, String idempotencyKey, String note) {}
+
+    @POST @Path("/{id}/stop-refusal") @RolesAllowed("spire-admin")
+    public Response stopRefusal(@PathParam("id") UUID id, RefusalAnswer input) {
+        if (input == null || input.expectedVersion() < 1 || input.generation() < 1 || input.attemptId() == null
+                || input.idempotencyKey() == null || input.idempotencyKey().isBlank())
+            throw new BadRequestException("A gate version, generation, attempt and answer identity are required");
+        String subject = OidcSubjects.of(identity);
+        if (subject.isBlank()) throw new ForbiddenException("A verified operator identity is required");
+        var result = steps.stop(new WorkStepTransitions.Resolution(id, input.expectedVersion(), input.generation(),
+                input.attemptId(), input.idempotencyKey(), subject, input.note()));
+        return Response.status(result.status()).entity(result.body()).build();
+    }
+
     @POST @Path("/{id}/answer") @RolesAllowed("spire-admin")
     public Response answer(@PathParam("id") UUID id,Answer input) {
         if(input==null || input.expectedVersion()<1 || input.idempotencyKey()==null || input.idempotencyKey().isBlank())throw new BadRequestException("A version and answer identity are required");

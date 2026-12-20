@@ -138,6 +138,31 @@ public final class WorkStepLifecycle {
         return mode != WorkItemLifecycle.EntryMode.LAND_FIX && laterStepRunning(item);
     }
 
+    /** Charge the attempt without accepting a head or advancing the cursor. Only a person can close this gate. */
+    public static WorkItemEvent pushRefused(WorkItemEvent item, WorkGate.Refusal refusal, WorkDraftLifecycle.RunUsage usage,
+                                            WorkItemLifecycle.GateOpening opening) {
+        if (!stepping(item) || !"build".equals(item.phase()) || !"active".equals(item.workflowStatus())
+                || !refusal.attemptId().equals(item.progress().attemptId()) || refusal.step() != item.steps().index() + 1)
+            throw new IllegalStateException("Only the current plan build can report a protected-path refusal");
+        WorkGate gate = new WorkGate(opening.decisionId(), 1, "OPEN", "build", item.generation(), opening.historySize() + 1,
+                item.policyRevision(), item.authority(), WorkGate.artifactOf(item), opening.now(), null, null, null, null, null, refusal);
+        return WorkItemLifecycle.state(item, "waiting_approval", "push_gate_refused", "GATE_OPENED", gate,
+                usage.finish(item.progress()).withExecution(null).reserve(true));
+    }
+
+    public static boolean pendingRefusal(WorkItemEvent item) {
+        WorkGate gate = item.gate();
+        return gate != null && gate.refusal() != null && "OPEN".equals(gate.state()) && "waiting_approval".equals(item.workflowStatus())
+                && "build".equals(item.phase()) && gate.generation() == item.generation() && stepping(item)
+                && gate.refusal().step() == item.steps().index() + 1 && gate.refusal().attemptId().equals(item.progress().attemptId());
+    }
+
+    public static WorkItemEvent stopRefused(WorkItemEvent item, String resolver, String key, String note) {
+        if (!pendingRefusal(item)) throw new IllegalStateException("No pending protected-path refusal");
+        return WorkItemLifecycle.state(item, "stopped", "refusal_stopped_by_operator", "GATE_RESOLVED",
+                item.gate().resolve("REJECTED", resolver, key, note), item.progress().reserve(false));
+    }
+
     private static boolean laterStepRunning(WorkItemEvent item) {
         return "build".equals(item.phase()) && stepping(item) && item.steps().chainRun().isPresent();
     }

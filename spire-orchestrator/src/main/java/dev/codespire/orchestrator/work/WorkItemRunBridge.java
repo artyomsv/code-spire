@@ -133,6 +133,8 @@ public class WorkItemRunBridge {
                         ready.runId(),ready.work(),ready.head(),null,null,keptPullRequest(itemId,attempt),null,null));
         // A later plan step's failed run opens the verify gate rather than failing the item (M4 slice 3, decision 7).
         var routed=result instanceof RunResult.RunFailed failed?steps.runFailed(itemId,new WorkStepTransitions.Failure(failed.runId(),failed.cause(),usage)):null;
+        if(result instanceof RunResult.RunFinished finished && finished.refused())
+            routed=steps.runFailed(itemId,new WorkStepTransitions.Failure(finished.runId(),null,usage,finished.blocked()));
         return settled(itemId,routed!=null?routed:transitions.complete(itemId,usage),usage);
     }
     /**

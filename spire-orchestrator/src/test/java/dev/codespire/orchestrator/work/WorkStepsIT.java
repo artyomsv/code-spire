@@ -47,6 +47,8 @@ class WorkStepsIT extends WorkSpecRunFixture {
 
     @Inject RunResultSaga saga;
     @Inject WorkItemRunBridge bridge;
+    @Inject WorkStepTransitions stepTransitions;
+    @Inject WorkGateExpiry expiry;
     @Inject FactoryRunProjection runs;
     @Inject RunCharges charges;
     @Inject WorkStepSummaries summaries;
@@ -345,6 +347,91 @@ class WorkStepsIT extends WorkSpecRunFixture {
         for (int n = 1; n <= 3; n++) assertTrue(prompt.contains("TEST-step-" + n), prompt);
         assertTrue(prompt.contains("TEST-fix-instruction"), prompt);
         assertTrue(prompt.contains(UntrustedText.DATA_HEADING + " The approved specification"), prompt);
+    }
+
+    private RunResult.RunFinished refused() {
+        String path = ".github/workflows/ci.yml";
+        return new RunResult.RunFinished(last().runId(), null, List.of(path),
+                List.of(new RunResult.BlockedChange(path, "MODIFIED")), Map.of("INPUT", 1L), false, List.of());
+    }
+
+    @Test
+    void finalBuildRefusalSurvivesInboxRecoveryAndOnlyStopReleasesTheChain() throws Exception {
+        String id = building("autonomous", 221, 5);
+        for (int n = 1; n <= 4; n++) passStep(id, Integer.toString(n).repeat(40), "TEST-decision-" + n);
+        WorkItemEvent before = store.load(id);
+        String chain = before.steps().chainRun().orElseThrow().execution().runId();
+        RunResult.RunFinished result = refused();
+        runs.apply(result);
+        charges.record(result);
+        assertTrue(bridge.record(result));
+        bridge.recover();
+
+        WorkItemEvent waiting = store.load(id);
+        assertState(waiting, "build", "waiting_approval", "push_gate_refused");
+        assertEquals("push_gate_refused", runs.find(result.runId()).orElseThrow().status());
+        assertEquals(before.steps(), waiting.steps());
+        assertEquals(4, waiting.steps().index());
+        assertEquals(4, summaries.list(id, waiting.generation()).size());
+        assertEquals(5, waiting.progress().runs());
+        assertEquals(before.progress().calls() + 1, waiting.progress().calls());
+        assertNull(waiting.progress().execution());
+        WorkGate gate = waiting.gate();
+        assertNull(gate.expiresAt());
+        assertEquals(new WorkGate.Refusal(before.progress().attemptId(), result.runId(), 5, result.blocked()), gate.refusal());
+        assertEquals(new WorkItemResource.RefusalDecision(5, List.of(1, 2, 3, 4), 0, List.of("stop")),
+                WorkItemResource.RefusalDecision.of(waiting));
+
+        // Crash after committing the gate and before acknowledging the terminal inbox row.
+        int revision = store.history(id).size();
+        execute("UPDATE work_run_effect SET result_processed=false WHERE run_id=?", result.runId());
+        bridge.recover();
+        saga.on(result);
+        transitions.expire(gate.id());
+        expiry.sweep();
+        dispatcher.drain();
+        assertEquals(409, answer(id, true).status());
+        assertEquals(409, answer(id, false).status());
+        assertEquals(409, transitions.resume(id, revision, false).status());
+        assertEquals(409, transitions.resume(id, revision, true).status());
+        UUID attempt = gate.refusal().attemptId();
+        assertEquals(409, stepTransitions.stop(new WorkStepTransitions.Resolution(gate.id(), gate.version(),
+                gate.generation() + 1, attempt, "TEST-old", "TEST-admin", null)).status());
+        assertEquals(409, stepTransitions.stop(new WorkStepTransitions.Resolution(gate.id(), gate.version(),
+                gate.generation(), UUID.randomUUID(), "TEST-old", "TEST-admin", null)).status());
+        assertEquals(revision, store.history(id).size());
+        assertEquals(waiting, store.load(id));
+        assertEquals(1, count("SELECT count(DISTINCT call_ref) FROM llm_charge WHERE subject_id=?", result.runId()));
+        assertEquals(0, count("SELECT count(*) FROM work_run_hold_outbox WHERE work_item_id=?", id));
+        assertEquals(0, count("SELECT count(*) FROM work_verify_effect WHERE run_id=?", result.runId()));
+
+        var stop = new WorkStepTransitions.Resolution(gate.id(), gate.version(), gate.generation(), attempt, "TEST-stop", "TEST-admin", null);
+        assertEquals(200, stepTransitions.stop(stop).status());
+        assertEquals("answer_already_applied", stepTransitions.stop(stop).reason());
+        saga.on(result);
+        assertState(store.load(id), "build", "stopped", "refusal_stopped_by_operator");
+        assertEquals(revision + 1, store.history(id).size());
+        assertEquals(1, count("SELECT count(*) FROM work_run_hold_outbox WHERE run_id=?", chain));
+        assertEquals(0, count("SELECT count(*) FROM work_delivery_effect WHERE work_item_id=?", id));
+        assertEquals(5, heldCommands.size());
+    }
+
+    @Test
+    void firstStepRefusalWaitsWithoutAnyCheckpoint() throws Exception {
+        String id = building("autonomous", 222, 2);
+        long calls = store.load(id).progress().calls();
+        RunResult.RunFinished result = refused();
+        saga.on(result);
+        saga.on(result);
+        WorkItemEvent waiting = store.load(id);
+        assertState(waiting, "build", "waiting_approval", "push_gate_refused");
+        assertEquals(calls + 1, waiting.progress().calls());
+        assertEquals(1, waiting.gate().refusal().step());
+        assertTrue(waiting.steps().chainRun().isEmpty());
+        assertEquals(new WorkItemResource.RefusalDecision(2, List.of(), 4, List.of("stop")),
+                WorkItemResource.RefusalDecision.of(waiting));
+        assertEquals(0, count("SELECT count(*) FROM work_verify_effect WHERE work_item_id=?", id));
+        assertEquals(0, count("SELECT count(*) FROM work_delivery_effect WHERE work_item_id=?", id));
     }
 
     @Test
