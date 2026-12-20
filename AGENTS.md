@@ -4,23 +4,30 @@ These are the rules a change must meet so that its pull request is green in CI. 
 conventions are in `CLAUDE.md`, `CONTRIBUTING.md` and `.codespire` (the reviewer's rules). Read the
 part of `CLAUDE.md` that covers the module you change.
 
-You cannot run the build or the tests here: there is no JDK and no Gradle. CI runs them. So write
-the tests and the fragment with care; nobody will run them before CI does.
+The reference Codex image has Node 22 but no JDK and no Gradle, so CI runs the Java build and the
+Gradle tests. Write those tests and the fragment with care; nobody will run them before CI does.
+The dependency-free Node checks do run here; run them when you change their code, for example
+`node --test tools/changelog/`. A custom agent image may carry the whole toolchain.
 
 ## 1. Changelog fragment (CI job `changelog`)
 
 - A change to shipped code adds one NEW file `changelog.d/<type>-<slug>.md`. The rules are in
   `changelog.d/README.md`; read it before you write one.
 - `<type>` is `added`, `changed`, `deprecated`, `removed`, `fixed`, `security`, `internal` or `none`.
-  `<slug>` starts with a letter or digit; then letters, digits, `.`, `_`, `-`. Use the branch name.
+  `<slug>` starts with a letter or digit; then letters, digits, `.`, `_`, `-`; no `/`. Use the last part of the branch name, for example
+  `work-123` for `spire/work-123`.
 - The six user-facing types start with front matter: `headline:` (required, one line, at most
-  100 bytes, the outcome for an operator) and optional `refs: artyomsv/code-spire#N`. No other key.
+  100 bytes, the outcome for an operator) and optional `refs:`, a comma-separated list of `owner/repo#N` references
+  (`refs: artyomsv/code-spire#10, example/other-repo#42`). No other key.
   The body is Markdown bullets with no heading.
 - An `internal` fragment has no front matter, only a body.
-- Nothing an operator would notice: add `changelog.d/none-<slug>.md`.
+- Nothing an operator would notice: add `changelog.d/none-<slug>.md` that contains
+  `No user-facing change.` An empty file fails validation.
 - Never edit `CHANGELOG.md` or `spire-ui/src/changelog/releases.json`. The release writes them.
 - No fragment is needed for `docs/`, `techdebt/`, `tools/`, `.github/`, `.claude/`, any `*.md`,
-  tests, `spire-e2e/`, `spire-review-eval/`, `spire-arch/` (`UNCOUNTED` in `tools/changelog/changelog.mjs`).
+  paths under `src/test/`, `spire-ui/src/**/*.test.*`, `spire-e2e/`, `spire-review-eval/` and
+  `spire-arch/` (`UNCOUNTED` in `tools/changelog/changelog.mjs`). Check that a path matches one of
+  them: `src/testFixtures/` is counted and needs a fragment.
 - You may check the folder with `node tools/changelog/changelog.mjs validate`.
 
 ## 2. Tests
@@ -31,8 +38,11 @@ the tests and the fragment with care; nobody will run them before CI does.
 - Guard tests that a new change often breaks:
   - `WorkItemChangeCoverageTest`: a table that a work-item read starts to use needs a decision there
     (a change-feed trigger in a migration, or an `exempt` entry with its reason).
-  - `ContractSchemaSnapshotTest`: a changed wire record changes `spire-contract/src/test/resources/contract-schema.txt`.
-    Update that file in the same change. Add a field through a wither that lists every component.
+  - `ContractSchemaSnapshotTest`: when the rendered schema changes, update
+    `spire-contract/src/test/resources/contract-schema.txt` in the same change. It renders only the
+    records under `ROOTS` and `NESTED`; a nested record outside them (`ReviewResult`, `Finding`) has
+    no entry. To cover one, add it to `NESTED` and update the snapshot; never edit the file alone.
+    Add a field through a wither that lists every component.
   - The arch tests in `spire-arch` (`PureModulesAreFrameworkFreeTest`, `CoreIsProviderNeutralTest`
     and the others): no framework import in `spire-contract` or `spire-diff`, no provider name in core.
 - A test fake of a saga port overrides every method the new path reaches.
@@ -46,7 +56,11 @@ the tests and the fragment with care; nobody will run them before CI does.
 
 ## 4. Paths you must not change
 
-`.github/**`, `deploy/**`, `devops/**`, `**/security/**`. The factory refuses a build that touches them.
+- Keep `.github/**`, `deploy/**`, `devops/**` and `**/security/**` out of automated changes to this
+  repository.
+- The publisher refuses a branch that touches a CI path in `ProtectedPaths.CI_FLOOR`, a composite
+  action (`action.yml`, `action.yaml`) at any depth included, or a path of the active protected-path
+  profile. A build that touches one finishes, and then its branch is refused.
 
 ## 5. Docs travel with the change
 
