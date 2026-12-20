@@ -28,6 +28,7 @@ class ChecksWaitResolverTest extends ChecksWaitFixture {
         requestRun(HEAD);
         statuses.clear();
         history.clear();
+        historyDetails.clear();
     }
 
     private void wake(String head) {
