@@ -97,3 +97,22 @@ The decision shows the executable step count and remaining build runs. Five step
 runs left leave no retry. Four steps and one manual action leave one spare run, even when the
 step limit is four. This budget warning alone allows automatic approval. The factory rejects
 generated plans exceeding either the step limit or the remaining build allowance.
+
+## When a plan build touches a protected path
+
+Open **Work items → Needs you → Review the build decision**. The dashboard shows the refused
+step, run, paths and change kinds, accepted steps and remaining build runs. The refusal can
+occur on the first step or the last allowed run. The factory charges that attempt once and
+keeps the plan at the same step. It never verifies or publishes the refused changes.
+
+For example, if step five modifies `.github/workflows/ci.yml` on the fifth of five builds,
+the run shows `push_gate_refused`. Steps one through four keep their results and summaries.
+The fourth run stays held. Zero remaining builds leaves the decision open with no deadline.
+
+**Stop** ends the item without publication and releases held work. It is the only action
+currently available for this decision. Ordinary approvals and tracker commands cannot answer it.
+The work item API returns the run, attempt, step and blocked changes under `gate.refusal`
+and the accepted steps, budget and actions under `refusalDecision`. An administrator posts
+to `/api/approvals/{id}/stop-refusal` with the gate's `expectedVersion`, `generation`,
+refused `attemptId`, an `idempotencyKey` and an optional `note`. A stale decision cannot
+stop a newer build.

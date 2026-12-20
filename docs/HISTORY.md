@@ -4175,3 +4175,11 @@ Executable steps that name protected paths now require manual review even under 
 approval. Generated plan comments and dashboard decisions show the affected steps and paths,
 the executable step count and remaining build runs. They warn when first attempts leave no
 retry. Revised drafts receive a fresh check. Manual actions stay outside both checks.
+
+## Protected-path decisions during plan builds
+
+A refused plan build now waits for an operator even on the first step or last allowed run.
+The durable result inbox settles usage once. The decision retains the blocked paths and
+change kinds alongside the accepted work. Migration V150 allows this gate to have no expiry.
+The dashboard shows remaining builds and accepted steps. Stop uses the normal held-run
+cleanup without publishing. Regression cases cover recovery, replay and stale Stop requests.

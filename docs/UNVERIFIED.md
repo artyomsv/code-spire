@@ -2605,3 +2605,13 @@ only the first shows the no-retry warning on the dashboard and tracker.
 Readmit a generated item after adding a protected pattern that matches its approved plan.
 Confirm the decision shows all steps and the reduced run allowance, and explicit approval
 uses the existing plan without another drafting run.
+
+## Live protected-path refusal and Stop
+
+On a disposable repository, observe a real worker refuse a workflow change on step five
+of five with no builds left. Confirm the dashboard updates without refresh, lists the
+modified path and four accepted steps, and still shows the same decision after restarting
+the orchestrator and waiting past the normal approval deadline. Check the fourth bundle
+remains readable, usage appears once and no verification or push starts for step five.
+Choose Stop, replay the answer and confirm the worker releases the held workspace without
+a pull request. Repeat a refusal on step one with no earlier checkpoint.
