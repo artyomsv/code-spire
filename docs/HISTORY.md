@@ -4146,4 +4146,5 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   failure carries its stack frames under a fixed message. The warning omits ticket content, cursor
   values, exception messages, causes and suppressed exceptions. The scanner retains the last
   checkpoint for retry. Pagination links are split only between values (a comma in a cursor is
-  kept), and their path is compared with the API root as configured, percent-encoding included.
+  kept). The endpoint path must match exactly; the API root before it may spell an unreserved
+  character percent-encoded or not (`/%61pi/v3` and `/api/v3` are the same root).

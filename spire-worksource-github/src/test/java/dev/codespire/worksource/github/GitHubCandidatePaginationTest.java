@@ -76,11 +76,28 @@ class GitHubCandidatePaginationTest {
         String encoded = "/%61pi/v3";
         var config = new GitHubIssueConfig(api.baseUrl() + encoded, "bearer", "TEST-token", Set.of(NAME));
         GitHubWorkSource proxied = new GitHubWorkSource(config, new ObjectMapper(), "10001", NAME);
-        for (String next : java.util.List.of(encoded + "/repos/" + NAME + "/issues", encoded + "/repositories/10001/issues")) {
-            api.stubFor(get(urlPathMatching(".*/repos/TEST-owner/TEST-repo/issues")).willReturn(okJson("[]")
-                    .withHeader("Link", "<" + api.baseUrl() + next + "?page=2>; rel=\"next\"")));
-            assertEquals("2", proxied.candidates(null).nextCursor());
+        for (String root : java.util.List.of(encoded, "/api/v3", "/%61%70i/v3"))
+            for (String endpoint : java.util.List.of("/repos/" + NAME + "/issues", "/repositories/10001/issues")) {
+                proxiedLink(root + endpoint);
+                assertEquals("2", proxied.candidates(null).nextCursor(), root + endpoint);
+            }
+        for (String outside : java.util.List.of("/%2Fpi/v3/repos/" + NAME + "/issues", "/api/v3/repos/TEST-owner/TEST-rep%6F/issues",
+                "/api/v4/repositories/10001/issues", "/repositories/10001/issues")) {
+            proxiedLink(outside);
+            assertThrows(WorkSourceException.class, () -> proxied.candidates(null), outside);
         }
+    }
+
+    private void proxiedLink(String path) {
+        api.stubFor(get(urlPathMatching(".*/repos/TEST-owner/TEST-repo/issues")).willReturn(okJson("[]")
+                .withHeader("Link", "<" + api.baseUrl() + path + "?page=2>; rel=\"next\"")));
+    }
+
+    @Test void onlyUnreservedEscapesAreDecoded() {
+        assertEquals("/api/v3", GitHubWorkSource.normalizeUnreserved("/%61%70%69/v3"));
+        assertEquals("/a-._~", GitHubWorkSource.normalizeUnreserved("/a%2d%2E%5f%7E"));
+        assertEquals("/a%2F%3Fb", GitHubWorkSource.normalizeUnreserved("/a%2f%3Fb"));
+        assertEquals("/a%zz%4", GitHubWorkSource.normalizeUnreserved("/a%zz%4"));
     }
 
     @ParameterizedTest

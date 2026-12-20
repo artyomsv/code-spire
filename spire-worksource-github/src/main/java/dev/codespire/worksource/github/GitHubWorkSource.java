@@ -199,7 +199,7 @@ public final class GitHubWorkSource implements WorkSource {
             if (found != null) throw unavailable("Ambiguous pagination link.");
             URI target = api.resolve(link.group(1));
             if (!origin.equals(ForgeOrigin.of(target.getScheme() + "://" + target.getRawAuthority())) || target.getUserInfo() != null || target.getFragment() != null
-                    || allowedPaths.stream().noneMatch(path -> (api.getRawPath() + path).equals(target.getRawPath())))
+                    || allowedPaths.stream().noneMatch(path -> inScope(target.getRawPath(), path)))
                 throw unavailable("Pagination left the registered scope.");
             String nextPage = null;
             if (target.getRawQuery() != null) for (String parameter : target.getRawQuery().split("&")) {
@@ -212,6 +212,32 @@ public final class GitHubWorkSource implements WorkSource {
             found = nextPage;
         }
         return found;
+    }
+
+    /**
+     * The endpoint path must match exactly; only the configured API root before it may spell an unreserved
+     * character percent-encoded or not (RFC 3986 section 6.2.2.2), as the decoded comparison used to allow.
+     */
+    private boolean inScope(String rawTarget, String endpoint) {
+        if (!rawTarget.endsWith(endpoint)) return false;
+        String prefix = rawTarget.substring(0, rawTarget.length() - endpoint.length());
+        return normalizeUnreserved(prefix).equals(normalizeUnreserved(api.getRawPath()));
+    }
+
+    /** Decodes percent-encoded unreserved characters and upper-cases the hex digits of every other escape. */
+    static String normalizeUnreserved(String raw) {
+        StringBuilder out = new StringBuilder(raw.length());
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (c == '%' && i + 2 < raw.length()
+                    && Character.digit(raw.charAt(i + 1), 16) >= 0 && Character.digit(raw.charAt(i + 2), 16) >= 0) {
+                char decoded = (char) Integer.parseInt(raw.substring(i + 1, i + 3), 16);
+                if (Character.isLetterOrDigit(decoded) && decoded < 128 || "-._~".indexOf(decoded) >= 0) out.append(decoded);
+                else out.append('%').append(raw.substring(i + 1, i + 3).toUpperCase(java.util.Locale.ROOT));
+                i += 2;
+            } else out.append(c);
+        }
+        return out.toString();
     }
 
     /** Splits a Link header at the commas between its values, never inside a URI or a quoted parameter. */
