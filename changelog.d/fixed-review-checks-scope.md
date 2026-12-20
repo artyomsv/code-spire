@@ -9,4 +9,6 @@ refs: artyomsv/code-spire#627
   all checks", which also waits for optional checks such as a code scan.
 - The Reviews list says which checks its numbers count: required checks or all checks.
 - The reviewer account's token must be able to read the target branch's rules and protection;
-  if it cannot, the bell shows that the checks could not be read.
+  if it cannot, the bell shows that the checks could not be read, and the review starts after 60
+  minutes without approving. The same holds for a branch that requires a workflow: its checks
+  have no names before they report.

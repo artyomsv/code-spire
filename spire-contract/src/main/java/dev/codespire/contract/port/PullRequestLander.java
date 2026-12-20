@@ -99,13 +99,16 @@ public interface PullRequestLander {
         }
     }
 
+    /** What a review wait asks for: the checks of {@code head} on one pull request, in {@code scope}. */
+    record ReviewRead(RepoRef repo, long pullRequest, String head, CheckScope scope) {
+    }
+
     /**
-     * The pull request with the checks of {@code head} a review waits for, in {@code scope}. The merge fields may be
-     * null. Only the review wait reads it; the land path sees every check. A forge with no notion of required checks
-     * counts every check.
+     * The pull request with the checks a review waits for. The merge fields may be null. Only the review wait reads
+     * it; the land path sees every check. A forge with no notion of required checks counts every check.
      */
-    default ReviewChecks readForReview(RepoRef repo, long pullRequest, String head, CheckScope scope) {
-        return new ReviewChecks(read(repo, pullRequest), CheckScope.ALL, List.of());
+    default ReviewChecks readForReview(ReviewRead read) {
+        return new ReviewChecks(read(read.repo(), read.pullRequest()), CheckScope.ALL, List.of());
     }
 
     default AllowedMethods allowedMethods(RepoRef repo) {

@@ -1,6 +1,5 @@
 package dev.codespire.orchestrator.repository;
 
-import dev.codespire.contract.port.PullRequestLander.CheckScope;
 import dev.codespire.contract.review.ReviewDepth;
 import dev.codespire.contract.scm.ForgeOrigin;
 import dev.codespire.contract.work.PayWith;
@@ -114,7 +113,7 @@ public class RepositoryRegistry {
             statement.setString(11, input.startReview()); // null: keep the stored setting (V121)
             statement.setString(12, input.reviewDepth()); statement.setString(13, input.agentFailure()); // null: keep (V130)
             SeverityLadder.bindChosen(statement, 14, input); // null: keep (V134, V146)
-            statement.setString(17, input.checksScope()); // null: keep (V150)
+            ChecksScopeChoice.bindChosen(statement, 17, input); // null: keep (V150)
             statement.setObject(18, id);
             statement.setLong(19, expectedRevision);
             setCoordinates(statement, input);
@@ -153,7 +152,7 @@ public class RepositoryRegistry {
             statement.setString(16, input.startReview() == null ? StartReview.DEFAULT.name() : input.startReview());
             statement.setString(17, input.reviewDepth() == null ? ReviewDepth.DEFAULT.name() : input.reviewDepth()); statement.setString(18, input.agentFailure() == null ? AgentFailurePolicy.DEFAULT.name() : input.agentFailure());
             SeverityLadder.bindNew(statement, 19, input); // null: the defaults (V134, V146)
-            statement.setString(22, input.checksScope() == null ? ChecksScopeChoice.DEFAULT.name() : input.checksScope());
+            ChecksScopeChoice.bindNew(statement, 22, input);
             statement.executeUpdate();
         }
     }
@@ -277,7 +276,7 @@ public class RepositoryRegistry {
                 BlockApprovalAt.valueOf(rows.getString("block_approval_at")), rows.getBoolean("verdict_labels"), StartReview.valueOf(rows.getString("start_review")),
                 ReviewDepth.valueOf(rows.getString("review_depth")), AgentFailurePolicy.valueOf(rows.getString("agent_failure")),
                 rows.getInt("major_blocks_from_round"), rows.getInt("blockers_from_round"), rows.getBoolean("documents_may_block"),
-                CheckScope.valueOf(rows.getString("checks_scope")));
+                ChecksScopeChoice.of(rows));
     }
 
     /** The severity ladder (V134, V146); empty when the row is missing, never a default. */

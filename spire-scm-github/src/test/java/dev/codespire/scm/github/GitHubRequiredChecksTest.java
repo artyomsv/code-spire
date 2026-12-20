@@ -7,6 +7,7 @@ import dev.codespire.contract.port.PullRequestLander.CheckScope;
 import dev.codespire.contract.port.PullRequestLander.CheckSummary;
 import dev.codespire.contract.port.PullRequestLander.Checks;
 import dev.codespire.contract.port.PullRequestLander.ReviewChecks;
+import dev.codespire.contract.port.PullRequestLander.ReviewRead;
 import dev.codespire.contract.scm.RepoRef;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -56,7 +57,7 @@ class GitHubRequiredChecksTest {
     }
 
     private ReviewChecks read(CheckScope scope) {
-        return lander.readForReview(repo, 42, RollupJson.HEAD, scope);
+        return lander.readForReview(new ReviewRead(repo, 42, RollupJson.HEAD, scope));
     }
 
     /** The incident: a green required check released the review while a required job had not reported yet. */
@@ -123,7 +124,7 @@ class GitHubRequiredChecksTest {
     @Test
     void aCheckFromAnotherAppThanThePinnedOneDoesNotMeetTheRequirement() {
         rollup(RollupJson.run("fast tests", "SUCCESS").optional().json()); // its app is 15368
-        RequirementsJson.pinnedRule(api, "main", "fast tests", 999);
+        RequirementsJson.pinnedRule(api, "main", new GitHubRequiredContexts.Required("fast tests", 999L));
         ReviewChecks read = read(CheckScope.REQUIRED);
         assertEquals(new CheckSummary(Checks.PENDING, 0, 1, List.of()), read.pullRequest().checks());
         assertEquals(List.of("fast tests"), read.missing());
@@ -132,7 +133,7 @@ class GitHubRequiredChecksTest {
     @Test
     void aCheckFromThePinnedAppMeetsTheRequirement() {
         rollup(RollupJson.run("fast tests", "SUCCESS").optional().json());
-        RequirementsJson.pinnedRule(api, "main", "fast tests", 15368);
+        RequirementsJson.pinnedRule(api, "main", new GitHubRequiredContexts.Required("fast tests", 15368L));
         ReviewChecks read = read(CheckScope.REQUIRED);
         assertEquals(new CheckSummary(Checks.PASSED, 1, 1, List.of()), read.pullRequest().checks());
         assertEquals(CheckScope.REQUIRED, read.counted());

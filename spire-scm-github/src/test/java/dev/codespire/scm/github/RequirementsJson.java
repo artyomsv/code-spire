@@ -37,9 +37,14 @@ final class RequirementsJson {
         rules(api, branch, ruleJson(checks.toString()));
     }
 
-    /** One ruleset rule on {@code branch} requiring {@code context} from the app {@code appId}. */
-    static void pinnedRule(WireMockServer api, String branch, String context, long appId) {
-        rules(api, branch, ruleJson("{\"context\":\"" + context + "\",\"integration_id\":" + appId + "}"));
+    /** One ruleset rule on {@code branch} requiring one check from the app it pins. */
+    static void pinnedRule(WireMockServer api, String branch, GitHubRequiredContexts.Required check) {
+        rules(api, branch, pinned(check));
+    }
+
+    /** The JSON of one pinned requirement inside a rule's list. */
+    static String pinned(GitHubRequiredContexts.Required check) {
+        return ruleJson("{\"context\":\"" + check.context() + "\",\"integration_id\":" + check.appId() + "}");
     }
 
     static void rules(WireMockServer api, String branch, String... rules) {

@@ -27,7 +27,9 @@ export const CHECKS_SCOPE_LABEL: Record<ChecksScope, string> = {
 export const CHECKS_SCOPE_HINT = 'Which checks the review waits for. Required checks: the ones GitHub requires for the '
   + 'pull request (the target branch\'s rulesets and branch protection); every check when none is required. All '
   + 'checks: every check on the commit, optional ones too, such as a code scan. Both wait for a required check that has '
-  + 'not reported yet; if it never reports, the review starts after 60 minutes, names it, and never approves.';
+  + 'not reported yet; if it never reports, the review starts after 60 minutes, names it, and never approves. When '
+  + 'the reviewer account cannot read the branch\'s rules, or the branch requires a workflow, the checks cannot be '
+  + 'counted: the review starts after 60 minutes and never approves.';
 
 const CHOICES: StartReview[] = ['IMMEDIATELY', 'AFTER_CHECKS'];
 const SCOPES: ChecksScope[] = ['REQUIRED', 'ALL'];

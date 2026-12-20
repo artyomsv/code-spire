@@ -7,6 +7,7 @@ import dev.codespire.contract.port.PullRequestLander.Checks;
 import dev.codespire.contract.port.PullRequestLander.FailedCheck;
 import dev.codespire.contract.port.PullRequestLander.LandState;
 import dev.codespire.contract.port.PullRequestLander.ReviewChecks;
+import dev.codespire.contract.port.PullRequestLander.ReviewRead;
 import dev.codespire.contract.scm.RepoRef;
 import dev.codespire.contract.scm.ScmApiException;
 import dev.codespire.orchestrator.provider.ProviderClients;
@@ -18,6 +19,7 @@ import dev.codespire.orchestrator.readmodel.CheckCounts;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -45,6 +47,11 @@ class ChecksReaderTest {
     }
 
     private static ChecksVerdict read(PullRequestLander forge, CheckScope chosen) {
+        return reader(forge, new AtomicReference<>(chosen)).read(WAIT);
+    }
+
+    /** A reader whose repository setting is {@code setting} at the moment it is asked. */
+    private static ChecksReader reader(PullRequestLander forge, AtomicReference<CheckScope> setting) {
         ScmProvider provider = new ScmProvider(UUID.randomUUID(), "reviewer", "github", "https://example.invalid",
                 "bearer", null, "TEST-secret", "TEST-bot", true, List.of(), null, null, ProviderRole.REVIEWER);
         ChecksReader reader = new ChecksReader();
@@ -57,10 +64,10 @@ class ChecksReaderTest {
         reader.setting = new StartReviewSetting() {
             @Override public CheckScope checkScope(UUID repositoryId) {
                 assertEquals(WAIT.repositoryId(), repositoryId);
-                return chosen;
+                return setting.get();
             }
         };
-        return reader.read(WAIT);
+        return reader;
     }
 
     /** A forge that tells the checks a review waits for apart from every check. */
@@ -69,8 +76,8 @@ class ChecksReaderTest {
 
         @Override public LandState read(RepoRef repo, long number) { return pullRequest(HEAD, OPTIONAL_RED); }
 
-        @Override public ReviewChecks readForReview(RepoRef repo, long number, String head, CheckScope scope) {
-            return new ReviewChecks(pullRequest(head, forReview), scope, List.of());
+        @Override public ReviewChecks readForReview(ReviewRead read) {
+            return new ReviewChecks(pullRequest(read.head(), forReview), read.scope(), List.of());
         }
     }
 
@@ -81,9 +88,9 @@ class ChecksReaderTest {
         ChecksVerdict verdict = read(new PullRequestLander() {
             @Override public boolean available() { return true; }
 
-            @Override public ReviewChecks readForReview(RepoRef repo, long number, String head, CheckScope scope) {
-                asked.set(scope);
-                return new ReviewChecks(pullRequest(head, new CheckSummary(Checks.PENDING, 1, 2, List.of())),
+            @Override public ReviewChecks readForReview(ReviewRead read) {
+                asked.set(read.scope());
+                return new ReviewChecks(pullRequest(read.head(), new CheckSummary(Checks.PENDING, 1, 2, List.of())),
                         CheckScope.ALL, List.of("TEST-kubernetes arm, cilium"));
             }
         }, CheckScope.ALL);
@@ -93,14 +100,49 @@ class ChecksReaderTest {
         assertEquals(List.of("TEST-kubernetes arm, cilium"), verdict.missing());
     }
 
+    /** A forge that records the set it is asked for and counts it, calling {@code during} inside each read. */
+    private static PullRequestLander recording(List<CheckScope> asked, Runnable during) {
+        return new PullRequestLander() {
+            @Override public boolean available() { return true; }
+
+            @Override public ReviewChecks readForReview(ReviewRead read) {
+                asked.add(read.scope());
+                during.run();
+                return new ReviewChecks(pullRequest(read.head(), GREEN), read.scope(), List.of());
+            }
+        };
+    }
+
+    /** One reader, two reads, the setting changed between them: each read asks the setting of its own moment. */
+    @Test
+    void everyReadAsksTheSettingAsItIsThen() {
+        AtomicReference<CheckScope> setting = new AtomicReference<>(CheckScope.REQUIRED);
+        List<CheckScope> asked = new ArrayList<>();
+        ChecksReader reader = reader(recording(asked, () -> { }), setting);
+        reader.read(WAIT);
+        setting.set(CheckScope.ALL);
+        assertEquals(CheckScope.ALL, reader.read(WAIT).counts().scope());
+        assertEquals(List.of(CheckScope.REQUIRED, CheckScope.ALL), asked);
+    }
+
+    /** A save that lands while the forge answers is read again in the new setting: the old verdict never counts. */
+    @Test
+    void aSaveDuringTheReadIsReadAgainInTheNewSetting() {
+        AtomicReference<CheckScope> setting = new AtomicReference<>(CheckScope.REQUIRED);
+        List<CheckScope> asked = new ArrayList<>();
+        ChecksVerdict verdict = reader(recording(asked, () -> setting.set(CheckScope.ALL)), setting).read(WAIT);
+        assertEquals(List.of(CheckScope.REQUIRED, CheckScope.ALL), asked);
+        assertEquals(CheckScope.ALL, verdict.counts().scope());
+    }
+
     /** A read of another head says nothing about this one's missing checks. */
     @Test
     void anotherHeadsMissingChecksAreNotThisOnes() {
         ChecksVerdict verdict = read(new PullRequestLander() {
             @Override public boolean available() { return true; }
 
-            @Override public ReviewChecks readForReview(RepoRef repo, long number, String head, CheckScope scope) {
-                return new ReviewChecks(pullRequest("c".repeat(40), GREEN), scope, List.of("TEST-build"));
+            @Override public ReviewChecks readForReview(ReviewRead read) {
+                return new ReviewChecks(pullRequest("c".repeat(40), GREEN), read.scope(), List.of("TEST-build"));
             }
         });
         assertEquals(ChecksVerdict.Kind.PENDING, verdict.kind());
@@ -139,7 +181,7 @@ class ChecksReaderTest {
         ChecksVerdict verdict = read(new PullRequestLander() {
             @Override public boolean available() { return true; }
 
-            @Override public ReviewChecks readForReview(RepoRef repo, long number, String head, CheckScope scope) {
+            @Override public ReviewChecks readForReview(ReviewRead read) {
                 throw new ForgeFault();
             }
         });

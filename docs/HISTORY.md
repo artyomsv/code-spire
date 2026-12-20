@@ -4164,15 +4164,20 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   still ran, and its history said "checks finished". Two causes: the `master` ruleset required
   `service tests + packaging` and none of the shards or Kubernetes arm jobs, and a required check that has reported
   nothing is not in GitHub's status rollup, so the wait never saw it. The review wait now reads the target branch's
-  rules and classic protection apart from the rollup (`GitHubRequiredContexts`) and counts each requirement no
-  reported check meets as pending; at the timeout the `ChecksTimedOut` line names them. "Wait for" (Settings →
+  rules and classic protection apart from the rollup (`GitHubRequiredContexts`), on the GraphQL path and on its REST
+  fallback alike, and counts each requirement no reported check meets (by name, and by app when the rule pins one) as
+  pending; a `workflows` rule, a rule with no type and a pin that is not a number are unreadable; at the timeout the `ChecksTimedOut` line names them. "Wait for" (Settings →
   Repositories → Settings, under "After checks finish") offers required checks (default) or all checks; the Reviews
   list names the set its numbers count. The trap: an aggregate job (`service tests + packaging`) is reported only after
   its parts finish, so its absence from a head's rollup proves nothing; requiring the parts directly is what makes a
   wait see them at once.
   Upgrading: V150 adds `repository.checks_scope` (default `REQUIRED`) and `review_checks_wait.checks_scope`; roll the
-  orchestrator. Every read of a waiting head now also reads
-  `/rules/branches/{branch}` and `/branches/{branch}` with the reviewer account's token. **If that token may not read
+  orchestrator. Every complete read of a waiting head's checks now also reads
+  `/rules/branches/{branch}` and `/branches/{branch}` with the reviewer account's token (a check list cut short
+  decides nothing and asks neither). **If that token may not read
   them, every waiting review shows `REVIEW_CHECKS_UNREADABLE` on the bell and starts at the timeout without
-  approving**: check the bell after the first waiting review. The operator step that goes with it: the `master`
-  ruleset of artyomsv/code-spire requires the eight jobs the issue names in place of `service tests + packaging`.
+  approving**: check the bell after the first waiting review. The operator step that goes with it, by hand and not
+  done by this change: replace `service tests + packaging` in the `master` ruleset of artyomsv/code-spire with the eight
+  jobs the issue names. Until then the wait follows the ruleset as it stands. A repository with a required workflow
+  (`workflows` rule) cannot name that workflow's checks before they report: its waits are unreadable and start at the
+  timeout without approving.

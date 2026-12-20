@@ -226,6 +226,17 @@ class ChecksWaitResolverTest extends ChecksWaitFixture {
         assertFalse(detail.contains("finished"), detail);
     }
 
+    /** A line break inside a name stays inside that name: one check is one check in the notice. */
+    @Test
+    void aNameWithALineBreakIsOneCheck() {
+        waiting();
+        verdict = ChecksVerdict.PENDING.withCounts(new CheckCounts(0, 0, 1, PullRequestLander.CheckScope.REQUIRED))
+                .withMissing(List.of("integration\nwindows"));
+        resolver().resolve(waitOn(HEAD, ChecksWaitDecision.TIMEOUT.toSeconds()));
+        String detail = historyDetails.getFirst();
+        assertTrue(detail.contains("1 required check never reported: \"integration windows\""), detail);
+    }
+
     /** A late report that completes the checks starts the review as usual, with no note of a missing check. */
     @Test
     void aLateReportThatCompletesTheChecksStartsTheReview() {

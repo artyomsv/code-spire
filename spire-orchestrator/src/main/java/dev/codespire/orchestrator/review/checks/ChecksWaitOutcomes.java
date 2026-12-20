@@ -102,7 +102,8 @@ public class ChecksWaitOutcomes {
         StartNote note = StartNote.of(claimed);
         projection.updateStatus(claimed.reviewId(), "reviewing", ReviewProjection.STAGE_DIFF);
         projection.appendEvent(claimed.reviewId(), "integration", note.type(), note.detail());
-        LOG.infof("review %s: %s", claimed.reviewId(), note.detail());
+        // Never the detail: it names checks as the forge spelled them, and a log line must not echo forge text.
+        LOG.infof("review %s: %s on %s; the review starts", claimed.reviewId(), note.type(), claimed.head());
     }
 
     /**

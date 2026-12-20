@@ -21,15 +21,17 @@ import java.util.Set;
  *   {@code checks} with their {@code app_id}, else {@code contexts}; nothing when enforcement is {@code off}.</li>
  * </ul>
  *
- * <p>A read that fails, or an answer missing what it needs, throws {@link Unreadable}: an unreadable lookup never
- * establishes that nothing is required, and its failure is the wait's unreadable path, never the rollup query's
- * fallback to every check.
+ * <p>A {@code workflows} rule requires checks no read can name before they report, so it is unreadable too
+ * (review of PR artyomsv/code-spire#630). A read that fails, or an answer missing what it needs, throws
+ * {@link Unreadable}: an unreadable lookup never establishes that nothing is required, and its failure is the wait's
+ * unreadable path, never the REST fallback.
  */
 final class GitHubRequiredContexts {
 
     static final int PAGES = 10;
     private static final int PAGE_SIZE = 100;
     private static final String RULE = "required_status_checks";
+    private static final String WORKFLOWS = "workflows";
 
     /** One required context, and the app that must report it; {@code appId} null means any source. */
     record Required(String context, Long appId) {
@@ -68,7 +70,11 @@ final class GitHubRequiredContexts {
             JsonNode rules = client.getIdentityJson(path + "?per_page=" + PAGE_SIZE + "&page=" + page);
             if (!rules.isArray()) throw new Unreadable("The rules of the target branch were not a list");
             for (JsonNode rule : rules) {
-                if (RULE.equals(rule.path("type").asText())) ruleContexts(rule, required);
+                String type = rule.path("type").isTextual() ? rule.path("type").asText() : "";
+                if (type.isBlank()) throw new Unreadable("A rule of the target branch named no type");
+                if (WORKFLOWS.equals(type)) throw new Unreadable("The target branch requires workflows, whose checks"
+                        + " cannot be named before they report");
+                if (RULE.equals(type)) ruleContexts(rule, required);
             }
             if (rules.size() < PAGE_SIZE) return;
         }
@@ -111,9 +117,14 @@ final class GitHubRequiredContexts {
         return context;
     }
 
-    /** The pinned app, or null for any source; GitHub writes no pin as absent, null, or a negative id. */
+    /**
+     * The pinned app, or null for any source; GitHub writes no pin as absent, null, or a negative id. Any other shape
+     * is unreadable: read as no pin, it would let another app's check of that name meet the requirement.
+     */
     private static Long app(JsonNode check, String field) {
         JsonNode app = check.path(field);
-        return app.isIntegralNumber() && app.asLong() > 0 ? app.asLong() : null;
+        if (app.isMissingNode() || app.isNull()) return null;
+        if (!app.isIntegralNumber()) throw new Unreadable("A required status check pinned an app that is not a number");
+        return app.asLong() > 0 ? app.asLong() : null;
     }
 }

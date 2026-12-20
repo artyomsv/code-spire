@@ -63,11 +63,16 @@ public record ChecksWait(String reviewId, UUID repositoryId, String head, int ro
 
     /**
      * The same wait claimed as a start on the timeout, naming the required checks that never reported, one per line: a
-     * check's name may hold a comma ("kubernetes arm, cilium").
+     * check's name may hold a comma ("kubernetes arm, cilium"). A line break inside a name is stored as a space, so the
+     * lines are the names and their count is the count.
      */
     public ChecksWait unfinished(java.util.List<String> missing) {
         return new ChecksWait(reviewId, repositoryId, head, round, untrusted, waitingSince, Stage.STARTING_UNFINISHED,
-                missing.isEmpty() ? null : String.join("\n", missing));
+                missing.isEmpty() ? null : String.join("\n", missing.stream().map(ChecksWait::oneLine).toList()));
+    }
+
+    private static String oneLine(String name) {
+        return name.replaceAll("\\R", " ");
     }
 
     /** The same wait claimed as a skip of {@code failed}. */

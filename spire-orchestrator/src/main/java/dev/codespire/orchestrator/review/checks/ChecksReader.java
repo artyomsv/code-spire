@@ -2,6 +2,9 @@ package dev.codespire.orchestrator.review.checks;
 
 import dev.codespire.contract.event.ReviewIds;
 import dev.codespire.contract.port.PullRequestLander;
+import dev.codespire.contract.port.PullRequestLander.CheckScope;
+import dev.codespire.contract.port.PullRequestLander.ReviewChecks;
+import dev.codespire.contract.port.PullRequestLander.ReviewRead;
 import dev.codespire.contract.scm.ScmApiException;
 import dev.codespire.orchestrator.provider.ProviderClients;
 import dev.codespire.orchestrator.provider.ReviewProviderResolver;
@@ -46,8 +49,7 @@ public class ChecksReader {
         if (reader.isEmpty()) return ChecksVerdict.unreadable(NO_READER);
         ReviewIds.Parsed review = ReviewIds.parse(wait.reviewId());
         try {
-            return ChecksVerdict.of(reader.orElseThrow().readForReview(review.repo(), review.prId(), wait.head(),
-                    setting.checkScope(wait.repositoryId())), wait.head());
+            return ChecksVerdict.of(readInCurrentScope(reader.orElseThrow(), review, wait), wait.head());
         } catch (RuntimeException unreadable) {
             // The reason only, never the exception: a forge error carries up to 500 characters of its authenticated
             // response, which may name the account (an access proxy's error page), and this read repeats every sweep.
@@ -56,6 +58,19 @@ public class ChecksReader {
                     wait.head(), reason);
             return ChecksVerdict.unreadable(reason);
         }
+    }
+
+    /**
+     * The checks in the repository's setting as it is once the forge has answered: a save that lands during the read
+     * is read again in the new setting, so a verdict of the old one does not start the review (review of PR
+     * artyomsv/code-spire#630). A save after this point is the next read's.
+     */
+    private ReviewChecks readInCurrentScope(PullRequestLander lander, ReviewIds.Parsed review, ChecksWait wait) {
+        CheckScope asked = setting.checkScope(wait.repositoryId());
+        ReviewChecks read = lander.readForReview(new ReviewRead(review.repo(), review.prId(), wait.head(), asked));
+        CheckScope now = setting.checkScope(wait.repositoryId());
+        if (now == asked) return read;
+        return lander.readForReview(new ReviewRead(review.repo(), review.prId(), wait.head(), now));
     }
 
     /** The forge's own reason when one is in the cause chain (an HTTP status, as a rule), else the failure's type. */

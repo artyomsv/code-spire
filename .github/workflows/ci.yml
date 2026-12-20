@@ -191,9 +191,9 @@ jobs:
           retention-days: 14
 
   # One check that passes only when every part above passed; a skipped or cancelled part fails it too.
-  # The master ruleset requires the parts by their own names, not this one (artyomsv/code-spire#627):
-  # this check reports only after the parts finish, so a review that waits for required checks could
-  # not tell it from a check that will never come.
+  # Require the parts by their own names in the master ruleset, not this one (artyomsv/code-spire#627):
+  # this check reports only after the parts finish, so a review that waits for required checks cannot
+  # tell it from a check that will never come. The ruleset is changed by hand; this file does not do it.
   services:
     name: service tests + packaging
     needs: [services-orchestrator, services-docker, services-rest]

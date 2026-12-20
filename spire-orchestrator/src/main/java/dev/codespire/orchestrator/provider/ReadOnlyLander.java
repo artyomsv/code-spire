@@ -27,7 +27,7 @@ public final class ReadOnlyLander implements PullRequestLander {
     }
 
     @Override
-    public ReviewChecks readForReview(RepoRef repo, long pullRequest, String head, CheckScope scope) {
-        return lander.readForReview(repo, pullRequest, head, scope);
+    public ReviewChecks readForReview(ReviewRead read) {
+        return lander.readForReview(read);
     }
 }

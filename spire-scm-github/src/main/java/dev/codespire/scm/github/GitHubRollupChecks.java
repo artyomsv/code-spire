@@ -14,7 +14,6 @@ import dev.codespire.contract.scm.RepoRef;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -31,9 +30,8 @@ import java.util.Set;
  * </ul>
  *
  * <p>In both, a requirement no reported check meets is counted pending and named in {@link ReviewChecks#missing}: it
- * is not in the rollup until it reports (artyomsv/code-spire#627). A check meets a requirement by its name, and by its
- * app when the requirement pins one; GitHub's own {@code isRequired} on a check of that name meets it too. A report from
- * another head is never in this head's rollup.
+ * is not in the rollup until it reports (artyomsv/code-spire#627). A check meets a requirement as
+ * {@link GitHubRequirementMatch} says. A report from another head is never in this head's rollup.
  *
  * <p>The state, the target branch and the checks come from one query, so a verdict never joins the checks one branch
  * requires with a pull request moved to another. The rollup lists the runs the REST read does, a cancelled run beside
@@ -121,38 +119,25 @@ final class GitHubRollupChecks {
         LandState state = landState(pull, null);
         List<GitHubRequiredContexts.Required> requirements =
                 GitHubRequiredContexts.of(client, target.repo(), state.baseBranch());
-        List<String> missing = missing(requirements);
+        List<GitHubRequirementMatch.Reported> reported = nodes.stream().map(GitHubRollupChecks::reported).toList();
+        List<String> missing = GitHubRequirementMatch.labels(GitHubRequirementMatch.unmet(requirements, reported));
         boolean anyRequired = !requirements.isEmpty() || nodes.stream().anyMatch(GitHubRollupChecks::required);
         CheckScope set = scope == CheckScope.REQUIRED && anyRequired ? CheckScope.REQUIRED : CheckScope.ALL;
-        List<JsonNode> kept = set == CheckScope.ALL ? nodes
-                : nodes.stream().filter(node -> required(node) || requirements.stream().anyMatch(r -> meets(node, r)))
-                .toList();
+        List<JsonNode> kept = set == CheckScope.ALL ? nodes : nodes.stream().filter(node -> required(node)
+                || requirements.stream().anyMatch(r -> GitHubRequirementMatch.meets(reported(node), r))).toList();
         return new ReviewChecks(landState(pull, reduced(kept, missing)), set, missing);
     }
 
-    /** The required contexts no reported check meets, each name once. */
-    private List<String> missing(List<GitHubRequiredContexts.Required> requirements) {
-        Set<String> missing = new LinkedHashSet<>();
-        for (GitHubRequiredContexts.Required requirement : requirements) {
-            if (nodes.stream().noneMatch(node -> meets(node, requirement))) missing.add(requirement.context());
-        }
-        return List.copyOf(missing);
-    }
-
-    /**
-     * A reported check meets a requirement with its name, from the pinned app when there is one. GitHub's own
-     * {@code isRequired} on that name meets it too: GitHub knows rules this read may not (a required workflow).
-     */
-    private static boolean meets(JsonNode node, GitHubRequiredContexts.Required requirement) {
-        if (!requirement.context().equals(nameOf(node))) return false;
-        return required(node) || requirement.appId() == null || requirement.appId().equals(appOf(node));
+    /** A rollup node as {@link GitHubRequirementMatch} reads it. */
+    private static GitHubRequirementMatch.Reported reported(JsonNode node) {
+        return new GitHubRequirementMatch.Reported(nameOf(node), appOf(node), required(node));
     }
 
     private static String nameOf(JsonNode node) {
         return "StatusContext".equals(text(node, "__typename")) ? text(node, "context") : text(node, "name");
     }
 
-    /** A check run's app; a commit status names none, so it meets only a requirement with no app or GitHub's flag. */
+    /** A check run's app; a commit status names none. */
     private static Long appOf(JsonNode node) {
         JsonNode app = node.path("checkSuite").path("app").path("databaseId");
         return app.isIntegralNumber() ? app.asLong() : null;
@@ -203,8 +188,7 @@ final class GitHubRollupChecks {
             if ("StatusContext".equals(text(node, "__typename"))) statuses.add(status(node));
             else runs.add(run(node));
         }
-        missing.forEach(context -> statuses.add(JsonNodeFactory.instance.objectNode().put("context", context)
-                .put("state", "pending")));
+        GitHubRequirementMatch.addPending(statuses, missing);
         // Asked of every check, not only the required ones: the required one may be the sum of cancelled optional jobs.
         Map<Long, SupersededCancellations.WorkflowRun> workflows = nodes.stream().anyMatch(GitHubRollupChecks::cancelled)
                 ? GitHubHeadChecks.workflowsOf(client, target.repo(), target.head()) : Map.of();

@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import dev.codespire.contract.port.PullRequestLander.CheckScope;
+import dev.codespire.contract.port.PullRequestLander.ReviewRead;
 import dev.codespire.contract.port.PullRequestLander.CheckSummary;
 import dev.codespire.contract.port.PullRequestLander.Checks;
 import dev.codespire.contract.port.PullRequestLander.LandState;
@@ -56,7 +57,7 @@ class GitHubRollupChecksTest {
     }
 
     private CheckSummary counted() {
-        return lander.readForReview(repo, 42, RollupJson.HEAD, CheckScope.REQUIRED).pullRequest().checks();
+        return lander.readForReview(new ReviewRead(repo, 42, RollupJson.HEAD, CheckScope.REQUIRED)).pullRequest().checks();
     }
 
     @Test
@@ -73,7 +74,7 @@ class GitHubRollupChecksTest {
     @Test
     void thePullRequestStateComesWithItsRequiredChecks() {
         rollup(RollupJson.run("build", "SUCCESS").json());
-        LandState state = lander.readForReview(repo, 42, RollupJson.HEAD, CheckScope.REQUIRED).pullRequest();
+        LandState state = lander.readForReview(new ReviewRead(repo, 42, RollupJson.HEAD, CheckScope.REQUIRED)).pullRequest();
         assertEquals("open", state.state());
         assertEquals(RollupJson.HEAD, state.headSha());
         assertEquals("main", state.baseBranch());
