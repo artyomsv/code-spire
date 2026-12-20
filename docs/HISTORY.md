@@ -3971,6 +3971,15 @@ lives in `docs/`, the locked decisions in `docs/DECISIONS.md`, and claims no tes
   can answer. **A new tracker type that polls must be named in `mayPollActivities`**, or its comments are never read.
   Live on the dev stack with 35 open items: 239 such requests in 8 minutes before, 1 in 5 minutes after (the scanner's).
   Upgrading: roll the orchestrator; no migration.
+- **Release images build on arm64 runners (2026-12-20, PR artyomsv/code-spire#628).** A release took about 40
+  minutes: the four Java images built arm64 under QEMU, where the Gradle build in the Dockerfile ran about ten
+  times slower (24 to 29 minutes per image on v0.3.1). release.yml now builds each image on a runner of each
+  architecture, pushes by digest, and promotes after the gate and every leg with `tools/release/promote.sh`
+  (index per image, signed before `:latest` moves; `:latest` only for the highest tag). The gate reuses
+  docker.yml's images of the tagged commit. A dry run on the branch took 9.5 minutes, every leg 2.5 minutes or
+  less. Review found that the first version tagged and signed one image at a time, checked the digests by
+  count only, could move `:latest` back on a re-run, and matched docker.yml's images by the short SHA.
+  docs/CICD-AND-PACKAGING.md §13; docs/UNVERIFIED.md, "Release promotion".
 - **The factory on Kubernetes, step 1: specification and plan runs (2026-12-17, branch `feat/k8s-draft-runs`).** The operator
   asked for the whole factory on Kubernetes; step 1 of 8 runs the two read-only factory runs there. The arm now reads a
   unit's publisher command instead of its inputs, the runtime refuses per kind of work (`kubernetes_cannot_build`), and

@@ -1,0 +1,189 @@
+#!/usr/bin/env bash
+# Promotes the images release.yml built: joins each image's two architecture digests into one index,
+# signs every index, and only then moves the public tags.
+#
+#   promote.sh check   <digests-dir>                       the digests pair up; changes nothing
+#   promote.sh promote <digests-dir> <version> [--latest]  check, then join, sign and tag
+#   promote.sh --self-test                                 the checks and the order, against stubs
+#
+# <digests-dir> holds one directory per build leg, named digest-<image>-<amd64|arm64>, each with two
+# files: `digest` (sha256:<64 hex>) and `total` (the number of images in the build matrix, from the
+# leg's strategy.job-total).
+#
+# Order, so a failure part-way leaves nothing an operator would pull by mistake:
+#   1. check every pair before any registry write;
+#   2. join each image into an index tagged :<version> only (a version is not in use until its GitHub
+#      release exists) and confirm the index holds both architectures;
+#   3. sign every index;
+#   4. with --latest only, point :latest at each signed index.
+# Every step can be repeated: re-running the job after a failure does the same writes again.
+set -euo pipefail
+
+REGISTRY="${PROMOTE_REGISTRY:-ghcr.io/artyomsv}"
+ARCHES=(amd64 arm64)
+
+fail() { echo "promote: $*" >&2; exit 1; }
+
+# Prints the image names, one per line, after checking that every image has a valid digest for each
+# architecture and that the number of images is the matrix's own count.
+check_pairs() {
+  local dir="$1" totals expected leg name arch file
+  [ -d "$dir" ] || fail "no digests directory: $dir"
+  totals="$(cat "$dir"/digest-*/total 2>/dev/null | sort -u)" || true
+  [ -n "$totals" ] || fail "no leg recorded the matrix size"
+  [ "$(printf '%s\n' "$totals" | wc -l)" -eq 1 ] || fail "the legs disagree about the matrix size: $(echo $totals)"
+  expected="$totals"
+  [[ "$expected" =~ ^[1-9][0-9]*$ ]] || fail "matrix size is not a number: $expected"
+
+  local names=()
+  for leg in "$dir"/digest-*; do
+    leg="$(basename "$leg")"
+    name="${leg#digest-}"
+    arch="${name##*-}"
+    name="${name%-*}"
+    case " ${ARCHES[*]} " in *" $arch "*) ;; *) fail "unknown architecture in $leg" ;; esac
+    for arch in "${ARCHES[@]}"; do
+      file="$dir/digest-$name-$arch/digest"
+      [[ "$(cat "$file" 2>/dev/null)" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "$name has no $arch digest, or it is not a sha256 digest"
+    done
+    names+=("$name")
+  done
+  local unique
+  unique="$(printf '%s\n' "${names[@]}" | sort -u)"
+  [ "$(printf '%s\n' "$unique" | wc -l)" -eq "$expected" ] \
+    || fail "$(printf '%s\n' "$unique" | wc -l) images have digests, the matrix has $expected"
+  printf '%s\n' "$unique"
+}
+
+promote() {
+  local dir="$1" version="$2" latest="${3:-}" names name image index platforms
+  names="$(check_pairs "$dir")"
+  declare -A indexes=()
+
+  for name in $names; do
+    image="$REGISTRY/$name"
+    docker buildx imagetools create -t "$image:$version" \
+      "$image@$(cat "$dir/digest-$name-amd64/digest")" \
+      "$image@$(cat "$dir/digest-$name-arm64/digest")"
+    local manifest
+    manifest="$(docker buildx imagetools inspect "$image:$version" --format '{{json .Manifest}}')"
+    index="$(jq -r .digest <<<"$manifest")"
+    [[ "$index" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "$image:$version has no index digest"
+    platforms="$(jq -r '[.manifests[].platform | select(.os == "linux") | .architecture] | sort | unique | join(",")' <<<"$manifest")"
+    [ "$platforms" = "amd64,arm64" ] || fail "$image:$version holds '$platforms', not amd64 and arm64"
+    indexes[$name]="$index"
+  done
+
+  for name in $names; do
+    cosign sign --yes "$REGISTRY/$name@${indexes[$name]}"
+  done
+
+  if [ "$latest" = "--latest" ]; then
+    for name in $names; do
+      docker buildx imagetools create -t "$REGISTRY/$name:latest" "$REGISTRY/$name@${indexes[$name]}"
+    done
+  fi
+
+  for name in $names; do
+    echo "$REGISTRY/$name:$version = ${indexes[$name]}"
+  done
+}
+
+# Stubs for docker and cosign that record each call, and a digest tree built to order.
+self_test() {
+  local work
+  work="$(mktemp -d)"
+  trap 'rm -rf "$work"' RETURN
+  mkdir -p "$work/bin"
+  cat > "$work/bin/docker" <<'STUB'
+#!/usr/bin/env bash
+echo "docker $*" >> "$PROMOTE_LOG"
+if [ "$2" = "imagetools" ] && [ "$3" = "inspect" ]; then
+  arches="${PROMOTE_STUB_ARCHES:-amd64 arm64}"
+  printf '{"digest":"sha256:%064d","manifests":[' 1
+  sep=""
+  for a in $arches; do printf '%s{"platform":{"os":"linux","architecture":"%s"}}' "$sep" "$a"; sep=","; done
+  printf ',{"platform":{"os":"unknown","architecture":"unknown"}}]}\n'
+fi
+STUB
+  cat > "$work/bin/cosign" <<'STUB'
+#!/usr/bin/env bash
+echo "cosign $*" >> "$PROMOTE_LOG"
+STUB
+  chmod +x "$work/bin/docker" "$work/bin/cosign"
+
+  leg() { # leg <dir> <image> <arch> <total>
+    mkdir -p "$1/digest-$2-$3"
+    printf 'sha256:%064d\n' "$(( ${#2} + ${#3} ))" > "$1/digest-$2-$3/digest"
+    echo "$4" > "$1/digest-$2-$3/total"
+  }
+  run() { # run <case> <expect ok|fail> <args...>; the calls go to $work/<case>.log
+    local name="$1" expect="$2"; shift 2
+    export PROMOTE_LOG="$work/$name.log"; : > "$PROMOTE_LOG"
+    if PATH="$work/bin:$PATH" PROMOTE_REGISTRY=reg.test bash "$0" "$@" > "$work/$name.out" 2>&1; then
+      [ "$expect" = ok ] || { cat "$work/$name.out"; fail "self-test $name: succeeded, expected a refusal"; }
+    else
+      [ "$expect" = fail ] || { cat "$work/$name.out"; fail "self-test $name: refused, expected success"; }
+    fi
+  }
+  calls() { wc -l < "$work/$1.log" | tr -d ' '; }
+
+  # A whole set: both images joined with both digests, signed, then :latest, in that order.
+  local whole="$work/whole"
+  leg "$whole" spire-a amd64 2; leg "$whole" spire-a arm64 2
+  leg "$whole" spire-b amd64 2; leg "$whole" spire-b arm64 2
+  run whole ok promote "$whole" 1.2.3 --latest
+  local log="$work/whole.log" amd arm
+  amd="$(cat "$whole/digest-spire-a-amd64/digest")"; arm="$(cat "$whole/digest-spire-a-arm64/digest")"
+  grep -qxF "docker buildx imagetools create -t reg.test/spire-a:1.2.3 reg.test/spire-a@$amd reg.test/spire-a@$arm" "$log" \
+    || fail "self-test whole: spire-a was not joined from both digests"
+  [ "$(grep -c '^cosign sign --yes ' "$log")" -eq 2 ] || fail "self-test whole: not every index was signed"
+  [ "$(grep -c ':latest ' "$log")" -eq 2 ] || fail "self-test whole: :latest did not move for both images"
+  local last_sign first_latest last_version
+  last_sign="$(grep -n '^cosign sign' "$log" | tail -1 | cut -d: -f1)"
+  first_latest="$(grep -n ':latest ' "$log" | head -1 | cut -d: -f1)"
+  last_version="$(grep -n ':1.2.3 reg.test' "$log" | tail -1 | cut -d: -f1)"
+  [ "$last_version" -lt "$(grep -n '^cosign sign' "$log" | head -1 | cut -d: -f1)" ] \
+    || fail "self-test whole: an index was signed before every image was joined"
+  [ "$last_sign" -lt "$first_latest" ] || fail "self-test whole: :latest moved before every index was signed"
+
+  # Without --latest, :latest stays where it is.
+  run older ok promote "$whole" 1.2.2
+  [ "$(grep -c ':latest' "$work/older.log")" -eq 0 ] || fail "self-test older: :latest moved without --latest"
+
+  # A missing arm64 leg: refused before any registry write.
+  local half="$work/half"
+  leg "$half" spire-a amd64 2; leg "$half" spire-a arm64 2; leg "$half" spire-b amd64 2
+  run half fail promote "$half" 1.2.3 --latest
+  [ "$(calls half)" -eq 0 ] || fail "self-test half: wrote to the registry with a digest missing"
+
+  # An image missing both legs: the matrix count catches it.
+  local short="$work/short"
+  leg "$short" spire-a amd64 2; leg "$short" spire-a arm64 2
+  run short fail promote "$short" 1.2.3 --latest
+  [ "$(calls short)" -eq 0 ] || fail "self-test short: wrote to the registry with an image missing"
+
+  # A digest that is not a digest.
+  local bad="$work/bad"
+  leg "$bad" spire-a amd64 1; leg "$bad" spire-a arm64 1
+  echo "sha256:short" > "$bad/digest-spire-a-arm64/digest"
+  run bad fail promote "$bad" 1.2.3
+  [ "$(calls bad)" -eq 0 ] || fail "self-test bad: wrote to the registry with a malformed digest"
+
+  # An index that came out amd64-only: refused before anything is signed.
+  PROMOTE_STUB_ARCHES=amd64 run oneplatform fail promote "$whole" 1.2.3 --latest
+  [ "$(grep -c '^cosign' "$work/oneplatform.log")" -eq 0 ] || fail "self-test oneplatform: signed an amd64-only index"
+
+  # check changes nothing.
+  run checkonly ok check "$whole"
+  [ "$(calls checkonly)" -eq 0 ] || fail "self-test checkonly: check wrote to the registry"
+
+  echo "promote.sh self-test: 7 cases passed"
+}
+
+case "${1:-}" in
+  check) [ $# -eq 2 ] || fail "usage: promote.sh check <digests-dir>"; check_pairs "$2" > /dev/null; echo "the digests pair up" ;;
+  promote) [ $# -ge 3 ] || fail "usage: promote.sh promote <digests-dir> <version> [--latest]"; promote "$2" "$3" "${4:-}" ;;
+  --self-test) self_test ;;
+  *) fail "usage: promote.sh check|promote|--self-test" ;;
+esac

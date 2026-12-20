@@ -20,7 +20,7 @@
 # of this file.
 #
 # A dry run does everything the real one does except the parts that cannot be taken back. It still
-# builds both architectures through QEMU, still installs cosign, still packages the chart and still
+# builds both architectures on native runners, still installs cosign, still packages the chart and still
 # calls the release action — because those are the steps whose bumps break — but it pushes no image,
 # signs nothing, and leaves no published release behind.
 #
@@ -39,6 +39,7 @@ permissions:
   contents: write      # the GitHub Release
   packages: write      # GHCR
   id-token: write      # cosign keyless
+  actions: read        # the gate finds docker.yml's run for the tagged commit
 
 env:
   # One definition, read by every job. Manual run ⇒ dry run, with nothing else able to set it.
@@ -73,37 +74,48 @@ jobs:
       # amd64 only, loaded locally. The point is to exercise this commit's topology, not to publish.
       #
       # docker.yml has usually built these four already: a push to master builds this very commit and
-      # pushes it as :sha-<short>, from the same Dockerfiles. A tag is pushed on the merge commit a
-      # minute or two after the merge, so the gate waits up to five minutes for those images, pulls
-      # them and names them :edge, which is what compose.ghcr.yml starts at SPIRE_VERSION=edge. That
-      # saves the five minutes four Gradle builds take here, and the gate runs beside the image builds,
-      # so it is the release's longest job. When docker.yml has no image for the commit (it was
-      # cancelled by a later push, failed, or this is a dry run of a branch), the gate builds them, as
-      # it always did. A dry run does not wait: a branch commit has no :sha-<short> images.
+      # pushes it as :sha-<short>, from the same Dockerfiles. The gate reuses them only when docker.yml's
+      # push run for this exact commit (matched by the full SHA, not the seven-character tag) has
+      # succeeded, and only when all four pull. It waits for that run up to five minutes by the clock,
+      # each probe capped at the time left, then builds the four itself, as it always did. Reuse saves the
+      # five minutes the builds take, and the gate runs beside the image builds, so it is the release's
+      # longest job. A dry run probes once: a branch commit has no push run.
       - name: The images under test
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           short="${GITHUB_SHA::7}"
           services="gateway orchestrator review-worker ui"
-          published() {
+          wait_seconds=300
+          if [ "$DRY_RUN" = "true" ]; then wait_seconds=0; fi
+          deadline=$((SECONDS + wait_seconds))
+          built() {
+            local left=$(( deadline - SECONDS ))
+            if [ "$left" -lt 5 ]; then left=5; fi
+            if [ "$left" -gt 20 ]; then left=20; fi
+            count="$(timeout "$left" gh api \
+              "repos/${GITHUB_REPOSITORY}/actions/workflows/docker.yml/runs?head_sha=${GITHUB_SHA}&event=push&status=success" \
+              --jq '.total_count' 2>/dev/null)" || return 1
+            [ "${count:-0}" -gt 0 ]
+          }
+          reuse() {
             for svc in $services; do
-              docker manifest inspect "ghcr.io/artyomsv/spire-$svc:sha-$short" > /dev/null 2>&1 || return 1
+              docker pull --quiet "ghcr.io/artyomsv/spire-$svc:sha-$short" || return 1
+              docker tag "ghcr.io/artyomsv/spire-$svc:sha-$short" "ghcr.io/artyomsv/spire-$svc:edge" || return 1
             done
           }
-          tries=30
-          if [ "$DRY_RUN" = "true" ]; then tries=1; fi
-          for attempt in $(seq 1 "$tries"); do
-            if published; then break; fi
-            if [ "$attempt" -lt "$tries" ]; then sleep 10; fi
+          found=false
+          while true; do
+            if built; then found=true; break; fi
+            left=$(( deadline - SECONDS ))
+            if [ "$left" -le 0 ]; then break; fi
+            sleep $(( left < 10 ? left : 10 ))
           done
-          if published; then
-            for svc in $services; do
-              docker pull --quiet "ghcr.io/artyomsv/spire-$svc:sha-$short"
-              docker tag "ghcr.io/artyomsv/spire-$svc:sha-$short" "ghcr.io/artyomsv/spire-$svc:edge"
-            done
-            echo "testing docker.yml's images of ${short}"
+          if [ "$found" = true ] && reuse; then
+            echo "testing docker.yml's images of ${GITHUB_SHA}"
             exit 0
           fi
-          echo "docker.yml has no images of ${short}: building them"
+          echo "no usable docker.yml images of ${GITHUB_SHA}: building them"
           for svc in gateway orchestrator review-worker; do
             docker build --build-arg "SERVICE=$svc" -t "ghcr.io/artyomsv/spire-$svc:edge" .
           done
@@ -181,7 +193,7 @@ jobs:
   # The two jobs share one matrix and one list of steps through YAML anchors, so an image is added in
   # one place. A leg pushes its image by digest only, with no tag, and hands the digest to `publish` as
   # an artifact. Nothing gets a version tag until the gate has passed and both legs of every image have
-  # built, so a failed image no longer leaves the other nine published under the version.
+  # built: a failed leg tags nothing (until 2026-12-20 a failed image left the other nine published).
   build-amd64:
     name: ${{ matrix.name }} (amd64)
     runs-on: ubuntu-latest
@@ -369,12 +381,15 @@ jobs:
           esac
           mkdir -p "$RUNNER_TEMP/digest"
           echo "$digest" > "$RUNNER_TEMP/digest/digest"
+          # The matrix size, so promote.sh can tell a missing image from a matrix that shrank.
+          echo "${{ strategy.job-total }}" > "$RUNNER_TEMP/digest/total"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: digest-${{ matrix.name }}-${{ env.ARCH }}
-          path: ${{ runner.temp }}/digest/digest
+          path: ${{ runner.temp }}/digest/
           if-no-files-found: error
-          retention-days: 1
+          # As long as GitHub lets a run's failed jobs be re-run, so a re-run of `publish` finds them.
+          retention-days: 30
           overwrite: true
 
   build-arm64:
@@ -383,20 +398,29 @@ jobs:
     strategy: *images
     steps: *build-steps
 
-  # One job for all ten images: join each image's two digests into one multi-arch index, tag it
-  # :<version> and :latest, and sign the index. It needs the gate and every leg, so a release is
-  # tagged whole or not at all. If it fails part-way, re-run it: each step is idempotent.
+  # One job for all ten images, after the gate and every leg: tools/release/promote.sh checks that every
+  # image has both digests, joins each pair into one index tagged :<version>, checks the index holds both
+  # architectures, signs every index, and only then points :latest at them. A failed leg stops the job
+  # before any tag. A failure inside promote.sh can leave some :<version> tags, which nobody uses until
+  # the GitHub release exists, and never an unsigned :latest. Re-run the job: every write repeats.
+  #
+  # :latest moves only when this tag is the highest v* tag, so re-running an older release's job never
+  # moves it back. The concurrency group keeps two releases from promoting at once.
   #
   # Keyless signing, so there is no signing key to hold or rotate: the signature is bound to this
   # workflow's OIDC identity.
   #
-  # A dry run pushed nothing, so it has nothing to join or sign. It still downloads the digests and
-  # installs cosign: those are the steps whose bumps break.
+  # A dry run pushed nothing, so it has nothing to join or sign. It still downloads the digests, checks
+  # that they pair up, runs promote.sh's self-test and installs cosign.
   publish:
     name: tag and sign
     needs: [gate, build-amd64, build-arm64]
     runs-on: ubuntu-latest
+    concurrency:
+      group: release-publish
+      cancel-in-progress: false
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: digest-*
@@ -414,39 +438,25 @@ jobs:
       - name: cosign is usable
         run: cosign version
 
-      # Every image has both legs: a missing one is a failed job, and `needs` stops this job first.
-      # Counting here catches an artifact that went missing between the two.
-      - name: Both architectures of every image
-        run: |
-          cd "$RUNNER_TEMP/digests"
-          amd=$(ls -d digest-*-amd64 | wc -l)
-          arm=$(ls -d digest-*-arm64 | wc -l)
-          echo "amd64 digests: $amd, arm64 digests: $arm"
-          if [ "$amd" -eq 0 ] || [ "$amd" -ne "$arm" ]; then
-            echo "the digests do not pair up"; exit 1
-          fi
+      - name: promote.sh refuses what it must refuse
+        run: bash tools/release/promote.sh --self-test
+
+      - name: Every image has both architectures
+        run: bash tools/release/promote.sh check "$RUNNER_TEMP/digests"
 
       - name: Tag and sign
         if: env.DRY_RUN != 'true'
         run: |
           version="${GITHUB_REF_NAME#v}"
-          cd "$RUNNER_TEMP/digests"
-          for leg in digest-*-amd64; do
-            name="${leg#digest-}"
-            name="${name%-amd64}"
-            image="ghcr.io/artyomsv/${name}"
-            amd="$(cat "digest-${name}-amd64/digest")"
-            arm="$(cat "digest-${name}-arm64/digest")"
-            docker buildx imagetools create -t "${image}:${version}" -t "${image}:latest" \
-              "${image}@${amd}" "${image}@${arm}"
-            index="$(docker buildx imagetools inspect "${image}:${version}" --format '{{json .Manifest}}' | jq -r .digest)"
-            case "$index" in
-              sha256:*) ;;
-              *) echo "${image}:${version} has no index digest"; exit 1 ;;
-            esac
-            cosign sign --yes "${image}@${index}"
-            echo "${image}:${version} = ${index}"
-          done
+          newest="$(git ls-remote --tags --refs origin 'v*' | sed 's|.*refs/tags/v||' \
+                    | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)"
+          latest=""
+          if [ "$version" = "$newest" ]; then
+            latest="--latest"
+          else
+            echo "v${version} is not the newest tag (v${newest}): :latest stays where it is"
+          fi
+          bash tools/release/promote.sh promote "$RUNNER_TEMP/digests" "$version" $latest
 
   github-release:
     name: github release

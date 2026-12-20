@@ -342,8 +342,8 @@ dry run builds arm64 on an arm64 runner, not under QEMU.
 
 **A failed image on a real tag.** Until §13 each job pushed `:<version>` and `:latest` as soon as its image was
 built, so one failed image left the other nine published. Since §13 no image is tagged until every image has built
-on both architectures (see there). Recover by re-running the failed jobs of the same tag run. A version is usable
-only once its GitHub release exists.
+on both architectures (see there). Recover by re-running the failed jobs of the same tag run within 30 days, while
+the digest artifacts last; after that, re-run all jobs. A version is usable only once its GitHub release exists.
 
 ## 12. Cutting a release (2026-12-16)
 
@@ -386,13 +386,18 @@ arm64 dependency step took 1093 s and its arm64 compile 618 s; docker.yml builds
   public repositories). They share one matrix and one list of steps through YAML anchors (`&images`,
   `&build-steps`), so the matrix the guards read is still one `include:` list. No QEMU anywhere. Each leg runs the
   agent's catalogue script on its own architecture. The Dockerfiles are unchanged.
-- **Tagged whole or not at all.** A leg pushes its image by digest, untagged, and uploads the digest as an
-  artifact. `publish` ("tag and sign") needs the gate and every leg: for each image it joins the two digests into
-  one index with `docker buildx imagetools create`, tags it `:<version>` and `:latest`, and signs the index with
-  cosign. A failed leg tags nothing. If `publish` fails part-way, re-run it: every step is idempotent.
-- **The gate runs beside the builds.** It now waits up to five minutes for docker.yml's `:sha-<short>` images of
-  the tagged commit, pulls them and names them `:edge`; when there are none it builds them as before. A dry run
-  does not wait.
+- **No tag before every leg.** A leg pushes its image by digest, untagged, and uploads the digest and the matrix
+  size as an artifact (kept 30 days). `publish` ("tag and sign") needs the gate and every leg and runs
+  `tools/release/promote.sh`: it checks that every image has both digests, joins each pair into one index tagged
+  `:<version>` (`docker buildx imagetools create`), checks the index holds amd64 and arm64, signs every index with
+  cosign, and only then points `:latest` at them. A failed leg tags nothing. A failure inside the promotion can
+  leave some `:<version>` tags, unused until the GitHub release exists, and never an unsigned `:latest`. Re-run
+  the job: every write repeats. `promote.sh --self-test` runs in every release and dry run, against stubs.
+- **`:latest` never moves back.** It moves only when the tag is the highest `vX.Y.Z` tag, so re-running an older
+  release's `publish` leaves it alone. The concurrency group `release-publish` keeps two promotions apart.
+- **The gate runs beside the builds.** It reuses docker.yml's `:sha-<short>` images only when docker.yml's push
+  run for the full tagged SHA has succeeded and all four pull; it waits for that run up to five minutes by the
+  clock, then builds the images as before. A dry run probes once.
 
 Expected: about 10 minutes from tag to release. The first real tag measures it.
 
