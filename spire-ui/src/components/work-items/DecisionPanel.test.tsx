@@ -305,7 +305,7 @@ it('Accept unverified needs a note and sends it to its own endpoint', async () =
   expect(button).toBeDisabled();
   expect(screen.getByRole('region', { name: 'If you accept unverified' })).toHaveTextContent('who accepted it');
   expect(screen.getByRole('button', { name: 'Retry build' })).toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText('Decision note'), { target: { value: ' TEST-why ' } });
+  fireEvent.change(screen.getByLabelText('Decision note', { selector: 'textarea' }), { target: { value: ' TEST-why ' } });
   fireEvent.click(button);
   await waitFor(() => expect(decided).toHaveBeenCalledWith('Accepted the build unverified. The item continues.'));
   expect(accept).toHaveBeenCalledWith(resultGateRow.gate, expect.any(String), 'TEST-why');
